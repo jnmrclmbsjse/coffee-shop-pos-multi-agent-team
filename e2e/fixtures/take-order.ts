@@ -421,6 +421,25 @@ export function readOrders(): StoredOrder[] {
   return JSON.parse(output) as StoredOrder[];
 }
 
+/** Cash movements recorded on a business day, oldest first. */
+export function readCashMovements(
+  tradingDayId: string,
+): Array<{ kind: string; amountCents: number; description: string }> {
+  const output = runPrisma(`
+    const movements = await prisma.cashMovement.findMany({
+      where: { tradingDayId: ${JSON.stringify(tradingDayId)} },
+      orderBy: [{ recordedAt: 'asc' }],
+      select: { kind: true, amountCents: true, description: true },
+    });
+    process.stdout.write(JSON.stringify(movements));
+  `);
+  return JSON.parse(output) as Array<{
+    kind: string;
+    amountCents: number;
+    description: string;
+  }>;
+}
+
 /** Read one product's availability flag straight from the catalog table. */
 export function readProductAvailability(productId: string): boolean {
   return (
