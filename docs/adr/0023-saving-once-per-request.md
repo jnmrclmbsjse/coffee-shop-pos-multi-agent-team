@@ -36,11 +36,22 @@ the stored row may no longer match the request that made it.
 |---|---|
 | New ID | Saves, as usual |
 | Same ID, same content | The record as it is now. Nothing is added, also after the day closed or the order was paid |
-| Same ID, other content, or used for another kind of save | `409`, `reason: ALREADY_SAVED_DIFFERENTLY` |
+| Same ID, other content | `409`, `reason: ALREADY_SAVED_DIFFERENTLY`, and `savedId` names the stored record (the ledger for a bulk catch-up) |
+| Same ID, used for another kind of save in `client_requests` | `409`, `reason: ALREADY_SAVED_DIFFERENTLY`, without `savedId` |
 | Same ID, but the record was deleted since | `409`, `reason: SAVED_ENTRY_REMOVED`. It is not made again |
 | No ID | Saves, as before this change |
 
 A save that was refused does not use up its ID.
+
+The check for another kind of save covers only the saves in `client_requests`. A
+stock entry or a cash movement keeps its ID on its own row, so the same ID in one
+of those tables and in `client_requests` is not compared. The browser makes a new
+random ID for each save, so this needs no check.
+
+A bulk catch-up makes several deposits. Each gets an ID worked out from the
+request ID and its business date, so a repeat finds exactly the deposits of that
+batch. When one of them is gone, the answer is `SAVED_ENTRY_REMOVED`, also when
+another save has filled that day since.
 
 ### Names
 
@@ -64,8 +75,9 @@ and still does.
 
 ## Consequences
 
-- One small row is kept per saved item, journal entry and pay record. Nothing
-  removes them yet. They hold a hash, not amounts or names.
+- One small row is kept per saved item, journal entry and pay record. The hash in
+  it is made from the saved content, so treat it like the record itself.
+- A clean-up of rows older than 90 days is planned. Nothing removes them yet.
 - Changing what a kind of save hashes makes a retry that crosses that release a
   `409` instead of a repeat. It is never saved twice.
 - A new save that adds a record must take an ID and use one of the two ways
