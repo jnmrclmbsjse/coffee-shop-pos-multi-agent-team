@@ -323,9 +323,15 @@ export function OrderHistoryDetailPage() {
                   <dt>Change settled</dt>
                   <dd>
                     <DetailValue
-                      unavailable={isParked || !order.changeSettledAt}
+                      unavailable={
+                        isParked ||
+                        (!order.changeSettledAt &&
+                          !(order.status === 'Void' && order.changeOwedCents > 0))
+                      }
                     >
-                      {formatTimestamp(order.changeSettledAt)}
+                      {order.changeSettledAt
+                        ? formatTimestamp(order.changeSettledAt)
+                        : 'Returned with the void'}
                     </DetailValue>
                   </dd>
                 </div>

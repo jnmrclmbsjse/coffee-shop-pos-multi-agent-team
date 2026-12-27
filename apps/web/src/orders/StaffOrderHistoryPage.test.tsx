@@ -730,7 +730,7 @@ describe('staff order history page', () => {
       );
 
       expect(
-        await within(card).findByText('Change returned with the refund'),
+        await within(card).findByText('Change returned'),
       ).toBeInTheDocument();
       expect(within(card).queryByText(/still owed/i)).not.toBeInTheDocument();
     });

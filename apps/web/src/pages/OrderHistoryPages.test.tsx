@@ -421,6 +421,14 @@ describe('Order History pages', () => {
     expect(within(table).queryByText('Outstanding')).not.toBeInTheDocument();
   });
 
+  it('explains change on an order that an older version voided', async () => {
+    renderDetail(
+      { ...splitDetail, id: voidId, status: 'Void', changeSettledAt: null },
+      `/order-history/${voidId}`,
+    );
+    expect(await screen.findByText('Returned with the void')).toBeInTheDocument();
+  });
+
   it('shows change still owed as settled once the order is voided', async () => {
     const recordedAt = '2026-07-28T08:45:00.000Z';
     vi.stubGlobal(

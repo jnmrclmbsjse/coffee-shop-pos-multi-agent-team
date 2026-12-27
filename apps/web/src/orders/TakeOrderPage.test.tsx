@@ -627,7 +627,7 @@ describe('Take Order workspace', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Reason for void' }), 'Wrong drink');
     await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
     await screen.findByRole('heading', { name: 'Order #12 is void' });
-    expect(screen.getByText('Change returned with the refund')).toBeInTheDocument();
+    expect(screen.getByText('Change returned')).toBeInTheDocument();
     expect(screen.queryByText(/still owed/i)).not.toBeInTheDocument();
   });
 

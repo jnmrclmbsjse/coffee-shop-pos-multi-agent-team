@@ -502,7 +502,7 @@ export function CompletedOrderDialog({
   );
 }
 
-export const CHANGE_RETURNED_LABEL = 'Change returned with the refund';
+export const CHANGE_RETURNED_LABEL = 'Change returned';
 
 export function VoidOrderDialog({
   order,
