@@ -16,6 +16,13 @@ import {
   readStoredCredentials,
   readStoredCredentialsByUserId,
 } from './fixtures/staff-credentials';
+import { shopToday } from './fixtures/reporting-seed';
+import {
+  openOrderDay,
+  readOrders,
+  resetOrderWorld,
+  seedOrderCatalog,
+} from './fixtures/take-order';
 
 /**
  * End-to-end coverage for story #347 — "Update staff login passwords and PINs"
@@ -50,9 +57,8 @@ import {
  * roster nor the account table has a delete surface (ADR 0003), so rows persist
  * between runs by design and every assertion is scoped to this run's tag.
  *
- * Deliberately *not* filed as bugs (ADR 0016 §7/§8, restated on #387):
- * a session that is already signed in survives rotation — that is asserted here
- * as the decided behaviour, not flagged.
+ * A session that is already signed in ends at its next action after a rotation
+ * (ADR 0022, which replaces ADR 0016 §7).
  */
 
 const ADMIN_USERNAME = process.env.E2E_ADMIN_USERNAME ?? 'admin';
@@ -415,8 +421,8 @@ test('password only: the new password signs in, the old one stops working, and t
     dialog(page).getByRole('heading', { name: 'Password replaced' }),
   ).toBeVisible();
   await expect(dialog(page)).toContainText(fixture.username);
-  // The result names the credential without restating it, and does not claim
-  // that other devices were signed out (ADR 0016 §7).
+  // The result names the credential without restating it. The note about open
+  // sessions is from before ADR 0022 and changes with the Staff page.
   await expect(dialog(page)).toContainText(
     'Sessions already signed in were not ended.',
   );
@@ -590,15 +596,29 @@ test('setting a first PIN arms the cashier PIN gate without disturbing the curre
   expect(await requiresPin(fixture, fixture.password)).toBe(true);
   expect(await pinSignInStatus(fixture.userId, newPin)).toBe(201);
   expect(await cashierPinStatus(fixture, fixture.password, newPin)).toBe(201);
-  const noPin = await posContext.post('/sales/active-cashier', {
-    data: { deviceId, staffMemberId: fixture.member.id },
-    failOnStatusCode: false,
-  });
-  expect(noPin.status()).toBe(401);
-
   // Arming the gate does not rewrite the selection log that already existed.
   expect(countSelections(deviceId)).toBe(selectionsBefore);
   expect(readLatestSelection(deviceId)).toEqual(selectedBefore);
+
+  // The till signed in before the PIN was set, so it signs in again first.
+  expect((await posContext.get('/auth/session')).status()).toBe(401);
+  const secondDeviceId = newDeviceId();
+  const again = await posContext.post('/auth/staff/login', {
+    data: {
+      username: fixture.username,
+      password: fixture.password,
+      deviceId: secondDeviceId,
+    },
+  });
+  expect(again.ok()).toBe(true);
+  const noPin = await posContext.post('/sales/active-cashier', {
+    data: { deviceId: secondDeviceId, staffMemberId: fixture.member.id },
+    failOnStatusCode: false,
+  });
+  expect(noPin.status()).toBe(401);
+  expect(await noPin.json()).toMatchObject({
+    message: 'Unable to authorize cashier.',
+  });
 
   // The device rule is unchanged by rotation: a stranger device still has no
   // PIN entry point for this account.
@@ -696,30 +716,122 @@ test('rotation changes only the credentials: roster, account, link, role and cas
   await posContext.dispose();
 });
 
-test('a session that is already signed in survives rotation (ADR 0016 §7)', async ({
+const SIGNED_OUT_REASON =
+  'Your password or PIN was changed, so you were signed out. Sign in again to continue.';
+
+test('a till signed out by a new password says why, and its order is still there', async ({
+  page,
   context,
 }) => {
   const fixture = await seedStaffAccount({ password: 'live session pass' });
+  const catalog = seedOrderCatalog(newTag());
+  resetOrderWorld();
+  openOrderDay({
+    businessDate: shopToday(),
+    openedByStaffMemberId: fixture.member.id,
+  });
+  const espresso = catalog.products.espresso.name;
 
+  const staffContext = await context.browser()!.newContext();
+  const staffPage = await staffContext.newPage();
+  const currentOrder = staffPage.getByRole('complementary');
+  const addEspresso = async () => {
+    await staffPage
+      .getByRole('searchbox', { name: 'Search products' })
+      .fill(espresso);
+    await staffPage
+      .getByRole('region', { name: 'Take order' })
+      .getByRole('article')
+      .filter({ has: staffPage.getByRole('heading', { name: espresso, exact: true }) })
+      .getByRole('button', { name: /^Regular\b/ })
+      .click();
+  };
+  await staffSignIn(staffPage, fixture.username, fixture.password);
+  await expect(staffPage).toHaveURL(/\/pos(\/order)?$/);
+  await staffPage.goto('/pos/order');
+  await addEspresso();
+  await expect(currentOrder.getByText('Order is empty')).toBeHidden();
+  const [saved] = readOrders();
+
+  await signInAsAdmin(page);
+  await gotoStaffRow(page, fixture.member);
+  await openCredentialDialog(page, fixture.member);
+  await fillCredentialForm(page, { password: 'live session pass 2' });
+  await submitCredentialForm(page);
+  await expect(
+    dialog(page).getByRole('heading', { name: 'Password replaced' }),
+  ).toBeVisible();
+
+  await addEspresso();
+  await expect(staffPage).toHaveURL(/\/staff\/sign-in$/);
+  await expect(staffPage.getByRole('status')).toHaveText(SIGNED_OUT_REASON);
+  expect(readOrders()).toEqual([saved]);
+
+  // The administrator who made the change keeps working.
+  await page.reload();
+  await expect(
+    page.getByRole('heading', { name: 'Staff', level: 1 }),
+  ).toBeVisible();
+
+  await staffSignIn(staffPage, fixture.username, 'live session pass 2');
+  await expect(staffPage).toHaveURL(/\/pos(\/order)?$/);
+  await staffPage.goto('/pos/order');
+  await staffPage.getByRole('button', { name: 'Resume' }).click();
+  await expect(currentOrder.getByRole('article')).toContainText(espresso);
+  await staffContext.close();
+});
+
+test('a reloaded till says that the PIN was changed', async ({ context }) => {
+  const fixture = await seedStaffAccount({
+    password: 'reload session pass',
+    pin: '2580',
+  });
   const staffContext = await context.browser()!.newContext();
   const staffPage = await staffContext.newPage();
   await staffSignIn(staffPage, fixture.username, fixture.password);
   await expect(staffPage).toHaveURL(/\/pos(\/order)?$/);
 
-  const rotated = await rotateRequest(fixture.member.id, {
-    password: 'live session pass 2',
-  });
-  expect(rotated.ok()).toBe(true);
-
-  // Decided behaviour, not a defect: rotation changes what can *start* a
-  // session; the live one runs to its own expiry.
+  expect((await rotateRequest(fixture.member.id, { pin: '8520' })).ok()).toBe(true);
   await staffPage.reload();
+
+  await expect(staffPage).toHaveURL(/\/staff\/sign-in$/);
+  await expect(staffPage.getByRole('status')).toHaveText(SIGNED_OUT_REASON);
+  await staffContext.close();
+});
+
+test('a cashier chosen by PIN enters the new PIN; the till stays signed in', async ({
+  context,
+}) => {
+  const host = await seedStaffAccount({ password: 'host pass', pin: '1470' });
+  const cashier = await seedStaffAccount({ password: 'guest pass', pin: '3690' });
+  const staffContext = await context.browser()!.newContext();
+  const staffPage = await staffContext.newPage();
+  await staffSignIn(staffPage, host.username, host.password);
   await expect(staffPage).toHaveURL(/\/pos(\/order)?$/);
-  await expect(staffPage.locator('.cashier-indicator')).toBeVisible();
 
-  // The old password can no longer *start* one, which is the half that changed.
-  expect(await passwordSignInStatus(fixture.username, fixture.password)).toBe(401);
+  const indicator = staffPage.locator('.cashier-indicator');
+  const choose = async (pin: string) => {
+    await indicator.click();
+    await dialog(staffPage)
+      .getByRole('button', { name: cashier.member.displayName })
+      .click();
+    for (const digit of pin) {
+      await dialog(staffPage).getByRole('button', { name: digit, exact: true }).click();
+    }
+    await dialog(staffPage).getByRole('button', { name: 'Confirm PIN' }).click();
+  };
+  await choose('3690');
+  await expect(indicator).toContainText(cashier.member.displayName);
 
+  expect((await rotateRequest(cashier.member.id, { pin: '9630' })).ok()).toBe(true);
+  await staffPage.reload();
+  await expect(indicator).toContainText('No cashier selected');
+
+  await choose('3690');
+  await expect(dialog(staffPage).getByRole('alert')).toBeVisible();
+  await dialog(staffPage).getByRole('button', { name: 'Close cashier selection' }).click();
+  await choose('9630');
+  await expect(indicator).toContainText(cashier.member.displayName);
   await staffContext.close();
 });
 

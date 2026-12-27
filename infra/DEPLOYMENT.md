@@ -176,7 +176,7 @@ characters) without showing it:
 bash -c 'IFS= read -rsp "New password: " P; printf %s "$P" | docker compose exec -T api node dist/reset-admin-password.js "$1"' reset ADMIN_USERNAME
 ```
 
-It does not end sessions that are already open (ADR 0016 §7), and it does not
+It signs that administrator out everywhere (ADR 0022). It does not
 lift a block after too many wrong passwords. Wait up to 15 minutes, or lift all
 blocks at once with `docker compose restart api nginx`.
 
