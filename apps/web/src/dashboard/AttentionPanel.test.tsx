@@ -1,0 +1,442 @@
+import { cents } from '@coffee-shop/shared';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AttentionPanel } from './AttentionPanel';
+import {
+  ATTENTION_SOURCES,
+  cashItem,
+  journalItem,
+  paydayItem,
+  salaryItem,
+} from './attention-sources';
+
+const CLEAR: Record<string, unknown> = {
+  cash: {
+    lastClosedDay: { businessDate: '2026-12-26', varianceCents: 0 },
+    recentDays: {
+      from: '2026-12-20',
+      to: '2026-12-26',
+      shortCents: 0,
+      overCents: 0,
+      uncountedDates: [],
+    },
+  },
+  payday: { payday: null },
+  salary: { days: [] },
+  journal: { ledgers: [] },
+};
+
+const BUSY: Record<string, unknown> = {
+  cash: {
+    lastClosedDay: { businessDate: '2026-12-26', varianceCents: -12_000 },
+    recentDays: {
+      from: '2026-12-20',
+      to: '2026-12-26',
+      shortCents: 20_500,
+      overCents: 12_000,
+      uncountedDates: [],
+    },
+  },
+  payday: { payday: { date: '2026-12-31', daysAway: 3 } },
+  salary: {
+    days: [
+      { businessDate: '2026-12-24', staff: [
+          { displayName: 'Maya', isActive: true },
+          { displayName: 'Bruno', isActive: false },
+        ] },
+      { businessDate: '2026-12-25', staff: [] },
+    ],
+  },
+  journal: {
+    ledgers: [
+      { ledgerId: 'rent', name: 'Rent', daysNotRecorded: 3 },
+      { ledgerId: 'chair', name: 'Chair', daysNotRecorded: 2 },
+    ],
+  },
+};
+
+describe('AttentionPanel', () => {
+  const answers = new Map<string, () => Promise<Response>>();
+
+  const reply = (body: unknown, status = 200) => () =>
+    Promise.resolve(new Response(JSON.stringify(body), { status }));
+
+  function answerWith(bodies: Record<string, unknown>) {
+    for (const [name, body] of Object.entries(bodies)) {
+      answers.set(name, reply(body));
+    }
+  }
+
+  /** Leaves the request open until the test answers it. */
+  function holdAnswer(name: string) {
+    const waiting: ((response: Response) => void)[] = [];
+    answers.set(
+      name,
+      () => new Promise((resolve) => waiting.push(resolve)),
+    );
+    return {
+      asked: () => waiting.length,
+      answer: (body: unknown, status = 200) =>
+        waiting.at(-1)!(new Response(JSON.stringify(body), { status })),
+    };
+  }
+
+  function renderPanel() {
+    render(
+      <MemoryRouter>
+        <AttentionPanel />
+      </MemoryRouter>,
+    );
+    return within(
+      screen.getByRole('region', { name: 'Needs your attention' }),
+    );
+  }
+
+  beforeEach(() => {
+    answers.clear();
+    vi.stubGlobal('fetch', (url: string) =>
+      answers.get(url.split('/alerts/')[1]!)!(),
+    );
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows each alert as one link to its page, most serious first', async () => {
+    answerWith(BUSY);
+    const panel = renderPanel();
+
+    await waitFor(() => expect(panel.getAllByRole('link')).toHaveLength(4));
+    expect(
+      panel
+        .getAllByRole('link')
+        .map((link) => [
+          link.textContent!.replace(/\s+/g, ' ').trim(),
+          link.getAttribute('href'),
+        ]),
+    ).toEqual([
+      [
+        'Cash 26 Dec: ₱120.00 short 7 days to 26 Dec: ₱205.00 short, ₱120.00 over Open report',
+        '/reports?from=2026-12-20&to=2026-12-26',
+      ],
+      [
+        'Payday 31 Dec, in 3 days Open Compensation',
+        '/compensation?day=2026-12-31',
+      ],
+      [
+        'Salary 24 Dec: no salary recorded for Maya, Bruno (No longer active) 25 Dec: no salary recorded Record salary',
+        '/compensation?day=2026-12-24',
+      ],
+      [
+        'Journal Rent: 3 days not recorded Chair: 2 days not recorded Record deposits',
+        '/journal?ledger=rent',
+      ],
+    ]);
+    expect(panel.getByRole('status')).toHaveTextContent(
+      /^4 things need your attention\.$/,
+    );
+  });
+
+  it('says all is clear only after the last row has loaded', async () => {
+    answerWith(CLEAR);
+    let finish = () => {};
+    answers.set(
+      'journal',
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve(new Response(JSON.stringify(CLEAR.journal)));
+        }),
+    );
+    const panel = renderPanel();
+
+    expect(panel.getAllByText('Checking…')).toHaveLength(4);
+    await waitFor(() =>
+      expect(panel.getAllByText('Checking…')).toHaveLength(1),
+    );
+    expect(panel.getByRole('listitem')).toHaveTextContent('Journal');
+    expect(panel.getByRole('status')).toBeEmptyDOMElement();
+
+    finish();
+    await waitFor(() =>
+      expect(panel.getByRole('status')).toHaveTextContent(
+        /^Nothing needs your attention\. ?Checked: cash, payday, salary for the last 15 days, and the Journal\. Cups and stock are not checked here yet\.$/,
+      ),
+    );
+    expect(panel.queryByRole('listitem')).not.toBeInTheDocument();
+  });
+
+  it('keeps a failed row on screen, and the other rows with it', async () => {
+    answerWith({ ...CLEAR, cash: BUSY.cash });
+    answers.set('journal', reply({}, 500));
+    const panel = renderPanel();
+
+    expect(
+      await panel.findByText('Could not check the Journal.'),
+    ).toBeInTheDocument();
+    expect(await panel.findByRole('link', { name: /Cash/ })).toBeVisible();
+    await waitFor(() =>
+      expect(panel.getByRole('status')).toHaveTextContent(
+        /^1 thing needs your attention\. 1 could not be checked\.$/,
+      ),
+    );
+    expect(panel.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('never calls a failed row clear, even when it is the only one', async () => {
+    answerWith(CLEAR);
+    answers.set('salary', () => Promise.reject(new TypeError('offline')));
+    const panel = renderPanel();
+
+    expect(await panel.findByText('Could not check salary.')).toBeVisible();
+    await waitFor(() => expect(panel.getAllByRole('listitem')).toHaveLength(1));
+    expect(panel.getByRole('status')).toHaveTextContent(
+      /^1 of 4 could not be checked\.$/,
+    );
+  });
+
+  it('checks only the failed row again, and keeps the button until it answers', async () => {
+    const user = userEvent.setup();
+    answerWith(CLEAR);
+    answers.set('journal', reply({}, 500));
+    const panel = renderPanel();
+    const retry = await panel.findByRole('button', {
+      name: 'Try again: Journal',
+    });
+
+    answers.set('cash', () => Promise.reject(new Error('must not be asked')));
+    const journal = holdAnswer('journal');
+    await user.click(retry);
+
+    expect(retry).toHaveAttribute('aria-busy', 'true');
+    expect(retry).toHaveFocus();
+    await user.click(retry);
+    expect(journal.asked()).toBe(1);
+
+    journal.answer({}, 500);
+    await waitFor(() => expect(retry).not.toHaveAttribute('aria-busy'));
+    expect(retry).toHaveFocus();
+
+    answers.set('journal', reply(BUSY.journal));
+    await user.click(retry);
+    const link = await panel.findByRole('link', { name: /Rent: 3 days/ });
+    expect(link).toHaveFocus();
+    expect(panel.getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('moves the keyboard to the heading only when the row goes away', async () => {
+    const user = userEvent.setup();
+    answerWith(CLEAR);
+    answers.set('journal', reply({}, 500));
+    const panel = renderPanel();
+    const retry = await panel.findByRole('button', {
+      name: 'Try again: Journal',
+    });
+
+    answers.set('journal', reply(CLEAR.journal));
+    await user.click(retry);
+
+    await waitFor(() =>
+      expect(
+        panel.getByRole('heading', { name: 'Needs your attention' }),
+      ).toHaveFocus(),
+    );
+  });
+
+  describe('when the owner comes back to the page', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    function show(state: 'visible' | 'hidden', secondsLater: number) {
+      vi.setSystemTime(Date.now() + secondsLater * 1000);
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    }
+
+    it('checks again and keeps the old rows until the new answers', async () => {
+      answerWith({ ...CLEAR, cash: BUSY.cash });
+      const panel = renderPanel();
+      await waitFor(() =>
+        expect(panel.getByRole('status')).toHaveTextContent('1 thing'),
+      );
+
+      const cash = holdAnswer('cash');
+      const journal = holdAnswer('journal');
+      show('visible', 61);
+
+      expect(panel.getByRole('link', { name: /Cash/ })).toBeVisible();
+      expect(panel.queryByText('Checking…')).not.toBeInTheDocument();
+      expect(panel.getByRole('status')).toHaveTextContent('1 thing');
+
+      cash.answer(CLEAR.cash);
+      await waitFor(() =>
+        expect(
+          panel.queryByRole('link', { name: /Cash/ }),
+        ).not.toBeInTheDocument(),
+      );
+      expect(panel.getByRole('status')).not.toHaveTextContent('Nothing needs');
+
+      journal.answer(CLEAR.journal);
+      await waitFor(() =>
+        expect(panel.getByRole('status')).toHaveTextContent('Nothing needs'),
+      );
+    });
+
+    it('ignores an older answer that arrives late', async () => {
+      answerWith(CLEAR);
+      const older = holdAnswer('journal');
+      const panel = renderPanel();
+      const newer = holdAnswer('journal');
+      show('visible', 61);
+
+      newer.answer(BUSY.journal);
+      expect(await panel.findByRole('link', { name: /Rent/ })).toBeVisible();
+      await act(async () => {
+        older.answer(CLEAR.journal);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      expect(panel.getByRole('link', { name: /Rent/ })).toBeVisible();
+    });
+
+    it('checks at most once a minute, and never while hidden', async () => {
+      answerWith(CLEAR);
+      const panel = renderPanel();
+      await waitFor(() =>
+        expect(panel.getByRole('status')).toHaveTextContent('Nothing needs'),
+      );
+      const cash = holdAnswer('cash');
+
+      show('visible', 30);
+      show('hidden', 60);
+      expect(cash.asked()).toBe(0);
+      show('visible', 1);
+      expect(cash.asked()).toBe(1);
+      show('visible', 30);
+      expect(cash.asked()).toBe(1);
+    });
+  });
+
+  it('shows a new alert without a change to the panel', async () => {
+    answerWith(CLEAR);
+    render(
+      <MemoryRouter>
+        <AttentionPanel sources={SOURCES_WITH_ONE_MORE} />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('link')).toHaveTextContent('PET cup: 4 short');
+  });
+});
+
+const SOURCES_WITH_ONE_MORE = [
+  ...ATTENTION_SOURCES,
+  {
+    id: 'cups',
+    label: 'Cups and lids',
+    subject: 'cups and lids',
+    checked: 'cups and lids',
+    check: () =>
+      Promise.resolve({
+        lines: ['PET cup: 4 short'],
+        to: '/reports/daily-inventory',
+        action: 'Open gaps',
+      }),
+  },
+];
+
+describe('the words of each alert', () => {
+  it('keeps a bad week visible after a day that matched', () => {
+    expect(
+      cashItem({
+        lastClosedDay: { businessDate: '2026-12-26', varianceCents: cents(0) },
+        recentDays: {
+          from: '2026-12-20',
+          to: '2026-12-26',
+          shortCents: cents(500),
+          overCents: cents(0),
+          uncountedDates: [],
+        },
+      })?.lines,
+    ).toEqual(['7 days to 26 Dec: ₱5.00 short']);
+  });
+
+  it('says when a day was over', () => {
+    expect(
+      cashItem({
+        lastClosedDay: { businessDate: '2026-12-26', varianceCents: cents(500) },
+        recentDays: {
+          from: '2026-12-20',
+          to: '2026-12-26',
+          shortCents: cents(0),
+          overCents: cents(500),
+          uncountedDates: [],
+        },
+      })?.lines,
+    ).toEqual(['26 Dec: ₱5.00 over', '7 days to 26 Dec: ₱5.00 over']);
+  });
+
+  it('names each day without a cash count, next to the sums', () => {
+    expect(
+      cashItem({
+        lastClosedDay: { businessDate: '2026-12-26', varianceCents: null },
+        recentDays: {
+          from: '2026-12-20',
+          to: '2026-12-26',
+          shortCents: cents(500),
+          overCents: cents(0),
+          uncountedDates: ['2026-12-26', '2026-12-23'],
+        },
+      })?.lines,
+    ).toEqual([
+      '26 Dec: cash was not counted',
+      '23 Dec: cash was not counted',
+      '7 days to 26 Dec: ₱5.00 short',
+    ]);
+  });
+
+  it('reports nothing before the first closed day', () => {
+    expect(cashItem({ lastClosedDay: null, recentDays: null })).toBeNull();
+  });
+
+  it.each([
+    [3, '28 Feb, in 3 days'],
+    [1, '28 Feb, tomorrow'],
+    [0, '28 Feb, today'],
+  ])('counts down to payday, %i days away', (daysAway, words) => {
+    expect(
+      paydayItem({ payday: { date: '2027-02-28', daysAway } })?.lines,
+    ).toEqual([words]);
+  });
+
+  it('counts the days it has no room for', () => {
+    const days = ['20', '21', '22', '23', '24', '25', '26'].map((day) => ({
+      businessDate: `2026-12-${day}`,
+      staff: [],
+    }));
+    expect(salaryItem({ days })?.lines).toEqual([
+      '20 Dec: no salary recorded',
+      '21 Dec: no salary recorded',
+      '22 Dec: no salary recorded',
+      '23 Dec: no salary recorded',
+      '24 Dec: no salary recorded',
+      '2 more days with no salary recorded',
+    ]);
+    expect(salaryItem({ days: days.slice(1) })?.lines.at(-1)).toBe(
+      '1 more day with no salary recorded',
+    );
+  });
+
+  it('reports no ledger as nothing', () => {
+    expect(journalItem({ ledgers: [] })).toBeNull();
+  });
+});
