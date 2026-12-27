@@ -29,6 +29,7 @@ describeWithDatabase('Repeating a save through the running API', () => {
   const tag = randomUUID().slice(0, 8);
   const userId = randomUUID();
   const staffId = randomUUID();
+  const otherStaffId = randomUUID();
   const openDayId = randomUUID();
   const closedDayIds = CLOSED_DATES.map(() => randomUUID());
   const categoryId = randomUUID();
@@ -36,6 +37,7 @@ describeWithDatabase('Repeating a save through the running API', () => {
   const latteId = randomUUID();
   const mochaId = randomUUID();
   const ledgerId = randomUUID();
+  const otherLedgerId = randomUUID();
   const usedRequestIds: string[] = [];
   let app: NestExpressApplication;
   let prisma: PrismaService;
@@ -67,8 +69,11 @@ describeWithDatabase('Repeating a save through the running API', () => {
         role: Role.ADMIN,
       },
     });
-    await prisma.staffMember.create({
-      data: { id: staffId, displayName: `Retry staff ${tag}` },
+    await prisma.staffMember.createMany({
+      data: [
+        { id: staffId, displayName: `Retry staff ${tag}` },
+        { id: otherStaffId, displayName: `Retry other staff ${tag}` },
+      ],
     });
     await prisma.tradingDay.createMany({
       data: [
@@ -118,13 +123,13 @@ describeWithDatabase('Repeating a save through the running API', () => {
         },
       },
     });
-    await prisma.journalLedger.create({
-      data: {
-        id: ledgerId,
-        name: `Retry ${tag}`,
+    await prisma.journalLedger.createMany({
+      data: [ledgerId, otherLedgerId].map((id) => ({
+        id,
+        name: `Retry ${id}`,
         startDate: new Date('2097-03-01T00:00:00.000Z'),
-        suggestionKind: 'NONE',
-      },
+        suggestionKind: 'NONE' as const,
+      })),
     });
 
     const signedIn = await fetch(`${url}/auth/login`, {
@@ -171,7 +176,9 @@ describeWithDatabase('Repeating a save through the running API', () => {
     await prisma.clientRequest.deleteMany({
       where: { id: { in: usedRequestIds } },
     });
-    await prisma.journalLedger.deleteMany({ where: { id: ledgerId } });
+    await prisma.journalLedger.deleteMany({
+      where: { id: { in: [ledgerId, otherLedgerId] } },
+    });
     await prisma.productVariant.deleteMany({ where: { productId } });
     await prisma.product.deleteMany({ where: { id: productId } });
     await prisma.category.deleteMany({ where: { id: categoryId } });
@@ -180,7 +187,9 @@ describeWithDatabase('Repeating a save through the running API', () => {
       where: { tradingDayId: { in: dayIds } },
     });
     await prisma.tradingDay.deleteMany({ where: { id: { in: dayIds } } });
-    await prisma.staffMember.deleteMany({ where: { id: staffId } });
+    await prisma.staffMember.deleteMany({
+      where: { id: { in: [staffId, otherStaffId] } },
+    });
     await prisma.user.deleteMany({ where: { id: userId } });
     await app.close();
     process.env = originalEnvironment;
@@ -241,14 +250,21 @@ describeWithDatabase('Repeating a save through the running API', () => {
     name: string;
     path: string;
     body: Record<string, unknown>;
-    changed: Record<string, unknown>;
+    /** Each one alone makes the request a different save. */
+    changes: Record<string, unknown>[];
+    otherPath?: string;
     count: () => Promise<number>;
   }> = [
     {
       name: 'a cash movement',
       path: '/trading-day/cash-movements',
       body: { kind: 'CASH_OUT', amountCents: 500, description: 'Bank run' },
-      changed: { amountCents: 600 },
+      changes: [
+        { amountCents: 600 },
+        { kind: 'CASH_IN' },
+        { description: 'Bank' },
+        { recordedByStaffMemberId: staffId },
+      ],
       count: () =>
         prisma.cashMovement.count({ where: { tradingDayId: openDayId } }),
     },
@@ -262,7 +278,11 @@ describeWithDatabase('Repeating a save through the running API', () => {
         category: 'Supplies',
         recordedByStaffMemberId: staffId,
       },
-      changed: { category: 'Repairs' },
+      changes: [
+        { category: 'Repairs' },
+        { category: null },
+        { recordedByStaffMemberId: otherStaffId },
+      ],
       count: () =>
         prisma.cashMovement.count({ where: { tradingDayId: openDayId } }),
     },
@@ -270,14 +290,24 @@ describeWithDatabase('Repeating a save through the running API', () => {
       name: 'a journal withdrawal',
       path: `/journal/ledgers/${ledgerId}/withdrawals`,
       body: { withdrawnOn: '2097-03-02', amountCents: 700, note: 'Rent' },
-      changed: { amountCents: 800 },
+      changes: [
+        { amountCents: 800 },
+        { withdrawnOn: '2097-03-03' },
+        { note: null },
+      ],
+      otherPath: `/journal/ledgers/${otherLedgerId}/withdrawals`,
       count: () => prisma.journalWithdrawal.count({ where: { ledgerId } }),
     },
     {
       name: 'a journal deposit',
       path: `/journal/ledgers/${ledgerId}/deposits`,
       body: { businessDate: '2097-03-01', amountCents: 700 },
-      changed: { note: 'Counted twice' },
+      changes: [
+        { note: 'Counted twice' },
+        { amountCents: 800 },
+        { businessDate: '2097-03-02' },
+      ],
+      otherPath: `/journal/ledgers/${otherLedgerId}/deposits`,
       count: () => prisma.journalDeposit.count({ where: { ledgerId } }),
     },
     {
@@ -290,7 +320,13 @@ describeWithDatabase('Repeating a save through the running API', () => {
         amountCents: 900,
         description: 'Spot bonus',
       },
-      changed: { kind: 'ADVANCE' },
+      changes: [
+        { kind: 'ADVANCE' },
+        { amountCents: 901 },
+        { effectiveDate: '2097-03-02' },
+        { description: 'Performance bonus' },
+        { staffMemberId: otherStaffId },
+      ],
       count: () =>
         prisma.staffCompensationAdjustment.count({
           where: { staffMemberId: staffId },
@@ -306,7 +342,15 @@ describeWithDatabase('Repeating a save through the running API', () => {
         commissionCents: 0,
         loadAllowance: { amountCents: 5_000 },
       },
-      changed: { loadAllowance: { amountCents: 6_000 } },
+      changes: [
+        { loadAllowance: { amountCents: 6_000 } },
+        { loadAllowance: undefined },
+        { salaryCents: 50_001 },
+        { commissionCents: 1 },
+        { personalCommissionCents: 1 },
+        { workDate: '2097-03-02' },
+        { staffMemberId: otherStaffId },
+      ],
       count: () =>
         prisma.staffCompensationAdjustment.count({
           where: { staffMemberId: staffId },
@@ -314,7 +358,7 @@ describeWithDatabase('Repeating a save through the running API', () => {
     },
   ];
 
-  describe.each(saves)('$name', ({ path, body, changed, count }) => {
+  describe.each(saves)('$name', ({ path, otherPath, body, changes, count }) => {
     it('is saved once when the same request is sent again', async () => {
       const request = { ...body, clientGeneratedId: newId() };
       const first = await post(path, request);
@@ -340,8 +384,10 @@ describeWithDatabase('Repeating a save through the running API', () => {
       const request = { ...body, clientGeneratedId: newId() };
       expect((await post(path, request)).status).toBe(201);
 
-      const other = await post(path, { ...request, ...changed });
-      expect(other).toEqual(reused);
+      for (const change of changes) {
+        expect(await post(path, { ...request, ...change })).toEqual(reused);
+      }
+      if (otherPath) expect(await post(otherPath, request)).toEqual(reused);
       expect(await count()).toBe(1);
     });
   });
@@ -566,6 +612,10 @@ describeWithDatabase('Repeating a save through the running API', () => {
 
       expect(await post(path, { ...request, productVariantId: mochaId })).toEqual(reused);
       expect(await post(path, { ...request, quantity: 2 })).toEqual(reused);
+      expect(await post(path, { ...request, discountKind: 'PWD' })).toEqual(reused);
+      expect(await post(path, { ...request, preferences: ['LESS_ICE'] })).toEqual(reused);
+      expect(await post(path, { ...request, preferenceNote: 'Hot' })).toEqual(reused);
+      expect(await post(path, { ...request, freeUpsizeCount: 1 })).toEqual(reused);
       expect(
         await post(`/orders/${other.clientGeneratedId}/lines`, request),
       ).toEqual(reused);
@@ -610,6 +660,26 @@ describeWithDatabase('Repeating a save through the running API', () => {
       expect(replies.map((reply) => reply.status)).toEqual([201, 201, 201]);
       expect(await quantities(order.clientGeneratedId)).toEqual({
         Latte: expected,
+      });
+    });
+
+    it('refuses the ID of a plus for a minus or for another line', async () => {
+      const order = await startOrder(3);
+      const lines = `/orders/${order.clientGeneratedId}/lines`;
+      const more = await post(lines, { productVariantId: mochaId });
+      const mocha = more.body.lines.find(
+        (line: { productVariantId: string }) => line.productVariantId === mochaId,
+      );
+      const request = { requestId: newId() };
+      await post(`${lines}/${order.lines[0].id}/increment`, request);
+
+      expect(
+        await post(`${lines}/${order.lines[0].id}/decrement`, request),
+      ).toEqual(reused);
+      expect(await post(`${lines}/${mocha.id}/increment`, request)).toEqual(reused);
+      expect(await quantities(order.clientGeneratedId)).toEqual({
+        Latte: 4,
+        Mocha: 1,
       });
     });
 
@@ -663,6 +733,8 @@ describeWithDatabase('Repeating a save through the running API', () => {
       await post('/orders', request);
       const other = { ...request, productVariantId: mochaId };
       expect(await post('/orders', other)).toEqual(reused);
+      expect(await post('/orders', { ...request, customerName: 'Ana' })).toEqual(reused);
+      expect(await post('/orders', { ...request, serviceType: 'TAKE_OUT' })).toEqual(reused);
       expect(await post('/orders', { ...other, requestId: newId() })).toEqual(reused);
       expect(await post('/orders', { ...request, clientGeneratedId: randomUUID() })).toEqual(reused);
       expect(await quantities(request.clientGeneratedId)).toEqual({ Latte: 1 });
