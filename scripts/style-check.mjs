@@ -10,17 +10,18 @@
  *   node scripts/style-check.mjs            check
  *   node scripts/style-check.mjs --lower    record lower numbers after a clean-up
  */
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(import.meta.dirname, '..');
 const listPath = path.join(root, 'scripts/style-check.json');
 
-/** Every rule, with the at-rules around it. Comments become spaces. */
+/** Every rule, with the at-rules around it. Comments and strings are blanked. */
 export function parseRules(source) {
-  const text = source.replace(/\/\*[\s\S]*?\*\//g, (comment) =>
-    comment.replace(/[^\n]/g, ' '),
+  const text = source.replace(
+    /\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g,
+    (found) => found.replace(/[^\n]/g, ' '),
   );
   const rules = [];
   const medias = [];
@@ -31,7 +32,7 @@ export function parseRules(source) {
     if (text[index] === '{') {
       const prelude = text.slice(from, index).trim().replace(/\s+/g, ' ');
       open.push({ prelude, start: index + 1 });
-      if (prelude.startsWith('@media')) {
+      if (/^@(media|container)/.test(prelude)) {
         medias.push({ condition: prelude, line: lineAt(index) });
       }
       from = index + 1;
@@ -39,6 +40,11 @@ export function parseRules(source) {
       const block = open.pop();
       if (!block) throw new Error(`Unmatched } on line ${lineAt(index)}`);
       if (!block.prelude.startsWith('@')) {
+        if (open.some((parent) => !parent.prelude.startsWith('@'))) {
+          throw new Error(
+            `Nested rule "${block.prelude}" on line ${lineAt(index)}. Write it as its own rule.`,
+          );
+        }
         rules.push({
           selector: block.prelude,
           body: text.slice(block.start, index),
@@ -61,13 +67,21 @@ export function collectValues(source) {
   const found = [];
   for (const { selector, body, line } of rules) {
     for (const [declaration, property, raw] of body.matchAll(
-      /(?<![\w-])(font-size|padding(?:-[a-z]+)*|min-height|height)\s*:\s*([^;]+)/g,
+      /(?<![\w-])(font-size|font|padding(?:-[a-z]+)*|(?:min-)?(?:height|block-size))\s*:\s*([^;]+)/gi,
     )) {
-      const value = raw.trim().replace(/\s+/g, ' ');
+      const value = raw
+        .replace(/!important/i, '')
+        .trim()
+        .replace(/\s+/g, ' ')
+        .replace(/(?<![\d.])0(?:px|rem|em)\b/g, '0');
       const at = line + body.slice(0, body.indexOf(declaration)).split('\n').length - 1;
-      if (property === 'font-size') {
+      const name = property.toLowerCase();
+      if (name === 'font') {
+        const size = /(?:^|\s)((?:[\d.]+(?:px|r?em|pt|%)|(?:var|clamp|calc)\())/.exec(value);
+        if (size) found.push(['text size', splitValue(value.slice(size.index).trim())[0].replace(/\/[^/)]*$/, ''), at]);
+      } else if (name === 'font-size') {
         found.push(['text size', value, at]);
-      } else if (property.startsWith('padding')) {
+      } else if (name.startsWith('padding')) {
         for (const part of splitValue(value)) found.push(['padding', part, at]);
       } else if (/button|btn/i.test(selector)) {
         found.push(['button height', value, at]);
@@ -79,6 +93,9 @@ export function collectValues(source) {
       /\((min-width|max-width):\s*([^)]+)\)/g,
     )) {
       found.push(['breakpoint', `${side} ${value.trim()}`, line]);
+    }
+    if (/[<>]|\((?:min-|max-)?(?:inline-size|device-width)|\(width\s*:/.test(condition)) {
+      found.push(['breakpoint', condition.replace(/^@\w+ /, ''), line]);
     }
   }
   return found;
@@ -144,11 +161,19 @@ export function checkStyles(sources, { allowed, legacy }) {
     const { rules } = parseRules(css);
     for (const { selector, body, line, parents } of rules) {
       if (
-        selector.includes(':hover') &&
-        !parents.some((parent) => parent.includes('(hover: hover)'))
+        selector.replace(/:not\([^)]*\)/g, '').includes(':hover') &&
+        !parents.some(
+          (parent) =>
+            /\(hover:\s*hover\)/.test(parent) && !/^@media not\b/.test(parent),
+        )
       ) {
         problems.push(
           `${file}:${line}: "${selector}" needs @media (hover: hover). An iPad keeps the hover look after a tap.`,
+        );
+      }
+      if (/--ui-[\w-]+\s*:/.test(body) && path.basename(file) !== 'ui.css') {
+        problems.push(
+          `${file}:${line}: "${selector}" changes the size of a shared part. Only ui.css sets --ui-* values.`,
         );
       }
       if (/color-mix\(\s*in oklch/.test(body)) {
@@ -200,4 +225,9 @@ function main() {
   console.log(`style-check: ${sources.length} stylesheets passed`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+) {
+  main();
+}
