@@ -265,6 +265,14 @@ export function validateTender(
   return { cashReceivedCents };
 }
 
+/** The reason tells the till to drop its draft, as for any deleted record. */
+function orderRemoved(): ConflictException {
+  return new ConflictException({
+    message: ORDER_REMOVED_MESSAGE,
+    reason: 'SAVED_ENTRY_REMOVED',
+  });
+}
+
 @Injectable()
 export class OrdersService {
   constructor(
@@ -1161,7 +1169,7 @@ export class OrdersService {
       order?.status === OrderStatus.PARKED &&
       (await this.hasVoid(order.id, client))
     ) {
-      throw new ConflictException(ORDER_REMOVED_MESSAGE);
+      throw orderRemoved();
     }
   }
 
@@ -1181,7 +1189,7 @@ export class OrdersService {
     transaction: Prisma.TransactionClient,
   ): Promise<void> {
     if (await this.hasVoid(saleId, transaction)) {
-      throw new ConflictException(ORDER_REMOVED_MESSAGE);
+      throw orderRemoved();
     }
   }
 
