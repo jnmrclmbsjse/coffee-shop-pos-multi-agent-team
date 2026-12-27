@@ -37,6 +37,8 @@ export interface SeedItemSpec {
   unit: string;
   countMethod: SeedCountMethod;
   critical: boolean;
+  /** A cup or lid that is compared with sales. */
+  reconciled?: boolean;
   /** NORMAL-day par level, or null for an item with no par settings at all. */
   par: SeedParLevel | null;
 }
@@ -182,7 +184,7 @@ export function seedInventoryItems(
           size: null,
           countMethod: spec.countMethod,
           critical: spec.critical,
-          reconciled: false,
+          reconciled: spec.reconciled ?? false,
           active: true,
         },
       });

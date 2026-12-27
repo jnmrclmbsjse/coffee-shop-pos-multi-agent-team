@@ -573,6 +573,7 @@ model ParLevel {
 // correctsStockCountId. Application code must not update or delete records.
 model StockCount {
   id                       String           @id @default(uuid()) @db.Uuid
+  clientGeneratedId        String?          @unique @map("client_generated_id") @db.Uuid
   locationId               String?          @map("location_id") @db.Uuid
   businessDate             DateTime         @map("business_date") @db.Date
   phase                    StockCountPhase
@@ -619,6 +620,7 @@ model StockCountLine {
 // used to derive a running stock balance.
 model StockMovement {
   id                      String        @id @default(uuid()) @db.Uuid
+  clientGeneratedId       String?       @unique @map("client_generated_id") @db.Uuid
   locationId              String?       @map("location_id") @db.Uuid
   businessDate            DateTime      @map("business_date") @db.Date
   inventoryItemId         String        @map("inventory_item_id") @db.Uuid

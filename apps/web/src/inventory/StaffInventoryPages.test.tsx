@@ -503,6 +503,7 @@ describe('staff inventory screens', () => {
       return call!;
     });
     expect(JSON.parse(String(post[1]!.body))).toEqual({
+      clientGeneratedId: expect.any(String),
       phase: 'open',
       submittedByStaffMemberId: activeStaff[0]!.id,
       shiftLeadStaffMemberId: null,
@@ -855,7 +856,7 @@ describe('staff inventory screens', () => {
     });
     expect(
       screen.getByText(
-        'This replaces the opening count you already submitted. Filling still uses the last closing count, not that opening count.',
+        'This corrects the latest opening count. Items you leave empty keep their earlier count.',
       ),
     ).toBeInTheDocument();
     await user.click(
@@ -884,6 +885,541 @@ describe('staff inventory screens', () => {
     expect(JSON.parse(String(post[1]!.body)).correctsStockCountId).toBe(
       'count-id',
     );
+  });
+
+  describe('a save whose reply was lost', () => {
+    const savedDifferently = (savedId = 'saved-count-id') =>
+      response(409, {
+        message: 'This entry was already saved, with different values.',
+        reason: 'ALREADY_SAVED_DIFFERENTLY',
+        savedId,
+      });
+    const savedCount = (quantity: number) => ({
+      id: 'saved-count-id',
+      locationId: null,
+      businessDate: '2026-07-30',
+      phase: 'close' as const,
+      submittedByStaffMemberId: activeStaff[0]!.id,
+      submittedByNameSnapshot: 'Maya Santos',
+      shiftLeadStaffMemberId: null,
+      shiftLeadNameSnapshot: null,
+      notes: null,
+      recordedAt: '2026-07-30T18:00:00.000Z',
+      lines: [
+        {
+          inventoryItemId: quantityItem.id,
+          itemName: quantityItem.name,
+          quantity,
+          level: null,
+          notes: null,
+        },
+      ],
+    });
+    const savedDelivery = {
+      id: 'movement-id',
+      locationId: null,
+      businessDate: '2026-07-30',
+      inventoryItemId: quantityItem.id,
+      itemName: quantityItem.name,
+      type: MovementType.DELIVERY,
+      quantity: 2,
+      recordedByStaffMemberId: null,
+      recordedByNameSnapshot: null,
+      reason: null,
+      recordedAt: '2026-07-30T09:00:00.000Z',
+    };
+
+    /** Answers each POST in turn; a null reply never arrives. */
+    function installReplies(
+      path: string,
+      replies: (Response | null)[],
+      newest: CountSheet['submittedCount'] = savedCount(9),
+      laterDay: CurrentOpenBusinessDay = openDay,
+      failedReloads = 0,
+    ) {
+      const posts: Record<string, unknown>[] = [];
+      fetchMock.mockImplementation(async (url, init) => {
+        const requested = new URL(String(url)).pathname;
+        if (requested === path && init?.method === 'POST') {
+          posts.push(JSON.parse(String(init.body)));
+          const reply = replies.shift();
+          if (!reply) throw new TypeError('Failed to fetch');
+          return reply;
+        }
+        const isReload = posts.length > 0;
+        if (isReload && failedReloads > 0) {
+          failedReloads -= 1;
+          return response(503);
+        }
+        if (requested === '/inventory/movements') {
+          return response(200, {
+            businessDay: isReload ? laterDay : openDay,
+            movements:
+              isReload && laterDay === openDay ? [savedDelivery] : [],
+          });
+        }
+        if (requested === '/inventory/counts/staff') {
+          return response(200, activeStaff);
+        }
+        return response(
+          200,
+          sheet(
+            'close',
+            [quantityItem, levelItem],
+            posts.length > 0 ? laterDay : openDay,
+            posts.length > 0 ? newest : null,
+          ),
+        );
+      });
+      return posts;
+    }
+
+    async function countCups(user: ReturnType<typeof userEvent.setup>) {
+      await user.type(await screen.findByLabelText(/Quantity for Cup/), '9');
+      await user.selectOptions(
+        screen.getByLabelText(/Submitted by/),
+        activeStaff[0]!.id,
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+    }
+
+    it('keeps the count and sends the same save again', async () => {
+      const posts = installReplies('/inventory/counts', [
+        null,
+        response(201, savedCount(9)),
+      ]);
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+
+      expect(
+        await screen.findByText(/We could not confirm that the count was saved/),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(9);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      expect(await screen.findByText('Count submitted')).toBeInTheDocument();
+      expect(posts[0]!.clientGeneratedId).toEqual(expect.any(String));
+      expect(posts[1]!.clientGeneratedId).toBe(posts[0]!.clientGeneratedId);
+    });
+
+    it('turns a changed count into a correction of the saved one', async () => {
+      const posts = installReplies('/inventory/counts', [
+        null,
+        savedDifferently(),
+        response(201, savedCount(8)),
+      ]);
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      const cups = screen.getByLabelText(/Quantity for Cup/);
+      await waitFor(() => expect(cups).toBeEnabled());
+      await user.clear(cups);
+      await user.type(cups, '8');
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      expect(
+        await screen.findByText(/An earlier try was saved, without your latest changes/),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(8);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      await waitFor(() => expect(posts).toHaveLength(3));
+      expect(posts[2]!.correctsStockCountId).toBe('saved-count-id');
+      expect(posts[2]!.lines).toEqual([
+        { inventoryItemId: quantityItem.id, quantity: 8, notes: null },
+      ]);
+      expect(posts[2]!.clientGeneratedId).not.toBe(posts[0]!.clientGeneratedId);
+    });
+
+    async function changeCupsTo(
+      user: ReturnType<typeof userEvent.setup>,
+      value: string,
+    ) {
+      const cups = screen.getByLabelText(/Quantity for Cup/);
+      await waitFor(() => expect(cups).toBeEnabled());
+      await user.clear(cups);
+      await user.type(cups, value);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+    }
+
+    it('shows a newer count from someone else before replacing it', async () => {
+      const posts = installReplies(
+        '/inventory/counts',
+        [null, savedDifferently(), response(201, savedCount(8))],
+        {
+          ...savedCount(30),
+          id: 'newer-count-id',
+          submittedByNameSnapshot: 'Bruno Reyes',
+        },
+      );
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      await changeCupsTo(user, '8');
+
+      expect(
+        await screen.findByText(
+          /Bruno Reyes saved a newer count after it \(Cup · 16 oz: 30\)\. Submit again only if your values should replace those/,
+        ),
+      ).toBeInTheDocument();
+      expect(posts).toHaveLength(2);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+      await waitFor(() => expect(posts).toHaveLength(3));
+      expect(posts[2]!.correctsStockCountId).toBe('newer-count-id');
+    });
+
+    it('says what was saved when the day closed between the tries', async () => {
+      installReplies('/inventory/counts', [null, savedDifferently()], null, noOpenDay);
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      await changeCupsTo(user, '8');
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'An earlier try was saved, but the business day has closed since then. Your latest changes were not saved.',
+      );
+      expect(screen.getByText(/No business day is open/)).toBeInTheDocument();
+    });
+
+    it('can still save when an earlier try belongs to an earlier day', async () => {
+      const posts = installReplies(
+        '/inventory/counts',
+        [null, savedDifferently(), response(201, savedCount(8))],
+        null,
+      );
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      await changeCupsTo(user, '8');
+      expect(
+        await screen.findByText(/saved for an earlier business day/),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(8);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      expect(await screen.findByText('Count submitted')).toBeInTheDocument();
+      expect(posts[2]!.clientGeneratedId).not.toBe(posts[0]!.clientGeneratedId);
+      expect(posts[2]!.correctsStockCountId).toBeNull();
+    });
+
+    const nextDay = { ...openDay, businessDate: '2026-07-31' };
+
+    it('warns before correcting a count of the next day', async () => {
+      installReplies(
+        '/inventory/counts',
+        [null, savedDifferently()],
+        {
+          ...savedCount(30),
+          id: 'next-day-count-id',
+          businessDate: '2026-07-31',
+          submittedByNameSnapshot: 'Bruno Reyes',
+        },
+        nextDay,
+      );
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      await changeCupsTo(user, '8');
+
+      expect(
+        await screen.findByText(
+          /saved for an earlier business day.*only if these values are for the day that is open now: they will correct the count that Bruno Reyes already saved/,
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('knows its own count when the page was opened the day before', async () => {
+      installReplies(
+        '/inventory/counts',
+        [null, savedDifferently()],
+        { ...savedCount(9), businessDate: '2026-07-31' },
+        nextDay,
+      );
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      await changeCupsTo(user, '8');
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(/without your latest changes/);
+      expect(alert).not.toHaveTextContent(/earlier business day/);
+    });
+
+    it.each([500, 502, 504])(
+      'does not claim that a count was not saved after a %s',
+      async (status) => {
+        const posts = installReplies('/inventory/counts', [
+          response(status, { message: 'Internal server error' }),
+          response(201, savedCount(9)),
+        ]);
+        const user = userEvent.setup();
+        renderPage(<ClosingCountPage />);
+        await countCups(user);
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          'We could not confirm that the count was saved. Your entries are still here. Submit again: it will not be saved twice.',
+        );
+        await user.click(
+          screen.getByRole('button', { name: 'Submit closing count' }),
+        );
+        expect(await screen.findByText('Count submitted')).toBeInTheDocument();
+        expect(posts[1]!.clientGeneratedId).toBe(posts[0]!.clientGeneratedId);
+      },
+    );
+
+    it('keeps the save id after a refused count', async () => {
+      const posts = installReplies('/inventory/counts', [
+        response(400, { message: 'Count level is invalid' }),
+        response(201, savedCount(9)),
+      ]);
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Count level is invalid',
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      await waitFor(() => expect(posts).toHaveLength(2));
+      expect(posts[1]!.clientGeneratedId).toBe(posts[0]!.clientGeneratedId);
+    });
+
+    it('loads the saved count on the next submit when the first load fails', async () => {
+      const posts = installReplies(
+        '/inventory/counts',
+        [null, savedDifferently(), savedDifferently()],
+        savedCount(9),
+        openDay,
+        1,
+      );
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      await changeCupsTo(user, '8');
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'An earlier try was saved, but it could not be loaded. Your latest changes were not saved. Submit again to load it.',
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      expect(
+        await screen.findByText(/Submit again to correct it/),
+      ).toBeInTheDocument();
+      expect(posts[2]!.clientGeneratedId).toBe(posts[0]!.clientGeneratedId);
+    });
+
+    it('uses a new save id for the count after a saved one', async () => {
+      const posts = installReplies('/inventory/counts', [
+        response(201, savedCount(9)),
+        response(201, savedCount(9)),
+      ]);
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      await user.click(
+        await screen.findByRole('button', {
+          name: 'Record another closing count',
+        }),
+      );
+      await countCups(user);
+
+      await waitFor(() => expect(posts).toHaveLength(2));
+      expect(posts[1]!.clientGeneratedId).not.toBe(posts[0]!.clientGeneratedId);
+    });
+
+    it.each([
+      ['the saved count', savedCount(9)],
+      ['a newer count', { ...savedCount(9), id: 'newer-count-id' }],
+    ])('names an item that was cleared, for %s', async (_label, newest) => {
+      installReplies('/inventory/counts', [null, savedDifferently()], newest);
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      const cups = screen.getByLabelText(/Quantity for Cup/);
+      await waitFor(() => expect(cups).toBeEnabled());
+      await user.clear(cups);
+      await user.click(
+        within(
+          screen.getByRole('group', { name: /Coffee beans/ }),
+        ).getByLabelText('Half'),
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      expect(
+        await screen.findByText(
+          /Enter the right count for Cup · 16 oz: an empty item keeps its saved value/,
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('sends the same delivery again, then a new id for the next one', async () => {
+      const posts = installReplies('/inventory/movements', [
+        null,
+        response(201, savedDelivery),
+        response(201, { ...savedDelivery, id: 'next-movement-id' }),
+      ]);
+      const user = userEvent.setup();
+      renderPage(<StockMovementsPage />);
+      const record = async () =>
+        user.click(screen.getByRole('button', { name: 'Record movement' }));
+      const fill = async () => {
+        await user.selectOptions(
+          await screen.findByLabelText(/^Item/),
+          quantityItem.id,
+        );
+        await user.type(screen.getByLabelText(/^Quantity/), '2');
+      };
+      await fill();
+      await record();
+      expect(
+        await screen.findByText(/We could not confirm that the movement was saved/),
+      ).toBeInTheDocument();
+      await record();
+      await screen.findByText(/Movement recorded/);
+      await fill();
+      await record();
+
+      await waitFor(() => expect(posts).toHaveLength(3));
+      const ids = posts.map((post) => post.clientGeneratedId);
+      expect(ids[1]).toBe(ids[0]);
+      expect(ids[2]).not.toBe(ids[0]);
+    });
+
+    it('shows the saved delivery when the entry was changed', async () => {
+      const posts = installReplies('/inventory/movements', [
+        null,
+        savedDifferently(savedDelivery.id),
+      ]);
+      const user = userEvent.setup();
+      renderPage(<StockMovementsPage />);
+      await user.selectOptions(
+        await screen.findByLabelText(/^Item/),
+        quantityItem.id,
+      );
+      const quantity = screen.getByLabelText(/^Quantity/);
+      await user.type(quantity, '2');
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+      await waitFor(() => expect(quantity).toBeEnabled());
+      await user.type(quantity, '0');
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+
+      expect(
+        await screen.findByText(/An earlier try was saved\. It is in the list below/),
+      ).toBeInTheDocument();
+      expect(quantity).toHaveValue(20);
+      expect(
+        within(screen.getByRole('table')).getByText('Cup'),
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+      await waitFor(() => expect(posts).toHaveLength(3));
+      expect(posts[2]!.clientGeneratedId).not.toBe(posts[1]!.clientGeneratedId);
+    });
+
+    async function recordChangedDelivery() {
+      const user = userEvent.setup();
+      renderPage(<StockMovementsPage />);
+      await user.selectOptions(
+        await screen.findByLabelText(/^Item/),
+        quantityItem.id,
+      );
+      const quantity = screen.getByLabelText(/^Quantity/);
+      await user.type(quantity, '2');
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+      await waitFor(() => expect(quantity).toBeEnabled());
+      await user.type(quantity, '0');
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+      return user;
+    }
+
+    it.each([
+      [
+        'the day has closed',
+        noOpenDay,
+        /An earlier try was saved, but the business day has closed since then\. Your latest changes were not saved/,
+      ],
+      [
+        'the next day is open',
+        nextDay,
+        /saved for an earlier business day, so it is not in the list below/,
+      ],
+    ])('says where the saved delivery is when %s', async (_label, day, text) => {
+      installReplies(
+        '/inventory/movements',
+        [null, savedDifferently(savedDelivery.id)],
+        null,
+        day,
+      );
+      await recordChangedDelivery();
+
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    });
+
+    it('loads the saved delivery on the next try when the first load fails', async () => {
+      const posts = installReplies(
+        '/inventory/movements',
+        [
+          null,
+          savedDifferently(savedDelivery.id),
+          savedDifferently(savedDelivery.id),
+        ],
+        null,
+        openDay,
+        1,
+      );
+      const user = await recordChangedDelivery();
+      expect(
+        await screen.findByText(/the list could not be loaded/),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+
+      expect(
+        await screen.findByText(/It is in the list below/),
+      ).toBeInTheDocument();
+      expect(posts[2]!.clientGeneratedId).toBe(posts[0]!.clientGeneratedId);
+    });
+
+    it('does not say that nothing was recorded when a field is empty', async () => {
+      installReplies('/inventory/movements', [response(504)]);
+      const user = userEvent.setup();
+      renderPage(<StockMovementsPage />);
+      await user.selectOptions(
+        await screen.findByLabelText(/^Item/),
+        quantityItem.id,
+      );
+      const quantity = screen.getByLabelText(/^Quantity/);
+      await user.type(quantity, '2');
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /We could not confirm that the movement was saved/,
+      );
+      await user.clear(quantity);
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /^Enter a quantity and try again\.$/,
+      );
+    });
   });
 
   it('defaults movement type to Delivery, switches to Wastage, and resets after save', async () => {

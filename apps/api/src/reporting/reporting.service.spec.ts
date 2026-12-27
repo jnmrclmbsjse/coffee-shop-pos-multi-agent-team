@@ -350,6 +350,66 @@ describe('ReportingService', () => {
     ]);
   });
 
+  it('lists a carried-over item note once, under the count that wrote it', async () => {
+    const prisma = createPrisma();
+    const line = (inventoryItemId: string, notes: string) => ({
+      inventoryItemId,
+      notes,
+      inventoryItem: { name: inventoryItemId },
+    });
+    const count = (
+      id: string,
+      lines: ReturnType<typeof line>[],
+      earlier: ReturnType<typeof line>[] | null,
+    ) => ({
+      id,
+      phase: 'OPEN',
+      notes: null,
+      submittedByNameSnapshot: id,
+      recordedAt: new Date('2026-08-17T00:00:00.000Z'),
+      correctsStockCountId: earlier && 'earlier',
+      corrects: earlier && { lines: earlier },
+      lines,
+    });
+    const cracked = line('cups', '2 cracked');
+    prisma.stockCount.findMany.mockResolvedValue([
+      count('first', [cracked], null),
+      count('same notes', [cracked], [cracked]),
+      count('new note', [line('cups', '3 cracked')], [cracked]),
+    ]);
+    const service = new ReportingService(
+      prisma as unknown as PrismaService,
+      {
+        findByBusinessDate: jest.fn().mockResolvedValue({
+          id: 'day-id',
+          locationId: null,
+          businessDate: new Date('2026-08-17T00:00:00.000Z'),
+          dayType: 'NORMAL',
+        }),
+      } as never,
+      { getForTradingDay: jest.fn().mockResolvedValue([]) } as never,
+      {
+        getStatusForDay: jest.fn().mockResolvedValue({
+          businessDay: { businessDate: '2026-08-17' },
+          hasCount: false,
+          rows: [],
+        }),
+      } as never,
+    );
+
+    const { countNotes } = await service.getDailyInventory('2026-08-17');
+
+    expect(
+      countNotes.map((note) => [
+        note.stockCountId,
+        note.itemNotes.map(({ notes }) => notes),
+      ]),
+    ).toEqual([
+      ['first', ['2 cracked']],
+      ['new note', ['3 cracked']],
+    ]);
+  });
+
   it('treats a note as inventory information on an otherwise empty day', async () => {
     const prisma = createPrisma();
     const day = {

@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -110,10 +111,48 @@ function itemSelectLabel(item: CountSheetItem): string {
 }
 
 function errorMessages(error: unknown, fallback: string): string[] {
-  if (error instanceof InventoryApiError && error.messages.length > 0) {
+  // A server or gateway failure can arrive after the save went through.
+  if (
+    error instanceof InventoryApiError &&
+    error.status < 500 &&
+    error.messages.length > 0
+  ) {
     return error.messages;
   }
   return [fallback];
+}
+
+function loadCountSheet(phase: StockCountPhase): Promise<CountSheet> {
+  return phase === 'open' ? getOpeningCountSheet() : getClosingCountSheet();
+}
+
+function countValueLabel(line: SubmittedStockCount['lines'][number]): string {
+  return line.level === null
+    ? String(line.quantity ?? '')
+    : LEVEL_LABELS[line.level];
+}
+
+/** An earlier try reached the server, but its reply never reached this page. */
+function isAlreadySaved(error: unknown): error is InventoryApiError {
+  return (
+    error instanceof InventoryApiError &&
+    error.reason === 'ALREADY_SAVED_DIFFERENTLY'
+  );
+}
+
+/**
+ * One id per save. A retry sends the same id, so the server returns the first
+ * record instead of saving a second one.
+ */
+function useSaveId() {
+  const ref = useRef<string | null>(null);
+  return {
+    isPending: () => ref.current !== null,
+    current: () => (ref.current ??= globalThis.crypto.randomUUID()),
+    renew: () => {
+      ref.current = null;
+    },
+  };
 }
 
 function useDocumentTitle(title: string) {
@@ -384,15 +423,15 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   const [fieldErrors, setFieldErrors] = useState<CountFieldErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [recordingAnother, setRecordingAnother] = useState(false);
+  const saveId = useSaveId();
+  const sentItemIds = useRef(new Set<string>());
   const signedInStaffMemberId = useSignedInStaffMemberId();
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setLoadError('');
-    const loadSheet =
-      phase === 'open' ? getOpeningCountSheet : getClosingCountSheet;
-    Promise.all([loadSheet(), listActiveInventoryStaff()])
+    Promise.all([loadCountSheet(phase), listActiveInventoryStaff()])
       .then(([nextSheet, nextStaff]) => {
         if (cancelled) return;
         setSheet(nextSheet);
@@ -511,12 +550,85 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   }
 
   function resetDraft() {
+    saveId.renew();
     setSubmittedBy(defaultStaffSelection(staff, signedInStaffMemberId));
     setShiftLead('');
     setNotes('');
     setCountDraft({ values: {}, fillState: {}, fillStatus: '' });
     setItemNotes({});
     setFieldErrors({});
+  }
+
+  // Staff changed the sheet after a try that was in fact saved. Keep what they
+  // typed, and say exactly what the next submit will do.
+  async function continueAfterSavedTry(
+    savedId: string | undefined,
+    countedDate: string | null,
+  ) {
+    let current: CountSheet;
+    try {
+      current = await loadCountSheet(phase);
+    } catch {
+      setFieldErrors({
+        lines:
+          'An earlier try was saved, but it could not be loaded. Your latest changes were not saved. Submit again to load it.',
+      });
+      return;
+    }
+    saveId.renew();
+    setSheet(current);
+    setRecordingAnother(current.submittedCount !== null);
+    setFieldErrors({ lines: savedTryMessage(current, savedId, countedDate) });
+  }
+
+  function savedTryMessage(
+    current: CountSheet,
+    savedId: string | undefined,
+    countedDate: string | null,
+  ): string {
+    if (!current.businessDay.isOpen) {
+      return 'An earlier try was saved, but the business day has closed since then. Your latest changes were not saved.';
+    }
+    const newest = current.submittedCount;
+    if (
+      newest === null ||
+      (newest.id !== savedId && current.businessDay.businessDate !== countedDate)
+    ) {
+      return `An earlier try was saved for an earlier business day. Your latest changes were not saved. Submit again only if these values are for the day that is open now${newest === null ? '' : `: they will correct the count that ${newest.submittedByNameSnapshot} already saved for it`}.`;
+    }
+    const sheetItems = new Map(current.items.map((item) => [item.id, item]));
+    const itemLabel = (line: SubmittedStockCount['lines'][number]) => {
+      const item = sheetItems.get(line.inventoryItemId);
+      return item ? itemSelectLabel(item) : line.itemName;
+    };
+    const typed = new Set(lines.map((line) => line.inventoryItemId));
+    const message: string[] = [];
+    if (newest.id === savedId) {
+      message.push(
+        'An earlier try was saved, without your latest changes. Submit again to correct it with the values shown here.',
+      );
+    } else {
+      const values = newest.lines
+        .filter((line) => typed.has(line.inventoryItemId))
+        .map((line) => `${itemLabel(line)}: ${countValueLabel(line)}`);
+      message.push(
+        `An earlier try was saved, without your latest changes. ${newest.submittedByNameSnapshot} saved a newer count after it${values.length > 0 ? ` (${values.join(', ')})` : ''}.`,
+        'Submit again only if your values should replace those.',
+      );
+    }
+    // An item left empty keeps its saved value, so a value that staff took out
+    // after an earlier try would come back without a word.
+    const cleared = newest.lines.filter(
+      (line) =>
+        sentItemIds.current.has(line.inventoryItemId) &&
+        !typed.has(line.inventoryItemId),
+    );
+    if (cleared.length > 0) {
+      message.push(
+        `Enter the right count for ${cleared.map(itemLabel).join(', ')}: an empty item keeps its saved value.`,
+      );
+    }
+    return message.join(' ');
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -553,7 +665,11 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
 
     setIsSubmitting(true);
     try {
+      // Any earlier try may be the one that was saved, so remember them all.
+      if (!saveId.isPending()) sentItemIds.current = new Set();
+      for (const line of lines) sentItemIds.current.add(line.inventoryItemId);
       const submitted = await submitStockCount({
+        clientGeneratedId: saveId.current(),
         phase,
         submittedByStaffMemberId: submittedBy,
         shiftLeadStaffMemberId: shiftLead || null,
@@ -569,11 +685,18 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       setRecordingAnother(false);
       resetDraft();
     } catch (error) {
+      if (isAlreadySaved(error)) {
+        await continueAfterSavedTry(
+          error.savedId,
+          sheet.businessDay.businessDate,
+        );
+        return;
+      }
       setFieldErrors(
         countServerErrors(
           errorMessages(
             error,
-            'No count was recorded. Check the sheet and try again.',
+            'We could not confirm that the count was saved. Your entries are still here. Submit again: it will not be saved twice.',
           ),
         ),
       );
@@ -612,15 +735,22 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
           title={pageName}
           description={
             phase === 'open'
-              ? 'Count the active Critical items before service begins.'
+              ? 'Count the critical items, cups and lids before service begins.'
               : 'Record the physical count for every active stock item.'
           }
         />
         {!sheet.businessDay.isOpen ? (
-          <NoOpenDay />
+          <>
+            {fieldErrors.lines && (
+              <p className="staff-inventory-message" role="alert">
+                {fieldErrors.lines}
+              </p>
+            )}
+            <NoOpenDay />
+          </>
         ) : isEmptyOpening ? (
           <div className="staff-inventory-blocking" role="status">
-            <p>No active Critical items.</p>
+            <p>No active critical items, cups or lids to count.</p>
           </div>
         ) : submitted ? (
           <ReadOnlyCount
@@ -637,6 +767,13 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
             noValidate
             onSubmit={handleSubmit}
           >
+            {recordingAnother && (
+              <p className="staff-inventory-message">
+                This corrects the latest{' '}
+                {phase === 'open' ? 'opening' : 'closing'} count. Items you
+                leave empty keep their earlier count.
+              </p>
+            )}
             {phase === 'open' &&
               (lastClosingCount ? (
                 <div className="staff-fill-source">
@@ -650,9 +787,8 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                       </span>
                       {recordingAnother && (
                         <span>
-                          This replaces the opening count you already submitted.
-                          Filling still uses the last closing count, not that opening
-                          count.
+                          Filling still uses the last closing count, not that
+                          opening count.
                         </span>
                       )}
                       <span className="staff-fill-rule">
@@ -1138,6 +1274,7 @@ export function StockMovementsPage() {
   const [items, setItems] = useState<CountSheetItem[]>([]);
   const [staff, setStaff] = useState<InventoryStaffOption[]>([]);
   const [draft, setDraft] = useState<MovementDraft>(EMPTY_MOVEMENT_DRAFT);
+  const saveId = useSaveId();
   const [loading, setLoading] = useState(true);
   const [loadVersion, setLoadVersion] = useState(0);
   const [loadError, setLoadError] = useState('');
@@ -1181,28 +1318,55 @@ export function StockMovementsPage() {
     setNotice('');
   }
 
+  async function showSavedMovement(savedId: string | undefined) {
+    let current: StockMovementList;
+    try {
+      current = await listStockMovements();
+    } catch {
+      setFormError(
+        'An earlier try was saved, but the list could not be loaded. Your latest changes were not saved. Record again to load the list.',
+      );
+      return;
+    }
+    saveId.renew();
+    setData(current);
+    setFormError(savedMovementMessage(current, savedId));
+  }
+
+  function savedMovementMessage(
+    current: StockMovementList,
+    savedId: string | undefined,
+  ): string {
+    if (!current.businessDay.isOpen) {
+      return 'An earlier try was saved, but the business day has closed since then. Your latest changes were not saved.';
+    }
+    if (!current.movements.some((movement) => movement.id === savedId)) {
+      return 'An earlier try was saved for an earlier business day, so it is not in the list below. Your latest changes were not saved. Record this only if it is a separate entry for the day that is open now.';
+    }
+    return 'An earlier try was saved. It is in the list below. Your latest changes were not saved. Record this only if it is a separate entry.';
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!data || isSubmitting) return;
     if (!draft.itemId) {
-      setFormError('No movement was recorded. Select an item and try again.');
+      setFormError('Select an item and try again.');
       return;
     }
     if (draft.quantity === '') {
-      setFormError('No movement was recorded. Enter a quantity and try again.');
+      setFormError('Enter a quantity and try again.');
       return;
     }
     const quantity = Number(draft.quantity);
     if (!Number.isInteger(quantity) || quantity < 0) {
-      setFormError(
-        'No movement was recorded. Quantity must be a whole number at or above zero.',
-      );
+      setFormError('Quantity must be a whole number at or above zero.');
       return;
     }
 
     setIsSubmitting(true);
     try {
       const movement = await createStockMovement({
+        clientGeneratedId: saveId.current(),
         inventoryItemId: draft.itemId,
         type: draft.type,
         quantity,
@@ -1213,13 +1377,18 @@ export function StockMovementsPage() {
         ...data,
         movements: [movement, ...data.movements],
       });
+      saveId.renew();
       setDraft(EMPTY_MOVEMENT_DRAFT);
       setNotice('Movement recorded. The form is ready for another entry.');
     } catch (error) {
+      if (isAlreadySaved(error)) {
+        await showSavedMovement(error.savedId);
+        return;
+      }
       setFormError(
         errorMessages(
           error,
-          'No movement was recorded. Check the form and try again.',
+          'We could not confirm that the movement was saved. Your entry is still here. Record it again: it will not be saved twice.',
         ).join(' '),
       );
     } finally {
@@ -1260,7 +1429,14 @@ export function StockMovementsPage() {
           description="Record stock changes between physical counts."
         />
         {!data.businessDay.isOpen ? (
-          <NoOpenDay />
+          <>
+            {formError && (
+              <p className="staff-inventory-message" role="alert">
+                {formError}
+              </p>
+            )}
+            <NoOpenDay />
+          </>
         ) : (
           <>
             <form
