@@ -810,9 +810,9 @@ async function itemRows(page: Page): Promise<string[][]> {
 
 /** Parse "₱1,234.56" back to integer cents so arithmetic can be asserted. */
 function toCents(money: string): number {
-  const match = /^₱(-?)([\d,]+)\.(\d{2})$/.exec(money.trim());
+  const match = /^(−?)₱([\d,]+)\.(\d{2})$/.exec(money.trim());
   if (!match) throw new Error(`Not a money value: ${JSON.stringify(money)}`);
-  const sign = match[1] === '-' ? -1 : 1;
+  const sign = match[1] === '−' ? -1 : 1;
   return sign * (Number(match[2]!.replace(/,/g, '')) * 100 + Number(match[3]));
 }
 
@@ -951,8 +951,8 @@ test.describe('Order History list (story #93)', () => {
     await expect(voided.nth(6)).toHaveText('₱250.00');
     await expect(voided.nth(7)).toHaveText('₱5.00');
     // Not the correcting record's negatives.
-    await expect(voided.nth(6)).not.toHaveText('₱-250.00');
-    await expect(voided.nth(7)).not.toHaveText('₱-5.00');
+    await expect(voided.nth(6)).not.toHaveText('−₱250.00');
+    await expect(voided.nth(7)).not.toHaveText('−₱5.00');
     // A void shows no completed timestamp even though the original has one.
     await expect(voided.nth(9)).toHaveText('—');
   });

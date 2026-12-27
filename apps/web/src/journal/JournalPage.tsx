@@ -28,7 +28,7 @@ import {
 } from './api';
 import { BulkAddPanel } from './BulkAddPanel';
 import { SuggestionSettingsDialog } from './SuggestionSettingsDialog';
-import { trapDialogFocus } from './dialog';
+import { trapDialogFocus } from '../ui/Dialog';
 import { amountForInput, currencyToCents } from './domain';
 
 type EntryKind = 'deposit' | 'withdrawal';

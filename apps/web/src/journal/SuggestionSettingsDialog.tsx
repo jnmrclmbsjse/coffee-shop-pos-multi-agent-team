@@ -23,7 +23,7 @@ import {
   currencyToCents,
   percentToBasisPoints,
 } from './domain';
-import { trapDialogFocus } from './dialog';
+import { trapDialogFocus } from '../ui/Dialog';
 
 type RateDraft = {
   rentPercent: string;

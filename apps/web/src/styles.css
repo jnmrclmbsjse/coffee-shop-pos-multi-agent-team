@@ -12218,26 +12218,6 @@ select:not([multiple])::-ms-expand {
   font-weight: 700;
 }
 
-.schedule-copy-text {
-  padding: var(--space-5);
-}
-
-.schedule-copy-text textarea {
-  width: 100%;
-  min-height: 240px;
-  padding: 9px 11px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--fg);
-  background: var(--surface);
-}
-
-.schedule-copy-text textarea:focus-visible {
-  outline: 0;
-  border-color: var(--focus);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 22%, transparent);
-}
-
 @media (max-width: 700px) {
   .employment-field-list li,
   .employment-field-actions {
