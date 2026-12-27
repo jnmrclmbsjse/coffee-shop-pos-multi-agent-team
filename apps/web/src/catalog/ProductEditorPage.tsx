@@ -31,6 +31,8 @@ import {
   Switch,
 } from './components';
 import { formatCentsAsPesosInput, parsePesosToCents } from './money';
+import { RecipeSection } from '../recipes/RecipeSection';
+import { confirmLeave } from '../ui/use-leave-warning';
 
 interface SizeDraft {
   key: string;
@@ -267,7 +269,7 @@ export function ProductEditorPage() {
     event.preventDefault();
     if (saving) return;
     const input = validate();
-    if (!input) return;
+    if (!input || !confirmLeave()) return;
 
     setSaving(true);
     setPageError('');
@@ -592,7 +594,7 @@ export function ProductEditorPage() {
                   className="catalog-field-help"
                   id="product-packaging-servings-help"
                 >
-                  Used only to count cups and lids. It does not change the
+                  Used to count cups, lids and ingredients. It does not change the
                   product price, discounts, tax, or order total.
                 </p>
               )}
@@ -883,6 +885,13 @@ export function ProductEditorPage() {
           </div>
         </aside>
       </div>
+      {id && original && (
+        <RecipeSection
+          key={id}
+          productId={id}
+          sizeIds={draft.sizes.flatMap((size) => size.id ?? [])}
+        />
+      )}
     </main>
   );
 }

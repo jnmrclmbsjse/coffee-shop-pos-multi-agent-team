@@ -18,6 +18,11 @@ import {
   StateBadge,
   Switch,
 } from './components';
+import {
+  type RecipeFilter,
+  RecipeFilters,
+  useRecipeTasks,
+} from '../recipes/RecipeFilters';
 
 type ActiveFilter = 'all' | 'active' | 'inactive';
 
@@ -29,6 +34,8 @@ export function ProductsPage() {
   const [categoryId, setCategoryId] = useState('');
   const [active, setActive] = useState<ActiveFilter>('all');
   const [sort, setSort] = useState<ProductListSort>('category');
+  const [recipeFilter, setRecipeFilter] = useState<RecipeFilter>('');
+  const recipeTasks = useRecipeTasks();
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
@@ -97,7 +104,12 @@ export function ProductsPage() {
     }
   }
 
-  const hasFilters = Boolean(search || categoryId || active !== 'all');
+  const hasFilters = Boolean(
+    search || categoryId || active !== 'all' || recipeFilter,
+  );
+  const shown = products.filter(({ id }) =>
+    recipeTasks.matches(id, recipeFilter),
+  );
 
   return (
     <main className="catalog-page">
@@ -172,11 +184,18 @@ export function ProductsPage() {
           </label>
         </div>
 
+        <RecipeFilters
+          tasks={recipeTasks}
+          productIds={products.map(({ id }) => id)}
+          value={recipeFilter}
+          onChange={setRecipeFilter}
+        />
+
         <div className="results-meta">
           <span>
             {loading
               ? 'Loading products…'
-              : `${products.length} ${products.length === 1 ? 'product' : 'products'}`}
+              : `${shown.length} ${shown.length === 1 ? 'product' : 'products'}`}
           </span>
           <span>Availability changes save immediately</span>
         </div>
@@ -197,7 +216,7 @@ export function ProductsPage() {
             <tbody>
               {loading ? (
                 <LoadingRows />
-              ) : products.length === 0 ? (
+              ) : shown.length === 0 ? (
                 <tr>
                   <td colSpan={5}>
                     <div className="catalog-empty">
@@ -219,6 +238,7 @@ export function ProductsPage() {
                             setSearch('');
                             setCategoryId('');
                             setActive('all');
+                            setRecipeFilter('');
                           }}
                         >
                           Clear filters
@@ -235,7 +255,7 @@ export function ProductsPage() {
                   </td>
                 </tr>
               ) : (
-                products.map((product) => (
+                shown.map((product) => (
                   <tr key={product.id}>
                     <td data-label="Category">{product.category.name}</td>
                     <td data-label="Product name">

@@ -61,6 +61,12 @@ enum StockBaseUnit {
   G
 }
 
+enum RecipeUse {
+  AMOUNT
+  NOT_USED
+  AMOUNT_MISSING
+}
+
 enum CountMethod {
   QUANTITY
   LEVEL
@@ -150,6 +156,7 @@ model User {
   employmentTypeChanges          StaffEmploymentTypeChange[]    @relation("StaffEmploymentTypeChangedBy")
   updatedStaffCustomFieldValues  StaffCustomFieldValue[]        @relation("StaffCustomFieldValueUpdatedBy")
   updatedScheduleWeeks           ScheduleWeek[]                  @relation("ScheduleWeekUpdatedBy")
+  recipeSaves                    RecipeSave[]
 
   @@map("users")
 }
@@ -481,6 +488,7 @@ model Product {
   updatedAt         DateTime         @updatedAt @map("updated_at")
   category          Category         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   variants          ProductVariant[]
+  recipeSaves       RecipeSave[]
 
   @@index([categoryId])
   @@map("products")
@@ -526,6 +534,7 @@ model ProductVariant {
   cupInventoryItem   InventoryItem? @relation("VariantCupInventoryItem", fields: [cupInventoryItemId], references: [id], onDelete: Restrict)
   lidInventoryItem   InventoryItem? @relation("VariantLidInventoryItem", fields: [lidInventoryItemId], references: [id], onDelete: Restrict)
   saleLines          SaleLine[]
+  recipeVersions     RecipeVersion[]
 
   @@unique([productId, name])
   @@index([cupInventoryItemId])
@@ -563,9 +572,62 @@ model InventoryItem {
   dayClosingLines    DayClosingLine[]
   cupProductVariants ProductVariant[] @relation("VariantCupInventoryItem")
   lidProductVariants ProductVariant[] @relation("VariantLidInventoryItem")
+  recipeLines        RecipeLine[]
 
   @@index([categoryId])
   @@map("inventory_items")
+}
+
+// Append-only: one save of a drink's recipe, for all its active sizes. An
+// earlier business day reads the newest save that had started by then
+// (ADR 0036).
+model RecipeSave {
+  id                String          @id @default(uuid()) @db.Uuid
+  clientGeneratedId String          @unique @map("client_generated_id") @db.Uuid
+  productId         String          @map("product_id") @db.Uuid
+  // 1 for the first save of the drink. Two owners cannot both save number 4.
+  number            Int
+  startsOn          DateTime        @map("starts_on") @db.Date
+  savedByUserId     String          @map("saved_by_user_id") @db.Uuid
+  savedAt           DateTime        @default(now()) @map("saved_at")
+  product           Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+  savedByUser       User            @relation(fields: [savedByUserId], references: [id], onDelete: Restrict)
+  versions          RecipeVersion[]
+
+  @@unique([productId, number])
+  @@map("recipe_saves")
+}
+
+// The recipe of one size. Only a size that was never sold can be deleted, and
+// its versions go with it.
+model RecipeVersion {
+  id               String         @id @default(uuid()) @db.Uuid
+  recipeSaveId     String         @map("recipe_save_id") @db.Uuid
+  productVariantId String         @map("product_variant_id") @db.Uuid
+  recipeSave       RecipeSave     @relation(fields: [recipeSaveId], references: [id], onDelete: Restrict)
+  productVariant   ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
+  lines            RecipeLine[]
+
+  @@unique([recipeSaveId, productVariantId])
+  @@index([productVariantId])
+  @@map("recipe_versions")
+}
+
+model RecipeLine {
+  id              String         @id @default(uuid()) @db.Uuid
+  recipeVersionId String         @map("recipe_version_id") @db.Uuid
+  inventoryItemId String         @map("inventory_item_id") @db.Uuid
+  use             RecipeUse
+  // Whole 240ths of a base unit, for one drink (ADR 0033).
+  amountParts     Int?           @map("amount_parts")
+  // The unit that the amount was entered in. The item can change later.
+  baseUnit        StockBaseUnit? @map("base_unit")
+  recipeVersion   RecipeVersion  @relation(fields: [recipeVersionId], references: [id], onDelete: Cascade)
+  inventoryItem   InventoryItem  @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+
+  @@unique([recipeVersionId, inventoryItemId])
+  @@index([inventoryItemId])
+  @@map("recipe_lines")
 }
 
 // Par quantities are non-monetary whole stock units. For quantity rows, the
