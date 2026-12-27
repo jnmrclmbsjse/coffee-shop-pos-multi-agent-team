@@ -52,6 +52,7 @@ describe('ReportingService', () => {
     latestCountedCents: 32_700,
     orderCount: 3n,
     varianceReason: 'Short — change error',
+    timesReopened: 1n,
   } as const;
 
   it('sums gross across every trading day row for the requested date', async () => {
@@ -544,6 +545,7 @@ describe('ReportingService', () => {
           actualCashCents: 32_700,
           varianceCents: -2_800,
           varianceReason: 'Short — change error',
+          timesReopened: 1,
         },
       ],
       topProducts: [
@@ -568,6 +570,7 @@ describe('ReportingService', () => {
           latestCountedCents: 32_700,
           orderCount: 0n,
           varianceReason: null,
+          timesReopened: 0n,
         },
       ])
       .mockResolvedValueOnce([]);
@@ -741,6 +744,7 @@ describe('ReportingService', () => {
       onlineSalesCents: 12_500,
       averageOrderValueCents: 12_500,
       cashTipsCents: 1_200,
+      timesReopened: 1,
     });
     expect(dashboard.salesTrend).toEqual([
       {
@@ -809,13 +813,14 @@ describe('ReportingService', () => {
           actualCashCents: null,
           varianceCents: null,
           varianceReason: null,
+          timesReopened: 2,
         },
       ],
     });
 
     expect(csv).toBe(
-      'Date,Status,Cash sales,Online sales,Gross,Tips,Cash in,Cash out,Cash expenses,Outstanding change,Expected cash,Actual cash,Variance,Variance reason\r\n' +
-        '2026-07-20,open,0.00,0.01,-0.50,1.05,-0.25,2.50,100.00,0.75,-89.44,,,\r\n',
+      'Date,Status,Cash sales,Online sales,Gross,Tips,Cash in,Cash out,Cash expenses,Outstanding change,Expected cash,Actual cash,Variance,Variance reason,Times reopened\r\n' +
+        '2026-07-20,open,0.00,0.01,-0.50,1.05,-0.25,2.50,100.00,0.75,-89.44,,,,2\r\n',
     );
   });
 
@@ -861,12 +866,13 @@ describe('ReportingService', () => {
             actualCashCents: cents(-500),
             varianceCents: cents(-500),
             varianceReason: reason,
+            timesReopened: 0,
           },
         ],
       });
 
       expect(csv.split('\r\n')[1]).toBe(
-        `2026-07-20,closed,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,-5.00,-5.00,${expected}`,
+        `2026-07-20,closed,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,-5.00,-5.00,${expected},0`,
       );
     },
   );
@@ -889,6 +895,7 @@ describe('ReportingService', () => {
       actualCashCents: cents(0),
       varianceCents: cents(0),
       varianceReason: null,
+      timesReopened: 0,
     };
 
     const csv = service.toCsv({
@@ -949,6 +956,7 @@ describe('ReportingService', () => {
       actualCashCents: cents(0),
       varianceCents: cents(0),
       varianceReason: null,
+      timesReopened: 0,
     };
 
     const csv = service.toCsv({

@@ -15,7 +15,7 @@ import type {
   DailyInventoryCountNote,
   DailyInventoryItemNote,
   DailyInventoryReport,
-  DailyReconciliation,
+  DailyReconciliationWithReopenings,
   ExpenseCategoryTotal,
   ExpenseReport,
   ExpenseReportItem,
@@ -29,8 +29,8 @@ import type {
   OrderHistoryPaymentMethod,
   OrderHistoryStatus,
   ProductSales,
-  ReportingDashboard,
-  SalesRangeReport,
+  ReportingDashboardWithReopenings,
+  SalesRangeReportWithReopenings,
   StaffOrderLedgerWithVoids,
   StaffOrderLedgerOrderWithVoid,
   OrderVoidRecord,
@@ -68,6 +68,7 @@ interface DailyAggregateRow {
   latestCountedCents: number | null;
   orderCount: DatabaseInteger;
   varianceReason: string | null;
+  timesReopened: DatabaseInteger;
 }
 
 interface ProductAggregateRow {
@@ -95,7 +96,7 @@ interface ExpenseReportRow {
   amended: boolean;
 }
 
-interface DailyReadModel extends DailyReconciliation {
+interface DailyReadModel extends DailyReconciliationWithReopenings {
   id: string;
   storedStatus: TradingDayStatus;
   orderCount: number;
@@ -298,7 +299,7 @@ export class ReportingService {
     }));
   }
 
-  async getDashboard(): Promise<ReportingDashboard> {
+  async getDashboard(): Promise<ReportingDashboardWithReopenings> {
     const to = shopDate(new Date());
     const from = shiftIsoDate(to, -13);
     const [days, topProducts, summaryDay] = await Promise.all([
@@ -307,7 +308,7 @@ export class ReportingService {
       this.loadSummaryDay(),
     ]);
 
-    let summary: ReportingDashboard['summary'] = null;
+    let summary: ReportingDashboardWithReopenings['summary'] = null;
     if (summaryDay) {
       const summaryRows = await this.loadDailyReadModel(
         toIsoDate(summaryDay.businessDate),
@@ -327,6 +328,7 @@ export class ReportingService {
             day.orderCount,
           ),
           cashTipsCents: day.tipsCents,
+          timesReopened: day.timesReopened,
         };
       }
     }
@@ -342,7 +344,7 @@ export class ReportingService {
     };
   }
 
-  async getReport(from: string, to: string): Promise<SalesRangeReport> {
+  async getReport(from: string, to: string): Promise<SalesRangeReportWithReopenings> {
     assertValidRange(from, to);
     const [days, topProducts] = await Promise.all([
       this.loadDailyReadModel(from, to),
@@ -381,6 +383,7 @@ export class ReportingService {
         actualCashCents: day.actualCashCents,
         varianceCents: day.varianceCents,
         varianceReason: day.varianceReason,
+        timesReopened: day.timesReopened,
       })),
       topProducts,
     };
@@ -609,7 +612,7 @@ export class ReportingService {
     };
   }
 
-  toCsv(report: SalesRangeReport): string {
+  toCsv(report: SalesRangeReportWithReopenings): string {
     const header = [
       'Date',
       'Status',
@@ -625,6 +628,7 @@ export class ReportingService {
       'Actual cash',
       'Variance',
       'Variance reason',
+      'Times reopened',
     ].join(',');
     const rows = [...report.dailyReconciliation].reverse().map((day) =>
       [
@@ -642,6 +646,7 @@ export class ReportingService {
         formatNullableCsvMoney(day.actualCashCents),
         formatNullableCsvMoney(day.varianceCents),
         formatCsvText(day.varianceReason),
+        day.timesReopened,
       ].join(','),
     );
 
@@ -774,7 +779,12 @@ export class ReportingService {
         ) AS "outstandingChangeCents",
         latest_count.counted_cents AS "latestCountedCents",
         COALESCE(sale.order_count, 0) AS "orderCount",
-        closing.variance_reason AS "varianceReason"
+        closing.variance_reason AS "varianceReason",
+        (
+          SELECT COUNT(*)
+          FROM day_reopenings AS reopening
+          WHERE reopening.trading_day_id = day.id
+        ) AS "timesReopened"
       FROM selected_days AS day
       LEFT JOIN payment_totals AS payment
         ON payment.trading_day_id = day.id
@@ -839,6 +849,7 @@ export class ReportingService {
         orderCount: databaseNumber(row.orderCount),
         ...reconciliation,
         varianceReason: row.varianceReason,
+        timesReopened: databaseNumber(row.timesReopened),
       };
     });
   }

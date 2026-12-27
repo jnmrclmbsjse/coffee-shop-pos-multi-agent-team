@@ -600,22 +600,22 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     const lines = csv.trim().split(/\r?\n/);
 
     expect(lines[0]).toBe(
-      'Date,Status,Cash sales,Online sales,Gross,Tips,Cash in,Cash out,Cash expenses,Outstanding change,Expected cash,Actual cash,Variance,Variance reason',
+      'Date,Status,Cash sales,Online sales,Gross,Tips,Cash in,Cash out,Cash expenses,Outstanding change,Expected cash,Actual cash,Variance,Variance reason,Times reopened',
     );
     expect(lines.slice(1)).toEqual([
-      `${DAY_BOUNDARY},closed,500.00,300.00,800.00,20.00,0.00,0.00,50.00,0.00,1470.00,1470.00,0.00,`,
-      `${DAY_FLOAT_ONLY},closed,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,2000.00,1950.00,-50.00,`,
-      `${DAY_ZERO_COUNT},closed,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,`,
-      `${DAY_TWO_COUNTS},closed,200.00,100.00,300.00,10.00,0.00,0.00,0.00,0.00,1210.00,1240.00,30.00,`,
+      `${DAY_BOUNDARY},closed,500.00,300.00,800.00,20.00,0.00,0.00,50.00,0.00,1470.00,1470.00,0.00,,0`,
+      `${DAY_FLOAT_ONLY},closed,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,2000.00,1950.00,-50.00,,0`,
+      `${DAY_ZERO_COUNT},closed,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,,0`,
+      `${DAY_TWO_COUNTS},closed,200.00,100.00,300.00,10.00,0.00,0.00,0.00,0.00,1210.00,1240.00,30.00,,0`,
       // Missing actual cash, variance and reason are EMPTY fields, never 0.00.
-      `${DAY_NO_COUNT},closed,130.00,0.00,130.00,0.00,0.00,0.00,0.00,0.00,630.00,,,`,
-      `${DAY_OPEN},open,450.00,400.00,850.00,30.00,0.00,0.00,25.00,0.00,1955.00,,,`,
+      `${DAY_NO_COUNT},closed,130.00,0.00,130.00,0.00,0.00,0.00,0.00,0.00,630.00,,,,0`,
+      `${DAY_OPEN},open,450.00,400.00,850.00,30.00,0.00,0.00,25.00,0.00,1955.00,,,,0`,
     ]);
 
-    // Variance reason was deliberately appended as column 14, so every earlier
+    // Newer columns are appended, Times reopened as column 15, so every earlier
     // column keeps its position. Cash float stays display-only, and rows stay
     // oldest-to-newest.
-    expect(lines[0]!.split(',')).toHaveLength(14);
+    expect(lines[0]!.split(',')).toHaveLength(15);
     expect(lines[0]).not.toContain('Cash float');
     expect(lines[1]!.split(',')[8]).toBe('50.00');
     await expect(page.getByRole('table', { name: 'Daily reconciliation' })).toContainText(

@@ -803,9 +803,9 @@ test('the reason recorded at close is what the administrator sees on Reports and
       chunks.push(Buffer.from(chunk));
     }
     const lines = Buffer.concat(chunks).toString('utf8').trim().split(/\r?\n/);
-    expect(lines[0]!.endsWith(',Variance,Variance reason')).toBe(true);
+    expect(lines[0]!.endsWith(',Variance,Variance reason,Times reopened')).toBe(true);
     expect(lines.slice(1)).toEqual([
-      `${date},closed,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,1000.00,995.00,-5.00,"${reason}"`,
+      `${date},closed,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,1000.00,995.00,-5.00,"${reason}",0`,
     ]);
   } finally {
     await adminContext.close();

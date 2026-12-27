@@ -1,6 +1,10 @@
 import type {
   CurrentOpenBusinessDay,
+  DailyReconciliation,
+  DashboardTradingDaySummary,
   DayClosing,
+  ReportingDashboard,
+  SalesRangeReport,
   TradingDayStatus,
 } from './domain.js';
 
@@ -53,3 +57,23 @@ export interface DayClosingHistory {
     payEntries: number;
   };
 }
+
+export interface TimesReopened {
+  /** 0 for a day that was closed only once, or never. */
+  timesReopened: number;
+}
+
+export type DailyReconciliationWithReopenings = DailyReconciliation &
+  TimesReopened;
+export type SalesRangeReportWithReopenings = Omit<
+  SalesRangeReport,
+  'dailyReconciliation'
+> & {
+  dailyReconciliation: DailyReconciliationWithReopenings[];
+};
+export type ReportingDashboardWithReopenings = Omit<
+  ReportingDashboard,
+  'summary'
+> & {
+  summary: (DashboardTradingDaySummary & TimesReopened) | null;
+};
