@@ -4,6 +4,7 @@ import { Field } from '../ui/Field';
 import { FilterBar } from '../ui/FilterBar';
 import { CutoffStepper } from './CutoffStepper';
 import type { CompensationDateRange } from './domain';
+import { StaffOptions } from './StaffOptions';
 
 export interface CompensationFilter extends CompensationDateRange {
   staffMemberId: string;
@@ -48,12 +49,7 @@ export function CompensationFilters({
             }
           >
             <option value="">All staff</option>
-            {staff.map((member) => (
-              <option value={member.id} key={member.id}>
-                {member.displayName}
-                {member.isActive ? '' : ' (inactive)'}
-              </option>
-            ))}
+            <StaffOptions staff={staff} />
           </select>
         )}
       </Field>

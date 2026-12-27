@@ -29,6 +29,7 @@ import {
   currencyToCents,
   formatCommissionRate,
 } from './money';
+import { StaffOptions } from './StaffOptions';
 
 interface EntryDraft {
   id?: string;
@@ -437,7 +438,7 @@ export function EntryDialog({
     const next: DraftErrors = {};
     if (!draft.id) {
       if (!draft.staffMemberId) {
-        next.staffMemberId = 'Choose an active staff member.';
+        next.staffMemberId = 'Choose a staff member.';
       }
       if (!draft.workDate) next.workDate = 'Choose a work date.';
       else if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.workDate)) {
@@ -591,7 +592,6 @@ export function EntryDialog({
             id="compensation-staffMemberId"
             label="Staff member"
             required
-            help="Only active staff members can be selected."
             error={errors.staffMemberId}
           >
             {(control) => (
@@ -603,14 +603,8 @@ export function EntryDialog({
                   changeDraft('staffMemberId', event.target.value)
                 }
               >
-                <option value="">Choose active staff</option>
-                {staff
-                  .filter((member) => member.isActive)
-                  .map((member) => (
-                    <option value={member.id} key={member.id}>
-                      {member.displayName}
-                    </option>
-                  ))}
+                <option value="">Choose a staff member</option>
+                <StaffOptions staff={staff} />
               </select>
             )}
           </Field>

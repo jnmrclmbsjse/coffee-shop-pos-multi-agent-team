@@ -1105,19 +1105,112 @@ describe('CompensationPage', () => {
     expect(rows[2]).toHaveTextContent('August 22, 2026₱0.00₱0.01₱0.01');
   });
 
-  it('offers a deactivated staff member when compensation history exists', async () => {
-    const inactiveEntry: StaffCompensationEntry = {
-      ...entry,
-      id: 'entry-2',
-      staffMemberId: 'staff-2',
-      staffMemberDisplayName: 'Omar Diaz',
-    };
-    renderPage([entry, inactiveEntry]);
+  it.each([
+    ['daily record', openAddForm, 'Add record', () => api.create],
+    ['adjustment', openAdjustmentForm, 'Add adjustment', () => api.adjustCreate],
+  ] as const)(
+    'PayForm_WithFormerStaff_ListsThemLast (%s)',
+    async (_form, open, save, request) => {
+      const [mara, omar] = staff as [StaffMember, StaffMember];
+      request().mockRejectedValue(new Error('offline'));
+      renderPage([entry], [], [omar, mara]);
+      const { user, dialog } = await open();
+      const select = within(dialog).getByLabelText(/Staff member/);
+      await within(dialog).findByRole('option', { name: 'Mara Santos' });
+      expect(
+        within(select)
+          .getAllByRole('option')
+          .map((option) => option.textContent),
+      ).toEqual([
+        'Choose a staff member',
+        'Mara Santos',
+        'Omar Diaz (No longer active)',
+      ]);
+      expect(select).toHaveValue('');
+
+      await user.selectOptions(select, omar.id);
+      for (const amount of within(dialog).getAllByLabelText(
+        /^(Salary amount|Amount)/,
+      )) {
+        await user.type(amount, '450');
+      }
+      const description = within(dialog).queryByLabelText('Description');
+      if (description) await user.type(description, 'Final pay');
+      await user.click(within(dialog).getByRole('button', { name: save }));
+      await waitFor(() =>
+        expect(request()).toHaveBeenCalledWith(
+          expect.objectContaining({ staffMemberId: omar.id }),
+        ),
+      );
+    },
+  );
+
+  it('PayslipStaff_WithRecordsInThePeriod_AreListed', async () => {
+    const [mara, omar] = staff as [StaffMember, StaffMember];
+    const former = (id: string, displayName: string) => ({
+      ...omar,
+      id,
+      displayName,
+    });
+    renderPage(
+      [],
+      [],
+      [omar, former('staff-3', 'Ana Reyes'), former('staff-4', 'Leo Cruz'), mara],
+    );
+    const inPeriod = (query: { from?: string; to?: string }, date: string) =>
+      (!query.from || query.from <= date) && (!query.to || date <= query.to);
+    // Omar has only an adjustment, Ana only pay, both in early August. Leo has none.
+    api.adjustList.mockImplementation(async (query) =>
+      inPeriod(query, '2026-08-14')
+        ? [{ ...advance, staffMemberId: omar.id, effectiveDate: '2026-08-14' }]
+        : [],
+    );
+    api.list.mockImplementation(async (query) =>
+      inPeriod(query, '2026-08-14') ? [{ ...entry, staffMemberId: 'staff-3' }] : [],
+    );
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Payslips' }));
+    const select = await screen.findByLabelText(/Staff member/);
+    const names = () =>
+      within(select)
+        .getAllByRole('option')
+        .slice(1)
+        .map((option) => option.textContent);
 
+    await waitFor(() =>
+      expect(names()).toEqual([
+        'Mara Santos',
+        'Omar Diaz (No longer active)',
+        'Ana Reyes (No longer active)',
+      ]),
+    );
+    expect(select).toHaveValue('staff-1');
+
+    await user.selectOptions(select, omar.id);
+    await user.click(screen.getByRole('button', { name: 'Next cutoff' }));
+    // The person already chosen stays; the others follow the period.
+    await waitFor(() =>
+      expect(names()).toEqual(['Mara Santos', 'Omar Diaz (No longer active)']),
+    );
+    expect(select).toHaveValue(omar.id);
+  });
+
+  it('PayslipStaff_WhenRecordsCannotLoad_SaysSo', async () => {
+    renderPage();
+    api.adjustList.mockRejectedValue(new Error('offline'));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Payslips' }));
     expect(
-      await screen.findByRole('option', { name: 'Omar Diaz (inactive)' }),
+      await screen.findByText(
+        'People who are no longer active could not be listed.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/Staff member/)).toHaveValue('staff-1');
+
+    api.adjustList.mockResolvedValue([{ ...advance, staffMemberId: 'staff-2' }]);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByRole('option', { name: 'Omar Diaz (No longer active)' }),
     ).toBeInTheDocument();
   });
 

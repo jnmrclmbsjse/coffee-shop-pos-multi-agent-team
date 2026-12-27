@@ -25,13 +25,18 @@ import {
   formatSubmissionTime,
   rangeError,
 } from '../reporting/format';
-import { CompensationApiError, getPayslip } from './api';
+import {
+  CompensationApiError,
+  getPayslip,
+  listCompensationAdjustments,
+  listCompensationEntries,
+} from './api';
 import { CutoffStepper } from './CutoffStepper';
 import { formatCommissionRate } from './money';
+import { activeFirst, StaffOptions } from './StaffOptions';
 
 interface PayslipViewProps {
   staff: StaffMember[];
-  staffMemberIdsWithEntries: ReadonlySet<string>;
   initialRange: { from: string; to: string };
 }
 
@@ -194,18 +199,24 @@ function personalCommissionRateMetadata(summary: PayslipSummary): string {
 
 export function PayslipView({
   staff,
-  staffMemberIdsWithEntries,
   initialRange,
 }: PayslipViewProps) {
+  const [staffMemberId, setStaffMemberId] = useState('');
+  const [idsInPeriod, setIdsInPeriod] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const [listFailed, setListFailed] = useState(false);
+  const [listRequest, setListRequest] = useState(0);
   const selectableStaff = useMemo(
     () =>
-      staff.filter(
+      activeFirst(staff).filter(
         (member) =>
-          member.isActive || staffMemberIdsWithEntries.has(member.id),
+          member.isActive ||
+          idsInPeriod.has(member.id) ||
+          member.id === staffMemberId,
       ),
-    [staff, staffMemberIdsWithEntries],
+    [idsInPeriod, staff, staffMemberId],
   );
-  const [staffMemberId, setStaffMemberId] = useState('');
   const [from, setFrom] = useState(initialRange.from);
   const [to, setTo] = useState(initialRange.to);
   const [staffError, setStaffError] = useState('');
@@ -243,6 +254,28 @@ export function PayslipView({
       setStaffMemberId(selectableStaff[0].id);
     }
   }, [selectableStaff, staffMemberId]);
+
+  useEffect(() => {
+    if (clientRangeError) return;
+    let current = true;
+    void Promise.all([
+      listCompensationEntries({ from, to }),
+      listCompensationAdjustments({ from, to }),
+    ])
+      .then(([entries, adjustments]) => {
+        if (!current) return;
+        setIdsInPeriod(
+          new Set([...entries, ...adjustments].map((row) => row.staffMemberId)),
+        );
+        setListFailed(false);
+      })
+      .catch(() => {
+        if (current) setListFailed(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [clientRangeError, from, listRequest, to]);
 
   async function generatePayslip(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -419,11 +452,21 @@ export function PayslipView({
         help="Review salary, commission, allowances, bonuses, advances, and net payable for an inclusive date range."
       >
         <form className="ui-panel-body" noValidate onSubmit={generatePayslip}>
+          {listFailed && (
+            <Notice
+              tone="danger"
+              title="People who are no longer active could not be listed."
+            >
+              <Button onClick={() => setListRequest((request) => request + 1)}>
+                Try again
+              </Button>
+            </Notice>
+          )}
           <div className="payslip-filter-fields">
             <Field
               id="payslip-staff"
               label="Staff member"
-              help="Includes active staff and deactivated staff with records."
+              help="Includes people who left, if they have records in these dates."
               error={staffError}
             >
               {(control) => (
@@ -440,12 +483,7 @@ export function PayslipView({
                   }}
                 >
                   <option value="">Choose staff member</option>
-                  {selectableStaff.map((member) => (
-                    <option value={member.id} key={member.id}>
-                      {member.displayName}
-                      {member.isActive ? '' : ' (inactive)'}
-                    </option>
-                  ))}
+                  <StaffOptions staff={selectableStaff} />
                 </select>
               )}
             </Field>

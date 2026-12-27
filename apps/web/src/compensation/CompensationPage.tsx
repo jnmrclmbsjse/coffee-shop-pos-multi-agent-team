@@ -1,5 +1,5 @@
 import type { StaffCompensationEntry, StaffMember } from '@coffee-shop/shared';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { shopDate } from '../reporting/format';
 import { listStaffMembers } from '../staff/api';
 import { Button } from '../ui/Button';
@@ -156,10 +156,6 @@ export function CompensationPage() {
   }
 
   const rows = datesRefused ? [] : entries;
-  const staffMemberIdsWithEntries = useMemo(
-    () => new Set((allEntries ?? []).map((entry) => entry.staffMemberId)),
-    [allEntries],
-  );
 
   return (
     <main className="ui-page compensation-page">
@@ -310,11 +306,7 @@ export function CompensationPage() {
         <AdjustmentsView staff={staff} initialRange={initialRange} />
       )}
       {section === 'payslips' && (
-        <PayslipView
-          staff={staff}
-          staffMemberIdsWithEntries={staffMemberIdsWithEntries}
-          initialRange={initialRange}
-        />
+        <PayslipView staff={staff} initialRange={initialRange} />
       )}
 
       {editing && (

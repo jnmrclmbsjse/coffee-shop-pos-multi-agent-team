@@ -19,6 +19,7 @@ import {
 import { adjustmentDescriptionPresets, adjustmentKindLabel } from './domain';
 import { errorText } from './EntryDialog';
 import { adjustmentAmountToCents, amountForInput } from './money';
+import { StaffOptions } from './StaffOptions';
 
 interface AdjustmentDraft {
   id?: string;
@@ -125,7 +126,7 @@ export function AdjustmentDialog({
   function validateDraft(): DraftErrors {
     const next: DraftErrors = {};
     if (!draft.id && !draft.staffMemberId) {
-      next.staffMemberId = 'Choose an active staff member.';
+      next.staffMemberId = 'Choose a staff member.';
     }
     if (!draft.effectiveDate) next.effectiveDate = 'Choose an effective date.';
     else if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.effectiveDate)) {
@@ -252,14 +253,8 @@ export function AdjustmentDialog({
                   changeDraft('staffMemberId', event.target.value)
                 }
               >
-                <option value="">Choose active staff</option>
-                {staff
-                  .filter((member) => member.isActive)
-                  .map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {member.displayName}
-                    </option>
-                  ))}
+                <option value="">Choose a staff member</option>
+                <StaffOptions staff={staff} />
               </select>
             )}
           </Field>

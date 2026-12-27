@@ -1145,7 +1145,7 @@ test('selecting Include load allowance makes the amount required and applies the
 
   await setAllowance(page, true);
   const save = modal.getByRole('button', { name: 'Add record' });
-  const error = modal.locator('#compensation-loadAllowance-error');
+  const error = modal.locator('#compensation-loadAllowanceAmount-error');
 
   for (const [value, message] of [
     ['', 'Enter an amount.'],
