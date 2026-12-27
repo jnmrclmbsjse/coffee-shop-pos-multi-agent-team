@@ -1,0 +1,84 @@
+.item-sizes {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.item-sizes-grid,
+.item-sizes-storage {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.item-sizes-storage {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: var(--space-3);
+}
+
+.item-sizes-storage legend {
+  margin-bottom: var(--space-1);
+  padding: 0;
+  color: var(--ink-soft);
+  font-size: var(--ui-label-text);
+  font-weight: 650;
+}
+
+.item-sizes-missing,
+.item-sizes-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.item-sizes-missing {
+  padding: var(--space-3);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius-sm);
+  color: var(--warn-ink);
+  background: var(--warn-surface);
+}
+
+.item-sizes-choice {
+  min-height: var(--touch-min);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.item-sizes-choice:has(input:checked) {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 6%, var(--surface));
+}
+
+.item-sizes-choice input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.item-sizes-choice > span {
+  display: grid;
+  gap: var(--space-1);
+  font-size: 14px;
+}
+
+.item-sizes-choice small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .item-sizes-grid,
+  .item-sizes-storage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

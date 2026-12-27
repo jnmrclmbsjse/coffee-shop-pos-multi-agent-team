@@ -1,3 +1,4 @@
+import type { StockItemSizes } from './item-sizes.js';
 import type { MoneyCents } from './money.js';
 
 export interface Product {
@@ -76,7 +77,7 @@ export interface StockCategorySummary extends StockCategory {
   itemCount: number;
 }
 
-export interface InventoryItem {
+export interface InventoryItem extends StockItemSizes {
   id: string;
   sku: string;
   name: string;

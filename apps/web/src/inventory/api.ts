@@ -11,6 +11,7 @@ import type {
   RestockStatusResult,
   StockLevel,
   StockCategorySummary,
+  StockItemSizes,
   StockMovementList,
   StockMovementListItem,
   SubmitStockCountInput,
@@ -24,7 +25,7 @@ export interface StockCategoryInput {
   active: boolean;
 }
 
-export interface InventoryItemInput {
+export interface InventoryItemInput extends Partial<StockItemSizes> {
   categoryId: string;
   name: string;
   unit: string;

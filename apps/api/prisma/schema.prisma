@@ -55,6 +55,12 @@ enum Role {
   STAFF
 }
 
+enum StockBaseUnit {
+  PIECE
+  ML
+  G
+}
+
 enum CountMethod {
   QUANTITY
   LEVEL
@@ -538,6 +544,16 @@ model InventoryItem {
   critical           Boolean          @default(false)
   reconciled         Boolean          @default(false)
   active             Boolean          @default(true)
+  // Item sizes, in whole base units (ADR 0033). The database checks which
+  // combinations are possible. A how-full item always counts unopened packs and
+  // the open one, so the two switches only matter for a counted item.
+  baseUnit            StockBaseUnit? @map("base_unit")
+  fullSize            Int?           @map("full_size")
+  packName            String?        @map("pack_name")
+  packSize            Int?           @map("pack_size")
+  storageByPack       Boolean        @default(false) @map("storage_by_pack")
+  openOneMeasured     Boolean        @default(false) @map("open_one_measured")
+  buyWhenStorageBelow Int?           @map("buy_when_storage_below")
   createdAt          DateTime         @default(now()) @map("created_at")
   updatedAt          DateTime         @updatedAt @map("updated_at")
   category           StockCategory    @relation(fields: [categoryId], references: [id], onDelete: Restrict)

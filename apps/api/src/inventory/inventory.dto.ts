@@ -11,6 +11,7 @@ import {
   IsUUID,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
   IsIn,
 } from 'class-validator';
@@ -18,10 +19,12 @@ import { Type } from 'class-transformer';
 import {
   CountMethod,
   MovementType,
+  StockBaseUnit,
   StockLevel,
 } from '@coffee-shop/shared';
 import type {
   CreateStockMovementInput,
+  StockItemSizes,
   SubmitStockCountInput,
   SubmitStockCountLineInput,
 } from '@coffee-shop/shared';
@@ -86,7 +89,41 @@ export class ReorderStockCategoriesDto {
   items!: ReorderStockCategoryItemDto[];
 }
 
-export class CreateInventoryItemDto {
+const isSent = (_: object, value: unknown): boolean => value !== undefined;
+
+// The ranges and combinations are in itemSizeProblems, for the API and the form.
+class ItemSizesDto implements Partial<StockItemSizes> {
+  @IsOptional()
+  @IsEnum(StockBaseUnit, { message: 'Choose pieces, ml or g.' })
+  baseUnit?: StockBaseUnit | null;
+
+  @IsOptional()
+  @IsInt({ message: 'The size of a full one must be a whole number.' })
+  fullSize?: number | null;
+
+  @IsOptional()
+  @Transform(optionalTrimmedString)
+  @IsString()
+  packName?: string | null;
+
+  @IsOptional()
+  @IsInt({ message: 'The size of a pack must be a whole number.' })
+  packSize?: number | null;
+
+  @ValidateIf(isSent)
+  @IsBoolean()
+  storageByPack?: boolean;
+
+  @ValidateIf(isSent)
+  @IsBoolean()
+  openOneMeasured?: boolean;
+
+  @IsOptional()
+  @IsInt({ message: 'The limit to buy more must be a whole number.' })
+  buyWhenStorageBelow?: number | null;
+}
+
+export class CreateInventoryItemDto extends ItemSizesDto {
   @IsUUID()
   categoryId!: string;
 
@@ -118,7 +155,7 @@ export class CreateInventoryItemDto {
   active = true;
 }
 
-export class UpdateInventoryItemDto {
+export class UpdateInventoryItemDto extends ItemSizesDto {
   @IsOptional()
   @IsUUID()
   categoryId?: string;

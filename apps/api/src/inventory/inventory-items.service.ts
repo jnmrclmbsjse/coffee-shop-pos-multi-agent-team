@@ -7,12 +7,16 @@ import {
 import {
   CountMethod as SharedCountMethod,
   DayType as SharedDayType,
+  itemSizeProblems,
+  NO_ITEM_SIZES,
   StockLevel as SharedStockLevel,
 } from '@coffee-shop/shared';
 import type {
   InventoryItem,
   InventoryItemOption,
   ParLevel,
+  StockBaseUnit as SharedStockBaseUnit,
+  StockItemSizes,
 } from '@coffee-shop/shared';
 import { CountMethod, DayType, Prisma, StockLevel } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -84,6 +88,7 @@ export class InventoryItemsService {
   async create(input: CreateInventoryItemDto): Promise<InventoryItem> {
     await this.requireCategory(input.categoryId);
     this.validateReconciled(input.reconciled, input.countMethod);
+    const sizes = this.mergeSizes(NO_ITEM_SIZES, input);
     const id = randomUUID();
     try {
       const item = await this.prisma.inventoryItem.create({
@@ -98,6 +103,7 @@ export class InventoryItemsService {
           critical: input.critical,
           reconciled: input.reconciled,
           active: input.active,
+          ...sizes,
         },
         include: inventoryItemInclude,
       });
@@ -129,6 +135,7 @@ export class InventoryItemsService {
     ) {
       await this.requireNeverCounted(id);
     }
+    this.mergeSizes(this.sizesOf(existing), input);
 
     try {
       const item = await this.prisma.inventoryItem.update({
@@ -280,6 +287,43 @@ export class InventoryItemsService {
     });
   }
 
+  private sizesOf(record: InventoryItemRecord): StockItemSizes {
+    return {
+      baseUnit: record.baseUnit as SharedStockBaseUnit | null,
+      fullSize: record.fullSize,
+      packName: record.packName,
+      packSize: record.packSize,
+      storageByPack: record.storageByPack,
+      openOneMeasured: record.openOneMeasured,
+      buyWhenStorageBelow: record.buyWhenStorageBelow,
+    };
+  }
+
+  // Values that were not sent keep the saved one, so an older caller that does
+  // not know sizes never changes them.
+  private mergeSizes(
+    saved: Readonly<StockItemSizes>,
+    sent: Partial<StockItemSizes>,
+  ): StockItemSizes {
+    const keep = <T>(value: T | undefined, otherwise: T): T =>
+      value === undefined ? otherwise : value;
+    const sizes: StockItemSizes = {
+      baseUnit: keep(sent.baseUnit, saved.baseUnit),
+      fullSize: keep(sent.fullSize, saved.fullSize),
+      packName: keep(sent.packName, saved.packName),
+      packSize: keep(sent.packSize, saved.packSize),
+      storageByPack: keep(sent.storageByPack, saved.storageByPack),
+      openOneMeasured: keep(sent.openOneMeasured, saved.openOneMeasured),
+      buyWhenStorageBelow: keep(
+        sent.buyWhenStorageBelow,
+        saved.buyWhenStorageBelow,
+      ),
+    };
+    const problem = itemSizeProblems(sizes)[0];
+    if (problem) throw new BadRequestException(problem);
+    return sizes;
+  }
+
   private validateReconciled(
     reconciled: boolean,
     countMethod: CountMethod | SharedCountMethod,
@@ -406,6 +450,7 @@ export class InventoryItemsService {
       critical: record.critical,
       reconciled: record.reconciled,
       active: record.active,
+      ...this.sizesOf(record),
       parLevels: record.parLevels.map((parLevel) =>
         this.toParLevel(parLevel),
       ),

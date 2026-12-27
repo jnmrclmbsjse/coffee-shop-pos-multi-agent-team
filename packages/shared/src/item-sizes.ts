@@ -1,0 +1,124 @@
+import { CountMethod } from './domain.js';
+
+/** What the amounts of an item are measured in. */
+export enum StockBaseUnit {
+  PIECE = 'PIECE',
+  ML = 'ML',
+  G = 'G',
+}
+
+/** Sizes are whole base units. The database has the same limits. */
+export const MAX_ITEM_SIZE = 1_000_000;
+export const MAX_PACK_NAME_LENGTH = 30;
+
+export interface StockItemSizes {
+  baseUnit: StockBaseUnit | null;
+  // What a full one holds: the bottle or bag of a how-full item, or one of the
+  // things a counted item counts. Empty for a counted piece means 1.
+  fullSize: number | null;
+  packName: string | null;
+  packSize: number | null;
+  // For counted items. How-full items always count unopened packs in storage.
+  storageByPack: boolean;
+  // For counted items. How-full items always say how full the open one is.
+  openOneMeasured: boolean;
+  // In whole packs or pieces, the same as storage is counted.
+  buyWhenStorageBelow: number | null;
+}
+
+export const NO_ITEM_SIZES: Readonly<StockItemSizes> = {
+  baseUnit: null,
+  fullSize: null,
+  packName: null,
+  packSize: null,
+  storageByPack: false,
+  openOneMeasured: false,
+  buyWhenStorageBelow: null,
+};
+
+export type SizedItem = StockItemSizes & { countMethod: CountMethod };
+
+export interface ItemSizeProblem {
+  field: keyof StockItemSizes;
+  reason: string;
+  message: string;
+}
+
+/** Everything that stops these sizes from being saved. Sizes may be incomplete. */
+export function itemSizeProblems(sizes: StockItemSizes): ItemSizeProblem[] {
+  const problems: ItemSizeProblem[] = [];
+  const add = (
+    field: keyof StockItemSizes,
+    reason: string,
+    message: string,
+  ) => problems.push({ field, reason, message });
+
+  for (const field of ['fullSize', 'packSize', 'buyWhenStorageBelow'] as const) {
+    const value = sizes[field];
+    if (
+      value !== null &&
+      (!Number.isInteger(value) || value < 1 || value > MAX_ITEM_SIZE)
+    ) {
+      add(
+        field,
+        'NOT_A_VALID_AMOUNT',
+        'Enter a whole number from 1 to 1,000,000.',
+      );
+    }
+  }
+  if (
+    sizes.baseUnit === null &&
+    (sizes.fullSize !== null || sizes.packSize !== null)
+  ) {
+    add(
+      'baseUnit',
+      'BASE_UNIT_REQUIRED',
+      'Choose what this item is measured in.',
+    );
+  }
+  if (sizes.packName !== null && sizes.packName.length > MAX_PACK_NAME_LENGTH) {
+    add(
+      'packName',
+      'PACK_NAME_TOO_LONG',
+      `Use a shorter pack name, ${MAX_PACK_NAME_LENGTH} letters at most.`,
+    );
+  }
+  if (sizes.packSize !== null && sizes.packName === null) {
+    add(
+      'packName',
+      'PACK_NAME_REQUIRED',
+      'Enter a name for the pack, for example can.',
+    );
+  }
+  if (
+    sizes.packSize === null &&
+    (sizes.packName !== null || sizes.storageByPack)
+  ) {
+    add('packSize', 'PACK_SIZE_REQUIRED', 'Enter how much one pack holds.');
+  }
+  if (sizes.openOneMeasured && sizes.fullSize === null) {
+    add('fullSize', 'FULL_SIZE_REQUIRED', 'Enter how much a full one holds.');
+  }
+  return problems;
+}
+
+export type MissingSize = 'BASE_UNIT' | 'FULL_SIZE' | 'PACK_SIZE';
+
+/** The sizes without which the counter and the storage cannot be added up. */
+export function missingSizes(item: SizedItem): MissingSize[] {
+  const isLevel = item.countMethod === CountMethod.LEVEL;
+  const countsPieces =
+    item.baseUnit === null || item.baseUnit === StockBaseUnit.PIECE;
+  const missing: MissingSize[] = [];
+  if (isLevel && item.baseUnit === null) missing.push('BASE_UNIT');
+  if (
+    item.fullSize === null &&
+    (isLevel || item.openOneMeasured || !countsPieces)
+  ) {
+    missing.push('FULL_SIZE');
+  }
+  if (item.packSize === null && (isLevel || item.storageByPack)) {
+    missing.push('PACK_SIZE');
+  }
+  return missing;
+}
