@@ -85,6 +85,7 @@ describe('SalesService active cashier selection', () => {
         staffMemberId,
         undefined,
         selectedByUserId,
+        { address: '203.0.113.9', knownDeviceToken: null },
       ),
     ).resolves.toEqual({ id: staffMemberId, displayName: 'Alex Rivera' });
     expect(authService.authorizeCashierPin).not.toHaveBeenCalled();
@@ -112,12 +113,13 @@ describe('SalesService active cashier selection', () => {
       staffMemberId,
       '1234',
       selectedByUserId,
+      { address: '203.0.113.9', knownDeviceToken: null },
     );
 
     expect(authService.authorizeCashierPin).toHaveBeenCalledWith(
       staffMemberId,
       '1234',
-      deviceId,
+      { address: '203.0.113.9', knownDeviceToken: null },
     );
     expect(authService.authorizeCashierPin.mock.invocationCallOrder[0]).toBeLessThan(
       cashierSelectionService.appendSelection.mock.invocationCallOrder[0]!,
@@ -142,6 +144,7 @@ describe('SalesService active cashier selection', () => {
         staffMemberId,
         '1234',
         selectedByUserId,
+        { address: '203.0.113.9', knownDeviceToken: null },
       ),
     ).rejects.toEqual(new BadRequestException(CASHIER_UNAVAILABLE_MESSAGE));
     expect(authService.authorizeCashierPin).not.toHaveBeenCalled();
@@ -162,6 +165,7 @@ describe('SalesService active cashier selection', () => {
         'not-a-uuid',
         '1234',
         selectedByUserId,
+        { address: '203.0.113.9', knownDeviceToken: null },
       ),
     ).rejects.toEqual(new BadRequestException(CASHIER_UNAVAILABLE_MESSAGE));
     expect(prisma.staffMember.findUnique).not.toHaveBeenCalled();
@@ -188,6 +192,7 @@ describe('SalesService active cashier selection', () => {
         staffMemberId,
         'bad',
         selectedByUserId,
+        { address: '203.0.113.9', knownDeviceToken: null },
       ),
     ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(cashierSelectionService.appendSelection).not.toHaveBeenCalled();
@@ -207,6 +212,7 @@ describe('SalesService active cashier selection', () => {
       staffMemberId,
       undefined,
       selectedByUserId,
+      { address: '203.0.113.9', knownDeviceToken: null },
     );
     await expect(
       service.clearCashier(deviceId, selectedByUserId),

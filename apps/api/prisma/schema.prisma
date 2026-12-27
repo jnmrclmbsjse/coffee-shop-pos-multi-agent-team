@@ -801,6 +801,7 @@ model Sale {
   @@unique([tradingDayId, dayOrderNumber])
   @@index([locationId, recordedAt])
   @@index([tradingDayId])
+  @@index([correctsSaleId])
   @@map("sales")
 }
 
@@ -837,5 +838,6 @@ model SaleLine {
   sale                      Sale             @relation(fields: [saleId], references: [id], onDelete: Restrict)
   productVariant            ProductVariant   @relation(fields: [productVariantId], references: [id], onDelete: Restrict)
 
+  @@index([saleId])
   @@map("sale_lines")
 }

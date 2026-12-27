@@ -115,7 +115,7 @@ export class SchedulingService {
     if (!this.editable(weekStart))
       throw new ForbiddenException({
         reason: 'SCHEDULE_WEEK_READ_ONLY',
-        message: 'Only this week and next week can be changed',
+        message: 'Only this week and next week can be changed.',
       });
     const validDates = new Set(
       Array.from({ length: 7 }, (_, i) => this.addDays(weekStart, i)),
@@ -125,11 +125,11 @@ export class SchedulingService {
         day.shifts.map((shift) => shift.staffMemberId),
       ),
     );
-    const activeStaff = await this.prisma.staffMember.findMany({
-      where: { id: { in: [...staffIds] }, isActive: true },
-      select: { id: true },
+    const staff = await this.prisma.staffMember.findMany({
+      where: { id: { in: [...staffIds] } },
+      select: { id: true, displayName: true, isActive: true },
     });
-    const activeIds = new Set(activeStaff.map((staff) => staff.id));
+    const staffById = new Map(staff.map((person) => [person.id, person]));
     const seenDates = new Set<string>();
     for (const day of input.days) {
       if (!validDates.has(day.date))
@@ -145,10 +145,11 @@ export class SchedulingService {
       seenDates.add(day.date);
       const seen = new Set<string>();
       for (const shift of day.shifts) {
-        if (!activeIds.has(shift.staffMemberId))
+        const person = staffById.get(shift.staffMemberId);
+        if (!person?.isActive)
           throw new BadRequestException({
             field: 'staffMemberId',
-            message: 'Staff member must exist and be active',
+            message: `${person?.displayName ?? 'Someone in this week'} is no longer active. Set their days to Off, then save again.`,
           });
         if (seen.has(shift.staffMemberId))
           throw new ConflictException({
@@ -222,7 +223,7 @@ export class SchedulingService {
         throw new ConflictException({
           reason: 'SCHEDULE_WEEK_CONFLICT',
           message:
-            'This week was saved by someone else at the same time. Reload and try again.',
+            'Someone else saved this week at the same time. Save again to replace their version with yours.',
         });
       }
       throw error;

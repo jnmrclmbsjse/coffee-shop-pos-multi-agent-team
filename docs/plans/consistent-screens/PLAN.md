@@ -194,6 +194,7 @@ The three Take Order phases share one value score, 7. Journal and stock counts s
 | --- | --- | --- | --- | --- |
 | Every button and colour reads correctly | none yet | [517](https://github.com/jnmrclmbsjse/coffee-shop-pos-multi-agent-team/pull/517) | no | Built and reviewed twice: approved on 27 Dec 2026. Merged on 27 Dec 2026. Not yet checked in Safari or on the iPad. [Before and after pictures](before-after/1-buttons-and-colours.html). |
 | The shared basics exist | none yet | [519](https://github.com/jnmrclmbsjse/coffee-shop-pos-multi-agent-team/pull/519) | no | Built and reviewed twice: approved on 27 Dec 2026. `pnpm check` passes. Browser run: no new failures. Not yet checked in Safari or on the iPad. [Before and after pictures](before-after/2-shared-basics.html). |
+| The schedule fits one page | none yet | [522](https://github.com/jnmrclmbsjse/coffee-shop-pos-multi-agent-team/pull/522) | no | Built and reviewed twice: approved on 28 Dec 2026. `pnpm check` passes. `e2e/schedule-week.spec.ts` passes. Not yet checked in Safari or on the iPad. [Before and after pictures](before-after/3-schedule.html). |
 
 ### Proposed: a dark mode
 

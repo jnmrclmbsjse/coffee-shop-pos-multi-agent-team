@@ -687,7 +687,9 @@ export class ReportingService {
           trading_day_id,
           COALESCE(SUM(cash_tip_cents), 0) AS tips_cents,
           COUNT(*) FILTER (
-            WHERE kind = 'PURCHASE' AND sale.status = 'COMPLETED'
+            WHERE kind = 'PURCHASE'
+              AND sale.status = 'COMPLETED'
+              AND NOT ${voidedOnOwnDaySql}
           ) AS order_count
         FROM sales AS sale
         INNER JOIN selected_days AS selected_day
@@ -726,7 +728,12 @@ export class ReportingService {
         FROM sales AS sale
         INNER JOIN selected_days AS selected_day
           ON selected_day.id = sale.trading_day_id
-        WHERE sale.change_settled_at IS NULL
+        WHERE (
+            sale.change_settled_at IS NULL
+            -- Paid from a later day's drawer: this day closed still holding it.
+            OR sale.change_settled_at > selected_day.closed_at
+          )
+          AND NOT ${voidedOnOwnDaySql}
         GROUP BY sale.trading_day_id
       )
       SELECT
@@ -828,7 +835,24 @@ export class ReportingService {
         SUM(
           CASE
             WHEN variant.cup_inventory_item_id IS NULL THEN 0
-            ELSE line.quantity * line.packaging_servings_snapshot
+            -- Older void lines did not copy the servings of the sale they
+            -- reverse. Read them from that sale when no line there matches.
+            ELSE line.quantity * COALESCE(
+              (
+                SELECT CASE
+                  WHEN BOOL_OR(
+                    reversed.packaging_servings_snapshot
+                      = line.packaging_servings_snapshot
+                  ) THEN line.packaging_servings_snapshot
+                  ELSE MAX(reversed.packaging_servings_snapshot)
+                END
+                FROM sale_lines AS reversed
+                WHERE sale.kind = 'VOID'
+                  AND reversed.sale_id = sale.corrects_sale_id
+                  AND reversed.product_variant_id = line.product_variant_id
+              ),
+              line.packaging_servings_snapshot
+            )
           END
         ) AS "cupsSold",
         SUM(line.line_total_cents) AS "revenueCents"
@@ -857,6 +881,18 @@ export class ReportingService {
     }));
   }
 }
+
+/**
+ * A same-day void nets the order's money to zero on that day, so the order must
+ * not count there either. A void on a later day leaves the first day as closed.
+ */
+const voidedOnOwnDaySql = Prisma.sql`EXISTS (
+  SELECT 1
+  FROM sales AS voiding
+  WHERE voiding.kind = 'VOID'
+    AND voiding.corrects_sale_id = sale.id
+    AND voiding.trading_day_id = sale.trading_day_id
+)`;
 
 function orderHistoryCte(businessDayId?: string): Prisma.Sql {
   const dayScope =

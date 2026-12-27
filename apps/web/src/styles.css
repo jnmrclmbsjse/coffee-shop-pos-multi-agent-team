@@ -12138,95 +12138,10 @@ select:not([multiple])::-ms-expand {
   border-bottom: 1px solid var(--border);
 }
 
-.schedule-toolbar,
-.schedule-tabs {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.schedule-toolbar {
-  justify-content: space-between;
-  margin: var(--space-4) 0;
-}
-
-.schedule-tabs button {
-  padding: var(--space-3) var(--space-4);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-}
-
-.schedule-tabs button[aria-current='page'] {
-  border-color: var(--accent);
-  font-weight: 700;
-}
-
-.schedule-grid {
-  display: grid;
-  /* 17rem keeps both 12-hour time fields ("07:00 AM") readable side by side. */
-  grid-template-columns: repeat(7, minmax(17rem, 1fr));
-  gap: var(--space-4);
-  overflow-x: auto;
-  padding-bottom: var(--space-4);
-}
-
-.schedule-day-card {
-  min-width: 0;
-  padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-
-.schedule-shifts {
-  display: grid;
-  gap: var(--space-3);
-  margin: var(--space-3) 0;
-}
-
-/* Staff on line 1, start and end side by side on line 2, then a full-width
-   Remove, so every shift in every day card has the same shape. */
-.schedule-shift {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
-}
-
-.schedule-shift .catalog-field,
-.schedule-shift .catalog-field input {
-  min-width: 0;
-}
-
-/* Half a day card wide: "08:00 AM" and its clock icon need the room. */
-.schedule-shift .catalog-field input {
-  padding-inline: var(--space-2);
-  font-size: 14px;
-}
-
-.schedule-shift > .schedule-shift-staff,
-.schedule-shift > .catalog-button,
-.schedule-shift > p {
-  grid-column: 1 / -1;
-}
-
-.schedule-shift > p {
-  margin: 0;
-}
-
-.schedule-unsaved {
-  font-weight: 700;
-}
-
 @media (max-width: 700px) {
   .employment-field-list li,
   .employment-field-actions {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .schedule-grid {
-    grid-template-columns: 1fr;
-    overflow: visible;
   }
 }
