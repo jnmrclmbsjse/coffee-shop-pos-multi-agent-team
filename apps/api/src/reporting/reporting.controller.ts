@@ -12,7 +12,7 @@ import type {
   DailyInventoryReport,
   ExpenseReport,
   ReportingDashboard,
-  OrderHistoryDetail,
+  OrderHistoryDetailWithTip,
   OrderHistoryList,
   ProductSales,
   SalesRangeReport,
@@ -91,7 +91,7 @@ export class ReportingController {
   @Get('order-history/:id')
   orderHistoryDetail(
     @Param('id', ParseUUIDPipe) id: string,
-  ): Promise<OrderHistoryDetail> {
+  ): Promise<OrderHistoryDetailWithTip> {
     return this.reportingService.getOrderHistoryDetail(id);
   }
 }

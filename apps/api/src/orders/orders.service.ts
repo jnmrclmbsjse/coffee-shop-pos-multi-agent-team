@@ -612,8 +612,8 @@ export class OrdersService {
         this.salesService.activeCashier(input.deviceId, transaction),
       ]);
 
-      // The refund includes withheld change, so nothing stays owed on a voided
-      // order. A cash tip is not refunded and stays in the drawer.
+      // The refund includes the cash tip and withheld change, so nothing stays
+      // owed on a voided order.
       if (original.changeOwedCents > 0 && original.changeSettledAt === null) {
         await this.payOwedChange(
           transaction,
@@ -642,7 +642,7 @@ export class OrdersService {
           freeUpsizeCents: -original.freeUpsizeCents,
           taxCents: -original.taxCents,
           totalCents: -original.totalCents,
-          cashTipCents: 0,
+          cashTipCents: -original.cashTipCents,
           voidReason: input.voidReason.trim(),
           lines: {
             create: original.lines.map((line) => ({

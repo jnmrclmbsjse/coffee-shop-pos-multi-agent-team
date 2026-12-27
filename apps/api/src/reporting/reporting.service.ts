@@ -21,7 +21,7 @@ import type {
   ExpenseReportItem,
   LinePreference,
   MoneyCents,
-  OrderHistoryDetail,
+  OrderHistoryDetailWithTip,
   OrderHistoryLine,
   OrderHistoryList,
   OrderHistoryListItem,
@@ -31,8 +31,7 @@ import type {
   ProductSales,
   ReportingDashboard,
   SalesRangeReport,
-  StaffOrderLedger,
-  StaffOrderLedgerOrder,
+  StaffOrderLedgerWithTips,
   StaffOrderLedgerQuery,
 } from '@coffee-shop/shared';
 import {
@@ -120,6 +119,7 @@ interface OrderHistoryBaseRow {
 }
 
 interface OrderHistoryDetailRow extends OrderHistoryBaseRow {
+  tipReturnedCents: number | null;
   cashierNameSnapshot: string | null;
   cashPortionCents: DatabaseInteger;
   onlinePortionCents: DatabaseInteger;
@@ -550,7 +550,7 @@ export class ReportingService {
     };
   }
 
-  async getOrderHistoryDetail(id: string): Promise<OrderHistoryDetail> {
+  async getOrderHistoryDetail(id: string): Promise<OrderHistoryDetailWithTip> {
     const rows = await this.prisma.$queryRaw<OrderHistoryDetailRow[]>(
       Prisma.sql`
         ${orderHistoryCte()}
@@ -572,7 +572,7 @@ export class ReportingService {
   async getStaffOrderLedger(
     businessDayId: string,
     query: StaffOrderLedgerQuery,
-  ): Promise<StaffOrderLedger> {
+  ): Promise<StaffOrderLedgerWithTips> {
     const day = await this.prisma.tradingDay.findUnique({
       where: { id: businessDayId },
       select: { id: true },
@@ -921,6 +921,7 @@ function orderHistoryCte(businessDayId?: string): Prisma.Sql {
         sale.completed_at,
         COALESCE(correction.has_correction, FALSE) AS has_correction,
         correction.void_reason,
+        correction.tip_returned_cents,
         EXISTS (
           SELECT 1
           FROM sale_payments AS payment
@@ -938,7 +939,8 @@ function orderHistoryCte(businessDayId?: string): Prisma.Sql {
       LEFT JOIN LATERAL (
         SELECT
           TRUE AS has_correction,
-          correcting_sale.void_reason
+          correcting_sale.void_reason,
+          -correcting_sale.cash_tip_cents AS tip_returned_cents
         FROM sales AS correcting_sale
         WHERE correcting_sale.kind = 'VOID'
           AND correcting_sale.corrects_sale_id = sale.id
@@ -971,6 +973,7 @@ function orderHistoryExpandedColumns(): Prisma.Sql {
     history.completed_at AS "completedAt",
     history.has_correction AS "hasCorrection",
     history.void_reason AS "voidReason",
+    history.tip_returned_cents AS "tipReturnedCents",
     history.has_cash AS "hasCash",
     history.has_online AS "hasOnline",
     COALESCE(
@@ -1168,7 +1171,7 @@ function toOrderHistoryListItem(
 
 function toOrderHistoryDetail(
   row: OrderHistoryDetailRow,
-): OrderHistoryDetail {
+): OrderHistoryDetailWithTip {
   const status = deriveOrderHistoryStatus(
     row.storedStatus,
     row.hasCorrection,
@@ -1208,12 +1211,13 @@ function toOrderHistoryDetail(
       : toIsoTimestamp(row.changeSettledAt),
     completedAt: isParked ? null : toIsoTimestamp(row.completedAt),
     voidReason: status === 'Void' ? row.voidReason : null,
+    tipReturnedCents: tipReturned(row),
   };
 }
 
 function toStaffOrderLedgerOrder(
   row: StaffOrderLedgerRow,
-): StaffOrderLedgerOrder {
+): StaffOrderLedgerWithTips['orders'][number] {
   const status = deriveOrderHistoryStatus(
     row.storedStatus,
     row.hasCorrection,
@@ -1252,10 +1256,16 @@ function toStaffOrderLedgerOrder(
         ? null
         : cents(cashReceivedCents - cashPortionCents),
     voidReason: status === 'Void' ? row.voidReason : null,
+    tipReturnedCents: tipReturned(row),
     changeOwedCents: cents(row.changeOwedCents),
     changeSettled: row.changeSettledAt !== null,
     changeSettledAt: toIsoTimestamp(row.changeSettledAt),
+    tipCents: cents(row.cashTipCents),
   };
+}
+
+function tipReturned(row: OrderHistoryDetailRow): MoneyCents | null {
+  return row.tipReturnedCents === null ? null : cents(row.tipReturnedCents);
 }
 
 function parseOrderHistoryLines(value: unknown): OrderHistoryLine[] {
