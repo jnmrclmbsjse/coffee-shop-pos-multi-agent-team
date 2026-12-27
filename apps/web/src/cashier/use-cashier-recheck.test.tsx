@@ -19,7 +19,7 @@ vi.mock('./api', async (importOriginal) => ({
   selectActiveCashier: vi.fn(),
 }));
 
-const NOTICE = 'Choose the cashier again and enter the new PIN.';
+const NOTICE = 'Choose the cashier again. If the PIN was changed, enter the new one.';
 const bea: ActiveCashier = { id: 'staff-bea', displayName: 'Bea Cruz' };
 const mara: SelectableStaffMember = {
   id: 'staff-mara',
@@ -195,6 +195,26 @@ describe('reading the active cashier again', () => {
 
     expect(indicator()).toHaveTextContent(mara.displayName);
     expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+  });
+
+  it('does not report a late failure after a cashier was chosen', async () => {
+    await renderTill(bea);
+    let failLate: (reason: Error) => void = () => undefined;
+    vi.mocked(getActiveCashier)
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { failLate = reject; }))
+      .mockResolvedValue(mara);
+    await showPage('visible');
+
+    await userEvent.click(indicator());
+    await userEvent.click(await screen.findByRole('button', { name: /Mara/ }));
+    await waitFor(() => expect(indicator()).toHaveTextContent(mara.displayName));
+    failLate(new Error('offline'));
+    await settle();
+
+    expect(indicator()).toHaveTextContent(mara.displayName);
+    expect(
+      screen.queryByRole('button', { name: 'Refresh cashier' }),
+    ).not.toBeInTheDocument();
   });
 
   it.each([

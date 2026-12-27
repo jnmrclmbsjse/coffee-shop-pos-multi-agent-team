@@ -856,7 +856,7 @@ test('a shared till stops showing a cashier whose PIN was changed, at the next o
 
   const indicator = staffPage.locator('.cashier-indicator');
   const notice = staffPage.getByText(
-    'Choose the cashier again and enter the new PIN.',
+    'Choose the cashier again. If the PIN was changed, enter the new one.',
   );
   const chooseBen = async (pin: string) => {
     await indicator.click();

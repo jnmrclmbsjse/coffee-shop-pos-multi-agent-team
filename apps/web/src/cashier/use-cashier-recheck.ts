@@ -4,7 +4,7 @@ import { getActiveCashier } from './api';
 import { onSavedWithoutCashier } from './saved-without-cashier';
 
 export const CASHIER_LOST_NOTICE =
-  'Choose the cashier again and enter the new PIN.';
+  'Choose the cashier again. If the PIN was changed, enter the new one.';
 
 /**
  * Reads the active cashier again when the name on the till may be out of date.
@@ -41,7 +41,7 @@ export function useCashierRecheck({
       setActiveCashier(cashier);
       if (cashier === null) setNotice(CASHIER_LOST_NOTICE);
     } catch {
-      setActiveLoadError(true);
+      if (shownRef.current === shown) setActiveLoadError(true);
     }
   }, [deviceId, setActiveCashier, setActiveLoadError]);
 

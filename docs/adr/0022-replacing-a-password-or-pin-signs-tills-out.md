@@ -31,7 +31,8 @@ that read (ADR 0011 amendment), so that reason is gone. The owner decided on
   changed after the token was issued, so the release signs out only people whose
   password or PIN was replaced after they signed in.
 - Going back to the old version makes ended sessions valid again until they
-  expire.
+  expire. It also makes an ended cashier selection count again, until someone
+  chooses or clears the cashier.
 
 ### Active cashier
 
