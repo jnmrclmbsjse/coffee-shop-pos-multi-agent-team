@@ -550,12 +550,14 @@ export class TradingDayService {
     // Another day can be open than the one on the screen, since an earlier day
     // can be reopened. Its closing must not get this day's cash count.
     const openDate = toDateOnly(initiallyOpenDay.businessDate);
-    if (input.businessDate && input.businessDate !== openDate) {
-      throw new ConflictException({
+    const otherDayOpen = () =>
+      new ConflictException({
         code: CloseRefusal.OTHER_DAY_OPEN,
         message: `The open day is now ${readableDate(openDate)}. Open this page again before you close it.`,
         openBusinessDate: openDate,
       });
+    if (input.businessDate && input.businessDate !== openDate) {
+      throw otherDayOpen();
     }
 
     const closing = await this.prisma.$transaction(async (transaction) => {
@@ -611,6 +613,9 @@ export class TradingDayService {
         if (existing !== null) return existing;
         throw new ConflictException('No business day is open');
       }
+
+      // A page from before this field existed can still show another day.
+      if (reopenings > 0 && !input.businessDate) throw otherDayOpen();
 
       await this.requireNoUnpaidOrders(day.id, transaction);
 
