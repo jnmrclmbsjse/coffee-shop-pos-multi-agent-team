@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { contrast } from './fixtures/contrast';
 import {
   ensureStaffMemberId,
   isoShift,
@@ -1445,6 +1446,11 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
     expect(tenPerPage).toEqual(reference);
     expect(new Set(tenPerPage).size).toBe(TOTAL_ORDERS);
     await expect(pagination(page).getByRole('button', { name: 'Next' })).toBeDisabled();
+
+    // The pointer rests on the page just clicked; its number must stay readable.
+    const current = pagination(page).getByRole('button', { name: 'Page 3' });
+    await current.hover();
+    await expect.poll(() => contrast(current)).toBeGreaterThanOrEqual(4.5);
 
     // Five per page: 5 + 5 + 5 + 5 + 3, via Next.
     await setPageSize(page, 5);

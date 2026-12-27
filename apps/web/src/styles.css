@@ -107,8 +107,10 @@
   text-align: left;
 }
 
-.journal-ledger-row:hover {
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .journal-ledger-row:hover {
+    background: var(--surface-subtle);
+  }
 }
 
 .journal-ledger-row[aria-current='true'] {
@@ -263,9 +265,11 @@
   border-radius: calc(var(--radius-sm) - 2px);
 }
 
-.compensation-sections.workspace-tabs button:hover {
-  color: var(--fg);
-  background: color-mix(in oklch, var(--surface) 72%, transparent);
+@media (hover: hover) {
+  .compensation-sections.workspace-tabs button:hover {
+    color: var(--fg);
+    background: color-mix(in oklab, var(--surface) 72%, transparent);
+  }
 }
 
 .compensation-sections.workspace-tabs button[aria-current='page'] {
@@ -308,7 +312,7 @@
   gap: var(--space-5);
 }
 
-.journal-modal input,
+.journal-modal input:not(:where([type='radio'], [type='checkbox'])),
 .journal-modal textarea {
   width: 100%;
   min-height: var(--field-h);
@@ -320,6 +324,17 @@
   background: var(--surface);
 }
 
+/* .catalog-field input would otherwise stretch these into text-field boxes. */
+.catalog-field .journal-radio-group input {
+  width: 20px;
+  min-height: 20px;
+  height: 20px;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent-hover);
+}
+
 .journal-modal textarea {
   min-height: 88px;
   resize: vertical;
@@ -328,7 +343,7 @@
 .journal-modal input:focus-visible,
 .journal-modal textarea:focus-visible {
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--focus) 22%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 22%, transparent);
 }
 
 .journal-field-wide {
@@ -346,7 +361,7 @@
 
 .journal-money-input:focus-within {
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--focus) 22%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 22%, transparent);
 }
 
 .journal-money-input > span {
@@ -369,10 +384,8 @@
  * otherwise the nested input regains chrome and renders a double border.
  */
 .catalog-field .journal-money-input input,
-.catalog-field .journal-money-input input:hover,
 .catalog-field .journal-money-input input:focus-visible,
 .journal-bulk-amount .journal-money-input input,
-.journal-bulk-amount .journal-money-input input:hover,
 .journal-bulk-amount .journal-money-input input:focus-visible {
   border: 0;
   border-radius: 0;
@@ -441,7 +454,7 @@
   gap: var(--space-4);
 }
 
-.journal-radio-group label {
+.catalog-field .journal-radio-group label {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -689,7 +702,8 @@ body {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
 }
 
@@ -915,7 +929,7 @@ textarea {
 }
 
 .form-alert {
-  border-color: color-mix(in oklch, var(--danger) 30%, var(--border));
+  border-color: color-mix(in oklab, var(--danger) 30%, var(--border));
   background: var(--danger-surface);
   color: var(--danger);
 }
@@ -950,13 +964,15 @@ textarea {
     box-shadow 140ms ease;
 }
 
-.field input:hover {
-  border-color: var(--muted);
+@media (hover: hover) {
+  .field input:hover {
+    border-color: var(--muted);
+  }
 }
 
 .field input:focus-visible {
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--focus) 24%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 24%, transparent);
 }
 
 .field input[aria-invalid='true'] {
@@ -964,7 +980,7 @@ textarea {
 }
 
 .field input[aria-invalid='true']:focus-visible {
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--danger) 18%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--danger) 18%, transparent);
 }
 
 .field input:disabled {
@@ -997,13 +1013,15 @@ textarea {
   cursor: pointer;
 }
 
-.password-toggle:hover {
-  color: var(--fg);
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .password-toggle:hover {
+    color: var(--fg);
+    background: var(--surface-subtle);
+  }
 }
 
 .password-toggle:focus-visible {
-  outline: 3px solid color-mix(in oklch, var(--focus) 32%, transparent);
+  outline: 3px solid color-mix(in oklab, var(--focus) 32%, transparent);
   outline-offset: 1px;
 }
 
@@ -1032,10 +1050,10 @@ textarea {
   place-items: center;
   margin-top: var(--space-2);
   padding: 10px 18px;
-  border: 1px solid color-mix(in oklch, var(--accent) 78%, var(--fg));
+  border: 1px solid color-mix(in oklab, var(--accent) 78%, var(--fg));
   border-radius: var(--radius-sm);
   color: var(--surface);
-  background: var(--accent);
+  background: var(--accent-hover);
   cursor: pointer;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -1045,8 +1063,10 @@ textarea {
     box-shadow 140ms ease;
 }
 
-.submit-button:hover {
-  background: var(--accent-hover);
+@media (hover: hover) {
+  .submit-button:hover {
+    background: var(--accent-pressed);
+  }
 }
 
 .submit-button:active {
@@ -1055,7 +1075,7 @@ textarea {
 }
 
 .submit-button:focus-visible {
-  outline: 3px solid color-mix(in oklch, var(--focus) 35%, transparent);
+  outline: 3px solid color-mix(in oklab, var(--focus) 35%, transparent);
   outline-offset: 2px;
 }
 
@@ -1081,7 +1101,7 @@ textarea {
 }
 
 .spinner-dark {
-  border-color: color-mix(in oklch, var(--fg) 20%, transparent);
+  border-color: color-mix(in oklab, var(--fg) 20%, transparent);
   border-top-color: var(--accent);
 }
 
@@ -1188,14 +1208,16 @@ textarea {
     background-color 160ms ease-out;
 }
 
-.admin-sidebar nav a:hover {
-  color: var(--fg);
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .admin-sidebar nav a:hover {
+    color: var(--fg);
+    background: var(--surface-subtle);
+  }
 }
 
 .admin-sidebar nav a.active {
   color: var(--fg);
-  background: color-mix(in oklch, var(--accent) 10%, var(--surface));
+  background: color-mix(in oklab, var(--accent) 10%, var(--surface));
   box-shadow: inset 3px 0 0 currentColor;
   font-weight: 750;
 }
@@ -1302,9 +1324,11 @@ textarea {
     background-color 160ms ease-out;
 }
 
-.sign-out-button:hover:not(:disabled) {
-  color: var(--fg);
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .sign-out-button:hover:not(:disabled) {
+    color: var(--fg);
+    background: var(--surface-subtle);
+  }
 }
 
 .sign-out-button:focus-visible,
@@ -1453,9 +1477,11 @@ textarea {
     transform 120ms ease-out;
 }
 
-.catalog-button:hover:not(:disabled) {
-  border-color: var(--muted);
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .catalog-button:hover:not(:disabled) {
+    border-color: var(--muted);
+    background: var(--surface-subtle);
+  }
 }
 
 .catalog-button:active:not(:disabled) {
@@ -1472,13 +1498,15 @@ textarea {
 .catalog-button.primary {
   border-color: var(--accent-pressed);
   color: var(--surface);
-  background: var(--accent);
+  background: var(--accent-hover);
   box-shadow: 0 3px 0 var(--accent-pressed);
 }
 
-.catalog-button.primary:hover:not(:disabled) {
-  border-color: var(--accent-pressed);
-  background: var(--accent-hover);
+@media (hover: hover) {
+  .catalog-button.primary:hover:not(:disabled) {
+    border-color: var(--accent-pressed);
+    background: var(--accent-pressed);
+  }
 }
 
 .catalog-button.small {
@@ -1488,7 +1516,7 @@ textarea {
 }
 
 .catalog-button.danger {
-  border-color: color-mix(in oklch, var(--danger) 36%, var(--border));
+  border-color: color-mix(in oklab, var(--danger) 36%, var(--border));
   color: var(--danger);
 }
 
@@ -1512,13 +1540,13 @@ textarea {
 }
 
 .catalog-notice.success {
-  border-color: color-mix(in oklch, var(--accent) 30%, var(--border));
+  border-color: color-mix(in oklab, var(--accent) 30%, var(--border));
   color: var(--focus);
-  background: color-mix(in oklch, var(--accent) 7%, var(--surface));
+  background: color-mix(in oklab, var(--accent) 7%, var(--surface));
 }
 
 .catalog-notice.danger {
-  border-color: color-mix(in oklch, var(--danger) 34%, var(--border));
+  border-color: color-mix(in oklab, var(--danger) 34%, var(--border));
   color: var(--danger);
   background: var(--danger-surface);
 }
@@ -1628,11 +1656,13 @@ textarea {
     box-shadow 160ms ease-out;
 }
 
-.catalog-field input:hover,
-.catalog-field select:hover,
-.product-filters input:hover,
-.product-filters select:hover {
-  border-color: var(--muted);
+@media (hover: hover) {
+  .catalog-field input:hover,
+  .catalog-field select:hover,
+  .product-filters input:hover,
+  .product-filters select:hover {
+    border-color: var(--muted);
+  }
 }
 
 .catalog-field input:focus-visible,
@@ -1640,7 +1670,7 @@ textarea {
 .product-filters input:focus-visible,
 .product-filters select:focus-visible {
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--focus) 22%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 22%, transparent);
 }
 
 .catalog-field [aria-invalid='true'] {
@@ -1709,8 +1739,10 @@ textarea {
     background-color 160ms ease-out;
 }
 
-.catalog-table tbody tr:hover:not(.skeleton-row) {
-  background: color-mix(in oklch, var(--surface-subtle) 70%, var(--surface));
+@media (hover: hover) {
+  .catalog-table tbody tr:hover:not(.skeleton-row) {
+    background: color-mix(in oklab, var(--surface-subtle) 70%, var(--surface));
+  }
 }
 
 .catalog-table tr.is-dragging,
@@ -1750,9 +1782,11 @@ textarea {
   cursor: grab;
 }
 
-.drag-handle:hover {
-  color: var(--fg);
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .drag-handle:hover {
+    color: var(--fg);
+    background: var(--surface-subtle);
+  }
 }
 
 .drag-handle:active,
@@ -1760,7 +1794,7 @@ textarea {
   cursor: grabbing;
   color: var(--focus);
   border-color: var(--accent);
-  background: color-mix(in oklch, var(--accent) 9%, var(--surface));
+  background: color-mix(in oklab, var(--accent) 9%, var(--surface));
 }
 
 .state-badge {
@@ -1786,7 +1820,7 @@ textarea {
 
 .state-badge.positive {
   color: var(--focus);
-  background: color-mix(in oklch, var(--accent) 9%, var(--surface));
+  background: color-mix(in oklab, var(--accent) 9%, var(--surface));
 }
 
 .state-badge.positive span {
@@ -2077,7 +2111,7 @@ textarea {
 }
 
 .size-row.has-error {
-  border-color: color-mix(in oklch, var(--danger) 50%, var(--border));
+  border-color: color-mix(in oklab, var(--danger) 50%, var(--border));
 }
 
 .size-row > .drag-handle {
@@ -2274,7 +2308,7 @@ textarea {
 .inventory-filters input:focus-visible,
 .inventory-filters select:focus-visible {
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--focus) 22%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 22%, transparent);
 }
 
 .inventory-clear-filters {
@@ -2321,9 +2355,11 @@ textarea {
   cursor: pointer;
 }
 
-.inventory-order-actions button:hover:not(:disabled) {
-  border-color: var(--border);
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .inventory-order-actions button:hover:not(:disabled) {
+    border-color: var(--border);
+    background: var(--surface-subtle);
+  }
 }
 
 .inventory-order-actions button:disabled {
@@ -2451,7 +2487,7 @@ textarea {
 .staff-filters select:focus-visible,
 .staff-direction-button:focus-visible {
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--focus) 22%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 22%, transparent);
 }
 
 .staff-direction-button {
@@ -2775,7 +2811,7 @@ textarea {
 
 .inventory-count-method label:has(input:checked) {
   border-color: var(--accent);
-  background: color-mix(in oklch, var(--accent) 6%, var(--surface));
+  background: color-mix(in oklab, var(--accent) 6%, var(--surface));
 }
 
 .inventory-count-method label.is-disabled {
@@ -2899,8 +2935,10 @@ textarea {
   text-align: center;
 }
 
-.level-radio-option label:hover {
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .level-radio-option label:hover {
+    background: var(--surface-subtle);
+  }
 }
 
 .level-radio-option input:focus-visible + label {
@@ -3608,7 +3646,7 @@ textarea {
 .compensation-filters input:focus-visible,
 .compensation-filters select:focus-visible {
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--focus) 22%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 22%, transparent);
 }
 
 .cutoff-field {
@@ -3653,9 +3691,11 @@ textarea {
   border-left: 1px solid var(--border);
 }
 
-.cutoff-stepper button:hover {
-  color: var(--focus);
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .cutoff-stepper button:hover {
+    color: var(--focus);
+    background: var(--surface-subtle);
+  }
 }
 
 .cutoff-stepper button:active {
@@ -3998,7 +4038,6 @@ textarea {
   box-shadow: none;
 }
 
-.adjustment-amount-input input:hover,
 .adjustment-amount-input input:focus-visible {
   border: 0;
   box-shadow: none;
@@ -4006,7 +4045,7 @@ textarea {
 
 .adjustment-amount-input:focus-within {
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--focus) 22%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 22%, transparent);
 }
 
 .adjustment-amount-input:has(input[aria-invalid='true']) {
@@ -4284,7 +4323,7 @@ textarea {
 .reporting-notice {
   color: var(--danger);
   background: var(--danger-surface);
-  border: 1px solid color-mix(in oklch, var(--danger) 30%, var(--surface));
+  border: 1px solid color-mix(in oklab, var(--danger) 30%, var(--surface));
 }
 
 .trading-summary,
@@ -4378,7 +4417,7 @@ textarea {
 }
 
 .report-metric dd {
-  margin-bottom: 0;
+  margin: 0;
   font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
   font-size: 18px;
   font-weight: 750;
@@ -4654,19 +4693,23 @@ textarea {
   cursor: pointer;
 }
 
-.report-button:hover:not(:disabled) {
-  border-color: var(--fg);
+@media (hover: hover) {
+  .report-button:hover:not(:disabled) {
+    border-color: var(--fg);
+  }
 }
 
 .report-button-primary {
   color: var(--surface);
-  border-color: var(--accent);
-  background: var(--accent);
-}
-
-.report-button-primary:hover:not(:disabled) {
   border-color: var(--accent-hover);
   background: var(--accent-hover);
+}
+
+@media (hover: hover) {
+  .report-button-primary:hover:not(:disabled) {
+    border-color: var(--accent-pressed);
+    background: var(--accent-pressed);
+  }
 }
 
 .report-button:disabled {
@@ -5694,15 +5737,17 @@ textarea {
   opacity: 1;
 }
 
-.order-history-filters input:hover,
-.order-history-filters select:hover {
-  border-color: var(--muted);
+@media (hover: hover) {
+  .order-history-filters input:hover,
+  .order-history-filters select:hover {
+    border-color: var(--muted);
+  }
 }
 
 .order-history-filters input:focus-visible,
 .order-history-filters select:focus-visible {
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--focus) 24%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 24%, transparent);
 }
 
 .order-results-toolbar {
@@ -5729,6 +5774,7 @@ textarea {
 .order-table-region {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+  background: var(--surface);
   overscroll-behavior-inline: contain;
 }
 
@@ -5741,8 +5787,10 @@ textarea {
   top: 0;
 }
 
-.order-history-table tbody tr:hover {
-  background: color-mix(in oklch, var(--accent) 4%, var(--surface));
+@media (hover: hover) {
+  .order-history-table tbody tr:hover {
+    background: color-mix(in oklab, var(--accent) 4%, var(--surface));
+  }
 }
 
 .order-sort {
@@ -5759,8 +5807,10 @@ textarea {
   cursor: pointer;
 }
 
-.order-sort:hover {
-  color: var(--fg);
+@media (hover: hover) {
+  .order-sort:hover {
+    color: var(--fg);
+  }
 }
 
 .order-sort-numeric {
@@ -5783,10 +5833,12 @@ textarea {
   text-underline-offset: 3px;
 }
 
-.order-number-link:hover,
-.order-back-link:hover {
-  color: var(--accent-pressed);
-  text-decoration-thickness: 2px;
+@media (hover: hover) {
+  .order-number-link:hover,
+  .order-back-link:hover {
+    color: var(--accent-pressed);
+    text-decoration-thickness: 2px;
+  }
 }
 
 .order-customer {
@@ -5810,8 +5862,8 @@ textarea {
 
 .order-status-completed {
   color: var(--focus);
-  border-color: color-mix(in oklch, var(--accent) 30%, var(--border));
-  background: color-mix(in oklch, var(--accent) 8%, var(--surface));
+  border-color: color-mix(in oklab, var(--accent) 30%, var(--border));
+  background: color-mix(in oklab, var(--accent) 8%, var(--surface));
 }
 
 .order-status-parked {
@@ -5874,15 +5926,17 @@ textarea {
   cursor: pointer;
 }
 
-.order-pagination button:hover:not(:disabled) {
-  color: var(--focus);
-  border-color: var(--accent);
+@media (hover: hover) {
+  .order-pagination button:hover:not(:disabled):not([aria-current='page']) {
+    color: var(--focus);
+    border-color: var(--accent);
+  }
 }
 
 .order-pagination button[aria-current='page'] {
   color: var(--surface);
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
   font-weight: 750;
 }
 
@@ -5946,7 +6000,7 @@ textarea {
 .order-void-feedback {
   margin: var(--space-4) 0 0;
   padding: var(--space-3) var(--space-4);
-  border: 1px solid color-mix(in oklch, var(--accent) 35%, var(--border));
+  border: 1px solid color-mix(in oklab, var(--accent) 35%, var(--border));
   border-radius: var(--radius-sm);
   background: var(--surface);
   font-weight: 650;
@@ -6321,10 +6375,12 @@ textarea {
   text-underline-offset: 3px;
 }
 
-.admin-sign-in-link:hover,
-.staff-sign-in-link:hover,
-.staff-text-button:hover:not(:disabled) {
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .admin-sign-in-link:hover,
+  .staff-sign-in-link:hover,
+  .staff-text-button:hover:not(:disabled) {
+    background: var(--surface-subtle);
+  }
 }
 
 .admin-sign-in-link:focus-visible,
@@ -6333,7 +6389,7 @@ textarea {
 .staff-picker-tile:focus-visible,
 .staff-key:focus-visible,
 .staff-primary-button:focus-visible {
-  outline: 3px solid color-mix(in oklch, var(--focus) 30%, transparent);
+  outline: 3px solid color-mix(in oklab, var(--focus) 30%, transparent);
   outline-offset: 2px;
 }
 
@@ -6404,9 +6460,11 @@ textarea {
     transform 120ms ease;
 }
 
-.staff-picker-tile:hover {
-  border-color: var(--fg);
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .staff-picker-tile:hover {
+    border-color: var(--fg);
+    background: var(--surface-subtle);
+  }
 }
 
 .staff-picker-tile:active,
@@ -6459,7 +6517,7 @@ textarea {
 .staff-avatar.is-selected {
   border-color: var(--accent);
   color: var(--focus);
-  background: color-mix(in oklch, var(--accent) 9%, var(--surface));
+  background: color-mix(in oklab, var(--accent) 9%, var(--surface));
 }
 
 .staff-alternate-path {
@@ -6526,10 +6584,10 @@ textarea {
   gap: var(--space-2);
   padding: 0 var(--space-4);
   border: 1px solid
-    color-mix(in oklch, var(--accent) 78%, var(--fg));
+    color-mix(in oklab, var(--accent) 78%, var(--fg));
   border-radius: var(--radius-sm);
   color: var(--surface);
-  background: var(--accent);
+  background: var(--accent-hover);
   box-shadow: 0 2px 5px oklch(46% 0.14 145 / 0.25);
   cursor: pointer;
   font-size: 15px;
@@ -6540,8 +6598,10 @@ textarea {
     box-shadow 180ms ease;
 }
 
-.staff-primary-button:hover:not(:disabled) {
-  background: var(--accent-hover);
+@media (hover: hover) {
+  .staff-primary-button:hover:not(:disabled) {
+    background: var(--accent-pressed);
+  }
 }
 
 .staff-primary-button:disabled {
@@ -6594,13 +6654,15 @@ textarea {
     box-shadow 180ms ease;
 }
 
-.staff-field input:hover {
-  border-color: var(--fg);
+@media (hover: hover) {
+  .staff-field input:hover {
+    border-color: var(--fg);
+  }
 }
 
 .staff-field input:focus {
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--focus) 20%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 20%, transparent);
 }
 
 .staff-field input:disabled {
@@ -6667,7 +6729,7 @@ textarea {
 
 .staff-pin-cell.is-filled {
   border-color: var(--accent);
-  background: color-mix(in oklch, var(--accent) 9%, var(--surface));
+  background: color-mix(in oklab, var(--accent) 9%, var(--surface));
 }
 
 .staff-pin-cell.is-filled::after {
@@ -6700,9 +6762,11 @@ textarea {
     transform 120ms ease;
 }
 
-.staff-key:hover:not(:disabled) {
-  border-color: var(--fg);
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .staff-key:hover:not(:disabled) {
+    border-color: var(--fg);
+    background: var(--surface-subtle);
+  }
 }
 
 .staff-key-secondary {
@@ -6902,8 +6966,8 @@ textarea {
   top: 0;
   z-index: 10;
   border-bottom: 1px solid var(--border);
-  background: color-mix(in oklch, var(--surface) 96%, transparent);
-  box-shadow: 0 2px 5px color-mix(in oklch, var(--fg) 5%, transparent);
+  background: color-mix(in oklab, var(--surface) 96%, transparent);
+  box-shadow: 0 2px 5px color-mix(in oklab, var(--fg) 5%, transparent);
 }
 
 /*
@@ -6927,8 +6991,10 @@ textarea {
   font-weight: 700;
 }
 
-.staff-workspace-nav-toggle:hover {
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .staff-workspace-nav-toggle:hover {
+    background: var(--surface-subtle);
+  }
 }
 
 .staff-workspace-nav-toggle:focus-visible {
@@ -7053,13 +7119,15 @@ textarea {
 }
 
 .logout-dialog-actions button.is-primary {
-  border-color: var(--accent);
+  border-color: var(--accent-hover);
   color: var(--surface);
-  background: var(--accent);
+  background: var(--accent-hover);
 }
 
-.logout-dialog-actions button.is-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+@media (hover: hover) {
+  .logout-dialog-actions button.is-primary:hover:not(:disabled) {
+    background: var(--accent-pressed);
+  }
 }
 
 .logout-dialog-actions button:disabled {
@@ -7221,15 +7289,17 @@ textarea {
   white-space: nowrap;
 }
 
-.staff-inventory-nav a.staff-nav-item:hover {
-  color: var(--fg);
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .staff-inventory-nav a.staff-nav-item:hover {
+    color: var(--fg);
+    background: var(--surface-subtle);
+  }
 }
 
 .staff-nav-item[aria-current='page'] {
-  border-color: color-mix(in oklch, var(--accent) 40%, var(--border));
+  border-color: color-mix(in oklab, var(--accent) 40%, var(--border));
   color: var(--fg);
-  background: color-mix(in oklch, var(--accent) 11%, var(--surface));
+  background: color-mix(in oklab, var(--accent) 11%, var(--surface));
   box-shadow: inset 0 -3px 0 currentColor;
   font-weight: 750;
 }
@@ -7350,9 +7420,11 @@ textarea {
   cursor: pointer;
 }
 
-.cashier-indicator:hover {
-  border-color: color-mix(in oklch, var(--accent) 55%, var(--border-strong));
-  background: color-mix(in oklch, var(--accent) 4%, var(--surface));
+@media (hover: hover) {
+  .cashier-indicator:hover {
+    border-color: color-mix(in oklab, var(--accent) 55%, var(--border-strong));
+    background: color-mix(in oklab, var(--accent) 4%, var(--surface));
+  }
 }
 
 .cashier-indicator-label,
@@ -7519,14 +7591,16 @@ textarea {
   cursor: pointer;
 }
 
-.cashier-card:hover {
-  border-color: color-mix(in oklch, var(--accent) 58%, var(--border-strong));
-  background: color-mix(in oklch, var(--accent) 5%, var(--surface));
+@media (hover: hover) {
+  .cashier-card:hover {
+    border-color: color-mix(in oklab, var(--accent) 58%, var(--border-strong));
+    background: color-mix(in oklab, var(--accent) 5%, var(--surface));
+  }
 }
 
 .cashier-card[aria-current='true'] {
   border-color: var(--accent);
-  background: color-mix(in oklch, var(--accent) 9%, var(--surface));
+  background: color-mix(in oklab, var(--accent) 9%, var(--surface));
   box-shadow: inset 0 -3px 0 var(--accent);
 }
 
@@ -7589,7 +7663,7 @@ textarea {
 
 .cashier-failure {
   padding: var(--space-3) var(--space-4);
-  border: 1px solid color-mix(in oklch, var(--danger) 30%, var(--border));
+  border: 1px solid color-mix(in oklab, var(--danger) 30%, var(--border));
   border-radius: var(--radius-sm);
   color: var(--danger);
   background: var(--danger-surface);
@@ -7604,13 +7678,15 @@ textarea {
 }
 
 .cashier-dialog-actions button.is-primary {
-  border-color: var(--accent);
+  border-color: var(--accent-hover);
   color: var(--surface);
-  background: var(--accent);
+  background: var(--accent-hover);
 }
 
-.cashier-dialog-actions button.is-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+@media (hover: hover) {
+  .cashier-dialog-actions button.is-primary:hover:not(:disabled) {
+    background: var(--accent-pressed);
+  }
 }
 
 .cashier-pin-layout {
@@ -7678,9 +7754,11 @@ textarea {
   cursor: pointer;
 }
 
-.cashier-keypad button:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: color-mix(in oklch, var(--accent) 8%, var(--surface));
+@media (hover: hover) {
+  .cashier-keypad button:hover:not(:disabled) {
+    border-color: var(--accent);
+    background: color-mix(in oklab, var(--accent) 8%, var(--surface));
+  }
 }
 
 .cashier-pin-actions {
@@ -7814,10 +7892,12 @@ textarea {
   opacity: 1;
 }
 
-.staff-inventory-field select:hover:not(:disabled),
-.staff-inventory-field input:hover:not(:disabled),
-.staff-inventory-field textarea:hover:not(:disabled) {
-  border-color: var(--ink-soft);
+@media (hover: hover) {
+  .staff-inventory-field select:hover:not(:disabled),
+  .staff-inventory-field input:hover:not(:disabled),
+  .staff-inventory-field textarea:hover:not(:disabled) {
+    border-color: var(--ink-soft);
+  }
 }
 
 .staff-inventory-field select[aria-invalid='true'],
@@ -8034,8 +8114,10 @@ textarea {
   text-align: center;
 }
 
-.staff-radio-option label:hover {
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .staff-radio-option label:hover {
+    background: var(--surface-subtle);
+  }
 }
 
 .staff-radio-option input:checked + label {
@@ -8066,9 +8148,9 @@ textarea {
   gap: var(--space-4);
   margin-bottom: var(--space-4);
   padding: var(--space-4);
-  border: 1px solid color-mix(in oklch, var(--accent) 30%, var(--border));
+  border: 1px solid color-mix(in oklab, var(--accent) 30%, var(--border));
   border-radius: var(--radius-sm);
-  background: color-mix(in oklch, var(--accent) 7%, var(--surface));
+  background: color-mix(in oklab, var(--accent) 7%, var(--surface));
 }
 
 .staff-submitted-banner strong,
@@ -8150,14 +8232,16 @@ textarea {
 }
 
 .staff-inventory-button.primary {
-  border-color: var(--accent-pressed);
+  border-color: var(--accent-hover);
   color: var(--surface);
-  background: var(--accent-pressed);
-  box-shadow: 0 2px 5px color-mix(in oklch, var(--accent-pressed) 20%, transparent);
+  background: var(--accent-hover);
+  box-shadow: 0 2px 5px color-mix(in oklab, var(--accent-pressed) 20%, transparent);
 }
 
-.staff-inventory-button.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+@media (hover: hover) {
+  .staff-inventory-button.primary:hover:not(:disabled) {
+    background: var(--accent-pressed);
+  }
 }
 
 .staff-inventory-button.secondary {
@@ -8166,8 +8250,10 @@ textarea {
   background: var(--surface);
 }
 
-.staff-inventory-button.secondary:hover:not(:disabled) {
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .staff-inventory-button.secondary:hover:not(:disabled) {
+    background: var(--surface-subtle);
+  }
 }
 
 .staff-count-fill {
@@ -8193,15 +8279,15 @@ textarea {
 }
 
 .staff-inventory-message.error {
-  border: 1px solid color-mix(in oklch, var(--danger) 35%, var(--border));
+  border: 1px solid color-mix(in oklab, var(--danger) 35%, var(--border));
   color: var(--danger);
   background: var(--danger-surface);
 }
 
 .staff-inventory-message.success {
-  border: 1px solid color-mix(in oklch, var(--accent) 35%, var(--border));
+  border: 1px solid color-mix(in oklab, var(--accent) 35%, var(--border));
   color: var(--ink-soft);
-  background: color-mix(in oklch, var(--accent) 8%, var(--surface));
+  background: color-mix(in oklab, var(--accent) 8%, var(--surface));
 }
 
 .staff-inventory-blocking {
@@ -8389,7 +8475,7 @@ textarea {
   padding: 5px 9px;
   border: 1px solid currentColor;
   border-radius: var(--radius-sm);
-  background: color-mix(in oklch, currentColor 9%, var(--surface));
+  background: color-mix(in oklab, currentColor 9%, var(--surface));
   font-size: 13px;
   font-weight: 750;
   white-space: nowrap;
@@ -8531,13 +8617,13 @@ textarea {
   gap: var(--space-5);
   padding: var(--space-6);
   border-bottom: 1px solid var(--border);
-  background: color-mix(in oklch, var(--accent) 7%, var(--surface));
+  background: color-mix(in oklab, var(--accent) 7%, var(--surface));
 }
 
 .staff-day-open-banner > span {
   flex: 0 0 auto;
   padding: 5px 9px;
-  border: 1px solid color-mix(in oklch, var(--accent) 42%, var(--border));
+  border: 1px solid color-mix(in oklab, var(--accent) 42%, var(--border));
   border-radius: var(--radius-sm);
   color: var(--focus);
   background: var(--surface);
@@ -9031,15 +9117,17 @@ textarea {
   cursor: pointer;
 }
 
-.take-order-page button:hover:not(:disabled),
-.order-dialog button:hover:not(:disabled) {
-  border-color: color-mix(in oklch, var(--accent) 55%, var(--border-strong));
-  background: color-mix(in oklch, var(--accent) 5%, var(--surface));
+@media (hover: hover) {
+  .take-order-page button:hover:not(:disabled),
+  .order-dialog button:hover:not(:disabled) {
+    border-color: color-mix(in oklab, var(--accent) 55%, var(--border-strong));
+    background: color-mix(in oklab, var(--accent) 5%, var(--surface));
+  }
 }
 
 .take-order-page button:active:not(:disabled),
 .order-dialog button:active:not(:disabled) {
-  background: color-mix(in oklch, var(--accent) 10%, var(--surface));
+  background: color-mix(in oklab, var(--accent) 10%, var(--surface));
 }
 
 .take-order-page button:disabled,
@@ -9335,7 +9423,7 @@ textarea {
   align-items: center;
   margin-top: var(--space-1);
   padding: 3px 8px;
-  border: 1px solid color-mix(in oklch, var(--accent) 35%, var(--border));
+  border: 1px solid color-mix(in oklab, var(--accent) 35%, var(--border));
   border-radius: var(--radius-sm);
   color: var(--focus);
   background: var(--success-surface);
@@ -9501,7 +9589,7 @@ textarea {
 }
 
 .current-order-line-details > span.is-discount {
-  border-color: color-mix(in oklch, var(--danger) 35%, var(--border));
+  border-color: color-mix(in oklab, var(--danger) 35%, var(--border));
   color: var(--danger);
   background: var(--danger-surface);
 }
@@ -9535,7 +9623,7 @@ textarea {
 }
 
 .current-order-line-actions button.is-remove {
-  border-color: color-mix(in oklch, var(--danger) 35%, var(--border));
+  border-color: color-mix(in oklab, var(--danger) 35%, var(--border));
   color: var(--danger);
 }
 
@@ -9610,9 +9698,19 @@ textarea {
 }
 
 .current-order-actions button.is-primary {
-  border-color: var(--accent);
+  border-color: var(--accent-hover);
   color: var(--surface);
-  background: var(--accent);
+  background: var(--accent-hover);
+}
+
+/* Charge is also disabled for a moment while a line saves. Only an empty order
+   takes the disabled look, so the button does not flash on every tap. */
+.take-order-current:has(.current-order-empty)
+  .current-order-actions
+  button.is-primary:disabled {
+  border-color: var(--border);
+  color: var(--muted);
+  background: var(--surface-subtle);
 }
 
 .parked-orders {
@@ -9857,9 +9955,9 @@ textarea {
 }
 
 .order-dialog-actions button.is-primary {
-  border-color: var(--accent);
+  border-color: var(--accent-hover);
   color: var(--surface);
-  background: var(--accent);
+  background: var(--accent-hover);
 }
 
 .order-dialog-actions button.is-danger {
@@ -9868,18 +9966,32 @@ textarea {
   background: var(--danger);
 }
 
-/* Keep the filled actions filled: the generic dialog button hover/active
-   background would otherwise put white text on a near-white fill. */
-.order-dialog-actions button.is-primary:hover:not(:disabled),
+/* Keep the filled actions filled: the generic button hover/active background
+   above would otherwise put white text on a near-white fill. */
+.take-order-page .current-order-actions button.is-primary:active:not(:disabled),
 .order-dialog-actions button.is-primary:active:not(:disabled) {
-  border-color: var(--accent);
-  background: color-mix(in oklch, var(--accent) 88%, var(--fg));
+  border-color: var(--accent-pressed);
+  background: var(--accent-pressed);
 }
 
-.order-dialog-actions button.is-danger:hover:not(:disabled),
+@media (hover: hover) {
+  .take-order-page .current-order-actions button.is-primary:hover:not(:disabled),
+  .order-dialog-actions button.is-primary:hover:not(:disabled) {
+    border-color: var(--accent-pressed);
+    background: var(--accent-pressed);
+  }
+}
+
 .order-dialog-actions button.is-danger:active:not(:disabled) {
   border-color: var(--danger);
-  background: color-mix(in oklch, var(--danger) 88%, var(--fg));
+  background: color-mix(in oklab, var(--danger) 88%, var(--fg));
+}
+
+@media (hover: hover) {
+  .order-dialog-actions button.is-danger:hover:not(:disabled) {
+    border-color: var(--danger);
+    background: color-mix(in oklab, var(--danger) 88%, var(--fg));
+  }
 }
 
 .charge-sheet {
@@ -10086,7 +10198,7 @@ textarea {
 .void-order-warning {
   margin: 0;
   padding: var(--space-3);
-  border: 1px solid color-mix(in oklch, var(--danger) 38%, var(--border));
+  border: 1px solid color-mix(in oklab, var(--danger) 38%, var(--border));
   border-radius: var(--radius-sm);
   color: var(--danger);
   background: var(--danger-surface);
@@ -10175,10 +10287,10 @@ textarea {
   justify-content: center;
   margin-top: var(--space-5);
   padding: 0 var(--space-5);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--accent-hover);
   border-radius: var(--radius-sm);
   color: var(--surface);
-  background: var(--accent);
+  background: var(--accent-hover);
   font-weight: 750;
   text-decoration: none;
   cursor: pointer;
@@ -10366,7 +10478,7 @@ textarea {
   padding: var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: color-mix(in oklch, var(--surface) 96%, var(--bg));
+  background: color-mix(in oklab, var(--surface) 96%, var(--bg));
 }
 
 .staff-order-filter-head {
@@ -10398,10 +10510,12 @@ textarea {
   font-weight: 750;
 }
 
-.staff-order-filter-head button:hover:not(:disabled),
-.staff-order-empty button:hover,
-.staff-order-load-error button:hover {
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .staff-order-filter-head button:hover:not(:disabled),
+  .staff-order-empty button:hover,
+  .staff-order-load-error button:hover {
+    background: var(--surface-subtle);
+  }
 }
 
 .staff-order-filter-head button:disabled {
@@ -10448,9 +10562,11 @@ textarea {
   opacity: 1;
 }
 
-.staff-order-filter-grid select:hover:not(:disabled),
-.staff-order-filter-grid input:hover {
-  border-color: var(--ink-soft);
+@media (hover: hover) {
+  .staff-order-filter-grid select:hover:not(:disabled),
+  .staff-order-filter-grid input:hover {
+    border-color: var(--ink-soft);
+  }
 }
 
 .staff-order-filter-grid select:disabled {
@@ -10579,9 +10695,9 @@ textarea {
 }
 
 .staff-order-status[data-status='completed'] {
-  border-color: color-mix(in oklch, var(--accent) 35%, var(--border));
+  border-color: color-mix(in oklab, var(--accent) 35%, var(--border));
   color: var(--focus);
-  background: color-mix(in oklch, var(--accent) 8%, var(--surface));
+  background: color-mix(in oklab, var(--accent) 8%, var(--surface));
 }
 
 .staff-order-status[data-status='parked'] {
@@ -10811,7 +10927,7 @@ textarea {
 .staff-order-settlement-feedback p {
   margin: 0 0 var(--space-4);
   padding: var(--space-3) var(--space-4);
-  border: 1px solid color-mix(in oklch, var(--accent) 35%, var(--border));
+  border: 1px solid color-mix(in oklab, var(--accent) 35%, var(--border));
   border-radius: var(--radius-sm);
   color: var(--focus);
   background: var(--success-surface);
@@ -10820,7 +10936,7 @@ textarea {
 }
 
 .staff-order-settlement-feedback p.is-error {
-  border-color: color-mix(in oklch, var(--danger) 35%, var(--border));
+  border-color: color-mix(in oklab, var(--danger) 35%, var(--border));
   color: var(--danger);
   background: var(--danger-surface);
 }
@@ -10853,7 +10969,7 @@ textarea {
 .staff-order-actions button {
   min-height: var(--touch-min);
   padding: 0 var(--space-3);
-  border: 1px solid color-mix(in oklch, var(--danger) 38%, var(--border));
+  border: 1px solid color-mix(in oklab, var(--danger) 38%, var(--border));
   border-radius: var(--radius-sm);
   color: var(--danger);
   background: var(--surface);
@@ -10861,8 +10977,10 @@ textarea {
   cursor: pointer;
 }
 
-.staff-order-actions button:hover {
-  background: var(--danger-surface);
+@media (hover: hover) {
+  .staff-order-actions button:hover {
+    background: var(--danger-surface);
+  }
 }
 
 .staff-order-actions button:focus-visible {
@@ -11232,8 +11350,10 @@ textarea {
   background: var(--surface);
 }
 
-.staff-cash-type-options label:hover > span {
-  border-color: var(--ink-soft);
+@media (hover: hover) {
+  .staff-cash-type-options label:hover > span {
+    border-color: var(--ink-soft);
+  }
 }
 
 .staff-cash-type-options input:focus-visible + span {
@@ -11243,7 +11363,7 @@ textarea {
 
 .staff-cash-type-options input:checked + span {
   border-color: var(--focus);
-  background: color-mix(in oklch, var(--accent) 7%, var(--surface));
+  background: color-mix(in oklab, var(--accent) 7%, var(--surface));
   box-shadow: inset 0 0 0 1px var(--focus);
 }
 
@@ -11498,9 +11618,11 @@ textarea {
   cursor: pointer;
 }
 
-.staff-cash-row-action:hover:not(:disabled) {
-  border-color: var(--ink-soft);
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .staff-cash-row-action:hover:not(:disabled) {
+    border-color: var(--ink-soft);
+    background: var(--surface-subtle);
+  }
 }
 
 .staff-cash-row-action:focus-visible {
@@ -11590,7 +11712,7 @@ textarea {
 }
 
 .staff-cash-compare-grid > section.proposed {
-  border-color: color-mix(in oklch, var(--accent) 45%, var(--border));
+  border-color: color-mix(in oklab, var(--accent) 45%, var(--border));
   background: var(--success-surface);
 }
 
@@ -11881,9 +12003,11 @@ select:not([multiple])::-ms-expand {
   cursor: pointer;
 }
 
-.restock-scope-toggle label:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-subtle);
+@media (hover: hover) {
+  .restock-scope-toggle label:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-subtle);
+  }
 }
 
 .restock-scope-toggle input {
@@ -12069,13 +12193,18 @@ select:not([multiple])::-ms-expand {
   gap: var(--space-2);
 }
 
-.schedule-shift select,
-.schedule-shift input {
-  width: 100%;
+.schedule-shift .catalog-field,
+.schedule-shift .catalog-field input {
   min-width: 0;
 }
 
-.schedule-shift select,
+/* Half a day card wide: "08:00 AM" and its clock icon need the room. */
+.schedule-shift .catalog-field input {
+  padding-inline: var(--space-2);
+  font-size: 14px;
+}
+
+.schedule-shift > .schedule-shift-staff,
 .schedule-shift > .catalog-button,
 .schedule-shift > p {
   grid-column: 1 / -1;
@@ -12089,8 +12218,24 @@ select:not([multiple])::-ms-expand {
   font-weight: 700;
 }
 
-.schedule-day-card textarea {
+.schedule-copy-text {
+  padding: var(--space-5);
+}
+
+.schedule-copy-text textarea {
   width: 100%;
+  min-height: 240px;
+  padding: 9px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+  background: var(--surface);
+}
+
+.schedule-copy-text textarea:focus-visible {
+  outline: 0;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 22%, transparent);
 }
 
 @media (max-width: 700px) {

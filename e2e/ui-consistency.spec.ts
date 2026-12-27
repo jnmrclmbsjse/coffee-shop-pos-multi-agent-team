@@ -933,3 +933,36 @@ test.describe('reduced motion', () => {
     expect(style.animationName).toBe('none');
   });
 });
+
+test.describe('Brand tints', () => {
+  test('GreenTint_WhenRendered_IsGreen', async ({ page }) => {
+    await page.goto('/pos');
+    // Every tint the stylesheet mixes from the brand green, as drawn.
+    const drawn = await page.evaluate(() => {
+      const context = document.createElement('canvas').getContext('2d')!;
+      const probe = document.body.appendChild(document.createElement('div'));
+      const mixes = new Set<string>();
+      const walk = (list: CSSRuleList) => {
+        for (const rule of Array.from(list)) {
+          if ('cssRules' in rule) walk((rule as CSSGroupingRule).cssRules);
+          for (const mix of rule.cssText.match(
+            /color-mix\((?:[^()]|\([^()]*\))*\)/g,
+          ) ?? [])
+            if (/--accent\) \d+%, var\(--(surface|border)/.test(mix)) mixes.add(mix);
+        }
+      };
+      for (const sheet of Array.from(document.styleSheets)) walk(sheet.cssRules);
+      return Array.from(mixes, (mix) => {
+        probe.style.backgroundColor = mix;
+        context.fillStyle = getComputedStyle(probe).backgroundColor;
+        context.fillRect(0, 0, 1, 1);
+        const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+        return { mix, red: red!, green: green!, blue: blue! };
+      });
+    });
+    expect(drawn.length).toBeGreaterThan(5);
+    expect(
+      drawn.filter(({ red, green, blue }) => green < red || green < blue),
+    ).toEqual([]);
+  });
+});

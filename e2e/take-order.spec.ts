@@ -4,6 +4,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
+import { contrast } from './fixtures/contrast';
 import { shopToday } from './fixtures/reporting-seed';
 import {
   closeOrderDay,
@@ -387,6 +388,43 @@ test.describe('Touch layout at 1024×768', () => {
 });
 
 // ---- catalog rendering and availability -------------------------------------
+
+test.describe('Charge button legibility', () => {
+  test('ChargeButton_WhenHoveredOrPressed_KeepsReadableText', async ({
+    page,
+  }) => {
+    await signInAndOpenTakeOrder(page);
+    await searchFor(page, catalog.products.espresso.name);
+    await addSize(page, catalog.products.espresso.name, 'Regular');
+    const charge = currentOrder(page).getByRole('button', { name: /^Charge/ });
+    await expect(charge).toBeEnabled();
+
+    expect(await contrast(charge)).toBeGreaterThanOrEqual(4.5);
+    await charge.hover();
+    await expect.poll(() => contrast(charge)).toBeGreaterThanOrEqual(4.5);
+    await page.mouse.down();
+    await expect.poll(() => contrast(charge)).toBeGreaterThanOrEqual(4.5);
+    await page.mouse.up();
+    // Behind the payment window is where the words used to vanish on the iPad.
+    await expect(page.getByRole('dialog')).toBeVisible();
+    expect(await contrast(charge)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test('ChargeButton_WhenOrderIsEmpty_LooksDisabled', async ({ page }) => {
+    await signInAndOpenTakeOrder(page);
+    const charge = currentOrder(page).getByRole('button', { name: /^Charge/ });
+    await expect(charge).toBeDisabled();
+    const fill = (target: Locator) =>
+      target.evaluate((element) => getComputedStyle(element).backgroundColor);
+    const empty = await fill(charge);
+    await searchFor(page, catalog.products.espresso.name);
+    await addSize(page, catalog.products.espresso.name, 'Regular');
+    await expect(charge).toBeEnabled();
+    await page.mouse.move(0, 0);
+    expect(await fill(charge)).not.toBe(empty);
+    expect(await contrast(charge)).toBeGreaterThanOrEqual(4.5);
+  });
+});
 
 test.describe('Catalog rendering and availability', () => {
   test('products render under their active categories in the maintained order', async ({
