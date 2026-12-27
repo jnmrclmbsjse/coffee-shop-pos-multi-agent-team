@@ -123,6 +123,39 @@ describe('administrator authentication routes', () => {
     ).toHaveAttribute('href', '/sign-in');
   });
 
+  it.each([
+    [
+      'offline',
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      'Could not reach the shop system. Check the internet connection, then try again.',
+    ],
+    [
+      'blocked after too many attempts',
+      () => Promise.resolve(response(429, { retryAfterSeconds: 30 })),
+      'Too many failed attempts. Try again in 30 seconds.',
+    ],
+    [
+      'refused by a server fault',
+      () => Promise.resolve(response(500)),
+      'Sign-in is not working right now. Try again in a moment.',
+    ],
+  ])('does not blame the password when sign-in is %s', async (_case, reply, message) => {
+    fetchMock
+      .mockResolvedValueOnce(response(401))
+      .mockImplementationOnce(reply);
+    const user = userEvent.setup();
+
+    renderAt('/sign-in');
+
+    await screen.findByRole('heading', { name: 'Sign in' });
+    await user.type(screen.getByLabelText('Username'), 'owner');
+    await user.type(screen.getByLabelText('Password'), 'right password');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.queryByText(/invalid username/i)).not.toBeInTheDocument();
+  });
+
   it('shows the generic error for refused credentials and preserves password spaces', async () => {
     fetchMock
       .mockResolvedValueOnce(response(401))

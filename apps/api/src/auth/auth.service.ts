@@ -15,7 +15,7 @@ import {
 } from '@coffee-shop/shared';
 import * as argon2 from 'argon2';
 import { CashierSelectionService } from '../sales/cashier-selection.service';
-import { UsersService } from '../users/users.service';
+import { canUseAccount, UsersService } from '../users/users.service';
 import { AuthAttemptThrottleService } from './auth-attempt-throttle.service';
 import {
   INVALID_CREDENTIALS_MESSAGE,
@@ -70,25 +70,30 @@ export class AuthService {
     return this.hashStaffCredential(pin);
   }
 
-  async login(username: string, password: string): Promise<LoginResult> {
+  async login(
+    username: string,
+    password: string,
+    address: string,
+  ): Promise<LoginResult> {
     const user = await this.usersService.findByUsername(username);
-    const passwordHash = user?.passwordHash ?? DUMMY_PASSWORD_HASH;
+    const throttleKey = user
+      ? this.throttle.keyForUser(user.id)
+      : this.throttle.keyForUnknown('password', username);
 
-    let passwordMatches = false;
-    try {
-      passwordMatches = await argon2.verify(passwordHash, password);
-    } catch {
-      passwordMatches = false;
-    }
+    this.beginAttempt(throttleKey, address);
+    const passwordHash = user?.passwordHash ?? DUMMY_PASSWORD_HASH;
+    const passwordMatches = await this.verify(passwordHash, password);
 
     if (
       !user ||
       !passwordMatches ||
       user.role !== Role.ADMIN ||
-      !user.isActive
+      !canUseAccount(user)
     ) {
+      this.logFailure('Administrator', throttleKey, address);
       throw new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
     }
+    this.throttle.succeeded(throttleKey, address);
 
     const authenticatedUser: AuthenticatedUser = {
       id: user.id,
@@ -111,13 +116,14 @@ export class AuthService {
     username: string,
     password: string,
     deviceId: string,
+    address: string,
   ): Promise<LoginResult<StaffLoginResponse>> {
     const user = await this.usersService.findByUsername(username);
     const throttleKey = user
-      ? this.throttle.keyForUser(deviceId, user.id)
-      : this.throttle.keyForUnknown(deviceId, 'password', username);
+      ? this.throttle.keyForUser(user.id)
+      : this.throttle.keyForUnknown('password', username);
 
-    this.throwIfThrottled(throttleKey);
+    this.beginAttempt(throttleKey, address);
     const passwordHash = user?.passwordHash ?? DUMMY_PASSWORD_HASH;
     const passwordMatches = await this.verify(passwordHash, password);
 
@@ -125,13 +131,13 @@ export class AuthService {
       !user ||
       !passwordMatches ||
       user.role !== Role.STAFF ||
-      !user.isActive
+      !canUseAccount(user)
     ) {
-      this.throttle.recordFailure(throttleKey);
+      this.logFailure('Staff', throttleKey, address);
       throw new UnauthorizedException(INVALID_STAFF_CREDENTIALS_MESSAGE);
     }
 
-    this.throttle.reset(throttleKey);
+    this.throttle.succeeded(throttleKey, address);
     const result = await this.staffLoginResult(user);
     await this.appendDefaultCashier(deviceId, user.id);
     return result;
@@ -141,15 +147,16 @@ export class AuthService {
     staffId: string,
     pin: string,
     deviceId: string,
+    address: string,
   ): Promise<LoginResult<StaffLoginResponse>> {
     const user = UUID_PATTERN.test(staffId)
       ? await this.usersService.findById(staffId)
       : null;
     const throttleKey = user
-      ? this.throttle.keyForUser(deviceId, user.id)
-      : this.throttle.keyForUnknown(deviceId, 'pin', staffId);
+      ? this.throttle.keyForUser(user.id)
+      : this.throttle.keyForUnknown('pin', staffId);
 
-    this.throwIfThrottled(throttleKey);
+    this.beginAttempt(throttleKey, address);
     const pinHash = user?.pinHash ?? DUMMY_PIN_HASH;
     const pinMatches = await this.verify(pinHash, pin);
 
@@ -159,13 +166,13 @@ export class AuthService {
       !user.pinHash ||
       !pinMatches ||
       user.role !== Role.STAFF ||
-      !user.isActive
+      !canUseAccount(user)
     ) {
-      this.throttle.recordFailure(throttleKey);
+      this.logFailure('Staff', throttleKey, address);
       throw new UnauthorizedException(INVALID_STAFF_CREDENTIALS_MESSAGE);
     }
 
-    this.throttle.reset(throttleKey);
+    this.throttle.succeeded(throttleKey, address);
     const result = await this.staffLoginResult(user);
     await this.appendDefaultCashier(deviceId, user.id);
     return result;
@@ -174,17 +181,17 @@ export class AuthService {
   async authorizeCashierPin(
     staffMemberId: string,
     pin: unknown,
-    deviceId: string,
+    address: string,
   ): Promise<void> {
     const user = UUID_PATTERN.test(staffMemberId)
       ? await this.usersService.findByStaffMemberId(staffMemberId)
       : null;
     const suppliedPin = typeof pin === 'string' ? pin : '';
     const throttleKey = user
-      ? this.throttle.keyForUser(deviceId, user.id)
-      : this.throttle.keyForUnknown(deviceId, 'pin', staffMemberId);
+      ? this.throttle.keyForUser(user.id)
+      : this.throttle.keyForUnknown('pin', staffMemberId);
 
-    this.throwIfThrottled(throttleKey);
+    this.beginAttempt(throttleKey, address);
     const pinHash = user?.pinHash ?? DUMMY_PIN_HASH;
     const pinMatches = await this.verify(pinHash, suppliedPin);
 
@@ -193,13 +200,13 @@ export class AuthService {
       !/^\d{4}$/.test(suppliedPin) ||
       !user.pinHash ||
       !pinMatches ||
-      !user.isActive
+      !canUseAccount(user)
     ) {
-      this.throttle.recordFailure(throttleKey);
+      this.logFailure('Cashier', throttleKey, address);
       throw new UnauthorizedException(INVALID_CASHIER_PIN_MESSAGE);
     }
 
-    this.throttle.reset(throttleKey);
+    this.throttle.succeeded(throttleKey, address);
   }
 
   /**
@@ -236,8 +243,15 @@ export class AuthService {
     return argon2.hash(credential, { type: argon2.argon2id });
   }
 
-  private throwIfThrottled(key: string): void {
-    const retryAfterSeconds = this.throttle.retryAfterSeconds(key);
+  /** The key names a stored account or the text typed, never a password. */
+  private logFailure(kind: string, throttleKey: string, address: string): void {
+    this.logger.warn(
+      `${kind} sign-in failed for ${JSON.stringify(throttleKey)} from ${address}`,
+    );
+  }
+
+  private beginAttempt(key: string, address: string): void {
+    const retryAfterSeconds = this.throttle.begin(key, address);
     if (retryAfterSeconds === null) {
       return;
     }

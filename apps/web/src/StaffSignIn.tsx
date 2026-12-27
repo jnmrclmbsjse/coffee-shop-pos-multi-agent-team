@@ -8,6 +8,7 @@ import {
   staffPasswordLogin,
   staffPinLogin,
 } from './auth/api';
+import { signInErrorMessage } from './auth/sign-in-error';
 import {
   getDeviceId,
   readRememberedStaff,
@@ -160,7 +161,7 @@ export function StaffSignInPage() {
       return;
     }
 
-    setStatusMessage(GENERIC_FAILURE);
+    setStatusMessage(signInErrorMessage(error, GENERIC_FAILURE));
   }
 
   function completeStaffLogin(user: StaffAuthenticatedUser) {

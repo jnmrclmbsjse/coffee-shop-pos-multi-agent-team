@@ -21,6 +21,7 @@ describe('SalesController', () => {
   let baseUrl: string;
 
   const request = {
+    ip: '203.0.113.9',
     headers: { cookie: 'ucm_admin_session=unchanged-session-token' },
     user: {
       id: '09571f7f-3bc4-4211-b22f-1f165323f9de',
@@ -130,6 +131,7 @@ describe('SalesController', () => {
       '9e55c455-879c-4ea8-8365-433e0e2cf4a3',
       '1234',
       request.user.id,
+      '203.0.113.9',
     );
     expect(request.headers.cookie).toBe(
       'ucm_admin_session=unchanged-session-token',

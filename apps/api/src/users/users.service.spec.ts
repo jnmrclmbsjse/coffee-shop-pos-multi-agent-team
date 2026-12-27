@@ -123,6 +123,7 @@ describe('UsersService', () => {
     await service.findByUsername('  AdMiN  ');
 
     expect(findFirst).toHaveBeenCalledWith({
+      include: { staffMember: { select: { isActive: true } } },
       where: {
         username: {
           equals: 'AdMiN',
@@ -142,6 +143,7 @@ describe('UsersService', () => {
     await service.findById('staff-id');
 
     expect(findUnique).toHaveBeenCalledWith({
+      include: { staffMember: { select: { isActive: true } } },
       where: { id: 'staff-id' },
     });
   });

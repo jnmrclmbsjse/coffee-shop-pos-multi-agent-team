@@ -11,6 +11,12 @@
   question ADR 0011 §2 deliberately left open for a future story: what a
   credential change does to sessions that are already live.
 
+> **Amended 2026-12-28.** The guard now reads the account on every request
+> (ADR 0011 amendment), but §7 stands: replacing a password or PIN does not end
+> open sessions. §8's throttle is now counted per account and network address,
+> plus an account-wide limit, and no longer by device ID. Sign-in, for
+> administrators too, and the cashier PIN share it.
+
 ---
 
 ## Context

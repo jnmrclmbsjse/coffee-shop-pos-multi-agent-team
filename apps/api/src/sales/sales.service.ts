@@ -32,6 +32,7 @@ export class SalesService {
     staffMemberId: string,
     pin: unknown,
     selectedByUserId: string,
+    address: string,
   ): Promise<ActiveCashier> {
     if (!UUID_PATTERN.test(staffMemberId)) {
       throw new BadRequestException(CASHIER_UNAVAILABLE_MESSAGE);
@@ -57,7 +58,7 @@ export class SalesService {
       await this.authService.authorizeCashierPin(
         member.id,
         pin,
-        deviceId,
+        address,
       );
     }
 

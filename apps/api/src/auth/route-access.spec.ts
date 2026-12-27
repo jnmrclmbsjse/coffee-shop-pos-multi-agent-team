@@ -1,0 +1,132 @@
+import 'reflect-metadata';
+import { RequestMethod } from '@nestjs/common';
+import {
+  GUARDS_METADATA,
+  METHOD_METADATA,
+  MODULE_METADATA,
+  PATH_METADATA,
+} from '@nestjs/common/constants';
+import { Role } from '@coffee-shop/shared';
+import { AppModule } from '../app.module';
+import { JwtAuthGuard } from './jwt-auth.guard';
+import { ROLES_KEY } from './roles.decorator';
+import { RolesGuard } from './roles.guard';
+
+type Class = { new (...args: never[]): object; prototype: object };
+
+function controllersOf(module: unknown, seen = new Set<unknown>()): Class[] {
+  const target =
+    typeof module === 'object' && module !== null && 'module' in module
+      ? (module as { module: unknown }).module
+      : module;
+  if (typeof target !== 'function' || seen.has(target)) return [];
+  seen.add(target);
+  const read = (key: string) =>
+    (Reflect.getMetadata(key, target) as unknown[] | undefined) ?? [];
+  return [
+    ...(read(MODULE_METADATA.CONTROLLERS) as Class[]),
+    ...read(MODULE_METADATA.IMPORTS).flatMap((imported) =>
+      controllersOf(imported, seen),
+    ),
+  ];
+}
+
+const routes = controllersOf(AppModule).flatMap((controller) =>
+  Object.getOwnPropertyNames(controller.prototype).flatMap((name) => {
+    const handler = (controller.prototype as Record<string, unknown>)[name];
+    if (typeof handler !== 'function' || name === 'constructor') return [];
+    const method = Reflect.getMetadata(METHOD_METADATA, handler) as
+      | RequestMethod
+      | undefined;
+    if (method === undefined) return [];
+    const path = [
+      Reflect.getMetadata(PATH_METADATA, controller) as string,
+      Reflect.getMetadata(PATH_METADATA, handler) as string,
+    ]
+      .join('/')
+      .replace(/\/{2,}/g, '/')
+      .replace(/(?<=.)\/$/, '')
+      .replace(/^(?!\/)/, '/');
+    const guards = [controller, handler].flatMap(
+      (target) =>
+        (Reflect.getMetadata(GUARDS_METADATA, target) as unknown[]) ?? [],
+    );
+    const roles = (Reflect.getMetadata(ROLES_KEY, handler) ??
+      Reflect.getMetadata(ROLES_KEY, controller) ??
+      []) as Role[];
+    return [{ route: `${RequestMethod[method]} ${path}`, guards, roles }];
+  }),
+);
+
+/** Open to anyone, because no session exists yet or none is needed. */
+const PUBLIC = [
+  'GET /health',
+  'POST /auth/login',
+  'POST /auth/logout',
+  'POST /auth/staff/login',
+  'POST /auth/staff/pin',
+];
+
+/** What a till login may use. Everything else is for administrators only. */
+const STAFF = [
+  'DELETE /orders/:clientGeneratedId/lines/:lineId',
+  'DELETE /sales/active-cashier',
+  'GET /auth/session',
+  'GET /catalog/categories',
+  'GET /catalog/products',
+  'GET /inventory/counts/closing-sheet',
+  'GET /inventory/counts/opening-sheet',
+  'GET /inventory/counts/staff',
+  'GET /inventory/movements',
+  'GET /inventory/restock',
+  'GET /orders/:clientGeneratedId',
+  'GET /orders/parked',
+  'GET /reporting/staff-order-ledger/:businessDayId',
+  'GET /sales/active-cashier',
+  'GET /staff/selectable',
+  'GET /trading-day',
+  'GET /trading-day/current',
+  'GET /trading-day/current/cash-movements',
+  'GET /trading-day/current/closing-summary',
+  'GET /trading-day/latest-closing',
+  'PATCH /catalog/products/:id/availability',
+  'PATCH /orders/:clientGeneratedId',
+  'PATCH /orders/:clientGeneratedId/lines/:lineId',
+  'POST /inventory/counts',
+  'POST /inventory/movements',
+  'POST /orders',
+  'POST /orders/:clientGeneratedId/change-settlement',
+  'POST /orders/:clientGeneratedId/complete',
+  'POST /orders/:clientGeneratedId/lines',
+  'POST /orders/:clientGeneratedId/lines/:lineId/decrement',
+  'POST /orders/:clientGeneratedId/lines/:lineId/increment',
+  'POST /orders/:clientGeneratedId/void',
+  'POST /sales/active-cashier',
+  'POST /trading-day/cash-movements',
+  'POST /trading-day/cash-movements/:id/amendments',
+  'POST /trading-day/close',
+  'POST /trading-day/open',
+];
+
+describe('Route access', () => {
+  it('opens only the listed routes to visitors who are not signed in', () => {
+    const open = routes
+      .filter(
+        ({ guards, roles }) =>
+          !guards.includes(JwtAuthGuard) ||
+          !guards.includes(RolesGuard) ||
+          roles.length === 0,
+      )
+      .map(({ route }) => route);
+
+    expect(open.sort()).toEqual(PUBLIC);
+  });
+
+  it('opens only the listed routes to staff', () => {
+    const staff = routes
+      .filter(({ roles }) => roles.includes(Role.STAFF))
+      .map(({ route }) => route);
+
+    expect(staff.sort()).toEqual(STAFF);
+  });
+});

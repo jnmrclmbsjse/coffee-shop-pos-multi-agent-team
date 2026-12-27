@@ -23,6 +23,8 @@ const TEST_PASSWORD_HASH =
 const TEST_PIN_HASH =
   '$argon2id$v=19$m=65536,p=4,t=3$qKnxKUMIjDdFTj1/ffHR/Q$37KDerka6++cV5PwQtNLPdAxZGv2dslrII2hoVe2OEs';
 
+const ADDRESS = '203.0.113.9';
+
 function user(
   role: Role,
   overrides: Partial<User> = {},
@@ -45,9 +47,8 @@ function throttleMock(retryAfterSeconds: number | null = null) {
   return {
     keyForUser: jest.fn().mockReturnValue('user-key'),
     keyForUnknown: jest.fn().mockReturnValue('unknown-key'),
-    retryAfterSeconds: jest.fn().mockReturnValue(retryAfterSeconds),
-    recordFailure: jest.fn(),
-    reset: jest.fn(),
+    begin: jest.fn().mockReturnValue(retryAfterSeconds),
+    succeeded: jest.fn(),
   };
 }
 
@@ -112,22 +113,22 @@ describe('AuthService', () => {
     foundUser.pinHash = await service.hashStaffPin('4826');
 
     await expect(
-      service.staffPasswordLogin('staff', ' Exact Pass ', 'device-1'),
+      service.staffPasswordLogin('staff', ' Exact Pass ', 'device-1', ADDRESS),
     ).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(
-      service.staffPasswordLogin('staff', 'new password', 'device-1'),
+      service.staffPasswordLogin('staff', 'new password', 'device-1', ADDRESS),
     ).resolves.toMatchObject({ response: { user: { id: foundUser.id } } });
     await expect(
-      service.staffPinLogin(foundUser.id, '1234', 'device-1'),
+      service.staffPinLogin(foundUser.id, '1234', 'device-1', ADDRESS),
     ).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(
-      service.staffPinLogin(foundUser.id, '4826', 'device-1'),
+      service.staffPinLogin(foundUser.id, '4826', 'device-1', ADDRESS),
     ).resolves.toMatchObject({ response: { user: { id: foundUser.id } } });
     await expect(
-      service.authorizeCashierPin(linkedMember.id, '1234', 'device-1'),
+      service.authorizeCashierPin(linkedMember.id, '1234', ADDRESS),
     ).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(
-      service.authorizeCashierPin(linkedMember.id, '4826', 'device-1'),
+      service.authorizeCashierPin(linkedMember.id, '4826', ADDRESS),
     ).resolves.toBeUndefined();
   });
 
@@ -142,7 +143,7 @@ describe('AuthService', () => {
       cashierSelectionService,
     );
 
-    const result = await service.login('  ADMIN ', ' Exact Pass ');
+    const result = await service.login('  ADMIN ', ' Exact Pass ', ADDRESS);
 
     expect(usersService.findByUsername).toHaveBeenCalledWith('  ADMIN ');
     expect(signAsync).toHaveBeenCalledWith({
@@ -176,7 +177,7 @@ describe('AuthService', () => {
         cashierSelectionService,
       );
 
-      await expect(service.login('username', password)).rejects.toEqual(
+      await expect(service.login('username', password, ADDRESS)).rejects.toEqual(
         new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE),
       );
       expect(signAsync).not.toHaveBeenCalled();
@@ -205,13 +206,11 @@ describe('AuthService', () => {
       'staff',
       ' Exact Pass ',
       'device-1',
+      ADDRESS,
     );
 
-    expect(throttle.keyForUser).toHaveBeenCalledWith(
-      'device-1',
-      foundUser.id,
-    );
-    expect(throttle.reset).toHaveBeenCalledWith('user-key');
+    expect(throttle.keyForUser).toHaveBeenCalledWith(foundUser.id);
+    expect(throttle.succeeded).toHaveBeenCalledWith('user-key', ADDRESS);
     expect(signAsync).toHaveBeenCalledWith({
       sub: foundUser.id,
       username: 'staff',
@@ -251,7 +250,7 @@ describe('AuthService', () => {
       cashierSelectionService,
     );
 
-    await service.staffPasswordLogin('staff', ' Exact Pass ', 'device-1');
+    await service.staffPasswordLogin('staff', ' Exact Pass ', 'device-1', ADDRESS);
 
     expect(appendSelection).toHaveBeenCalledWith({
       deviceId: 'device-1',
@@ -277,7 +276,7 @@ describe('AuthService', () => {
     );
 
     await expect(
-      service.staffPasswordLogin('staff', ' Exact Pass ', 'device-1'),
+      service.staffPasswordLogin('staff', ' Exact Pass ', 'device-1', ADDRESS),
     ).resolves.toMatchObject({
       response: { user: { id: foundUser.id } },
       token: 'signed-token',
@@ -309,11 +308,11 @@ describe('AuthService', () => {
       );
 
       await expect(
-        service.staffPasswordLogin('staff', password, 'device-1'),
+        service.staffPasswordLogin('staff', password, 'device-1', ADDRESS),
       ).rejects.toEqual(
         new UnauthorizedException(INVALID_STAFF_CREDENTIALS_MESSAGE),
       );
-      expect(throttle.recordFailure).toHaveBeenCalledTimes(1);
+      expect(throttle.succeeded).not.toHaveBeenCalled();
       expect(signAsync).not.toHaveBeenCalled();
     },
   );
@@ -340,9 +339,10 @@ describe('AuthService', () => {
       foundUser.id,
       '1234',
       'device-1',
+      ADDRESS,
     );
 
-    expect(throttle.reset).toHaveBeenCalledWith('user-key');
+    expect(throttle.succeeded).toHaveBeenCalledWith('user-key', ADDRESS);
     expect(result.response.user).toEqual({
       id: foundUser.id,
       username: 'staff',
@@ -378,11 +378,11 @@ describe('AuthService', () => {
     );
 
     await expect(
-      service.staffPinLogin('staff-id', pin, 'device-1'),
+      service.staffPinLogin('staff-id', pin, 'device-1', ADDRESS),
     ).rejects.toEqual(
       new UnauthorizedException(INVALID_STAFF_CREDENTIALS_MESSAGE),
     );
-    expect(throttle.recordFailure).toHaveBeenCalledTimes(1);
+    expect(throttle.succeeded).not.toHaveBeenCalled();
     expect(signAsync).not.toHaveBeenCalled();
   });
 
@@ -402,6 +402,7 @@ describe('AuthService', () => {
       'staff',
       ' Exact Pass ',
       'device-1',
+      ADDRESS,
     );
 
     await expect(attempt).rejects.toMatchObject({
@@ -410,7 +411,6 @@ describe('AuthService', () => {
         retryAfterSeconds: 12,
       },
     });
-    expect(throttle.recordFailure).not.toHaveBeenCalled();
     expect(signAsync).not.toHaveBeenCalled();
   });
 
@@ -436,16 +436,16 @@ describe('AuthService', () => {
     );
 
     await expect(
-      service.staffPasswordLogin('staff', ' Exact Pass ', 'device-1'),
+      service.staffPasswordLogin('staff', ' Exact Pass ', 'device-1', ADDRESS),
     ).rejects.toMatchObject({ status: HttpStatus.TOO_MANY_REQUESTS });
     await expect(
-      service.staffPinLogin(foundUser.id, '1234', 'device-1'),
+      service.staffPinLogin(foundUser.id, '1234', 'device-1', ADDRESS),
     ).rejects.toMatchObject({ status: HttpStatus.TOO_MANY_REQUESTS });
     await expect(
       service.authorizeCashierPin(
         '9e55c455-879c-4ea8-8365-433e0e2cf4a3',
         '1234',
-        'device-1',
+        ADDRESS,
       ),
     ).rejects.toMatchObject({ status: HttpStatus.TOO_MANY_REQUESTS });
 
@@ -453,7 +453,7 @@ describe('AuthService', () => {
     verify.mockRestore();
   });
 
-  it('counts password and PIN failures in one staff-and-device bucket', async () => {
+  it('counts password and PIN failures in one limit per account and address', async () => {
     const foundUser = user(Role.STAFF);
     const usersService = {
       findByUsername: jest.fn().mockResolvedValue(foundUser),
@@ -472,13 +472,13 @@ describe('AuthService', () => {
     );
 
     await expect(
-      service.staffPasswordLogin('staff', 'wrong', 'device-1'),
+      service.staffPasswordLogin('staff', 'wrong', 'device-1', ADDRESS),
     ).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(
-      service.staffPinLogin(foundUser.id, '9999', 'device-1'),
+      service.staffPinLogin(foundUser.id, '9999', 'device-1', ADDRESS),
     ).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(
-      service.staffPasswordLogin('staff', ' Exact Pass ', 'device-1'),
+      service.staffPasswordLogin('staff', ' Exact Pass ', 'device-1', ADDRESS),
     ).rejects.toMatchObject({
       status: HttpStatus.TOO_MANY_REQUESTS,
     });
@@ -501,10 +501,10 @@ describe('AuthService', () => {
       service.authorizeCashierPin(
         '9e55c455-879c-4ea8-8365-433e0e2cf4a3',
         '1234',
-        'device-1',
+        ADDRESS,
       ),
     ).resolves.toBeUndefined();
-    expect(throttle.reset).toHaveBeenCalledWith('user-key');
+    expect(throttle.succeeded).toHaveBeenCalledWith('user-key', ADDRESS);
     expect(signAsync).not.toHaveBeenCalled();
   });
 
@@ -535,12 +535,12 @@ describe('AuthService', () => {
         service.authorizeCashierPin(
           '9e55c455-879c-4ea8-8365-433e0e2cf4a3',
           pin,
-          'device-1',
+          ADDRESS,
         ),
       ).rejects.toEqual(
         new UnauthorizedException(INVALID_CASHIER_PIN_MESSAGE),
       );
-      expect(throttle.recordFailure).toHaveBeenCalledTimes(1);
+      expect(throttle.succeeded).not.toHaveBeenCalled();
       expect(signAsync).not.toHaveBeenCalled();
     },
   );
@@ -561,13 +561,12 @@ describe('AuthService', () => {
       service.authorizeCashierPin(
         '9e55c455-879c-4ea8-8365-433e0e2cf4a3',
         '1234',
-        'device-1',
+        ADDRESS,
       ),
     ).rejects.toMatchObject({
       status: HttpStatus.TOO_MANY_REQUESTS,
       response: { retryAfterSeconds: 9 },
     });
-    expect(throttle.recordFailure).not.toHaveBeenCalled();
     expect(signAsync).not.toHaveBeenCalled();
   });
 });

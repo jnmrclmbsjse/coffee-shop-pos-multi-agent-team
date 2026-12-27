@@ -213,7 +213,21 @@ async function seedOpenTradingDay(
   });
 }
 
+/**
+ * Seeding again resets the first accounts' passwords and names, makes them
+ * active and may open a business day, so a live shop is seeded only once.
+ */
+async function refuseLiveShop(): Promise<void> {
+  if (process.env.NODE_ENV !== 'production') return;
+  if ((await prisma.user.count()) > 0) {
+    throw new Error(
+      'This database already has accounts, so it was not seeded. Change accounts on the Staff page.',
+    );
+  }
+}
+
 async function main(): Promise<void> {
+  await refuseLiveShop();
   const admin = readSeedUser(
     'SEED_ADMIN_USERNAME',
     'SEED_ADMIN_DISPLAY_NAME',

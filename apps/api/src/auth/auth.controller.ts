@@ -27,7 +27,7 @@ import {
   USERNAME_REQUIRED_MESSAGE,
 } from './auth.constants';
 import { AuthService } from './auth.service';
-import type { AuthenticatedRequest } from './auth.types';
+import { addressOf, type AuthenticatedRequest } from './auth.types';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { Roles } from './roles.decorator';
 import { RolesGuard } from './roles.guard';
@@ -85,6 +85,7 @@ export class AuthController {
   @Post('login')
   async login(
     @Body() body: Partial<LoginRequest> | null | undefined,
+    @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
   ): Promise<LoginResponse> {
     if (typeof body?.username !== 'string' || body.username.trim().length === 0) {
@@ -94,7 +95,11 @@ export class AuthController {
       throw new BadRequestException(PASSWORD_REQUIRED_MESSAGE);
     }
 
-    const result = await this.authService.login(body.username, body.password);
+    const result = await this.authService.login(
+      body.username,
+      body.password,
+      addressOf(request),
+    );
     this.setSessionCookie(response, result.token);
 
     return result.response;
@@ -103,6 +108,7 @@ export class AuthController {
   @Post('staff/login')
   async staffPasswordLogin(
     @Body() body: Partial<StaffPasswordLoginRequest> | null | undefined,
+    @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
   ): Promise<StaffLoginResponse> {
     const deviceId = this.requireDeviceId(body?.deviceId);
@@ -110,6 +116,7 @@ export class AuthController {
       typeof body?.username === 'string' ? body.username : '',
       typeof body?.password === 'string' ? body.password : '',
       deviceId,
+      addressOf(request),
     );
     this.setSessionCookie(response, result.token);
     return result.response;
@@ -118,6 +125,7 @@ export class AuthController {
   @Post('staff/pin')
   async staffPinLogin(
     @Body() body: Partial<StaffPinLoginRequest> | null | undefined,
+    @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
   ): Promise<StaffLoginResponse> {
     const deviceId = this.requireDeviceId(body?.deviceId);
@@ -125,6 +133,7 @@ export class AuthController {
       typeof body?.staffId === 'string' ? body.staffId : '',
       typeof body?.pin === 'string' ? body.pin : '',
       deviceId,
+      addressOf(request),
     );
     this.setSessionCookie(response, result.token);
     return result.response;

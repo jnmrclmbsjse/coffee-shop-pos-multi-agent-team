@@ -159,10 +159,11 @@ Nothing sensitive is committed to git or stored on any laptop.
 | `AUTH_COOKIE_SAME_SITE` | `lax` (same-origin deploy) | compose env, not a secret |
 
 At deploy time, the EC2 instance renders these into the compose env file by
-reading SSM (see `deploy.yml` §5). Account provisioning is **seed-only** — there
-is no account-management UI (ADR 0002 explicit stopgap); to add/change a
-user, update the seed env values in SSM and re-run the seed (idempotent via
-`upsert`, safe to re-run).
+reading SSM (see `deploy.yml` §5). The seed creates the first administrator and
+the first staff account, and runs **once**, on an empty database. In production
+it refuses to run when any account exists, because it would reset those
+accounts' passwords and could open a business day. Add staff accounts and
+replace their passwords and PINs on the Staff page (ADR 0012, ADR 0016).
 
 ---
 
@@ -179,9 +180,10 @@ stale document.
   (`apps/api/Dockerfile:20`) and `apps/api/package.json` defines
   `db:migrate:deploy` = `prisma migrate deploy` (`package.json:9`). Migrations
   run in the container.
-- [x] `helmet()` applied in `apps/api/src/main.ts:11`.
-- [x] `app.set('trust proxy', 1)` in `apps/api/src/main.ts:10` — behind
-  CloudFront, `X-Forwarded-Proto` must be trusted for `secure` cookies.
+- [x] `helmet()` applied in `apps/api/src/configure-app.ts`.
+- [x] `app.set('trust proxy', 2)` in `apps/api/src/configure-app.ts`: CloudFront
+  and nginx each add an address to `X-Forwarded-For`. Sign-in limits use the
+  visitor's own address, so change this number if a proxy is added or removed.
 - [x] Every sensitive controller declares `@UseGuards(...)` — verified across
   all 16 (orders, sales, catalog, inventory, reporting, staff, trading-day and
   the rest). Only `app.controller.ts` is unguarded, which is the health
@@ -204,7 +206,7 @@ make an unguarded new controller fail closed rather than open.
   `AUTH_COOKIE_SAME_SITE=lax`; `WEB_ORIGIN` = the CloudFront domain.
 - [ ] Confirm the committed root `.env` holds no real secret (it currently only
   has dev placeholders) — `.dockerignore` already excludes `.env*` from images.
-- [ ] Run the first-boot seed once after migrations (`prisma/seed.ts`; idempotent).
+- [ ] Run the first-boot seed once after migrations (`prisma/seed.ts`; it refuses a second run).
 - [x] Nightly `pg_dump` → S3 backup via a systemd timer, installed by every
   deploy, and a backup before every migration (§7).
 - [ ] Run the restore drill against a production backup (§7).
