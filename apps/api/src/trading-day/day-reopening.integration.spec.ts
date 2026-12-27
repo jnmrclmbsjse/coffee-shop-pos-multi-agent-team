@@ -157,8 +157,8 @@ describeWithDatabase('Reopening a closed day', () => {
     });
     const inDays = { tradingDayId: { in: opened.map((day) => day.id) } };
     await prisma.$transaction(async (transaction) => {
-      // Reopenings refuse deletion. This turns the triggers off for this
-      // clean-up only, which an application role is not allowed to do.
+      // Reopenings refuse deletion, so this turns the triggers off for this
+      // clean-up only.
       await transaction.$executeRaw`SET LOCAL session_replication_role = 'replica'`;
       await transaction.dayReopening.deleteMany({ where: inDays });
       await transaction.dayClosingLine.deleteMany({
@@ -255,7 +255,8 @@ describeWithDatabase('Reopening a closed day', () => {
       description: 'Milk',
     } as unknown as Parameters<TradingDayService['recordCashMovement']>[0]);
 
-  const close = (
+  /** Names the open day, as a current screen does. */
+  const close = async (
     actualCashCents: number,
     extra: Partial<CloseBusinessDayDto> = {},
   ) =>
@@ -264,6 +265,7 @@ describeWithDatabase('Reopening a closed day', () => {
       actualCashCents: cents(actualCashCents),
       closedByStaffMemberId: staffId,
       varianceReason: null,
+      businessDate: (await days.getCurrentOpenDay()).businessDate,
       ...extra,
     });
 
@@ -290,12 +292,19 @@ describeWithDatabase('Reopening a closed day', () => {
     return dayId;
   };
 
-  it('is refused for a till login and for a blank or very long reason', async () => {
+  it('is refused for a till login and for a reason nobody can read', async () => {
     const dayId = await closedDay();
     await expect(reopen(dayId, { userId: staffUserId })).rejects.toThrow(
       ForbiddenException,
     );
-    for (const reason of ['', '   ', 'x'.repeat(256)]) {
+    for (const reason of [
+      '',
+      '   ',
+      '\u200b\u200b',
+      'Missed\u0000 expense',
+      'Missed \u202eexpense',
+      'x'.repeat(256),
+    ]) {
       await expect(reopen(dayId, { reason })).rejects.toThrow(
         BadRequestException,
       );
@@ -534,11 +543,83 @@ describeWithDatabase('Reopening a closed day', () => {
     expect(await reportDay(MONDAY)).toHaveLength(1);
   });
 
+  it('shows in every report how often a day was reopened', async () => {
+    const dayId = await openDay(MONDAY);
+    await paidOrder();
+    await close(FLOAT + PRICE - 50_000, { varianceReason: 'Cash is short' });
+    const timesReopened = async () => {
+      const report = await reports.getReport(MONDAY, MONDAY);
+      const [header, row] = reports.toCsv(report).trim().split('\r\n');
+      expect(header!.endsWith(',Variance reason,Times reopened')).toBe(true);
+      return [
+        report.dailyReconciliation[0]!.timesReopened,
+        Number(row!.split(',').at(-1)),
+        (await reports.getDashboard()).summary!.timesReopened,
+      ];
+    };
+    expect(await timesReopened()).toEqual([0, 0, 0]);
+
+    await reopen(dayId);
+    expect(await timesReopened()).toEqual([1, 1, 1]);
+    await expense(50_000);
+    await close(FLOAT + PRICE - 50_000);
+    expect((await reportDay(MONDAY))[0]!.varianceCents).toBe(0);
+    expect(await timesReopened()).toEqual([1, 1, 1]);
+
+    await reopen(dayId);
+    await close(FLOAT + PRICE - 50_000);
+    expect(await timesReopened()).toEqual([2, 2, 2]);
+  });
+
+  it('is not closed by a screen that does not say which day it shows', async () => {
+    const dayId = await openDay(MONDAY);
+    await close(FLOAT, { businessDate: undefined });
+    await reopen(dayId);
+    for (const businessDate of [undefined, null]) {
+      expect(await refusal(close(FLOAT, { businessDate }))).toEqual({
+        code: 'OTHER_DAY_OPEN',
+        message:
+          'The open day is now 4 Mar 2097. Open this page again before you close it.',
+        openBusinessDate: MONDAY,
+      });
+    }
+    expect((await days.findCurrentOpenDay())!.id).toBe(dayId);
+    await close(FLOAT);
+  });
+
   it('refuses every change to a reopening and to the closing it set aside', async () => {
     const dayId = await openDay(MONDAY);
     const first = await close(FLOAT);
+    const { cashCountId } = await prisma.dayClosing.findUniqueOrThrow({
+      where: { id: first.id },
+    });
+    const line = {
+      inventoryItemId: cupId,
+      itemNameSnapshot: 'Reopen Test Cup',
+      expectedQty: 1,
+    };
     const { id } = await reopen(dayId);
+    const second = await close(FLOAT);
+    const added = await prisma.dayClosingLine.findFirst({
+      where: { dayClosingId: second.id },
+    });
+    expect(added).not.toBeNull();
     for (const attempt of [
+      prisma.dayClosingLine.create({
+        data: { ...line, dayClosingId: first.id },
+      }),
+      prisma.dayClosingLine.update({
+        where: { id: added!.id },
+        data: { dayClosingId: first.id },
+      }),
+      prisma.$executeRaw`TRUNCATE "day_closing_lines"`,
+      prisma.$executeRaw`TRUNCATE "day_closings" CASCADE`,
+      prisma.$executeRaw`TRUNCATE "cash_counts" CASCADE`,
+      prisma.cashCount.update({
+        where: { id: cashCountId },
+        data: { countedCents: 1 },
+      }),
+      prisma.cashCount.delete({ where: { id: cashCountId } }),
       prisma.dayReopening.update({ where: { id }, data: { reason: 'Other' } }),
       prisma.dayReopening.delete({ where: { id } }),
       prisma.$executeRaw`TRUNCATE "day_reopenings"`,

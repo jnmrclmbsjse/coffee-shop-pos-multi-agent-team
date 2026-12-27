@@ -45,17 +45,27 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- The closing itself, its lines and its cash count. A line can also not be added
+-- to such a closing, or moved to it from another one.
 CREATE FUNCTION "refuse_reopened_closing_change"() RETURNS TRIGGER AS $$
 DECLARE
-    closing_id UUID;
+    closing_ids UUID[];
 BEGIN
     IF TG_TABLE_NAME = 'day_closings' THEN
-        closing_id := OLD."id";
+        closing_ids := ARRAY[OLD."id"];
+    ELSIF TG_TABLE_NAME = 'cash_counts' THEN
+        closing_ids := ARRAY(
+            SELECT "id" FROM "day_closings" WHERE "cash_count_id" = OLD."id"
+        );
+    ELSIF TG_OP = 'INSERT' THEN
+        closing_ids := ARRAY[NEW."day_closing_id"];
+    ELSIF TG_OP = 'UPDATE' THEN
+        closing_ids := ARRAY[OLD."day_closing_id", NEW."day_closing_id"];
     ELSE
-        closing_id := OLD."day_closing_id";
+        closing_ids := ARRAY[OLD."day_closing_id"];
     END IF;
     IF EXISTS (
-        SELECT 1 FROM "day_reopenings" WHERE "day_closing_id" = closing_id
+        SELECT 1 FROM "day_reopenings" WHERE "day_closing_id" = ANY (closing_ids)
     ) THEN
         RAISE EXCEPTION 'The closing record of a reopened day cannot be changed or deleted';
     END IF;
@@ -63,6 +73,15 @@ BEGIN
         RETURN OLD;
     END IF;
     RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE FUNCTION "refuse_reopened_closing_truncate"() RETURNS TRIGGER AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM "day_reopenings") THEN
+        RAISE EXCEPTION 'The closing record of a reopened day cannot be changed or deleted';
+    END IF;
+    RETURN NULL;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -76,5 +95,12 @@ CREATE TRIGGER "day_closings_kept_after_reopening"
     BEFORE UPDATE OR DELETE ON "day_closings"
     FOR EACH ROW EXECUTE FUNCTION "refuse_reopened_closing_change"();
 CREATE TRIGGER "day_closing_lines_kept_after_reopening"
-    BEFORE UPDATE OR DELETE ON "day_closing_lines"
+    BEFORE INSERT OR UPDATE OR DELETE ON "day_closing_lines"
     FOR EACH ROW EXECUTE FUNCTION "refuse_reopened_closing_change"();
+CREATE TRIGGER "cash_counts_kept_after_reopening"
+    BEFORE UPDATE OR DELETE ON "cash_counts"
+    FOR EACH ROW EXECUTE FUNCTION "refuse_reopened_closing_change"();
+-- Emptying the other two tables also empties "day_reopenings", which refuses it.
+CREATE TRIGGER "day_closing_lines_no_truncate_after_reopening"
+    BEFORE TRUNCATE ON "day_closing_lines"
+    FOR EACH STATEMENT EXECUTE FUNCTION "refuse_reopened_closing_truncate"();

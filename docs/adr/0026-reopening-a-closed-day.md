@@ -19,17 +19,25 @@ belongs, with a record of who opened it again and why.
 - `POST /trading-day/:id/reopen` is for administrators only. The server checks
   the role on the route and again in the user table. The person comes from the
   session, never from the request.
-- A reason of 1 to 255 characters is required.
+- A reason of 1 to 255 characters is required, on one line. It needs at least
+  one visible character. Line breaks, control characters and characters that
+  change the reading direction are refused. Staff can read it on the open day.
 - Each reopening is one row in `day_reopenings`: the day, the closing it set
   aside, the user, their name at that time, the reason and the time. Database
   triggers refuse every update, delete and truncate of it.
+- The daily figures, the dashboard and the CSV show how often each day was
+  reopened (`timesReopened`). A day that closes without a difference after a
+  reopening therefore still stands out.
 - A repeated request with the same id returns the first result.
 
 ### Every closing is kept
 
 - `day_closings` holds one row for each closing, numbered within its day by
   `closing_number`. Reopening does not touch the closing row, its lines or its
-  cash count. Triggers refuse changes to a closing that was set aside.
+  cash count. Triggers refuse changes to a closing that was set aside:
+  to its row, its lines and its cash count. They also refuse new lines for it.
+- The triggers guard against mistakes in the application. They are not an access
+  rule.
 - The current closing is the one without a reopening. While the day is open
   again there is none.
 - Two unique indexes keep this true: one closing for each number of a day, and
@@ -54,7 +62,9 @@ belongs, with a record of who opened it again and why.
   so every till can show that an earlier day is open.
 - A closing request may name the `businessDate` on the screen. If another day is
   open by then, it is refused with `code: OTHER_DAY_OPEN`. Without this, a till
-  could close the reopened day with the cash count of another day.
+  could close the reopened day with the cash count of another day. A reopened day
+  does not close without the date, and gives the same answer. Any other day still
+  closes without it, for a page that was loaded before this change.
 - A late retry of the first closing request returns that first closing. It does
   not close the day again.
 
@@ -70,7 +80,7 @@ change back again, so it stays outstanding then too.
 
 | Reader | While reopened | After closing again |
 |---|---|---|
-| Reports and CSV | Status Open, no counted cash, no variance | The current closing's count and reason |
+| Reports and CSV | Status Open, no counted cash, no variance, times reopened | The current closing's count and reason, times reopened |
 | Latest closing | The most recent other closed day | The new closing, if no later day is closed |
 | Cup and lid comparison | Live figures | Stored with the new closing |
 | Journal | Not a closed day: no new or changed deposit for it | A closed day with the new sales |
