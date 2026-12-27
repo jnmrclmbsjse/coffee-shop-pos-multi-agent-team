@@ -33,8 +33,10 @@ the drawer. The customer of a cancelled order expects all of the money back.
 ## Consequences
 
 - No migration, and no past figure changes.
-- The screen must tell the cashier to hand back the tip. Release it soon after
-  the API: in between, the API already expects the tip to have left the drawer.
+- The screen must tell the cashier to hand back the tip. Release it together with
+  the API: from that moment the API expects the tip to have left the drawer.
+- The screen works out the amount from an order it has just loaded, before it
+  sends the void. Change can be handed over on another till in the meantime.
 
 ## Revisit triggers
 
