@@ -444,8 +444,9 @@ cash-only in v1.
     once unpaid orders began to block closing (ADR 0024). The order keeps its
     row, its lines and its number. Its `VOID` correcting row has no lines and
     zero amounts, because nothing was sold or paid, so no report changes. The
-    order history shows it as Void with the reason. A removed order cannot be
-    paid, changed or resumed. The route is separate from `void`, so a request
+    order history shows it as Void with the reason, the time, the cashier and
+    `removedUnpaid`. A removed order cannot be paid, changed, resumed or created
+    again with the same id. The route is separate from `void`, so a request
     for an order that another till has just paid is refused, never refunded.
     Emptying an order line by line still deletes the row, as described above.
 

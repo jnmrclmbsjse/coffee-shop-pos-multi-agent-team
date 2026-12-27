@@ -12,8 +12,8 @@ import type {
   DailyInventoryReport,
   ExpenseReport,
   ReportingDashboard,
-  OrderHistoryDetail,
-  OrderHistoryList,
+  OrderHistoryDetailWithVoid,
+  OrderHistoryListWithVoids,
   ProductSales,
   SalesRangeReport,
 } from '@coffee-shop/shared';
@@ -84,14 +84,14 @@ export class ReportingController {
   @Get('order-history')
   orderHistory(
     @Query() query: OrderHistoryListQueryDto,
-  ): Promise<OrderHistoryList> {
+  ): Promise<OrderHistoryListWithVoids> {
     return this.reportingService.getOrderHistory(query);
   }
 
   @Get('order-history/:id')
   orderHistoryDetail(
     @Param('id', ParseUUIDPipe) id: string,
-  ): Promise<OrderHistoryDetail> {
+  ): Promise<OrderHistoryDetailWithVoid> {
     return this.reportingService.getOrderHistoryDetail(id);
   }
 }

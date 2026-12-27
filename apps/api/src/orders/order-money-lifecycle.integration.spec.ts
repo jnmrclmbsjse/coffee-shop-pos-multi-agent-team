@@ -24,6 +24,7 @@ import {
   NO_OPEN_DAY_MESSAGE,
   ORDER_REMOVED_MESSAGE,
   OrdersService,
+  ORDER_ALREADY_VOIDED_MESSAGE,
   PAID_ORDER_NOT_REMOVABLE_MESSAGE,
 } from './orders.service';
 
@@ -156,8 +157,10 @@ describeWithDatabase('Order money from payment to closing', () => {
     dayIds.push(day.id);
   }
 
-  async function takeOrder(quantity = 1): Promise<string> {
-    const clientGeneratedId = randomUUID();
+  async function takeOrder(
+    quantity = 1,
+    clientGeneratedId: string = randomUUID(),
+  ): Promise<string> {
     await orders.create({
       clientGeneratedId,
       deviceId,
@@ -660,6 +663,8 @@ describeWithDatabase('Order money from payment to closing', () => {
       () => orders.removeLine(id, lineId),
       () => orders.get(id),
       () => removeOrder(id),
+      // The first answer to this order got lost, so its till sends it again.
+      () => takeOrder(1, id),
     ]) {
       await expect(attempt()).rejects.toThrow(ORDER_REMOVED_MESSAGE);
     }
@@ -673,6 +678,75 @@ describeWithDatabase('Order money from payment to closing', () => {
       PAID_ORDER_NOT_REMOVABLE_MESSAGE,
     );
     expect((await days.getClosingSummary()).cashSalesCents).toBe(PRICE);
+
+    // Its money already went back, so nobody may be told to void it again.
+    await voidOrder(id);
+    await expect(removeOrder(id)).rejects.toThrow(ORDER_ALREADY_VOIDED_MESSAGE);
+  });
+
+  it('gives every removal and new order its own number when tills act at once', async () => {
+    await openDay('2098-03-20');
+    for (let round = 0; round < 5; round += 1) {
+      const parked = [await takeOrder(), await takeOrder(), await takeOrder()];
+      const results = await Promise.allSettled([
+        ...parked.map((id) => removeOrder(id)),
+        takeOrder(),
+      ]);
+      expect(results.map((result) => result.status)).toEqual(
+        results.map(() => 'fulfilled'),
+      );
+    }
+    const numbers = (
+      await prisma.sale.findMany({
+        where: { tradingDayId: dayIds[0]! },
+        orderBy: { dayOrderNumber: 'asc' },
+      })
+    ).map((order) => order.dayOrderNumber);
+    expect(numbers).toEqual(numbers.map((_, index) => index + 1));
+  });
+
+  it('says in the history who removed or voided an order, and when', async () => {
+    await openDay('2098-03-21');
+    const removed = await takeOrder();
+    const voided = await paidOrder();
+    const paid = await paidOrder();
+    const removal = await removeOrder(removed);
+    const correction = await voidOrder(voided);
+    // The name the till stored, as when a cashier was selected on it.
+    await prisma.sale.updateMany({
+      where: { id: { in: [removal.id, correction.id] } },
+      data: { cashierNameSnapshot: 'Money Test Staff' },
+    });
+    const expected = new Map([
+      [
+        removed,
+        {
+          voidedAt: removal.recordedAt.toISOString(),
+          voidedByName: 'Money Test Staff',
+          removedUnpaid: true,
+        },
+      ],
+      [
+        voided,
+        {
+          voidedAt: correction.recordedAt.toISOString(),
+          voidedByName: 'Money Test Staff',
+          removedUnpaid: false,
+        },
+      ],
+      [paid, { voidedAt: null, voidedByName: null, removedUnpaid: false }],
+    ]);
+
+    const { orders: ledger } = await reports.getStaffOrderLedger(dayIds[0]!, {});
+    const { items } = await reports.getOrderHistory({ pageSize: 50 });
+    for (const [clientGeneratedId, record] of expected) {
+      const card = ledger.find(
+        (order) => order.clientGeneratedId === clientGeneratedId,
+      )!;
+      expect(card).toMatchObject(record);
+      expect(await reports.getOrderHistoryDetail(card.id)).toMatchObject(record);
+      expect(items.find((item) => item.id === card.id)).toMatchObject(record);
+    }
   });
 
   it('either pays or removes an order when two tills act at once', async () => {
@@ -706,7 +780,7 @@ describeWithDatabase('Order money from payment to closing', () => {
     expect((refusal as ConflictException).getResponse()).toEqual({
       code: 'PARKED_ORDERS',
       message:
-        'Pay or remove these unpaid orders before you close the day: #1 (Walk-in), #3 (Ana).',
+        'Pay or remove these unpaid orders before you close the day: #1 (Walk-in), #3 (Ana). Then open this page again.',
       parkedOrders: [
         expect.objectContaining({
           clientGeneratedId: paidLater,

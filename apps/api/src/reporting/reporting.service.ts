@@ -21,18 +21,19 @@ import type {
   ExpenseReportItem,
   LinePreference,
   MoneyCents,
-  OrderHistoryDetail,
+  OrderHistoryDetailWithVoid,
   OrderHistoryLine,
-  OrderHistoryList,
-  OrderHistoryListItem,
+  OrderHistoryListWithVoids,
+  OrderHistoryListItemWithVoid,
   OrderHistoryListQuery,
   OrderHistoryPaymentMethod,
   OrderHistoryStatus,
   ProductSales,
   ReportingDashboard,
   SalesRangeReport,
-  StaffOrderLedger,
-  StaffOrderLedgerOrder,
+  StaffOrderLedgerWithVoids,
+  StaffOrderLedgerOrderWithVoid,
+  OrderVoidRecord,
   StaffOrderLedgerQuery,
 } from '@coffee-shop/shared';
 import {
@@ -118,6 +119,8 @@ interface OrderHistoryBaseRow {
   completedAt: Date | null;
   hasCorrection: boolean;
   voidReason: string | null;
+  voidedAt: Date | null;
+  voidedByName: string | null;
   hasCash: boolean;
   hasOnline: boolean;
 }
@@ -496,7 +499,7 @@ export class ReportingService {
 
   async getOrderHistory(
     query: OrderHistoryListQuery,
-  ): Promise<OrderHistoryList> {
+  ): Promise<OrderHistoryListWithVoids> {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 10;
     const filters = orderHistoryFilters(query);
@@ -532,6 +535,8 @@ export class ReportingService {
           completed_at AS "completedAt",
           has_correction AS "hasCorrection",
           void_reason AS "voidReason",
+          voided_at AS "voidedAt",
+          voided_by_name AS "voidedByName",
           has_cash AS "hasCash",
           has_online AS "hasOnline"
         FROM order_history
@@ -552,7 +557,7 @@ export class ReportingService {
     };
   }
 
-  async getOrderHistoryDetail(id: string): Promise<OrderHistoryDetail> {
+  async getOrderHistoryDetail(id: string): Promise<OrderHistoryDetailWithVoid> {
     const rows = await this.prisma.$queryRaw<OrderHistoryDetailRow[]>(
       Prisma.sql`
         ${orderHistoryCte()}
@@ -574,7 +579,7 @@ export class ReportingService {
   async getStaffOrderLedger(
     businessDayId: string,
     query: StaffOrderLedgerQuery,
-  ): Promise<StaffOrderLedger> {
+  ): Promise<StaffOrderLedgerWithVoids> {
     const day = await this.prisma.tradingDay.findUnique({
       where: { id: businessDayId },
       select: { id: true },
@@ -923,6 +928,8 @@ function orderHistoryCte(businessDayId?: string): Prisma.Sql {
         sale.completed_at,
         COALESCE(correction.has_correction, FALSE) AS has_correction,
         correction.void_reason,
+        correction.voided_at,
+        correction.voided_by_name,
         EXISTS (
           SELECT 1
           FROM sale_payments AS payment
@@ -940,7 +947,9 @@ function orderHistoryCte(businessDayId?: string): Prisma.Sql {
       LEFT JOIN LATERAL (
         SELECT
           TRUE AS has_correction,
-          correcting_sale.void_reason
+          correcting_sale.void_reason,
+          correcting_sale.recorded_at AS voided_at,
+          correcting_sale.cashier_name_snapshot AS voided_by_name
         FROM sales AS correcting_sale
         WHERE correcting_sale.kind = 'VOID'
           AND correcting_sale.corrects_sale_id = sale.id
@@ -973,6 +982,8 @@ function orderHistoryExpandedColumns(): Prisma.Sql {
     history.completed_at AS "completedAt",
     history.has_correction AS "hasCorrection",
     history.void_reason AS "voidReason",
+    history.voided_at AS "voidedAt",
+    history.voided_by_name AS "voidedByName",
     history.has_cash AS "hasCash",
     history.has_online AS "hasOnline",
     COALESCE(
@@ -1139,7 +1150,7 @@ export function deriveOrderHistoryPaymentMethod(
 
 function toOrderHistoryListItem(
   row: OrderHistoryListRow,
-): OrderHistoryListItem {
+): OrderHistoryListItemWithVoid {
   const status = deriveOrderHistoryStatus(
     row.storedStatus,
     row.hasCorrection,
@@ -1165,12 +1176,22 @@ function toOrderHistoryListItem(
         ? null
         : row.changeOwedCents === 0 || row.changeSettledAt !== null,
     completedAt: isParked ? null : toIsoTimestamp(row.completedAt),
+    ...toVoidRecord(row),
+  };
+}
+
+function toVoidRecord(row: OrderHistoryBaseRow): OrderVoidRecord {
+  return {
+    voidedAt: toIsoTimestamp(row.voidedAt),
+    voidedByName: row.voidedByName,
+    removedUnpaid:
+      row.hasCorrection && row.storedStatus === StoredOrderStatus.PARKED,
   };
 }
 
 function toOrderHistoryDetail(
   row: OrderHistoryDetailRow,
-): OrderHistoryDetail {
+): OrderHistoryDetailWithVoid {
   const status = deriveOrderHistoryStatus(
     row.storedStatus,
     row.hasCorrection,
@@ -1210,12 +1231,13 @@ function toOrderHistoryDetail(
       : toIsoTimestamp(row.changeSettledAt),
     completedAt: isParked ? null : toIsoTimestamp(row.completedAt),
     voidReason: status === 'Void' ? row.voidReason : null,
+    ...toVoidRecord(row),
   };
 }
 
 function toStaffOrderLedgerOrder(
   row: StaffOrderLedgerRow,
-): StaffOrderLedgerOrder {
+): StaffOrderLedgerOrderWithVoid {
   const status = deriveOrderHistoryStatus(
     row.storedStatus,
     row.hasCorrection,
@@ -1254,6 +1276,7 @@ function toStaffOrderLedgerOrder(
         ? null
         : cents(cashReceivedCents - cashPortionCents),
     voidReason: status === 'Void' ? row.voidReason : null,
+    ...toVoidRecord(row),
     changeOwedCents: cents(row.changeOwedCents),
     changeSettled: row.changeSettledAt !== null,
     changeSettledAt: toIsoTimestamp(row.changeSettledAt),
