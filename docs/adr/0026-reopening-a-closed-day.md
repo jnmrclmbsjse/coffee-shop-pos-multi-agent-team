@@ -63,7 +63,8 @@ belongs, with a record of who opened it again and why.
 Change owed on this day may have been paid from a later day's drawer, which
 recorded it as cash out (ADR 0006 §2). The reopened day still held that cash
 when it closed. So change stays outstanding when it was paid between a closing
-and the reopening that followed.
+and the reopening that followed. Voiding the order after that does not hand the
+change back again, so it stays outstanding then too.
 
 ### What readers see
 

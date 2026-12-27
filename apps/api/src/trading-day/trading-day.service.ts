@@ -828,9 +828,9 @@ export class TradingDayService {
         ...sales
           .filter(
             (sale) =>
-              (sale.changeSettledAt === null ||
-                paidWhileClosed(sale.changeSettledAt)) &&
-              sale.corrections.length === 0,
+              sale.changeSettledAt === null
+                ? sale.corrections.length === 0
+                : paidWhileClosed(sale.changeSettledAt),
           )
           .map((sale) => cents(sale.changeOwedCents)),
       ),

@@ -660,6 +660,29 @@ describeWithDatabase('Reopening a closed day', () => {
     );
   });
 
+  it('keeps that change also when the order is voided on the reopened day', async () => {
+    const monday = await openDay(MONDAY);
+    const order = await paidOrder(5_000);
+    await close(FLOAT + 20_000);
+    await openDay(TUESDAY);
+    await orders.settleChange(order);
+    await close(FLOAT - 5_000);
+    await reopen(monday);
+
+    // The void gives back 150. The 50 that Tuesday paid is still in the drawer.
+    await orders.void(
+      order,
+      { clientGeneratedId: randomUUID(), deviceId, voidReason: 'Mistake' },
+      SharedRole.STAFF,
+    );
+    expect((await days.getClosingSummary()).expectedCashCents).toBe(
+      FLOAT + 5_000,
+    );
+    expect((await reportDay(MONDAY))[0]!.expectedCashCents).toBe(FLOAT + 5_000);
+    expect((await close(FLOAT + 5_000)).varianceCents).toBe(0);
+    expect((await reportDay(MONDAY))[0]!.varianceCents).toBe(0);
+  });
+
   it('is no closed day for the journal, and leaves saved deposits and pay alone', async () => {
     const dayId = await openDay(MONDAY);
     await paidOrder();
