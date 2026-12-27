@@ -623,6 +623,25 @@ describeWithDatabase('Repeating a save through the running API', () => {
       expect(await quantities(other.clientGeneratedId)).toEqual({ Latte: 1 });
     });
 
+    it('frees the request ID when the item was refused', async () => {
+      const order = await startOrder();
+      const path = `/orders/${order.clientGeneratedId}/lines`;
+      const request = { productVariantId: mochaId, requestId: newId() };
+      const setActive = (active: boolean) =>
+        prisma.productVariant.update({ where: { id: mochaId }, data: { active } });
+
+      await setActive(false);
+      const refusal = await post(path, request);
+      await setActive(true);
+      expect(refusal.status).toBe(400);
+
+      expect((await post(path, request)).status).toBe(201);
+      expect(await quantities(order.clientGeneratedId)).toEqual({
+        Latte: 1,
+        Mocha: 1,
+      });
+    });
+
     it('answers a repeat after the order was paid, and still refuses a new line', async () => {
       const order = await startOrder();
       const path = `/orders/${order.clientGeneratedId}`;
