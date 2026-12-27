@@ -9,6 +9,7 @@ import {
 } from '@coffee-shop/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon, Notice } from '../catalog/components';
+import { trapDialogFocus } from '../journal/dialog';
 import { shopDate } from '../reporting/format';
 import { listStaffMembers } from '../staff/api';
 import { getScheduleWeek, saveScheduleWeek } from './api';
@@ -69,6 +70,7 @@ export function SchedulePage() {
   const [copiedDate, setCopiedDate] = useState('');
   const [fallback, setFallback] = useState('');
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
+  const fallbackOpenerRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     document.title = 'Schedule · UCM Coffee Studio';
     void listStaffMembers({
@@ -248,7 +250,8 @@ export function SchedulePage() {
     }
   }
   // `key` is a day's date, or WEEK_COPY_KEY for the whole week.
-  async function copyText(text: string, key: string) {
+  // Safari does not focus a clicked button, so the opener is passed in.
+  async function copyText(text: string, key: string, opener: HTMLElement) {
     try {
       if (!navigator.clipboard?.writeText) throw new Error();
       await navigator.clipboard.writeText(text);
@@ -258,15 +261,20 @@ export function SchedulePage() {
         2000,
       );
     } catch {
+      fallbackOpenerRef.current = opener;
       setFallback(text);
     }
   }
-  function copy(day: ScheduleDayView) {
-    return copyText(formatScheduleDayMessage(day), day.date);
+  function closeFallback() {
+    setFallback('');
+    fallbackOpenerRef.current?.focus();
   }
-  function copyWeek() {
+  function copy(day: ScheduleDayView, opener: HTMLElement) {
+    return copyText(formatScheduleDayMessage(day), day.date, opener);
+  }
+  function copyWeek(opener: HTMLElement) {
     if (!week) return;
-    return copyText(formatScheduleWeekMessage(week), WEEK_COPY_KEY);
+    return copyText(formatScheduleWeekMessage(week), WEEK_COPY_KEY, opener);
   }
   return (
     <main className="catalog-page schedule-page">
@@ -279,7 +287,7 @@ export function SchedulePage() {
           <button
             className="catalog-button"
             type="button"
-            onClick={() => void copyWeek()}
+            onClick={(event) => void copyWeek(event.currentTarget)}
             disabled={loading || !week}
           >
             {copiedDate === WEEK_COPY_KEY ? 'Copied' : 'Copy week'}
@@ -370,9 +378,10 @@ export function SchedulePage() {
                 <h3>{dayLabel(day.date)}</h3>
               </header>
               {week.editable && (
-                <label className="catalog-field">
-                  <span>Event note</span>
+                <div className="catalog-field">
+                  <label htmlFor={`schedule-note-${day.date}`}>Event note</label>
                   <input
+                    id={`schedule-note-${day.date}`}
                     value={day.eventNote ?? ''}
                     maxLength={200}
                     onChange={(event) =>
@@ -382,7 +391,7 @@ export function SchedulePage() {
                       }))
                     }
                   />
-                </label>
+                </div>
               )}
               {!week.editable && day.eventNote && <p>🎉 {day.eventNote}</p>}
               {day.shifts.length === 0 && (
@@ -396,54 +405,60 @@ export function SchedulePage() {
                   >
                     {week.editable ? (
                       <>
-                        <select
-                          aria-label={`Staff for ${day.date}`}
-                          value={shift.staffMemberId}
-                          onChange={(event) =>
-                            updateShift(day.date, index, {
-                              staffMemberId: event.target.value,
-                            })
-                          }
-                        >
-                          {active
-                            .filter(
-                              (member) =>
-                                member.id === shift.staffMemberId ||
-                                !day.shifts.some(
-                                  (other) => other.staffMemberId === member.id,
-                                ),
-                            )
-                            .map((member) => (
-                              <option key={member.id} value={member.id}>
-                                {member.displayName}
-                              </option>
-                            ))}
-                        </select>
-                        <input
-                          aria-label={`Start time for ${shift.displayName}`}
-                          type="time"
-                          value={minuteToTime(shift.startMinute)}
-                          onChange={(event) => {
-                            if (event.target.value)
+                        <div className="catalog-field schedule-shift-staff">
+                          <select
+                            aria-label={`Staff for ${day.date}`}
+                            value={shift.staffMemberId}
+                            onChange={(event) =>
                               updateShift(day.date, index, {
-                                startMinute: timeToMinute(event.target.value),
-                              });
-                          }}
-                        />
-                        <input
-                          aria-label={`End time for ${shift.displayName}`}
-                          type="time"
-                          value={minuteToTime(shift.endMinute)}
-                          onChange={(event) => {
-                            if (event.target.value)
-                              updateShift(day.date, index, {
-                                endMinute: timeToMinute(
-                                  event.target.value,
-                                  true,
-                                ),
-                              });
-                          }}
-                        />
+                                staffMemberId: event.target.value,
+                              })
+                            }
+                          >
+                            {active
+                              .filter(
+                                (member) =>
+                                  member.id === shift.staffMemberId ||
+                                  !day.shifts.some(
+                                    (other) => other.staffMemberId === member.id,
+                                  ),
+                              )
+                              .map((member) => (
+                                <option key={member.id} value={member.id}>
+                                  {member.displayName}
+                                </option>
+                              ))}
+                          </select>
+                        </div>
+                        <div className="catalog-field">
+                          <input
+                            aria-label={`Start time for ${shift.displayName}`}
+                            type="time"
+                            value={minuteToTime(shift.startMinute)}
+                            onChange={(event) => {
+                              if (event.target.value)
+                                updateShift(day.date, index, {
+                                  startMinute: timeToMinute(event.target.value),
+                                });
+                            }}
+                          />
+                        </div>
+                        <div className="catalog-field">
+                          <input
+                            aria-label={`End time for ${shift.displayName}`}
+                            type="time"
+                            value={minuteToTime(shift.endMinute)}
+                            onChange={(event) => {
+                              if (event.target.value)
+                                updateShift(day.date, index, {
+                                  endMinute: timeToMinute(
+                                    event.target.value,
+                                    true,
+                                  ),
+                                });
+                            }}
+                          />
+                        </div>
                         <button
                           className="catalog-button small"
                           type="button"
@@ -499,7 +514,7 @@ export function SchedulePage() {
               <button
                 className="catalog-button small"
                 type="button"
-                onClick={() => copy(day)}
+                onClick={(event) => void copy(day, event.currentTarget)}
               >
                 Copy message
               </button>
@@ -516,17 +531,36 @@ export function SchedulePage() {
             className="inventory-modal"
             role="dialog"
             aria-modal="true"
-            aria-label="Copy schedule message"
+            aria-labelledby="schedule-copy-title"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') closeFallback();
+              else trapDialogFocus(event);
+            }}
           >
-            <p>Clipboard access is unavailable. Copy the selected text.</p>
-            <textarea ref={fallbackRef} readOnly value={fallback} rows={10} />
-            <button
-              className="catalog-button"
-              type="button"
-              onClick={() => setFallback('')}
-            >
-              Close
-            </button>
+            <div className="inventory-modal-head">
+              <div>
+                <h2 id="schedule-copy-title">Copy schedule message</h2>
+                <p>
+                  This browser blocked the copy. Copy the selected text instead.
+                </p>
+              </div>
+              <button
+                className="catalog-button small"
+                type="button"
+                onClick={closeFallback}
+              >
+                Close
+              </button>
+            </div>
+            <div className="catalog-field schedule-copy-text">
+              <textarea
+                ref={fallbackRef}
+                aria-label="Schedule message"
+                readOnly
+                value={fallback}
+                rows={10}
+              />
+            </div>
           </section>
         </div>
       )}

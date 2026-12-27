@@ -1,5 +1,5 @@
 import type { ScheduleWeekView, StaffMember } from '@coffee-shop/shared';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SchedulePage } from './SchedulePage';
@@ -122,5 +122,43 @@ describe('SchedulePage', () => {
     expect(
       await screen.findByRole('button', { name: 'Copied' }),
     ).toBeInTheDocument();
+  });
+
+  it('CopyWeek_WhenClipboardIsBlocked_OpensTheTextInAStandardWindow', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: undefined,
+    });
+    render(<SchedulePage />);
+    const opener = await screen.findByRole('button', { name: 'Copy week' });
+    await userEvent.click(opener);
+
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Copy schedule message',
+    });
+    expect(
+      within(dialog).getByRole('heading', { name: 'Copy schedule message' }),
+    ).toBeInTheDocument();
+    const text = within(dialog).getByRole('textbox', {
+      name: 'Schedule message',
+    });
+    await waitFor(() => expect(text).toHaveFocus());
+    expect((text as HTMLTextAreaElement).value).toContain('Anna: 7:00 AM');
+
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  it('ShiftFields_WhenWeekIsEditable_UseTheStandardFieldStyle', async () => {
+    render(<SchedulePage />);
+    const start = await screen.findByLabelText('Start time for Anna');
+    for (const field of [
+      start,
+      screen.getByLabelText('End time for Anna'),
+      screen.getByLabelText('Staff for 2026-10-25'),
+    ]) {
+      expect(field.closest('.catalog-field')).not.toBeNull();
+    }
   });
 });
