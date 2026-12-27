@@ -19,6 +19,11 @@ import {
   suggestRentDepositCents,
 } from '@coffee-shop/shared';
 import { Prisma } from '@prisma/client';
+import {
+  savedEntryRemoved,
+  type RememberRequest,
+  saveRequestOnce,
+} from '../client-requests/client-requests';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReportingService, shopDate } from '../reporting/reporting.service';
 import type {
@@ -26,6 +31,7 @@ import type {
   CreateJournalDepositDto,
   CreateJournalLedgerDto,
   CreateJournalWithdrawalDto,
+  JournalDepositRowDto,
   UpdateJournalDepositDto,
   UpdateJournalLedgerDto,
   UpdateJournalSuggestionRateDto,
@@ -171,23 +177,50 @@ export class JournalService {
     input: CreateJournalDepositDto,
     userId: string,
   ): Promise<JournalDeposit> {
+    const deposit = await saveRequestOnce(
+      this.prisma,
+      {
+        id: input.clientGeneratedId,
+        operation: 'journal.deposit.create',
+        content: { ledgerId, ...this.depositContent(input) },
+      },
+      async (id) => {
+        const stored = await this.prisma.journalDeposit.findUnique({
+          where: { id },
+        });
+        if (stored === null) throw savedEntryRemoved();
+        return stored;
+      },
+      (remember) => this.saveDeposit(ledgerId, input, userId, remember),
+    );
+    return this.toDeposit(deposit);
+  }
+
+  private async saveDeposit(
+    ledgerId: string,
+    input: CreateJournalDepositDto,
+    userId: string,
+    remember: RememberRequest,
+  ): Promise<DepositRecord> {
     const ledger = await this.requireLedger(ledgerId);
     await this.assertEligibleDepositDate(ledger, input.businessDate);
 
     try {
-      const deposit = await this.prisma.journalDeposit.create({
-        data: {
-          ledgerId,
-          businessDate: this.toDate(input.businessDate),
-          amountCents: input.amountCents,
-          note: this.normalizeNote(input.note),
-          locationId: ledger.locationId,
-          recordedByUserId: userId,
-          updatedByUserId: userId,
-        },
+      return await this.prisma.$transaction(async (transaction) => {
+        const deposit = await transaction.journalDeposit.create({
+          data: {
+            ledgerId,
+            businessDate: this.toDate(input.businessDate),
+            amountCents: input.amountCents,
+            note: this.normalizeNote(input.note),
+            locationId: ledger.locationId,
+            recordedByUserId: userId,
+            updatedByUserId: userId,
+          },
+        });
+        await Promise.all(remember(transaction, deposit.id));
+        return deposit;
       });
-
-      return this.toDeposit(deposit);
     } catch (error) {
       if (this.isPrismaError(error, 'P2002')) {
         throw this.duplicateDeposit(input.businessDate);
@@ -330,10 +363,44 @@ export class JournalService {
     input: BulkCreateJournalDepositsDto,
     userId: string,
   ): Promise<JournalDeposit[]> {
-    const ledger = await this.requireLedger(ledgerId);
     const rows = [...input.deposits].sort((left, right) =>
       left.businessDate.localeCompare(right.businessDate),
     );
+    const deposits = await saveRequestOnce(
+      this.prisma,
+      {
+        id: input.clientGeneratedId,
+        operation: 'journal.deposits.bulk-create',
+        content: {
+          ledgerId,
+          deposits: rows.map((row) => this.depositContent(row)),
+        },
+      },
+      async () => {
+        const stored = await this.prisma.journalDeposit.findMany({
+          where: {
+            ledgerId,
+            businessDate: {
+              in: rows.map((row) => this.toDate(row.businessDate)),
+            },
+          },
+          orderBy: { businessDate: 'asc' },
+        });
+        if (stored.length !== rows.length) throw savedEntryRemoved();
+        return stored;
+      },
+      (remember) => this.saveDepositsBulk(ledgerId, rows, userId, remember),
+    );
+    return deposits.map((deposit) => this.toDeposit(deposit));
+  }
+
+  private async saveDepositsBulk(
+    ledgerId: string,
+    rows: readonly JournalDepositRowDto[],
+    userId: string,
+    remember: RememberRequest,
+  ): Promise<DepositRecord[]> {
+    const ledger = await this.requireLedger(ledgerId);
     this.assertNoRepeatedBusinessDate(rows);
     await this.assertEligibleDepositDates(
       ledger,
@@ -342,23 +409,24 @@ export class JournalService {
 
     try {
       // All-or-nothing is the transaction, not application ordering.
-      const deposits = await this.prisma.$transaction(
-        rows.map((row) =>
-          this.prisma.journalDeposit.create({
-            data: {
-              ledgerId,
-              businessDate: this.toDate(row.businessDate),
-              amountCents: row.amountCents,
-              note: this.normalizeNote(row.note),
-              locationId: ledger.locationId,
-              recordedByUserId: userId,
-              updatedByUserId: userId,
-            },
-          }),
-        ),
+      const creates = rows.map((row) =>
+        this.prisma.journalDeposit.create({
+          data: {
+            ledgerId,
+            businessDate: this.toDate(row.businessDate),
+            amountCents: row.amountCents,
+            note: this.normalizeNote(row.note),
+            locationId: ledger.locationId,
+            recordedByUserId: userId,
+            updatedByUserId: userId,
+          },
+        }),
       );
-
-      return deposits.map((deposit) => this.toDeposit(deposit));
+      const saved = await this.prisma.$transaction([
+        ...creates,
+        ...remember(this.prisma, ledgerId),
+      ]);
+      return saved.slice(0, rows.length) as DepositRecord[];
     } catch (error) {
       if (this.isPrismaError(error, 'P2002')) {
         throw this.conflictingBulkDeposits();
@@ -372,18 +440,44 @@ export class JournalService {
     input: CreateJournalWithdrawalDto,
     userId: string,
   ): Promise<JournalWithdrawal> {
-    const ledger = await this.requireLedger(ledgerId);
-    const withdrawal = await this.prisma.journalWithdrawal.create({
-      data: {
-        ledgerId,
-        withdrawnOn: this.toDate(input.withdrawnOn),
-        amountCents: input.amountCents,
-        note: this.normalizeNote(input.note),
-        locationId: ledger.locationId,
-        recordedByUserId: userId,
-        updatedByUserId: userId,
+    const withdrawal = await saveRequestOnce(
+      this.prisma,
+      {
+        id: input.clientGeneratedId,
+        operation: 'journal.withdrawal.create',
+        content: {
+          ledgerId,
+          withdrawnOn: input.withdrawnOn,
+          amountCents: input.amountCents,
+          note: this.normalizeNote(input.note),
+        },
       },
-    });
+      async (id) => {
+        const stored = await this.prisma.journalWithdrawal.findUnique({
+          where: { id },
+        });
+        if (stored === null) throw savedEntryRemoved();
+        return stored;
+      },
+      async (remember) => {
+        const ledger = await this.requireLedger(ledgerId);
+        return this.prisma.$transaction(async (transaction) => {
+          const created = await transaction.journalWithdrawal.create({
+            data: {
+              ledgerId,
+              withdrawnOn: this.toDate(input.withdrawnOn),
+              amountCents: input.amountCents,
+              note: this.normalizeNote(input.note),
+              locationId: ledger.locationId,
+              recordedByUserId: userId,
+              updatedByUserId: userId,
+            },
+          });
+          await Promise.all(remember(transaction, created.id));
+          return created;
+        });
+      },
+    );
 
     return this.toWithdrawal(withdrawal);
   }
@@ -694,6 +788,14 @@ export class JournalService {
       recordedAt: record.recordedAt.toISOString(),
       updatedByUserId: record.updatedByUserId,
       updatedAt: record.updatedAt.toISOString(),
+    };
+  }
+
+  private depositContent(row: JournalDepositRowDto) {
+    return {
+      businessDate: row.businessDate,
+      amountCents: row.amountCents,
+      note: this.normalizeNote(row.note),
     };
   }
 

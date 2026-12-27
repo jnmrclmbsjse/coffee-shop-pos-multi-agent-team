@@ -136,7 +136,11 @@ describe('JournalService', () => {
           ? jest.fn().mockRejectedValue(options.withdrawalDeleteError)
           : jest.fn().mockResolvedValue(withdrawal),
       },
+      $transaction: jest.fn(),
     };
+    prisma.$transaction.mockImplementation(
+      (save: (transaction: typeof prisma) => Promise<unknown>) => save(prisma),
+    );
     const reportingService = {
       getClosedDailyGross: jest.fn().mockResolvedValue(
         options.closedDay === false
