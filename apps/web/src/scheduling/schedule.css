@@ -1,0 +1,226 @@
+/* Schedule. One row per person, one column per day. */
+
+.schedule-week {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.schedule-week h2 {
+  margin: 0 var(--space-2);
+}
+
+.schedule-week .ui-button {
+  min-width: var(--touch-min);
+}
+
+.schedule-week [aria-current] {
+  border-color: var(--focus);
+  color: var(--focus);
+  background: var(--success-surface);
+  box-shadow: inset 0 -3px 0 var(--focus);
+}
+
+.schedule-unsaved {
+  margin-left: auto;
+}
+
+.schedule-page .schedule-hint {
+  margin-bottom: var(--space-3);
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.schedule-page .catalog-notice .ui-button {
+  margin-top: var(--space-2);
+}
+
+.schedule-grid {
+  /* Holds the .sr-only text of its cells. */
+  position: relative;
+}
+
+.schedule-grid table {
+  width: 100%;
+  table-layout: fixed;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+  background: var(--surface);
+  font-size: 14px;
+}
+
+.schedule-grid th,
+.schedule-grid td {
+  padding: var(--space-1);
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.schedule-grid tr > :last-child {
+  border-right: 0;
+}
+
+.schedule-grid tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.schedule-grid thead th {
+  padding: var(--space-3) var(--space-1);
+  background: var(--surface-subtle);
+  vertical-align: top;
+}
+
+.schedule-grid thead th[aria-current='date'] {
+  color: var(--focus);
+  box-shadow: inset 0 -3px 0 var(--focus);
+}
+
+.schedule-grid tr > th:first-child {
+  width: 148px;
+  padding-left: var(--space-3);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.schedule-nobody {
+  display: block;
+  color: var(--warn-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.schedule-cell {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  background: none;
+  font: inherit;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+button.schedule-cell {
+  cursor: pointer;
+}
+
+.schedule-cell.is-working {
+  color: var(--focus);
+  background: var(--success-surface);
+  font-weight: 650;
+}
+
+.schedule-cell.is-note {
+  color: var(--warn-ink);
+  background: var(--warn-surface);
+}
+
+.schedule-cell.is-copy {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.schedule-note-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+@media (hover: hover) {
+  button.schedule-cell:hover {
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+}
+
+/* Inside the cell, because the table cuts off anything outside it. */
+.schedule-cell:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+.schedule-picker {
+  display: none;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+
+.schedule-picker button {
+  min-height: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+  background: var(--surface);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.schedule-picker button[aria-current='date'] {
+  color: var(--focus);
+  box-shadow: inset 0 -3px 0 var(--focus);
+}
+
+.schedule-picker button[aria-pressed='true'] {
+  border-color: var(--accent-pressed);
+  color: var(--on-accent);
+  background: var(--accent-hover);
+}
+
+.schedule-picker button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.schedule-shift-times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+@media (max-width: 1179px) {
+  .schedule-week h2 {
+    flex-basis: 100%;
+    order: -1;
+    margin: 0;
+  }
+
+  .schedule-picker {
+    display: grid;
+  }
+
+  .schedule-grid .schedule-day:not(.is-picked) {
+    display: none;
+  }
+
+  .schedule-grid .schedule-day {
+    border-right: 0;
+  }
+
+  .schedule-grid tr > th:first-child {
+    width: 40%;
+  }
+}
