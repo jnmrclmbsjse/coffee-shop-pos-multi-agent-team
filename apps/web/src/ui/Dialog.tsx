@@ -1,12 +1,15 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
+  useState,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
+import { createPortal } from 'react-dom';
 
 const FOCUSABLE =
   'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href]';
@@ -33,26 +36,62 @@ export function trapDialogFocus(event: KeyboardEvent<HTMLElement>) {
 }
 
 /**
- * The one window. Render it only while it is open: it takes focus when it
- * mounts and gives it back to the opener when it unmounts.
- *
- * Focus starts on the heading unless `initialFocusRef` names a field. The POS
- * keeps the default, so the on-screen keyboard does not cover the window.
+ * Safari does not focus a tapped button, so document.activeElement cannot name
+ * the opener there. Remember the last control pressed instead.
  */
-export function Dialog({
-  title,
-  description,
-  onClose,
-  onSubmit,
-  actions,
-  startAction,
-  initialFocusRef,
-  returnFocusRef,
-  busy = false,
-  wide = false,
-  role = 'dialog',
-  children,
-}: {
+let lastPressed: HTMLElement | null = null;
+document.addEventListener(
+  'pointerdown',
+  (event) => {
+    lastPressed =
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>(FOCUSABLE)
+        : null;
+  },
+  true,
+);
+document.addEventListener('keydown', () => (lastPressed = null), true);
+
+function findOpener(): HTMLElement | null {
+  const active = document.activeElement as HTMLElement | null;
+  if (lastPressed && (!active || active.contains(lastPressed))) {
+    return lastPressed;
+  }
+  return active;
+}
+
+/** Esc callbacks of the open windows, newest last. */
+const escapeStack: (() => void)[] = [];
+// On the document, because focus can leave the window when the focused control
+// is removed. Only the newest window answers.
+document.addEventListener(
+  'keydown',
+  (event) => {
+    const escape = escapeStack.at(-1);
+    if (event.key !== 'Escape' || event.isComposing || !escape) return;
+    event.stopPropagation();
+    escape();
+  },
+  true,
+);
+
+let openWindows = 0;
+let pageOverflow = '';
+
+/** Counts windows, so closing several at once still frees the page. */
+function lockPageScroll() {
+  if (openWindows === 0) {
+    pageOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+  openWindows += 1;
+  return () => {
+    openWindows -= 1;
+    if (openWindows === 0) document.body.style.overflow = pageOverflow;
+  };
+}
+
+interface DialogProps {
   title: ReactNode;
   description?: ReactNode;
   onClose: () => void;
@@ -65,22 +104,71 @@ export function Dialog({
   initialFocusRef?: RefObject<HTMLElement | null>;
   /** Only when the opener is gone by the time the window closes. */
   returnFocusRef?: RefObject<HTMLElement | null>;
-  /** While saving, Esc and the close button do nothing. */
+  /** While saving, Esc, the close button and a second send do nothing. */
   busy?: boolean;
   wide?: boolean;
   role?: 'dialog' | 'alertdialog';
   children?: ReactNode;
-}) {
+}
+
+/**
+ * The one window. Render it only while it is open: it takes focus when it
+ * mounts and gives it back to the opener when it unmounts.
+ *
+ * Focus starts on the heading unless `initialFocusRef` names a field. The POS
+ * keeps the default, so the on-screen keyboard does not cover the window.
+ *
+ * One window may open another, even from inside its form.
+ */
+export function Dialog(props: DialogProps) {
+  // Found once, after the page is there: a window can be open on first render,
+  // and moving it later would lose what was typed.
+  const [frame, setFrame] = useState<Element | null>(null);
+  useLayoutEffect(() => {
+    // Inside the POS frame, so POS windows keep their POS sizes.
+    setFrame(document.querySelector('.staff-inventory-shell') ?? document.body);
+  }, []);
+  return frame && createPortal(<DialogWindow {...props} />, frame);
+}
+
+function DialogWindow({
+  title,
+  description,
+  onClose,
+  onSubmit,
+  actions,
+  startAction,
+  initialFocusRef,
+  returnFocusRef,
+  busy = false,
+  wide = false,
+  role = 'dialog',
+  children,
+}: DialogProps) {
   const id = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const escapeRef = useRef(() => undefined as void);
 
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    (initialFocusRef?.current ?? headingRef.current)?.focus();
-    const { overflow } = document.body.style;
-    document.body.style.overflow = 'hidden';
+    escapeRef.current = () => {
+      if (!busy) onClose();
+    };
+  });
+
+  useEffect(() => {
+    const escape = () => escapeRef.current();
+    escapeStack.push(escape);
     return () => {
-      document.body.style.overflow = overflow;
+      escapeStack.splice(escapeStack.indexOf(escape), 1);
+    };
+  }, []);
+
+  useEffect(() => {
+    const opener = findOpener();
+    (initialFocusRef?.current ?? headingRef.current)?.focus();
+    const unlockPageScroll = lockPageScroll();
+    return () => {
+      unlockPageScroll();
       const target = returnFocusRef?.current ?? opener;
       if (target?.isConnected) target.focus();
     };
@@ -102,21 +190,26 @@ export function Dialog({
   );
 
   return (
-    <div className="ui-dialog-backdrop">
+    <div
+      className="ui-dialog-backdrop"
+      onMouseDown={(event) => {
+        // A press outside must not take focus out of the window.
+        if (event.target === event.currentTarget) event.preventDefault();
+      }}
+    >
       <section
         className={`ui-dialog${wide ? ' is-wide' : ''}`}
         role={role}
         aria-modal="true"
+        tabIndex={-1}
         aria-labelledby={`${id}-title`}
         aria-describedby={description ? `${id}-description` : undefined}
         aria-busy={busy || undefined}
         onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.stopPropagation();
-            if (!busy) onClose();
-          } else {
-            trapDialogFocus(event);
-          }
+          // React events pass through a portal, so stop them reaching the
+          // window or page behind.
+          event.stopPropagation();
+          trapDialogFocus(event);
         }}
       >
         <header className="ui-dialog-head">
@@ -141,7 +234,14 @@ export function Dialog({
           </button>
         </header>
         {onSubmit ? (
-          <form noValidate onSubmit={onSubmit}>
+          <form
+            noValidate
+            onSubmit={(event) => {
+              event.stopPropagation();
+              if (busy) event.preventDefault();
+              else onSubmit(event);
+            }}
+          >
             {content}
           </form>
         ) : (

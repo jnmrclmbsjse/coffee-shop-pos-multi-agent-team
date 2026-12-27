@@ -127,9 +127,9 @@ function peso(totalCents: number): string {
   return `${sign}₱${pesos}.${centavos}`;
 }
 
-/** `-₱1.00` / `−₱1.00` — the deduction prefix is a typographic minus in the UI. */
+/** `−₱1.00` — the deduction prefix is a typographic minus in the UI. */
 function negatedPeso(totalCents: number): RegExp {
-  return new RegExp(`^[-−]${escapeRegExp(peso(totalCents))}$`);
+  return new RegExp(`^−${escapeRegExp(peso(totalCents))}$`);
 }
 
 function escapeRegExp(value: string): string {

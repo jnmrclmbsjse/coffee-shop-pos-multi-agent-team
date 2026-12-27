@@ -21,7 +21,11 @@ export function formatPrice(cents: number): string {
 function calendarDate(isoDate: string): Date | null {
   if (!ISO_DATE_PATTERN.test(isoDate)) return null;
   const date = new Date(`${isoDate}T00:00:00Z`);
-  return Number.isNaN(date.getTime()) ? null : date;
+  // 31 February parses as 3 March, so check that the day survived.
+  return !Number.isNaN(date.getTime()) &&
+    date.toISOString().startsWith(isoDate)
+    ? date
+    : null;
 }
 
 /** en-GB writes "Sept"; every other month has three letters. */

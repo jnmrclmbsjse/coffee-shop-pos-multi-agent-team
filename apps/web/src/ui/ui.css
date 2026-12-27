@@ -252,6 +252,10 @@ textarea.ui-control {
   background: var(--surface);
 }
 
+.ui-dialog:focus {
+  outline: none;
+}
+
 .ui-dialog.is-wide {
   width: min(760px, 100%);
 }

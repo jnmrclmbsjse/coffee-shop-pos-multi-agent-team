@@ -63,7 +63,8 @@ style its own. Their sizes and wording rules are in
 - **Field** always shows its label. Help and error text are tied to the control.
 - **Dialog** takes focus when it opens, keeps Tab inside, closes with Esc and
   returns focus to the button that opened it. On the POS, focus starts on the
-  heading, so the keyboard does not cover the window.
+  heading, so the keyboard does not cover the window. One window may open another.
+  Render it only while it is open. Keep Cancel from closing it while saving.
 - **PageHeader** holds the title, one line of help and the page's actions.
 - **Tabs** sit under the header. `useTab` keeps the selected tab in the address
   and leaves every other setting there alone.
@@ -79,7 +80,8 @@ style its own. Their sizes and wording rules are in
   `₱1,234.50` and `−₱100.00`. Never write a new formatter in a page.
 
 Every POS screen sits in `.staff-inventory-shell`, which makes the same parts
-larger. A page never sets a part's size itself.
+larger. A page never sets a part's size itself: the style check refuses `--ui-*`
+outside `ui.css`.
 
 ## Colour
 
