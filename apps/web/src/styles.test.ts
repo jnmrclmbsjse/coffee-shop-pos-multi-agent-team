@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import css from './styles.css?raw';
+import journalCss from './journal/journal.css?raw';
 import reportingCss from './reporting/reporting.css?raw';
 import pageCss from './ui/page.css?raw';
 
@@ -43,13 +44,6 @@ function parse(source: string): Rule[] {
 
 const rules = parse(css);
 const describeRule = (rule: Rule) => `${rule.line}: ${rule.selector}`;
-
-function body(selector: string): string {
-  return rules
-    .filter((rule) => rule.selector === selector)
-    .map((rule) => rule.body)
-    .join('\n');
-}
 
 describe('styles.css', () => {
   it('Stylesheet_WhenParsed_YieldsEveryRule', () => {
@@ -98,8 +92,8 @@ describe('styles.css', () => {
   });
 
   it('DepositChoice_InsideAField_KeepsRadioSize', () => {
-    expect(body('.catalog-field .journal-radio-group input')).toMatch(
-      /width:\s*20px;[\s\S]*min-height:\s*20px;/,
+    expect(journalCss).toMatch(
+      /\.journal-amount-source input,[^{]*\{[^}]*width: 20px;[^}]*height: 20px;/,
     );
   });
 

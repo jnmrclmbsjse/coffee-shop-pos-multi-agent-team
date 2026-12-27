@@ -1,14 +1,18 @@
 import type { ComponentProps } from 'react';
 
 /**
- * A peso amount inside a `Field`. The box around the sign and the input owns
- * the border, so the input drops the class the field gives it.
+ * An amount inside a `Field`. The box around the sign and the input owns the
+ * border, so the input drops the class the field gives it.
  */
-export function AmountInput(input: ComponentProps<'input'>) {
+export function AmountInput({
+  unit = '₱',
+  ...input
+}: ComponentProps<'input'> & { unit?: '₱' | '%' }) {
   return (
     <span className="ui-amount">
-      <span aria-hidden="true">₱</span>
+      {unit === '₱' && <span aria-hidden="true">₱</span>}
       <input {...input} className={undefined} type="text" inputMode="decimal" />
+      {unit === '%' && <span aria-hidden="true">%</span>}
     </span>
   );
 }

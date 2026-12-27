@@ -717,6 +717,7 @@ test.describe('administrator pages share one layout', () => {
     '/catalog/products/new',
     '/inventory',
     '/inventory/items/new',
+    '/journal',
   ] as const;
 
   test('AdminPages_WhenOpened_ShareHeaderPosition', async ({ page }) => {
@@ -733,7 +734,10 @@ test.describe('administrator pages share one layout', () => {
   });
 
   test('PageTab_WhenReloaded_StaysSelected', async ({ page }) => {
-    for (const [route, tab] of [['/inventory', 'Categories']] as const) {
+    for (const [route, tab] of [
+      ['/inventory', 'Categories'],
+      ['/journal', 'Bulk add'],
+    ] as const) {
       await gotoAdmin(page, route);
       const chosen = page.locator('.ui-tabs').getByRole('button', { name: tab });
       await chosen.click();

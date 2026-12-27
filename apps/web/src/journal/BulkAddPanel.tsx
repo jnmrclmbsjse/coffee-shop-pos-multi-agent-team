@@ -11,9 +11,17 @@ import {
   useState,
   type FormEvent,
 } from 'react';
-import { Notice } from '../catalog/components';
-import { formatBusinessDate, formatMoney } from '../reporting/format';
-import { JournalApiError, createJournalDepositsBulk } from './api';
+import { AmountInput } from '../ui/AmountInput';
+import { Button } from '../ui/Button';
+import { EmptyState } from '../ui/DataTable';
+import { formatDate, formatMoney } from '../ui/format';
+import { Loading, Notice } from '../ui/Notice';
+import { Panel } from '../ui/Panel';
+import {
+  JournalApiError,
+  createJournalDepositsBulk,
+  journalErrorText,
+} from './api';
 import { amountForInput, currencyToCents } from './domain';
 
 export type BulkRowState = {
@@ -97,22 +105,22 @@ const BulkAddRow = memo(function BulkAddRow({
           type="checkbox"
           checked={state.selected}
           disabled={disabled}
-          aria-label={`Include ${formatBusinessDate(day.businessDate)}`}
+          aria-label={`Include ${formatDate(day.businessDate)}`}
           onChange={(event) => onToggle(day.businessDate, event.target.checked)}
         />
-        <span>{formatBusinessDate(day.businessDate)}</span>
+        <span>{formatDate(day.businessDate)}</span>
       </label>
       <div className="journal-bulk-day">
         <strong>Gross {formatMoney(day.grossSalesCents)}</strong>
         {showChip ? (
-          <span className="compensation-suggested" id={suggestionId}>
+          <span className="journal-suggested" id={suggestionId}>
             {suggestionLabel(day, false)}
           </span>
         ) : hasSuggestion ? (
-          <span className="journal-bulk-overridden" id={suggestionId}>
+          <span id={suggestionId}>
             {suggestionLabel(day, true)}{' '}
             <button
-              className="table-action"
+              className="journal-text-button"
               type="button"
               disabled={disabled}
               onClick={() => onUseSuggestion(day.businessDate)}
@@ -121,32 +129,26 @@ const BulkAddRow = memo(function BulkAddRow({
             </button>
           </span>
         ) : (
-          <span className="journal-no-suggestion" id={suggestionId}>
+          <span id={suggestionId}>
             {suggestionLabel(day, false)}
           </span>
         )}
       </div>
       <div className="journal-bulk-amount">
         <label htmlFor={amountId}>Deposit amount</label>
-        <div className="journal-money-input">
-          <span aria-hidden="true">₱</span>
-          <input
-            id={amountId}
-            inputMode="decimal"
-            value={state.amount}
-            disabled={disabled}
-            aria-label={`Deposit amount for ${formatBusinessDate(day.businessDate)}`}
-            aria-invalid={Boolean(error)}
-            aria-describedby={[suggestionId, error ? errorId : '']
-              .filter(Boolean)
-              .join(' ')}
-            onChange={(event) =>
-              onChangeAmount(day.businessDate, event.target.value)
-            }
-          />
-        </div>
+        <AmountInput
+          id={amountId}
+          value={state.amount}
+          disabled={disabled}
+          aria-label={`Deposit amount for ${formatDate(day.businessDate)}`}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? `${suggestionId} ${errorId}` : suggestionId}
+          onChange={(event) =>
+            onChangeAmount(day.businessDate, event.target.value)
+          }
+        />
         {error && (
-          <p className="catalog-field-error" id={errorId}>
+          <p className="ui-field-error" id={errorId} role="alert">
             {error}
           </p>
         )}
@@ -327,14 +329,15 @@ export function BulkAddPanel({
         // One transaction server-side: a day recorded between the page load and
         // the save rolls the whole batch back, so nothing at all was written.
         setConflict(
-          `Another deposit was recorded for one of the selected business days, so nothing at all was saved. The list below has been refreshed — review your selections and save again.`,
+          `Another deposit was recorded for one of the selected business days, so nothing at all was saved. The list below has been refreshed. Review your selections and save again.`,
         );
         onRefresh();
       } else {
         setFormError(
-          error instanceof JournalApiError
-            ? error.messages.join(' ')
-            : 'The selected deposits could not be saved. Try again.',
+          journalErrorText(
+            error,
+            'The selected deposits could not be saved. Try again.',
+          ),
         );
       }
     } finally {
@@ -344,107 +347,90 @@ export function BulkAddPanel({
 
   if (loadError) {
     return (
-      <div className="journal-bulk-panel">
-        <Notice tone="danger" title="Missing days could not be loaded">
-          <p>{loadError}</p>
-          <button className="catalog-button small" type="button" onClick={onRefresh}>
-            Try again
-          </button>
-        </Notice>
-      </div>
+      <Notice tone="danger" title="Missing days could not be loaded">
+        <p>{loadError}</p>
+        <Button onClick={onRefresh}>Try again</Button>
+      </Notice>
     );
   }
 
   return (
-    <div className="journal-bulk-panel">
-      <div className="journal-panel-head">
-        <div>
-          <h3>Bulk add deposits</h3>
-          <p>
-            Closed business days on or after{' '}
-            {formatBusinessDate(startDate)} with no recorded deposit in{' '}
-            {ledgerName}. Saving is all or nothing.
-          </p>
-        </div>
-        <button
-          className="catalog-button"
-          type="button"
-          disabled={loading || saving}
-          onClick={onRefresh}
-        >
+    <Panel
+      className="journal-bulk-panel"
+      title="Bulk add deposits"
+      help={`Closed business days on or after ${formatDate(startDate)} with no recorded deposit in ${ledgerName}. Saving is all or nothing.`}
+      actions={
+        <Button disabled={loading || saving} onClick={onRefresh}>
           Refresh list
-        </button>
-      </div>
-
-      {conflict && (
-        <Notice tone="danger" title="Nothing was saved">
-          <p>{conflict}</p>
-        </Notice>
-      )}
-      {formError && (
-        <Notice tone="danger" title="Deposits not saved">
-          <p>{formError}</p>
-        </Notice>
-      )}
-
-      {loading && days === null ? (
-        <div className="journal-state-panel" aria-live="polite">
-          <span className="spinner spinner-dark" aria-hidden="true" />
-          <h3>Loading business days</h3>
-          <p>Getting closed days with no recorded deposit.</p>
+        </Button>
+      }
+    >
+      {(conflict || formError) && (
+        <div className="journal-bulk-message">
+          {conflict && (
+            <Notice tone="danger" title="Nothing was saved">
+              <p>{conflict}</p>
+            </Notice>
+          )}
+          {formError && (
+            <Notice tone="danger" title="Deposits not saved">
+              <p>{formError}</p>
+            </Notice>
+          )}
         </div>
+      )}
+
+      {days === null ? (
+        <Loading label="Loading business days…" />
       ) : visibleDays.length === 0 ? (
-        <div className="catalog-empty journal-empty">
-          <h3>No deposits to add</h3>
+        <EmptyState title="No deposits to add">
           <p>Every eligible closed business day has a recorded deposit.</p>
-        </div>
+        </EmptyState>
       ) : (
-        <form className="journal-bulk-form" noValidate onSubmit={save}>
+        <form noValidate onSubmit={save}>
           <fieldset className="journal-bulk-fieldset" disabled={saving}>
             <legend className="sr-only">
               Closed business days with no recorded deposit
             </legend>
             <div className="journal-bulk-header">
-              <label>
+              <label className="journal-bulk-check">
                 <input
                   ref={selectAllRef}
                   type="checkbox"
                   checked={allSelected}
                   onChange={(event) => toggleAll(event.target.checked)}
                 />
-                Select all
+                <span>Select all</span>
               </label>
-              <span className="results-meta" aria-live="polite">
+              <span aria-live="polite">
                 {selectedDays.length} of {visibleDays.length} selected
               </span>
             </div>
-            <div className="journal-bulk-rows">
-              {visibleDays.map((day) => (
-                <BulkAddRow
-                  key={day.businessDate}
-                  day={day}
-                  state={rows[day.businessDate] ?? defaultRowState(day)}
-                  error={errors[day.businessDate]}
-                  disabled={saving}
-                  onToggle={toggleRow}
-                  onChangeAmount={changeAmount}
-                  onUseSuggestion={useSuggestion}
-                />
-              ))}
-            </div>
+            {visibleDays.map((day) => (
+              <BulkAddRow
+                key={day.businessDate}
+                day={day}
+                state={rows[day.businessDate] ?? defaultRowState(day)}
+                error={errors[day.businessDate]}
+                disabled={saving}
+                onToggle={toggleRow}
+                onChangeAmount={changeAmount}
+                onUseSuggestion={useSuggestion}
+              />
+            ))}
           </fieldset>
           <div className="journal-bulk-actions">
-            <button
-              className="catalog-button primary"
+            <Button
+              kind="primary"
               type="submit"
-              disabled={saving || selectedDays.length === 0}
-              aria-busy={saving}
+              busy={saving}
+              disabled={selectedDays.length === 0}
             >
-              {saving ? 'Saving selected deposits…' : 'Save selected deposits'}
-            </button>
+              Save selected deposits
+            </Button>
           </div>
         </form>
       )}
-    </div>
+    </Panel>
   );
 }

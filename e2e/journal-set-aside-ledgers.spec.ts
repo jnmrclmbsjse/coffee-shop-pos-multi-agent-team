@@ -31,7 +31,7 @@ import {
 } from './fixtures/journal';
 import {
   isoShift,
-  longDate,
+  adminDate,
   resetTradingDays,
   shopToday,
 } from './fixtures/reporting-seed';
@@ -312,24 +312,24 @@ async function selectLedger(page: Page, name: string): Promise<void> {
   ).toHaveText(name);
   // The activity and missing-days requests both resolve before the tabs can be
   // trusted; the loading panel is the one thing that is up while either is.
-  await expect(page.locator('.journal-state-panel')).toHaveCount(0);
+  await expect(page.locator('.ui-loading')).toHaveCount(0);
 }
 
 const workspaceBalance = (page: Page) =>
-  page.locator('.journal-summary .report-metric dd');
+  page.locator('.journal-balance dd').first();
 
 const sectionTab = (page: Page, name: 'Activity' | 'Bulk add') =>
-  page.locator('.compensation-sections').getByRole('button', { name });
+  page.locator('.ui-tabs').getByRole('button', { name });
 
 async function showActivity(page: Page): Promise<void> {
   await sectionTab(page, 'Activity').click();
-  await expect(page.locator('.journal-activity-table, .journal-empty')).toBeVisible();
+  await expect(page.locator('.journal-activity-table, .ui-empty')).toBeVisible();
 }
 
 async function showBulkAdd(page: Page): Promise<void> {
   await sectionTab(page, 'Bulk add').click();
   await expect(page.locator('.journal-bulk-panel')).toBeVisible();
-  await expect(page.locator('.journal-state-panel')).toHaveCount(0);
+  await expect(page.locator('.ui-loading')).toHaveCount(0);
 }
 
 /**
@@ -352,18 +352,17 @@ const bulkCheckbox = (page: Page, isoDate: string) =>
 
 /** The Activity-tab row for one date. */
 const activityRow = (page: Page, isoDate: string) =>
-  page.locator('.journal-activity-table tbody tr').filter({ hasText: longDate(isoDate) });
+  page.locator('.journal-activity-table tbody tr').filter({ hasText: adminDate(isoDate) });
 
 const entryDialog = (page: Page) =>
-  page.locator('.journal-modal[role="dialog"]');
+  page.getByRole('dialog');
 
 /**
  * Open the record-deposit or record-withdrawal dialog from the toolbar.
  *
- * The dialog focuses the dialog element itself rather than a field, which is
- * what keeps the first `fill()` from being re-routed into an autofocused input
- * ([[e2e-dialog-autofocus-steals-first-fill]]). Waiting for that focus is still
- * what proves the dialog is interactive before anything is typed.
+ * The window puts focus on its first field once, when it opens. Waiting for
+ * that keeps the first `fill()` from being re-routed into it
+ * ([[e2e-dialog-autofocus-steals-first-fill]]).
  */
 async function openEntry(
   page: Page,
@@ -376,7 +375,7 @@ async function openEntry(
   await expect(
     modal.getByRole('heading', { name: `Record ${kind}` }),
   ).toBeVisible();
-  await expect(modal).toBeFocused();
+  await expect(entryDate(page)).toBeFocused();
   return modal;
 }
 
@@ -421,16 +420,16 @@ async function deleteEntry(
   isoDate: string,
 ): Promise<void> {
   await activityRow(page, isoDate)
-    .getByRole('button', { name: `Delete ${kind} from ${longDate(isoDate)}` })
+    .getByRole('button', { name: `Delete ${kind} from ${adminDate(isoDate)}` })
     .click();
-  const confirm = page.locator('.journal-confirm-modal[role="dialog"]');
+  const confirm = page.getByRole('alertdialog');
   await expect(confirm.getByRole('heading', { name: `Delete ${kind}?` })).toBeVisible();
   await confirm.getByRole('button', { name: `Delete ${kind}` }).click();
   await expect(confirm).toHaveCount(0);
 }
 
 const addLedgerButton = (page: Page) =>
-  page.locator('.journal-page-actions').getByRole('button', { name: 'Add ledger' });
+  page.locator('.ui-page-head').getByRole('button', { name: 'Add ledger' });
 
 /** Add a ledger through the dialog. Returns nothing: the page is the subject. */
 async function addLedger(
@@ -438,9 +437,9 @@ async function addLedger(
   options: { name: string; startDate: string; startingBalance?: string },
 ): Promise<void> {
   await addLedgerButton(page).click();
-  const modal = page.locator('.journal-modal[role="dialog"]');
+  const modal = page.getByRole('dialog');
   await expect(modal.getByRole('heading', { name: 'Add ledger' })).toBeVisible();
-  await expect(modal).toBeFocused();
+  await expect(page.locator('#journal-ledger-name')).toBeFocused();
   await fillChecked(page.locator('#journal-ledger-name'), options.name);
   await fillChecked(page.locator('#journal-ledger-startDate'), options.startDate);
   if (options.startingBalance !== undefined) {
@@ -453,7 +452,7 @@ async function addLedger(
 }
 
 const settingsButton = (page: Page) =>
-  page.locator('.journal-page-actions').getByRole('button', {
+  page.locator('.ui-page-head').getByRole('button', {
     name: 'Suggestion settings',
   });
 
@@ -727,7 +726,7 @@ test('the Journal starts with Rent and Chair, and an added ledger is fully manua
     'No suggestion available',
   );
   await expect(
-    bulkRow(page, DATES.rent760).locator('.compensation-suggested'),
+    bulkRow(page, DATES.rent760).locator('.journal-suggested'),
   ).toHaveCount(0);
   // Nothing is prefilled and nothing is ticked on the administrator's behalf.
   await expect(bulkAmount(page, DATES.rent760)).toHaveValue('');
@@ -740,10 +739,10 @@ test('the Journal starts with Rent and Chair, and an added ledger is fully manua
     startDate: DATES.rent760,
   });
   await expect(
-    page.locator('.journal-modal[role="dialog"]').getByText('already exists'),
+    page.getByRole('dialog').getByText('already exists'),
   ).toBeVisible();
   await page
-    .locator('.journal-modal[role="dialog"]')
+    .getByRole('dialog')
     .getByRole('button', { name: 'Cancel' })
     .click();
   await expect(ledgerRow(page, MANUAL_LEDGER_NAME)).toHaveCount(1);
@@ -841,10 +840,10 @@ test('Chair suggests ₱100 from ₱3,000 and a real ₱0 below it', async ({ pa
     `${peso(0)} suggested, not saved`,
   );
   await expect(
-    bulkRow(page, DATES.chairBelow).locator('.compensation-suggested'),
+    bulkRow(page, DATES.chairBelow).locator('.journal-suggested'),
   ).toHaveCount(1);
   await expect(
-    bulkRow(page, DATES.chairBelow).locator('.journal-no-suggestion'),
+    bulkRow(page, DATES.chairBelow).getByText('No suggestion available'),
   ).toHaveCount(0);
   await expect(bulkAmount(page, DATES.chairBelow)).toHaveValue('0.00');
   await expect(bulkCheckbox(page, DATES.chairBelow)).toBeChecked();
@@ -908,7 +907,8 @@ test('a saved ₱0 deposit records its business day, refuses a second, and un-re
   ).toContainText('already has a deposit for this business day');
   await fillChecked(entryAmount(page), '250');
   await modal.getByRole('button', { name: 'Save deposit' }).click();
-  await expect(modal.getByText('already has a deposit for')).toBeVisible();
+  // In the alert: the help under the date says something similar before the save.
+  await expect(modal.getByRole('alert')).toContainText('already has a deposit for');
   await modal.getByRole('button', { name: 'Cancel' }).click();
   expect(readStoredDeposits(chairLedgerId)).toEqual(stored);
 
@@ -972,11 +972,11 @@ test('the balance is starting balance plus deposits minus withdrawals, and may g
 
   // Edit the deposit: amount and note both change, and the balance follows.
   await activityRow(page, DATES.balance)
-    .getByRole('button', { name: `Edit deposit from ${longDate(DATES.balance)}` })
+    .getByRole('button', { name: `Edit deposit from ${adminDate(DATES.balance)}` })
     .click();
   const depositModal = entryDialog(page);
   await expect(depositModal.getByRole('heading', { name: 'Edit deposit' })).toBeVisible();
-  await expect(depositModal).toBeFocused();
+  await expect(entryDate(page)).toBeFocused();
   await fillChecked(entryAmount(page), '300.50');
   await fillChecked(entryNote(page), `QA483 corrected ${TAG}`);
   await depositModal.getByRole('button', { name: 'Save deposit' }).click();
@@ -991,13 +991,13 @@ test('the balance is starting balance plus deposits minus withdrawals, and may g
   // Edit a withdrawal, then delete the other one.
   await activityRow(page, DATES.noDay)
     .filter({ hasText: `QA483 first out ${TAG}` })
-    .getByRole('button', { name: `Edit withdrawal from ${longDate(DATES.noDay)}` })
+    .getByRole('button', { name: `Edit withdrawal from ${adminDate(DATES.noDay)}` })
     .click();
   const withdrawalModal = entryDialog(page);
   await expect(
     withdrawalModal.getByRole('heading', { name: 'Edit withdrawal' }),
   ).toBeVisible();
-  await expect(withdrawalModal).toBeFocused();
+  await expect(entryDate(page)).toBeFocused();
   await fillChecked(entryAmount(page), '80');
   await withdrawalModal.getByRole('button', { name: 'Save withdrawal' }).click();
   await expect(withdrawalModal).toHaveCount(0);
@@ -1005,9 +1005,9 @@ test('the balance is starting balance plus deposits minus withdrawals, and may g
 
   await activityRow(page, DATES.noDay)
     .filter({ hasText: 'No note' })
-    .getByRole('button', { name: `Delete withdrawal from ${longDate(DATES.noDay)}` })
+    .getByRole('button', { name: `Delete withdrawal from ${adminDate(DATES.noDay)}` })
     .click();
-  const confirm = page.locator('.journal-confirm-modal[role="dialog"]');
+  const confirm = page.getByRole('alertdialog');
   await confirm.getByRole('button', { name: 'Delete withdrawal' }).click();
   await expect(confirm).toHaveCount(0);
   await expect(workspaceBalance(page)).toHaveText(peso(72_050));
@@ -1026,8 +1026,8 @@ test('the balance is starting balance plus deposits minus withdrawals, and may g
   ]);
   await expect(workspaceBalance(page)).toHaveText(peso(-27_950));
   await expect(workspaceBalance(page)).not.toHaveText('—');
-  await expect(workspaceBalance(page)).toHaveClass(/variance-short/);
-  await expect(page.locator('.journal-summary .report-metric span')).toHaveText(
+  await expect(workspaceBalance(page)).toHaveClass(/is-negative/);
+  await expect(page.locator('.journal-balance-note')).toHaveText(
     'Negative balance',
   );
   await expect(ledgerRow(page, MANUAL_LEDGER_NAME)).toContainText(peso(-27_950));
@@ -1101,7 +1101,7 @@ test('bulk add lists only undeposited closed days from the start date, and saves
   }
   await bulkCheckbox(page, DATES.today).uncheck();
   await expect(bulkCheckbox(page, DATES.today)).not.toBeChecked();
-  await expect(page.locator('.journal-bulk-header .results-meta')).toHaveText(
+  await expect(page.locator('.journal-bulk-header > span')).toHaveText(
     '3 of 4 selected',
   );
 
@@ -1188,9 +1188,9 @@ test('a suggestion-settings change moves later business days only, and cannot be
   );
 
   await settingsButton(page).click();
-  const settings = page.locator('.journal-modal[role="dialog"]');
+  const settings = page.getByRole('dialog');
   await expect(settings.getByRole('heading', { name: 'Suggestion settings' })).toBeVisible();
-  await expect(settings).toBeFocused();
+  await expect(page.locator('#journal-rate-rentPercent')).toBeFocused();
   await expect(page.locator('#journal-rate-rentPercent')).toHaveValue('10');
 
   // Backdating is not offered: no effective-date control of any kind, and the
@@ -1245,10 +1245,10 @@ test('a suggestion-settings change moves later business days only, and cannot be
   await expect(page.locator('#journal-rate-rentPercent')).toHaveValue('20');
   await fillChecked(page.locator('#journal-rate-rentPercent'), '30');
   await page
-    .locator('.journal-modal[role="dialog"]')
+    .getByRole('dialog')
     .getByRole('button', { name: 'Save settings' })
     .click();
-  await expect(page.locator('.journal-modal[role="dialog"]')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await showBulkAdd(page);
   await expect(bulkSuggestion(page, DATES.today)).toHaveText(
@@ -1271,7 +1271,7 @@ test('a suggestion-settings change moves later business days only, and cannot be
     `${peso(0)} suggested, not saved`,
   );
   await settingsButton(page).click();
-  const chairSettings = page.locator('.journal-modal[role="dialog"]');
+  const chairSettings = page.getByRole('dialog');
   await expect(page.locator('#journal-rate-chairAmount')).toHaveValue('100.00');
   await expect(page.locator('#journal-rate-chairThreshold')).toHaveValue('3000.00');
   await expect(chairSettings.locator('input[type="date"]')).toHaveCount(0);
@@ -1365,7 +1365,6 @@ test('a saved deposit and its recorded day survive a later change to that day gr
   await expect(row).toHaveCount(1);
   await expect(row).toContainText(peso(70_000));
   await expect(row).toContainText('Recorded in ledger');
-  await expect(row).toContainText('Saved amount');
   await expect(row).not.toContainText('suggested');
   await expect(row).not.toContainText(peso(80_000));
 
@@ -1424,10 +1423,10 @@ test('Journal deposits and withdrawals change no cash, variance or sales figure'
 
   await activityRow(page, DATES.inert)
     .filter({ hasText: 'Deposit' })
-    .getByRole('button', { name: `Edit deposit from ${longDate(DATES.inert)}` })
+    .getByRole('button', { name: `Edit deposit from ${adminDate(DATES.inert)}` })
     .click();
   const modal = entryDialog(page);
-  await expect(modal).toBeFocused();
+  await expect(entryDate(page)).toBeFocused();
   await fillChecked(entryAmount(page), '600');
   await modal.getByRole('button', { name: 'Save deposit' }).click();
   await expect(modal).toHaveCount(0);

@@ -56,15 +56,15 @@ describe('BulkAddPanel', () => {
     renderPanel([october1, october3]);
 
     expect(
-      screen.getByRole('checkbox', { name: 'Include October 1, 2026' }),
+      screen.getByRole('checkbox', { name: 'Include 1 Oct 2026' }),
     ).toBeChecked();
     // `null` is "no suggestion at all", so nothing is prefilled and nothing is
     // ticked on the administrator's behalf.
     expect(
-      screen.getByRole('checkbox', { name: 'Include October 3, 2026' }),
+      screen.getByRole('checkbox', { name: 'Include 3 Oct 2026' }),
     ).not.toBeChecked();
     expect(
-      screen.getByLabelText('Deposit amount for October 3, 2026'),
+      screen.getByLabelText('Deposit amount for 3 Oct 2026'),
     ).toHaveValue('');
     expect(screen.getByText('No suggestion available')).toBeInTheDocument();
     expect(screen.getByText('1 of 2 selected')).toBeInTheDocument();
@@ -78,9 +78,9 @@ describe('BulkAddPanel', () => {
       .map((checkbox) => checkbox.getAttribute('aria-label'));
 
     expect(dates).toEqual([
-      'Include October 3, 2026',
-      'Include October 2, 2026',
-      'Include October 1, 2026',
+      'Include 3 Oct 2026',
+      'Include 2 Oct 2026',
+      'Include 1 Oct 2026',
     ]);
   });
 
@@ -89,7 +89,7 @@ describe('BulkAddPanel', () => {
 
     const user = userEvent.setup();
     const october2Amount = screen.getByLabelText(
-      'Deposit amount for October 2, 2026',
+      'Deposit amount for 2 Oct 2026',
     );
     await user.clear(october2Amount);
     await user.type(october2Amount, '900');
@@ -114,7 +114,7 @@ describe('BulkAddPanel', () => {
     );
 
     expect(
-      screen.getByLabelText('Deposit amount for October 2, 2026'),
+      screen.getByLabelText('Deposit amount for 2 Oct 2026'),
     ).toHaveValue('900');
     expect(screen.getByText('1 of 1 selected')).toBeInTheDocument();
   });
@@ -123,13 +123,13 @@ describe('BulkAddPanel', () => {
     renderPanel([october2]);
 
     const user = userEvent.setup();
-    const amount = screen.getByLabelText('Deposit amount for October 2, 2026');
+    const amount = screen.getByLabelText('Deposit amount for 2 Oct 2026');
     await user.clear(amount);
     await user.type(amount, '1');
     await user.click(screen.getByRole('button', { name: 'Use suggestion' }));
 
     expect(
-      screen.getByLabelText('Deposit amount for October 2, 2026'),
+      screen.getByLabelText('Deposit amount for 2 Oct 2026'),
     ).toHaveValue('800.00');
     expect(
       screen.getByText('₱800.00 suggested, not saved'),
@@ -141,7 +141,7 @@ describe('BulkAddPanel', () => {
 
     const user = userEvent.setup();
     await user.click(
-      screen.getByRole('checkbox', { name: 'Include October 3, 2026' }),
+      screen.getByRole('checkbox', { name: 'Include 3 Oct 2026' }),
     );
     await user.click(
       screen.getByRole('button', { name: 'Save selected deposits' }),

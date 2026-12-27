@@ -63,9 +63,10 @@
 .ui-page-head {
   min-height: 52px;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-6);
+  gap: var(--space-3) var(--space-6);
   margin-bottom: var(--space-5);
 }
 
@@ -84,6 +85,7 @@
 }
 
 .ui-actions {
+  max-width: 100%;
   display: flex;
   flex: none;
   flex-wrap: wrap;
@@ -100,7 +102,13 @@
   text-underline-offset: 3px;
 }
 
-.ui-page-head > .ui-button {
+/* When the actions leave the title too little room, they go under it. */
+.ui-page-head > div:first-child {
+  flex: 1 1 260px;
+}
+
+.ui-page-head > .ui-button,
+.ui-panel-head > .ui-button {
   flex: none;
 }
 
@@ -651,10 +659,12 @@
     padding: var(--space-5) var(--space-4);
   }
 
-  .ui-page-head {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-3);
+  .ui-page-head > div:first-child {
+    flex-basis: 100%;
+  }
+
+  .ui-page-head > .ui-button {
+    width: 100%;
   }
 
   .ui-filters > .ui-field {
