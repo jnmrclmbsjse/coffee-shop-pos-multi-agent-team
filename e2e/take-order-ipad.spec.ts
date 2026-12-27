@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { contrast } from './fixtures/contrast';
 import { shopToday } from './fixtures/reporting-seed';
 import {
   openOrderDay,
@@ -226,4 +227,48 @@ test('Message_WhenShown_LeavesChargeAndHeaderClear', async ({ page }) => {
   await expect(failed).toBeVisible();
   await expectApart(failed, header);
   await expectApart(failed, charge);
+});
+
+test('PaymentReplyLost_ThenCompleteAgain_ChargesOnce', async ({ page }) => {
+  await add(page, 0, '12oz');
+  await order(page).getByRole('button', { name: /^Charge ₱[1-9]/ }).tap();
+  await page.getByLabel('Cash received (optional)').fill('1000');
+  // The server stores the payment, but the tablet never hears of it.
+  await page.route(
+    '**/complete',
+    async (route) => {
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await page.getByRole('button', { name: 'Complete cash payment' }).tap();
+  await expect(page.getByRole('alert')).toContainText('It will not charge twice.');
+  expect(readOrders()[0].status).toBe('COMPLETED');
+
+  await page.getByRole('button', { name: 'Complete cash payment' }).tap();
+  await expect(page.getByRole('dialog', { name: 'Order #1 completed' })).toBeVisible();
+  expect(readOrders()[0].payments).toHaveLength(1);
+});
+
+test('PaymentReplyLost_ThenCancel_ShowsTheOrderAsCompleted', async ({ page }) => {
+  await add(page, 0, '12oz');
+  await order(page).getByRole('button', { name: /^Charge ₱[1-9]/ }).tap();
+  await page.route(
+    '**/complete',
+    async (route) => {
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await page.getByRole('button', { name: 'Complete cash payment' }).tap();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).tap();
+  await expect(page.getByRole('dialog', { name: 'Order #1 completed' })).toBeVisible();
+});
+
+test('Placeholders_CanBeRead', async ({ page }) => {
+  const name = page.getByLabel('Customer name (optional)');
+  expect(await contrast(name, '::placeholder')).toBeGreaterThanOrEqual(4.5);
 });

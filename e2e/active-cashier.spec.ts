@@ -68,7 +68,7 @@ const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'replace-before-seeding
 const API_BASE_URL = process.env.E2E_API_URL ?? 'http://localhost:3000';
 
 /** The single non-identifying failure the API returns for any refused PIN. */
-const GENERIC_PIN_FAILURE = 'Unable to authorize cashier.';
+const GENERIC_PIN_FAILURE = 'That did not work. Check the PIN and try again.';
 const NO_CASHIER_LABEL = 'No cashier selected';
 
 // ADR 0002 throttle policy, reused by cashier authorization (ADR 0007 §3).
@@ -473,7 +473,7 @@ test('AC8: cancelling PIN entry shows no unsuccessful-attempt error and activate
   await card(page, PIN_CASHIER).click();
   await expect(keypad(page)).toBeVisible();
   await tapPin(page, '12');
-  await keypad(page).getByRole('button', { name: 'Cancel' }).click();
+  await dialog(page).getByRole('button', { name: 'Back' }).click();
 
   // Back on the picker, with no error anywhere in the dialog.
   await expect(dialog(page).getByRole('heading', { name: 'Select cashier' })).toBeVisible();
@@ -511,7 +511,7 @@ test('AC9: a failed or cancelled attempt at another cashier leaves the previous 
   await expect(failure(page)).toHaveText(GENERIC_PIN_FAILURE);
 
   // Cancelled attempt.
-  await keypad(page).getByRole('button', { name: 'Cancel' }).click();
+  await dialog(page).getByRole('button', { name: 'Back' }).click();
   await dialog(page).getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog(page)).toHaveCount(0);
 

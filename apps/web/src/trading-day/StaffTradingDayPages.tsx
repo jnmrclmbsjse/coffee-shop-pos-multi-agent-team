@@ -29,6 +29,7 @@ import { Button } from '../ui/Button';
 import { ChoiceGroup } from '../ui/ChoiceGroup';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
+import { shopDate } from '../reporting/format';
 import { MoneyInput } from '../ui/MoneyInput';
 import { formatDate, formatDateTime, formatMoney, formatTime } from '../ui/format';
 import {
@@ -229,7 +230,9 @@ export function OpenBusinessDayPage() {
   const [loading, setLoading] = useState(true);
   const [loadVersion, setLoadVersion] = useState(0);
   const [loadMessages, setLoadMessages] = useState<string[]>([]);
-  const [businessDate, setBusinessDate] = useState('');
+  const [chosenDate, setChosenDate] = useState<string | null>(null);
+  // Read on every render, so filling in the form updates a date left from yesterday.
+  const businessDate = chosenDate ?? shopDate();
   const [dayType, setDayType] = useState<DayType | ''>('');
   const [openingFloat, setOpeningFloat] = useState('');
   const [openedBy, setOpenedBy] = useState('');
@@ -366,7 +369,7 @@ export function OpenBusinessDayPage() {
                   value={businessDate}
                   disabled={isSubmitting}
                   onChange={(event) => {
-                    setBusinessDate(event.target.value);
+                    setChosenDate(event.target.value);
                     setFieldErrors((errors) => ({
                       ...errors,
                       businessDate: undefined,
@@ -776,7 +779,7 @@ function CloseDiscrepancyDialog({
       onClose={onDismiss}
       actions={
         <>
-          <Button disabled={busy} onClick={onDismiss}>
+          <Button busy={busy} onClick={onDismiss}>
             Go back
           </Button>
           <Button kind="primary" busy={busy} onClick={onConfirm}>

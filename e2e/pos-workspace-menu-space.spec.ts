@@ -57,7 +57,7 @@ interface ScreenUnderTest {
 const TAKE_ORDER: ScreenUnderTest = {
   name: 'Take Order',
   path: '/pos/order',
-  ready: (page) => page.getByRole('heading', { name: 'Take order', level: 1 }),
+  ready: (page) => page.getByRole('heading', { name: 'Take order', level: 1, exact: true }),
 };
 
 const FLOW_SCREENS: ScreenUnderTest[] = [

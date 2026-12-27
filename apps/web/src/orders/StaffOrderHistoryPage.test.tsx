@@ -651,8 +651,12 @@ describe('staff order history page', () => {
       const card = (await screen.findByRole('heading', {
         name: 'Order #9 · Void Guest',
       })).closest('article')!;
-      await userEvent.click(within(card).getByRole('button', { name: 'Void order' }));
-      return { card, dialog: await screen.findByRole('dialog', { name: 'Void this order?' }) };
+      const voidButton = within(card).getByRole('button', { name: 'Void order' });
+      expect(voidButton).toHaveClass('is-secondary');
+      await userEvent.click(voidButton);
+      const dialog = await screen.findByRole('dialog', { name: 'Void this order?' });
+      expect(within(dialog).getByRole('button', { name: /^Void/ })).toHaveClass('is-danger');
+      return { card, dialog };
     }
 
     it('requires a reason, then records the void and marks the card Void', async () => {

@@ -909,8 +909,8 @@ test('switching: a cancelled dialog and a failed PIN both leave the default cash
   await dialog(page).getByRole('button', { name: 'Confirm PIN' }).click();
   await expect(dialog(page).locator('.cashier-failure')).toBeVisible();
 
-  // The keypad's Cancel returns to the picker; a second Cancel closes it.
-  await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+  // Back returns to the picker; Cancel closes it.
+  await dialog(page).getByRole('button', { name: 'Back' }).click();
   await expect(
     dialog(page).getByRole('heading', { name: 'Select cashier' }),
   ).toBeVisible();

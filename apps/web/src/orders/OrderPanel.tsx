@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
   OrderStatus,
   ServiceType,
@@ -37,10 +37,26 @@ function useShowChangedLine(order: Order | null) {
   return linesRef;
 }
 
+/** Quick saves show nothing, so the text does not flash. */
+function useIsSlow(isWaiting: boolean): boolean {
+  const [isSlow, setIsSlow] = useState(false);
+  useEffect(() => {
+    if (!isWaiting) return;
+    const timer = window.setTimeout(() => setIsSlow(true), 1_000);
+    return () => {
+      window.clearTimeout(timer);
+      setIsSlow(false);
+    };
+  }, [isWaiting]);
+  return isSlow;
+}
+
 export function OrderPanel({
   order,
   isVoid,
+  dayIsClosed,
   busy,
+  isAdding,
   headingRef,
   customerName,
   serviceType,
@@ -59,7 +75,11 @@ export function OrderPanel({
 }: {
   order: Order | null;
   isVoid: boolean;
+  /** The order can then be parked, but not changed or charged. */
+  dayIsClosed: boolean;
   busy: boolean;
+  /** The first item is still being saved. */
+  isAdding: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   customerName: string;
   serviceType: ServiceType;
@@ -77,8 +97,10 @@ export function OrderPanel({
   onStartNew: () => void;
 }) {
   const completed = order?.status === OrderStatus.COMPLETED;
+  const locked = completed || dayIsClosed;
   const lines = order?.lines ?? [];
   const linesRef = useShowChangedLine(order);
+  const addingIsSlow = useIsSlow(isAdding);
   const hasReduction =
     order !== null && (order.freeUpsizeCents > 0 || order.discountCents > 0);
 
@@ -117,7 +139,7 @@ export function OrderPanel({
           placeholder="Customer name"
           value={customerName}
           maxLength={255}
-          disabled={completed}
+          disabled={locked}
           onChange={(event) => onCustomerNameChange(event.target.value)}
           onBlur={onCustomerNameSave}
         />
@@ -130,7 +152,7 @@ export function OrderPanel({
             <Button
               key={option}
               aria-pressed={serviceType === option}
-              disabled={completed}
+              disabled={locked}
               onClick={() => onServiceTypeChange(option)}
             >
               {SERVICE_TYPE_LABELS[option]}
@@ -141,16 +163,22 @@ export function OrderPanel({
 
       <div className="current-order-lines" ref={linesRef}>
         {lines.length === 0 ? (
-          <div className="take-order-empty">
-            <strong>Order is empty</strong>
-            <span>Choose a product size to begin.</span>
+          <div className="take-order-empty" role="status">
+            {addingIsSlow ? (
+              <strong>Adding…</strong>
+            ) : (
+              <>
+                <strong>Order is empty</strong>
+                <span>Choose a product size to begin.</span>
+              </>
+            )}
           </div>
         ) : (
           lines.map((line) => (
             <OrderLine
               key={line.id}
               line={line}
-              locked={completed}
+              locked={locked}
               onDecrease={() => onDecrease(line)}
               onIncrease={() => onIncrease(line)}
               onEdit={() => onEdit(line)}
@@ -203,7 +231,7 @@ export function OrderPanel({
               large
               kind="primary"
               busy={busy}
-              disabled={lines.length === 0}
+              disabled={lines.length === 0 || dayIsClosed}
               onClick={onCharge}
             >
               Charge {formatMoney(order?.totalCents ?? 0)}

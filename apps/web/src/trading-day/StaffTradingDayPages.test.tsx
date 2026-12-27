@@ -164,6 +164,7 @@ describe('staff business-day pages', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -177,9 +178,14 @@ describe('staff business-day pages', () => {
     });
     const user = userEvent.setup();
 
+    // 4:30 PM on 2 August in UTC is already 3 August in the shop.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-08-02T16:30:00Z') });
     renderOpenPage();
 
-    await user.click(await screen.findByRole('button', { name: 'Open day' }));
+    const date = await screen.findByLabelText('Business date *');
+    expect(date).toHaveValue('2026-08-03');
+    await user.clear(date);
+    await user.click(screen.getByRole('button', { name: 'Open day' }));
 
     expect(screen.getByText('Choose a business date.')).toBeInTheDocument();
     expect(
@@ -833,7 +839,10 @@ describe('staff business-day pages', () => {
     await user.click(screen.getByRole('button', { name: 'Close day anyway' }));
 
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByRole('button', { name: 'Go back' })).toBeDisabled();
+    const goBack = within(dialog).getByRole('button', { name: 'Go back' });
+    expect(goBack).toHaveAttribute('aria-disabled', 'true');
+    await user.click(goBack);
+    expect(dialog).toBeInTheDocument();
     expect(
       within(dialog).getByRole('button', { name: 'Closing day…' }),
     ).toHaveAttribute('aria-disabled', 'true');

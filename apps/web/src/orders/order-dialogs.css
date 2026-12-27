@@ -87,6 +87,11 @@
   overflow-wrap: anywhere;
 }
 
+.payment-summary > .is-change {
+  font-size: 22px;
+  font-weight: 650;
+}
+
 .payment-summary > .is-owed,
 .payment-summary > .is-short {
   color: var(--danger);

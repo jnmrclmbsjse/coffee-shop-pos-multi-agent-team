@@ -19,6 +19,16 @@ type DialogView = 'picker' | 'pin';
 const PIN_LENGTH = 4;
 const KEYPAD_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 
+const PIN_REFUSED = 'Unable to authorize cashier.';
+
+/** Also true for a person who can no longer be chosen. */
+function pinMessageFor(error: unknown): string {
+  const message = messageFor(error);
+  return message === PIN_REFUSED
+    ? 'That did not work. Check the PIN and try again.'
+    : message;
+}
+
 function messageFor(error: unknown): string {
   return error instanceof CashierApiError
     ? error.message
@@ -172,7 +182,7 @@ export function CashierControl() {
         setAnnouncement(throttleMessage(error.retryAfterSeconds));
         setCooldownUntil(Date.now() + error.retryAfterSeconds * 1000);
       } else {
-        const message = messageFor(error);
+        const message = pinMessageFor(error);
         setFailureMessage(message);
         setAnnouncement(message);
       }
@@ -220,7 +230,7 @@ export function CashierControl() {
       } else if (event.key === 'Backspace') {
         deleteDigit();
       } else if (event.key === 'Enter') {
-        // Return on Back, Cancel or another action still presses that button.
+        // Return on Back or another action still presses that button.
         const button = document.activeElement?.closest('button');
         if (button && !button.matches('.cashier-digit')) return;
         void submitPin();
@@ -410,12 +420,9 @@ export function CashierControl() {
                 {digit}
               </Button>
             ))}
-            <Button large busy={isSubmitting} onClick={returnToPicker}>
-              Cancel
-            </Button>
             <Button
               large
-              className="cashier-digit"
+              className="cashier-digit is-zero"
               disabled={keypadLocked || pin.length === PIN_LENGTH}
               onClick={() => addDigit('0')}
             >

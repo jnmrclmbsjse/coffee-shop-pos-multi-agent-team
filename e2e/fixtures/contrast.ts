@@ -1,8 +1,11 @@
 import type { Locator } from '@playwright/test';
 
 /** WCAG contrast of an element's own text on its own fill, as drawn. */
-export async function contrast(target: Locator): Promise<number> {
-  return target.evaluate((element) => {
+export async function contrast(
+  target: Locator,
+  pseudo?: '::placeholder',
+): Promise<number> {
+  return target.evaluate((element, part) => {
     const context = document.createElement('canvas').getContext('2d')!;
     const luminance = (colour: string) => {
       context.clearRect(0, 0, 1, 1);
@@ -21,9 +24,9 @@ export async function contrast(target: Locator): Promise<number> {
     };
     const style = getComputedStyle(element);
     const [light, dark] = [
-      luminance(style.color),
+      luminance(part ? getComputedStyle(element, part).color : style.color),
       luminance(style.backgroundColor),
     ].sort((first, second) => second - first);
     return (light! + 0.05) / (dark! + 0.05);
-  });
+  }, pseudo);
 }

@@ -71,6 +71,19 @@ function orderErrorMessage(error: unknown): string {
     : 'The order change could not be saved. Try again.';
 }
 
+/** The payment can be stored even when its reply never came. */
+function gotNoReply(error: unknown): boolean {
+  return (
+    !(error instanceof OrderCaptureApiError) ||
+    [502, 503, 504].includes(error.status)
+  );
+}
+
+const PAYMENT_NO_REPLY_MESSAGE =
+  'No reply from the shop system. The payment may already be saved. Tap Complete again to check. It will not charge twice.';
+const DAY_CLOSED_MESSAGE =
+  'The business day has been closed. You can finish with this customer, but you cannot change an order or take a payment.';
+
 /** Worded to stay true for an order that was paid and then voided. */
 function alreadyPaidMessage(order: Order): string {
   return `Order #${order.dayOrderNumber} was already charged. Do not collect payment for it again. Check Order history.`;
@@ -111,6 +124,7 @@ export function TakeOrderPage() {
   const orderHeadingRef = useRef<HTMLHeadingElement>(null);
   const completionInFlightRef = useRef(false);
   const completionIdRef = useRef<string | null>(null);
+  const paymentIsUnknownRef = useRef(false);
   const voidClientGeneratedIdRef = useRef<string | null>(null);
   // Queued changes read these, because they can run before the page renders.
   const draftRef = useRef<Draft | null>(null);
@@ -118,6 +132,8 @@ export function TakeOrderPage() {
   const serviceTypeRef = useRef(ServiceType.DINE_IN);
   const changesRef = useRef<Promise<unknown>>(Promise.resolve());
   const togglingRef = useRef(new Set<string>());
+  /** When the day that this order belongs to was opened. */
+  const dayOpenedAtRef = useRef<string | null>(null);
   const [categories, setCategories] = useState<CatalogCategorySummary[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [parkedOrders, setParkedOrders] = useState<Order[]>([]);
@@ -138,6 +154,12 @@ export function TakeOrderPage() {
 
   if (deviceIdRef.current === null) deviceIdRef.current = getDeviceId();
   draftRef.current ??= newDraft();
+
+  /** Park, Charge and Resume wait until every tap is saved. */
+  const isBusy = pendingAction !== null || unsavedLines > 0;
+  const dayIsClosed = businessDay !== null && !businessDay.isOpen;
+  /** Never taken off the screen by a day that another tablet closed. */
+  const isInUse = order !== null || openWindow !== null || isBusy;
 
   const setOrder = (next: Order | null) => {
     draftRef.current!.order = next;
@@ -186,7 +208,7 @@ export function TakeOrderPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [businessDay?.isOpen]);
+  }, [businessDay?.isOpen, businessDay?.openedAt]);
 
   useEffect(() => {
     void loadWorkspace();
@@ -202,8 +224,20 @@ export function TakeOrderPage() {
     setVoidRecord(null);
     setSettlementError(null);
     completionIdRef.current = null;
+    paymentIsUnknownRef.current = false;
     voidClientGeneratedIdRef.current = null;
   };
+
+  // A tablet can stay on this page overnight, or sleep through the change of day.
+  useEffect(() => {
+    if (!businessDay?.isOpen) return;
+    const previous = dayOpenedAtRef.current;
+    dayOpenedAtRef.current = businessDay.openedAt;
+    if (previous === null || previous === businessDay.openedAt) return;
+    const hadOrder = draftRef.current!.order !== null;
+    clearDraft(false);
+    if (hadOrder) setMessage('A new business day is open, so this is a new order.');
+  }, [businessDay?.isOpen, businessDay?.openedAt]);
 
   const removeFromParkedList = (orderId: string) => {
     setParkedOrders((current) =>
@@ -381,7 +415,11 @@ export function TakeOrderPage() {
   // The list can be out of date: another till may have paid or changed the
   // order since it loaded, so always open the server's current copy.
   const resumeOrder = async (parkedOrder: Order) => {
-    if (pendingAction !== null) return;
+    if (isBusy) return;
+    if (dayIsClosed) {
+      setErrorMessage(DAY_CLOSED_MESSAGE);
+      return;
+    }
     const label = `Order #${parkedOrder.dayOrderNumber}`;
     setPendingAction('resume-order');
     setErrorMessage(null);
@@ -394,6 +432,7 @@ export function TakeOrderPage() {
         return;
       }
       completionIdRef.current = null;
+      paymentIsUnknownRef.current = false;
       draftRef.current = { clientId: current.clientGeneratedId, order: current };
       setOrder(current);
       setCustomerName(current.customerName ?? '');
@@ -447,6 +486,7 @@ export function TakeOrderPage() {
         ...input,
         completionId: completionIdRef.current,
       });
+      paymentIsUnknownRef.current = false;
       removeFromParkedList(completed.id);
       setOrder(completed);
       setCustomerName(completed.customerName ?? '');
@@ -458,9 +498,45 @@ export function TakeOrderPage() {
         error instanceof OrderCaptureApiError &&
         error.status === 409 &&
         (await showIfAlreadyPaid(order.clientGeneratedId));
-      if (!alreadyPaid) setSettlementError(orderErrorMessage(error));
+      if (alreadyPaid) {
+        paymentIsUnknownRef.current = false;
+      } else if (gotNoReply(error)) {
+        paymentIsUnknownRef.current = true;
+        setSettlementError(PAYMENT_NO_REPLY_MESSAGE);
+      } else {
+        setSettlementError(orderErrorMessage(error));
+      }
     } finally {
       completionInFlightRef.current = false;
+      setPendingAction(null);
+    }
+  };
+
+  const closeChargeWindow = async () => {
+    if (!order || !paymentIsUnknownRef.current) {
+      setSettlementError(null);
+      setOpenWindow(null);
+      return;
+    }
+    setPendingAction('check-payment');
+    try {
+      const current = await getOrder(order.clientGeneratedId);
+      paymentIsUnknownRef.current = false;
+      setOrder(current);
+      if (current.status === OrderStatus.PARKED) {
+        setOpenWindow(null);
+      } else {
+        removeFromParkedList(current.id);
+        setOpenWindow('completed');
+        setMessage(`Order #${current.dayOrderNumber} completed.`);
+      }
+    } catch {
+      setOpenWindow(null);
+      setErrorMessage(
+        `Order #${order.dayOrderNumber} may already be paid, but this could not be checked. Check Order history before you collect payment again.`,
+      );
+    } finally {
+      setSettlementError(null);
       setPendingAction(null);
     }
   };
@@ -505,7 +581,7 @@ export function TakeOrderPage() {
     );
   }
 
-  if (businessDay === null || isLoading) {
+  if (businessDay === null || (isLoading && !isInUse)) {
     return (
       <TakeOrderState heading="Loading Take Order" aria-live="polite">
         <p>Checking the business day, catalog, and parked orders.</p>
@@ -513,7 +589,7 @@ export function TakeOrderPage() {
     );
   }
 
-  if (!businessDay.isOpen) {
+  if (dayIsClosed && !isInUse) {
     return (
       <TakeOrderState heading="No business day is open" isWarning>
         <p>
@@ -526,7 +602,7 @@ export function TakeOrderPage() {
     );
   }
 
-  if (loadError) {
+  if (loadError && !isInUse) {
     return (
       <TakeOrderState heading="Take Order could not be loaded">
         <p>Check the connection, then reload the catalog and parked orders.</p>
@@ -545,11 +621,16 @@ export function TakeOrderPage() {
       <ProductList
         categories={categories}
         products={products}
-        canAdd={order?.status !== OrderStatus.COMPLETED}
+        canAdd={!dayIsClosed && order?.status !== OrderStatus.COMPLETED}
         onAdd={addVariant}
         onToggleAvailability={(product) => void toggleAvailability(product)}
         messages={
           <div className="take-order-messages">
+            {dayIsClosed && (
+              <div className="take-order-error">
+                <p role="status">{DAY_CLOSED_MESSAGE}</p>
+              </div>
+            )}
             <div aria-live="polite" aria-atomic="true">
               {message && <p className="take-order-message">{message}</p>}
             </div>
@@ -566,7 +647,9 @@ export function TakeOrderPage() {
       <OrderPanel
         order={order}
         isVoid={voidRecord !== null}
-        busy={pendingAction !== null || unsavedLines > 0}
+        dayIsClosed={dayIsClosed}
+        busy={isBusy}
+        isAdding={unsavedLines > 0 && !order?.lines.length}
         headingRef={orderHeadingRef}
         customerName={customerName}
         serviceType={serviceType}
@@ -617,7 +700,7 @@ export function TakeOrderPage() {
         <ParkedOrdersDialog
           orders={otherParkedOrders}
           orderIsOpen={order !== null}
-          busy={pendingAction !== null}
+          busy={isBusy}
           error={errorMessage}
           fallbackFocusRef={orderHeadingRef}
           onClose={() => {
@@ -633,11 +716,10 @@ export function TakeOrderPage() {
           order={order}
           fallbackFocusRef={orderHeadingRef}
           isSaving={pendingAction === 'complete-order'}
+          isChecking={pendingAction === 'check-payment'}
           serverError={settlementError}
-          onClose={() => {
-            setSettlementError(null);
-            setOpenWindow(null);
-          }}
+          onInputChange={() => setSettlementError(null)}
+          onClose={() => void closeChargeWindow()}
           onComplete={completeCurrentOrder}
         />
       )}

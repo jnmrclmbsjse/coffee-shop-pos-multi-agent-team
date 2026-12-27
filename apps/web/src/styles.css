@@ -5729,11 +5729,6 @@ textarea {
   background-color: var(--surface);
 }
 
-.order-history-filters input::placeholder {
-  color: var(--muted);
-  opacity: 1;
-}
-
 @media (hover: hover) {
   .order-history-filters input:hover,
   .order-history-filters select:hover {
@@ -7077,12 +7072,6 @@ textarea {
   resize: vertical;
 }
 
-.staff-inventory-field input::placeholder,
-.staff-inventory-field textarea::placeholder {
-  color: var(--muted);
-  opacity: 1;
-}
-
 @media (hover: hover) {
   .staff-inventory-field select:hover:not(:disabled),
   .staff-inventory-field input:hover:not(:disabled),
@@ -7868,20 +7857,6 @@ textarea {
 .compensation-load-allowance-choice input:focus-visible + span::before {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
-}
-
-.completed-void-note {
-  margin-top: var(--space-4);
-  padding: var(--space-3);
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface-subtle);
-}
-
-.completed-void-note p {
-  margin: var(--space-1) 0 0;
-  color: var(--ink-soft);
-  font-size: 13px;
 }
 
 @media (max-width: 767px) {

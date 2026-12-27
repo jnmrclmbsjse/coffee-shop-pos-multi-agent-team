@@ -8,6 +8,7 @@ import {
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
+import { MoneyInput } from '../ui/MoneyInput';
 import { formatMoney } from '../ui/format';
 import './order-dialogs.css';
 
@@ -51,15 +52,21 @@ function paymentPortions(order: Order) {
 export function ChargeSheet({
   order,
   isSaving,
+  isChecking = false,
   serverError,
   fallbackFocusRef,
+  onInputChange,
   onClose,
   onComplete,
 }: {
   order: Order;
   isSaving: boolean;
+  /** The page is asking whether a payment without a reply was saved. */
+  isChecking?: boolean;
   serverError: string | null;
   fallbackFocusRef?: RefObject<HTMLElement | null>;
+  /** The server error is about the amounts as they were. */
+  onInputChange?: () => void;
   onClose: () => void;
   onComplete: (input: CompleteOrderInput) => Promise<void>;
 }) {
@@ -67,6 +74,9 @@ export function ChargeSheet({
   const [cashReceived, setCashReceived] = useState('');
   const [cashPortion, setCashPortion] = useState('');
   const [onlinePortion, setOnlinePortion] = useState('');
+  const [filledPortion, setFilledPortion] = useState<
+    'cash' | 'online' | null
+  >(null);
   const [cashTip, setCashTip] = useState('0.00');
   const [recordChangeOwed, setRecordChangeOwed] = useState(false);
   const [changeOwed, setChangeOwed] = useState('0.00');
@@ -115,6 +125,29 @@ export function ChargeSheet({
       (parsedChangeOwed.cents ?? 0) <= changeDueCents);
   const cashInputIsValid =
     method === 'online' || parsedCashReceived.valid;
+  const cashError = !cashInputIsValid
+    ? 'Enter cash received with no more than two decimal places.'
+    : shortCents > 0
+      ? `Cash received is ${formatMoney(shortCents)} short. Enter the full amount${method === 'cash' ? ', or use Split' : ''}.`
+      : null;
+  const isBusy = isSaving || isChecking;
+
+  /** Fills in the other portion, until the cashier types in that one too. */
+  const changePortion = (portion: 'cash' | 'online', value: string) => {
+    const isCash = portion === 'cash';
+    const other = isCash ? 'online' : 'cash';
+    const setOther = isCash ? setOnlinePortion : setCashPortion;
+    (isCash ? setCashPortion : setOnlinePortion)(value);
+    onInputChange?.();
+    if (filledPortion === portion) setFilledPortion(null);
+    if ((isCash ? onlinePortion : cashPortion) !== '' && filledPortion !== other) {
+      return;
+    }
+    const typed = parseMoney(value).cents;
+    const fits = typed !== null && typed >= 0 && typed <= order.totalCents;
+    setOther(fits ? ((order.totalCents - typed) / 100).toFixed(2) : '');
+    setFilledPortion(other);
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -123,7 +156,7 @@ export function ChargeSheet({
       !splitIsValid ||
       !tipIsValid ||
       !changeOwedIsValid ||
-      !cashInputIsValid
+      cashError
     ) {
       return;
     }
@@ -162,6 +195,7 @@ export function ChargeSheet({
   const chooseMethod = (nextMethod: PaymentKind) => {
     setMethod(nextMethod);
     setShowErrors(false);
+    onInputChange?.();
     setRecordChangeOwed(false);
     setChangeOwed('0.00');
   };
@@ -170,16 +204,16 @@ export function ChargeSheet({
     <Dialog
       title={`Amount due ${formatMoney(order.totalCents)}`}
       description={`Charge order #${order.dayOrderNumber}`}
-      busy={isSaving}
+      busy={isBusy}
       fallbackFocusRef={fallbackFocusRef}
       onClose={onClose}
       onSubmit={submit}
       actions={
         <>
-          <Button busy={isSaving} onClick={onClose}>
-            Cancel
+          <Button busy={isBusy} onClick={onClose}>
+            {isChecking ? 'Checking…' : 'Cancel'}
           </Button>
-          <Button kind="primary" type="submit" busy={isSaving}>
+          <Button kind="primary" type="submit" busy={isBusy}>
             {isSaving ? 'Completing…' : `Complete ${method} payment`}
           </Button>
         </>
@@ -216,27 +250,25 @@ export function ChargeSheet({
               <div className="payment-split-grid">
                 <Field label="Cash portion">
                   {(control) => (
-                    <input
+                    <MoneyInput
                       {...control}
-                      inputMode="decimal"
                       value={cashPortion}
                       aria-invalid={(showErrors && !splitIsValid) || undefined}
                       aria-describedby="split-payment-status"
                       placeholder="0.00"
-                      onChange={(event) => setCashPortion(event.target.value)}
+                      onChange={(event) => changePortion('cash', event.target.value)}
                     />
                   )}
                 </Field>
                 <Field label="Online portion">
                   {(control) => (
-                    <input
+                    <MoneyInput
                       {...control}
-                      inputMode="decimal"
                       value={onlinePortion}
                       aria-invalid={(showErrors && !splitIsValid) || undefined}
                       aria-describedby="split-payment-status"
                       placeholder="0.00"
-                      onChange={(event) => setOnlinePortion(event.target.value)}
+                      onChange={(event) => changePortion('online', event.target.value)}
                     />
                   )}
                 </Field>
@@ -258,42 +290,42 @@ export function ChargeSheet({
               </div>
             )}
 
-            <Field
-              label="Cash received (optional)"
-              help="Leave blank when exact cash was received."
-              error={
-                showErrors &&
-                !cashInputIsValid &&
-                'Enter cash received with no more than two decimal places.'
-              }
-            >
-              {(control) => (
-                <input
-                  {...control}
-                  inputMode="decimal"
-                  value={cashReceived}
-                  placeholder="Exact cash"
-                  onChange={(event) => setCashReceived(event.target.value)}
-                />
-              )}
-            </Field>
             <dl className="payment-summary" aria-live="polite">
               <div>
-                <dt>Cash portion</dt>
+                <dt>Cash to collect</dt>
                 <dd>{formatMoney(cashPaymentCents)}</dd>
               </div>
               {shortCents > 0 ? (
-                <div className="is-short">
+                <div className="is-change is-short">
                   <dt>Short by</dt>
                   <dd>{formatMoney(shortCents)}</dd>
                 </div>
               ) : (
-                <div>
+                <div className="is-change">
                   <dt>Change due</dt>
                   <dd>{formatMoney(changeDueCents)}</dd>
                 </div>
               )}
             </dl>
+
+            <Field
+              label="Cash received (optional)"
+              help="Leave blank when exact cash was received."
+              error={showErrors && cashError}
+            >
+              {(control) => (
+                <MoneyInput
+                  {...control}
+                  value={cashReceived}
+                  placeholder="Exact cash"
+                  onChange={(event) => {
+                    setCashReceived(event.target.value);
+                    setShowErrors(false);
+                    onInputChange?.();
+                  }}
+                />
+              )}
+            </Field>
           </>
         )}
       </section>
@@ -324,11 +356,13 @@ export function ChargeSheet({
               }
             >
               {(control) => (
-                <input
+                <MoneyInput
                   {...control}
-                  inputMode="decimal"
                   value={changeOwed}
-                  onChange={(event) => setChangeOwed(event.target.value)}
+                  onChange={(event) => {
+                    setChangeOwed(event.target.value);
+                    onInputChange?.();
+                  }}
                 />
               )}
             </Field>
@@ -346,11 +380,13 @@ export function ChargeSheet({
           error={showErrors && !tipIsValid && 'Cash tip must be zero or more.'}
         >
           {(control) => (
-            <input
+            <MoneyInput
               {...control}
-              inputMode="decimal"
               value={cashTip}
-              onChange={(event) => setCashTip(event.target.value)}
+              onChange={(event) => {
+                setCashTip(event.target.value);
+                onInputChange?.();
+              }}
             />
           )}
         </Field>
@@ -396,7 +432,7 @@ export function CompletedOrderDialog({
       onClose={onClose}
       startAction={
         !voidReason && (
-          <Button kind="danger" onClick={onVoid}>
+          <Button onClick={onVoid}>
             Void order
           </Button>
         )
@@ -408,11 +444,11 @@ export function CompletedOrderDialog({
       }
     >
       <dl className="payment-summary">
+        {portions.cash > 0 && <div className="is-change"><dt>Change due</dt><dd>{formatMoney(changeDue)}</dd></div>}
         <div><dt>Amount due</dt><dd>{formatMoney(order.totalCents)}</dd></div>
         {(portions.cash > 0 || isSplit) && <div><dt>Cash payment</dt><dd>{formatMoney(portions.cash)}</dd></div>}
         {(portions.online > 0 || isSplit) && <div><dt>Online payment</dt><dd>{formatMoney(portions.online)}</dd></div>}
         <div><dt>Cash tip (separate)</dt><dd>{formatMoney(order.cashTipCents)}</dd></div>
-        {portions.cash > 0 && <div><dt>Change due</dt><dd>{formatMoney(changeDue)}</dd></div>}
         {order.changeOwedCents > 0 && (
           <div className="is-owed"><dt>{voidReason ? CHANGE_RETURNED_LABEL : 'Change still owed'}</dt><dd>{formatMoney(order.changeOwedCents)}</dd></div>
         )}

@@ -305,7 +305,7 @@ describe('cash and expenses page', () => {
     await user.click(screen.getByRole('button', { name: 'Record entry' }));
 
     expect(screen.getByText(/Enter an amount from ₱0.01/)).toBeInTheDocument();
-    expect(screen.getByText(/Enter a reason containing/)).toBeInTheDocument();
+    expect(screen.getByText('Enter a reason.')).toBeInTheDocument();
     expect(screen.getByLabelText(/^Amount/)).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByLabelText(/^Reason/)).toHaveAttribute('aria-invalid', 'true');
     await waitFor(() => expect(screen.getByLabelText(/^Amount/)).toHaveFocus());
@@ -476,7 +476,7 @@ describe('cash and expenses page', () => {
     await user.clear(screen.getByLabelText(/^Correct description/));
     await user.click(screen.getByRole('button', { name: 'Review correction' }));
     expect(screen.getByText(/Enter an amount from ₱0.01/)).toBeInTheDocument();
-    expect(screen.getByText(/Enter a reason containing/)).toBeInTheDocument();
+    expect(screen.getByText('Enter a reason.')).toBeInTheDocument();
     expect(screen.getByLabelText(/^Correct amount/)).toHaveFocus();
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
 
