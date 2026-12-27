@@ -150,6 +150,17 @@ variance      = actual_cash - expected_cash        (null while OPEN)
   `loadDailyReadModel` gains the movement and outstanding-change terms in the
   same change — the two figures are not permitted to differ for one release.
 
+**Amendment, 2026-12-27: change paid on a later day, and voided orders.**
+`outstanding_change` for a day is what its drawer still held when the day
+closed. It follows that:
+
+- Change handed over on the order's own day stops being outstanding.
+- Change handed over on a later day stays outstanding on the order's day, which
+  closed holding it, and is recorded as a `CASH_OUT` movement on the day whose
+  drawer paid it. With no day open, the handover is refused.
+- Voiding an order hands back everything the customer paid, so its unsettled
+  change is settled by the same rule in the same transaction.
+
 ### 3. `varianceCents` is the stored name; "Discrepancy" is screen copy
 
 ADR 0004 standardised the technical name on `variance` after v1 carried three

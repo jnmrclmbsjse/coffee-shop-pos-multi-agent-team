@@ -26,6 +26,7 @@ import {
   CashMovementKind,
   DayType,
   Prisma,
+  SaleKind,
   StockCountPhase,
   TradingDayStatus,
 } from '@prisma/client';
@@ -679,6 +680,10 @@ export class TradingDayService {
           cashTipCents: true,
           changeOwedCents: true,
           changeSettledAt: true,
+          corrections: {
+            where: { kind: SaleKind.VOID, tradingDayId: day.id },
+            select: { id: true },
+          },
         },
       }),
       client.cashMovement.findMany({
@@ -710,7 +715,11 @@ export class TradingDayService {
       cashExpensesCents: movementTotal(CashMovementKind.EXPENSE),
       outstandingChangeCents: addMoney(
         ...sales
-          .filter((sale) => sale.changeSettledAt === null)
+          .filter(
+            (sale) =>
+              sale.changeSettledAt === null &&
+              sale.corrections.length === 0,
+          )
           .map((sale) => cents(sale.changeOwedCents)),
       ),
       latestCountedCents:

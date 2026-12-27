@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Role } from '@coffee-shop/shared';
 import {
+  CashMovementKind,
   LineDiscountKind,
   LinePreference,
   OrderStatus,
@@ -34,6 +35,8 @@ import {
 export const NO_OPEN_DAY_MESSAGE = 'No business day is open';
 export const ORDER_ALREADY_PAID_MESSAGE =
   'This order is already paid. Do not collect payment again.';
+export const CHANGE_NEEDS_OPEN_DAY_MESSAGE =
+  'Open a business day first, so the change comes out of that day\'s cash.';
 export const ORDER_FROZEN_MESSAGE = 'Completed orders cannot be changed';
 export const STAFF_VOID_OPEN_DAY_ONLY_MESSAGE =
   'Staff can only void orders from the business day that is open now. Ask an administrator to void an order from an earlier day.';
@@ -513,7 +516,7 @@ export class OrdersService {
       if (order.lines.length === 0) {
         throw new BadRequestException('An empty order cannot be completed');
       }
-      await this.requireOrderDayOpen(transaction, order.tradingDayId);
+      await this.requireDayOpen(transaction, order.tradingDayId);
 
       const settlement = validateTender(order.totalCents, input);
       const updated = await transaction.sale.updateMany({
@@ -607,6 +610,17 @@ export class OrdersService {
         this.salesService.activeCashier(input.deviceId, transaction),
       ]);
 
+      // A refund hands back everything the customer paid, withheld change
+      // included, so nothing stays owed on a voided order.
+      if (original.changeOwedCents > 0 && original.changeSettledAt === null) {
+        await this.payOwedChange(
+          transaction,
+          original,
+          day.id,
+          'Owed change returned with voided order',
+        );
+      }
+
       return transaction.sale.create({
         data: {
           clientGeneratedId: input.clientGeneratedId,
@@ -640,6 +654,7 @@ export class OrdersService {
               freeUpsizeCount: -line.freeUpsizeCount,
               freeUpsizeCents: -line.freeUpsizeCents,
               freeUpsizeEligible: line.freeUpsizeEligible,
+              packagingServingsSnapshot: line.packagingServingsSnapshot,
               lineTotalCents: -line.lineTotalCents,
               productNameSnapshot: line.productNameSnapshot,
               variantNameSnapshot: line.variantNameSnapshot,
@@ -673,16 +688,67 @@ export class OrdersService {
       }
       if (order.changeSettledAt !== null) return order;
 
-      await transaction.sale.updateMany({
-        where: {
-          id: order.id,
-          status: OrderStatus.COMPLETED,
-          changeOwedCents: { gt: 0 },
-          changeSettledAt: null,
-        },
-        data: { changeSettledAt: new Date() },
+      const day = await transaction.tradingDay.findFirst({
+        where: { status: TradingDayStatus.OPEN },
+        orderBy: { openedAt: 'desc' },
+        select: { id: true },
       });
+      if (day === null) {
+        throw new ConflictException(CHANGE_NEEDS_OPEN_DAY_MESSAGE);
+      }
+      await this.requireDayOpen(
+        transaction,
+        day.id,
+        CHANGE_NEEDS_OPEN_DAY_MESSAGE,
+      );
+      await this.payOwedChange(
+        transaction,
+        order,
+        day.id,
+        'Owed change paid for order',
+      );
       return this.requireOrder(clientGeneratedId, transaction);
+    });
+  }
+
+  /**
+   * Hands over withheld change from the open day's drawer. On the order's own
+   * day the amount simply stops being outstanding. On a later day the order's
+   * day has already closed with that cash counted, so the payment is recorded
+   * as cash out of the day whose drawer it left.
+   *
+   * Callers hold a lock on the open day, so `changeSettledAt` is always on the
+   * correct side of that day's `closedAt`; the cash reads depend on it.
+   */
+  private async payOwedChange(
+    transaction: Prisma.TransactionClient,
+    order: OrderRecord,
+    openDayId: string,
+    reason: string,
+  ): Promise<void> {
+    const settled = await transaction.sale.updateMany({
+      where: {
+        id: order.id,
+        status: OrderStatus.COMPLETED,
+        changeOwedCents: { gt: 0 },
+        changeSettledAt: null,
+      },
+      data: { changeSettledAt: new Date() },
+    });
+    if (settled.count === 0 || order.tradingDayId === openDayId) return;
+
+    const orderDay = await transaction.tradingDay.findUniqueOrThrow({
+      where: { id: order.tradingDayId },
+      select: { businessDate: true },
+    });
+    const businessDate = orderDay.businessDate.toISOString().slice(0, 10);
+    await transaction.cashMovement.create({
+      data: {
+        tradingDayId: openDayId,
+        kind: CashMovementKind.CASH_OUT,
+        amountCents: order.changeOwedCents,
+        description: `${reason} #${order.dayOrderNumber} from ${businessDate}`,
+      },
     });
   }
 
@@ -701,7 +767,7 @@ export class OrdersService {
       if (order.status !== OrderStatus.PARKED) {
         throw new ConflictException(ORDER_FROZEN_MESSAGE);
       }
-      await this.requireOrderDayOpen(transaction, order.tradingDayId);
+      await this.requireDayOpen(transaction, order.tradingDayId);
       await mutation(transaction, order);
       await this.recalculateOrder(transaction, order.id);
       return this.requireOrder(clientGeneratedId, transaction);
@@ -723,7 +789,7 @@ export class OrdersService {
       if (order.status !== OrderStatus.PARKED) {
         throw new ConflictException(ORDER_FROZEN_MESSAGE);
       }
-      await this.requireOrderDayOpen(transaction, order.tradingDayId);
+      await this.requireDayOpen(transaction, order.tradingDayId);
       await mutation(transaction, order);
 
       const remainingLines = await transaction.saleLine.count({
@@ -832,15 +898,23 @@ export class OrdersService {
     return day;
   }
 
-  private async requireOrderDayOpen(
+  /**
+   * The shared lock lets tills work at the same time but makes closing wait, so
+   * nothing lands on a day after its closing figures are read.
+   */
+  private async requireDayOpen(
     transaction: Prisma.TransactionClient,
     tradingDayId: string,
+    message = NO_OPEN_DAY_MESSAGE,
   ): Promise<void> {
+    await transaction.$queryRaw(
+      Prisma.sql`SELECT "id" FROM "trading_days" WHERE "id" = ${tradingDayId}::uuid FOR SHARE`,
+    );
     const day = await transaction.tradingDay.findFirst({
       where: { id: tradingDayId, status: TradingDayStatus.OPEN },
       select: { id: true },
     });
-    if (day === null) throw new ConflictException(NO_OPEN_DAY_MESSAGE);
+    if (day === null) throw new ConflictException(message);
   }
 
   private async requireOrder(
