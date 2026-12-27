@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import css from './styles.css?raw';
+import pageCss from './ui/page.css?raw';
 
 /**
  * jsdom does not compute colours or layout, so these read the stylesheet
@@ -101,7 +102,7 @@ describe('styles.css', () => {
     );
   });
 
-  it('OrderHistoryTable_OnGreyPage_HasWhiteBackground', () => {
-    expect(body('.order-table-region')).toMatch(/background:\s*var\(--surface\)/);
+  it('Panel_OnGreyPage_HasWhiteBackground', () => {
+    expect(pageCss).toMatch(/\.ui-panel \{[^}]*background: var\(--surface\)/);
   });
 });

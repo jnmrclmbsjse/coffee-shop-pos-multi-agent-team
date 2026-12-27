@@ -1088,7 +1088,7 @@ test('a day for which no business day was ever opened shows the empty state, not
   await expect(page.locator('.report-empty')).toContainText(LOCATION);
   await expect(page.locator('.packaging-report-table')).toHaveCount(0);
   await expect(page.locator('.restock-report-table')).toHaveCount(0);
-  await expect(page.locator('.reporting-notice')).toHaveCount(0);
+  await expect(page.locator('.ui-notice')).toHaveCount(0);
 });
 
 test('switching from a populated day to an empty one and back leaves no stale figures under the new date', async ({

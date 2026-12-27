@@ -412,7 +412,7 @@ async function recordEntry(
   }
   await modal.getByRole('button', { name: `Save ${kind}` }).click();
   await expect(modal).toHaveCount(0);
-  await expect(page.locator('.catalog-notice, .notice').first()).toBeVisible();
+  await expect(page.locator('.ui-notice, .notice').first()).toBeVisible();
 }
 
 async function deleteEntry(

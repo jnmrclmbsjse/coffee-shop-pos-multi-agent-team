@@ -8,7 +8,9 @@ import type {
 } from '@coffee-shop/shared';
 import { useMemo, useRef, useState } from 'react';
 import { addMoney, CountMethod } from '@coffee-shop/shared';
-import { NavLink } from 'react-router-dom';
+import { Badge } from '../ui/Badge';
+import { Loading as ReportingLoading, Notice } from '../ui/Notice';
+import { TabLinks } from '../ui/Tabs';
 import {
   formatBusinessDate,
   formatCount,
@@ -23,11 +25,14 @@ import {
 
 export function ReportTypeNavigation() {
   return (
-    <nav className="page-context-switch" aria-label="Report type">
-      <NavLink end to="/reports">Sales</NavLink>
-      <NavLink to="/reports/expenses">Expenses</NavLink>
-      <NavLink to="/reports/daily-inventory">Daily inventory</NavLink>
-    </nav>
+    <TabLinks
+      label="Report type"
+      tabs={[
+        { to: '/reports', label: 'Sales', end: true },
+        { to: '/reports/expenses', label: 'Expenses' },
+        { to: '/reports/daily-inventory', label: 'Daily inventory' },
+      ]}
+    />
   );
 }
 
@@ -36,27 +41,16 @@ export function ReportingNotice({
 }: {
   children: React.ReactNode;
 }) {
-  return (
-    <div className="reporting-notice" role="alert">
-      <strong>{children}</strong>
-    </div>
-  );
+  return <Notice tone="danger" title={children} />;
 }
 
-export function ReportingLoading({ label }: { label: string }) {
-  return (
-    <div className="reporting-loading" role="status">
-      <span className="spinner spinner-dark" aria-hidden="true" />
-      <span>{label}</span>
-    </div>
-  );
-}
+export { ReportingLoading };
 
 export function StatusBadge({ status }: { status: 'open' | 'closed' }) {
   return (
-    <span className={`report-status report-status-${status}`}>
+    <Badge tone={status === 'open' ? 'success' : 'neutral'}>
       {status === 'open' ? 'Open' : 'Closed'}
-    </span>
+    </Badge>
   );
 }
 
@@ -355,10 +349,7 @@ export function ProductSalesTable({
           <p>Base products, with all variants combined.</p>
         </div>
         {allTime && (
-          <span className="state-badge promotion">
-            <span aria-hidden="true" />
-            All time
-          </span>
+          <Badge tone="information">All time</Badge>
         )}
       </header>
       <p

@@ -9,6 +9,7 @@ export interface FieldControlProps {
 
 /** A visible label, the control, then help and error text tied to it. */
 export function Field({
+  id: givenId,
   label,
   help,
   error,
@@ -16,6 +17,8 @@ export function Field({
   className = '',
   children,
 }: {
+  /** Only when something outside the field points at the control. */
+  id?: string;
   label: ReactNode;
   help?: ReactNode;
   error?: ReactNode;
@@ -23,7 +26,8 @@ export function Field({
   className?: string;
   children: (control: FieldControlProps) => ReactNode;
 }) {
-  const id = useId();
+  const ownId = useId();
+  const id = givenId ?? ownId;
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
   const describedBy =

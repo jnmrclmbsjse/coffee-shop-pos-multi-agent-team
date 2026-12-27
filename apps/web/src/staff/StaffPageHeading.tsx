@@ -1,3 +1,5 @@
+import { PageHeader } from '../ui/PageHeader';
+
 export function StaffPageHeading({
   headingId,
   title,
@@ -10,12 +12,14 @@ export function StaffPageHeading({
   badge?: string;
 }) {
   return (
-    <header className="staff-inventory-page-heading">
-      <div>
-        <h1 id={headingId}>{title}</h1>
-        <p>{description}</p>
-      </div>
-      {badge && <span className="staff-page-heading-badge">{badge}</span>}
-    </header>
+    <PageHeader
+      className="staff-inventory-page-heading"
+      headingId={headingId}
+      title={title}
+      help={description}
+      actions={
+        badge && <span className="staff-page-heading-badge">{badge}</span>
+      }
+    />
   );
 }

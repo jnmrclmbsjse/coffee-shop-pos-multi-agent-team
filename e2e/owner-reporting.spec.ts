@@ -275,7 +275,7 @@ async function signInAsAdmin(page: Page): Promise<void> {
 async function gotoDashboard(page: Page): Promise<void> {
   await page.goto('/dashboard');
   await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
-  await expect(page.locator('.reporting-loading')).toHaveCount(0);
+  await expect(page.locator('.ui-loading')).toHaveCount(0);
 }
 
 async function gotoReports(page: Page): Promise<void> {
@@ -378,7 +378,7 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     await expect(summary.getByRole('heading', { level: 2 })).toHaveText(
       'Current trading day',
     );
-    await expect(summary.locator('.report-status')).toHaveText('Open');
+    await expect(summary.locator('.ui-badge')).toHaveText('Open');
 
     // The business date is two days behind "now" and is what the screen reports.
     expect(DAY_OPEN).not.toBe(TODAY);
@@ -940,7 +940,7 @@ test.describe('owner reporting — story #411 product sales scope', () => {
     await expect(panel.locator('.product-sales-scope')).toContainText(
       'Showing all time — every recorded business day.',
     );
-    await expect(panel.locator('.state-badge')).toHaveText(/All time/);
+    await expect(panel.locator('.ui-badge')).toHaveText(/All time/);
 
     const allTimeRows = await tableRows(products);
     expect(allTimeRows).toEqual([
@@ -1090,7 +1090,7 @@ test.describe('owner reporting — no trading day open', () => {
     await expect(summary.getByRole('heading', { level: 2 })).toHaveText(
       'Latest closed trading day',
     );
-    await expect(summary.locator('.report-status')).toHaveText('Closed');
+    await expect(summary.locator('.ui-badge')).toHaveText('Closed');
     await expect(summary.locator('header')).toContainText(longDate(DAY_TWO_COUNTS));
     await expect(metric(page, 'Gross sales')).toHaveText('₱100.00');
     await expect(metric(page, 'Completed orders')).toHaveText('1');

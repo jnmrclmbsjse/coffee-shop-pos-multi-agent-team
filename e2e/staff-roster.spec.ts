@@ -147,7 +147,7 @@ async function visibleNames(page: Page): Promise<string[]> {
 }
 
 async function statusOf(page: Page, name: string): Promise<string> {
-  return (await row(page, name).locator('.state-badge').textContent())?.trim() ?? '';
+  return (await row(page, name).locator('.ui-badge').textContent())?.trim() ?? '';
 }
 
 test.describe('Staff roster management (story #67)', () => {
@@ -437,10 +437,10 @@ test.describe('Staff roster management (story #67)', () => {
     expect(await statusOf(page, name)).toBe('Active');
     await page.getByRole('switch', { name: `Deactivate ${name}` }).click();
     await expect(modal(page)).toHaveCount(0);
-    await expect(row(page, name).locator('.state-badge')).toHaveText('Inactive');
+    await expect(row(page, name).locator('.ui-badge')).toHaveText('Inactive');
 
     await page.getByRole('switch', { name: `Activate ${name}` }).click();
-    await expect(row(page, name).locator('.state-badge')).toHaveText('Active');
+    await expect(row(page, name).locator('.ui-badge')).toHaveText('Active');
 
     // The change is persisted, not just local state.
     await page.reload();
@@ -460,7 +460,7 @@ test.describe('Staff roster management (story #67)', () => {
     await scopeTo(page, tag, 1);
 
     await page.getByRole('switch', { name: `Deactivate ${name}` }).click();
-    await expect(row(page, name).locator('.state-badge')).toHaveText('Inactive');
+    await expect(row(page, name).locator('.ui-badge')).toHaveText('Inactive');
 
     // Still present under All…
     await page.reload();

@@ -705,7 +705,7 @@ export function PayslipView({
           </article>
 
           {prepared && (
-            <div className="catalog-notice success payslip-download-status payslip-save" role="status">
+            <div className="ui-notice is-success payslip-download-status payslip-save" role="status">
               <strong>The payslip image is ready.</strong>
               <p>
                 Tap Save PNG to save it. If nothing happens, press and hold
@@ -738,12 +738,12 @@ export function PayslipView({
             </div>
           )}
           {downloadNotice && (
-            <div className="catalog-notice success payslip-download-status" role="status">
+            <div className="ui-notice is-success payslip-download-status" role="status">
               <strong>{downloadNotice}</strong>
             </div>
           )}
           {downloadError && (
-            <div className="catalog-notice danger payslip-download-status" role="alert">
+            <div className="ui-notice is-danger payslip-download-status" role="alert">
               <strong>Image could not be prepared.</strong>
               <p>{downloadError}</p>
               <button className="catalog-button small" type="button" onClick={downloadPayslip}>

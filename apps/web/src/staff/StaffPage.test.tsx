@@ -300,7 +300,7 @@ describe('staff roster page', () => {
     expect(await screen.findByText('Mara Villanueva is now inactive.')).toBeInTheDocument();
     expect(screen.getAllByText('Mara Villanueva')).not.toHaveLength(0);
     expect(
-      screen.getByText('Inactive', { selector: '.state-badge' }),
+      screen.getByText('Inactive', { selector: '.ui-badge' }),
     ).toBeInTheDocument();
     expect(
       fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE'),

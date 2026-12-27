@@ -6,12 +6,11 @@ import { contrast } from './fixtures/contrast';
 import {
   ensureStaffMemberId,
   isoShift,
-  longDate,
+  adminDate,
   resetTradingDays,
   runPrisma,
   seedReportingCatalog,
   shopToday,
-  shortDate,
   type SeededVariant,
 } from './fixtures/reporting-seed';
 import {
@@ -437,12 +436,12 @@ async function signInAsAdmin(page: Page): Promise<void> {
 async function gotoOrderHistory(page: Page): Promise<void> {
   await page.goto('/order-history');
   await expect(page.getByRole('heading', { name: 'Order History', level: 1 })).toBeVisible();
-  await expect(page.locator('.reporting-loading')).toHaveCount(0);
+  await expect(page.locator('.ui-loading')).toHaveCount(0);
 }
 
-/** `Jul 24#3` — the business day and order number a row actually displays. */
+/** `24 Jul 2026#3` — the business day and order number a row actually displays. */
 function key(businessDate: string, dayOrderNumber: number): string {
-  return `${shortDate(businessDate)}#${dayOrderNumber}`;
+  return `${adminDate(businessDate)}#${dayOrderNumber}`;
 }
 
 function table(page: Page): Locator {
@@ -502,7 +501,7 @@ function orderRow(page: Page, businessDate: string, dayOrderNumber: number): Loc
     .locator('tbody tr')
     .filter({
       has: page.locator(
-        `td:nth-child(1):text-is("${shortDate(businessDate)}")`,
+        `td:nth-child(1):text-is("${adminDate(businessDate)}")`,
       ),
     })
     .filter({
@@ -511,11 +510,11 @@ function orderRow(page: Page, businessDate: string, dayOrderNumber: number): Loc
 }
 
 function resultsSummary(page: Page): Locator {
-  return page.locator('.order-results-toolbar p');
+  return page.locator('.ui-results p');
 }
 
 function searchField(page: Page): Locator {
-  return page.locator('.order-history-filters input[type="search"]');
+  return page.locator('.ui-filters input[type="search"]');
 }
 
 /**
@@ -537,8 +536,8 @@ async function applySearch(page: Page, value: string): Promise<void> {
 
 function filterSelect(page: Page, label: string): Locator {
   return page
-    .locator('.order-history-filters label')
-    .filter({ hasText: label })
+    .locator('.ui-filters .ui-field')
+    .filter({ has: page.locator(`label:text-is("${label}")`) })
     .locator('select');
 }
 
@@ -621,7 +620,7 @@ async function setPageSize(page: Page, size: number): Promise<void> {
 }
 
 function pagination(page: Page): Locator {
-  return page.locator('.order-pagination');
+  return page.locator('.ui-pagination');
 }
 
 async function gotoPage(page: Page, number: number): Promise<void> {
@@ -779,7 +778,7 @@ async function filterOptions(
 
 async function openDetail(page: Page, id: string): Promise<void> {
   await page.goto(`/order-history/${id}`);
-  await expect(page.locator('.order-detail-head')).toBeVisible();
+  await expect(page.locator('.ui-page-head')).toBeVisible();
 }
 
 function summaryValue(page: Page, label: string): Locator {
@@ -818,11 +817,11 @@ function toCents(money: string): number {
 
 /** The date part of a timestamp as the shop reads it (Asia/Manila). */
 function manilaDate(isoTimestamp: string): string {
-  return new Intl.DateTimeFormat('en-PH', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'Asia/Manila',
-  }).format(new Date(isoTimestamp));
+  return adminDate(
+    new Date(isoTimestamp).toLocaleDateString('en-CA', {
+      timeZone: 'Asia/Manila',
+    }),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -870,7 +869,7 @@ test.describe('Order History list (story #93)', () => {
     await expectCount(page, TOTAL_ORDERS);
     const days = new Set((await tableRows(page)).map((row) => row[0]));
     expect([...days].sort()).toEqual(
-      [shortDate(DAY_A), shortDate(DAY_B), shortDate(DAY_C)].sort(),
+      [adminDate(DAY_A), adminDate(DAY_B), adminDate(DAY_C)].sort(),
     );
 
     // The correcting VOID record is not itself an order in the history: 23
@@ -1006,7 +1005,7 @@ test.describe('Order History list (story #93)', () => {
     await expectCount(page, TOTAL_ORDERS);
 
     const dayARows = (await tableRows(page)).filter(
-      (row) => row[0] === shortDate(DAY_A),
+      (row) => row[0] === adminDate(DAY_A),
     );
     expect(dayARows.map((row) => [row[1], row[4]])).toEqual([
       ['1', 'Completed'],
@@ -1020,7 +1019,7 @@ test.describe('Order History list (story #93)', () => {
     // Each day starts again at 1.
     for (const day of [DAY_A, DAY_B, DAY_C]) {
       const numbers = (await tableRows(page))
-        .filter((row) => row[0] === shortDate(day))
+        .filter((row) => row[0] === adminDate(day))
         .map((row) => Number(row[1]));
       expect(Math.min(...numbers)).toBe(1);
     }
@@ -1048,13 +1047,13 @@ test.describe('Order History list (story #93)', () => {
 
     await orderRow(page, DAY_A, 1).locator('a.order-number-link').click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Order 1');
-    await expect(page.locator('.order-detail-head')).toContainText(longDate(DAY_A));
+    await expect(page.locator('.ui-page-head')).toContainText(adminDate(DAY_A));
     await expect(summaryValue(page, 'Customer')).toHaveText('Walk-in');
 
     await page.getByRole('link', { name: 'Back to Order History' }).click();
     await orderRow(page, DAY_B, 1).locator('a.order-number-link').click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Order 1');
-    await expect(page.locator('.order-detail-head')).toContainText(longDate(DAY_B));
+    await expect(page.locator('.ui-page-head')).toContainText(adminDate(DAY_B));
     await expect(summaryValue(page, 'Customer')).toHaveText('Owed Buyer');
   });
 
@@ -1098,15 +1097,15 @@ test.describe('Order History list (story #93)', () => {
 
     // Completed two days AFTER its trading day (v1 Jul 17 → Jul 21) …
     const late = orderRow(page, DAY_B, 6).locator('td');
-    await expect(late.nth(0)).toHaveText(shortDate(DAY_B));
+    await expect(late.nth(0)).toHaveText(adminDate(DAY_B));
     await expect(late.nth(9)).toContainText(manilaDate(atHour(DAY_B, 48 + 3)));
-    expect(manilaDate(atHour(DAY_B, 48 + 3))).not.toBe(shortDate(DAY_B));
+    expect(manilaDate(atHour(DAY_B, 48 + 3))).not.toBe(adminDate(DAY_B));
 
     // … and one completed the day BEFORE it (v1 Jul 20 → Jul 19).
     const early = orderRow(page, DAY_B, 7).locator('td');
-    await expect(early.nth(0)).toHaveText(shortDate(DAY_B));
+    await expect(early.nth(0)).toHaveText(adminDate(DAY_B));
     await expect(early.nth(9)).toContainText(manilaDate(atHour(DAY_B, -21)));
-    expect(manilaDate(atHour(DAY_B, -21))).not.toBe(shortDate(DAY_B));
+    expect(manilaDate(atHour(DAY_B, -21))).not.toBe(adminDate(DAY_B));
   });
 
   test('edge: cash received below the cash tender displays without error', async ({
@@ -1117,13 +1116,13 @@ test.describe('Order History list (story #93)', () => {
     await setPageSize(page, 50);
     await expectCount(page, TOTAL_ORDERS);
     await expect(orderRow(page, DAY_B, 3).locator('td').nth(6)).toHaveText('₱100.00');
-    await expect(page.locator('.reporting-notice')).toHaveCount(0);
+    await expect(page.locator('.ui-notice')).toHaveCount(0);
 
     await orderRow(page, DAY_B, 3).locator('a.order-number-link').click();
     await expect(paymentValue(page, 'Total')).toHaveText('₱100.00');
     await expect(paymentValue(page, 'Cash received')).toHaveText('₱90.00');
     await expect(paymentValue(page, 'Change owed')).toHaveText('₱0.00');
-    await expect(page.locator('.reporting-notice')).toHaveCount(0);
+    await expect(page.locator('.ui-notice')).toHaveCount(0);
   });
 });
 
@@ -1509,7 +1508,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
     await setPageSize(page, 25);
     await expectFirstPage();
     await expect(page.getByRole('heading', { name: 'No sales orders' })).toHaveCount(0);
-    await expect(page.locator('.reporting-notice')).toHaveCount(0);
+    await expect(page.locator('.ui-notice')).toHaveCount(0);
   });
 
   test('AC: a filter that matches nothing shows "No sales orders"', async ({ page }) => {
@@ -1533,7 +1532,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
     await expect
       .poll(() =>
         page
-          .locator('.order-history-filters label > span')
+          .locator('.ui-filters label')
           .evaluateAll((spans) =>
             spans.map((span) => (span.textContent ?? '').trim()),
           ),
@@ -1761,7 +1760,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
     await expect(
       page.getByRole('heading', { name: 'No sales orders' }),
     ).toHaveCount(0);
-    await expect(page.locator('.reporting-notice')).toHaveCount(0);
+    await expect(page.locator('.ui-notice')).toHaveCount(0);
   });
 
   test('AC: the Service filter is carried in the URL and restored by a reload', async ({
@@ -1798,7 +1797,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
       ).toBeVisible();
       await expect(filterSelect(page, 'Service'), bogus).toHaveValue('');
       await expectCount(page, TOTAL_ORDERS);
-      await expect(page.locator('.reporting-notice')).toHaveCount(0);
+      await expect(page.locator('.ui-notice')).toHaveCount(0);
       await expect(
         page.getByRole('heading', { name: 'No sales orders' }),
       ).toHaveCount(0);
@@ -1830,7 +1829,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
     await expect(table(page)).toHaveCount(0);
     expect(await rowKeys(page)).toEqual([]);
     await expect(pagination(page)).toHaveCount(0);
-    await expect(page.locator('.reporting-notice')).toHaveCount(0);
+    await expect(page.locator('.ui-notice')).toHaveCount(0);
   });
 
   test('edge: a voided order is filtered by its own service type, like any other', async ({
@@ -1985,8 +1984,8 @@ test.describe('Order detail (story #93)', () => {
     await openDetail(page, ids.split);
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Order 4');
-    await expect(page.locator('.order-detail-head')).toContainText(longDate(DAY_B));
-    await expect(page.locator('.order-detail-head .order-status')).toHaveText('Completed');
+    await expect(page.locator('.ui-page-head')).toContainText(adminDate(DAY_B));
+    await expect(page.locator('.ui-page-head .ui-badge')).toHaveText('Completed');
     await expect(summaryValue(page, 'Customer')).toHaveText('Split Guest');
     await expect(summaryValue(page, 'Service')).toHaveText('Dine-in');
     await expect(summaryValue(page, 'Payment method')).toHaveText(
@@ -2124,7 +2123,7 @@ test.describe('Order detail (story #93)', () => {
   }) => {
     await openDetail(page, ids.parked);
 
-    await expect(page.locator('.order-detail-head .order-status')).toHaveText('Parked');
+    await expect(page.locator('.ui-page-head .ui-badge')).toHaveText('Parked');
     await expect(summaryValue(page, 'Payment method')).toHaveText('—');
 
     // Its items and totals ARE populated.
@@ -2157,8 +2156,8 @@ test.describe('Order detail (story #93)', () => {
     await openDetail(page, ids.voidedOriginal);
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Order 4');
-    await expect(page.locator('.order-detail-head .order-status')).toHaveText('Void');
-    await expect(page.locator('.order-detail-head')).toContainText(longDate(DAY_A));
+    await expect(page.locator('.ui-page-head .ui-badge')).toHaveText('Void');
+    await expect(page.locator('.ui-page-head')).toContainText(adminDate(DAY_A));
 
     // The void reason lives on the CORRECTING row (ADR 0005 §2), not here.
     await expect(page.locator('.order-void-reason')).toContainText('Wrong item rung up');
@@ -2196,23 +2195,23 @@ test.describe('Order History is read-only (story #93)', () => {
       /(?:^|\/)(?:new|add|create|edit|update|delete|remove|void|reopen)(?:\/|$|\?)/i;
 
     await gotoOrderHistory(page);
-    await expect(page.locator('.reporting-page')).toContainText('Read-only');
+    await expect(page.locator('.ui-page')).not.toContainText('Read-only');
 
     // The only buttons are the five sort headers and the pager.
     const buttonNames = await page
-      .locator('.reporting-page button')
+      .locator('.ui-page button')
       .evaluateAll((nodes) => nodes.map((node) => (node.textContent ?? '').trim()));
     expect(buttonNames.filter((name) => forbidden.test(name))).toEqual([]);
     // No forms and no writable inputs beyond the read filters.
-    await expect(page.locator('.reporting-page form')).toHaveCount(0);
+    await expect(page.locator('.ui-page form')).toHaveCount(0);
     await expect(
       page.locator(
-        '.reporting-page input:not([type="search"]), .reporting-page textarea',
+        '.ui-page input:not([type="search"]), .ui-page textarea',
       ),
     ).toHaveCount(0);
     // Every link out of the list is a detail link.
     const listHrefs = await page
-      .locator('.reporting-page a')
+      .locator('.ui-page a')
       .evaluateAll((nodes) =>
         nodes.map((node) => node.getAttribute('href') ?? ''),
       );
@@ -2220,15 +2219,15 @@ test.describe('Order History is read-only (story #93)', () => {
 
     await openDetail(page, ids.split);
     const detailButtons = await page
-      .locator('.reporting-page button')
+      .locator('.ui-page button')
       .evaluateAll((nodes) => nodes.map((node) => (node.textContent ?? '').trim()));
     expect(detailButtons).toEqual([]);
-    await expect(page.locator('.reporting-page form')).toHaveCount(0);
+    await expect(page.locator('.ui-page form')).toHaveCount(0);
     await expect(
-      page.locator('.reporting-page input, .reporting-page textarea, .reporting-page select'),
+      page.locator('.ui-page input, .ui-page textarea, .ui-page select'),
     ).toHaveCount(0);
     const detailHrefs = await page
-      .locator('.reporting-page a')
+      .locator('.ui-page a')
       .evaluateAll((nodes) =>
         nodes.map((node) => node.getAttribute('href') ?? ''),
       );
@@ -2289,10 +2288,10 @@ test.describe('Order History is read-only (story #93)', () => {
     // `/order-history/new` is caught by the detail route, which only ever
     // fetches. It resolves to no form.
     await page.goto('/order-history/new');
-    await expect(page.locator('.reporting-notice')).toBeVisible();
+    await expect(page.locator('.ui-notice')).toBeVisible();
     await expect(page.locator('form')).toHaveCount(0);
     await expect(page.locator('input, textarea')).toHaveCount(0);
-    await expect(page.locator('.order-detail-head')).toHaveCount(0);
+    await expect(page.locator('.ui-page-head')).toHaveCount(0);
 
     // `/order-history/:id/edit` matches no route at all.
     await page.goto(`/order-history/${ids.split}/edit`);
@@ -2372,7 +2371,7 @@ test.describe('Order History is read-only (story #93)', () => {
 
     await page.goto(`/order-history/${ids.split}`);
     await expect(page).toHaveURL(/\/pos(\/order)?$/);
-    await expect(page.locator('.order-detail-head')).toHaveCount(0);
+    await expect(page.locator('.ui-page-head')).toHaveCount(0);
 
     // And the API hands a staff session no order-history data.
     for (const path of [
@@ -2409,10 +2408,10 @@ test.describe('Order History with no orders at all (story #93)', () => {
     await expect(resultsSummary(page)).toHaveText('0 orders');
     await expect(table(page)).toHaveCount(0);
     await expect(pagination(page)).toHaveCount(0);
-    await expect(page.locator('.reporting-notice')).toHaveCount(0);
+    await expect(page.locator('.ui-notice')).toHaveCount(0);
 
     // Still read-only, still no create affordance, with nothing to show.
-    await expect(page.locator('.reporting-page')).toContainText('Read-only');
-    await expect(page.locator('.reporting-page form')).toHaveCount(0);
+    await expect(page.locator('.ui-page')).not.toContainText('Read-only');
+    await expect(page.locator('.ui-page form')).toHaveCount(0);
   });
 });

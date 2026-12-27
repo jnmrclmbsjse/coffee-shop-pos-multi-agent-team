@@ -18,15 +18,16 @@ second border inside it because of CSS specificity.
 
 ## In-panel view switches
 
-Related views inside one workspace use the compact, contained tab treatment
-defined by `.workspace-tabs`. Do not render them as bare labels on a full-width
+Related views inside one workspace use `Tabs` or `TabLinks` from
+`ui/Tabs.tsx`. Do not render them as bare labels on a full-width
 divider. The active view needs a visible non-colour treatment, and every target
 must remain at least 44 pixels tall unless the whole control is desktop-only.
 
 ## Wide tables on small screens
 
 The page and panel must remain viewport-width. Only the labelled
-`.report-table-region` may scroll horizontally. Every grid or flex ancestor on
+`.ui-table-region` (or the older `.report-table-region`) may scroll
+horizontally. Every grid or flex ancestor on
 that path needs `min-width: 0`; the scroll region needs a definite `width: 100%`
 and inline overflow containment. Never disable browser zoom to hide overflow.
 
@@ -63,6 +64,16 @@ style its own. Their sizes and wording rules are in
 - **Dialog** takes focus when it opens, keeps Tab inside, closes with Esc and
   returns focus to the button that opened it. On the POS, focus starts on the
   heading, so the keyboard does not cover the window.
+- **PageHeader** holds the title, one line of help and the page's actions.
+- **Tabs** sit under the header. `useTab` keeps the selected tab in the address
+  and leaves every other setting there alone.
+- **FilterBar** is one row above the table, outside its card. Filters apply on
+  change: there is no button to apply them.
+- **DataTable** sorts from its headings and announces the order with
+  `aria-sort`. Fields that do not fit go in the row's `details`. Give it a
+  `minWidth` only when it must scroll sideways inside its card.
+- **Panel**, **Pagination**, **Notice** and **EmptyState** cover the rest.
+  Their styles are in `ui/page.css`.
 - **Badge** always carries text. Colour is never the only cue.
 - **Dates and money** use `ui/format.ts`: `27 Dec 2026`, `Sun 27 Dec`,
   `₱1,234.50` and `−₱100.00`. Never write a new formatter in a page.

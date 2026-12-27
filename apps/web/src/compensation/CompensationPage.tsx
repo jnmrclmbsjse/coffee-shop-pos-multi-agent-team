@@ -738,7 +738,7 @@ export function CompensationPage() {
               {conflict && (
                 <div
                   ref={conflictRef}
-                  className="catalog-notice danger compensation-conflict"
+                  className="ui-notice is-danger compensation-conflict"
                   role="alert"
                   aria-live="assertive"
                   tabIndex={-1}

@@ -808,7 +808,7 @@ test.describe('mobile interaction resilience', () => {
   }) => {
     for (const route of ['/inventory', '/staff', '/catalog/products']) {
       await gotoAdmin(page, route);
-      const controls = page.locator('.catalog-button.small, .catalog-switch');
+      const controls = page.locator('.catalog-button.small, .ui-switch');
       const count = await controls.count();
 
       for (let index = 0; index < count; index += 1) {

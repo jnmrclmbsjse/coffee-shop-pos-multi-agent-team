@@ -343,7 +343,7 @@ test('the product editor defaults servings to 1, round-trips an edited value, an
   const row = page.locator('tbody tr', {
     has: page.getByText(ordinary.name, { exact: true }),
   });
-  await expect(row.locator('.state-badge.promotion')).toHaveText(
+  await expect(row.locator('.ui-badge.is-information')).toHaveText(
     '2 drinks / sale',
   );
 

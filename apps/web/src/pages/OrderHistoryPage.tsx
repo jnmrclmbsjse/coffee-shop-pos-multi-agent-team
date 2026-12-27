@@ -1,47 +1,32 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type ReactNode,
-} from 'react';
-import {
-  Link,
-  useLocation,
-  useSearchParams,
-} from 'react-router-dom';
+import { useEffect, useState, type ChangeEvent } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import {
   ServiceType,
   type OrderHistoryList,
   type OrderHistoryListItem,
   type OrderHistoryListQuery,
   type OrderHistoryListSort,
-  type OrderHistoryStatus,
-  type SortDirection,
 } from '@coffee-shop/shared';
 import { getOrderHistory } from '../reporting/api';
-import { ReportingLoading, ReportingNotice } from '../reporting/components';
 import {
   DEFAULT_ORDER_HISTORY_QUERY,
   formatOrderHistoryPaymentMethod,
   formatServiceType,
-  formatTimestamp,
   parseOrderHistoryQuery,
 } from '../reporting/orderHistoryFormat';
-import {
-  formatBusinessDate,
-  formatMoney,
-} from '../reporting/format';
+import { DataTable, EmptyState, type SortState } from '../ui/DataTable';
+import { Field } from '../ui/Field';
+import { FilterBar, ResultCount } from '../ui/FilterBar';
+import { formatDate, formatDateTime, formatMoney } from '../ui/format';
+import { Loading, Notice } from '../ui/Notice';
+import { PageHeader } from '../ui/PageHeader';
+import { Pagination } from '../ui/Pagination';
+import { Panel } from '../ui/Panel';
+import { useAddress } from '../ui/useAddress';
+import { OrderStatusBadge } from './OrderStatusBadge';
+import './order-history.css';
 
 const PAGE_SIZES = [5, 10, 25, 50] as const;
-
-function StatusBadge({ status }: { status: OrderHistoryStatus }) {
-  return (
-    <span className={`order-status order-status-${status.toLowerCase()}`}>
-      {status}
-    </span>
-  );
-}
 
 function Unavailable({ label }: { label: string }) {
   return <span aria-label={label} className="order-unavailable">—</span>;
@@ -83,87 +68,9 @@ function ChangeOwed({ order }: { order: OrderHistoryListItem }) {
   );
 }
 
-function SortHeader({
-  label,
-  sort,
-  activeSort,
-  direction,
-  numeric = false,
-  onSort,
-}: {
-  label: string;
-  sort: OrderHistoryListSort;
-  activeSort: OrderHistoryListSort;
-  direction: SortDirection;
-  numeric?: boolean;
-  onSort: (sort: OrderHistoryListSort) => void;
-}) {
-  const active = sort === activeSort;
-  const ariaSort = active
-    ? direction === 'asc'
-      ? 'ascending'
-      : 'descending'
-    : 'none';
-  return (
-    <th scope="col" className={numeric ? 'num' : undefined} aria-sort={ariaSort}>
-      <button
-        className={`order-sort${numeric ? ' order-sort-numeric' : ''}`}
-        type="button"
-        aria-label={`${label}, ${
-          active ? `sorted ${ariaSort}` : 'not sorted'
-        }`}
-        onClick={() => onSort(sort)}
-      >
-        {label}
-        <span aria-hidden="true">
-          {active ? (direction === 'asc' ? '↑' : '↓') : ''}
-        </span>
-      </button>
-    </th>
-  );
-}
-
-function PageButton({
-  page,
-  currentPage,
-  onPage,
-}: {
-  page: number;
-  currentPage: number;
-  onPage: (page: number) => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={`Page ${page}`}
-      aria-current={page === currentPage ? 'page' : undefined}
-      onClick={() => onPage(page)}
-    >
-      {page}
-    </button>
-  );
-}
-
-function pageWindow(currentPage: number, totalPages: number): number[] {
-  const start = Math.max(1, Math.min(currentPage - 2, totalPages - 4));
-  const end = Math.min(totalPages, start + 4);
-  return Array.from({ length: end - start + 1 }, (_, index) => start + index);
-}
-
-function TableCellUnavailable({ children }: { children?: ReactNode }) {
-  return children ?? <Unavailable label="Not available" />;
-}
-
 export function OrderHistoryPage() {
   const location = useLocation();
-  const [searchParams, setSearchParams] = useSearchParams();
-  // The most recent query this page asked for. Synced from the URL after each
-  // render, and advanced immediately by updateQuery, so back-to-back changes
-  // chain instead of each starting from the same stale snapshot.
-  const latestParams = useRef(searchParams);
-  useEffect(() => {
-    latestParams.current = searchParams;
-  }, [searchParams]);
+  const [searchParams, update] = useAddress();
   const query = parseOrderHistoryQuery(searchParams);
   const queryKey = searchParams.toString();
   const [orders, setOrders] = useState<OrderHistoryList | null>(null);
@@ -199,20 +106,7 @@ export function OrderHistoryPage() {
     changes: Record<string, string | number | undefined>,
     resetPage = true,
   ) {
-    // Build from the LATEST query, not the `searchParams` this render captured.
-    // Two changes in quick succession (typing a search, then changing rows per
-    // page) can both run before the page re-renders. Starting each from the
-    // render-time copy made the second silently drop the first, so a searched
-    // list reverted to every order. React Router's function form of
-    // setSearchParams does not help: it also hands back the render-time value.
-    const next = new URLSearchParams(latestParams.current);
-    Object.entries(changes).forEach(([key, value]) => {
-      if (value === undefined || value === '') next.delete(key);
-      else next.set(key, String(value));
-    });
-    if (resetPage) next.delete('page');
-    latestParams.current = next;
-    setSearchParams(next, { replace: true });
+    update(resetPage ? { ...changes, page: undefined } : changes);
   }
 
   function updateFilter(
@@ -222,23 +116,14 @@ export function OrderHistoryPage() {
     updateQuery({ [key]: event.target.value || undefined });
   }
 
-  function sortBy(sort: OrderHistoryListSort) {
-    const nextDirection =
-      query.sort === sort
-        ? query.direction === 'asc'
-          ? 'desc'
-          : 'asc'
-        : 'asc';
+  function sortBy({ key, direction }: SortState<OrderHistoryListSort>) {
+    const isDefaultSort = key === DEFAULT_ORDER_HISTORY_QUERY.sort;
     updateQuery({
-      sort:
-        sort === DEFAULT_ORDER_HISTORY_QUERY.sort
-          ? undefined
-          : sort,
+      sort: isDefaultSort ? undefined : key,
       direction:
-        sort === DEFAULT_ORDER_HISTORY_QUERY.sort &&
-        nextDirection === DEFAULT_ORDER_HISTORY_QUERY.direction
+        isDefaultSort && direction === DEFAULT_ORDER_HISTORY_QUERY.direction
           ? undefined
-          : nextDirection,
+          : direction,
     });
   }
 
@@ -259,269 +144,222 @@ export function OrderHistoryPage() {
     : 0;
 
   return (
-    <main className="reporting-page order-history-page">
-      <header className="reporting-page-head">
-        <div>
-          <p className="reporting-context">Sales and order review</p>
-          <h1>Order History</h1>
-          <p>Review sales orders across available business days.</p>
-        </div>
-        <span className="read-only-label">Read-only</span>
-      </header>
+    <main className="ui-page">
+      <PageHeader
+        title="Order History"
+        help="Review sales orders across available business days."
+      />
 
-      <section className="order-history-filters" aria-labelledby="filters-title">
-        <h2 className="sr-only" id="filters-title">Filter order history</h2>
-        <label>
-          <span>Customer</span>
-          <input
-            type="search"
-            autoComplete="off"
-            placeholder="Search customer name"
-            value={query.search ?? ''}
-            onChange={(event) =>
-              updateQuery({ search: event.target.value || undefined })
-            }
-          />
-        </label>
-        <label>
-          <span>Status</span>
-          <select
-            value={query.status ?? ''}
-            onChange={(event) => updateFilter('status', event)}
-          >
-            <option value="">All</option>
-            <option value="Parked">Parked</option>
-            <option value="Completed">Completed</option>
-            <option value="Void">Void</option>
-          </select>
-        </label>
-        <label>
-          <span>Payment</span>
-          <select
-            value={query.paymentMethod ?? ''}
-            onChange={(event) => updateFilter('paymentMethod', event)}
-          >
-            <option value="">All</option>
-            <option value="Cash">Cash</option>
-            <option value="Online">Online</option>
-            <option value="Split">Split</option>
-          </select>
-        </label>
-        <label>
-          <span>Service</span>
-          <select
-            value={query.serviceType ?? ''}
-            onChange={(event) => updateFilter('serviceType', event)}
-          >
-            <option value="">All</option>
-            <option value={ServiceType.DINE_IN}>
-              {formatServiceType(ServiceType.DINE_IN)}
-            </option>
-            <option value={ServiceType.TAKE_OUT}>
-              {formatServiceType(ServiceType.TAKE_OUT)}
-            </option>
-          </select>
-        </label>
-        <label>
-          <span>Rows per page</span>
-          <select
-            value={query.pageSize}
-            onChange={(event) => {
-              const pageSize = Number(event.target.value) as
-                OrderHistoryListQuery['pageSize'];
-              updateQuery({
-                pageSize:
-                  pageSize === DEFAULT_ORDER_HISTORY_QUERY.pageSize
-                    ? undefined
-                    : pageSize,
-              });
-            }}
-          >
-            {PAGE_SIZES.map((pageSize) => (
-              <option key={pageSize} value={pageSize}>{pageSize}</option>
-            ))}
-          </select>
-        </label>
-      </section>
+      <FilterBar label="Filter order history">
+        <Field label="Customer" className="is-search">
+          {(control) => (
+            <input
+              {...control}
+              type="search"
+              autoComplete="off"
+              placeholder="Search customer name"
+              value={searchParams.get('search') ?? ''}
+              onChange={(event) =>
+                updateQuery({ search: event.target.value || undefined })
+              }
+            />
+          )}
+        </Field>
+        <Field label="Status">
+          {(control) => (
+            <select
+              {...control}
+              value={query.status ?? ''}
+              onChange={(event) => updateFilter('status', event)}
+            >
+              <option value="">All</option>
+              <option value="Parked">Parked</option>
+              <option value="Completed">Completed</option>
+              <option value="Void">Void</option>
+            </select>
+          )}
+        </Field>
+        <Field label="Payment">
+          {(control) => (
+            <select
+              {...control}
+              value={query.paymentMethod ?? ''}
+              onChange={(event) => updateFilter('paymentMethod', event)}
+            >
+              <option value="">All</option>
+              <option value="Cash">Cash</option>
+              <option value="Online">Online</option>
+              <option value="Split">Split</option>
+            </select>
+          )}
+        </Field>
+        <Field label="Service">
+          {(control) => (
+            <select
+              {...control}
+              value={query.serviceType ?? ''}
+              onChange={(event) => updateFilter('serviceType', event)}
+            >
+              <option value="">All</option>
+              {[ServiceType.DINE_IN, ServiceType.TAKE_OUT].map((service) => (
+                <option key={service} value={service}>
+                  {formatServiceType(service)}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Field label="Rows per page">
+          {(control) => (
+            <select
+              {...control}
+              value={query.pageSize}
+              onChange={(event) => {
+                const pageSize = Number(event.target.value) as
+                  OrderHistoryListQuery['pageSize'];
+                updateQuery({
+                  pageSize:
+                    pageSize === DEFAULT_ORDER_HISTORY_QUERY.pageSize
+                      ? undefined
+                      : pageSize,
+                });
+              }}
+            >
+              {PAGE_SIZES.map((pageSize) => (
+                <option key={pageSize} value={pageSize}>{pageSize}</option>
+              ))}
+            </select>
+          )}
+        </Field>
+      </FilterBar>
 
-      {pageError && <ReportingNotice>{pageError}</ReportingNotice>}
-      {loading && !orders && (
-        <ReportingLoading label="Loading order history…" />
-      )}
+      {pageError && <Notice tone="danger" title={pageError} />}
+      {loading && !orders && <Loading label="Loading order history…" />}
 
       {orders && (
         <section aria-busy={loading}>
-          <div className="order-results-toolbar">
-            <p aria-live="polite">
-              {orders.totalItems === 0
-                ? '0 orders'
-                : `Showing ${firstItem}-${lastItem} of ${orders.totalItems} orders`}
-            </p>
-            {loading && <span>Updating…</span>}
-          </div>
-
-          {orders.items.length === 0 ? (
-            <div className="order-empty">
-              <h2>No sales orders</h2>
-              <p>
-                Clear the current filters or search to see available orders.
-              </p>
-            </div>
-          ) : (
-            <>
-              <p className="report-scroll-hint">
-                Swipe horizontally to see all order fields.
-              </p>
-              <div
-                className="report-table-region order-table-region"
-                tabIndex={0}
-                aria-label="Order history table, horizontally scrollable"
-              >
-                <table className="report-table order-history-table">
-                  <caption className="sr-only">
-                    Read-only order history across business days
-                  </caption>
-                  <thead>
-                    <tr>
-                      <SortHeader
-                        label="Business day"
-                        sort="businessDay"
-                        activeSort={query.sort!}
-                        direction={query.direction!}
-                        onSort={sortBy}
+          <ResultCount busy={loading}>
+            {orders.totalItems === 0
+              ? '0 orders'
+              : `Showing ${firstItem}-${lastItem} of ${orders.totalItems} orders`}
+          </ResultCount>
+          <Panel>
+            <DataTable<OrderHistoryListItem, OrderHistoryListSort>
+              label="Order history across business days"
+              className="order-history-table"
+              minWidth="1080px"
+              rows={orders.items}
+              rowKey={(order) => order.id}
+              sort={{ key: query.sort!, direction: query.direction! }}
+              onSort={sortBy}
+              empty={
+                <EmptyState title="No sales orders">
+                  <p>
+                    Clear the current filters or search to see available
+                    orders.
+                  </p>
+                </EmptyState>
+              }
+              columns={[
+                {
+                  key: 'businessDay',
+                  heading: 'Business day',
+                  sortable: true,
+                  cell: (order) => formatDate(order.businessDay),
+                },
+                {
+                  key: 'orderNumber',
+                  heading: 'Order no.',
+                  sortable: true,
+                  cell: (order) => (
+                    <Link
+                      className="order-number-link"
+                      to={{
+                        pathname: `/order-history/${order.id}`,
+                        search: location.search,
+                      }}
+                      aria-label={`Open order ${order.dayOrderNumber} for business day ${formatDate(order.businessDay)}`}
+                    >
+                      {order.dayOrderNumber}
+                    </Link>
+                  ),
+                },
+                {
+                  key: 'customer',
+                  heading: 'Customer',
+                  cell: (order) => (
+                    <strong>{order.customerName ?? 'Walk-in'}</strong>
+                  ),
+                },
+                {
+                  key: 'service',
+                  heading: 'Service',
+                  cell: (order) => formatServiceType(order.serviceType),
+                },
+                {
+                  key: 'status',
+                  heading: 'Status',
+                  sortable: true,
+                  cell: (order) => <OrderStatusBadge status={order.status} />,
+                },
+                {
+                  key: 'payment',
+                  heading: 'Payment method',
+                  cell: (order) =>
+                    order.paymentMethod === null ? (
+                      <Unavailable label="Not available" />
+                    ) : (
+                      formatOrderHistoryPaymentMethod(order.paymentMethod)
+                    ),
+                },
+                {
+                  key: 'total',
+                  heading: 'Order total',
+                  numeric: true,
+                  sortable: true,
+                  cell: (order) => <Money cents={order.totalCents} />,
+                },
+                {
+                  key: 'tip',
+                  heading: 'Tip',
+                  numeric: true,
+                  cell: (order) =>
+                    order.status === 'Parked' ? (
+                      <Unavailable label="Tip not available" />
+                    ) : (
+                      <Money
+                        cents={order.tipCents}
+                        subdued={order.tipCents === 0}
                       />
-                      <SortHeader
-                        label="Order no."
-                        sort="orderNumber"
-                        activeSort={query.sort!}
-                        direction={query.direction!}
-                        onSort={sortBy}
-                      />
-                      <th scope="col">Customer</th>
-                      <th scope="col">Service</th>
-                      <SortHeader
-                        label="Status"
-                        sort="status"
-                        activeSort={query.sort!}
-                        direction={query.direction!}
-                        onSort={sortBy}
-                      />
-                      <th scope="col">Payment method</th>
-                      <SortHeader
-                        label="Order total"
-                        sort="total"
-                        activeSort={query.sort!}
-                        direction={query.direction!}
-                        numeric
-                        onSort={sortBy}
-                      />
-                      <th scope="col" className="num">Tip</th>
-                      <th scope="col" className="num">Change owed</th>
-                      <SortHeader
-                        label="Completed"
-                        sort="completedAt"
-                        activeSort={query.sort!}
-                        direction={query.direction!}
-                        onSort={sortBy}
-                      />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {orders.items.map((order) => {
-                      const businessDay = formatBusinessDate(
-                        order.businessDay,
-                        'short',
-                      );
-                      const unavailablePayment =
-                        order.paymentMethod === null;
-                      const completedAt =
-                        order.status === 'Completed'
-                          ? formatTimestamp(order.completedAt)
-                          : '—';
-                      return (
-                        <tr key={order.id}>
-                          <td className="num">{businessDay}</td>
-                          <td className="num">
-                            <Link
-                              className="order-number-link"
-                              to={{
-                                pathname: `/order-history/${order.id}`,
-                                search: location.search,
-                              }}
-                              aria-label={`Open order ${order.dayOrderNumber} for business day ${businessDay}`}
-                            >
-                              {order.dayOrderNumber}
-                            </Link>
-                          </td>
-                          <td className="order-customer">
-                            {order.customerName ?? 'Walk-in'}
-                          </td>
-                          <td>{formatServiceType(order.serviceType)}</td>
-                          <td><StatusBadge status={order.status} /></td>
-                          <td>
-                            <TableCellUnavailable>
-                              {unavailablePayment
-                                ? undefined
-                                : formatOrderHistoryPaymentMethod(
-                                    order.paymentMethod,
-                                  )}
-                            </TableCellUnavailable>
-                          </td>
-                          <td className="num">
-                            <Money cents={order.totalCents} />
-                          </td>
-                          <td className="num">
-                            {order.status === 'Parked' ? (
-                              <Unavailable label="Tip not available" />
-                            ) : (
-                              <Money
-                                cents={order.tipCents}
-                                subdued={order.tipCents === 0}
-                              />
-                            )}
-                          </td>
-                          <td className="num">
-                            <ChangeOwed order={order} />
-                          </td>
-                          <td className="num">
-                            {completedAt === '—' ? (
-                              <Unavailable label="Completed time not available" />
-                            ) : (
-                              completedAt
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              <nav className="order-pagination" aria-label="Order history pages">
-                <button
-                  type="button"
-                  disabled={orders.page <= 1}
-                  onClick={() => setPage(orders.page - 1)}
-                >
-                  Previous
-                </button>
-                {pageWindow(orders.page, orders.totalPages).map((page) => (
-                  <PageButton
-                    key={page}
-                    page={page}
-                    currentPage={orders.page}
-                    onPage={setPage}
-                  />
-                ))}
-                <button
-                  type="button"
-                  disabled={orders.page >= orders.totalPages}
-                  onClick={() => setPage(orders.page + 1)}
-                >
-                  Next
-                </button>
-              </nav>
-            </>
+                    ),
+                },
+                {
+                  key: 'change',
+                  heading: 'Change owed',
+                  numeric: true,
+                  cell: (order) => <ChangeOwed order={order} />,
+                },
+                {
+                  key: 'completedAt',
+                  heading: 'Completed',
+                  sortable: true,
+                  cell: (order) =>
+                    order.status === 'Completed' && order.completedAt ? (
+                      formatDateTime(order.completedAt)
+                    ) : (
+                      <Unavailable label="Completed time not available" />
+                    ),
+                },
+              ]}
+            />
+          </Panel>
+          {orders.items.length > 0 && (
+            <Pagination
+              label="Order history pages"
+              page={orders.page}
+              totalPages={orders.totalPages}
+              onPage={setPage}
+            />
           )}
         </section>
       )}

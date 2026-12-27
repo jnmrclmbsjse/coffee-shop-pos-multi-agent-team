@@ -1,0 +1,132 @@
+import type { ReactNode } from 'react';
+
+/** One drawing per name. Two menu links never share one. */
+export function Icon({
+  name,
+  className,
+}: {
+  name:
+    | 'alert'
+    | 'bank'
+    | 'bars'
+    | 'box'
+    | 'check'
+    | 'chevron'
+    | 'clipboard'
+    | 'document'
+    | 'edit'
+    | 'folder'
+    | 'grid'
+    | 'grip'
+    | 'plus'
+    | 'receipt'
+    | 'search'
+    | 'trash'
+    | 'users'
+    | 'wallet'
+    | 'calendar';
+  className?: string;
+}) {
+  const paths: Record<typeof name, ReactNode> = {
+    calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01" /></>,
+    bank: <path d="M3 9 12 4l9 5v1H3ZM5 10v7M10 10v7M14 10v7M19 10v7M3 20h18M4 17h16" />,
+    alert: (
+      <>
+        <path d="M10.3 3.8 2.2 18a2 2 0 0 0 1.8 3h16a2 2 0 0 0 1.8-3L13.7 3.8a2 2 0 0 0-3.4 0Z" />
+        <path d="M12 9v4M12 17h.01" />
+      </>
+    ),
+    bars: (
+      <>
+        <path d="M4 19v-7M10 19V5M16 19v-4M22 19H2" />
+      </>
+    ),
+    box: (
+      <>
+        <path d="m4 7 8-4 8 4-8 4Z" />
+        <path d="m4 7 8 4 8-4v10l-8 4-8-4Z" />
+        <path d="M12 11v10" />
+      </>
+    ),
+    check: <path d="m5 12 4 4L19 6" />,
+    chevron: <path d="m9 18 6-6-6-6" />,
+    clipboard: (
+      <>
+        <path d="M9 4h6v3H9Z" />
+        <path d="M7 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M8 12h8M8 16h5" />
+      </>
+    ),
+    document: (
+      <>
+        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+        <path d="M14 3v5h5M9 13h6M9 17h4" />
+      </>
+    ),
+    edit: (
+      <>
+        <path d="M12 20h9" />
+        <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z" />
+      </>
+    ),
+    folder: <path d="M3 8a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />,
+    grid: (
+      <>
+        <rect x="4" y="4" width="6" height="6" rx="1" />
+        <rect x="14" y="4" width="6" height="6" rx="1" />
+        <rect x="4" y="14" width="6" height="6" rx="1" />
+        <rect x="14" y="14" width="6" height="6" rx="1" />
+      </>
+    ),
+    grip: (
+      <>
+        {[6, 12, 18].flatMap((y) =>
+          [9, 15].map((x) => (
+            <circle key={`${x}-${y}`} cx={x} cy={y} r=".8" fill="currentColor" />
+          )),
+        )}
+      </>
+    ),
+    plus: <path d="M12 5v14M5 12h14" />,
+    receipt: (
+      <>
+        <path d="M6 3h12v18l-3-2-3 2-3-2-3 2Z" />
+        <path d="M9 8h6M9 12h6M9 16h4" />
+      </>
+    ),
+    search: (
+      <>
+        <circle cx="11" cy="11" r="7" />
+        <path d="m20 20-4-4" />
+      </>
+    ),
+    trash: (
+      <>
+        <path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6M10 11v5M14 11v5" />
+      </>
+    ),
+    users: (
+      <>
+        <circle cx="9" cy="8" r="3.2" />
+        <path d="M3 20a6 6 0 0 1 12 0M16.5 5.5a3 3 0 0 1 0 5.6M18 20a6.6 6.6 0 0 0-2-4.4" />
+      </>
+    ),
+    wallet: (
+      <>
+        <path d="M17 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v1" />
+        <path d="M3 6a2 2 0 0 0 2 2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+        <path d="M16.5 14.5h.01" />
+      </>
+    ),
+  };
+
+  return (
+    <svg
+      className={className}
+      data-icon={name}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      {paths[name]}
+    </svg>
+  );
+}
