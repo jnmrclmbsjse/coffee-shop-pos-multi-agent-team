@@ -1009,7 +1009,6 @@ export class OrdersService {
     if (day === null) throw new ConflictException(message);
   }
 
-  /** Callers that go on to write hold the order's row lock. */
   /** The order an earlier try of the same create request stored, if any. */
   private async findCreateReplay(
     clientGeneratedId: string,
@@ -1025,6 +1024,7 @@ export class OrdersService {
     return order;
   }
 
+  /** Callers that go on to write hold the order's row lock. */
   private async hasVoid(
     saleId: string,
     client: Prisma.TransactionClient | PrismaService,
