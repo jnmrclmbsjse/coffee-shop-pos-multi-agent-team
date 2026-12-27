@@ -1,0 +1,698 @@
+import { randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Test } from '@nestjs/testing';
+import { DayType, Role, TradingDayStatus } from '@prisma/client';
+import * as argon2 from 'argon2';
+import { AppModule } from '../app.module';
+import { configureApp } from '../configure-app';
+import { PrismaService } from '../prisma/prisma.service';
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
+
+const PASSWORD = 'correct horse battery staple';
+const PRICE = 15_000;
+const CLOSED_DATES = ['2097-03-01', '2097-03-02', '2097-03-03'];
+
+interface Reply {
+  status: number;
+  body: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+/**
+ * Sends each save the way a till does when it retries: the same request twice,
+ * one after the other and at the same moment, through the running API.
+ */
+describeWithDatabase('Repeating a save through the running API', () => {
+  const originalEnvironment = { ...process.env };
+  const tag = randomUUID().slice(0, 8);
+  const userId = randomUUID();
+  const staffId = randomUUID();
+  const openDayId = randomUUID();
+  const closedDayIds = CLOSED_DATES.map(() => randomUUID());
+  const categoryId = randomUUID();
+  const productId = randomUUID();
+  const latteId = randomUUID();
+  const mochaId = randomUUID();
+  const ledgerId = randomUUID();
+  const usedRequestIds: string[] = [];
+  let app: NestExpressApplication;
+  let prisma: PrismaService;
+  let url: string;
+  let cookie: string;
+
+  beforeAll(async () => {
+    process.env.JWT_SECRET = 'test-jwt-secret-with-at-least-32-characters';
+    prisma = new PrismaService({
+      datasources: { db: { url: testDatabaseUrl } },
+    });
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(PrismaService)
+      .useValue(prisma)
+      .compile();
+    app = moduleRef.createNestApplication<NestExpressApplication>({
+      logger: false,
+    });
+    configureApp(app);
+    await app.listen(0, '127.0.0.1');
+    url = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
+
+    await prisma.user.create({
+      data: {
+        id: userId,
+        username: `retry_${tag}`,
+        displayName: `Retry ${tag}`,
+        passwordHash: await argon2.hash(PASSWORD),
+        role: Role.ADMIN,
+      },
+    });
+    await prisma.staffMember.create({
+      data: { id: staffId, displayName: `Retry staff ${tag}` },
+    });
+    await prisma.tradingDay.createMany({
+      data: [
+        {
+          id: openDayId,
+          businessDate: new Date('2097-03-04T00:00:00.000Z'),
+          status: TradingDayStatus.OPEN,
+          dayType: DayType.NORMAL,
+          openedAt: new Date('2097-03-04T00:00:00.000Z'),
+          openingFloatCents: 0,
+          openedByStaffMemberId: staffId,
+        },
+        ...CLOSED_DATES.map((date, index) => ({
+          id: closedDayIds[index]!,
+          businessDate: new Date(`${date}T00:00:00.000Z`),
+          status: TradingDayStatus.CLOSED,
+          dayType: DayType.NORMAL,
+          openedAt: new Date(`${date}T00:00:00.000Z`),
+          closedAt: new Date(`${date}T12:00:00.000Z`),
+          openingFloatCents: 0,
+          openedByStaffMemberId: staffId,
+          closedByStaffMemberId: staffId,
+        })),
+      ],
+    });
+    await prisma.cashCount.createMany({
+      data: closedDayIds.map((tradingDayId) => ({
+        tradingDayId,
+        countedCents: 0,
+        countedByStaffMemberId: staffId,
+      })),
+    });
+    await prisma.category.create({
+      data: { id: categoryId, name: `Retry ${tag}`, sortWeight: 999 },
+    });
+    await prisma.product.create({
+      data: {
+        id: productId,
+        sku: `RETRY-${tag}`,
+        name: `Retry ${tag}`,
+        categoryId,
+        variants: {
+          create: [
+            { id: latteId, name: 'Latte', priceCents: PRICE, sortWeight: 1 },
+            { id: mochaId, name: 'Mocha', priceCents: PRICE, sortWeight: 2 },
+          ],
+        },
+      },
+    });
+    await prisma.journalLedger.create({
+      data: {
+        id: ledgerId,
+        name: `Retry ${tag}`,
+        startDate: new Date('2097-03-01T00:00:00.000Z'),
+        suggestionKind: 'NONE',
+      },
+    });
+
+    const signedIn = await fetch(`${url}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: `retry_${tag}`, password: PASSWORD }),
+    });
+    expect(signedIn.status).toBe(201);
+    cookie = signedIn.headers
+      .getSetCookie()
+      .map((value) => value.split(';')[0]!)
+      .join('; ');
+  });
+
+  afterEach(async () => {
+    await prisma.saleLine.deleteMany({
+      where: { sale: { tradingDayId: openDayId } },
+    });
+    await prisma.sale.deleteMany({ where: { tradingDayId: openDayId } });
+    await prisma.cashMovement.deleteMany({
+      where: { tradingDayId: openDayId, amendsCashMovementId: { not: null } },
+    });
+    await prisma.cashMovement.deleteMany({ where: { tradingDayId: openDayId } });
+    await prisma.journalDeposit.deleteMany({ where: { ledgerId } });
+    await prisma.journalWithdrawal.deleteMany({ where: { ledgerId } });
+    const staff = { staffMemberId: staffId };
+    await prisma.staffCompensationAdjustment.deleteMany({ where: staff });
+    await prisma.staffCompensationEntry.deleteMany({ where: staff });
+    await prisma.staffMember.update({
+      where: { id: staffId },
+      data: { isActive: true },
+    });
+    await prisma.tradingDay.update({
+      where: { id: openDayId },
+      data: { status: TradingDayStatus.OPEN },
+    });
+    await prisma.journalLedger.update({
+      where: { id: ledgerId },
+      data: { startDate: new Date('2097-03-01T00:00:00.000Z') },
+    });
+  });
+
+  afterAll(async () => {
+    await prisma.clientRequest.deleteMany({
+      where: { id: { in: usedRequestIds } },
+    });
+    await prisma.journalLedger.deleteMany({ where: { id: ledgerId } });
+    await prisma.productVariant.deleteMany({ where: { productId } });
+    await prisma.product.deleteMany({ where: { id: productId } });
+    await prisma.category.deleteMany({ where: { id: categoryId } });
+    const dayIds = [openDayId, ...closedDayIds];
+    await prisma.cashCount.deleteMany({
+      where: { tradingDayId: { in: dayIds } },
+    });
+    await prisma.tradingDay.deleteMany({ where: { id: { in: dayIds } } });
+    await prisma.staffMember.deleteMany({ where: { id: staffId } });
+    await prisma.user.deleteMany({ where: { id: userId } });
+    await app.close();
+    process.env = originalEnvironment;
+  });
+
+  function newId(): string {
+    const id = randomUUID();
+    usedRequestIds.push(id);
+    return id;
+  }
+
+  async function send(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<Reply> {
+    const response = await fetch(`${url}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', cookie },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await response.text();
+    return { status: response.status, body: text ? JSON.parse(text) : null };
+  }
+
+  const post = (path: string, body?: unknown) => send('POST', path, body);
+
+  const refused = (reason: string) =>
+    expect.objectContaining({
+      status: 409,
+      body: expect.objectContaining({ reason, message: expect.any(String) }),
+    });
+  const reused = refused('ALREADY_SAVED_DIFFERENTLY');
+  const removed = refused('SAVED_ENTRY_REMOVED');
+
+  async function startOrder(quantity = 1): Promise<Reply['body']> {
+    const reply = await post('/orders', {
+      clientGeneratedId: randomUUID(),
+      deviceId: `retry-${tag}`,
+      productVariantId: latteId,
+      quantity,
+    });
+    expect(reply.status).toBe(201);
+    return reply.body;
+  }
+
+  const quantities = async (orderId: string) =>
+    Object.fromEntries(
+      (
+        await prisma.saleLine.findMany({
+          where: { sale: { clientGeneratedId: orderId } },
+        })
+      ).map((line) => [line.variantNameSnapshot, line.quantity]),
+    );
+
+  /** Every save that takes an ID and adds one new record. */
+  const saves: Array<{
+    name: string;
+    path: string;
+    body: Record<string, unknown>;
+    changed: Record<string, unknown>;
+    count: () => Promise<number>;
+  }> = [
+    {
+      name: 'a cash movement',
+      path: '/trading-day/cash-movements',
+      body: { kind: 'CASH_OUT', amountCents: 500, description: 'Bank run' },
+      changed: { amountCents: 600 },
+      count: () =>
+        prisma.cashMovement.count({ where: { tradingDayId: openDayId } }),
+    },
+    {
+      name: 'an expense',
+      path: '/trading-day/cash-movements',
+      body: {
+        kind: 'EXPENSE',
+        amountCents: 500,
+        description: 'Ice',
+        category: 'Supplies',
+        recordedByStaffMemberId: staffId,
+      },
+      changed: { category: 'Repairs' },
+      count: () =>
+        prisma.cashMovement.count({ where: { tradingDayId: openDayId } }),
+    },
+    {
+      name: 'a journal withdrawal',
+      path: `/journal/ledgers/${ledgerId}/withdrawals`,
+      body: { withdrawnOn: '2097-03-02', amountCents: 700, note: 'Rent' },
+      changed: { amountCents: 800 },
+      count: () => prisma.journalWithdrawal.count({ where: { ledgerId } }),
+    },
+    {
+      name: 'a journal deposit',
+      path: `/journal/ledgers/${ledgerId}/deposits`,
+      body: { businessDate: '2097-03-01', amountCents: 700 },
+      changed: { note: 'Counted twice' },
+      count: () => prisma.journalDeposit.count({ where: { ledgerId } }),
+    },
+    {
+      name: 'a pay adjustment',
+      path: '/compensation/adjustments',
+      body: {
+        staffMemberId: staffId,
+        kind: 'BONUS',
+        effectiveDate: '2097-03-01',
+        amountCents: 900,
+        description: 'Spot bonus',
+      },
+      changed: { kind: 'ADVANCE' },
+      count: () =>
+        prisma.staffCompensationAdjustment.count({
+          where: { staffMemberId: staffId },
+        }),
+    },
+    {
+      name: 'a pay entry with a load allowance',
+      path: '/compensation/entries',
+      body: {
+        staffMemberId: staffId,
+        workDate: '2097-03-01',
+        salaryCents: 50_000,
+        commissionCents: 0,
+        loadAllowance: { amountCents: 5_000 },
+      },
+      changed: { loadAllowance: { amountCents: 6_000 } },
+      count: () =>
+        prisma.staffCompensationAdjustment.count({
+          where: { staffMemberId: staffId },
+        }),
+    },
+  ];
+
+  describe.each(saves)('$name', ({ path, body, changed, count }) => {
+    it('is saved once when the same request is sent again', async () => {
+      const request = { ...body, clientGeneratedId: newId() };
+      const first = await post(path, request);
+      const second = await post(path, request);
+
+      expect(await count()).toBe(1);
+      expect([first.status, second.status]).toEqual([201, 201]);
+      expect(second.body).toEqual(first.body);
+    });
+
+    it('is saved once when the same request arrives five times at the same moment', async () => {
+      const request = { ...body, clientGeneratedId: newId() };
+      const replies = await Promise.all(
+        Array.from({ length: 5 }, () => post(path, request)),
+      );
+
+      expect(await count()).toBe(1);
+      expect(replies.map((reply) => reply.status)).toEqual(Array(5).fill(201));
+      expect(new Set(replies.map((reply) => reply.body.id)).size).toBe(1);
+    });
+
+    it('refuses the same ID with different content and saves nothing more', async () => {
+      const request = { ...body, clientGeneratedId: newId() };
+      expect((await post(path, request)).status).toBe(201);
+
+      const other = await post(path, { ...request, ...changed });
+      expect(other).toEqual(reused);
+      expect(await count()).toBe(1);
+    });
+  });
+
+  it('still adds two records for two saves without a request ID', async () => {
+    const withdrawal = { withdrawnOn: '2097-03-02', amountCents: 700 };
+    const path = `/journal/ledgers/${ledgerId}/withdrawals`;
+    await post(path, withdrawal);
+    await post(path, withdrawal);
+    expect(await prisma.journalWithdrawal.count({ where: { ledgerId } })).toBe(2);
+  });
+
+  it('refuses a request ID that is not a UUID', async () => {
+    const order = await startOrder();
+    const reply = await post(`/orders/${order.clientGeneratedId}/lines`, {
+      productVariantId: mochaId,
+      requestId: 'tap-1',
+    });
+    expect(reply.status).toBe(400);
+    expect(reply.body.message).toContain('requestId must be a UUID');
+  });
+
+  it('refuses a request ID that another kind of save already used', async () => {
+    const requestId = newId();
+    const order = await startOrder();
+    await post(`/orders/${order.clientGeneratedId}/lines`, {
+      productVariantId: mochaId,
+      requestId,
+    });
+    expect(
+      await post(`/journal/ledgers/${ledgerId}/withdrawals`, {
+        withdrawnOn: '2097-03-02',
+        amountCents: 700,
+        clientGeneratedId: requestId,
+      }),
+    ).toEqual(reused);
+    expect(await prisma.journalWithdrawal.count({ where: { ledgerId } })).toBe(0);
+  });
+
+  it('frees the request ID when the save itself was refused', async () => {
+    const clientGeneratedId = newId();
+    const path = `/journal/ledgers/${ledgerId}/deposits`;
+    const deposit = { businessDate: '2097-03-01', amountCents: 700 };
+    const existing = await post(path, deposit);
+    const retry = { ...deposit, clientGeneratedId };
+    expect((await post(path, retry)).body.reason).toBe('DUPLICATE_JOURNAL_DEPOSIT');
+
+    await send('DELETE', `/journal/deposits/${existing.body.id}`);
+    expect((await post(path, retry)).status).toBe(201);
+  });
+
+  it('answers a repeat with the edited record, and never brings a deleted one back', async () => {
+    const path = `/journal/ledgers/${ledgerId}/withdrawals`;
+    const request = {
+      withdrawnOn: '2097-03-02',
+      amountCents: 700,
+      clientGeneratedId: newId(),
+    };
+    const saved = await post(path, request);
+    await send('PATCH', `/journal/withdrawals/${saved.body.id}`, {
+      withdrawnOn: '2097-03-02',
+      amountCents: 750,
+    });
+    expect((await post(path, request)).body).toEqual(
+      expect.objectContaining({ id: saved.body.id, amountCents: 750 }),
+    );
+
+    await send('DELETE', `/journal/withdrawals/${saved.body.id}`);
+    expect(await post(path, request)).toEqual(removed);
+    expect(await prisma.journalWithdrawal.count({ where: { ledgerId } })).toBe(0);
+  });
+
+  it('answers a repeated deposit after the ledger start date has moved past it', async () => {
+    const path = `/journal/ledgers/${ledgerId}/deposits`;
+    const request = {
+      businessDate: '2097-03-01',
+      amountCents: 700,
+      clientGeneratedId: newId(),
+    };
+    const saved = await post(path, request);
+    await prisma.journalLedger.update({
+      where: { id: ledgerId },
+      data: { startDate: new Date('2097-03-02T00:00:00.000Z') },
+    });
+    expect(await post(path, request)).toEqual(saved);
+  });
+
+  describe('a bulk journal catch-up', () => {
+    const path = `/journal/ledgers/${ledgerId}/deposits/bulk`;
+    const deposits = CLOSED_DATES.map((businessDate, index) => ({
+      businessDate,
+      amountCents: index * 100,
+    }));
+
+    it('is saved once when repeated in turn or at the same moment', async () => {
+      const request = { deposits, clientGeneratedId: newId() };
+      const first = await post(path, request);
+      expect(first.status).toBe(201);
+      expect(first.body).toHaveLength(3);
+      expect(await post(path, request)).toEqual(first);
+
+      await prisma.journalDeposit.deleteMany({ where: { ledgerId } });
+      const together = { deposits, clientGeneratedId: newId() };
+      const replies = await Promise.all([
+        post(path, together),
+        post(path, together),
+        post(path, together),
+      ]);
+      expect(replies.map((reply) => reply.status)).toEqual([201, 201, 201]);
+      expect(replies[1]!.body).toEqual(replies[0]!.body);
+      expect(await prisma.journalDeposit.count({ where: { ledgerId } })).toBe(3);
+    });
+
+    it('refuses changed content, and a repeat once a day was removed', async () => {
+      const request = { deposits, clientGeneratedId: newId() };
+      const first = await post(path, request);
+      expect(
+        await post(path, { ...request, deposits: deposits.slice(1) }),
+      ).toEqual(reused);
+
+      await send('DELETE', `/journal/deposits/${first.body[0].id}`);
+      expect(await post(path, request)).toEqual(removed);
+    });
+
+    it('refuses a request ID inside a row', async () => {
+      const reply = await post(path, {
+        deposits: [{ ...deposits[0], clientGeneratedId: newId() }],
+      });
+      expect(reply.status).toBe(400);
+    });
+  });
+
+  describe('a correction to a cash movement', () => {
+    const correction = {
+      kind: 'CASH_IN',
+      amountCents: 300,
+      description: 'Typed wrong',
+    };
+
+    async function original(): Promise<string> {
+      const reply = await post('/trading-day/cash-movements', {
+        kind: 'CASH_IN',
+        amountCents: 500,
+        description: 'Change',
+        clientGeneratedId: randomUUID(),
+      });
+      return reply.body.id;
+    }
+
+    it('is saved once, and its ID is refused with other content or another target', async () => {
+      const [firstId, otherId] = [await original(), await original()];
+      const request = { ...correction, clientGeneratedId: randomUUID() };
+      const path = `/trading-day/cash-movements/${firstId}/amendments`;
+
+      const replies = await Promise.all([post(path, request), post(path, request)]);
+      expect(replies.map((reply) => reply.status)).toEqual([201, 201]);
+      expect(await post(path, request)).toEqual(replies[0]);
+
+      expect(await post(path, { ...request, amountCents: 301 })).toEqual(reused);
+      expect(
+        await post(`/trading-day/cash-movements/${otherId}/amendments`, request),
+      ).toEqual(reused);
+      expect(await post('/trading-day/cash-movements', request)).toEqual(reused);
+      expect(
+        await prisma.cashMovement.count({ where: { tradingDayId: openDayId } }),
+      ).toBe(3);
+    });
+  });
+
+  it('answers a repeated cash movement after its recorder left the shop', async () => {
+    const request = {
+      kind: 'CASH_IN',
+      amountCents: 500,
+      description: '  Change  ',
+      recordedByStaffMemberId: staffId,
+      clientGeneratedId: randomUUID(),
+    };
+    const saved = await post('/trading-day/cash-movements', request);
+    await prisma.staffMember.update({
+      where: { id: staffId },
+      data: { isActive: false },
+    });
+    expect(await post('/trading-day/cash-movements', request)).toEqual(saved);
+  });
+
+  describe('order lines', () => {
+    it.each([
+      ['a new line', () => mochaId, { Latte: 1, Mocha: 1 }],
+      ['a line that joins an equal one', () => latteId, { Latte: 2 }],
+    ])('adds %s once, in turn and at the same moment', async (_name, variant, expected) => {
+      const order = await startOrder();
+      const path = `/orders/${order.clientGeneratedId}/lines`;
+      const request = { productVariantId: variant(), requestId: newId() };
+
+      const replies = await Promise.all(
+        Array.from({ length: 5 }, () => post(path, request)),
+      );
+      const later = await post(path, request);
+
+      expect(await quantities(order.clientGeneratedId)).toEqual(expected);
+      for (const reply of [...replies, later]) {
+        expect(reply).toEqual({ status: 201, body: replies[0]!.body });
+      }
+      expect(later.body.totalCents).toBe(2 * PRICE);
+    });
+
+    it('adds the item twice for two taps with their own IDs, or with none', async () => {
+      const order = await startOrder();
+      const path = `/orders/${order.clientGeneratedId}/lines`;
+      await post(path, { productVariantId: latteId, requestId: newId() });
+      await post(path, { productVariantId: latteId, requestId: newId() });
+      await post(path, { productVariantId: latteId });
+      await post(path, { productVariantId: latteId });
+      expect(await quantities(order.clientGeneratedId)).toEqual({ Latte: 5 });
+    });
+
+    it('refuses the same ID for another item, quantity or order', async () => {
+      const [order, other] = [await startOrder(), await startOrder()];
+      const path = `/orders/${order.clientGeneratedId}/lines`;
+      const request = { productVariantId: latteId, requestId: newId() };
+      await post(path, request);
+
+      expect(await post(path, { ...request, productVariantId: mochaId })).toEqual(reused);
+      expect(await post(path, { ...request, quantity: 2 })).toEqual(reused);
+      expect(
+        await post(`/orders/${other.clientGeneratedId}/lines`, request),
+      ).toEqual(reused);
+      expect(await quantities(order.clientGeneratedId)).toEqual({ Latte: 2 });
+      expect(await quantities(other.clientGeneratedId)).toEqual({ Latte: 1 });
+    });
+
+    it('answers a repeat after the order was paid, and still refuses a new line', async () => {
+      const order = await startOrder();
+      const path = `/orders/${order.clientGeneratedId}`;
+      const request = { productVariantId: mochaId, requestId: newId() };
+      await post(`${path}/lines`, request);
+      await prisma.sale.update({
+        where: { id: order.id },
+        data: { status: 'COMPLETED' },
+      });
+
+      expect(await post(`${path}/lines`, request)).toEqual(
+        expect.objectContaining({
+          status: 201,
+          body: expect.objectContaining({ status: 'COMPLETED' }),
+        }),
+      );
+      expect(
+        (await post(`${path}/lines`, { ...request, requestId: newId() })).status,
+      ).toBe(409);
+    });
+
+    it.each([
+      ['increment', 4],
+      ['decrement', 2],
+    ])('applies one %s once, in turn and at the same moment', async (step, expected) => {
+      const order = await startOrder(3);
+      const path = `/orders/${order.clientGeneratedId}/lines/${order.lines[0].id}/${step}`;
+      const request = { requestId: newId() };
+      const replies = await Promise.all([
+        post(path, request),
+        post(path, request),
+        post(path, request),
+      ]);
+      expect(await post(path, request)).toEqual(replies[0]);
+      expect(replies.map((reply) => reply.status)).toEqual([201, 201, 201]);
+      expect(await quantities(order.clientGeneratedId)).toEqual({
+        Latte: expected,
+      });
+    });
+
+    it('keeps accepting steps without a body or an ID', async () => {
+      const order = await startOrder(3);
+      const line = `/orders/${order.clientGeneratedId}/lines/${order.lines[0].id}`;
+      expect((await post(`${line}/increment`)).body.lines[0].quantity).toBe(4);
+      expect((await post(`${line}/increment`)).body.lines[0].quantity).toBe(5);
+      expect((await post(`${line}/decrement`)).body.lines[0].quantity).toBe(4);
+    });
+
+    it('repeats the empty reply when the decrement discarded the order', async () => {
+      for (const together of [false, true]) {
+        const order = await startOrder();
+        const path = `/orders/${order.clientGeneratedId}/lines/${order.lines[0].id}/decrement`;
+        const request = { requestId: newId() };
+        const replies = together
+          ? await Promise.all([post(path, request), post(path, request)])
+          : [await post(path, request), await post(path, request)];
+        expect(replies).toEqual([
+          { status: 201, body: null },
+          { status: 201, body: null },
+        ]);
+        expect((await post(path, { requestId: newId() })).status).toBe(404);
+      }
+    });
+  });
+
+  describe('the first item of an order', () => {
+    const first = () => ({
+      clientGeneratedId: randomUUID(),
+      deviceId: `retry-${tag}`,
+      productVariantId: latteId,
+      requestId: newId(),
+    });
+
+    it('starts one order when repeated in turn or at the same moment', async () => {
+      const request = first();
+      const replies = await Promise.all(
+        Array.from({ length: 5 }, () => post('/orders', request)),
+      );
+      for (const reply of [...replies, await post('/orders', request)]) {
+        expect(reply).toEqual({ status: 201, body: replies[0]!.body });
+      }
+      expect(await quantities(request.clientGeneratedId)).toEqual({ Latte: 1 });
+      expect(await prisma.sale.count({ where: { tradingDayId: openDayId } })).toBe(1);
+    });
+
+    it('refuses another item for an order that already started', async () => {
+      const request = first();
+      await post('/orders', request);
+      const other = { ...request, productVariantId: mochaId };
+      expect(await post('/orders', other)).toEqual(reused);
+      expect(await post('/orders', { ...other, requestId: newId() })).toEqual(reused);
+      expect(await post('/orders', { ...request, clientGeneratedId: randomUUID() })).toEqual(reused);
+      expect(await quantities(request.clientGeneratedId)).toEqual({ Latte: 1 });
+    });
+
+    it('can start again under the same order ID after a discard, but not by a late repeat', async () => {
+      const request = first();
+      const started = await post('/orders', request);
+      await send(
+        'DELETE',
+        `/orders/${request.clientGeneratedId}/lines/${started.body.lines[0].id}`,
+      );
+      expect(await post('/orders', request)).toEqual(removed);
+
+      const again = await post('/orders', {
+        ...request,
+        productVariantId: mochaId,
+        requestId: newId(),
+      });
+      expect(again.status).toBe(201);
+      expect(await post('/orders', request)).toEqual(removed);
+      expect(await quantities(request.clientGeneratedId)).toEqual({ Mocha: 1 });
+    });
+
+    it('answers an older till, which sends no request ID, as before', async () => {
+      const request = { ...first(), requestId: undefined };
+      const started = await post('/orders', request);
+      expect(
+        await post('/orders', { ...request, productVariantId: mochaId }),
+      ).toEqual(started);
+    });
+  });
+});
