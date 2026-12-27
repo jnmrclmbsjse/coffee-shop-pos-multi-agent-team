@@ -93,20 +93,11 @@ function businessDate(offset: number): string {
   return new Date(base + offset * 86_400_000).toISOString().slice(0, 10);
 }
 
-/**
- * The business date exactly as `/pos/cash` renders it. Note this is NOT the same
- * format the open/close screens use (`month: 'short'` there, `'long'` here), so
- * it is derived from CashAndExpensesPage.tsx rather than shared with the #123 spec.
- */
+/** The business date exactly as `/pos/cash` renders it. */
 function cashPageDateLabel(isoDate: string): string {
   const [year, month, day] = isoDate.split('-').map(Number);
-  return new Intl.DateTimeFormat('en-PH', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'Asia/Manila',
-  }).format(new Date(Date.UTC(year!, month! - 1, day)));
+  const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+  return `${day} ${months[month! - 1]} ${year}`;
 }
 
 /** Money exactly as the screens render it (apps/web/src/reporting/format.ts). */
@@ -241,7 +232,7 @@ async function recordEntry(
 ): Promise<void> {
   await fillEntry(page, input);
   await recordButton(page).click();
-  await expect(page.locator('.staff-inventory-message.success')).toBeVisible();
+  await expect(page.locator('.pos-note.is-success')).toBeVisible();
 }
 
 function ledgerRows(page: Page): Locator {
@@ -438,7 +429,7 @@ test('rejects every invalid amount and reason without recording an entry', async
       'aria-describedby',
       'cash-amount-error',
     );
-    await expect(page.locator('.staff-inventory-message.success')).toHaveCount(0);
+    await expect(page.locator('.pos-note.is-success')).toHaveCount(0);
     expect(
       countCashMovements(),
       `the ${why} amount was recorded anyway`,
@@ -725,7 +716,7 @@ test('discards a category typed for an Expense when the type is switched before 
   // Switch away from Expense after the category was typed.
   await fillEntry(page, { type: 'Cash out' });
   await recordButton(page).click();
-  await expect(page.locator('.staff-inventory-message.success')).toBeVisible();
+  await expect(page.locator('.pos-note.is-success')).toBeVisible();
 
   const stored = readCashMovements();
   expect(stored).toHaveLength(1);
@@ -1159,7 +1150,7 @@ test('tapping Record twice records exactly one entry', async ({ page }) => {
   await inFlight.click({ force: true });
   await inFlight.click({ force: true });
 
-  await expect(page.locator('.staff-inventory-message.success')).toBeVisible();
+  await expect(page.locator('.pos-note.is-success')).toBeVisible();
 
   // Exactly one entry, exactly one row, and the drawer moved exactly once.
   expect(countCashMovements()).toBe(1);
@@ -1284,7 +1275,7 @@ test('rejects a submission when the day closed while the form was open, writing 
   await recordButton(page).click();
 
   // A clear explanation, and no success.
-  await expect(page.locator('.staff-inventory-message.success')).toHaveCount(0);
+  await expect(page.locator('.pos-note.is-success')).toHaveCount(0);
   await expect(page.locator('.staff-cash-no-day')).toBeVisible();
   await expect(page.locator('.staff-cash-no-day')).toContainText(
     'The business day closed before the entry was recorded. No entry was saved.',

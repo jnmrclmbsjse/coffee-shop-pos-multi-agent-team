@@ -695,9 +695,11 @@ describe('staff order history page', () => {
           voidReason: 'Wrong drink',
         },
       ]);
-      expect(within(card).getByText('Void', { selector: '.staff-order-status' }))
+      expect(within(card).getByText('Void', { selector: '.ui-badge' }))
         .toBeInTheDocument();
       expect(card).toHaveTextContent('Void reason: Wrong drink');
+      // The button that opened the window is gone, so focus stays on its order.
+      expect(within(card).getByRole('heading')).toHaveFocus();
       expect(within(card).queryByRole('button', { name: 'Void order' }))
         .not.toBeInTheDocument();
       expect(
@@ -725,7 +727,7 @@ describe('staff order history page', () => {
 
       expect(await within(dialog).findByText('No business day is open'))
         .toBeInTheDocument();
-      expect(within(card).getByText('Completed', { selector: '.staff-order-status' }))
+      expect(within(card).getByText('Completed', { selector: '.ui-badge' }))
         .toBeInTheDocument();
 
       await userEvent.click(
@@ -802,7 +804,7 @@ describe('staff order history page', () => {
       );
 
       expect(await within(dialog).findByText(refusal)).toBeInTheDocument();
-      expect(within(card).getByText('Completed', { selector: '.staff-order-status' }))
+      expect(within(card).getByText('Completed', { selector: '.ui-badge' }))
         .toBeInTheDocument();
     });
   });

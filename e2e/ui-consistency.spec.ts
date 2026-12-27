@@ -69,6 +69,7 @@ const STAFF_DESTINATIONS = [
  * Destinations whose *existing* business prerequisite is an open business day.
  * The story requires the prerequisite to be preserved, not invented, so this
  * list mirrors what each screen already refused to do without an open day.
+ * Close Day is not here: without an open day it shows the last closed day.
  */
 const REQUIRES_OPEN_DAY = new Set<string>([
   'Opening',
@@ -76,7 +77,6 @@ const REQUIRES_OPEN_DAY = new Set<string>([
   'Deliveries & Wastage',
   'Cash & Expenses',
   'Closing',
-  'Close Day',
 ]);
 
 const ALWAYS_AVAILABLE = STAFF_DESTINATIONS.filter(
@@ -262,6 +262,83 @@ async function hasPageOverflow(page: Page): Promise<boolean> {
     return root.scrollWidth > root.clientWidth;
   });
 }
+
+// ---- POS text and target sizes ----------------------------------------------
+
+/** Visible text under 14px and controls under 44px, as readable lines. */
+async function tooSmall(area: Locator): Promise<string[]> {
+  return area.evaluate((root) => {
+    const found: string[] = [];
+    const seen = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      // Screen-reader text is a 1px box.
+      return box.width > 1 && box.height > 1 && element.checkVisibility();
+    };
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const parent = walker.currentNode.parentElement!;
+      const text = walker.currentNode.textContent!.trim();
+      if (!text || !seen(parent)) continue;
+      const size = Number.parseFloat(getComputedStyle(parent).fontSize);
+      if (size < 14) found.push(`${size}px text "${text.slice(0, 40)}"`);
+    }
+    for (const control of root.querySelectorAll(
+      'a[href], button, input, select, textarea',
+    )) {
+      if (!seen(control)) continue;
+      const { width, height } = control.getBoundingClientRect();
+      if (Math.min(width, height) < 43.5) {
+        const name = control.textContent || control.getAttribute('name');
+        found.push(`${Math.round(width)}x${Math.round(height)} "${name}"`);
+      }
+    }
+    return found;
+  });
+}
+
+const IPAD_SIZES = [
+  { width: 1180, height: 734 },
+  { width: 820, height: 1106 },
+];
+
+/** Opening, Restock, Deliveries & Wastage and Closing join when they are redesigned. */
+const SIZED_POS_ROUTES = [
+  '/pos/order',
+  '/pos/orders',
+  '/pos/cash',
+  '/pos/open',
+  '/pos/close',
+];
+
+test.describe('POS screens at the iPad size', () => {
+  for (const dayIsOpen of [true, false]) {
+    test(`PosScreens_AtIpadSize_MeetTextAndTargetSizes, day ${
+      dayIsOpen ? 'open' : 'closed'
+    }`, async ({ page }) => {
+      resetBusinessDayWorld();
+      if (dayIsOpen) openDay();
+      await signInAsStaff(page);
+
+      for (const size of IPAD_SIZES) {
+        await page.setViewportSize(size);
+        for (const route of SIZED_POS_ROUTES) {
+          await gotoStaff(page, route);
+          const main = page.locator('#staff-main');
+          await expect(main).toBeVisible();
+          await page.waitForLoadState('networkidle');
+          await expect(main.locator('.staff-inventory-loading')).toHaveCount(0);
+          expect(
+            await tooSmall(main),
+            `${route} at ${size.width}px`,
+          ).toEqual([]);
+          expect(await hasPageOverflow(page), `${route} scrolls sideways`).toBe(
+            false,
+          );
+        }
+      }
+    });
+  }
+});
 
 // ---- staff strip: destination set, order and reachability -------------------
 
@@ -467,7 +544,7 @@ test.describe('staff POS strip — destinations with an unmet prerequisite', () 
   }) => {
     await gotoStaff(page, '/pos');
 
-    for (const label of ['Opening', 'Cash & Expenses', 'Close Day']) {
+    for (const label of ['Opening', 'Cash & Expenses', 'Closing']) {
       await staffNavItem(page, label).click({ force: true });
       await expect(page).toHaveURL(/\/pos(\/order)?$/);
     }
@@ -906,9 +983,9 @@ test.describe('reduced motion', () => {
     await assertReducedMotion(page);
     await gotoStaff(page, '/pos');
 
-    const closeDay = staffNavItem(page, 'Close Day');
-    await expect(closeDay).toHaveAttribute('aria-disabled', 'true');
-    await expect(closeDay.locator('svg.staff-nav-lock')).toHaveCount(1);
+    const closing = staffNavItem(page, 'Closing');
+    await expect(closing).toHaveAttribute('aria-disabled', 'true');
+    await expect(closing.locator('svg.staff-nav-lock')).toHaveCount(1);
     await expect(dayContext(page)).toContainText('No business day open');
   });
 

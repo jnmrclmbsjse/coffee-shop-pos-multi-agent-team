@@ -6,7 +6,6 @@ import {
   useState,
   type ChangeEvent,
 } from 'react';
-import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import {
   LineDiscountKind,
@@ -22,12 +21,14 @@ import {
   formatLinePreferences,
   formatOrderHistoryPaymentMethod,
   formatServiceType,
-  formatTimestamp,
 } from '../reporting/orderHistoryFormat';
-import { formatBusinessDate, formatMoney } from '../reporting/format';
 import { MoneyValue } from '../reporting/MoneyValue';
 import { getDeviceId } from '../auth/device';
+import { OrderStatusBadge } from '../pages/OrderStatusBadge';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
+import { Button } from '../ui/Button';
+import { Field } from '../ui/Field';
+import { formatDate, formatDateTime, formatMoney } from '../ui/format';
 import {
   getStaffOrderLedger,
   listBusinessDays,
@@ -36,6 +37,8 @@ import {
   voidOrder,
 } from './api';
 import { VoidOrderDialog } from './OrderSettlementDialogs';
+import '../staff/pos-page.css';
+import './staff-order-history.css';
 
 const STATUSES: OrderHistoryStatus[] = ['Completed', 'Parked', 'Void'];
 const PAYMENT_METHODS: OrderHistoryPaymentMethod[] = [
@@ -83,11 +86,11 @@ function defaultBusinessDay(days: BusinessDayList): string {
 
 function businessDayLabel(day: BusinessDayListItem): string {
   const status = day.status === 'OPEN' ? 'Open' : 'Closed';
-  return `${formatBusinessDate(day.businessDate)} (${status})`;
+  return `${formatDate(day.businessDate)} (${status})`;
 }
 
 function completionLabel(value: string | null): string {
-  return value ? formatTimestamp(value) : 'Not completed';
+  return value ? formatDateTime(value) : 'Not completed';
 }
 
 function discountLabel(kind: LineDiscountKind): string {
@@ -229,17 +232,12 @@ export function StaffOrderCard({
       <article aria-labelledby={`staff-order-${order.id}`}>
         <header className="staff-order-card-head">
           <div className="staff-order-title-row">
-            <h3 id={`staff-order-${order.id}`}>
+            <h3 id={`staff-order-${order.id}`} tabIndex={-1}>
               <span>Order #{order.dayOrderNumber}</span>
               {' · '}
               {customerName}
             </h3>
-            <span
-              className="staff-order-status"
-              data-status={order.status.toLowerCase()}
-            >
-              {order.status}
-            </span>
+            <OrderStatusBadge status={order.status} />
           </div>
           <dl className="staff-order-meta">
             <div>
@@ -309,20 +307,16 @@ export function StaffOrderCard({
                 {order.changeSettled ? 'Change given' : 'Change still owed'}
               </span>
               {order.changeSettledAt && (
-                <small>Handed over {formatTimestamp(order.changeSettledAt)}</small>
+                <small>Handed over {formatDateTime(order.changeSettledAt)}</small>
               )}
             </div>
             <strong>{formatMoney(order.changeOwedCents)}</strong>
             {!order.changeSettled &&
               order.status === 'Completed' &&
               onSettleChange && (
-                <button
-                  type="button"
-                  disabled={isSettling}
-                  onClick={() => onSettleChange(order)}
-                >
+                <Button busy={isSettling} onClick={() => onSettleChange(order)}>
                   {isSettling ? 'Confirming…' : 'Confirm change handed over'}
-                </button>
+                </Button>
               )}
           </div>
         )}
@@ -337,13 +331,13 @@ export function StaffOrderCard({
           <div className="staff-order-actions">
             {/* The name stays "Void order"; the description ties each button
                 to its card so a screen reader's button list can tell them apart. */}
-            <button
-              type="button"
+            <Button
+              kind="danger"
               aria-describedby={`staff-order-${order.id}`}
               onClick={() => onVoid(order)}
             >
               Void order
-            </button>
+            </Button>
           </div>
         )}
       </article>
@@ -353,7 +347,7 @@ export function StaffOrderCard({
 
 function LoadingState() {
   return (
-    <div className="staff-order-loading" aria-live="polite">
+    <div className="staff-inventory-loading" aria-live="polite">
       <span>Loading order history…</span>
       <div aria-hidden="true" />
       <div aria-hidden="true" />
@@ -363,11 +357,9 @@ function LoadingState() {
 
 function LoadError({ retry }: { retry: () => void }) {
   return (
-    <div className="staff-order-load-error" role="alert">
+    <div className="staff-inventory-blocking" role="alert">
       <p>Order history could not be loaded. Try again.</p>
-      <button type="button" onClick={retry}>
-        Try again
-      </button>
+      <Button onClick={retry}>Try again</Button>
     </div>
   );
 }
@@ -394,6 +386,8 @@ export function StaffOrderHistoryPage() {
   // One correcting ID per original order, kept across retries so a void whose
   // response was lost replays instead of failing as "already voided".
   const voidIdsRef = useRef(new Map<string, string>());
+  // A void removes the button that opened the window.
+  const voidHeadingRef = useRef<HTMLElement | null>(null);
   const paramsKey = searchParams.toString();
   const filters = useMemo(
     () => filtersFromParams(searchParams),
@@ -598,115 +592,120 @@ export function StaffOrderHistoryPage() {
   return (
     <main
       id="staff-main"
-      className="staff-inventory-workspace staff-inventory-screen staff-order-history"
+      className="staff-inventory-workspace staff-inventory-screen pos-page pos-stack staff-order-history"
     >
       <StaffPageHeading
         title="Order History"
         description="Review recorded orders for one business day and follow up change still owed."
-        badge="Order record"
       />
 
       <div className="staff-order-settlement-feedback" aria-live="polite" aria-atomic="true">
-        {settlementMessage && <p>{settlementMessage}</p>}
-        {settlementError && <p className="is-error" role="alert">{settlementError}</p>}
+        {settlementMessage && (
+          <p className="pos-note is-success">{settlementMessage}</p>
+        )}
+        {settlementError && (
+          <p className="pos-note is-danger" role="alert">
+            {settlementError}
+          </p>
+        )}
       </div>
 
       <section className="staff-order-filters" aria-labelledby="staff-order-filters-title">
-        <div className="staff-order-filter-head">
-          <h2 id="staff-order-filters-title">Find an order</h2>
-          <button
-            type="button"
-            disabled={!activeFilters}
-            onClick={clearFilters}
-          >
+        <h2 className="sr-only" id="staff-order-filters-title">
+          Find an order
+        </h2>
+        <div className="staff-order-filter-row">
+          <Field label="Business day">
+            {(control) => (
+              <select
+                {...control}
+                value={selectedDayId}
+                disabled={!days?.items.length}
+                onChange={(event) => updateSelect('day', event)}
+              >
+                {!days?.items.length && (
+                  <option value="">No business days</option>
+                )}
+                {days?.items.map((day) => (
+                  <option key={day.id} value={day.id}>
+                    {businessDayLabel(day)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field label="Status">
+            {(control) => (
+              <select
+                {...control}
+                value={filters.status}
+                onChange={(event) => updateSelect('status', event)}
+              >
+                <option value="">All</option>
+                {STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {status}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field label="Payment">
+            {(control) => (
+              <select
+                {...control}
+                value={filters.paymentMethod}
+                aria-describedby="staff-order-payment-help"
+                onChange={(event) => updateSelect('payment', event)}
+              >
+                <option value="">Any payment</option>
+                {PAYMENT_METHODS.map((method) => (
+                  <option key={method} value={method}>
+                    {method}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field label="Customer name">
+            {(control) => (
+              <input
+                {...control}
+                type="search"
+                autoComplete="off"
+                placeholder="Search name or Walk-in"
+                value={filters.search}
+                onChange={(event) =>
+                  updateParams({ search: event.target.value || undefined })
+                }
+              />
+            )}
+          </Field>
+          <Button disabled={!activeFilters} onClick={clearFilters}>
             Clear filters
-          </button>
+          </Button>
         </div>
-        <div className="staff-order-filter-grid">
-          <label>
-            <span>Business day</span>
-            <select
-              value={selectedDayId}
-              disabled={!days?.items.length}
-              onChange={(event) => updateSelect('day', event)}
-            >
-              {!days?.items.length && (
-                <option value="">No business days</option>
-              )}
-              {days?.items.map((day) => (
-                <option key={day.id} value={day.id}>
-                  {businessDayLabel(day)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Status</span>
-            <select
-              value={filters.status}
-              onChange={(event) => updateSelect('status', event)}
-            >
-              <option value="">All</option>
-              {STATUSES.map((status) => (
-                <option key={status} value={status}>{status}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Payment</span>
-            <select
-              value={filters.paymentMethod}
-              aria-describedby="staff-order-payment-help"
-              onChange={(event) => updateSelect('payment', event)}
-            >
-              <option value="">Any payment</option>
-              {PAYMENT_METHODS.map((method) => (
-                <option key={method} value={method}>{method}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Customer name</span>
-            <input
-              type="search"
-              autoComplete="off"
-              placeholder="Search name or Walk-in"
-              value={filters.search}
-              onChange={(event) =>
-                updateParams({ search: event.target.value || undefined })
-              }
-            />
-          </label>
-        </div>
-        <p id="staff-order-payment-help" className="staff-order-filter-help">
+        <p id="staff-order-payment-help" className="pos-help">
           Payment types are exclusive. Unpaid orders appear only under Any
           payment.
         </p>
-        {ledgerIsCurrent && (
-          <p className="staff-order-result-count" role="status" aria-live="polite" aria-atomic="true">
-            {ledger.orders.length} {ledger.orders.length === 1 ? 'order' : 'orders'}
-          </p>
-        )}
       </section>
 
       <aside
-        className="staff-order-guidance"
+        className="pos-note staff-order-guidance"
         aria-labelledby="staff-order-guidance-title"
         data-testid="correction-guidance"
       >
-        <div>
-          <h2 id="staff-order-guidance-title">About corrections</h2>
-          <p>
-            Corrections are made by voiding the original completed order and
-            entering the corrected order again from the order screen. Reviewing
-            or filtering history never changes an order. A completed order from
-            the business day that is open now can be voided from its card; ask
-            an administrator to void an order from an earlier day. Confirming a
-            change handover records its time without reducing the original
-            amount owed.
-          </p>
-        </div>
-        <span>Append-only follow-up</span>
+        <h2 id="staff-order-guidance-title">About corrections</h2>
+        <p>
+          Corrections are made by voiding the original completed order and
+          entering the corrected order again from the order screen. Reviewing
+          or filtering history never changes an order. A completed order from
+          the business day that is open now can be voided from its card; ask
+          an administrator to void an order from an earlier day. Confirming a
+          change handover records its time without reducing the original
+          amount owed.
+        </p>
       </aside>
 
       {daysError ? (
@@ -719,9 +718,21 @@ export function StaffOrderHistoryPage() {
         <LoadError retry={() => setLedgerAttempt((attempt) => attempt + 1)} />
       ) : (
         <section className="staff-order-ledger-region" aria-labelledby="staff-order-ledger-title">
-          <div className="staff-order-ledger-head">
-            <h2 id="staff-order-ledger-title">Orders</h2>
-            {selectedDay && <p>{businessDayLabel(selectedDay)}</p>}
+          <div className="pos-panel-head">
+            <h2 id="staff-order-ledger-title">
+              Orders{selectedDay && `, ${businessDayLabel(selectedDay)}`}
+            </h2>
+            {ledgerIsCurrent && (
+              <span
+                className="pos-help"
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                {ledger.orders.length}{' '}
+                {ledger.orders.length === 1 ? 'order' : 'orders'}
+              </span>
+            )}
           </div>
           {ledgerIsCurrent && ledger.orders.length > 0 ? (
             <ol className="staff-order-ledger">
@@ -737,6 +748,9 @@ export function StaffOrderHistoryPage() {
                     canVoid
                       ? (selectedOrder) => {
                           setVoidError(null);
+                          voidHeadingRef.current = document.getElementById(
+                            `staff-order-${selectedOrder.id}`,
+                          );
                           setVoidTarget(selectedOrder);
                         }
                       : undefined
@@ -745,7 +759,7 @@ export function StaffOrderHistoryPage() {
               ))}
             </ol>
           ) : (
-            <div className="staff-order-empty" role="status">
+            <div className="pos-empty" role="status">
               <h3>No orders to show</h3>
               <p>
                 {!days?.items.length
@@ -755,30 +769,24 @@ export function StaffOrderHistoryPage() {
                     : 'There are no recorded orders for this business day.'}
               </p>
               {activeFilters && (
-                <button type="button" onClick={clearFilters}>
-                  Clear filters
-                </button>
+                <Button onClick={clearFilters}>Clear filters</Button>
               )}
             </div>
           )}
         </section>
       )}
 
-      {/* Portalled: the screen's entry animation leaves a transform on
-          <main>, which would make it the containing block of the fixed
-          backdrop and centre the dialog on the whole ledger, off-screen. */}
-      {voidTarget &&
-        createPortal(
-          <VoidOrderDialog
-            order={voidTarget}
-            isSaving={isVoiding}
-            serverError={voidError}
-            note="Only orders from the business day that is open now can be voided here."
-            onClose={closeVoidDialog}
-            onConfirm={confirmVoid}
-          />,
-          document.body,
-        )}
+      {voidTarget && (
+        <VoidOrderDialog
+          order={voidTarget}
+          isSaving={isVoiding}
+          serverError={voidError}
+          fallbackFocusRef={voidHeadingRef}
+          note="Only orders from the business day that is open now can be voided here."
+          onClose={closeVoidDialog}
+          onConfirm={confirmVoid}
+        />
+      )}
     </main>
   );
 }

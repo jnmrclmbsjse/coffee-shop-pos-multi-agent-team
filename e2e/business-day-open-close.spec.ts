@@ -122,13 +122,8 @@ function businessDate(offset: number): string {
 /** The business date exactly as the trading-day page content renders it. */
 function businessDateLabel(isoDate: string): string {
   const [year, month, day] = isoDate.split('-').map(Number);
-  return new Intl.DateTimeFormat('en-PH', {
-    weekday: 'long',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'Asia/Manila',
-  }).format(new Date(Date.UTC(year!, month! - 1, day)));
+  const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+  return `${day} ${months[month! - 1]} ${year}`;
 }
 
 /** The business date exactly as the shared staff shell renders it. */
@@ -571,7 +566,7 @@ test('refuses to open a day when required information is missing or the float is
   // Nothing else entered: every field that IS missing is explained, "Opened by"
   // is not among them, and no day is opened.
   await openDayButton(page).click();
-  const errors = page.locator('.staff-inventory-field-error');
+  const errors = page.locator('.ui-field-error');
   await expect(errors).toHaveText([
     'Choose a business date.',
     'Choose Normal day or Peak day.',
@@ -941,7 +936,7 @@ test('requires a non-negative actual cash count and a closing staff member', asy
   // Nothing else entered: the cash count is explained, "Closed by" is not, and
   // the day stays open.
   await closeDayButton(page).click();
-  const errors = page.locator('.staff-inventory-field-error');
+  const errors = page.locator('.ui-field-error');
   await expect(errors).toHaveText(['Enter the actual cash counted.']);
   expect(readDayClosings()).toHaveLength(0);
   expect(readTradingDays()[0]!.status).toBe('OPEN');
@@ -1135,7 +1130,7 @@ test('records the closing result, including a discrepancy reason, and cannot be 
     openedBy: staff.ada.displayName,
   });
   await openDayButton(page).click();
-  await expect(page.locator('.staff-inventory-message.error')).toBeVisible();
+  await expect(page.locator('.staff-open-day-form .pos-note.is-danger')).toBeVisible();
 
   const days = readTradingDays();
   expect(days).toHaveLength(1);

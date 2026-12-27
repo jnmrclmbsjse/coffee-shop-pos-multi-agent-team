@@ -306,7 +306,7 @@ describe('staff business-day pages', () => {
 
     expect(
       screen.getByRole('button', { name: 'Opening day…' }),
-    ).toBeDisabled();
+    ).toHaveAttribute('aria-disabled', 'true');
     expect(fetchMock).toHaveBeenLastCalledWith(
       'http://localhost:3000/trading-day/open',
       expect.objectContaining({
@@ -322,7 +322,7 @@ describe('staff business-day pages', () => {
 
     finishOpen?.(response(201, { ...openDay, dayType: DayType.PEAK }));
     expect(
-      await screen.findByRole('heading', { name: 'Thursday, Jul 30, 2026' }),
+      await screen.findByRole('heading', { name: '30 Jul 2026' }),
     ).toBeInTheDocument();
   });
 
@@ -332,7 +332,7 @@ describe('staff business-day pages', () => {
     renderOpenPage();
 
     expect(
-      await screen.findByRole('heading', { name: 'Thursday, Jul 30, 2026' }),
+      await screen.findByRole('heading', { name: '30 Jul 2026' }),
     ).toBeInTheDocument();
     expect(screen.getByText('Normal day')).toBeInTheDocument();
     expect(screen.getByText('₱500.00')).toBeInTheDocument();
@@ -585,7 +585,7 @@ describe('staff business-day pages', () => {
     ).toHaveLength(0);
   });
 
-  it('lists only a cash discrepancy and gives Go back initial focus', async () => {
+  it('lists only a cash discrepancy and starts focus on the heading', async () => {
     fetchMock.mockImplementation(async (url) => {
       const path = new URL(String(url)).pathname;
       if (path === '/trading-day/current/closing-summary') {
@@ -610,7 +610,11 @@ describe('staff business-day pages', () => {
         'These discrepancies will be recorded with the close and visible to administrators in the daily reconciliation and cup / lid reports.',
       ),
     ).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Go back' })).toHaveFocus();
+    expect(
+      within(dialog).getByRole('heading', {
+        name: 'Close the day with these discrepancies?',
+      }),
+    ).toHaveFocus();
   });
 
   it('lists discrepant packaging and omits balanced cash and packaging', async () => {
@@ -649,6 +653,59 @@ describe('staff business-day pages', () => {
     expect(within(dialog).getByText('▾ Short 2')).toBeInTheDocument();
     expect(within(dialog).queryByText('16 oz Lid')).not.toBeInTheDocument();
     expect(within(dialog).queryByText('Cash in drawer')).not.toBeInTheDocument();
+  });
+
+  it('ClosingItems_WithSizes_ShowTheSizeBeforeAndAfterClosing', async () => {
+    const closing = latestClosing({
+      lines: [
+        {
+          id: 'line-id',
+          dayClosingId: 'closing-id',
+          inventoryItemId: 'cup-id',
+          itemNameSnapshot: 'Paper cup',
+          expectedQty: 15,
+          actualQty: 13,
+          varianceQty: -2,
+        },
+      ],
+    });
+    fetchMock.mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/trading-day/current/closing-summary') {
+        return response(200, closingSummary({
+          packaging: [
+            packagingRow({ itemName: 'Paper cup' }),
+            packagingRow({ inventoryItemId: 'cup-12-id', itemName: 'Paper cup' }),
+          ],
+        }));
+      }
+      if (path === '/inventory/counts/closing-sheet') {
+        return response(200, {
+          items: [
+            { id: 'cup-id', name: 'Paper cup', size: '16oz' },
+            { id: 'cup-12-id', name: 'Paper cup', size: '12oz' },
+          ],
+        });
+      }
+      if (path === '/inventory/counts/staff') return response(200, activeStaff);
+      if (path === '/trading-day/close' && init?.method === 'POST') {
+        return response(201, closing);
+      }
+      if (path === '/trading-day/latest-closing') return response(200, { closing });
+      return response(500);
+    });
+    const user = userEvent.setup();
+    renderClosePage(activeStaff[0]!.id);
+    expect(await screen.findByRole('rowheader', { name: 'Paper cup · 16oz' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'Paper cup · 12oz' })).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Actual cash counted *'), '631.00');
+    await user.click(screen.getByRole('button', { name: 'Close day' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Paper cup · 12oz')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Close day anyway' }));
+    expect(await screen.findByRole('heading', { name: 'Last closed day' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'Paper cup · 16oz' })).toBeInTheDocument();
   });
 
   it('renders an unknown packaging balance with its missing-count detail', async () => {
@@ -722,7 +779,7 @@ describe('staff business-day pages', () => {
     ).toHaveLength(0);
   });
 
-  it('dismisses with Escape or the backdrop without closing the day', async () => {
+  it('dismisses with Escape or Close, but not a press outside, without closing the day', async () => {
     fetchMock.mockImplementation(async (url) => {
       const path = new URL(String(url)).pathname;
       if (path === '/trading-day/current/closing-summary') {
@@ -743,7 +800,10 @@ describe('staff business-day pages', () => {
     await user.click(closeButton);
     const dialog = screen.getByRole('dialog');
     fireEvent.mouseDown(dialog.parentElement!);
+    expect(dialog).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(closeButton).toHaveFocus();
     expect(
       fetchMock.mock.calls.filter(
         ([url, init]) =>
@@ -776,7 +836,7 @@ describe('staff business-day pages', () => {
     expect(within(dialog).getByRole('button', { name: 'Go back' })).toBeDisabled();
     expect(
       within(dialog).getByRole('button', { name: 'Closing day…' }),
-    ).toBeDisabled();
+    ).toHaveAttribute('aria-disabled', 'true');
     const closeCalls = fetchMock.mock.calls.filter(
       ([url, init]) =>
         new URL(String(url)).pathname === '/trading-day/close' &&
@@ -898,7 +958,7 @@ describe('staff business-day pages', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Closing day…' }),
-    ).toBeDisabled();
+    ).toHaveAttribute('aria-disabled', 'true');
     const closeCall = fetchMock.mock.calls.find(
       ([url, init]) =>
         new URL(String(url)).pathname === '/trading-day/close' &&
@@ -961,7 +1021,7 @@ describe('staff business-day pages', () => {
     expect(
       await screen.findByRole('heading', { name: 'Last closed day' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('Thursday, Jul 30, 2026')).toBeInTheDocument();
+    expect(screen.getByText('30 Jul 2026')).toBeInTheDocument();
     expect(screen.getByText('Maya Santos')).toBeInTheDocument();
     expect(screen.getByText('Actual cash counted')).toBeInTheDocument();
     expect(screen.getByText('₱631.00')).toBeInTheDocument();

@@ -21,9 +21,14 @@ import {
   defaultStaffSelection,
   useSignedInStaffMemberId,
 } from '../auth/signed-in-staff';
-import { formatMoney } from '../reporting/format';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
+import { Badge } from '../ui/Badge';
+import { Button, buttonClass } from '../ui/Button';
+import { ChoiceGroup } from '../ui/ChoiceGroup';
+import { Field } from '../ui/Field';
+import { MoneyInput } from '../ui/MoneyInput';
+import { formatDate, formatMoney, formatTime } from '../ui/format';
 import {
   TradingDayApiError,
   amendCashMovement,
@@ -33,6 +38,8 @@ import {
   listActiveTradingDayStaff,
   recordCashMovement,
 } from './api';
+import '../staff/pos-page.css';
+import './cash.css';
 
 const MAX_AMOUNT_CENTS = 2_147_483_647;
 
@@ -67,17 +74,17 @@ const KIND_OPTIONS = [
   {
     value: CashMovementKind.CASH_IN,
     label: 'Cash in',
-    description: 'Adds to drawer',
+    help: 'Adds to drawer',
   },
   {
     value: CashMovementKind.CASH_OUT,
     label: 'Cash out',
-    description: 'Reduces drawer',
+    help: 'Reduces drawer',
   },
   {
     value: CashMovementKind.EXPENSE,
     label: 'Expense',
-    description: 'Reduces drawer',
+    help: 'Reduces drawer',
   },
 ] as const;
 
@@ -98,17 +105,6 @@ export function parseCashAmount(value: string): MoneyCents | null {
   return cents(amountCents);
 }
 
-function formatBusinessDate(value: string): string {
-  const [year, month, day] = value.split('-').map(Number);
-  return new Intl.DateTimeFormat('en-PH', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'Asia/Manila',
-  }).format(new Date(Date.UTC(year!, month! - 1, day)));
-}
-
 function dayTypeLabel(day: CurrentOpenBusinessDay): string {
   return day.dayType === 'PEAK' ? 'Peak day' : 'Normal day';
 }
@@ -117,14 +113,6 @@ function movementLabel(kind: CashMovementKind): string {
   if (kind === CashMovementKind.CASH_IN) return 'Cash in';
   if (kind === CashMovementKind.CASH_OUT) return 'Cash out';
   return 'Expense';
-}
-
-function recordedTime(value: string): string {
-  return new Intl.DateTimeFormat('en-PH', {
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: 'Asia/Manila',
-  }).format(new Date(value));
 }
 
 function serverFieldErrors(messages: string[]): FieldErrors {
@@ -141,10 +129,6 @@ function serverFieldErrors(messages: string[]): FieldErrors {
     }
   }
   return errors;
-}
-
-function fieldErrorId(name: keyof FieldErrors, prefix = 'cash'): string {
-  return `${prefix}-${name}-error`;
 }
 
 function focusFirstError(form: HTMLFormElement, errors: FieldErrors) {
@@ -264,30 +248,28 @@ function CashMovementLedger({
   );
   return (
     <section className="staff-cash-ledger" aria-labelledby="cash-ledger-title">
-      <div className="staff-cash-ledger-heading">
-        <div>
-          <h2 id="cash-ledger-title">Today&apos;s entries</h2>
-          <p>Newest recorded entry first. Every entry remains in the ledger.</p>
-        </div>
-        <span>{movements.length} {movements.length === 1 ? 'entry' : 'entries'}</span>
+      <div className="pos-panel-head">
+        <h2 id="cash-ledger-title">Today&apos;s entries</h2>
+        <Badge>{movements.length} {movements.length === 1 ? 'entry' : 'entries'}</Badge>
+        <p className="pos-help">Newest recorded entry first. Every entry remains in the ledger.</p>
       </div>
       {movements.length === 0 ? (
-        <div className="staff-cash-empty" role="status">
+        <div className="pos-empty staff-cash-empty" role="status">
           <h3>No cash entries yet</h3>
           <p>Cash movements and expenses recorded for this business day will appear here.</p>
         </div>
       ) : (
         <div
-          className="staff-cash-table-wrap"
+          className="pos-table-wrap staff-cash-table-wrap"
           role="region"
           aria-label="Current business day cash entries"
           tabIndex={0}
         >
-          <table>
+          <table className="pos-table">
             <thead>
               <tr>
                 <th scope="col">Type</th>
-                <th scope="col">Amount</th>
+                <th className="num" scope="col">Amount</th>
                 <th scope="col">Detail</th>
                 <th scope="col">By</th>
                 <th scope="col">Time</th>
@@ -321,29 +303,28 @@ function CashMovementLedger({
                     </span>
                     {position && <span className="staff-cash-chain-position">{position}</span>}
                   </th>
-                  <td className="staff-cash-amount">{formatMoney(movement.amountCents)}</td>
+                  <td className="num staff-cash-amount">{formatMoney(movement.amountCents)}</td>
                   <td className="staff-cash-detail">
                     <CashMovementDetail movement={movement} />
                   </td>
                   <td>{movement.recordedByNameSnapshot ?? 'Unattributed'}</td>
-                  <td>{recordedTime(movement.recordedAt)}</td>
+                  <td className="staff-cash-time">{formatTime(movement.recordedAt)}</td>
                   <td>
-                    <span className={`staff-cash-status ${isSuperseded ? 'superseded' : 'effective'}`}>
+                    <Badge tone={isSuperseded ? 'neutral' : 'success'}>
                       {isSuperseded ? 'Superseded' : 'Effective'}
-                    </span>
+                    </Badge>
                     {linkCopy && <span className="staff-cash-link-copy">{linkCopy}</span>}
                   </td>
                   <td>
-                    <button
+                    <Button
                       className="staff-cash-row-action"
-                      type="button"
                       disabled={Boolean(actionNote)}
                       aria-describedby={actionNote ? actionNoteId : undefined}
                       aria-label={actionNote ? undefined : `Amend ${movementLabel(movement.kind)} ${formatMoney(movement.amountCents)}, ${movement.description}`}
                       onClick={() => onAmend(movement)}
                     >
                       Amend
-                    </button>
+                    </Button>
                     {actionNote && <span className="staff-cash-action-note" id={actionNoteId}>{actionNote}</span>}
                   </td>
                 </tr>
@@ -369,9 +350,9 @@ function MovementValues({
   category: string | null;
 }) {
   return (
-    <dl className="staff-cash-value-grid">
+    <dl className="pos-facts">
       <div><dt>Type</dt><dd>{movementLabel(kind)}</dd></div>
-      <div><dt>Amount</dt><dd className="staff-cash-money-value">{formatMoney(amountCents)}</dd></div>
+      <div><dt>Amount</dt><dd>{formatMoney(amountCents)}</dd></div>
       <div><dt>Description</dt><dd>{description}</dd></div>
       <div><dt>Category</dt><dd>{kind === CashMovementKind.EXPENSE ? category || 'None' : 'Not applicable'}</dd></div>
     </dl>
@@ -403,102 +384,90 @@ function AmendmentEditor({
 }) {
   const categoryVisible = draft.kind === CashMovementKind.EXPENSE;
   return (
-    <section className="staff-inventory-panel staff-cash-entry-panel" aria-labelledby="cash-amend-title">
+    <section className="pos-panel pos-stack staff-cash-entry-panel" aria-labelledby="cash-amend-title">
       <header>
         <h2 id="cash-amend-title" tabIndex={-1}>Amend entry</h2>
-        <p>Enter the corrected values in full.</p>
+        <p className="pos-help">Enter the corrected values in full.</p>
       </header>
       <div className="staff-cash-original" aria-labelledby="cash-original-title">
         <h3 id="cash-original-title">Original entry, {entryReference(target.id)}</h3>
         <MovementValues {...target} />
       </div>
-      <form ref={formRef} noValidate onSubmit={onSubmit}>
-        <fieldset className="staff-cash-type">
-          <legend>Correct type <span aria-hidden="true">*</span></legend>
-          <div className="staff-cash-type-options">
-            {KIND_OPTIONS.map((option) => (
-              <label key={option.value}>
-                <input
-                  type="radio"
-                  name="kind"
-                  value={option.value}
-                  checked={draft.kind === option.value}
-                  onChange={() => onKindChange(option.value)}
-                />
-                <span>
-                  <strong>{option.label}</strong>
-                  <small>{option.description}</small>
-                  {draft.kind === option.value && <em>Selected</em>}
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+      <form ref={formRef} className="pos-stack" noValidate onSubmit={onSubmit}>
+        <div className="staff-cash-type-options">
+          <ChoiceGroup
+            name="kind"
+            legend="Correct type"
+            choices={KIND_OPTIONS}
+            value={draft.kind}
+            required
+            onChange={onKindChange}
+          />
+        </div>
 
-        <div className="staff-inventory-field">
-          <label htmlFor="cash-amend-amount">Correct amount <span className="staff-inventory-required" aria-hidden="true">*</span></label>
-          <div className="staff-cash-amount-input">
-            <span aria-hidden="true">₱</span>
-            <input
-              id="cash-amend-amount"
+        <Field
+          id="cash-amend-amount"
+          label="Correct amount"
+          required
+          help={!fieldErrors.amount && 'Enter a positive peso amount. Direction comes from the type.'}
+          error={fieldErrors.amount}
+        >
+          {(control) => (
+            <MoneyInput
+              {...control}
               name="amount"
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
               required
-              aria-required="true"
-              aria-invalid={Boolean(fieldErrors.amount)}
-              aria-describedby={fieldErrors.amount ? fieldErrorId('amount', 'cash-amend') : 'cash-amend-amount-help'}
               value={draft.amount}
               onChange={(event) => onDraftChange({ amount: event.target.value })}
             />
-          </div>
-          <p className="staff-cash-field-help" id="cash-amend-amount-help">Enter a positive peso amount. Direction comes from the type.</p>
-          {fieldErrors.amount && <p className="staff-inventory-field-error" id={fieldErrorId('amount', 'cash-amend')}>{fieldErrors.amount}</p>}
-        </div>
+          )}
+        </Field>
 
-        <div className="staff-inventory-field">
-          <label htmlFor="cash-amend-reason">Correct description <span className="staff-inventory-required" aria-hidden="true">*</span></label>
-          <textarea
-            id="cash-amend-reason"
-            name="reason"
-            required
-            aria-required="true"
-            aria-invalid={Boolean(fieldErrors.reason)}
-            aria-describedby={fieldErrors.reason ? fieldErrorId('reason', 'cash-amend') : undefined}
-            value={draft.reason}
-            onChange={(event) => onDraftChange({ reason: event.target.value })}
-          />
-          {fieldErrors.reason && <p className="staff-inventory-field-error" id={fieldErrorId('reason', 'cash-amend')}>{fieldErrors.reason}</p>}
-        </div>
+        <Field
+          id="cash-amend-reason"
+          label="Correct description"
+          required
+          error={fieldErrors.reason}
+        >
+          {(control) => (
+            <textarea
+              {...control}
+              name="reason"
+              rows={2}
+              required
+              value={draft.reason}
+              onChange={(event) => onDraftChange({ reason: event.target.value })}
+            />
+          )}
+        </Field>
 
-        <div className={`staff-cash-category-slot${categoryVisible ? ' is-visible' : ''}`} aria-hidden={!categoryVisible}>
-          {categoryVisible ? (
-            <div className="staff-inventory-field">
-              <label htmlFor="cash-amend-category">Category <span className="staff-inventory-helper">(optional)</span></label>
+        {categoryVisible ? (
+          <Field
+            id="cash-amend-category"
+            label={<>Category <span className="pos-optional">(optional)</span></>}
+            help={!fieldErrors.category && 'Category is accepted only for an expense.'}
+            error={fieldErrors.category}
+          >
+            {(control) => (
               <input
-                id="cash-amend-category"
+                {...control}
                 name="category"
                 type="text"
-                aria-invalid={Boolean(fieldErrors.category)}
-                aria-describedby={fieldErrors.category ? fieldErrorId('category', 'cash-amend') : 'cash-amend-category-help'}
                 placeholder="e.g. Supplies"
                 value={draft.category}
                 onChange={(event) => onDraftChange({ category: event.target.value })}
               />
-              <p className="staff-cash-field-help" id="cash-amend-category-help">Category is accepted only for an expense.</p>
-              {fieldErrors.category && <p className="staff-inventory-field-error" id={fieldErrorId('category', 'cash-amend')}>{fieldErrors.category}</p>}
-            </div>
-          ) : (
-            <p className="staff-cash-category-note">Category is not available for {movementLabel(draft.kind)}.</p>
-          )}
-        </div>
+            )}
+          </Field>
+        ) : (
+          <p className="pos-help">Category is not available for {movementLabel(draft.kind)}.</p>
+        )}
         <span className="sr-only" role="status" aria-live="polite">{announcement}</span>
-        <p className="staff-cash-permanence"><strong>The original stays visible.</strong> This records one linked correction. It does not edit or delete {entryReference(target.id)}.</p>
-        {message && <div className="staff-inventory-message error" role="alert"><p>{message}</p></div>}
-        <div className="staff-inventory-actions">
-          <button className="staff-inventory-button primary" type="submit">Review correction</button>
-          <button className="staff-inventory-button secondary" type="button" onClick={onCancel}>Cancel, record nothing</button>
+        <p className="pos-note"><strong>The original stays visible.</strong> This records one linked correction. It does not edit or delete {entryReference(target.id)}.</p>
+        {message && <div className="pos-note is-danger" role="alert"><p>{message}</p></div>}
+        <div className="pos-actions">
+          <Button kind="primary" type="submit">Review correction</Button>
+          <Button onClick={onCancel}>Cancel, record nothing</Button>
         </div>
       </form>
     </section>
@@ -547,10 +516,10 @@ function AmendmentReviewPanel({
     ? review.category || 'None'
     : 'Not applicable';
   return (
-    <section className="staff-inventory-panel staff-cash-review" aria-labelledby="cash-review-title">
+    <section className="pos-panel pos-stack staff-cash-review" aria-labelledby="cash-review-title">
       <header>
         <h2 id="cash-review-title" tabIndex={-1}>Review correction</h2>
-        <p role="status">Nothing has been recorded yet. Compare both records before confirming.</p>
+        <p className="pos-help" role="status">Nothing has been recorded yet. Compare both records before confirming.</p>
       </header>
       <div className="staff-cash-compare-grid">
         <section aria-labelledby="cash-review-original-title">
@@ -572,12 +541,12 @@ function AmendmentReviewPanel({
           </dl>
         </section>
       </div>
-      <p className="staff-cash-review-assurance"><strong>Confirm records one correction.</strong> The original stays in the ledger, and only the effective correction counts in totals.</p>
-      {message && <div className="staff-inventory-message error" role="alert"><p>{message}</p>{onRefresh && <button className="staff-inventory-button secondary" type="button" onClick={onRefresh}>Refresh ledger</button>}</div>}
-      <div className="staff-inventory-actions">
-        <button className="staff-inventory-button primary" type="button" disabled={isSubmitting} onClick={onConfirm}>{isSubmitting ? 'Confirming…' : 'Confirm correction'}</button>
-        <button className="staff-inventory-button secondary" type="button" disabled={isSubmitting} onClick={onEdit}>Edit corrected values</button>
-        <button className="staff-inventory-button secondary" type="button" disabled={isSubmitting} onClick={onCancel}>Cancel, record nothing</button>
+      <p className="pos-note"><strong>Confirm records one correction.</strong> The original stays in the ledger, and only the effective correction counts in totals.</p>
+      {message && <div className="pos-note is-danger pos-stack" role="alert"><p>{message}</p>{onRefresh && <div><Button onClick={onRefresh}>Refresh ledger</Button></div>}</div>}
+      <div className="pos-actions">
+        <Button kind="primary" busy={isSubmitting} onClick={onConfirm}>{isSubmitting ? 'Confirming…' : 'Confirm correction'}</Button>
+        <Button disabled={isSubmitting} onClick={onEdit}>Edit corrected values</Button>
+        <Button disabled={isSubmitting} onClick={onCancel}>Cancel, record nothing</Button>
         {isSubmitting && <span role="status">Recording one correction. Confirmation is locked to prevent duplicates.</span>}
       </div>
     </section>
@@ -593,7 +562,7 @@ function CashMovementSummary({
 }) {
   if (error || !summary) {
     return (
-      <section className="staff-cash-effective-summary is-unavailable" role="status">
+      <section className="pos-note is-warning staff-cash-effective-summary" role="status">
         <h2>Cash summary unavailable</h2>
         <p>The ledger is still available. Refresh the page to load effective cash totals.</p>
       </section>
@@ -606,12 +575,12 @@ function CashMovementSummary({
     ['Expected cash', summary.expectedCashCents],
   ] as const;
   return (
-    <section className="staff-cash-effective-summary" aria-labelledby="cash-effective-summary-title">
-      <div>
+    <section className="pos-panel staff-cash-effective-summary" aria-labelledby="cash-effective-summary-title">
+      <div className="pos-panel-head">
         <h2 id="cash-effective-summary-title">Effective cash summary</h2>
-        <p>Server totals count only the latest effective entry in each correction chain.</p>
+        <p className="pos-help">Server totals count only the latest effective entry in each correction chain.</p>
       </div>
-      <dl>
+      <dl className="pos-facts">
         {values.map(([label, value]) => (
           <div className={label === 'Expected cash' ? 'total' : undefined} key={label}>
             <dt>{label}</dt>
@@ -640,7 +609,7 @@ function NoOpenDay({
           ? 'The business day closed before the entry was recorded. No entry was saved.'
           : 'Open a business day before recording cash movements or expenses.'}
       </p>
-      <Link className="staff-inventory-button primary" to="/pos/open">
+      <Link className={buttonClass('primary')} to="/pos/open">
         Open business day
       </Link>
     </section>
@@ -977,7 +946,7 @@ export function CashAndExpensesPage() {
   const categoryVisible = kind === CashMovementKind.EXPENSE;
 
   return (
-    <main id="staff-main" className="staff-inventory-workspace staff-inventory-screen staff-cash-page">
+    <main id="staff-main" className="staff-inventory-workspace staff-inventory-screen pos-page">
       <StaffPageHeading
         title="Cash & Expenses"
         description="Record permanent drawer movements, then review the current business day ledger."
@@ -986,9 +955,9 @@ export function CashAndExpensesPage() {
       {loadError ? (
         <div className="staff-inventory-blocking" role="alert">
           <p>{loadError}</p>
-          <button className="staff-inventory-button secondary" type="button" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
+          <Button onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
             Try again
-          </button>
+          </Button>
         </div>
       ) : isLoading || businessDay === null ? (
         <div className="staff-inventory-loading" aria-live="polite">
@@ -1003,13 +972,13 @@ export function CashAndExpensesPage() {
           closedDuringAmendment={closedDuringAmendment}
         />
       ) : (
-        <>
-          <section className="staff-cash-day-context" aria-labelledby="cash-day-context-title">
+        <div className="pos-stack">
+          <section className="pos-note staff-cash-day-context" aria-labelledby="cash-day-context-title">
             <div>
               <span id="cash-day-context-title">This entry will be written to</span>
-              <strong>{formatBusinessDate(businessDay.businessDate!)}</strong>
+              <strong>{formatDate(businessDay.businessDate!)}</strong>
             </div>
-            <span>{dayTypeLabel(businessDay)}</span>
+            <Badge>{dayTypeLabel(businessDay)}</Badge>
           </section>
 
           <CashMovementSummary
@@ -1052,49 +1021,36 @@ export function CashAndExpensesPage() {
                 />
               )
             ) : (
-            <section className="staff-inventory-panel staff-cash-entry-panel" aria-labelledby="cash-entry-title">
+            <section className="pos-panel pos-stack staff-cash-entry-panel" aria-labelledby="cash-entry-title">
               <header>
                 <h2 id="cash-entry-title">Record an entry</h2>
-                <p>Entries are permanent.</p>
+                <p className="pos-help">Entries are permanent.</p>
               </header>
-              <form noValidate onSubmit={handleSubmit}>
-                <fieldset className="staff-cash-type">
-                  <legend>Type <span aria-hidden="true">*</span></legend>
-                  <div className="staff-cash-type-options">
-                    {KIND_OPTIONS.map((option) => (
-                      <label key={option.value}>
-                        <input
-                          type="radio"
-                          name="kind"
-                          value={option.value}
-                          checked={kind === option.value}
-                          disabled={isSubmitting}
-                          onChange={() => changeKind(option.value)}
-                        />
-                        <span>
-                          <strong>{option.label}</strong>
-                          <small>{option.description}</small>
-                          {kind === option.value && <em>Selected</em>}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
+              <form className="pos-stack" noValidate onSubmit={handleSubmit}>
+                <div className="staff-cash-type-options">
+                  <ChoiceGroup
+                    name="kind"
+                    legend="Type"
+                    choices={KIND_OPTIONS}
+                    value={kind}
+                    required
+                    disabled={isSubmitting}
+                    onChange={changeKind}
+                  />
+                </div>
 
-                <div className="staff-inventory-field">
-                  <label htmlFor="cash-amount">Amount <span className="staff-inventory-required" aria-hidden="true">*</span></label>
-                  <div className="staff-cash-amount-input">
-                    <span aria-hidden="true">₱</span>
-                    <input
-                      id="cash-amount"
+                <Field
+                  id="cash-amount"
+                  label="Amount"
+                  required
+                  help={!fieldErrors.amount && 'Pesos, up to two decimal places.'}
+                  error={fieldErrors.amount}
+                >
+                  {(control) => (
+                    <MoneyInput
+                      {...control}
                       name="amount"
-                      type="text"
-                      inputMode="decimal"
-                      autoComplete="off"
                       required
-                      aria-required="true"
-                      aria-invalid={Boolean(fieldErrors.amount)}
-                      aria-describedby={fieldErrors.amount ? fieldErrorId('amount') : 'cash-amount-help'}
                       placeholder="0.00"
                       value={amount}
                       disabled={isSubmitting}
@@ -1105,86 +1061,90 @@ export function CashAndExpensesPage() {
                         setSuccessMessage('');
                       }}
                     />
-                  </div>
-                  <p className="staff-cash-field-help" id="cash-amount-help">Pesos, up to two decimal places.</p>
-                  {fieldErrors.amount && <p className="staff-inventory-field-error" id={fieldErrorId('amount')}>{fieldErrors.amount}</p>}
-                </div>
+                  )}
+                </Field>
 
-                <div className="staff-inventory-field">
-                  <label htmlFor="cash-reason">Reason <span className="staff-inventory-required" aria-hidden="true">*</span></label>
-                  <textarea
-                    id="cash-reason"
-                    name="reason"
-                    required
-                    aria-required="true"
-                    aria-invalid={Boolean(fieldErrors.reason)}
-                    aria-describedby={fieldErrors.reason ? fieldErrorId('reason') : undefined}
-                    placeholder="What was this entry for?"
-                    value={reason}
-                    disabled={isSubmitting}
-                    onChange={(changeEvent) => {
-                      setReason(changeEvent.target.value);
-                      setFieldErrors((current) => ({ ...current, reason: undefined }));
-                      setFormMessage('');
-                      setSuccessMessage('');
-                    }}
-                  />
-                  {fieldErrors.reason && <p className="staff-inventory-field-error" id={fieldErrorId('reason')}>{fieldErrors.reason}</p>}
-                </div>
-
-                <div className={`staff-cash-category-slot${categoryVisible ? ' is-visible' : ''}`} aria-hidden={!categoryVisible}>
-                  <div className="staff-inventory-field">
-                    <label htmlFor="cash-category">Category <span className="staff-inventory-helper">(optional)</span></label>
-                    <input
-                      id="cash-category"
-                      name="category"
-                      type="text"
-                      disabled={!categoryVisible || isSubmitting}
-                      tabIndex={categoryVisible ? 0 : -1}
-                      aria-invalid={Boolean(fieldErrors.category)}
-                      aria-describedby={fieldErrors.category ? fieldErrorId('category') : undefined}
-                      placeholder="e.g. Supplies"
-                      value={category}
+                <Field
+                  id="cash-reason"
+                  label="Reason"
+                  required
+                  error={fieldErrors.reason}
+                >
+                  {(control) => (
+                    <textarea
+                      {...control}
+                      name="reason"
+                      rows={2}
+                      required
+                      placeholder="What was this entry for?"
+                      value={reason}
+                      disabled={isSubmitting}
                       onChange={(changeEvent) => {
-                        setCategory(changeEvent.target.value);
-                        setFieldErrors((current) => ({ ...current, category: undefined }));
+                        setReason(changeEvent.target.value);
+                        setFieldErrors((current) => ({ ...current, reason: undefined }));
                         setFormMessage('');
                         setSuccessMessage('');
                       }}
                     />
-                    {fieldErrors.category && <p className="staff-inventory-field-error" id={fieldErrorId('category')}>{fieldErrors.category}</p>}
-                  </div>
-                </div>
+                  )}
+                </Field>
 
-                <div className="staff-inventory-field">
-                  <label htmlFor="cash-recorded-by">Recorded by <span className="staff-inventory-helper">(optional)</span></label>
-                  <select
-                    id="cash-recorded-by"
-                    name="recordedBy"
-                    value={recordedBy}
-                    disabled={isSubmitting}
-                    aria-invalid={Boolean(fieldErrors.recordedBy)}
-                    aria-describedby={fieldErrors.recordedBy ? fieldErrorId('recordedBy') : undefined}
-                    onChange={(changeEvent) => {
-                      setRecordedBy(changeEvent.target.value);
-                      setFieldErrors((current) => ({ ...current, recordedBy: undefined }));
-                      setFormMessage('');
-                      setSuccessMessage('');
-                    }}
+                <div className="staff-cash-category-slot" aria-hidden={!categoryVisible}>
+                  <Field
+                    id="cash-category"
+                    label={<>Category <span className="pos-optional">(optional)</span></>}
+                    error={fieldErrors.category}
                   >
-                    <option value="">No one (Unattributed)</option>
-                    {staff.map((member) => <option key={member.id} value={member.id}>{member.displayName}</option>)}
-                  </select>
-                  {fieldErrors.recordedBy && <p className="staff-inventory-field-error" id={fieldErrorId('recordedBy')}>{fieldErrors.recordedBy}</p>}
+                    {(control) => (
+                      <input
+                        {...control}
+                        name="category"
+                        type="text"
+                        disabled={!categoryVisible || isSubmitting}
+                        placeholder="e.g. Supplies"
+                        value={category}
+                        onChange={(changeEvent) => {
+                          setCategory(changeEvent.target.value);
+                          setFieldErrors((current) => ({ ...current, category: undefined }));
+                          setFormMessage('');
+                          setSuccessMessage('');
+                        }}
+                      />
+                    )}
+                  </Field>
                 </div>
 
-                <p className="staff-cash-permanence"><strong>Permanent record.</strong> Check the amount and reason before recording. Entries cannot be edited, deleted, or undone.</p>
-                {formMessage && <div className="staff-inventory-message error" role="alert"><p>{formMessage}</p></div>}
-                {successMessage && <div className="staff-inventory-message success" role="status"><p>{successMessage}</p></div>}
-                <div className="staff-inventory-actions">
-                  <button className="staff-inventory-button primary" type="submit" disabled={isSubmitting}>
+                <Field
+                  id="cash-recorded-by"
+                  label={<>Recorded by <span className="pos-optional">(optional)</span></>}
+                  error={fieldErrors.recordedBy}
+                >
+                  {(control) => (
+                    <select
+                      {...control}
+                      name="recordedBy"
+                      value={recordedBy}
+                      disabled={isSubmitting}
+                      onChange={(changeEvent) => {
+                        setRecordedBy(changeEvent.target.value);
+                        setFieldErrors((current) => ({ ...current, recordedBy: undefined }));
+                        setFormMessage('');
+                        setSuccessMessage('');
+                      }}
+                    >
+                      <option value="">No one (Unattributed)</option>
+                      {staff.map((member) => <option key={member.id} value={member.id}>{member.displayName}</option>)}
+                    </select>
+                  )}
+                </Field>
+
+                <p className="pos-note"><strong>Permanent record.</strong> Check the amount and reason before recording. Entries cannot be edited, deleted, or undone.</p>
+                {formMessage && <div className="pos-note is-danger" role="alert"><p>{formMessage}</p></div>}
+                {successMessage && <div className="pos-note is-success" role="status"><p>{successMessage}</p></div>}
+                <div className="pos-actions">
+                  <Button kind="primary" type="submit" busy={isSubmitting}>
                     {isSubmitting ? 'Recording…' : 'Record entry'}
-                  </button>
+                  </Button>
                   {isSubmitting && <span role="status">Recording one entry. The form is locked to prevent duplicates.</span>}
                 </div>
               </form>
@@ -1196,7 +1156,7 @@ export function CashAndExpensesPage() {
               onAmend={startAmendment}
             />
           </div>
-        </>
+        </div>
       )}
     </main>
   );

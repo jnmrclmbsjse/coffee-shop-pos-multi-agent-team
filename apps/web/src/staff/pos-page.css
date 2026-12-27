@@ -1,0 +1,252 @@
+/* Parts that the day, cash and order history pages of the POS share. */
+
+.pos-page {
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-page h2,
+.pos-page h3,
+.pos-page p,
+.pos-page dl,
+.pos-page dd {
+  margin: 0;
+}
+
+.pos-page h2 {
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.pos-page h3 {
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.pos-stack {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.pos-stack > * {
+  min-width: 0;
+}
+
+.pos-panel {
+  min-width: 0;
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.pos-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.pos-panel-head h2:focus {
+  outline: none;
+}
+
+.pos-panel-head p {
+  flex-basis: 100%;
+}
+
+.pos-help {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.pos-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.pos-optional {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.pos-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pos-page .pos-note {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  background: var(--surface-subtle);
+  font-size: 14px;
+}
+
+.pos-page .pos-note.is-success {
+  border-color: color-mix(in oklab, var(--accent) 30%, var(--border));
+  color: var(--focus);
+  background: var(--success-surface);
+}
+
+.pos-page .pos-note.is-danger {
+  border-color: color-mix(in oklab, var(--danger) 34%, var(--border));
+  color: var(--danger);
+  background: var(--danger-surface);
+}
+
+.pos-page .pos-note.is-warning {
+  border-color: var(--warn-border);
+  color: var(--warn-ink);
+  background: var(--warn-surface);
+}
+
+.pos-note a {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+  font-weight: 650;
+  text-underline-offset: 3px;
+}
+
+.pos-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--muted);
+  background: var(--surface);
+  text-align: center;
+}
+
+.pos-empty > * {
+  max-width: 56ch;
+}
+
+.pos-empty :is(h2, h3) {
+  color: var(--fg);
+}
+
+/* A label over its value */
+
+.pos-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3) var(--space-5);
+}
+
+.pos-facts dt {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.pos-facts dd {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+/* A label beside its amount */
+
+.pos-amounts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-2) 0;
+}
+
+.pos-amounts > div + div {
+  border-top: 1px solid var(--border);
+}
+
+.pos-amounts dt {
+  color: var(--ink-soft);
+}
+
+.pos-amounts dt small {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.pos-amounts dd {
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.pos-amounts > .total {
+  border-top-color: var(--border-strong);
+}
+
+.pos-amounts > .total :is(dt, dd) {
+  color: var(--fg);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+/* Table */
+
+.pos-table-wrap {
+  position: relative;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.pos-table-wrap:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.pos-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.pos-table th,
+.pos-table td {
+  height: 52px;
+  padding: var(--space-1) var(--space-3);
+  border-top: 1px solid var(--border);
+  text-align: left;
+}
+
+.pos-table thead th {
+  height: 44px;
+  border-top: 0;
+  color: var(--ink-soft);
+  background: var(--surface-subtle);
+  font-weight: 650;
+}
+
+.pos-table tbody th {
+  font-weight: 650;
+}
+
+.pos-table .num {
+  font-family: inherit;
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .pos-panel {
+    padding: var(--space-4);
+  }
+
+  .pos-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
