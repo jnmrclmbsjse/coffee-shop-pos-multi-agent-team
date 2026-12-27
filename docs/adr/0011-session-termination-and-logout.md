@@ -11,6 +11,11 @@
   Also touches ADR 0007 (active cashier selection), which introduced
   device-scoped state that outlives an individual session.
 
+> **Amended 2026-12-28.** `JwtAuthGuard` now reads the account on every request.
+> A session ends when its account, or the staff member linked to it, is made
+> inactive, or when the account's role changes. §2 otherwise stands: logging out
+> does not revoke a copied token, and there is no denylist.
+
 ---
 
 ## Context

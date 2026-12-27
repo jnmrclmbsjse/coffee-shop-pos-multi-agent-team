@@ -828,7 +828,7 @@ test('no inheritance: an unlinked account signing in on the same device selects 
   await expect(cashierCard(page, linked.displayName)).toHaveCount(1);
 });
 
-test('no inheritance: an account linked to an inactive member selects no cashier', async ({
+test('no inheritance: an inactive member cannot sign in until made active again', async ({
   page,
   context,
 }) => {
@@ -848,12 +848,19 @@ test('no inheritance: an account linked to an inactive member selects no cashier
   await expectActiveCashier(page, first);
 
   await signOut(context);
-  await staffSignIn(page, deactivatedUser, 'deactivated-pass');
+  await submitStaffPassword(page, deactivatedUser, 'deactivated-pass');
 
-  await expectNoActiveCashier(page);
-  await expect(indicatorName(page)).not.toHaveText(first.displayName);
-  // The account itself still works — only the cashier attribution is withheld.
-  await expect(signedInAs(page, deactivated.displayName)).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText(
+    'We could not sign you in. Check your details and try again.',
+  );
+  await expect(page).toHaveURL(/\/staff\/sign-in(?:\?|$)/);
+  const session = await page.request.get(`${API_BASE_URL}/auth/session`);
+  expect(session.status()).toBe(401);
+
+  // The same details work again once the person is made active.
+  await setMemberActive(deactivated.id, true);
+  await staffSignIn(page, deactivatedUser, 'deactivated-pass');
+  await expectActiveCashier(page, deactivated);
 });
 
 test('switching: staff can switch from the default cashier without changing the signed-in account', async ({

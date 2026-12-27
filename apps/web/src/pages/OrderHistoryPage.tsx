@@ -53,6 +53,8 @@ function ChangeOwed({ order }: { order: OrderHistoryListItem }) {
 
   const hasSettlementState =
     order.changeOwedCents > 0 && order.changeSettled !== null;
+  // The refund for a void includes any change still owed.
+  const isSettled = order.changeSettled || order.status === 'Void';
   return (
     <span className="order-change">
       <Money
@@ -60,8 +62,8 @@ function ChangeOwed({ order }: { order: OrderHistoryListItem }) {
         subdued={order.changeOwedCents === 0}
       />
       {hasSettlementState && (
-        <small className={order.changeSettled ? '' : 'is-outstanding'}>
-          {order.changeSettled ? 'Settled' : 'Outstanding'}
+        <small className={isSettled ? '' : 'is-outstanding'}>
+          {isSettled ? 'Settled' : 'Outstanding'}
         </small>
       )}
     </span>

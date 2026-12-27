@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto';
 import {
   HttpException,
   HttpStatus,
@@ -16,14 +17,18 @@ import {
 import * as argon2 from 'argon2';
 import { CashierSelectionService } from '../sales/cashier-selection.service';
 import { UsersService } from '../users/users.service';
-import { AuthAttemptThrottleService } from './auth-attempt-throttle.service';
+import {
+  AuthAttemptThrottleService,
+  type AttemptOrigin,
+} from './auth-attempt-throttle.service';
 import {
   INVALID_CREDENTIALS_MESSAGE,
   INVALID_CASHIER_PIN_MESSAGE,
   INVALID_STAFF_CREDENTIALS_MESSAGE,
+  KNOWN_DEVICE_DAYS,
   THROTTLED_MESSAGE,
 } from './auth.constants';
-import type { AuthTokenPayload } from './auth.types';
+import type { AuthTokenPayload, SignInClient } from './auth.types';
 
 const DUMMY_PASSWORD_HASH =
   '$argon2id$v=19$m=65536,p=4,t=3$JhMQSBwJoG57ZJAQym8M4w$6/N1/P+wObGqzGAF1x3CF2WqOkOnHj2TyptxKZMgAdU';
@@ -32,9 +37,38 @@ const DUMMY_PIN_HASH =
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+/** Keeps the cookie well under the 4 KB that browsers accept. */
+const ACCOUNTS_PER_DEVICE = 20;
+
+/** A browser and the accounts that have signed in on it, newest first. */
+interface KnownDevice {
+  id: string;
+  accounts: Array<{ id: string; credentials: string }>;
+}
+
+interface Credentials {
+  id: string;
+  passwordHash: string;
+  pinHash: string | null;
+}
+
+/**
+ * Changes with the password or PIN, so replacing one also withdraws the limits
+ * of browsers that used the old one. The hashes are salted, so this reveals
+ * nothing about them.
+ */
+function credentialsMark(user: Credentials): string {
+  return createHash('sha256')
+    .update(`${user.passwordHash}|${user.pinHash ?? ''}`)
+    .digest('base64url')
+    .slice(0, 16);
+}
+
 export interface LoginResult<TResponse = LoginResponse> {
   response: TResponse;
   token: string;
+  /** Marks this browser as one that has signed in to the account. */
+  knownDeviceToken: string;
 }
 
 @Injectable()
@@ -66,29 +100,43 @@ export class AuthService {
     return this.hashStaffCredential(password);
   }
 
+  /** A replaced password or PIN must work at once, also after a block. */
+  forgetFailedAttempts(userId: string): void {
+    this.throttle.forget(this.throttle.keyForUser(userId));
+  }
+
   hashStaffPin(pin: string): Promise<string> {
     return this.hashStaffCredential(pin);
   }
 
-  async login(username: string, password: string): Promise<LoginResult> {
+  async login(
+    username: string,
+    password: string,
+    client: SignInClient,
+  ): Promise<LoginResult> {
     const user = await this.usersService.findByUsername(username);
-    const passwordHash = user?.passwordHash ?? DUMMY_PASSWORD_HASH;
+    const throttleKey = user
+      ? this.throttle.keyForUser(user.id)
+      : this.throttle.keyForUnknown('password', username);
 
-    let passwordMatches = false;
-    try {
-      passwordMatches = await argon2.verify(passwordHash, password);
-    } catch {
-      passwordMatches = false;
-    }
+    const { device, origin } = await this.beginAttempt(
+      throttleKey,
+      client,
+      user,
+    );
+    const passwordHash = user?.passwordHash ?? DUMMY_PASSWORD_HASH;
+    const passwordMatches = await this.verify(passwordHash, password);
 
     if (
       !user ||
       !passwordMatches ||
       user.role !== Role.ADMIN ||
-      !user.isActive
+      !(await this.personIsActive(user))
     ) {
+      this.logFailure('Administrator', user?.id, client.address);
       throw new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
     }
+    this.throttle.succeeded(throttleKey, origin);
 
     const authenticatedUser: AuthenticatedUser = {
       id: user.id,
@@ -104,6 +152,7 @@ export class AuthService {
     return {
       response: { user: authenticatedUser },
       token: await this.jwtService.signAsync(payload),
+      knownDeviceToken: await this.rememberDevice(device, user),
     };
   }
 
@@ -111,13 +160,18 @@ export class AuthService {
     username: string,
     password: string,
     deviceId: string,
+    client: SignInClient,
   ): Promise<LoginResult<StaffLoginResponse>> {
     const user = await this.usersService.findByUsername(username);
     const throttleKey = user
-      ? this.throttle.keyForUser(deviceId, user.id)
-      : this.throttle.keyForUnknown(deviceId, 'password', username);
+      ? this.throttle.keyForUser(user.id)
+      : this.throttle.keyForUnknown('password', username);
 
-    this.throwIfThrottled(throttleKey);
+    const { device, origin } = await this.beginAttempt(
+      throttleKey,
+      client,
+      user,
+    );
     const passwordHash = user?.passwordHash ?? DUMMY_PASSWORD_HASH;
     const passwordMatches = await this.verify(passwordHash, password);
 
@@ -125,14 +179,14 @@ export class AuthService {
       !user ||
       !passwordMatches ||
       user.role !== Role.STAFF ||
-      !user.isActive
+      !(await this.personIsActive(user))
     ) {
-      this.throttle.recordFailure(throttleKey);
+      this.logFailure('Staff', user?.id, client.address);
       throw new UnauthorizedException(INVALID_STAFF_CREDENTIALS_MESSAGE);
     }
 
-    this.throttle.reset(throttleKey);
-    const result = await this.staffLoginResult(user);
+    this.throttle.succeeded(throttleKey, origin);
+    const result = await this.staffLoginResult(user, device);
     await this.appendDefaultCashier(deviceId, user.id);
     return result;
   }
@@ -141,15 +195,20 @@ export class AuthService {
     staffId: string,
     pin: string,
     deviceId: string,
+    client: SignInClient,
   ): Promise<LoginResult<StaffLoginResponse>> {
     const user = UUID_PATTERN.test(staffId)
       ? await this.usersService.findById(staffId)
       : null;
     const throttleKey = user
-      ? this.throttle.keyForUser(deviceId, user.id)
-      : this.throttle.keyForUnknown(deviceId, 'pin', staffId);
+      ? this.throttle.keyForUser(user.id)
+      : this.throttle.keyForUnknown('pin', staffId);
 
-    this.throwIfThrottled(throttleKey);
+    const { device, origin } = await this.beginAttempt(
+      throttleKey,
+      client,
+      user,
+    );
     const pinHash = user?.pinHash ?? DUMMY_PIN_HASH;
     const pinMatches = await this.verify(pinHash, pin);
 
@@ -159,14 +218,14 @@ export class AuthService {
       !user.pinHash ||
       !pinMatches ||
       user.role !== Role.STAFF ||
-      !user.isActive
+      !(await this.personIsActive(user))
     ) {
-      this.throttle.recordFailure(throttleKey);
+      this.logFailure('Staff', user?.id, client.address);
       throw new UnauthorizedException(INVALID_STAFF_CREDENTIALS_MESSAGE);
     }
 
-    this.throttle.reset(throttleKey);
-    const result = await this.staffLoginResult(user);
+    this.throttle.succeeded(throttleKey, origin);
+    const result = await this.staffLoginResult(user, device);
     await this.appendDefaultCashier(deviceId, user.id);
     return result;
   }
@@ -174,17 +233,17 @@ export class AuthService {
   async authorizeCashierPin(
     staffMemberId: string,
     pin: unknown,
-    deviceId: string,
+    client: SignInClient,
   ): Promise<void> {
     const user = UUID_PATTERN.test(staffMemberId)
       ? await this.usersService.findByStaffMemberId(staffMemberId)
       : null;
     const suppliedPin = typeof pin === 'string' ? pin : '';
     const throttleKey = user
-      ? this.throttle.keyForUser(deviceId, user.id)
-      : this.throttle.keyForUnknown(deviceId, 'pin', staffMemberId);
+      ? this.throttle.keyForUser(user.id)
+      : this.throttle.keyForUnknown('pin', staffMemberId);
 
-    this.throwIfThrottled(throttleKey);
+    const { origin } = await this.beginAttempt(throttleKey, client, user);
     const pinHash = user?.pinHash ?? DUMMY_PIN_HASH;
     const pinMatches = await this.verify(pinHash, suppliedPin);
 
@@ -193,13 +252,13 @@ export class AuthService {
       !/^\d{4}$/.test(suppliedPin) ||
       !user.pinHash ||
       !pinMatches ||
-      !user.isActive
+      !(await this.personIsActive(user))
     ) {
-      this.throttle.recordFailure(throttleKey);
+      this.logFailure('Cashier', user?.id, client.address);
       throw new UnauthorizedException(INVALID_CASHIER_PIN_MESSAGE);
     }
 
-    this.throttle.reset(throttleKey);
+    this.throttle.succeeded(throttleKey, origin);
   }
 
   /**
@@ -236,10 +295,78 @@ export class AuthService {
     return argon2.hash(credential, { type: argon2.argon2id });
   }
 
-  private throwIfThrottled(key: string): void {
-    const retryAfterSeconds = this.throttle.retryAfterSeconds(key);
+  /** What was typed is left out: people type a password as the username. */
+  private logFailure(
+    kind: string,
+    userId: string | undefined,
+    address: string,
+  ): void {
+    this.logger.warn(
+      `${kind} sign-in failed for ${userId ?? 'an unknown account'} from ${address}`,
+    );
+  }
+
+  /** Asked only after the attempt is allowed and its password is correct. */
+  private async personIsActive(user: {
+    id: string;
+    isActive: boolean;
+  }): Promise<boolean> {
+    if (!user.isActive) return false;
+    const person = await this.usersService.findLinkedStaffMember(user.id);
+    return person?.isActive !== false;
+  }
+
+  private async readKnownDevice(
+    token: string | null,
+  ): Promise<KnownDevice | null> {
+    if (token === null) return null;
+    try {
+      const { device } = await this.jwtService.verifyAsync<{
+        device?: KnownDevice;
+      }>(token);
+      return device ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private rememberDevice(
+    device: KnownDevice | null,
+    user: Credentials,
+  ): Promise<string> {
+    const others = device?.accounts.filter(({ id }) => id !== user.id) ?? [];
+    const remembered: KnownDevice = {
+      id: device?.id ?? randomUUID(),
+      accounts: [
+        { id: user.id, credentials: credentialsMark(user) },
+        ...others,
+      ].slice(0, ACCOUNTS_PER_DEVICE),
+    };
+    return this.jwtService.signAsync(
+      { device: remembered },
+      { expiresIn: `${KNOWN_DEVICE_DAYS}d` },
+    );
+  }
+
+  private async beginAttempt(
+    key: string,
+    client: SignInClient,
+    user: Credentials | null,
+  ): Promise<{ device: KnownDevice | null; origin: AttemptOrigin }> {
+    const device = await this.readKnownDevice(client.knownDeviceToken);
+    const isKnown =
+      user !== null &&
+      device?.accounts.some(
+        ({ id, credentials }) =>
+          id === user.id && credentials === credentialsMark(user),
+      );
+    const origin = {
+      address: client.address,
+      knownDeviceId: isKnown ? device!.id : null,
+    };
+    const retryAfterSeconds = this.throttle.begin(key, origin);
     if (retryAfterSeconds === null) {
-      return;
+      return { device, origin };
     }
 
     throw new HttpException(
@@ -257,11 +384,8 @@ export class AuthService {
   }
 
   private async staffLoginResult(
-    user: {
-      id: string;
-      username: string;
-      displayName: string;
-    },
+    user: Credentials & { username: string; displayName: string },
+    device: KnownDevice | null,
   ): Promise<LoginResult<StaffLoginResponse>> {
     const authenticatedUser: StaffAuthenticatedUser = {
       id: user.id,
@@ -280,6 +404,7 @@ export class AuthService {
     return {
       response: { user: authenticatedUser },
       token: await this.jwtService.signAsync(payload),
+      knownDeviceToken: await this.rememberDevice(device, user),
     };
   }
 

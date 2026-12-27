@@ -6,6 +6,7 @@ import {
   type MouseEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { confirmLeave } from '../ui/use-leave-warning';
 import { useAuth } from './AuthContext';
 import { logout } from './api';
 
@@ -62,7 +63,7 @@ export function AdminLogoutControl() {
   const [error, setError] = useState('');
 
   const signOut = async () => {
-    if (busy) return;
+    if (busy || !confirmLeave()) return;
     setBusy(true);
     setError('');
     try {

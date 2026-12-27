@@ -16,6 +16,7 @@ import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AdminLogoutControl } from './auth/LogoutControls';
 import { SessionNotice } from './auth/SessionNotice';
 import { login } from './auth/api';
+import { signInErrorMessage } from './auth/sign-in-error';
 import { StaffSignInPage } from './StaffSignIn';
 import { CategoriesPage } from './catalog/CategoriesPage';
 import { CompensationPage } from './compensation/CompensationPage';
@@ -246,8 +247,8 @@ function SignInPage() {
       const user = await login({ username, password });
       auth.completeLogin(user);
       navigate(returnTo, { replace: true });
-    } catch {
-      setFormError(INVALID_CREDENTIALS_MESSAGE);
+    } catch (error) {
+      setFormError(signInErrorMessage(error, INVALID_CREDENTIALS_MESSAGE));
       requestAnimationFrame(() => formAlertRef.current?.focus());
     } finally {
       setIsSubmitting(false);

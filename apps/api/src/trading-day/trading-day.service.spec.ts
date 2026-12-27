@@ -180,11 +180,13 @@ describe('TradingDayService', () => {
         cashTipCents: 500,
         changeOwedCents: 100,
         changeSettledAt: null,
+        corrections: [],
       },
       {
         cashTipCents: 0,
         changeOwedCents: 900,
         changeSettledAt: new Date(),
+        corrections: [],
       },
     ]);
     prisma.cashMovement.findMany.mockResolvedValue([

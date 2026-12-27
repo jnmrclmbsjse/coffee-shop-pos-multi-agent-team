@@ -10,6 +10,11 @@ import {
 import { Prisma, type User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
+/** Prisma compares case-insensitively with ILIKE, where these are wildcards. */
+function literalUsername(username: string): string {
+  return username.trim().replace(/[\\%_]/g, '\\$&');
+}
+
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
@@ -18,7 +23,7 @@ export class UsersService {
     return this.prisma.user.findFirst({
       where: {
         username: {
-          equals: username.trim(),
+          equals: literalUsername(username),
           mode: 'insensitive',
         },
       },
@@ -26,13 +31,37 @@ export class UsersService {
   }
 
   findById(id: string): Promise<User | null> {
-    return this.prisma.user.findUnique({ where: { id } });
+    return this.prisma.user.findUnique({
+      where: { id },
+    });
   }
 
   findByStaffMemberId(staffMemberId: string): Promise<User | null> {
     return this.prisma.user.findFirst({
       where: { staffMember: { id: staffMemberId } },
     });
+  }
+
+  /**
+   * Whether a session that is already signed in may still be used. A staff
+   * login stops working as soon as its person is made inactive, and works again
+   * when they are made active. The person's own status is the only switch.
+   */
+  async sessionIsAllowed(userId: string, role: Role): Promise<boolean> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        isActive: true,
+        role: true,
+        staffMember: { select: { isActive: true } },
+      },
+    });
+    return (
+      user !== null &&
+      user.isActive &&
+      user.role === role &&
+      user.staffMember?.isActive !== false
+    );
   }
 
   findLinkedStaffMember(userId: string): Promise<{
@@ -79,7 +108,7 @@ export class UsersService {
         const existingUser = await transaction.user.findFirst({
           where: {
             username: {
-              equals: username,
+              equals: literalUsername(username),
               mode: 'insensitive',
             },
           },

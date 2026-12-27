@@ -4,6 +4,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { weekStartFor } from '@coffee-shop/shared';
+import { Prisma } from '@prisma/client';
 import { SchedulingService } from './scheduling.service';
 
 function currentWeek() {
@@ -51,7 +52,13 @@ describe('SchedulingService', () => {
       scheduleDayNote: { deleteMany: jest.fn(), createMany: jest.fn() },
     };
     const prisma = {
-      staffMember: { findMany: jest.fn().mockResolvedValue([{ id: staffId }]) },
+      staffMember: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { id: staffId, displayName: 'Anna', isActive: true },
+          ]),
+      },
       $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) =>
         callback(tx),
       ),
@@ -99,6 +106,43 @@ describe('SchedulingService', () => {
     await expect(service.saveWeek(week, value, 'admin')).rejects.toBeInstanceOf(
       ConflictException,
     );
+  });
+  it.each([
+    [
+      'a person who is no longer active',
+      [{ id: staffId, displayName: 'Anna', isActive: false }],
+      'Anna is no longer active. Set their days to Off, then save again.',
+    ],
+    [
+      'an unknown person',
+      [],
+      'Someone in this week is no longer active. Set their days to Off, then save again.',
+    ],
+  ])('refuses %s and says what to do', async (_, staff, message) => {
+    const { service, prisma } = setup();
+    prisma.staffMember.findMany.mockResolvedValue(staff);
+    const week = currentWeek();
+    await expect(
+      service.saveWeek(week, input(week), 'admin'),
+    ).rejects.toMatchObject({ status: 400, message });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+  it('says what to do when two people save the same new week at once', async () => {
+    const { service, prisma } = setup();
+    prisma.$transaction.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+        code: 'P2002',
+        clientVersion: 'test',
+      }),
+    );
+    const week = currentWeek();
+    await expect(
+      service.saveWeek(week, input(week), 'admin'),
+    ).rejects.toMatchObject({
+      status: 409,
+      message:
+        'Someone else saved this week at the same time. Save again to replace their version with yours.',
+    });
   });
   it('refuses end at or before start', async () => {
     const { service } = setup();

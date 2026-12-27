@@ -121,6 +121,10 @@ export function OrderHistoryDetailPage() {
               ...current,
               status: 'Void',
               voidReason: correction.voidReason ?? reason,
+              changeSettledAt:
+                current.changeOwedCents > 0
+                  ? (current.changeSettledAt ?? correction.recordedAt)
+                  : null,
             }
           : current,
       );
@@ -301,9 +305,15 @@ export function OrderHistoryDetailPage() {
                   <dt>Change settled</dt>
                   <dd>
                     <DetailValue
-                      unavailable={isParked || !order.changeSettledAt}
+                      unavailable={
+                        isParked ||
+                        (!order.changeSettledAt &&
+                          !(order.status === 'Void' && order.changeOwedCents > 0))
+                      }
                     >
-                      {order.changeSettledAt && formatDateTime(order.changeSettledAt)}
+                      {order.changeSettledAt
+                        ? formatDateTime(order.changeSettledAt)
+                        : 'Returned with the void'}
                     </DetailValue>
                   </dd>
                 </div>
