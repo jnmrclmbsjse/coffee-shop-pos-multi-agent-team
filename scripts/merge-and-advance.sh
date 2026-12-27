@@ -13,7 +13,9 @@
 # plus `jq`. All other Projects v2 IDs are looked up dynamically.
 set -euo pipefail
 source "$(dirname "$0")/_common.sh"
-as_human
+# Starts no agent, so it does not need the board check. Refusing here would
+# strand an approved task halfway through its label changes.
+use_human_token
 
 PR="${1:?Usage: merge-and-advance.sh <pr-number> <dev-task-issue-number>}"
 TASK="${2:?Provide the dev task issue number}"

@@ -31,6 +31,13 @@ of 0 from either CLI means only that the turn ended.
 See `prompts/_conventions.md` for the completion markers, the prompt SHA, and the
 rule-B failure posture. A marker is the durable contract; your exit code is not.
 
+## When a script refuses to start
+
+If any script exits 40 or prints `UNTRUSTED_BOARD`, stop at once and end your
+run. It is not a failure of the issue: change no labels, statuses or comments,
+do not escalate to `agent:human`, and do not look for another way to run the
+step. This overrides every failure step in your prompt, rule B included.
+
 ## Moving a card on the board
 
 Projects v2 is GraphQL-only and addressed by opaque node IDs. A hand-built call

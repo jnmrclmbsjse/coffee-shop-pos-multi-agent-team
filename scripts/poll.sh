@@ -15,6 +15,8 @@
 #
 # KILL SWITCH: `touch .poll-stop` — stops after the current dispatch finishes.
 #              Remove the file before starting again.
+#              The scripts set it themselves when they find content on the board
+#              from outside TRUSTED_GH_LOGINS (see _common.sh).
 set -uo pipefail   # deliberately no -e: a failed dispatch must not kill the loop
 
 cd "$(dirname "$0")/.." || exit 1
@@ -29,7 +31,8 @@ MAX_PER_HOUR="${MAX_PER_HOUR:-20}"
 DISCOVERY_COOLDOWN="${DISCOVERY_COOLDOWN:-14400}"   # 4h between discovery runs
 DRY_RUN="${DRY_RUN:-0}"
 
-LOG_DIR="logs"; STATE_DIR=".poll-state"; STOP_FILE=".poll-stop"
+LOG_DIR="logs"; STATE_DIR=".poll-state"; STOP_FILE="$POLL_STOP_FILE"
+export POLL_STOP_FILE   # nested scripts must set this poller's switch
 mkdir -p "$LOG_DIR" "$STATE_DIR"
 SESSION_START=$(date +%s)
 RATE_LOG="$STATE_DIR/dispatch-times"
@@ -216,6 +219,11 @@ dispatch() {
   elif (( rc == 124 )); then
     echo "    ✗ #$issue TIMED OUT after ${DISPATCH_TIMEOUT}s"
     escalate "$issue" "agent run exceeded ${DISPATCH_TIMEOUT}s" "$log" "timeout"
+  elif (( rc == UNTRUSTED_BOARD_RC )); then
+    # Outside content on the board, not this issue's fault. Undo the dispatch
+    # count; the wrapper has already set the kill switch.
+    echo "    ‼ #$issue: UNTRUSTED_BOARD: refused to start. See $log"
+    echo "$(( $(dispatches_of "$issue") - 1 ))" > "$STATE_DIR/dispatches-$issue"
   elif (( rc == 3 )) || grep -qiE 'AUTH_EXPIRED|Failed to authenticate|OAuth session expired' "$log" 2>/dev/null; then
     # MACHINE-LEVEL auth failure (dead Claude OAuth) — NOT this issue's fault.
     # require_claude_auth (rc 3) catches an already-dead session before the run;
@@ -334,6 +342,9 @@ poll_adr() {
 
   while read -r story; do
     [[ -z "$story" ]] && continue
+    # The story before this one may have run for an hour; do not act on a marker
+    # written since then.
+    board_is_trusted || return 0
     pr="$(gh issue view "$story" --json comments \
           -q '[.comments[].body] | join(" ")' 2>/dev/null \
           | grep -oE 'OD-PREPARE:adr-pr:[0-9]+' | tail -1 | grep -oE '[0-9]+$')"
@@ -353,8 +364,14 @@ poll_adr() {
       gh issue edit "$story" --remove-label blocked-on-adr >/dev/null 2>&1
       local ts log; ts="$(date +%Y%m%d-%H%M%S)"; log="$LOG_DIR/po-prepare-${story}-${ts}.log"
       echo "    → scripts/po-prepare.sh $story  (log: $log)"
-      scripts/po-prepare.sh "$story" >"$log" 2>&1 \
-        && echo "    ✓ po-prepare resumed" || echo "    ✗ po-prepare failed — see $log"
+      local rc1; scripts/po-prepare.sh "$story" >"$log" 2>&1; rc1=$?
+      if (( rc1 == UNTRUSTED_BOARD_RC )); then
+        # Put the label back, or this lane never picks the story up again.
+        gh issue edit "$story" --add-label blocked-on-adr >/dev/null 2>&1
+        echo "    ‼ #$story: UNTRUSTED_BOARD: refused to start. See $log"
+        return 0
+      fi
+      (( rc1 == 0 )) && echo "    ✓ po-prepare resumed" || echo "    ✗ po-prepare failed: see $log"
       continue
     fi
 
@@ -392,6 +409,9 @@ poll_adr() {
       if (( rc2 == 0 )); then
         echo "    ✓ revision pushed"
         rm -f "$STATE_DIR/attempts-$story"   # agent has cleared the label itself
+      elif (( rc2 == UNTRUSTED_BOARD_RC )); then
+        echo "    ‼ #$story: UNTRUSTED_BOARD: refused to start. See $log2"
+        return 0
       elif (( rc2 == 3 )) || grep -qiE 'AUTH_EXPIRED|Failed to authenticate|OAuth session expired' "$log2" 2>/dev/null; then
         # MACHINE-LEVEL auth failure (dead Claude OAuth) — NOT this story's fault.
         # Do NOT bump the cap or escalate the innocent story; halt like dispatch()
@@ -472,6 +492,11 @@ poll_discovery() {
     scripts/discovery.sh >"$log" 2>&1
   fi
   local rc=$?
+  if (( rc == UNTRUSTED_BOARD_RC )); then
+    echo "$last" > "$STATE_DIR/discovery-last"   # nothing ran; keep the cooldown
+    echo "    ‼ discovery: UNTRUSTED_BOARD: refused to start. See $log"
+    return 0
+  fi
   (( rc == 0 )) && echo "    ✓ discovery completed" || echo "    ✗ discovery failed (rc=$rc) — see $log"
 }
 
@@ -595,6 +620,9 @@ while true; do
   CYCLE=$(( CYCLE + 1 ))
   for role in "${ROLES[@]}"; do
     should_stop && cleanup
+    # Lanes act on comment markers and labels before any wrapper runs its own
+    # check, and the lane before this one may have run for an hour.
+    board_is_trusted || cleanup
     case "$role" in
       discovery) poll_discovery ;;
       adr)       poll_adr ;;

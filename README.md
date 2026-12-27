@@ -61,6 +61,15 @@ defaults to `dev`.
 | `adr` | Stories labeled `blocked-on-adr`; tracks their ADR pull request, dispatches revisions when `adr-changes-requested` is set, and unblocks the story after the ADR merges. |
 | `discovery` | Runs discovery when the backlog is empty, subject to the discovery cooldown. |
 
+**Trusted accounts.** The agents work only from a board written by the accounts
+in `TRUSTED_GH_LOGINS` (default: the owner and the dev bot). The scripts stop,
+and create `.poll-stop`, if they find other content or cannot check. The output
+says which. Delete the item on GitHub, or, if GitHub cannot delete it, read it
+and add the entry shown in the output to `TRUSTED_GH_ITEMS`. An item that is
+edited later must be accepted again. Then remove `.poll-stop` and start again.
+Also keep GitHub's interaction limit set to collaborators, and renew it before
+it expires.
+
 Common invocations:
 
 ```bash
