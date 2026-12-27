@@ -868,3 +868,16 @@ model SaleLine {
   @@index([saleId])
   @@map("sale_lines")
 }
+
+// Append-only: written in the same transaction as the save it names, so a
+// repeat of that save finds it. recordId has no relation because the record
+// may be deleted later, and a late repeat must not bring it back (ADR 0023).
+model ClientRequest {
+  id          String   @id @db.Uuid
+  operation   String
+  contentHash String   @map("content_hash")
+  recordId    String   @map("record_id") @db.Uuid
+  recordedAt  DateTime @default(now()) @map("recorded_at")
+
+  @@map("client_requests")
+}

@@ -749,6 +749,7 @@ describe('TradingDayService', () => {
     prisma.cashMovement.findUnique.mockResolvedValue({
       id: movementInput.clientGeneratedId,
       tradingDayId: day.id,
+      amendsCashMovementId: null,
       kind: CashMovementKind.EXPENSE,
       amountCents: 750,
       description: 'Cleaning supplies',
@@ -798,7 +799,6 @@ describe('TradingDayService', () => {
     prisma.cashMovement.findUnique
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ tradingDayId: day.id })
-      .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
         tradingDayId: day.id,
         tradingDay: { status: TradingDayStatus.OPEN },
@@ -876,7 +876,6 @@ describe('TradingDayService', () => {
     prisma.cashMovement.findUnique
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ tradingDayId: day.id })
-      .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
         tradingDayId: day.id,
         tradingDay: { status: TradingDayStatus.OPEN },
@@ -914,7 +913,6 @@ describe('TradingDayService', () => {
     closed.prisma.cashMovement.findUnique
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ tradingDayId: day.id })
-      .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
         tradingDayId: day.id,
         tradingDay: { status: TradingDayStatus.CLOSED },

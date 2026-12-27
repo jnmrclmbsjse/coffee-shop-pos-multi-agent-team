@@ -19,6 +19,7 @@ import {
   AddOrderLineDto,
   CompleteOrderDto,
   CreateOrderDto,
+  OrderLineStepDto,
   UpdateOrderDto,
   UpdateOrderLineDto,
   VoidOrderDto,
@@ -77,16 +78,18 @@ export class OrdersController {
   incrementLine(
     @Param('clientGeneratedId', new ParseUUIDPipe()) id: string,
     @Param('lineId', new ParseUUIDPipe()) lineId: string,
+    @Body() input: OrderLineStepDto,
   ): Promise<OrderRecord> {
-    return this.ordersService.incrementLine(id, lineId);
+    return this.ordersService.incrementLine(id, lineId, input);
   }
 
   @Post(':clientGeneratedId/lines/:lineId/decrement')
   decrementLine(
     @Param('clientGeneratedId', new ParseUUIDPipe()) id: string,
     @Param('lineId', new ParseUUIDPipe()) lineId: string,
+    @Body() input: OrderLineStepDto,
   ): Promise<OrderRecord | null> {
-    return this.ordersService.decrementLine(id, lineId);
+    return this.ordersService.decrementLine(id, lineId, input);
   }
 
   @Delete(':clientGeneratedId/lines/:lineId')
