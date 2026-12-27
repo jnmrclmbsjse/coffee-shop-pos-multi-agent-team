@@ -244,12 +244,12 @@ function deviceId(): string {
 
 /** The peso string the page renders for an integer number of cents. */
 function peso(cents: number): string {
-  const sign = cents < 0 ? '-' : '';
+  const sign = cents < 0 ? '−' : '';
   const absolute = Math.abs(cents);
   const pesos = new Intl.NumberFormat('en-PH', {
     maximumFractionDigits: 0,
   }).format(Math.trunc(absolute / 100));
-  return `₱${sign}${pesos}.${String(absolute % 100).padStart(2, '0')}`;
+  return `${sign}₱${pesos}.${String(absolute % 100).padStart(2, '0')}`;
 }
 
 async function postOk(

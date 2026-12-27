@@ -17,7 +17,7 @@ describe('reporting format helpers', () => {
   it('formats integer cents without losing sign or centavos', () => {
     expect(formatMoney(0)).toBe('₱0.00');
     expect(formatMoney(123456)).toBe('₱1,234.56');
-    expect(formatMoney(-5000)).toBe('₱-50.00');
+    expect(formatMoney(-5000)).toBe('−₱50.00');
   });
 
   it('uses the Asia/Manila shop date for the inclusive 14-date range', () => {

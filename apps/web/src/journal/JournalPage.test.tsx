@@ -148,7 +148,7 @@ describe('JournalPage', () => {
     renderPage();
 
     expect(await screen.findByRole('heading', { name: 'Rent' })).toBeInTheDocument();
-    expect(screen.getAllByText('₱-50.00')).toHaveLength(2);
+    expect(screen.getAllByText('−₱50.00')).toHaveLength(2);
     expect(screen.getByText('Negative balance')).toBeInTheDocument();
     expect(screen.getByText('₱0.00')).toBeInTheDocument();
     expect(screen.getByText('Saved ₱0.00 deposit')).toBeInTheDocument();

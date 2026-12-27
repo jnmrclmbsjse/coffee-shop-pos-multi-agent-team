@@ -49,3 +49,39 @@ A fixed-height sidebar keeps identity and sign-out controls in a non-shrinking
 footer. The navigation list owns vertical overflow and must use `min-height: 0`.
 On the mobile bottom rail, switch that same region to horizontal overflow and
 hide vertical overflow so the sign-out target remains fully visible.
+
+## Shared parts
+
+Buttons, fields, badges and windows come from `apps/web/src/ui/`. A page does not
+style its own. Their sizes and wording rules are in
+`docs/plans/consistent-screens/UI-SPEC.md`.
+
+- **Button** has three kinds: primary, secondary and danger. Use `busy` while
+  saving and `disabled` when the action is not available. `busy` keeps the
+  normal look, so the screen does not flash.
+- **Field** always shows its label. Help and error text are tied to the control.
+- **Dialog** takes focus when it opens, keeps Tab inside, closes with Esc and
+  returns focus to the button that opened it. On the POS, focus starts on the
+  heading, so the keyboard does not cover the window.
+- **Badge** always carries text. Colour is never the only cue.
+- **Dates and money** use `ui/format.ts`: `27 Dec 2026`, `Sun 27 Dec`,
+  `₱1,234.50` and `−₱100.00`. Never write a new formatter in a page.
+
+Every POS screen sits in `.staff-inventory-shell`, which makes the same parts
+larger. A page never sets a part's size itself.
+
+## Colour
+
+- White text sits on `--accent-hover` or darker, never on `--accent`. Use
+  `--on-accent` for that text, not `--surface`.
+- Mix tints in `oklab`. Mixing in `oklch` turns pale green pink.
+- Put every hover rule inside `@media (hover: hover)`. An iPad keeps the hover
+  look on the last thing tapped.
+
+## The style check
+
+`pnpm check` runs `scripts/style-check.mjs`. It compares text sizes, paddings,
+button heights and breakpoints with `scripts/style-check.json`. A new one-off
+value fails. An old value may be used less, never more: after a clean-up, run
+`node scripts/style-check.mjs --lower`. Adding a value to `allowed` changes the
+standard for every page, so the pull request must say why.

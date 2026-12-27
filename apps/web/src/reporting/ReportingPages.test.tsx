@@ -192,7 +192,7 @@ describe('reporting pages', () => {
     expect(within(rows[2]!).getByText('₱250.00')).toBeInTheDocument();
     expect(within(rows[2]!).getByText('₱150.00')).toBeInTheDocument();
     expect(within(rows[2]!).getByText('₱100.00')).toBeInTheDocument();
-    expect(within(rows[2]!).getByText('₱-20,470.00')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('−₱20,470.00')).toBeInTheDocument();
     expect(
       screen.getByText(/Trading days are ordered from newest to oldest/),
     ).toBeInTheDocument();

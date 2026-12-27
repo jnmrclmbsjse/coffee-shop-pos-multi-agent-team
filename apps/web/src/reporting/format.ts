@@ -1,5 +1,7 @@
 import type { RestockStatus, StockLevel } from '@coffee-shop/shared';
 
+export { formatMoney } from '../ui/format';
+
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 const COUNT_FORMATTER = new Intl.NumberFormat('en-PH', {
@@ -23,16 +25,6 @@ const RESTOCK_STATUS_LABELS: Record<RestockStatus, string> = {
   BELOW_PAR: 'Below par',
   ENOUGH: 'Enough',
 };
-
-export function formatMoney(cents: number): string {
-  const absoluteCents = Math.abs(cents);
-  const pesos = Math.trunc(absoluteCents / 100);
-  const centavos = String(absoluteCents % 100).padStart(2, '0');
-  const groupedPesos = new Intl.NumberFormat('en-PH', {
-    maximumFractionDigits: 0,
-  }).format(pesos);
-  return `₱${cents < 0 ? '-' : ''}${groupedPesos}.${centavos}`;
-}
 
 export function formatQuantity(quantity: number): string {
   return new Intl.NumberFormat('en-PH', {

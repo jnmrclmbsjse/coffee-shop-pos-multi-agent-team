@@ -9,7 +9,7 @@ import {
 } from '@coffee-shop/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon, Notice } from '../catalog/components';
-import { trapDialogFocus } from '../journal/dialog';
+import { Dialog } from '../ui/Dialog';
 import { shopDate } from '../reporting/format';
 import { listStaffMembers } from '../staff/api';
 import { getScheduleWeek, saveScheduleWeek } from './api';
@@ -99,13 +99,6 @@ export function SchedulePage() {
       alive = false;
     };
   }, [weekStart]);
-  useEffect(() => {
-    if (fallback)
-      requestAnimationFrame(() => {
-        fallbackRef.current?.focus();
-        fallbackRef.current?.select();
-      });
-  }, [fallback]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -264,10 +257,6 @@ export function SchedulePage() {
       fallbackOpenerRef.current = opener;
       setFallback(text);
     }
-  }
-  function closeFallback() {
-    setFallback('');
-    fallbackOpenerRef.current?.focus();
   }
   function copy(day: ScheduleDayView, opener: HTMLElement) {
     return copyText(formatScheduleDayMessage(day), day.date, opener);
@@ -526,43 +515,23 @@ export function SchedulePage() {
         </div>
       )}
       {fallback && (
-        <div className="inventory-modal-backdrop">
-          <section
-            className="inventory-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="schedule-copy-title"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') closeFallback();
-              else trapDialogFocus(event);
-            }}
-          >
-            <div className="inventory-modal-head">
-              <div>
-                <h2 id="schedule-copy-title">Copy schedule message</h2>
-                <p>
-                  This browser blocked the copy. Copy the selected text instead.
-                </p>
-              </div>
-              <button
-                className="catalog-button small"
-                type="button"
-                onClick={closeFallback}
-              >
-                Close
-              </button>
-            </div>
-            <div className="catalog-field schedule-copy-text">
-              <textarea
-                ref={fallbackRef}
-                aria-label="Schedule message"
-                readOnly
-                value={fallback}
-                rows={10}
-              />
-            </div>
-          </section>
-        </div>
+        <Dialog
+          title="Copy schedule message"
+          description="This browser blocked the copy. Copy the selected text instead."
+          initialFocusRef={fallbackRef}
+          returnFocusRef={fallbackOpenerRef}
+          onClose={() => setFallback('')}
+        >
+          <textarea
+            ref={fallbackRef}
+            className="ui-control"
+            aria-label="Schedule message"
+            readOnly
+            value={fallback}
+            rows={10}
+            onFocus={(event) => event.currentTarget.select()}
+          />
+        </Dialog>
       )}
     </main>
   );

@@ -1,0 +1,61 @@
+import { useId, type ReactNode } from 'react';
+
+export interface FieldControlProps {
+  id: string;
+  className: string;
+  'aria-describedby': string | undefined;
+  'aria-invalid': true | undefined;
+}
+
+/** A visible label, the control, then help and error text tied to it. */
+export function Field({
+  label,
+  help,
+  error,
+  required = false,
+  className = '',
+  children,
+}: {
+  label: ReactNode;
+  help?: ReactNode;
+  error?: ReactNode;
+  required?: boolean;
+  className?: string;
+  children: (control: FieldControlProps) => ReactNode;
+}) {
+  const id = useId();
+  const helpId = `${id}-help`;
+  const errorId = `${id}-error`;
+  const describedBy =
+    [help && helpId, error && errorId].filter(Boolean).join(' ') || undefined;
+
+  return (
+    <div className={`ui-field ${className}`.trim()}>
+      <label htmlFor={id}>
+        {label}
+        {required && (
+          <span className="ui-field-required" aria-hidden="true">
+            {' '}
+            *
+          </span>
+        )}
+      </label>
+      {children({
+        id,
+        className: 'ui-control',
+        'aria-describedby': describedBy,
+        'aria-invalid': error ? true : undefined,
+      })}
+      {help && (
+        <p className="ui-field-help" id={helpId}>
+          {help}
+        </p>
+      )}
+      {error && (
+        <p className="ui-field-error" id={errorId} role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

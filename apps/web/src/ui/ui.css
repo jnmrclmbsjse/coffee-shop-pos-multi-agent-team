@@ -1,0 +1,326 @@
+/*
+ * Shared parts. The contract is docs/plans/consistent-screens/UI-SPEC.md and the
+ * rules are docs/design/ui-invariants.md. Colours come from tokens only.
+ *
+ * Every POS screen sits in .staff-inventory-shell, which makes the same parts
+ * larger for touch. A page never sets a part's size itself.
+ */
+
+:root {
+  --on-accent: oklch(100% 0 0);
+  --scrim: oklch(18% 0.02 240 / 0.52);
+  --ui-control-height: 44px;
+  --ui-control-large: 44px;
+  --ui-control-text: 14px;
+  --ui-button-text: 15px;
+  --ui-label-text: 13px;
+  --ui-badge-text: 13px;
+}
+
+/* Safari zooms the page when a field under 16px takes focus. */
+@media (pointer: coarse) {
+  :root {
+    --ui-control-text: 16px;
+  }
+}
+
+.staff-inventory-shell {
+  --ui-control-height: 48px;
+  --ui-control-large: 56px;
+  --ui-control-text: 16px;
+  --ui-label-text: 14px;
+  --ui-badge-text: 14px;
+}
+
+/* Button */
+
+.ui-button {
+  min-height: var(--ui-control-height);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+  background: var(--surface);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--ui-button-text);
+  font-weight: 650;
+  line-height: 1.2;
+  text-decoration: none;
+}
+
+.ui-button svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ui-button.is-large {
+  min-height: var(--ui-control-large);
+}
+
+.ui-button.is-primary {
+  border-color: var(--accent-pressed);
+  color: var(--on-accent);
+  background: var(--accent-hover);
+}
+
+.ui-button.is-danger {
+  border-color: var(--danger);
+  color: var(--on-accent);
+  background: var(--danger);
+}
+
+@media (hover: hover) {
+  .ui-button:hover {
+    border-color: var(--muted);
+    background: var(--surface-subtle);
+  }
+
+  .ui-button.is-primary:hover {
+    border-color: var(--accent-pressed);
+    background: var(--accent-pressed);
+  }
+
+  .ui-button.is-danger:hover {
+    border-color: var(--danger);
+    background: color-mix(in oklab, var(--danger) 86%, black);
+  }
+}
+
+.ui-button:active {
+  background: var(--surface-subtle);
+}
+
+.ui-button.is-primary:active {
+  background: var(--accent-pressed);
+}
+
+.ui-button.is-danger:active {
+  background: color-mix(in oklab, var(--danger) 86%, black);
+}
+
+/* Last, and as specific as the kinds, so no kind keeps its colour. */
+.ui-button:disabled,
+.ui-button.is-primary:disabled,
+.ui-button.is-danger:disabled {
+  border-color: var(--border);
+  color: var(--muted);
+  background: var(--surface-subtle);
+  cursor: not-allowed;
+}
+
+.ui-button:focus-visible,
+.ui-dialog-close:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Field */
+
+.ui-field {
+  min-width: 0;
+}
+
+.ui-field > label {
+  display: block;
+  margin-bottom: var(--space-1);
+  color: var(--ink-soft);
+  font-size: var(--ui-label-text);
+  font-weight: 650;
+}
+
+.ui-field-required {
+  color: var(--danger);
+}
+
+.ui-control {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--ui-control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+  background-color: var(--surface);
+  font: inherit;
+  font-size: var(--ui-control-text);
+}
+
+textarea.ui-control {
+  padding: var(--space-3);
+  line-height: 1.4;
+}
+
+.ui-control:focus-visible {
+  border-color: var(--focus);
+  outline: 3px solid color-mix(in oklab, var(--focus) 30%, transparent);
+  outline-offset: 0;
+}
+
+.ui-control[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.ui-control:disabled {
+  color: var(--muted);
+  background-color: var(--surface-subtle);
+}
+
+.ui-field-help,
+.ui-field-error {
+  margin: var(--space-1) 0 0;
+  font-size: var(--ui-label-text);
+}
+
+.ui-field-help {
+  color: var(--muted);
+}
+
+.ui-field-error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* Badge */
+
+.ui-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  background: var(--surface-subtle);
+  font-size: var(--ui-badge-text);
+  font-weight: 650;
+  line-height: 1.7;
+  white-space: nowrap;
+}
+
+.ui-badge.is-success {
+  border-color: color-mix(in oklab, var(--accent) 40%, var(--border));
+  color: var(--focus);
+  background: var(--success-surface);
+}
+
+.ui-badge.is-warning {
+  border-color: var(--warn-border);
+  color: var(--warn-ink);
+  background: var(--warn-surface);
+}
+
+.ui-badge.is-danger {
+  border-color: color-mix(in oklab, var(--danger) 40%, var(--border));
+  color: var(--danger);
+  background: var(--danger-surface);
+}
+
+.ui-badge.is-information {
+  border-color: var(--promotion-border);
+  color: var(--promotion-ink);
+  background: var(--promotion-surface);
+}
+
+/* Window */
+
+.ui-dialog-backdrop {
+  position: fixed;
+  z-index: var(--z-modal-backdrop);
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: var(--scrim);
+}
+
+.ui-dialog {
+  width: min(520px, 100%);
+  max-height: calc(100dvh - var(--space-8));
+  overflow-y: auto;
+  border-radius: var(--radius-md);
+  color: var(--fg);
+  background: var(--surface);
+}
+
+.ui-dialog.is-wide {
+  width: min(760px, 100%);
+}
+
+.ui-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-5) 0;
+}
+
+.ui-dialog-head h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.ui-dialog-head h2:focus {
+  outline: none;
+}
+
+.ui-dialog-head p {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.ui-dialog-close {
+  width: var(--ui-control-height);
+  height: var(--ui-control-height);
+  display: grid;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.ui-dialog-close svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.ui-dialog-body {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+
+.ui-dialog-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.ui-dialog-start-action {
+  margin-right: auto;
+}

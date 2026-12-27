@@ -131,14 +131,14 @@ interface PayslipPayload {
  * a rounding bug from `formatMoney`.
  */
 function peso(totalCents: number): string {
-  const sign = totalCents < 0 ? '-' : '';
+  const sign = totalCents < 0 ? '−' : '';
   const absolute = Math.abs(totalCents);
   const centavos = String(absolute % 100).padStart(2, '0');
   const pesos = String(Math.trunc(absolute / 100)).replace(
     /\B(?=(\d{3})+(?!\d))/g,
     ',',
   );
-  return `₱${sign}${pesos}.${centavos}`;
+  return `${sign}₱${pesos}.${centavos}`;
 }
 
 function escapeRegExp(value: string): string {

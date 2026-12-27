@@ -1,0 +1,69 @@
+/** The one place that turns stored values into the text people read. */
+
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const SHOP_TIME_ZONE = 'Asia/Manila';
+const PESOS = new Intl.NumberFormat('en-PH', { maximumFractionDigits: 0 });
+
+/** `₱1,234.50`, and `−₱100.00` with a true minus sign in front. */
+export function formatMoney(cents: number): string {
+  const absolute = Math.abs(cents);
+  const centavos = String(absolute % 100).padStart(2, '0');
+  const pesos = PESOS.format(Math.trunc(absolute / 100));
+  return `${cents < 0 ? '−' : ''}₱${pesos}.${centavos}`;
+}
+
+/** `₱99` for a whole peso price, `₱99.50` otherwise. For size buttons. */
+export function formatPrice(cents: number): string {
+  return formatMoney(cents).replace(/\.00$/, '');
+}
+
+/** Midnight UTC is 8 AM in the shop, so the calendar day never shifts. */
+function calendarDate(isoDate: string): Date | null {
+  if (!ISO_DATE_PATTERN.test(isoDate)) return null;
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** en-GB writes "Sept"; every other month has three letters. */
+function parts(date: Date, options: Intl.DateTimeFormatOptions) {
+  const found = new Intl.DateTimeFormat('en-GB', {
+    ...options,
+    timeZone: SHOP_TIME_ZONE,
+  }).formatToParts(date);
+  return (type: Intl.DateTimeFormatPartTypes) =>
+    (found.find((part) => part.type === type)?.value ?? '').replace(
+      'Sept',
+      'Sep',
+    );
+}
+
+/** `27 Dec 2026`. Text that is not a date comes back unchanged. */
+export function formatDate(isoDate: string): string {
+  const date = calendarDate(isoDate);
+  if (!date) return isoDate;
+  const part = parts(date, { day: 'numeric', month: 'short', year: 'numeric' });
+  return `${part('day')} ${part('month')} ${part('year')}`;
+}
+
+/** `Sun 27 Dec`, for headers and day columns. */
+export function formatDay(isoDate: string): string {
+  const date = calendarDate(isoDate);
+  if (!date) return isoDate;
+  const part = parts(date, { weekday: 'short', day: 'numeric', month: 'short' });
+  return `${part('weekday')} ${part('day')} ${part('month')}`;
+}
+
+/** `27 Dec 2026, 7:10 PM` in shop time. */
+export function formatDateTime(timestamp: string): string {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return timestamp;
+  const part = parts(date, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+  return `${part('day')} ${part('month')} ${part('year')}, ${part('hour')}:${part('minute')} ${part('dayPeriod').toUpperCase()}`;
+}
