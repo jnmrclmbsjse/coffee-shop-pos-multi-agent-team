@@ -1,13 +1,19 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type DragEvent,
-  type FormEvent,
-} from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CountMethod, type StockCategorySummary } from '@coffee-shop/shared';
 import { Link } from 'react-router-dom';
-import { Icon, LoadingRows, Notice, StateBadge, Switch } from '../catalog/components';
+import { StateBadge } from '../catalog/components';
+import { Button, buttonClass } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { DataTable, EmptyState } from '../ui/DataTable';
+import { Dialog } from '../ui/Dialog';
+import { Field } from '../ui/Field';
+import { FilterBar, ResultCount } from '../ui/FilterBar';
+import { Icon } from '../ui/Icon';
+import { Notice } from '../ui/Notice';
+import { PageHeader } from '../ui/PageHeader';
+import { Panel } from '../ui/Panel';
+import { Switch } from '../ui/Switch';
+import { Tabs, useTab } from '../ui/Tabs';
 import {
   createStockCategory,
   deleteStockCategory,
@@ -17,9 +23,9 @@ import {
   reorderStockCategories,
   updateStockCategory,
 } from './api';
+import './inventory.css';
 
 type BooleanFilter = 'all' | 'true' | 'false';
-type InventoryTab = 'items' | 'categories';
 
 interface CategoryDraft {
   id?: string;
@@ -48,7 +54,7 @@ function moveItem<T>(items: T[], from: number, to: number): T[] {
 }
 
 export function InventoryPage() {
-  const [tab, setTab] = useState<InventoryTab>('items');
+  const [tab, setTab] = useTab(['items', 'categories']);
   const [categories, setCategories] = useState<StockCategorySummary[]>([]);
   const [items, setItems] = useState<Awaited<ReturnType<typeof listInventoryItems>>>([]);
   const [search, setSearch] = useState('');
@@ -64,10 +70,14 @@ export function InventoryPage() {
   const [notice, setNotice] = useState('');
   const [categoryDraft, setCategoryDraft] = useState<CategoryDraft | null>(null);
   const [categoryErrors, setCategoryErrors] = useState<Record<string, string>>({});
+  const [saveError, setSaveError] = useState('');
   const [savingCategory, setSavingCategory] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const [updatingCategoryId, setUpdatingCategoryId] = useState('');
   const [draggedId, setDraggedId] = useState('');
   const categoryNameRef = useRef<HTMLInputElement>(null);
+  const categoryWeightRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     document.title = 'Inventory · UCM Coffee Studio';
@@ -107,16 +117,6 @@ export function InventoryPage() {
     };
   }, [active, categoryId, countMethod, critical, debouncedSearch, reconciled]);
 
-  useEffect(() => {
-    if (!categoryDraft) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !savingCategory) setCategoryDraft(null);
-    };
-    document.addEventListener('keydown', closeOnEscape);
-    requestAnimationFrame(() => categoryNameRef.current?.focus());
-    return () => document.removeEventListener('keydown', closeOnEscape);
-  }, [categoryDraft, savingCategory]);
-
   async function loadCategories() {
     setLoadingCategories(true);
     try {
@@ -130,6 +130,7 @@ export function InventoryPage() {
 
   function openCategory(category?: StockCategorySummary) {
     setCategoryErrors({});
+    setSaveError('');
     setPageError('');
     setCategoryDraft(
       category
@@ -158,10 +159,13 @@ export function InventoryPage() {
       errors.sortWeight = 'Enter a whole-number sort weight.';
     }
     setCategoryErrors(errors);
-    if (Object.keys(errors).length > 0) return;
+    if (Object.keys(errors).length > 0) {
+      (errors.name ? categoryNameRef : categoryWeightRef).current?.focus();
+      return;
+    }
 
     setSavingCategory(true);
-    setPageError('');
+    setSaveError('');
     try {
       const input = { name, sortWeight, active: categoryDraft.active };
       const saved = categoryDraft.id
@@ -178,7 +182,7 @@ export function InventoryPage() {
       if (message.toLocaleLowerCase('en-US').includes('name')) {
         setCategoryErrors({ name: message });
       } else {
-        setPageError(message);
+        setSaveError(message);
       }
     } finally {
       setSavingCategory(false);
@@ -188,19 +192,19 @@ export function InventoryPage() {
   async function removeCategory() {
     if (!categoryDraft?.id || savingCategory) return;
     setSavingCategory(true);
-    setPageError('');
+    setDeleteError('');
     try {
       await deleteStockCategory(categoryDraft.id);
+      setConfirmingDelete(false);
       setCategoryDraft(null);
       setNotice(`${categoryDraft.name} was deleted.`);
       await loadCategories();
     } catch (error) {
-      setCategoryErrors({
-        delete:
-          error instanceof InventoryApiError
-            ? error.messages.join(' ')
-            : 'The category could not be deleted. Try again.',
-      });
+      setDeleteError(
+        error instanceof InventoryApiError
+          ? error.messages.join(' ')
+          : 'The category could not be deleted. Try again.',
+      );
     } finally {
       setSavingCategory(false);
     }
@@ -274,77 +278,99 @@ export function InventoryPage() {
   }
 
   return (
-    <main className="catalog-page inventory-page">
-      <div className="catalog-page-head">
-        <div>
-          <h1>Inventory</h1>
-          <p>Manage stock definitions, counting rules, and restock thresholds.</p>
-        </div>
-        {tab === 'items' ? (
-          <Link className="catalog-button primary" to="/inventory/items/new">
-            <Icon name="plus" />
-            Add stock item
-          </Link>
-        ) : (
-          <button className="catalog-button primary" onClick={() => openCategory()}>
-            <Icon name="plus" />
-            Create category
-          </button>
-        )}
-      </div>
-
-      <div className="inventory-tabs" role="tablist" aria-label="Inventory sections">
-        <button
-          role="tab"
-          aria-selected={tab === 'items'}
-          onClick={() => setTab('items')}
-        >
-          Stock items
-        </button>
-        <button
-          role="tab"
-          aria-selected={tab === 'categories'}
-          onClick={() => setTab('categories')}
-        >
-          Categories
-        </button>
-      </div>
+    <main className="ui-page">
+      <PageHeader
+        title="Inventory"
+        help="Manage stock definitions, counting rules, and restock thresholds."
+        actions={
+          tab === 'items' ? (
+            <Link
+              className={buttonClass('primary')}
+              to="/inventory/items/new"
+            >
+              <Icon name="plus" />
+              Add stock item
+            </Link>
+          ) : (
+            <Button kind="primary" onClick={() => openCategory()}>
+              <Icon name="plus" />
+              Create category
+            </Button>
+          )
+        }
+      />
+      <Tabs
+        label="Inventory sections"
+        tabs={[
+          { value: 'items', label: 'Stock items' },
+          { value: 'categories', label: 'Categories' },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
 
       {pageError && <Notice tone="danger" title={pageError} />}
       {notice && !pageError && <Notice tone="success" title={notice} />}
 
       {tab === 'items' ? (
-        <section className="catalog-panel" aria-labelledby="stock-items-heading">
-          <div className="inventory-filters">
-            <div className="search-control">
-              <label className="sr-only" htmlFor="inventory-search">Search stock items</label>
-              <Icon name="search" />
-              <input
-                id="inventory-search"
-                placeholder="Search by item name"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <label>
-              <span>Category</span>
-              <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
-                <option value="">All categories</option>
-                {categories.map((category) => (
-                  <option key={category.id} value={category.id}>{category.name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>Count method</span>
-              <select value={countMethod} onChange={(event) => setCountMethod(event.target.value)}>
-                <option value="">All methods</option>
-                <option value={CountMethod.QUANTITY}>Quantity</option>
-                <option value={CountMethod.LEVEL}>Level</option>
-              </select>
-            </label>
-            <FilterSelect label="Reconciled" value={reconciled} onChange={setReconciled} />
-            <FilterSelect label="Critical" value={critical} onChange={setCritical} />
+        <>
+          <FilterBar
+            label="Filter stock items"
+            actions={
+              hasFilters && <Button onClick={clearFilters}>Clear filters</Button>
+            }
+          >
+            <Field id="inventory-search" label="Item name" className="is-search">
+              {(control) => (
+                <input
+                  {...control}
+                  type="search"
+                  autoComplete="off"
+                  placeholder="Search by item name"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              )}
+            </Field>
+            <Field label="Category">
+              {(control) => (
+                <select
+                  {...control}
+                  value={categoryId}
+                  onChange={(event) => setCategoryId(event.target.value)}
+                >
+                  <option value="">All</option>
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            <Field label="Count method" className="is-short">
+              {(control) => (
+                <select
+                  {...control}
+                  value={countMethod}
+                  onChange={(event) => setCountMethod(event.target.value)}
+                >
+                  <option value="">All</option>
+                  <option value={CountMethod.QUANTITY}>Quantity</option>
+                  <option value={CountMethod.LEVEL}>Level</option>
+                </select>
+              )}
+            </Field>
+            <FilterSelect
+              label="Reconciled"
+              value={reconciled}
+              onChange={setReconciled}
+            />
+            <FilterSelect
+              label="Critical"
+              value={critical}
+              onChange={setCritical}
+            />
             <FilterSelect
               label="Status"
               value={active}
@@ -352,254 +378,335 @@ export function InventoryPage() {
               falseLabel="Inactive"
               onChange={setActive}
             />
-          </div>
-          <div className="results-meta">
-            <span>
-              {loadingItems ? 'Loading stock items' : `${items.length} ${items.length === 1 ? 'item' : 'items'}`}
-            </span>
-            {hasFilters && (
-              <button className="inventory-clear-filters" onClick={clearFilters}>
-                Clear filters
-              </button>
-            )}
-          </div>
-          <div className="catalog-table-wrap">
-            <table className="catalog-table inventory-items-table">
-              <thead>
-                <tr>
-                  <th scope="col">Item</th>
-                  <th scope="col">Category</th>
-                  <th scope="col">Unit</th>
-                  <th scope="col">Size</th>
-                  <th scope="col">Count method</th>
-                  <th scope="col">Reconciled</th>
-                  <th scope="col">Critical</th>
-                  <th scope="col">Status</th>
-                  <th scope="col"><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {loadingItems ? (
-                  <LoadingRows columns={9} />
-                ) : items.length === 0 ? (
-                  <tr>
-                    <td colSpan={9}>
-                      <div className="catalog-empty">
-                        <Icon name="box" />
-                        <h3>{hasFilters ? 'No items match these filters' : 'No stock items yet'}</h3>
-                        <p>
-                          {hasFilters
-                            ? 'Clear filters or change a selection to see more items.'
-                            : 'Add the first item to configure inventory counting.'}
-                        </p>
-                        {hasFilters ? (
-                          <button className="catalog-button" onClick={clearFilters}>Clear filters</button>
-                        ) : (
-                          <Link className="catalog-button" to="/inventory/items/new">Add stock item</Link>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
+          </FilterBar>
+          <ResultCount busy={loadingItems && items.length > 0}>
+            {loadingItems && items.length === 0
+              ? 'Loading stock items…'
+              : `${items.length} ${items.length === 1 ? 'item' : 'items'}`}
+          </ResultCount>
+          <Panel>
+            <DataTable
+              label="Stock items"
+              className="inventory-items-table"
+              stacked
+              loading={loadingItems}
+              rows={items}
+              rowKey={(item) => item.id}
+              empty={
+                hasFilters ? (
+                  <EmptyState title="No items match these filters">
+                    <p>Clear filters or change a selection to see more items.</p>
+                  </EmptyState>
                 ) : (
-                  items.map((item) => (
-                    <tr key={item.id}>
-                      <td data-label="Item"><strong>{item.name}</strong></td>
-                      <td data-label="Category">{item.category.name}</td>
-                      <td data-label="Unit">{item.unit}</td>
-                      <td data-label="Size">{item.size || 'Not set'}</td>
-                      <td data-label="Count method">
-                        {item.countMethod === CountMethod.QUANTITY ? 'Quantity' : 'Level'}
-                      </td>
-                      <td data-label="Reconciled">
-                        <StateBadge active={item.reconciled} trueLabel="Yes" falseLabel="No" />
-                      </td>
-                      <td data-label="Critical">
-                        <StateBadge active={item.critical} trueLabel="Yes" falseLabel="No" />
-                      </td>
-                      <td data-label="Status">
-                        <StateBadge active={item.active} trueLabel="Active" falseLabel="Inactive" />
-                      </td>
-                      <td data-label="Actions" className="table-action">
-                        <Link className="catalog-button small" to={`/inventory/items/${item.id}/edit`}>
-                          Edit
-                        </Link>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                  <EmptyState title="No stock items yet">
+                    <p>Add the first item to configure inventory counting.</p>
+                    <Link className={buttonClass()} to="/inventory/items/new">
+                      Add stock item
+                    </Link>
+                  </EmptyState>
+                )
+              }
+              columns={[
+                {
+                  key: 'item',
+                  heading: 'Item',
+                  cell: (item) => <strong>{item.name}</strong>,
+                },
+                {
+                  key: 'category',
+                  heading: 'Category',
+                  cell: (item) => item.category.name,
+                },
+                { key: 'unit', heading: 'Unit', cell: (item) => item.unit },
+                {
+                  key: 'size',
+                  heading: 'Size',
+                  cell: (item) => item.size || 'Not set',
+                },
+                {
+                  key: 'method',
+                  heading: 'Count method',
+                  cell: (item) =>
+                    item.countMethod === CountMethod.QUANTITY
+                      ? 'Quantity'
+                      : 'Level',
+                },
+                {
+                  key: 'reconciled',
+                  heading: 'Reconciled',
+                  cell: (item) => (
+                    <StateBadge
+                      active={item.reconciled}
+                      trueLabel="Yes"
+                      falseLabel="No"
+                    />
+                  ),
+                },
+                {
+                  key: 'critical',
+                  heading: 'Critical',
+                  cell: (item) => (
+                    <StateBadge
+                      active={item.critical}
+                      trueLabel="Yes"
+                      falseLabel="No"
+                    />
+                  ),
+                },
+                {
+                  key: 'status',
+                  heading: 'Status',
+                  cell: (item) => (
+                    <StateBadge
+                      active={item.active}
+                      trueLabel="Active"
+                      falseLabel="Inactive"
+                    />
+                  ),
+                },
+                {
+                  key: 'actions',
+                  heading: <span className="sr-only">Actions</span>,
+                  label: 'Actions',
+                  cell: (item) => (
+                    <div className="ui-row-actions">
+                      <Link
+                        className={buttonClass()}
+                        to={`/inventory/items/${item.id}/edit`}
+                      >
+                        Edit
+                      </Link>
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          </Panel>
+        </>
       ) : (
-        <section className="catalog-panel" aria-labelledby="stock-categories-heading">
-          <div className="catalog-panel-head">
-            <h2 id="stock-categories-heading">Stock categories</h2>
-            <span>{categories.length} {categories.length === 1 ? 'category' : 'categories'}</span>
-          </div>
-          <div className="catalog-table-wrap">
-            <table className="catalog-table inventory-categories-table">
-              <thead>
-                <tr>
-                  <th scope="col">Order</th>
-                  <th scope="col">Category</th>
-                  <th scope="col">Sort weight</th>
-                  <th scope="col">Items</th>
-                  <th scope="col">Status</th>
-                  <th scope="col"><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {loadingCategories ? (
-                  <LoadingRows columns={6} />
-                ) : (
-                  categories.map((category, index) => (
-                    <tr
-                      key={category.id}
-                      draggable
-                      className={draggedId === category.id ? 'is-dragging' : ''}
-                      onDragStart={(event: DragEvent) => {
-                        setDraggedId(category.id);
-                        event.dataTransfer.effectAllowed = 'move';
-                      }}
-                      onDragEnd={() => setDraggedId('')}
-                      onDragOver={(event) => event.preventDefault()}
-                      onDrop={() => dropCategory(category.id)}
-                    >
-                      <td data-label="Order">
-                        <div className="inventory-order-actions">
-                          <Icon name="grip" />
-                          <button
-                            aria-label={`Move ${category.name} up`}
-                            disabled={index === 0}
-                            onClick={() => moveCategory(category.id, -1)}
-                          >↑</button>
-                          <button
-                            aria-label={`Move ${category.name} down`}
-                            disabled={index === categories.length - 1}
-                            onClick={() => moveCategory(category.id, 1)}
-                          >↓</button>
-                        </div>
-                      </td>
-                      <td data-label="Category"><strong>{category.name}</strong></td>
-                      <td data-label="Sort weight" className="numeric">{category.sortWeight}</td>
-                      <td data-label="Items" className="numeric">{category.itemCount}</td>
-                      <td data-label="Status">
-                        <div className="inventory-status-toggle">
-                          <Switch
-                            checked={category.active}
-                            label={`${category.active ? 'Deactivate' : 'Activate'} ${category.name}`}
-                            disabled={updatingCategoryId === category.id}
-                            onChange={() => void toggleCategory(category)}
-                          />
-                          <span>{category.active ? 'Active' : 'Inactive'}</span>
-                        </div>
-                      </td>
-                      <td data-label="Actions" className="table-action">
-                        <button className="catalog-button small" onClick={() => openCategory(category)}>
-                          Edit
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <>
+          <ResultCount>
+            {categories.length}{' '}
+            {categories.length === 1 ? 'category' : 'categories'}
+          </ResultCount>
+          <Panel>
+            <DataTable
+              label="Stock categories"
+              className="inventory-categories-table"
+              stacked
+              loading={loadingCategories}
+              rows={categories}
+              rowKey={(category) => category.id}
+              rowProps={(category) => ({
+                draggable: true,
+                className: draggedId === category.id ? 'is-dragging' : undefined,
+                onDragStart: (event) => {
+                  setDraggedId(category.id);
+                  event.dataTransfer.effectAllowed = 'move';
+                },
+                onDragEnd: () => setDraggedId(''),
+                onDragOver: (event) => event.preventDefault(),
+                onDrop: () => dropCategory(category.id),
+              })}
+              empty={
+                <EmptyState title="No categories yet">
+                  <p>Create the first category to start grouping stock items.</p>
+                </EmptyState>
+              }
+              columns={[
+                {
+                  key: 'order',
+                  heading: 'Order',
+                  width: '148px',
+                  cell: (category, index) => (
+                    <div className="inventory-order-actions">
+                      <Icon name="grip" />
+                      <button
+                        type="button"
+                        aria-label={`Move ${category.name} up`}
+                        disabled={index === 0}
+                        onClick={() => moveCategory(category.id, -1)}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Move ${category.name} down`}
+                        disabled={index === categories.length - 1}
+                        onClick={() => moveCategory(category.id, 1)}
+                      >
+                        ↓
+                      </button>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'category',
+                  heading: 'Category',
+                  cell: (category) => <strong>{category.name}</strong>,
+                },
+                {
+                  key: 'weight',
+                  heading: 'Sort weight',
+                  numeric: true,
+                  cell: (category) => category.sortWeight,
+                },
+                {
+                  key: 'items',
+                  heading: 'Items',
+                  numeric: true,
+                  cell: (category) => category.itemCount,
+                },
+                {
+                  key: 'status',
+                  heading: 'Status',
+                  cell: (category) => (
+                    <div className="ui-switch-row">
+                      <Switch
+                        checked={category.active}
+                        label={`${category.active ? 'Deactivate' : 'Activate'} ${category.name}`}
+                        disabled={updatingCategoryId === category.id}
+                        onChange={() => void toggleCategory(category)}
+                      />
+                      <span>{category.active ? 'Active' : 'Inactive'}</span>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'actions',
+                  heading: <span className="sr-only">Actions</span>,
+                  label: 'Actions',
+                  cell: (category) => (
+                    <div className="ui-row-actions">
+                      <Button onClick={() => openCategory(category)}>
+                        Edit
+                      </Button>
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          </Panel>
+        </>
       )}
 
       {categoryDraft && (
-        <div className="inventory-modal-backdrop" onMouseDown={(event) => {
-          if (event.target === event.currentTarget && !savingCategory) setCategoryDraft(null);
-        }}>
-          <section
-            className="inventory-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="category-dialog-title"
+        <Dialog
+          title={categoryDraft.id ? 'Edit category' : 'Create category'}
+          description="Changes appear in the saved category order."
+          busy={savingCategory}
+          initialFocusRef={categoryNameRef}
+          onClose={() => setCategoryDraft(null)}
+          onSubmit={saveCategory}
+          startAction={
+            categoryDraft.id && (
+              <Button
+                kind="danger"
+                onClick={() => {
+                  setDeleteError('');
+                  setConfirmingDelete(true);
+                }}
+              >
+                <Icon name="trash" />
+                Delete category
+              </Button>
+            )
+          }
+          actions={
+            <>
+              <Button
+                onClick={() => {
+                  if (!savingCategory) setCategoryDraft(null);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button kind="primary" type="submit" busy={savingCategory}>
+                Save category
+              </Button>
+            </>
+          }
+        >
+          {saveError && <Notice tone="danger" title={saveError} />}
+          <Field
+            id="stock-category-name"
+            label="Category name"
+            required
+            error={categoryErrors.name}
           >
-            <div className="inventory-modal-head">
-              <div>
-                <h2 id="category-dialog-title">
-                  {categoryDraft.id ? 'Edit category' : 'Create category'}
-                </h2>
-                <p>Changes appear in the saved category order.</p>
-              </div>
-              <button
-                className="catalog-button small"
-                aria-label="Close category editor"
-                disabled={savingCategory}
-                onClick={() => setCategoryDraft(null)}
-              >Close</button>
-            </div>
-            <form noValidate onSubmit={saveCategory}>
-              <div className="catalog-field">
-                <label htmlFor="stock-category-name">Category name <span aria-hidden="true">*</span></label>
+            {(control) => (
+              <input
+                {...control}
+                ref={categoryNameRef}
+                value={categoryDraft.name}
+                onChange={(event) => {
+                  setCategoryDraft({
+                    ...categoryDraft,
+                    name: event.target.value,
+                  });
+                  setCategoryErrors({});
+                }}
+              />
+            )}
+          </Field>
+          <div className="ui-form-grid">
+            <Field
+              id="stock-category-weight"
+              label="Sort weight"
+              required
+              error={categoryErrors.sortWeight}
+            >
+              {(control) => (
                 <input
-                  ref={categoryNameRef}
-                  id="stock-category-name"
-                  value={categoryDraft.name}
-                  aria-invalid={Boolean(categoryErrors.name)}
-                  aria-describedby={categoryErrors.name ? 'stock-category-name-error' : undefined}
-                  onChange={(event) => {
-                    setCategoryDraft({ ...categoryDraft, name: event.target.value });
-                    setCategoryErrors({});
-                  }}
+                  {...control}
+                  ref={categoryWeightRef}
+                  type="number"
+                  step="1"
+                  value={categoryDraft.sortWeight}
+                  onChange={(event) =>
+                    setCategoryDraft({
+                      ...categoryDraft,
+                      sortWeight: event.target.value,
+                    })
+                  }
                 />
-                {categoryErrors.name && <p id="stock-category-name-error" className="catalog-field-error">{categoryErrors.name}</p>}
-              </div>
-              <div className="inventory-modal-grid">
-                <div className="catalog-field">
-                  <label htmlFor="stock-category-weight">Sort weight <span aria-hidden="true">*</span></label>
-                  <input
-                    id="stock-category-weight"
-                    type="number"
-                    step="1"
-                    value={categoryDraft.sortWeight}
-                    aria-invalid={Boolean(categoryErrors.sortWeight)}
-                    onChange={(event) => setCategoryDraft({ ...categoryDraft, sortWeight: event.target.value })}
-                  />
-                  {categoryErrors.sortWeight && <p className="catalog-field-error">{categoryErrors.sortWeight}</p>}
-                </div>
-                <div className="catalog-field">
-                  <label htmlFor="stock-category-state">Status</label>
-                  <select
-                    id="stock-category-state"
-                    value={categoryDraft.active ? 'active' : 'inactive'}
-                    onChange={(event) => setCategoryDraft({ ...categoryDraft, active: event.target.value === 'active' })}
-                  >
-                    <option value="active">Active</option>
-                    <option value="inactive">Inactive</option>
-                  </select>
-                </div>
-              </div>
-              {categoryErrors.delete && (
-                <Notice tone="danger" title={categoryErrors.delete} />
               )}
-              <div className="inventory-modal-actions">
-                {categoryDraft.id && (
-                  <button
-                    className="catalog-button danger"
-                    type="button"
-                    disabled={savingCategory}
-                    onClick={() => void removeCategory()}
-                  >
-                    <Icon name="trash" />
-                    Delete category
-                  </button>
-                )}
-                <span />
-                <button className="catalog-button" type="button" disabled={savingCategory} onClick={() => setCategoryDraft(null)}>
-                  Cancel
-                </button>
-                <button className="catalog-button primary" type="submit" disabled={savingCategory}>
-                  {savingCategory ? 'Saving…' : 'Save category'}
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
+            </Field>
+            <Field id="stock-category-state" label="Status">
+              {(control) => (
+                <select
+                  {...control}
+                  value={categoryDraft.active ? 'active' : 'inactive'}
+                  onChange={(event) =>
+                    setCategoryDraft({
+                      ...categoryDraft,
+                      active: event.target.value === 'active',
+                    })
+                  }
+                >
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                </select>
+              )}
+            </Field>
+          </div>
+        </Dialog>
+      )}
+
+      {categoryDraft && confirmingDelete && (
+        <ConfirmDialog
+          title={`Delete ${categories.find(({ id }) => id === categoryDraft.id)?.name ?? 'this category'}?`}
+          action="Delete category"
+          busy={savingCategory}
+          error={deleteError}
+          onConfirm={() => void removeCategory()}
+          onClose={() => setConfirmingDelete(false)}
+        >
+          <p>
+            This cannot be undone. A category that still holds stock items
+            cannot be deleted.
+          </p>
+        </ConfirmDialog>
       )}
     </main>
   );
@@ -619,13 +726,18 @@ function FilterSelect({
   onChange: (value: BooleanFilter) => void;
 }) {
   return (
-    <label>
-      <span>{label}</span>
-      <select value={value} onChange={(event) => onChange(event.target.value as BooleanFilter)}>
-        <option value="all">All</option>
-        <option value="true">{trueLabel}</option>
-        <option value="false">{falseLabel}</option>
-      </select>
-    </label>
+    <Field label={label} className="is-short">
+      {(control) => (
+        <select
+          {...control}
+          value={value}
+          onChange={(event) => onChange(event.target.value as BooleanFilter)}
+        >
+          <option value="all">All</option>
+          <option value="true">{trueLabel}</option>
+          <option value="false">{falseLabel}</option>
+        </select>
+      )}
+    </Field>
   );
 }

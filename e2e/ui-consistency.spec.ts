@@ -702,6 +702,54 @@ test.describe('administrator shell — distinct from the staff POS, internally c
   });
 });
 
+test.describe('administrator pages share one layout', () => {
+  test.beforeEach(async ({ page }) => {
+    await signInAsAdmin(page);
+  });
+
+  /** The pages people compare side by side, editors included. */
+  const TITLED_PAGES = [
+    '/dashboard',
+    '/order-history',
+    '/reports',
+    '/catalog/categories',
+    '/catalog/products',
+    '/catalog/products/new',
+    '/inventory',
+    '/inventory/items/new',
+  ] as const;
+
+  test('AdminPages_WhenOpened_ShareHeaderPosition', async ({ page }) => {
+    for (const route of TITLED_PAGES) {
+      await gotoAdmin(page, route);
+      const title = page.locator('main h1');
+      await expect(title, route).toBeVisible();
+      const look = await title.evaluate((element) => ({
+        size: getComputedStyle(element).fontSize,
+        top: Math.round(element.getBoundingClientRect().top + window.scrollY),
+      }));
+      expect(look, route).toEqual({ size: '26px', top: 32 });
+    }
+  });
+
+  test('PageTab_WhenReloaded_StaysSelected', async ({ page }) => {
+    for (const [route, tab] of [['/inventory', 'Categories']] as const) {
+      await gotoAdmin(page, route);
+      const chosen = page.locator('.ui-tabs').getByRole('button', { name: tab });
+      await chosen.click();
+      await expect(chosen, route).toHaveAttribute('aria-current', 'page');
+      await page.reload();
+      await expect(chosen, route).toHaveAttribute('aria-current', 'page');
+
+      // Another page and Back also returns to it.
+      await page.locator('.admin-sidebar').getByRole('link', { name: 'Dashboard' }).click();
+      await expect(page).toHaveURL(/\/dashboard$/);
+      await page.goBack();
+      await expect(chosen, route).toHaveAttribute('aria-current', 'page');
+    }
+  });
+});
+
 test.describe('workspace separation from the staff side', () => {
   test('AC: staff sent to an administrator route land back in the staff workspace', async ({
     page,
@@ -812,7 +860,7 @@ test.describe('mobile interaction resilience', () => {
   }) => {
     for (const route of ['/inventory', '/staff', '/catalog/products']) {
       await gotoAdmin(page, route);
-      const controls = page.locator('.catalog-button.small, .ui-switch');
+      const controls = page.locator('main .ui-button, .ui-switch');
       const count = await controls.count();
 
       for (let index = 0; index < count; index += 1) {

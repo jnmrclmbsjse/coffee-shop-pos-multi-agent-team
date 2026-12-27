@@ -3,15 +3,15 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   ensureStaffMemberId,
   isoShift,
-  longDate,
   resetTradingDays,
   seedReportingCatalog,
   seedSameNameReportingProducts,
   seedTradingDay,
   shopToday,
-  shortDate,
+  adminDate,
   type SeededVariant,
 } from './fixtures/reporting-seed';
+import { reconciliationRows } from './fixtures/reporting-page';
 
 /**
  * End-to-end coverage for story #80 — "Review sales performance and
@@ -281,7 +281,7 @@ async function gotoDashboard(page: Page): Promise<void> {
 async function gotoReports(page: Page): Promise<void> {
   await page.goto('/reports');
   await expect(page.getByRole('heading', { name: 'Reports', level: 1 })).toBeVisible();
-  await expect(page.locator('.applied-range')).toBeVisible();
+  await expect(page.locator('.ui-results')).toBeVisible();
 }
 
 function metric(page: Page, label: string): Locator {
@@ -301,11 +301,11 @@ async function tableRows(table: Locator): Promise<string[][]> {
 
 /** The From/To date inputs, scoped to the filter form. */
 function dateField(page: Page, label: 'From' | 'To'): Locator {
-  return page.locator('.report-filter label', { hasText: label }).locator('input');
+  return page.locator('.ui-filters').getByLabel(label, { exact: true });
 }
 
 function productSalesPanel(page: Page): Locator {
-  return page.locator('.report-panel', {
+  return page.locator('.ui-panel', {
     has: page.getByRole('heading', { name: 'Product sales' }),
   });
 }
@@ -313,9 +313,8 @@ function productSalesPanel(page: Page): Locator {
 async function applyRange(page: Page, from: string, to: string): Promise<void> {
   await dateField(page, 'From').fill(from);
   await dateField(page, 'To').fill(to);
-  await page.getByRole('button', { name: 'Apply range' }).click();
-  await expect(page.locator('.applied-range strong')).toHaveText(
-    `${shortDate(from)} to ${shortDate(to)}`,
+  await expect(page.locator('.ui-results strong')).toHaveText(
+    `${adminDate(from)} to ${adminDate(to)}`,
   );
 }
 
@@ -355,18 +354,18 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     const rows = await tableRows(trend.getByRole('table', { name: 'Sales trend values' }));
 
     expect(rows).toEqual([
-      [shortDate(DAY_BOUNDARY), '₱500.00', '₱300.00', '₱800.00'],
-      [shortDate(DAY_FLOAT_ONLY), '₱0.00', '₱0.00', '₱0.00'],
-      [shortDate(DAY_ZERO_COUNT), '₱0.00', '₱0.00', '₱0.00'],
-      [shortDate(DAY_TWO_COUNTS), '₱200.00', '₱100.00', '₱300.00'],
-      [shortDate(DAY_NO_COUNT), '₱130.00', '₱0.00', '₱130.00'],
-      [shortDate(DAY_OPEN), '₱450.00', '₱400.00', '₱850.00'],
+      [adminDate(DAY_BOUNDARY), '₱500.00', '₱300.00', '₱800.00'],
+      [adminDate(DAY_FLOAT_ONLY), '₱0.00', '₱0.00', '₱0.00'],
+      [adminDate(DAY_ZERO_COUNT), '₱0.00', '₱0.00', '₱0.00'],
+      [adminDate(DAY_TWO_COUNTS), '₱200.00', '₱100.00', '₱300.00'],
+      [adminDate(DAY_NO_COUNT), '₱130.00', '₱0.00', '₱130.00'],
+      [adminDate(DAY_OPEN), '₱450.00', '₱400.00', '₱850.00'],
     ]);
 
     // Calendar dates inside the window with no trading day are omitted, and the
     // window starts on its inclusive lower bound.
-    expect(rows[0]![0]).toBe(shortDate(WINDOW_FROM));
-    expect(rows.map((row) => row[0])).not.toContain(shortDate(isoShift(TODAY, -12)));
+    expect(rows[0]![0]).toBe(adminDate(WINDOW_FROM));
+    expect(rows.map((row) => row[0])).not.toContain(adminDate(isoShift(TODAY, -12)));
   });
 
   test('crit 2: the dashboard summary reports the OPEN trading day, not the calendar date', async ({
@@ -382,8 +381,8 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
 
     // The business date is two days behind "now" and is what the screen reports.
     expect(DAY_OPEN).not.toBe(TODAY);
-    await expect(summary.locator('header')).toContainText(longDate(DAY_OPEN));
-    await expect(summary.locator('header')).not.toContainText(longDate(TODAY));
+    await expect(summary.locator('header')).toContainText(adminDate(DAY_OPEN));
+    await expect(summary.locator('header')).not.toContainText(adminDate(TODAY));
 
     await expect(metric(page, 'Completed orders')).toHaveText('3');
     await expect(metric(page, 'Gross sales')).toHaveText('₱850.00');
@@ -428,8 +427,8 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
 
     await expect(dateField(page, 'From')).toHaveValue(WINDOW_FROM);
     await expect(dateField(page, 'To')).toHaveValue(TODAY);
-    await expect(page.locator('.applied-range strong')).toHaveText(
-      `${shortDate(WINDOW_FROM)} to ${shortDate(TODAY)}`,
+    await expect(page.locator('.ui-results strong')).toHaveText(
+      `${adminDate(WINDOW_FROM)} to ${adminDate(TODAY)}`,
     );
   });
 
@@ -452,24 +451,24 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
       '₱60.00',
     );
 
-    const rows = await tableRows(page.getByRole('table', { name: 'Daily reconciliation' }));
+    const rows = await reconciliationRows(page);
 
     // One row per TRADING DAY (not per calendar date), newest to oldest, with
     // the opening cash float exposed separately from the derived drawer values.
     // No day here was closed through the close screen, so none carries a
-    // variance reason and the last cell reads its sr-only placeholder.
+    // variance reason and the reason says so.
     expect(rows).toEqual([
-      [DAY_OPEN, 'Open', '₱450.00', '₱400.00', '₱850.00', '₱30.00', '₱1,500.00', '₱0.00', '₱0.00', '₱25.00', '₱0.00', '₱1,955.00', '—', '—', '—No reason recorded'],
-      [DAY_NO_COUNT, 'Closed', '₱130.00', '₱0.00', '₱130.00', '₱0.00', '₱500.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱630.00', '—', '—', '—No reason recorded'],
-      [DAY_TWO_COUNTS, 'Closed', '₱200.00', '₱100.00', '₱300.00', '₱10.00', '₱1,000.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱1,210.00', '₱1,240.00', 'Over₱30.00', '—No reason recorded'],
-      [DAY_ZERO_COUNT, 'Closed', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '—No reason recorded'],
-      [DAY_FLOAT_ONLY, 'Closed', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱2,000.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱2,000.00', '₱1,950.00', 'Short−₱50.00', '—No reason recorded'],
-      [DAY_BOUNDARY, 'Closed', '₱500.00', '₱300.00', '₱800.00', '₱20.00', '₱1,000.00', '₱0.00', '₱0.00', '₱50.00', '₱0.00', '₱1,470.00', '₱1,470.00', '₱0.00', '—No reason recorded'],
+      [adminDate(DAY_OPEN), 'Open', '₱450.00', '₱400.00', '₱850.00', '₱30.00', '₱1,500.00', '₱0.00', '₱0.00', '₱25.00', '₱0.00', '₱1,955.00', '—', '—', 'No reason recorded'],
+      [adminDate(DAY_NO_COUNT), 'Closed', '₱130.00', '₱0.00', '₱130.00', '₱0.00', '₱500.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱630.00', '—', '—', 'No reason recorded'],
+      [adminDate(DAY_TWO_COUNTS), 'Closed', '₱200.00', '₱100.00', '₱300.00', '₱10.00', '₱1,000.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱1,210.00', '₱1,240.00', 'Over₱30.00', 'No reason recorded'],
+      [adminDate(DAY_ZERO_COUNT), 'Closed', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', 'No reason recorded'],
+      [adminDate(DAY_FLOAT_ONLY), 'Closed', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱2,000.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱2,000.00', '₱1,950.00', 'Short−₱50.00', 'No reason recorded'],
+      [adminDate(DAY_BOUNDARY), 'Closed', '₱500.00', '₱300.00', '₱800.00', '₱20.00', '₱1,000.00', '₱0.00', '₱0.00', '₱50.00', '₱0.00', '₱1,470.00', '₱1,470.00', '₱0.00', 'No reason recorded'],
     ]);
 
     // Calendar dates without a trading day produce no row.
     expect(rows).toHaveLength(6);
-    expect(rows.map((row) => row[0])).not.toContain(isoShift(TODAY, -12));
+    expect(rows.map((row) => row[0])).not.toContain(adminDate(isoShift(TODAY, -12)));
 
     // crit 8 — the open day has an expected figure but a genuinely absent
     // actual and variance. "—", never ₱0.00.
@@ -503,13 +502,13 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     const rows = await tableRows(page.getByRole('table', { name: 'Product sales' }));
 
     expect(rows).toEqual([
-      [product('alphaLarge'), '3', '₱900.00'],
-      [product('beta'), '2', '₱500.00'],
-      [product('delta'), '4', '₱350.00'],
-      [product('gamma'), '1', '₱250.00'],
+      [product('alphaLarge'), '3', '0', '₱900.00'],
+      [product('beta'), '2', '0', '₱500.00'],
+      [product('delta'), '4', '0', '₱350.00'],
+      [product('gamma'), '1', '0', '₱250.00'],
       // Equal revenue falls back to alphabetical base-product name.
-      [product('epsilon'), '1', '₱40.00'],
-      [product('zeta'), '1', '₱40.00'],
+      [product('epsilon'), '1', '0', '₱40.00'],
+      [product('zeta'), '1', '0', '₱40.00'],
     ]);
   });
 
@@ -519,12 +518,12 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     await gotoReports(page);
     await applyRange(page, DAY_FLOAT_ONLY, DAY_TWO_COUNTS);
 
-    const rows = await tableRows(page.getByRole('table', { name: 'Daily reconciliation' }));
+    const rows = await reconciliationRows(page);
     // Range boundaries are inclusive on both ends.
     expect(rows.map((row) => row[0])).toEqual([
-      DAY_TWO_COUNTS,
-      DAY_ZERO_COUNT,
-      DAY_FLOAT_ONLY,
+      adminDate(DAY_TWO_COUNTS),
+      adminDate(DAY_ZERO_COUNT),
+      adminDate(DAY_FLOAT_ONLY),
     ]);
 
     const totals = page.locator('.report-totals');
@@ -545,8 +544,8 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     // range, so the original day's figures are untouched by it.
     const products = await tableRows(page.getByRole('table', { name: 'Product sales' }));
     expect(products).toEqual([
-      [product('gamma'), '1', '₱200.00'],
-      [product('beta'), '1', '₱100.00'],
+      [product('gamma'), '1', '0', '₱200.00'],
+      [product('beta'), '1', '0', '₱100.00'],
     ]);
   });
 
@@ -572,8 +571,8 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     await gotoReports(page);
     await applyRange(page, DAY_FLOAT_ONLY, DAY_FLOAT_ONLY);
 
-    const rows = await tableRows(page.getByRole('table', { name: 'Daily reconciliation' }));
-    expect(rows.map((row) => row[0])).toEqual([DAY_FLOAT_ONLY]);
+    const rows = await reconciliationRows(page);
+    expect(rows.map((row) => row[0])).toEqual([adminDate(DAY_FLOAT_ONLY)]);
     await expect(page.getByText('No sales in this range.')).toBeVisible();
     await expect(page.getByRole('table', { name: 'Product sales' })).toHaveCount(0);
   });
@@ -618,9 +617,7 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     expect(lines[0]!.split(',')).toHaveLength(14);
     expect(lines[0]).not.toContain('Cash float');
     expect(lines[1]!.split(',')[8]).toBe('50.00');
-    await expect(page.getByRole('table', { name: 'Daily reconciliation' })).toContainText(
-      'Cash expenses',
-    );
+    expect((await reconciliationRows(page))[0]![9]).toBe('₱25.00');
   });
 
   test('crit 11: a valid range with no trading days exports a header-only CSV', async ({
@@ -659,7 +656,6 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     await expect(page.getByRole('alert')).toHaveText(
       'From date must be on or before To date.',
     );
-    await expect(page.getByRole('button', { name: 'Apply range' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
 
     // A blank date.
@@ -667,15 +663,14 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     await expect(page.getByRole('alert')).toHaveText(
       'Choose both a From date and a To date.',
     );
-    await expect(page.getByRole('button', { name: 'Apply range' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
 
     // The last valid results stay on screen, and nothing was fetched.
-    const rows = await tableRows(page.getByRole('table', { name: 'Daily reconciliation' }));
+    const rows = await reconciliationRows(page);
     expect(rows.map((row) => row[0])).toEqual([
-      DAY_TWO_COUNTS,
-      DAY_ZERO_COUNT,
-      DAY_FLOAT_ONLY,
+      adminDate(DAY_TWO_COUNTS),
+      adminDate(DAY_ZERO_COUNT),
+      adminDate(DAY_FLOAT_ONLY),
     ]);
     expect(reportRequests).toEqual([]);
 
@@ -704,18 +699,17 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
 
     await gotoDashboard(page);
     // No affordance to change anything on the dashboard.
-    await expect(page.locator('.reporting-page').getByRole('button')).toHaveCount(0);
-    await expect(page.locator('.reporting-page')).toContainText('Read-only');
+    await expect(page.locator('.ui-page').getByRole('button')).toHaveCount(0);
 
     await gotoReports(page);
     // Filtering and exporting are the only controls.
-    await expect(page.locator('.reporting-page').getByRole('button')).toHaveText([
-      'Apply range',
+    await expect(page.locator('.ui-page').getByRole('button')).toHaveText([
       'Export CSV',
+      ...Array.from({ length: 6 }, () => 'Details▾'),
       'Qty sold',
+      'Cups',
       'Revenue↓',
     ]);
-    await expect(page.locator('.reporting-page')).toContainText('Read-only');
 
     await applyRange(page, DAY_FLOAT_ONLY, DAY_TWO_COUNTS);
     await Promise.all([
@@ -727,8 +721,8 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
 
     // Viewing and exporting changed nothing: the reconciliation is unchanged.
     await page.reload();
-    await expect(page.locator('.applied-range')).toBeVisible();
-    const rows = await tableRows(page.getByRole('table', { name: 'Daily reconciliation' }));
+    await expect(page.locator('.ui-results')).toBeVisible();
+    const rows = await reconciliationRows(page);
     expect(rows).toHaveLength(6);
   });
 });
@@ -827,25 +821,25 @@ test.describe('owner reporting — story #411 reconciliation paging', () => {
 
     await applyRange(page, from16, duplicateDate);
     await expect(page.getByRole('navigation', { name: 'Daily reconciliation pages' })).toBeVisible();
-    await expect(page.locator('.report-pagination-status')).toHaveText(
+    await expect(page.locator('.ui-pagination p')).toHaveText(
       'Page 1 of 2 · Trading days 1–15 of 16',
     );
-    const firstPage = await tableRows(reconciliation);
+    const firstPage = await reconciliationRows(page);
     expect(firstPage).toHaveLength(15);
     expect(firstPage.slice(0, 3).map((row) => [row[0], row[6]])).toEqual([
-      [duplicateDate, '₱300.00'],
-      [duplicateDate, '₱200.00'],
-      [duplicateDate, '₱100.00'],
+      [adminDate(duplicateDate), '₱300.00'],
+      [adminDate(duplicateDate), '₱200.00'],
+      [adminDate(duplicateDate), '₱100.00'],
     ]);
 
     await page.getByRole('button', { name: 'Next' }).click();
-    await expect(page.locator('.report-pagination-status')).toHaveText(
+    await expect(page.locator('.ui-pagination p')).toHaveText(
       'Page 2 of 2 · Trading days 16–16 of 16',
     );
     await expect(page.getByRole('button', { name: 'Previous' })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
-    expect(await tableRows(reconciliation)).toEqual([
-      expect.arrayContaining([from16, '₱123.00']),
+    expect(await reconciliationRows(page)).toEqual([
+      expect.arrayContaining([adminDate(from16), '₱123.00']),
     ]);
 
     // Page 2 only carries ₱123, but totals still include the page-1 ₱77 sale.
@@ -857,8 +851,8 @@ test.describe('owner reporting — story #411 reconciliation paging', () => {
     // not strand the table at a now-nonexistent page number.
     await applyRange(page, isoShift(TODAY, -12), duplicateDate);
     await expect(page.getByRole('navigation', { name: 'Daily reconciliation pages' })).toHaveCount(0);
-    const resetRows = await tableRows(reconciliation);
-    expect(resetRows[0]![0]).toBe(duplicateDate);
+    const resetRows = await reconciliationRows(page);
+    expect(resetRows[0]![0]).toBe(adminDate(duplicateDate));
     expect(resetRows).toHaveLength(8);
   });
 });
@@ -927,7 +921,7 @@ test.describe('owner reporting — story #411 product sales scope', () => {
     const panel = productSalesPanel(page);
     const products = page.getByRole('table', { name: 'Product sales' });
     expect(await tableRows(products)).toEqual([
-      [product('alphaLarge'), '2', '₱200.00'],
+      [product('alphaLarge'), '2', '0', '₱200.00'],
     ]);
     await panel.getByRole('button', { name: /Qty sold/ }).click();
     await expect(panel.getByRole('columnheader', { name: /Qty sold/ })).toHaveAttribute(
@@ -938,27 +932,27 @@ test.describe('owner reporting — story #411 product sales scope', () => {
     await panel.getByRole('checkbox', { name: 'Show all time' }).check();
     await expect(panel.getByText('Loading all-time product sales…')).toHaveCount(0);
     await expect(panel.locator('.product-sales-scope')).toContainText(
-      'Showing all time — every recorded business day.',
+      'Showing all time: every recorded business day.',
     );
     await expect(panel.locator('.ui-badge')).toHaveText(/All time/);
 
     const allTimeRows = await tableRows(products);
     expect(allTimeRows).toEqual([
-      [product('beta'), '5', '₱500.00'],
-      [sameName[2]!.productName, '3', '₱300.00'],
-      [sameName[3]!.productName, '3', '₱600.00'],
-      [product('alphaLarge'), '2', '₱200.00'],
-      [sameName[1]!.productName, '2', '₱400.00'],
-      [sameName[0]!.productName, '1', '₱400.00'],
+      [product('beta'), '5', '0', '₱500.00'],
+      [sameName[2]!.productName, '3', '0', '₱300.00'],
+      [sameName[3]!.productName, '3', '0', '₱600.00'],
+      [product('alphaLarge'), '2', '0', '₱200.00'],
+      [sameName[1]!.productName, '2', '0', '₱400.00'],
+      [sameName[0]!.productName, '1', '0', '₱400.00'],
     ]);
-    await expect(panel.locator('.report-pagination')).toHaveCount(0);
+    await expect(panel.locator('.ui-pagination')).toHaveCount(0);
 
     // Range-bound panels stay selectedDate-only while Product sales is global.
     await expect(
       page.locator('.report-totals .report-metric', { hasText: 'Gross sales' }),
     ).toContainText('₱200.00');
-    expect((await tableRows(page.getByRole('table', { name: 'Daily reconciliation' })))[0]![0])
-      .toBe(selectedDate);
+    expect((await reconciliationRows(page))[0]![0])
+      .toBe(adminDate(selectedDate));
 
     // Changing to an empty range does not refetch or replace the all-time list.
     await applyRange(page, emptyDate, emptyDate);
@@ -987,7 +981,7 @@ test.describe('owner reporting — story #411 product sales scope', () => {
     await expect(panel.getByText('No sales in this range.')).toBeVisible();
     await applyRange(page, selectedDate, selectedDate);
     expect(await tableRows(products)).toEqual([
-      [product('alphaLarge'), '2', '₱200.00'],
+      [product('alphaLarge'), '2', '0', '₱200.00'],
     ]);
     await expect(panel.getByRole('columnheader', { name: /Qty sold/ })).toHaveAttribute(
       'aria-sort',
@@ -1005,19 +999,20 @@ test.describe('owner reporting — story #411 product sales scope', () => {
     await panel.getByRole('checkbox', { name: 'Show all time' }).check();
     await expect(panel.getByText('Loading all-time product sales…')).toHaveCount(0);
 
-    const reconciliationBefore = await tableRows(
-      page.getByRole('table', { name: 'Daily reconciliation' }),
+    const reconciliationBefore = await reconciliationRows(page);
+    await expect(panel.getByRole('columnheader', { name: /Revenue/ })).toHaveAttribute(
+      'aria-sort',
+      'descending',
     );
-    await panel.getByRole('button', { name: /Revenue/ }).click();
     const rows = await tableRows(page.getByRole('table', { name: 'Product sales' }));
     expect(rows.slice(0, 5)).toEqual([
-      [sameName[3]!.productName, '3', '₱600.00'],
-      [product('beta'), '5', '₱500.00'],
-      [sameName[0]!.productName, '1', '₱400.00'],
-      [sameName[1]!.productName, '2', '₱400.00'],
-      [sameName[2]!.productName, '3', '₱300.00'],
+      [sameName[3]!.productName, '3', '0', '₱600.00'],
+      [product('beta'), '5', '0', '₱500.00'],
+      [sameName[0]!.productName, '1', '0', '₱400.00'],
+      [sameName[1]!.productName, '2', '0', '₱400.00'],
+      [sameName[2]!.productName, '3', '0', '₱300.00'],
     ]);
-    expect(await tableRows(page.getByRole('table', { name: 'Daily reconciliation' })))
+    expect(await reconciliationRows(page))
       .toEqual(reconciliationBefore);
   });
 
@@ -1091,7 +1086,7 @@ test.describe('owner reporting — no trading day open', () => {
       'Latest closed trading day',
     );
     await expect(summary.locator('.ui-badge')).toHaveText('Closed');
-    await expect(summary.locator('header')).toContainText(longDate(DAY_TWO_COUNTS));
+    await expect(summary.locator('header')).toContainText(adminDate(DAY_TWO_COUNTS));
     await expect(metric(page, 'Gross sales')).toHaveText('₱100.00');
     await expect(metric(page, 'Completed orders')).toHaveText('1');
   });
@@ -1137,6 +1132,6 @@ test.describe('owner reporting — no trading days at all', () => {
     await expect(panel.getByText('Loading all-time product sales…')).toHaveCount(0);
     await expect(panel.getByText('No product sales have been recorded yet.')).toBeVisible();
     await expect(page.getByRole('table', { name: 'Product sales' })).toHaveCount(0);
-    await expect(panel.locator('.report-pagination')).toHaveCount(0);
+    await expect(panel.locator('.ui-pagination')).toHaveCount(0);
   });
 });

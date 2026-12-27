@@ -1,8 +1,15 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { cents, type SalesRangeReport } from '@coffee-shop/shared';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ExpensesReportPage } from './ExpensesReportPage';
 import { DashboardPage } from './DashboardPage';
 import { ReportsPage } from './ReportsPage';
 
@@ -148,7 +155,9 @@ describe('reporting pages', () => {
     expect(
       await screen.findByRole('heading', { name: 'Current trading day' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('July 25, 2026')).toBeInTheDocument();
+    expect(
+      screen.getByText('25 Jul 2026', { selector: '.trading-summary strong' }),
+    ).toBeInTheDocument();
     expect(screen.getAllByText('₱30,240.00')).not.toHaveLength(0);
     expect(screen.getByText('143 sold')).toBeInTheDocument();
 
@@ -178,8 +187,8 @@ describe('reporting pages', () => {
     const table = await screen.findByRole('table', {
       name: /Daily reconciliation/,
     });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const rows = within(table).getAllByRole('row');
-    expect(within(rows[1]!).getByText('₱500.00')).toBeInTheDocument();
     expect(
       within(rows[1]!).getByLabelText('Actual cash not recorded'),
     ).toHaveTextContent('—');
@@ -187,15 +196,24 @@ describe('reporting pages', () => {
       within(rows[1]!).getByLabelText('Variance not available'),
     ).toHaveTextContent('—');
     expect(within(rows[2]!).getByText('₱0.00')).toBeInTheDocument();
-    expect(within(rows[2]!).getByText('₱750.00')).toBeInTheDocument();
     expect(within(rows[2]!).getByText('Short')).toBeInTheDocument();
-    expect(within(rows[2]!).getByText('₱250.00')).toBeInTheDocument();
-    expect(within(rows[2]!).getByText('₱150.00')).toBeInTheDocument();
-    expect(within(rows[2]!).getByText('₱100.00')).toBeInTheDocument();
     expect(within(rows[2]!).getByText('−₱20,470.00')).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Details for 24 Jul 2026' }),
+    );
+    const details = within(within(table).getAllByRole('row')[3]!);
+    expect(details.getByText('Cash float').nextSibling).toHaveTextContent('₱750.00');
+    expect(details.getByText('Cash in').nextSibling).toHaveTextContent('₱250.00');
+    expect(details.getByText('Cash out').nextSibling).toHaveTextContent('₱150.00');
     expect(
-      screen.getByText(/Trading days are ordered from newest to oldest/),
-    ).toBeInTheDocument();
+      details.getByText('Outstanding change').nextSibling,
+    ).toHaveTextContent('₱100.00');
+    expect(details.getByText('Tips').nextSibling).toHaveTextContent('₱1,340.00');
+    expect(
+      details.getByText('Cash expenses').nextSibling,
+    ).toHaveTextContent('₱820.00');
+    expect(screen.getByText(/Newest trading day first/)).toBeInTheDocument();
   });
 
   it('shows the variance reason staff recorded at close', async () => {
@@ -205,23 +223,27 @@ describe('reporting pages', () => {
     const table = await screen.findByRole('table', {
       name: /Daily reconciliation/,
     });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(
+      screen.getByRole('button', { name: 'Details for 25 Jul 2026' }),
+    );
+    expect(within(table).getByText('Variance reason')).toBeInTheDocument();
+    expect(within(table).getByText('No reason recorded')).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: 'Details for 24 Jul 2026' }),
+    );
     expect(
-      within(table).getByRole('columnheader', { name: 'Variance reason' }),
-    ).toBeInTheDocument();
-    const rows = within(table).getAllByRole('row');
-    expect(
-      within(rows[1]!).getByText('No reason recorded'),
-    ).toBeInTheDocument();
-    expect(
-      within(rows[2]!).getByText('Drawer left at the till overnight'),
+      within(table).getByText('Drawer left at the till overnight'),
     ).toBeInTheDocument();
   });
 
-  it('pages reconciliation rows by 15 and resets on a same-range reload', async () => {
+  it('pages reconciliation rows by 15 and goes back to page 1 for a new range', async () => {
     const pagedReport = reportWithDayCount(16);
     fetchMock
       .mockResolvedValueOnce(jsonResponse(pagedReport))
-      .mockResolvedValueOnce(jsonResponse(pagedReport));
+      .mockResolvedValueOnce(
+        jsonResponse({ ...pagedReport, from: '2026-07-10' }),
+      );
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderReportsPage();
 
@@ -231,8 +253,8 @@ describe('reporting pages', () => {
     expect(within(pagination).getByText(/Page 1 of 2/)).toHaveTextContent(
       'Trading days 1–15 of 16',
     );
-    expect(screen.getByText('2026-07-25')).toBeInTheDocument();
-    expect(screen.queryByText('2026-07-10')).not.toBeInTheDocument();
+    expect(screen.getByText('25 Jul 2026')).toBeInTheDocument();
+    expect(screen.queryByText('10 Jul 2026')).not.toBeInTheDocument();
     expect(
       within(screen.getByLabelText('Report totals')).getByText('₱30,240.00'),
     ).toBeInTheDocument();
@@ -241,14 +263,16 @@ describe('reporting pages', () => {
     expect(within(pagination).getByText(/Page 2 of 2/)).toHaveTextContent(
       'Trading days 16–16 of 16',
     );
-    expect(screen.getByText('2026-07-10')).toBeInTheDocument();
-    expect(screen.queryByText('2026-07-25')).not.toBeInTheDocument();
+    expect(screen.getByText('10 Jul 2026')).toBeInTheDocument();
+    expect(screen.queryByText('25 Jul 2026')).not.toBeInTheDocument();
     expect(
       within(screen.getByLabelText('Report totals')).getByText('₱30,240.00'),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Apply range' }));
-    expect(await within(pagination).findByText(/Page 1 of 2/)).toHaveTextContent(
+    fireEvent.change(screen.getByLabelText('From'), {
+      target: { value: '2026-07-10' },
+    });
+    expect(await screen.findByText(/Page 1 of 2/)).toHaveTextContent(
       'Trading days 1–15 of 16',
     );
   });
@@ -386,7 +410,6 @@ describe('reporting pages', () => {
       screen.getByText('Choose both a From date and a To date.'),
     ).toBeInTheDocument();
     expect(screen.getByText('Daily reconciliation')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Apply range' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -418,7 +441,6 @@ describe('reporting pages', () => {
     await user.type(from, '2026-06-01');
     await user.clear(to);
     await user.type(to, '2026-06-02');
-    await user.click(screen.getByRole('button', { name: 'Apply range' }));
 
     expect(await screen.findByText('No days in this range.')).toBeInTheDocument();
     expect(screen.getByText('No sales in this range.')).toBeInTheDocument();
@@ -430,6 +452,79 @@ describe('reporting pages', () => {
         'http://localhost:3000/reporting/report?from=2026-06-01&to=2026-06-02',
         expect.objectContaining({ credentials: 'include' }),
       ),
+    );
+  });
+
+  it.each([
+    ['sales', ReportsPage, '/reporting/report'],
+    ['expenses', ExpensesReportPage, '/reporting/expenses'],
+  ])(
+    'ReportFilter_WhenRepliesArriveOutOfOrder_KeepsNewestRange: %s',
+    async (_name, Page, path) => {
+      const waiting = new Map<string, () => void>();
+      fetchMock.mockImplementation((input) => {
+        const url = new URL(String(input));
+        const from = url.searchParams.get('from')!;
+        const to = url.searchParams.get('to')!;
+        return new Promise((resolve) => {
+          waiting.set(from, () =>
+            resolve(
+              jsonResponse(
+                url.pathname === path && path.endsWith('expenses')
+                  ? { from, to, totalCents: 0, byCategory: [], items: [] }
+                  : { ...report, from, to },
+              ),
+            ),
+          );
+        });
+      });
+      render(
+        <MemoryRouter>
+          <Page />
+        </MemoryRouter>,
+      );
+      await waitFor(() => expect(waiting.has('2026-07-13')).toBe(true));
+
+      fireEvent.change(screen.getByLabelText('From'), {
+        target: { value: '2026-06-01' },
+      });
+      await waitFor(() => expect(waiting.has('2026-06-01')).toBe(true));
+      fireEvent.change(screen.getByLabelText('From'), {
+        target: { value: '2026-06-10' },
+      });
+      await waitFor(() => expect(waiting.has('2026-06-10')).toBe(true));
+
+      waiting.get('2026-06-10')!();
+      expect(await screen.findByText(/10 Jun 2026 to/)).toBeInTheDocument();
+      waiting.get('2026-06-01')!();
+      waiting.get('2026-07-13')!();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(screen.getByText(/10 Jun 2026 to/)).toBeInTheDocument();
+      expect(screen.queryByText('Updating…')).not.toBeInTheDocument();
+    },
+  );
+
+  it('ReportExport_WhenDatesChange_UsesTheDatesOnScreen', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(report));
+    renderReportsPage();
+    await screen.findByRole('table', { name: 'Daily reconciliation' });
+    vi.stubGlobal('URL', Object.assign(URL, {
+      createObjectURL: vi.fn(() => 'blob:report'),
+      revokeObjectURL: vi.fn(),
+    }));
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    fireEvent.change(screen.getByLabelText('From'), {
+      target: { value: '2026-07-20' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]) =>
+          /report\.csv\?from=2026-07-20&to=2026-07-26$/.test(String(url)),
+        ),
+      ).toBe(true),
     );
   });
 });

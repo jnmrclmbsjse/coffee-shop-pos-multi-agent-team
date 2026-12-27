@@ -12,7 +12,7 @@ export function Panel({
   help?: ReactNode;
   actions?: ReactNode;
   className?: string;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const titleId = useId();
   return (

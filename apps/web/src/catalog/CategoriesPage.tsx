@@ -24,6 +24,7 @@ import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Switch } from '../ui/Switch';
 import { StateBadge } from './components';
+import './catalog.css';
 
 interface CategoryDraft {
   id?: string;

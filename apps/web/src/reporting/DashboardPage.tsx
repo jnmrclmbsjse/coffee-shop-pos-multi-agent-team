@@ -4,14 +4,14 @@ import type {
   ProductSales,
   ReportingDashboard,
 } from '@coffee-shop/shared';
-import {
-  Metric,
-  ReportingLoading,
-  ReportingNotice,
-  StatusBadge,
-} from './components';
+import { DataTable, EmptyState } from '../ui/DataTable';
+import { formatDate, formatMoney } from '../ui/format';
+import { Loading, Notice } from '../ui/Notice';
+import { PageHeader } from '../ui/PageHeader';
+import { Panel } from '../ui/Panel';
 import { getDashboard } from './api';
-import { formatBusinessDate, formatMoney, formatQuantity } from './format';
+import { Metric, StatusBadge } from './components';
+import { formatQuantity } from './format';
 
 function SalesTrend({ trend }: { trend: DashboardSalesTrend[] }) {
   const maximum = Math.max(
@@ -20,19 +20,19 @@ function SalesTrend({ trend }: { trend: DashboardSalesTrend[] }) {
   );
 
   return (
-    <section className="report-panel sales-trend-panel" aria-labelledby="trend-title">
-      <header className="report-panel-head chart-head">
-        <div>
-          <h2 id="trend-title">Sales trend</h2>
-          <p>Cash and online takings for trading days in the last 14 dates.</p>
-        </div>
+    <Panel
+      className="sales-trend-panel"
+      title="Sales trend"
+      help="Cash and online takings for trading days in the last 14 dates."
+      actions={
         <div className="chart-legend" aria-label="Sales trend legend">
           <span><i className="cash-swatch" />Cash</span>
           <span><i className="online-swatch" />Online</span>
         </div>
-      </header>
+      }
+    >
       {trend.length === 0 ? (
-        <p className="report-empty">No sales trend data yet.</p>
+        <EmptyState title="No sales trend data yet." />
       ) : (
         <>
           <div className="sales-bars" aria-hidden="true">
@@ -51,58 +51,60 @@ function SalesTrend({ trend }: { trend: DashboardSalesTrend[] }) {
                       style={{ height: `${cashHeight}%` }}
                     />
                   </div>
-                  <span>{formatBusinessDate(day.date, 'short').replace(/\D/g, '')}</span>
+                  <span>{Number(day.date.slice(-2))}</span>
                 </div>
               );
             })}
           </div>
           <details className="chart-data">
             <summary>Read sales values</summary>
-            <div className="report-table-region">
-              <table className="report-table" aria-label="Sales trend values">
-                <thead>
-                  <tr>
-                    <th scope="col">Date</th>
-                    <th scope="col" className="num">Cash</th>
-                    <th scope="col" className="num">Online</th>
-                    <th scope="col" className="num">Gross</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {trend.map((day) => (
-                    <tr key={day.date}>
-                      <td>{formatBusinessDate(day.date, 'short')}</td>
-                      <td className="num">{formatMoney(day.cashSalesCents)}</td>
-                      <td className="num">{formatMoney(day.onlineSalesCents)}</td>
-                      <td className="num">
-                        {formatMoney(
-                          day.cashSalesCents + day.onlineSalesCents,
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              label="Sales trend values"
+              rows={trend}
+              rowKey={(day) => day.date}
+              columns={[
+                {
+                  key: 'date',
+                  heading: 'Date',
+                  cell: (day) => formatDate(day.date),
+                },
+                {
+                  key: 'cash',
+                  heading: 'Cash',
+                  numeric: true,
+                  cell: (day) => formatMoney(day.cashSalesCents),
+                },
+                {
+                  key: 'online',
+                  heading: 'Online',
+                  numeric: true,
+                  cell: (day) => formatMoney(day.onlineSalesCents),
+                },
+                {
+                  key: 'gross',
+                  heading: 'Gross',
+                  numeric: true,
+                  cell: (day) =>
+                    formatMoney(day.cashSalesCents + day.onlineSalesCents),
+                },
+              ]}
+            />
           </details>
         </>
       )}
-    </section>
+    </Panel>
   );
 }
 
 function TopProducts({ products }: { products: ProductSales[] }) {
   const maximum = Math.max(1, ...products.map((product) => product.revenueCents));
   return (
-    <section className="report-panel" aria-labelledby="top-products-title">
-      <header className="report-panel-head">
-        <div>
-          <h2 id="top-products-title">Top base products</h2>
-          <p>Revenue and quantity sold, with variants combined.</p>
-        </div>
-      </header>
+    <Panel
+      title="Top base products"
+      help="Revenue and quantity sold, with variants combined."
+    >
       {products.length === 0 ? (
-        <p className="report-empty">No sales in this range.</p>
+        <EmptyState title="No sales in this range." />
       ) : (
         <ol className="product-bars">
           {products.map((product) => (
@@ -123,7 +125,7 @@ function TopProducts({ products }: { products: ProductSales[] }) {
           ))}
         </ol>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -149,21 +151,17 @@ export function DashboardPage() {
   }, []);
 
   return (
-    <main className="reporting-page">
-      <header className="reporting-page-head">
-        <div>
-          <p className="reporting-context">Business overview</p>
-          <h1>Dashboard</h1>
-          <p>Review the current trading day and recent sales performance.</p>
-        </div>
-        <span className="read-only-label">Read-only</span>
-      </header>
+    <main className="ui-page">
+      <PageHeader
+        title="Dashboard"
+        help="Review the current trading day and recent sales performance."
+      />
 
-      {error && <ReportingNotice>{error}</ReportingNotice>}
-      {!dashboard && !error && <ReportingLoading label="Loading dashboard…" />}
+      {error && <Notice tone="danger" title={error} />}
+      {!dashboard && !error && <Loading label="Loading dashboard…" />}
 
       {dashboard && (
-        <div className="reporting-content">
+        <div className="ui-page-stack">
           {dashboard.summary ? (
             <section className="trading-summary" aria-labelledby="summary-title">
               <header>
@@ -178,7 +176,7 @@ export function DashboardPage() {
                   </div>
                   <p>
                     Business date{' '}
-                    <strong>{formatBusinessDate(dashboard.summary.date)}</strong>
+                    <strong>{formatDate(dashboard.summary.date)}</strong>
                   </p>
                 </div>
               </header>
@@ -212,15 +210,14 @@ export function DashboardPage() {
               </dl>
             </section>
           ) : (
-            <section className="report-panel">
-              <div className="report-empty">
-                <strong>No trading day data yet.</strong>
-                <span>
+            <Panel>
+              <EmptyState title="No trading day data yet.">
+                <p>
                   The dashboard will show a summary after the first trading day
                   is opened.
-                </span>
-              </div>
-            </section>
+                </p>
+              </EmptyState>
+            </Panel>
           )}
           <div className="dashboard-panels">
             <SalesTrend trend={dashboard.salesTrend} />

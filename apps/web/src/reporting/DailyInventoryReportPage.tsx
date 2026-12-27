@@ -1,16 +1,21 @@
 import { useEffect, useState } from 'react';
 import type { DailyInventoryReport } from '@coffee-shop/shared';
 import { Link } from 'react-router-dom';
+import { EmptyState } from '../ui/DataTable';
+import { Field } from '../ui/Field';
+import { FilterBar, ResultCount } from '../ui/FilterBar';
+import { formatDate } from '../ui/format';
+import { Loading, Notice } from '../ui/Notice';
+import { PageHeader } from '../ui/PageHeader';
+import { Panel } from '../ui/Panel';
 import { getDailyInventoryReport } from './api';
 import {
   CountNotesPanel,
   PackagingReconciliationTable,
-  ReportingLoading,
-  ReportingNotice,
   ReportTypeNavigation,
   RestockNeedsPanel,
 } from './components';
-import { formatBusinessDate, formatLocation, shopDate } from './format';
+import { formatLocation, shopDate } from './format';
 
 export function DailyInventoryReportPage() {
   const [requestedDate, setRequestedDate] = useState(() => shopDate());
@@ -41,7 +46,7 @@ export function DailyInventoryReportPage() {
       .catch(() => {
         if (current) {
           setPageError(
-            `Daily inventory data for ${formatBusinessDate(requestedDate)} could not be loaded. Try another date.`,
+            `Daily inventory data for ${formatDate(requestedDate)} could not be loaded. Try another date.`,
           );
         }
       })
@@ -54,110 +59,91 @@ export function DailyInventoryReportPage() {
     };
   }, [requestedDate]);
 
-  const loadedDate = report?.businessDate ?? requestedDate;
   const location = formatLocation(report?.locationId ?? null);
 
   return (
-    <main className="reporting-page daily-inventory-report-page">
+    <main className="ui-page daily-inventory-report-page">
+      <PageHeader
+        title="Daily inventory report"
+        help="Reconcile packaging counts and review restock needs for one business day."
+      />
       <ReportTypeNavigation />
-      <header className="reporting-page-head">
-        <div>
-          <p className="reporting-context">
-            Business date: {formatBusinessDate(loadedDate)}<br />
-            Location: {location}
-          </p>
-          <h1>Daily inventory report</h1>
-          <p>Reconcile packaging counts and review restock needs for one business day.</p>
-        </div>
-        <span className="read-only-label">Read-only</span>
-      </header>
+      <FilterBar label="Report day">
+        <Field label="Business date">
+          {(control) => (
+            <input
+              {...control}
+              type="date"
+              value={requestedDate}
+              onChange={(event) => setRequestedDate(event.target.value)}
+            />
+          )}
+        </Field>
+      </FilterBar>
 
-      <section className="report-filter daily-inventory-filter" aria-labelledby="business-date-title">
-        <div className="report-filter-copy">
-          <h2 id="business-date-title">Select report day</h2>
-          <p>Choose one day. The report refreshes automatically.</p>
-        </div>
-        <label>
-          <span>Business date</span>
-          <input
-            type="date"
-            value={requestedDate}
-            onChange={(event) => setRequestedDate(event.target.value)}
-          />
-        </label>
-      </section>
-
-      {pageError && <ReportingNotice>{pageError}</ReportingNotice>}
+      {pageError && <Notice tone="danger" title={pageError} />}
       {loading && !report && (
-        <ReportingLoading label={`Loading ${formatBusinessDate(requestedDate)}…`} />
-      )}
-      {loading && report && (
-        <div className="daily-inventory-loading-status" role="status" aria-live="polite">
-          Loading {formatBusinessDate(requestedDate)} for {location}…
-        </div>
+        <Loading label={`Loading ${formatDate(requestedDate)}…`} />
       )}
 
       {report && (
-        <div
-          className={`reporting-content${loading ? ' reporting-refreshing' : ''}`}
-          aria-busy={loading}
-        >
-          <p className="applied-range" aria-live="polite">
-            <span>Showing</span>
-            <strong>{formatBusinessDate(report.businessDate)} · {location}</strong>
-          </p>
-
-          {!report.hasInventoryInformation ? (
-            <section className="report-panel" aria-labelledby="no-inventory-title">
-              <div className="report-empty">
+        <>
+          <ResultCount busy={loading}>
+            Showing{' '}
+            <strong>
+              {formatDate(report.businessDate)} · {location}
+            </strong>
+          </ResultCount>
+          <div
+            className={`ui-page-stack report-content${loading ? ' is-refreshing' : ''}`}
+            aria-busy={loading}
+          >
+            {!report.hasInventoryInformation ? (
+              <Panel>
                 {report.restock.businessDay.openedAt === null ? (
-                  <>
-                    <strong id="no-inventory-title">Business day not opened</strong>
-                    <span>
-                      No business day was opened for {formatBusinessDate(report.businessDate)} at{' '}
-                      {location}. There is no daily inventory report for this date.
-                    </span>
-                  </>
+                  <EmptyState title="Business day not opened">
+                    <p>
+                      No business day was opened for{' '}
+                      {formatDate(report.businessDate)} at {location}. There is no
+                      daily inventory report for this date.
+                    </p>
+                  </EmptyState>
                 ) : (
-                  <>
-                    <strong id="no-inventory-title">Nothing reportable for this opened day</strong>
-                    <span>
-                      The business day for {formatBusinessDate(report.businessDate)} at {location}{' '}
-                      was opened, but it has no counts, movements, or completed-sale packaging usage.
-                    </span>
-                  </>
+                  <EmptyState title="Nothing reportable for this opened day">
+                    <p>
+                      The business day for {formatDate(report.businessDate)} at{' '}
+                      {location} was opened, but it has no counts, movements, or
+                      completed-sale packaging usage.
+                    </p>
+                  </EmptyState>
                 )}
-              </div>
-              <div className="report-scope-footer">
-                This report is read-only. To manage item configuration, use{' '}
-                <Link to="/inventory">Inventory settings</Link>.
-              </div>
-            </section>
-          ) : (
-            <>
-              <PackagingReconciliationTable
-                rows={report.reconciliation}
-                businessDate={report.businessDate}
-                location={location}
-              />
-              <RestockNeedsPanel
-                restock={report.restock}
-                businessDate={report.businessDate}
-                location={location}
-              />
-              <CountNotesPanel
-                countNotes={report.countNotes}
-                tableCountId={report.restock.selectedCountId}
-                businessDate={report.businessDate}
-                location={location}
-              />
-              <p className="report-read-only-note">
-                This report is read-only. To manage item configuration, use{' '}
-                <Link to="/inventory">Inventory settings</Link>.
-              </p>
-            </>
-          )}
-        </div>
+              </Panel>
+            ) : (
+              <>
+                <PackagingReconciliationTable
+                  rows={report.reconciliation}
+                  businessDate={report.businessDate}
+                  location={location}
+                />
+                <RestockNeedsPanel
+                  restock={report.restock}
+                  businessDate={report.businessDate}
+                  location={location}
+                />
+                <CountNotesPanel
+                  countNotes={report.countNotes}
+                  tableCountId={report.restock.selectedCountId}
+                  businessDate={report.businessDate}
+                  location={location}
+                />
+              </>
+            )}
+            <p>
+              To change how an item is counted, go to{' '}
+              <Link to="/inventory">Inventory settings</Link>.
+            </p>
+          </div>
+        </>
       )}
     </main>
   );

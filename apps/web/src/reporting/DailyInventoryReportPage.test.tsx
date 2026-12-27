@@ -297,25 +297,25 @@ describe('daily inventory report page', () => {
     renderPage();
 
     const table = await screen.findByRole('table', {
-      name: /Cup and lid counts for July 26, 2026/,
+      name: /Cup and lid counts for 26 Jul 2026/,
     });
     const rows = within(table).getAllByRole('row');
 
-    expect(within(rows[2]!).getAllByText('0')).toHaveLength(3);
-    expect(within(rows[2]!).getByText('Even')).toBeInTheDocument();
+    expect(within(rows[1]!).getAllByText('0')).toHaveLength(3);
+    expect(within(rows[1]!).getByText('Even')).toBeInTheDocument();
     expect(
-      within(rows[3]!).getByLabelText(/opening count not submitted/),
+      within(rows[2]!).getByLabelText(/opening count not submitted/),
     ).toHaveTextContent('Unavailable');
     expect(
-      within(rows[3]!).getByLabelText(/expected closing cannot be calculated/),
+      within(rows[2]!).getByLabelText(/expected closing cannot be calculated/),
     ).toHaveTextContent('Unavailable');
     expect(
-      within(rows[4]!).getByLabelText(/closing count not submitted/),
+      within(rows[3]!).getByLabelText(/closing count not submitted/),
     ).toHaveTextContent('Unavailable');
     expect(
-      within(rows[5]!).getAllByText('Unavailable'),
+      within(rows[4]!).getAllByText('Unavailable'),
     ).toHaveLength(4);
-    expect(within(rows[3]!).queryByText('0')).not.toBeInTheDocument();
+    expect(within(rows[2]!).queryByText('0')).not.toBeInTheDocument();
     expect(screen.getByText(/It is not the same as a count of zero/)).toBeInTheDocument();
   });
 
@@ -358,12 +358,12 @@ describe('daily inventory report page', () => {
     renderPage();
 
     expect(
-      await screen.findByText(/uses the closing count submitted on July 26, 2026 at 9:42 PM/),
+      await screen.findByText(/uses the closing count submitted on 26 Jul 2026, 9:42 PM/),
     ).toBeInTheDocument();
     const table = screen.getByRole('table', { name: /Items below their restock threshold/ });
     const oatRow = within(table).getByRole('row', { name: /Oat milk/ });
     const levelRow = within(table).getByRole('row', { name: /Chocolate powder/ });
-    expect(oatRow).toHaveTextContent('Oat milkCritical2UnavailableUrgent');
+    expect(oatRow).toHaveTextContent('Oat milk Critical2UnavailableUrgent');
     expect(levelRow).toHaveTextContent('Chocolate powderHalfUnavailableBelow par');
     expect(within(levelRow).getByText('Half')).toHaveClass('restock-level');
     expect(within(table).getAllByText('Unavailable')).toHaveLength(2);
@@ -399,7 +399,7 @@ describe('daily inventory report page', () => {
       name: /Items below their restock threshold/,
     });
     const row = within(table).getByRole('row', { name: /Ceremonial matcha/ });
-    expect(row).toHaveTextContent('Ceremonial matchaCriticalQuarterFullLow');
+    expect(row).toHaveTextContent('Ceremonial matcha CriticalQuarterFullLow');
     expect(within(table).queryByText('Unavailable')).not.toBeInTheDocument();
   });
 
@@ -544,7 +544,7 @@ describe('daily inventory report page', () => {
 
     expect(await screen.findByText('Nothing reportable for this opened day')).toBeInTheDocument();
     expect(screen.getByText(/was opened, but it has no counts/)).toHaveTextContent(
-      'The business day for July 26, 2026 at UCM Coffee Studio was opened',
+      'The business day for 26 Jul 2026 at UCM Coffee Studio was opened',
     );
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -578,7 +578,7 @@ describe('daily inventory report page', () => {
 
     expect(await screen.findByText('Business day not opened')).toBeInTheDocument();
     expect(screen.getByText(/No business day was opened/)).toHaveTextContent(
-      'No business day was opened for July 26, 2026 at UCM Coffee Studio',
+      'No business day was opened for 26 Jul 2026 at UCM Coffee Studio',
     );
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -598,14 +598,14 @@ describe('daily inventory report page', () => {
     await user.clear(input);
     await user.type(input, '2026-07-27');
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Loading July 27, 2026');
-    expect(screen.getByText('July 26, 2026 · UCM Coffee Studio')).toBeInTheDocument();
-    expect(screen.getByText('Nothing needs restocking').closest('.reporting-content'))
+    expect(await screen.findByText('Updating…')).toBeInTheDocument();
+    expect(screen.getByText('26 Jul 2026 · UCM Coffee Studio')).toBeInTheDocument();
+    expect(screen.getByText('Nothing needs restocking').closest('.report-content'))
       .toHaveAttribute('aria-busy', 'true');
 
     resolveNext?.(jsonResponse(dailyReport({ businessDate: '2026-07-27' })));
     await waitFor(() =>
-      expect(screen.getByText('July 27, 2026 · UCM Coffee Studio')).toBeInTheDocument(),
+      expect(screen.getByText('27 Jul 2026 · UCM Coffee Studio')).toBeInTheDocument(),
     );
   });
 });

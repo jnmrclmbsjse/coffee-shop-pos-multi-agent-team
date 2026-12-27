@@ -47,6 +47,17 @@
   min-width: 0;
 }
 
+:where(.ui-page) svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
 /* Header */
 
 .ui-page-head {
@@ -87,6 +98,10 @@
   color: var(--focus);
   font-weight: 650;
   text-underline-offset: 3px;
+}
+
+.ui-page-head > .ui-button {
+  flex: none;
 }
 
 /* Tabs */
@@ -149,7 +164,11 @@
 }
 
 .ui-filters > .ui-field.is-search {
-  flex: 1 1 240px;
+  flex: 1 1 200px;
+}
+
+.ui-filters > .ui-field.is-short {
+  flex-basis: 108px;
 }
 
 /* Lines up with the controls, which sit under a label. */
@@ -204,10 +223,57 @@
   border-bottom: 1px solid var(--border);
 }
 
+.ui-panel-head:last-child {
+  border-bottom: 0;
+}
+
 .ui-panel-head p {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
+}
+
+.ui-panel-body {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+
+/* Fields side by side, as many as fit. Works in a card and in a window. */
+.ui-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+/* A setting with its switch */
+
+.ui-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(264px, 100%), 1fr));
+  gap: var(--space-3);
+}
+
+.ui-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.ui-setting p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ui-setting > .ui-switch-row {
+  flex: none;
+  font-weight: 650;
 }
 
 /* Table */

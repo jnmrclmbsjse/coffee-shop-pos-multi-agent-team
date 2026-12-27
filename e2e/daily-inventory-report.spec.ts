@@ -24,6 +24,7 @@ import {
   type SeededDay,
   type SeededItem,
 } from './fixtures/daily-inventory-report';
+import { adminDate } from './fixtures/reporting-seed';
 
 /**
  * End-to-end coverage for story #324 — "Review a business day's inventory
@@ -110,17 +111,6 @@ function businessDate(offset: number): string {
   return new Date(base + offset * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** The long business-date label the report renders, computed independently. */
-function longDate(isoDate: string): string {
-  const [year, month, day] = isoDate.split('-').map(Number);
-  return new Intl.DateTimeFormat('en-PH', {
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'Asia/Manila',
-  }).format(new Date(Date.UTC(year!, month! - 1, day!)));
-}
-
 const LOCATION = 'UCM Coffee Studio';
 
 function apiOrigin(baseURL: string | undefined): string {
@@ -181,10 +171,10 @@ async function reloadReport(page: Page, date: string): Promise<void> {
  */
 async function settled(page: Page): Promise<void> {
   const requested = await page.locator('input[type="date"]').inputValue();
-  await expect(page.locator('.applied-range strong')).toHaveText(
-    `${longDate(requested)} · ${LOCATION}`,
+  await expect(page.locator('.ui-results strong')).toHaveText(
+    `${adminDate(requested)} · ${LOCATION}`,
   );
-  await expect(page.locator('.reporting-content')).not.toHaveClass(/reporting-refreshing/);
+  await expect(page.locator('.report-content')).not.toHaveClass(/is-refreshing/);
 }
 
 function packagingRow(page: Page, item: SeededItem): Locator {
@@ -520,13 +510,13 @@ test('an administrator sees the selected business day and location, defaulting t
   }).format(new Date());
   await expect(page.locator('input[type="date"]')).toHaveValue(today);
   await settled(page);
-  await expect(page.locator('.reporting-context')).toContainText(longDate(today));
-  await expect(page.locator('.reporting-context')).toContainText(LOCATION);
+  await expect(page.locator('.ui-results strong')).toContainText(adminDate(today));
+  await expect(page.locator('.ui-results strong')).toContainText(LOCATION);
 
   // Choosing another day re-labels the report with that day and location.
   await selectDate(page, businessDate(0));
-  await expect(page.locator('.applied-range strong')).toHaveText(
-    `${longDate(businessDate(0))} · ${LOCATION}`,
+  await expect(page.locator('.ui-results strong')).toHaveText(
+    `${adminDate(businessDate(0))} · ${LOCATION}`,
   );
   await expect(page.locator('.packaging-report-table')).toBeVisible();
 });
@@ -555,9 +545,7 @@ test('every cup and lid shows opening, deliveries, wastage, sold, expected, actu
       expected: String(expectedClosing(key)),
       actual: String(day.actual),
       variance: `${signed(variance(key))} ${
-        // The label is upper-cased by the stylesheet, and innerText reads
-        // what is rendered rather than what the JSX holds.
-        variance(key) > 0 ? 'SURPLUS' : variance(key) < 0 ? 'SHORT' : 'EVEN'
+        variance(key) > 0 ? 'Surplus' : variance(key) < 0 ? 'Short' : 'Even'
       }`,
     });
   }
@@ -608,18 +596,18 @@ test('variance is signed: surplus positive, shortage negative, exact match zero'
   expect(variance('cup')).toBeLessThan(0);
   expect(variance('lidLarge')).toBe(0);
 
-  const surplus = packagingRow(page, catalog.items.lidRegular!).locator('.variance');
-  await expect(surplus).toHaveClass(/variance-over/);
+  const surplus = packagingRow(page, catalog.items.lidRegular!).locator('.report-variance');
+  await expect(surplus).toHaveClass(/is-over/);
   await expect(surplus.locator('.num')).toHaveText(`+${variance('lidRegular')}`);
 
-  const shortage = packagingRow(page, catalog.items.cup!).locator('.variance');
-  await expect(shortage).toHaveClass(/variance-short/);
+  const shortage = packagingRow(page, catalog.items.cup!).locator('.report-variance');
+  await expect(shortage).toHaveClass(/is-short/);
   // A shortage must not be rendered as a positive number.
   await expect(shortage.locator('.num')).toHaveText(String(variance('cup')));
   expect(String(variance('cup')).startsWith('-')).toBe(true);
 
-  const even = packagingRow(page, catalog.items.lidLarge!).locator('.variance');
-  await expect(even).toHaveClass(/variance-even/);
+  const even = packagingRow(page, catalog.items.lidLarge!).locator('.report-variance');
+  await expect(even).toHaveClass(/is-even/);
   await expect(even.locator('.num')).toHaveText('0');
   await expect(even).not.toContainText('Unavailable');
 });
@@ -667,7 +655,7 @@ test('the report uses the latest corrected opening and closing counts, keeps the
     opening: '100',
     expected: '125',
     actual: '60',
-    variance: '-65 SHORT',
+    variance: '-65 Short',
   });
 
   // Correct the opening upward and the closing downward. The opening
@@ -694,7 +682,7 @@ test('the report uses the latest corrected opening and closing counts, keeps the
     opening: '140',
     expected: '165',
     actual: '55',
-    variance: '-110 SHORT',
+    variance: '-110 Short',
   });
 
   // A second link in the opening chain is followed all the way to its leaf.
@@ -907,7 +895,7 @@ test('the restock list shows counted amount, target and urgency, ordered by stat
 
   // Critical is marked, so the reason it sorted first is visible.
   await expect(
-    restockRow(page, items.urgentCritical!).locator('.critical-marker'),
+    restockRow(page, items.urgentCritical!).locator('th .ui-badge'),
   ).toHaveText('Critical');
 });
 
@@ -1084,8 +1072,8 @@ test('a day for which no business day was ever opened shows the empty state, not
   await gotoReport(page, never);
 
   await expect(page.getByText('Business day not opened')).toBeVisible();
-  await expect(page.locator('.report-empty')).toContainText(longDate(never));
-  await expect(page.locator('.report-empty')).toContainText(LOCATION);
+  await expect(page.locator('.ui-empty')).toContainText(adminDate(never));
+  await expect(page.locator('.ui-empty')).toContainText(LOCATION);
   await expect(page.locator('.packaging-report-table')).toHaveCount(0);
   await expect(page.locator('.restock-report-table')).toHaveCount(0);
   await expect(page.locator('.ui-notice')).toHaveCount(0);
@@ -1104,8 +1092,8 @@ test('switching from a populated day to an empty one and back leaves no stale fi
   await expect(packagingRow(page, catalog.items.cup!)).toHaveCount(1);
 
   await selectDate(page, empty);
-  await expect(page.locator('.applied-range strong')).toHaveText(
-    `${longDate(empty)} · ${LOCATION}`,
+  await expect(page.locator('.ui-results strong')).toHaveText(
+    `${adminDate(empty)} · ${LOCATION}`,
   );
   await expect(page.locator('.packaging-report-table')).toHaveCount(0);
   await expect(
@@ -1150,7 +1138,9 @@ test('loading the report and changing the day issue no write request and change 
   await selectDate(page, populated);
   // The restock scope toggle only filters rows already on the page. Using it
   // must not issue a request of any kind that could change data.
-  const showAll = page.locator('#restock-show-all');
+  const showAll = page.getByRole('checkbox', {
+    name: 'Show all counted items',
+  });
   await showAll.check();
   await showAll.uncheck();
 
@@ -1163,10 +1153,10 @@ test('loading the report and changing the day issue no write request and change 
   // Nothing on the page offers to change anything. The only controls are the
   // date and the restock scope toggle, which filters what is shown and writes
   // nothing; every link leads away to another read surface.
-  await expect(page.locator('.reporting-content button')).toHaveCount(0);
-  const inputs = page.locator('.reporting-page input');
+  await expect(page.locator('.report-content button')).toHaveCount(0);
+  const inputs = page.locator('.ui-page input');
   await expect(inputs).toHaveCount(2);
-  await expect(page.locator('.reporting-page input[type="date"]')).toHaveCount(1);
+  await expect(page.locator('.ui-page input[type="date"]')).toHaveCount(1);
   await expect(showAll).toHaveAttribute('type', 'checkbox');
 
   // Counts, movements, sales, par levels and cup/lid mappings are untouched.

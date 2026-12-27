@@ -55,7 +55,6 @@ test.describe('admin expenses report', () => {
 
     await page.getByRole('textbox', { name: 'From' }).fill(fixture.from);
     await page.getByRole('textbox', { name: 'To' }).fill(fixture.to);
-    await page.getByRole('button', { name: 'Apply range' }).click();
     await expect(page.getByRole('heading', { name: 'Expense entries' })).toBeVisible();
 
     await expect(page.getByText('₱130.00')).toBeVisible();

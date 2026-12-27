@@ -23,7 +23,8 @@ import {
   seedCashMovementReturningId,
   type StoredAmendableCashMovement,
 } from './fixtures/cash-amendments';
-import { isoShift, shopToday, shortDate } from './fixtures/reporting-seed';
+import { reconciliationRows } from './fixtures/reporting-page';
+import { adminDate, isoShift, shopToday } from './fixtures/reporting-seed';
 
 /**
  * End-to-end coverage for story #351 — "Amend incorrect cash movements without
@@ -332,27 +333,17 @@ async function closeSummary(page: Page): Promise<Record<string, string>> {
 
 /** The `/reports` daily-reconciliation row for one business date. */
 async function reportRow(page: Page, date: string): Promise<string[]> {
-  const rows = await page
-    .getByRole('table', { name: 'Daily reconciliation' })
-    .locator('tbody tr')
-    .evaluateAll((nodes) =>
-      nodes.map((node) =>
-        Array.from(node.querySelectorAll('td')).map((cell) =>
-          (cell.textContent ?? '').replace(/\s+/g, ' ').trim(),
-        ),
-      ),
-    );
-  const row = rows.find((cells) => cells[0] === date);
+  const rows = await reconciliationRows(page);
+  const row = rows.find((cells) => cells[0] === adminDate(date));
   expect(row, `no daily reconciliation row for ${date}`).toBeDefined();
   return row!;
 }
 
 async function applyRange(page: Page, from: string, to: string): Promise<void> {
-  await page.locator('.report-filter label', { hasText: 'From' }).locator('input').fill(from);
-  await page.locator('.report-filter label', { hasText: 'To' }).locator('input').fill(to);
-  await page.getByRole('button', { name: 'Apply range' }).click();
-  await expect(page.locator('.applied-range strong')).toHaveText(
-    `${shortDate(from)} to ${shortDate(to)}`,
+  await page.locator('.ui-filters').getByLabel('From', { exact: true }).fill(from);
+  await page.locator('.ui-filters').getByLabel('To', { exact: true }).fill(to);
+  await expect(page.locator('.ui-results strong')).toHaveText(
+    `${adminDate(from)} to ${adminDate(to)}`,
   );
 }
 
@@ -943,10 +934,10 @@ test('a two-link chain is effective at its tail, and the close summary, daily re
 
     const openRow = await reportRow(admin.page, date);
     expect(openRow[1]).toBe('Open');
-    expect(openRow[6]).toBe(money(7_500)); // Cash in
-    expect(openRow[7]).toBe(money(0)); // Cash out
-    expect(openRow[8]).toBe(money(0)); // Cash expenses
-    expect(openRow[10]).toBe(money(7_500)); // Expected cash
+    expect(openRow[7]).toBe(money(7_500)); // Cash in
+    expect(openRow[8]).toBe(money(0)); // Cash out
+    expect(openRow[9]).toBe(money(0)); // Cash expenses
+    expect(openRow[11]).toBe(money(7_500)); // Expected cash
 
     const openCsv = await csvRow(admin.page, date);
     expect(openCsv[6]).toBe('75.00'); // Cash in
@@ -970,10 +961,10 @@ test('a two-link chain is effective at its tail, and the close summary, daily re
     await applyRange(admin.page, date, date);
     const closedRow = await reportRow(admin.page, date);
     expect(closedRow[1]).toBe('Closed');
-    expect(closedRow[6]).toBe(money(7_500));
-    expect(closedRow[10]).toBe(money(7_500));
-    expect(closedRow[11]).toBe(money(7_500)); // Actual cash
-    expect(closedRow[12]).toBe(money(0)); // Variance
+    expect(closedRow[7]).toBe(money(7_500));
+    expect(closedRow[11]).toBe(money(7_500));
+    expect(closedRow[12]).toBe(money(7_500)); // Actual cash
+    expect(closedRow[13]).toBe(money(0)); // Variance
 
     const closedCsv = await csvRow(admin.page, date);
     expect(closedCsv[6]).toBe('75.00');

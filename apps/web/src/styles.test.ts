@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import css from './styles.css?raw';
+import reportingCss from './reporting/reporting.css?raw';
 import pageCss from './ui/page.css?raw';
 
 /**
@@ -93,7 +94,7 @@ describe('styles.css', () => {
   });
 
   it('ReportAmount_BesideItsLabel_HasNoBrowserIndent', () => {
-    expect(body('.report-metric dd')).toMatch(/margin:\s*0;/);
+    expect(reportingCss).toMatch(/\.report-metric dd \{[^}]*margin: 0;/);
   });
 
   it('DepositChoice_InsideAField_KeepsRadioSize', () => {

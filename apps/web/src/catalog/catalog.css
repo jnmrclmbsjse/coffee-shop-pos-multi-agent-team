@@ -1,0 +1,161 @@
+/* Categories, Products and the product editor. */
+
+.drag-handle {
+  width: var(--touch-min);
+  height: var(--touch-min);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  background: transparent;
+  cursor: grab;
+}
+
+.drag-handle:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .drag-handle:hover {
+    color: var(--fg);
+    background: var(--surface-subtle);
+  }
+}
+
+.drag-handle:active,
+.drag-handle.is-lifted {
+  border-color: var(--accent);
+  color: var(--focus);
+  background: color-mix(in oklab, var(--accent) 9%, var(--surface));
+  cursor: grabbing;
+}
+
+.product-name-cell,
+.servings-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.servings-input-row > input {
+  width: 112px;
+}
+
+.sold-out-text {
+  color: var(--danger);
+  font-weight: 650;
+}
+
+.product-editor-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  align-items: start;
+  gap: var(--space-5);
+}
+
+.product-editor-layout .ui-settings {
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+}
+
+.editor-summary {
+  position: sticky;
+  top: var(--space-5);
+}
+
+.size-row {
+  display: grid;
+  grid-template-columns:
+    var(--touch-min) repeat(2, minmax(0, 1fr))
+    auto var(--touch-min);
+  align-items: start;
+  gap: var(--space-3);
+}
+
+/* Label, price, switch and delete on one line, the stock items under it. */
+.size-row > .size-state {
+  grid-area: 1 / 4;
+}
+
+.size-row > .remove-size {
+  grid-area: 1 / 5;
+}
+
+.size-row > .ui-field:nth-of-type(3) {
+  grid-column: 2;
+}
+
+.size-row > .ui-field:nth-of-type(4) {
+  grid-column: 3;
+}
+
+.size-row + .size-row {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.size-row.is-dragging {
+  opacity: 0.48;
+}
+
+/* The controls beside a labelled field start under the label. */
+.size-row > .drag-handle,
+.size-row > .size-state,
+.size-row > .remove-size {
+  margin-top: 23px;
+}
+
+.size-state > span {
+  min-width: 54px;
+}
+
+.ui-button.remove-size {
+  width: var(--touch-min);
+  padding: 0;
+  color: var(--danger);
+}
+
+.ui-button.remove-size:disabled {
+  color: var(--muted);
+}
+
+.size-row-error {
+  grid-column: 2 / -1;
+  margin: 0;
+}
+
+@media (max-width: 1179px) {
+  .product-editor-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .editor-summary {
+    position: static;
+  }
+}
+
+@media (max-width: 760px) {
+  .size-row {
+    grid-template-columns: var(--touch-min) minmax(0, 1fr) var(--touch-min);
+  }
+
+  .size-row > .ui-field:nth-of-type(n) {
+    grid-column: 2 / -1;
+  }
+
+  .size-row > .ui-field:nth-of-type(1) {
+    grid-column: 2;
+  }
+
+  .size-row > .remove-size {
+    grid-area: 1 / 3;
+  }
+
+  .size-row > .size-state {
+    grid-area: auto / 2 / auto / -1;
+    margin-top: 0;
+  }
+}

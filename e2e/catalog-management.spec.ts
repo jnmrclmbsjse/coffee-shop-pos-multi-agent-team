@@ -344,19 +344,25 @@ test.describe('Catalog management (story #40)', () => {
     await search.fill('');
 
     // Filter by category.
-    await page.getByLabel('Filter by category').selectOption({ label: catB });
+    await page.getByRole('combobox', { name: 'Category' }).selectOption({ label: catB });
     await expect(productRow(page, croissant)).toBeVisible();
     await expect(productRow(page, flatWhite)).toHaveCount(0);
-    await page.getByLabel('Filter by category').selectOption('');
+    await page.getByRole('combobox', { name: 'Category' }).selectOption('');
 
     // Filter by active status (inactive shows Cold Brew, hides the active ones).
-    await page.getByLabel('Filter by catalog state').selectOption('inactive');
+    await page.getByRole('combobox', { name: 'Catalog state' }).selectOption('inactive');
     await expect(productRow(page, coldBrew)).toBeVisible();
     await expect(productRow(page, flatWhite)).toHaveCount(0);
-    await page.getByLabel('Filter by catalog state').selectOption('all');
+    await page.getByRole('combobox', { name: 'Catalog state' }).selectOption('all');
 
     // Sort by product name — verify our three products are in ascending order.
-    await page.getByLabel('Sort products').selectOption('name');
+    await page
+      .getByRole('columnheader', { name: 'Product name' })
+      .getByRole('button')
+      .click();
+    await expect(
+      page.getByRole('columnheader', { name: 'Product name' }),
+    ).toHaveAttribute('aria-sort', 'ascending');
     const names = await page
       .locator('tbody tr td[data-label="Product name"] strong')
       .allInnerTexts();
@@ -583,7 +589,7 @@ test.describe('Catalog management (story #40)', () => {
     await fillSize(sizeRow(page, 0), 'Solo', '-1');
     await page.getByRole('button', { name: 'Save product' }).first().click();
     await expect(page).toHaveURL(/\/catalog\/products\/new$/);
-    await expect(sizeRow(page, 0).locator('.catalog-field-error')).toContainText(
+    await expect(sizeRow(page, 0).locator('.ui-field-error')).toContainText(
       /price/i,
     );
 
@@ -591,7 +597,7 @@ test.describe('Catalog management (story #40)', () => {
     await sizePriceInput(sizeRow(page, 0)).fill('');
     await page.getByRole('button', { name: 'Save product' }).first().click();
     await expect(page).toHaveURL(/\/catalog\/products\/new$/);
-    await expect(sizeRow(page, 0).locator('.catalog-field-error')).toContainText(
+    await expect(sizeRow(page, 0).locator('.ui-field-error')).toContainText(
       /price/i,
     );
 
@@ -721,6 +727,10 @@ test.describe('Catalog management (story #40)', () => {
     await productRow(page, name).getByRole('link', { name: 'Edit' }).click();
     await expect(page.locator('.size-row')).toHaveCount(2);
     await sizeRow(page, 1).getByRole('button', { name: /^Remove / }).click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Remove size' })
+      .click();
     await expect(page.locator('.size-row')).toHaveCount(1);
     // The lone remaining size is now guarded again.
     await expect(

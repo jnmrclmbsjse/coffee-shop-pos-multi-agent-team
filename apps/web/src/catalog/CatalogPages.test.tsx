@@ -1,5 +1,5 @@
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CategoriesPage } from './CategoriesPage';
@@ -246,6 +246,7 @@ describe('catalog management pages', () => {
 
     await screen.findByRole('heading', { name: 'Edit Spanish Latte' });
     await user.click(screen.getByRole('button', { name: 'Remove Large' }));
+    await user.click(screen.getByRole('button', { name: 'Remove size' }));
 
     expect(
       await screen.findByText(
@@ -253,6 +254,58 @@ describe('catalog management pages', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByDisplayValue('Large')).toBeInTheDocument();
+  });
+
+  it('SizeDelete_WhenSaved_AsksFirst', async () => {
+    const productId = '9bbf25dd-dfe1-449a-b613-86662980f6b1';
+    const size = {
+      priceCents: 14500,
+      active: true,
+      cupInventoryItemId: null,
+      lidInventoryItemId: null,
+    };
+    fetchMock
+      .mockResolvedValueOnce(response(200, categories))
+      .mockResolvedValueOnce(response(200, inventoryItems))
+      .mockResolvedValueOnce(
+        response(200, {
+          id: productId,
+          sku: 'LATTE',
+          name: 'Spanish Latte',
+          categoryId: categories[0]!.id,
+          category: categories[0]!,
+          packagingServings: 1,
+          active: true,
+          available: true,
+          variants: [
+            { ...size, id: 'size-regular', name: 'Regular', sortWeight: 10 },
+            { ...size, id: 'size-large', name: 'Large', sortWeight: 20 },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(response(204));
+    const user = userEvent.setup();
+    renderEditor(`/catalog/products/${productId}/edit`);
+    await screen.findByRole('heading', { name: 'Edit Spanish Latte' });
+
+    await user.click(screen.getByRole('button', { name: 'Remove Large' }));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await user.click(
+      within(screen.getByRole('alertdialog', { name: 'Remove Large?' })).getByRole(
+        'button',
+        { name: 'Remove size' },
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByDisplayValue('Large')).not.toBeInTheDocument(),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    // A size that was never saved has nothing to lose, so it goes at once.
+    await user.click(screen.getByRole('button', { name: 'Add size' }));
+    await user.click(screen.getByRole('button', { name: 'Remove size 2' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it('loads and saves a product servings count', async () => {

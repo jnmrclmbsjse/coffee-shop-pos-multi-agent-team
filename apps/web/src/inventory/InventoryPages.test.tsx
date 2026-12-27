@@ -121,7 +121,7 @@ describe('inventory management pages', () => {
     );
 
     await screen.findByText('16oz PET Cup');
-    await user.type(screen.getByLabelText('Search stock items'), 'cup');
+    await user.type(screen.getByLabelText('Item name'), 'cup');
     await user.selectOptions(screen.getByLabelText('Category'), category.id);
     await user.selectOptions(screen.getByLabelText('Count method'), CountMethod.QUANTITY);
     await user.selectOptions(screen.getByLabelText('Reconciled'), 'true');
@@ -208,6 +208,11 @@ describe('inventory management pages', () => {
 
     await screen.findByRole('heading', { name: 'Edit 16oz PET Cup' });
     await user.click(screen.getByRole('button', { name: 'Delete stock item' }));
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Delete stock item',
+      }),
+    );
 
     expect(
       await screen.findByText(
@@ -217,6 +222,98 @@ describe('inventory management pages', () => {
     expect(
       screen.getByRole('heading', { name: 'Edit 16oz PET Cup' }),
     ).toBeInTheDocument();
+  });
+
+  it('ItemDelete_WhenTapped_AsksFirst', async () => {
+    fetchMock.mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (init?.method === 'DELETE') return response(204);
+      if (path === '/inventory/categories') return response(200, [category]);
+      return response(200, item);
+    });
+    const deletes = () =>
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE');
+    const user = userEvent.setup();
+    renderEditor(`/inventory/items/${item.id}/edit`);
+
+    await screen.findByRole('heading', { name: 'Edit 16oz PET Cup' });
+    await user.click(screen.getByRole('button', { name: 'Delete stock item' }));
+    const dialog = screen.getByRole('alertdialog', {
+      name: 'Delete 16oz PET Cup?',
+    });
+    expect(deletes()).toHaveLength(0);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(deletes()).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Delete stock item' }));
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Delete stock item',
+      }),
+    );
+    expect(await screen.findByText('Inventory list')).toBeInTheDocument();
+    expect(deletes()).toHaveLength(1);
+  });
+
+  it('CategoryWindow_WhenTypingInAnyField_KeepsFocusThere', async () => {
+    fetchMock.mockImplementation(async (url) =>
+      response(
+        200,
+        String(url).endsWith('/inventory/categories') ? [category] : [item],
+      ),
+    );
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/inventory?tab=categories']}>
+        <InventoryPage />
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByText('Categories', { selector: 'button' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Category name/)).toHaveFocus(),
+    );
+
+    const weight = screen.getByLabelText(/Sort weight/);
+    await user.clear(weight);
+    await user.type(weight, '2');
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(weight).toHaveFocus();
+    await user.keyboard('5');
+    expect(weight).toHaveValue(25);
+  });
+
+  it('CategoryDelete_WhenTapped_AsksFirst', async () => {
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'DELETE') return response(204);
+      return response(
+        200,
+        String(url).endsWith('/inventory/categories') ? [category] : [item],
+      );
+    });
+    const deletes = () =>
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE');
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/inventory?tab=categories']}>
+        <InventoryPage />
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByText('Categories', { selector: 'button' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(screen.getByRole('button', { name: 'Delete category' }));
+    expect(deletes()).toHaveLength(0);
+    await user.click(
+      within(
+        screen.getByRole('alertdialog', { name: 'Delete Cups?' }),
+      ).getByRole('button', { name: 'Delete category' }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    expect(deletes()).toHaveLength(1);
   });
 
   it('renders saved level targets as independent level controls', async () => {

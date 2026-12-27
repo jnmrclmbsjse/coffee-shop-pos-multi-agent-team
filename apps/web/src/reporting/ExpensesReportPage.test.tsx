@@ -99,10 +99,7 @@ describe('ExpensesReportPage', () => {
     );
     renderPage();
 
-    const heading = await screen.findByRole('heading', {
-      name: 'No expenses in this range',
-    });
-    expect(heading.parentElement).toHaveClass('report-empty');
+    await screen.findByRole('heading', { name: 'No expenses in this range' });
     expect(
       screen.getByText('Choose another range to review recorded expenses.'),
     ).toBeInTheDocument();
@@ -122,7 +119,6 @@ describe('ExpensesReportPage', () => {
       screen.getByText('Choose both a From date and a To date.'),
     ).toBeInTheDocument();
     expect(screen.getByText('Expense entries')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Apply range' })).toBeDisabled();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -136,7 +132,6 @@ describe('ExpensesReportPage', () => {
     await user.type(screen.getByLabelText('From'), '2026-06-01');
     await user.clear(screen.getByLabelText('To'));
     await user.type(screen.getByLabelText('To'), '2026-06-02');
-    await user.click(screen.getByRole('button', { name: 'Apply range' }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenLastCalledWith(

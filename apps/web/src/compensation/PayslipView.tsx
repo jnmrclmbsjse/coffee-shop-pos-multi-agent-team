@@ -13,7 +13,7 @@ import {
   useState,
   type FormEvent,
 } from 'react';
-import { ReportingNotice } from '../reporting/components';
+import { Notice } from '../ui/Notice';
 import {
   formatBusinessDate,
   formatMoney,
@@ -490,7 +490,7 @@ export function PayslipView({
         )}
       </section>
 
-      {requestError && <ReportingNotice>{requestError}</ReportingNotice>}
+      {requestError && <Notice tone="danger" title={requestError} />}
 
       {loading && (
         <section
