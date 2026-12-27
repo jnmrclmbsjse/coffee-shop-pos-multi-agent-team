@@ -1,0 +1,15 @@
+[Unit]
+Description=Back up the coffee shop POS database to S3
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=3h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+EnvironmentFile=/opt/coffee-shop-pos/deploy/backup.env
+ExecStart=/opt/coffee-shop-pos/deploy/backup-db.sh ${BACKUPS_BUCKET} nightly
+TimeoutStartSec=30min
+Restart=on-failure
+RestartSec=15min

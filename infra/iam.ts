@@ -62,9 +62,9 @@ export function attachAppPolicy(
             Resource: [spaArn, `${spaArn}/*`],
           },
           {
-            Sid: "WriteNightlyBackups",
+            Sid: "WriteAndRestoreBackups",
             Effect: "Allow",
-            Action: ["s3:PutObject", "s3:ListBucket"],
+            Action: ["s3:PutObject", "s3:GetObject", "s3:ListBucket"],
             Resource: [backupsArn, `${backupsArn}/*`],
           },
         ],

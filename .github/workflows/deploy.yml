@@ -10,6 +10,7 @@
 #   AWS_DEPLOY_ROLE_ARN   githubDeployRoleArn output
 #   EC2_INSTANCE_ID       ec2InstanceId output
 #   SPA_BUCKET            spaBucketName output
+#   BACKUPS_BUCKET        backupsBucketName output
 #   API_REPOSITORY_URL    apiRepositoryUrl output
 #   SITE_URL              siteUrl output (CloudFront domain, https://...)
 #   CLOUDFRONT_DISTRIBUTION_ID  cloudfrontDistributionId output
@@ -30,7 +31,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check-backup-destination:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require a backup destination
+        env:
+          BACKUPS_BUCKET: ${{ vars.BACKUPS_BUCKET }}
+        run: |
+          if [[ -z "$BACKUPS_BUCKET" ]]; then
+            echo "ERROR: Set the BACKUPS_BUCKET repository variable to the backupsBucketName output (infra/README.md)." >&2
+            exit 1
+          fi
+
   build-api-image:
+    needs: check-backup-destination
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -90,6 +105,7 @@ jobs:
           tags: ${{ steps.image.outputs.image }}
 
   build-spa:
+    needs: check-backup-destination
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -146,6 +162,16 @@ jobs:
             deploy/remote-deploy.sh \
             "s3://${{ vars.SPA_BUCKET }}/deploy-config/remote-deploy.sh" \
             --no-cli-pager
+
+          for backup_file in \
+            backup-db.sh \
+            coffee-shop-pos-backup.service \
+            coffee-shop-pos-backup.timer; do
+            aws s3 cp \
+              "deploy/${backup_file}" \
+              "s3://${{ vars.SPA_BUCKET }}/deploy-config/${backup_file}" \
+              --no-cli-pager
+          done
       - name: Run deploy commands on the instance via SSM (no SSH)
         env:
           API_IMAGE: ${{ needs.build-api-image.outputs.image }}
@@ -155,6 +181,7 @@ jobs:
             jq -n \
               --arg bucket "${{ vars.SPA_BUCKET }}" \
               --arg image "$API_IMAGE" \
+              --arg backups "${{ vars.BACKUPS_BUCKET }}" \
               '{
                 commands: [
                   "set -euo pipefail",
@@ -170,6 +197,8 @@ jobs:
                     + ($bucket | @sh)
                     + " "
                     + ($image | @sh)
+                    + " "
+                    + ($backups | @sh)
                   )
                 ]
               }'

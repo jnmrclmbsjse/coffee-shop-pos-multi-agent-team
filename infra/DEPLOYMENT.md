@@ -65,7 +65,8 @@ What exists in the repo today vs. what still requires hands-on, real-AWS work.
 - [ ] Set the GitHub Actions repository variables/secret it unlocks (§5a/§7).
 - [ ] Generate and store real production secrets in SSM (§3).
 - [ ] Run the first deploy, seed admin/staff, verify sign-in end-to-end (§9).
-- [ ] Set up nightly backups and run a rollback drill.
+- [ ] Confirm that nightly backups arrive, then run a restore drill and a
+  rollback drill (§7).
 
 None of the "not done" items are things an agent should do unattended — they
 either cost real money, require an AWS account/credentials only the operator
@@ -204,8 +205,9 @@ make an unguarded new controller fail closed rather than open.
 - [ ] Confirm the committed root `.env` holds no real secret (it currently only
   has dev placeholders) — `.dockerignore` already excludes `.env*` from images.
 - [ ] Run the first-boot seed once after migrations (`prisma/seed.ts`; idempotent).
-- [ ] Nightly `pg_dump` → S3 backup via a systemd timer on the box; document and
-  run a restore test (see §8).
+- [x] Nightly `pg_dump` → S3 backup via a systemd timer, installed by every
+  deploy, and a backup before every migration (§7).
+- [ ] Run the restore drill against a production backup (§7).
 
 ### Governance
 
@@ -224,7 +226,8 @@ at this scale):
 
 - EC2 `t4g.small` + an IAM instance profile granting: SSM managed-instance core
   (for Session Manager — no SSH), read access to this app's SSM parameter path,
-  and S3 read on the SPA/backup buckets.
+  S3 read on the SPA bucket, and S3 read and write (no delete) on the backup
+  bucket.
 - Security group: inbound `:80` only from the **AWS-managed CloudFront prefix
   list** (`com.amazonaws.global.cloudfront.origin-facing`); no inbound `:22`.
   All administration is via SSM Session Manager.
@@ -484,8 +487,8 @@ Triggered by the deploy agent via `gh workflow run deploy.yml --ref master`
    SHA as its tag.
 4. Build the SPA with `VITE_API_URL=/api`; upload the static bundle to
    `s3://<spa-bucket>/spa/`.
-5. Upload `docker-compose.yml`, `deploy/nginx.conf`, and
-   `deploy/remote-deploy.sh` to `s3://<spa-bucket>/deploy-config/`.
+5. Upload `docker-compose.yml`, `deploy/nginx.conf`, `deploy/remote-deploy.sh`,
+   and the backup script and its systemd units to `s3://<spa-bucket>/deploy-config/`.
 6. Run `deploy/remote-deploy.sh` on the EC2 instance using **AWS SSM Run
    Command**. The script:
    - downloads the deployment configuration from S3;
@@ -494,6 +497,8 @@ Triggered by the deploy agent via `gh workflow run deploy.yml --ref master`
    - authenticates Docker to private ECR using the EC2 instance role;
    - validates the Compose configuration;
    - runs `docker compose pull`;
+   - backs up the database, and stops the deploy if the backup fails;
+   - schedules the nightly backup;
    - runs `docker compose run --rm api npm run db:migrate:deploy`;
    - starts the services with `docker compose up --wait`;
    - syncs `s3://<spa-bucket>/spa/` to `/var/www/spa`; and
@@ -508,6 +513,102 @@ Command re-running compose with the previous sha's image tag, then re-syncing
 the previous SPA build from a retained S3 version (bucket versioning enabled).
 No infra change needed for a rollback — document the exact commands here once
 the pipeline exists.
+
+**Backups:** `deploy/backup-db.sh` dumps the database, reads the dump back in
+full, and uploads it to the backups bucket. It runs before every migration
+(`pre-deploy/`) and every night at 03:00 Manila time (`nightly/`). Backups are
+kept for 30 days, then a further 7 as deleted versions.
+`.github/workflows/backup-check.yml` fails each morning, and GitHub emails the
+owner, if no nightly backup arrived in the last 26 hours.
+
+To turn backups on for the first time, in this order: merge, run the Infra
+workflow with `up`, set the `BACKUPS_BUCKET` repository variable, deploy, start
+the backup service once as below, and run the Backup check workflow by hand.
+
+To take a backup now, or to see why one failed, open a Session Manager shell as
+root:
+
+```bash
+systemctl reset-failed coffee-shop-pos-backup.service
+systemctl start coffee-shop-pos-backup.service
+journalctl -u coffee-shop-pos-backup.service -n 50
+systemctl list-timers coffee-shop-pos-backup.timer
+```
+
+**Restore:** choose a backup from before the damage, which is not always the
+newest one. For lost or damaged data, use the last `nightly/` backup from before
+it happened. For a bad migration, use the `pre-deploy/` backup taken at the start
+of the deploy that ran it. The backup goes into a new database beside the live
+one, so nothing is overwritten. Steps 1 and 2 on their own are the restore
+drill: they do not touch the live database. Run them as root on the box.
+
+1. Choose a backup from `nightly/` or `pre-deploy/`, download it, and restore it
+   into `pos_restore`:
+
+   ```bash
+   cd /opt/coffee-shop-pos
+   . deploy/backup.env
+   aws s3 ls --recursive "s3://${BACKUPS_BUCKET}/"
+   aws s3 cp "s3://${BACKUPS_BUCKET}/<folder>/<file>.dump" /var/tmp/restore.dump
+   docker compose exec -T db sh -c 'createdb -U "$POSTGRES_USER" pos_restore'
+   docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d pos_restore --exit-on-error --single-transaction' < /var/tmp/restore.dump
+   ```
+
+2. Check the newest sale in the restored copy:
+
+   ```bash
+   docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d pos_restore -c "SELECT count(*), max(recorded_at) FROM sales"'
+   ```
+
+   For a drill, stop here and remove the copy:
+
+   ```bash
+   docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" pos_restore'
+   rm /var/tmp/restore.dump
+   ```
+
+3. For a real restore, stop the API, then swap the two databases. The damaged
+   one is kept as `pos_before_restore`. Both renames happen together or not at
+   all:
+
+   ```bash
+   docker compose stop api
+   docker compose exec -T db sh -c 'psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d template1 -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO pos_before_restore" -c "ALTER DATABASE pos_restore RENAME TO \"$POSTGRES_DB\""'
+   ```
+
+4. Start the app again. The backup can be older than the last migration, so the
+   app and the database must be brought to the same version.
+
+   - **Lost or damaged data:** bring the restored database up to date.
+
+     ```bash
+     docker compose run --rm api npm run db:migrate:deploy
+     docker compose up -d --wait
+     ```
+
+   - **A bad migration:** do not migrate. Go back to the API version from before
+     that deploy. Its commit SHA is on the last successful Deploy run before the
+     bad one. A deploy removes old images and signs out of the registry, so sign
+     in and download the image again.
+
+     ```bash
+     sed -i "s/^\(API_IMAGE='.*\):[0-9a-f]\{40\}'/\1:<previous-sha>'/" .env
+     grep API_IMAGE .env
+     registry="$(sed -n "s/^API_IMAGE='\([^/]*\)\/.*/\1/p" .env)"
+     aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+     docker compose pull api
+     docker compose up -d --wait
+     docker logout "$registry"
+     ```
+
+     The website stays on the newer version, so some screens can fail until the
+     next deploy.
+
+     Fix or revert the migration on `master` before the next deploy, which
+     would otherwise run it again.
+
+If the whole server is lost, run a deploy to a new one first, then follow the
+same steps.
 
 **Note on single-instance throttle:** `AuthAttemptThrottleService` keeps failed
 login state in an in-process `Map`. Because there is exactly one API instance

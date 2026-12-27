@@ -1,0 +1,38 @@
+# Fails, so GitHub emails the owner, when no nightly database backup has
+# arrived in the last 26 hours. It only lists backup names. It reuses the deploy
+# role, which already controls the server.
+#
+# Uses the same repository variables as deploy.yml: AWS_REGION,
+# AWS_DEPLOY_ROLE_ARN and BACKUPS_BUCKET.
+#
+# GitHub pauses scheduled workflows in a public repository after 60 days
+# without a commit. Re-enable this one from the Actions tab if that happens.
+# The failure email goes to whoever last edited the cron line or re-enabled the
+# workflow, so that must be the owner's account.
+name: Backup check
+
+on:
+  schedule:
+    # 06:17 in Manila, three hours after the nightly backup. Not on the hour,
+    # when GitHub is most likely to delay or drop a scheduled run.
+    - cron: "17 22 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  latest-backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Check the age of the newest nightly backup
+        env:
+          BACKUPS_BUCKET: ${{ vars.BACKUPS_BUCKET }}
+        run: bash scripts/ci/check-latest-backup.sh
