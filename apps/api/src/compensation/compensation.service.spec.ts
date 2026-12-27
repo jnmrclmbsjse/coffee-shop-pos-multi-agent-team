@@ -174,7 +174,11 @@ describe('CompensationService', () => {
           ? jest.fn().mockRejectedValue(options.deleteError)
           : jest.fn().mockResolvedValue(adjustmentRecord),
       },
+      $transaction: jest.fn(),
     };
+    prisma.$transaction.mockImplementation(
+      (save: (transaction: typeof prisma) => Promise<unknown>) => save(prisma),
+    );
 
     return {
       adjustmentRecord,
