@@ -1,3 +1,5 @@
+export { formatMoney as formatPeso } from '../ui/format';
+
 export function parsePesosToCents(value: string): number | null {
   const normalized = value.trim();
   const match = /^(\d+)(?:\.(\d{0,2}))?$/.exec(normalized);
@@ -16,11 +18,4 @@ export function formatCentsAsPesosInput(cents: number): string {
   const whole = Math.trunc(cents / 100);
   const decimal = String(cents % 100).padStart(2, '0');
   return `${whole}.${decimal}`;
-}
-
-export function formatPeso(cents: number): string {
-  return new Intl.NumberFormat('en-PH', {
-    style: 'currency',
-    currency: 'PHP',
-  }).format(cents / 100);
 }

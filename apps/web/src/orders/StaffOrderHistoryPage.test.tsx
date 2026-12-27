@@ -472,7 +472,7 @@ describe('staff order history page', () => {
     ).not.toBeInTheDocument();
 
     const negative = await card('Order #11 · Negative Legacy');
-    expect(within(negative).getByText('₱-10.00')).toBeInTheDocument();
+    expect(within(negative).getByText('−₱10.00')).toBeInTheDocument();
     expect(within(negative).getByText('Recorded as-is')).toBeInTheDocument();
     expect(
       within(negative).queryByLabelText('Expected change not available'),

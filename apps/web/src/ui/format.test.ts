@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import {
+  formatDate,
+  formatDateTime,
+  formatDay,
+  formatMoney,
+  formatPrice,
+} from './format';
+
+describe('formats', () => {
+  it.each([
+    [0, '₱0.00'],
+    [5, '₱0.05'],
+    [123450, '₱1,234.50'],
+    [-10000, '−₱100.00'],
+    [-2047000, '−₱20,470.00'],
+  ])('FormatMoney_For%i_MatchesContract', (cents, text) => {
+    expect(formatMoney(cents)).toBe(text);
+  });
+
+  it.each([
+    [9900, '₱99'],
+    [9950, '₱99.50'],
+    [120000, '₱1,200'],
+  ])('FormatPrice_For%i_DropsEmptyCentavos', (cents, text) => {
+    expect(formatPrice(cents)).toBe(text);
+  });
+
+  it.each([
+    ['2026-12-27', '27 Dec 2026', 'Sun 27 Dec'],
+    ['2026-09-01', '1 Sep 2026', 'Tue 1 Sep'],
+    ['not a date', 'not a date', 'not a date'],
+    ['2026-13-40', '2026-13-40', '2026-13-40'],
+    ['2026-02-31', '2026-02-31', '2026-02-31'],
+  ])('FormatDate_For%s_MatchesContract', (value, date, day) => {
+    expect(formatDate(value)).toBe(date);
+    expect(formatDay(value)).toBe(day);
+  });
+
+  it('FormatDateTime_InShopTime_MatchesContract', () => {
+    expect(formatDateTime('2026-12-27T11:10:00Z')).toBe('27 Dec 2026, 7:10 PM');
+    // Past midnight in Manila while it is still the day before in UTC.
+    expect(formatDateTime('2026-12-26T16:05:00Z')).toBe('27 Dec 2026, 12:05 AM');
+  });
+});

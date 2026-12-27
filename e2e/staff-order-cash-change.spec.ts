@@ -85,7 +85,7 @@ const CUSTOMER = {
 
 const UNAVAILABLE_CASH_RECEIVED = 'Cash received not recorded';
 const UNAVAILABLE_EXPECTED_CHANGE = 'Expected change not available';
-const MONEY_PATTERN = /^₱-?\d{1,3}(?:,\d{3})*\.\d{2}$/;
+const MONEY_PATTERN = /^−?₱\d{1,3}(?:,\d{3})*\.\d{2}$/;
 
 let catalog: SeededOrderCatalog;
 let staffMember: SeededOrderStaff;
@@ -442,7 +442,7 @@ test.describe('cash received and expected change in staff order history (story #
       await expectFact(card, 'Expected change', '₱40.00');
       // The two wrong derivations, pinned so neither can pass silently.
       const expectedChange = factRow(card, 'Expected change');
-      await expect(expectedChange).not.toContainText('₱-30.00');
+      await expect(expectedChange).not.toContainText('−₱30.00');
       await expect(expectedChange).not.toContainText('₱20.00');
     });
 
@@ -510,14 +510,14 @@ test.describe('cash received and expected change in staff order history (story #
       await expectFact(card, 'Cash received', '₱150.00');
       await expectFact(card, 'Expected change', '₱49.97');
       // The correcting record's negative payment must not surface here.
-      await expect(card).not.toContainText('₱-100.03');
-      await expect(card).not.toContainText('₱-150.00');
+      await expect(card).not.toContainText('−₱100.03');
+      await expect(card).not.toContainText('−₱150.00');
     });
 
     await test.step('AC6: an under-tendered historical row shows the negative, unclamped', async () => {
       const card = orderCard(page, ORDER.underTendered, CUSTOMER.underTendered);
       await expectFact(card, 'Cash received', '₱90.00');
-      await expectFact(card, 'Expected change', '₱-10.00');
+      await expectFact(card, 'Expected change', '−₱10.00');
       const expectedChange = factRow(card, 'Expected change');
       await expect(expectedChange).not.toContainText('₱0.00');
       await expect(

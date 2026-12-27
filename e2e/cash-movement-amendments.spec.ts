@@ -120,7 +120,7 @@ function money(centsValue: number): string {
     maximumFractionDigits: 0,
   }).format(Math.trunc(absolute / 100));
   const centavos = String(absolute % 100).padStart(2, '0');
-  return `₱${centsValue < 0 ? '-' : ''}${pesos}.${centavos}`;
+  return `${centsValue < 0 ? '−' : ''}₱${pesos}.${centavos}`;
 }
 
 /**

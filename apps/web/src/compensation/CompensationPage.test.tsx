@@ -993,7 +993,7 @@ describe('CompensationPage', () => {
     expect(earnings).toHaveTextContent('Bonus total₱20.00');
     expect(earnings).toHaveTextContent('Earnings total₱123.45');
     expect(within(artifact).getByLabelText('Deduction totals')).toHaveTextContent('Advance total−₱200.00');
-    expect(within(artifact).getByText('₱-76.55')).toBeInTheDocument();
+    expect(within(artifact).getByText('−₱76.55')).toBeInTheDocument();
     expect(within(artifact).getByText(/Advances in this range exceed earnings/)).toBeInTheDocument();
     expect(within(artifact).getByText(/^Generated .*2026/)).toBeInTheDocument();
   });
@@ -1203,7 +1203,9 @@ describe('CompensationPage', () => {
     await user.click(screen.getByRole('button', { name: 'Generate payslip' }));
 
     expect(await screen.findByText('Emergency cash advance')).toBeInTheDocument();
-    expect(screen.getByText('₱-200.00')).toBeInTheDocument();
+    expect(
+      screen.getByText('−₱200.00', { selector: '.payslip-net-value' }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download PNG' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'No records in this range' })).not.toBeInTheDocument();
   });
