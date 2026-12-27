@@ -311,6 +311,32 @@ const SIZED_POS_ROUTES = [
 ];
 
 test.describe('POS screens at the iPad size', () => {
+  test('OrderHistory_WhenItCannotLoad_KeepsItsPartsTogether', async ({ page }) => {
+    resetBusinessDayWorld();
+    openDay();
+    await signInAsStaff(page);
+    await page.setViewportSize({ width: 820, height: 1106 });
+    await page.route('**/staff-order-ledger/**', (route) => route.abort());
+    await gotoStaff(page, '/pos/orders');
+    await expect(
+      page.getByText('Order history could not be loaded. Try again.'),
+    ).toBeVisible();
+
+    const heights = await page
+      .locator('.staff-order-filters')
+      .evaluate((element) => ({
+        box: element.getBoundingClientRect().height,
+        content: Array.from(element.children)
+          .filter((child) => !child.matches('.sr-only'))
+          .reduce(
+            (bottom, child) =>
+              Math.max(bottom, child.getBoundingClientRect().bottom),
+            0,
+          ) - element.getBoundingClientRect().top,
+      }));
+    expect(heights.box - heights.content).toBeLessThanOrEqual(24);
+  });
+
   for (const dayIsOpen of [true, false]) {
     test(`PosScreens_AtIpadSize_MeetTextAndTargetSizes, day ${
       dayIsOpen ? 'open' : 'closed'
