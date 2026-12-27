@@ -127,6 +127,10 @@ export class PaymentDto {
 }
 
 export class CompleteOrderDto {
+  @IsOptional()
+  @IsUUID()
+  completionId?: string;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => PaymentDto)

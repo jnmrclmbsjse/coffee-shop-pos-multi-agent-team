@@ -124,6 +124,10 @@ export function listParkedOrders(): Promise<Order[]> {
   return captureRequest('/orders/parked');
 }
 
+export function getOrder(clientGeneratedId: string): Promise<Order> {
+  return captureRequest(`/orders/${encodeURIComponent(clientGeneratedId)}`);
+}
+
 export function updateOrder(
   clientGeneratedId: string,
   input: UpdateOrderInput,

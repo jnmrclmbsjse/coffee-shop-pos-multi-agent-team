@@ -32,6 +32,8 @@ import {
 } from './orders.constants';
 
 export const NO_OPEN_DAY_MESSAGE = 'No business day is open';
+export const ORDER_ALREADY_PAID_MESSAGE =
+  'This order is already paid. Do not collect payment again.';
 export const ORDER_FROZEN_MESSAGE = 'Completed orders cannot be changed';
 export const STAFF_VOID_OPEN_DAY_ONLY_MESSAGE =
   'Staff can only void orders from the business day that is open now. Ask an administrator to void an order from an earlier day.';
@@ -134,6 +136,38 @@ export function isPlainMergeableLine(
     line.preferences.length === 0 &&
     line.preferenceNote === null &&
     line.freeUpsizeCount === 0
+  );
+}
+
+/**
+ * A retry whose first response was lost must return the stored order. Anything
+ * else is a second collection, and answering it as a success would tell staff
+ * that money the system never recorded was taken.
+ */
+function isCompletionReplay(
+  order: OrderRecord,
+  input: CompleteOrderDto,
+): boolean {
+  // A page loaded before completion ids existed sends none, so it can only be
+  // retrying a payment that was stored without one.
+  if ((input.completionId ?? null) !== order.completionId) return false;
+  const cashTender = input.payments
+    .filter((payment) => payment.method === PaymentMethod.CASH)
+    .reduce((sum, payment) => sum + payment.amountCents, 0);
+  const cashReceivedCents =
+    cashTender === 0 ? null : (input.cashReceivedCents ?? cashTender);
+  return (
+    input.payments.length === order.payments.length &&
+    input.payments.every((payment) =>
+      order.payments.some(
+        (stored) =>
+          stored.method === payment.method &&
+          stored.amountCents === payment.amountCents,
+      ),
+    ) &&
+    cashReceivedCents === order.cashReceivedCents &&
+    (input.cashTipCents ?? 0) === order.cashTipCents &&
+    (input.changeOwedCents ?? 0) === order.changeOwedCents
   );
 }
 
@@ -470,7 +504,12 @@ export class OrdersService {
         clientGeneratedId,
         transaction,
       );
-      if (order.status === OrderStatus.COMPLETED) return order;
+      if (order.status === OrderStatus.COMPLETED) {
+        if (!isCompletionReplay(order, input)) {
+          throw new ConflictException(ORDER_ALREADY_PAID_MESSAGE);
+        }
+        return order;
+      }
       if (order.lines.length === 0) {
         throw new BadRequestException('An empty order cannot be completed');
       }
@@ -485,6 +524,7 @@ export class OrdersService {
           cashReceivedCents: settlement.cashReceivedCents,
           changeOwedCents: input.changeOwedCents ?? 0,
           completedAt: new Date(),
+          completionId: input.completionId ?? null,
         },
       });
       if (updated.count === 0) {
