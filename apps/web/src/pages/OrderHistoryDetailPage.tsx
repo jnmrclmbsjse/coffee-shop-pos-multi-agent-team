@@ -197,7 +197,7 @@ export function OrderHistoryDetailPage() {
               <DataTable
                 label="Order items"
                 className="order-items-table"
-                minWidth="620px"
+                minWidth="520px"
                 rows={order.lines}
                 rowKey={(line) => line.id}
                 empty={<p className="order-items-empty">No order items</p>}
