@@ -8,6 +8,7 @@ import { shopToday } from './fixtures/reporting-seed';
 import {
   closeOrderDay,
   openOrderDay,
+  readCashMovements,
   readOrders,
   resetOrderWorld,
   seedCashierSelection,
@@ -54,6 +55,12 @@ test.beforeEach(() => {
     openedByStaffMemberId: staffMember.id,
   });
 });
+
+function dayAfter(businessDate: string): string {
+  const date = new Date(`${businessDate}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
 
 // ---- page objects -----------------------------------------------------------
 
@@ -434,7 +441,7 @@ test.describe('Change', () => {
     expect(readOrders()[0].status).toBe('PARKED');
   });
 
-  test('change owed on an order from a closed day can still be handed over', async ({
+  test('change owed on an order from a closed day is paid out of the open day', async ({
     page,
   }) => {
     await orderReadyToCharge(page);
@@ -450,10 +457,29 @@ test.describe('Change', () => {
 
     const card = page.getByRole('article').filter({ hasText: '#1' });
     await expect(card).toContainText('Change still owed');
-    await card
-      .getByRole('button', { name: 'Confirm change handed over' })
-      .click();
+    const handOver = card.getByRole('button', {
+      name: 'Confirm change handed over',
+    });
+
+    // The money leaves a drawer that is being counted, so a day must be open.
+    await handOver.click();
+    await expect(page.getByText(/Open a business day first/)).toBeVisible();
+    expect(readOrders()[0].changeSettled).toBe(false);
+
+    const nextDay = openOrderDay({
+      businessDate: dayAfter(day.businessDate),
+      openedByStaffMemberId: staffMember.id,
+    });
+    await handOver.click();
     await expect(page.getByText(/Change handover recorded/)).toBeVisible();
+    expect(readCashMovements(nextDay.id)).toEqual([
+      {
+        kind: 'CASH_OUT',
+        amountCents: 5000,
+        description: `Owed change paid for order #1 from ${day.businessDate}`,
+      },
+    ]);
+    expect(readCashMovements(day.id)).toEqual([]);
 
     const [settled] = readOrders();
     expect(settled.changeSettled).toBe(true);
