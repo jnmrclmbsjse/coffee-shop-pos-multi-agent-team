@@ -134,15 +134,14 @@
 }
 
 /* Two short lines, so the row's buttons fit beside it. */
-.ui-table .num > small {
+.journal-activity-table .num > small {
   min-width: 100px;
   white-space: normal;
 }
 
 /* Windows */
 
-.ui-field-help > .journal-suggested,
-.ui-field-help > span {
+.journal-amount-help > span {
   display: block;
 }
 

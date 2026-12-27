@@ -717,6 +717,9 @@ test.describe('administrator pages share one layout', () => {
     '/catalog/products/new',
     '/inventory',
     '/inventory/items/new',
+    '/staff',
+    '/compensation',
+    '/schedule',
     '/journal',
   ] as const;
 
@@ -737,6 +740,7 @@ test.describe('administrator pages share one layout', () => {
     for (const [route, tab] of [
       ['/inventory', 'Categories'],
       ['/journal', 'Bulk add'],
+      ['/compensation', 'Payslips'],
     ] as const) {
       await gotoAdmin(page, route);
       const chosen = page.locator('.ui-tabs').getByRole('button', { name: tab });

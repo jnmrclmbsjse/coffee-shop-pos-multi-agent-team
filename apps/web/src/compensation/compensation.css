@@ -1,0 +1,352 @@
+/* Pay cutoff */
+
+.ui-filters > .ui-field.is-date {
+  flex-basis: 148px;
+}
+
+.ui-filters > .cutoff-field {
+  flex: 1 1 210px;
+  max-width: 340px;
+}
+
+.cutoff-field-caption,
+.adjustment-presets-label,
+.adjustment-kind-field > legend {
+  display: block;
+  margin-bottom: var(--space-1);
+  padding: 0;
+  color: var(--ink-soft);
+  font-size: var(--ui-label-text);
+  font-weight: 650;
+}
+
+.cutoff-stepper {
+  min-height: var(--ui-control-height);
+  display: grid;
+  grid-template-columns: var(--touch-min) minmax(0, 1fr) var(--touch-min);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.cutoff-stepper > button {
+  padding: 0;
+  border: 0;
+  color: var(--fg);
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.cutoff-stepper > button:first-child {
+  border-right: 1px solid var(--border);
+}
+
+.cutoff-stepper > button:last-child {
+  border-left: 1px solid var(--border);
+}
+
+@media (hover: hover) {
+  .cutoff-stepper > button:hover {
+    background: var(--surface-subtle);
+  }
+}
+
+.cutoff-stepper > button:active {
+  color: var(--on-accent);
+  background: var(--accent-pressed);
+}
+
+.cutoff-stepper > button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+.cutoff-readout {
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-1) var(--space-2);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: center;
+}
+
+/* Table */
+
+.compensation-table td:nth-child(2),
+.adjustment-table td:nth-child(2) {
+  white-space: nowrap;
+}
+
+.adjustment-description {
+  max-width: 320px;
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.adjustment-amount.deduction {
+  color: var(--danger);
+}
+
+/* Windows */
+
+.compensation-fixed-context,
+.compensation-total,
+.compensation-gross,
+.compensation-load-allowance {
+  margin: 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+}
+
+.compensation-fixed-context {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+}
+
+.compensation-fixed-context dt,
+.adjustment-delete-details dt {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.compensation-fixed-context dd,
+.adjustment-delete-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: 650;
+}
+
+.compensation-total,
+.compensation-gross {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
+.compensation-total p,
+.compensation-gross p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.compensation-total > strong,
+.compensation-gross > strong {
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.compensation-total > strong {
+  font-size: 20px;
+}
+
+.compensation-gross p.compensation-gross-note {
+  margin-top: var(--space-1);
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.compensation-suggested {
+  display: block;
+  color: var(--ink-soft);
+  font-weight: 650;
+}
+
+.compensation-split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.compensation-load-allowance {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.compensation-load-allowance > label {
+  min-height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  cursor: pointer;
+}
+
+.compensation-load-allowance > label > input {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.compensation-load-allowance > label > input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.compensation-load-allowance small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.compensation-duplicate-warning {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius-sm);
+  color: var(--warn-ink);
+  background: var(--warn-surface);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.compensation-conflict .ui-button {
+  margin-top: var(--space-2);
+}
+
+.adjustment-kind-field {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.adjustment-kind-field > div {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: var(--space-1);
+}
+
+.adjustment-choice {
+  min-height: var(--ui-control-height);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.adjustment-choice[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent-pressed);
+  background: var(--success-surface);
+  font-weight: 650;
+}
+
+.adjustment-choice:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.adjustment-presets > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.adjustment-presets > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.adjustment-description-help {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.adjustment-character-count {
+  flex: none;
+}
+
+.adjustment-character-count.over {
+  color: var(--danger);
+  font-weight: 650;
+}
+
+.adjustment-delete-details {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.adjustment-delete-details > div {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+/* Payslip form. The payslip itself keeps its own rules in styles.css. */
+
+.payslip-filter-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.payslip-filter-fields > .ui-field {
+  flex: 1 1 160px;
+}
+
+.payslip-filter-fields > .ui-field:first-child,
+.payslip-filter-fields > .cutoff-field {
+  flex-basis: 230px;
+}
+
+/* Lines up with the controls, which sit under a label. */
+.payslip-filter-fields > .ui-button {
+  margin-top: calc(var(--ui-label-text) * 1.5 + var(--space-1));
+}
+
+@media (max-width: 760px) {
+  .compensation-fixed-context {
+    grid-template-columns: 1fr;
+  }
+
+  .compensation-total,
+  .compensation-gross {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .payslip-filter-fields > .ui-button {
+    flex: 1 1 100%;
+    margin-top: 0;
+  }
+}
+
+/* The payslip's own buttons are left out of the picture. */
+
+.payslip-artifact-head > .ui-button {
+  flex: none;
+}
+
+.payslip-download-status .ui-button {
+  margin-top: var(--space-3);
+}
+
+@media (max-width: 760px) {
+  .payslip-artifact-head > .ui-button {
+    width: 100%;
+  }
+}

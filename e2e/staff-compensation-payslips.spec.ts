@@ -5,7 +5,7 @@ import {
   readStoredEntriesForStaff,
   readStoredEntry,
 } from './fixtures/compensation';
-import { isoShift, longDate, shopToday } from './fixtures/reporting-seed';
+import { adminDate, isoShift, longDate, shopToday } from './fixtures/reporting-seed';
 
 /**
  * End-to-end coverage for story #309 — "Record daily staff compensation and
@@ -158,7 +158,7 @@ function payslipsTab(page: Page) {
 }
 
 const filters = (page: Page) =>
-  page.locator('form[aria-label="Filter compensation records"]');
+  page.locator('section[aria-label="Filter compensation records"]');
 
 /** Scope the records list to one member and an explicit inclusive range. */
 async function applyFilters(
@@ -194,7 +194,7 @@ function editorDialog(page: Page) {
 
 async function openAddDialog(page: Page): Promise<void> {
   await page
-    .locator('.catalog-page-head')
+    .locator('.ui-page-head')
     .getByRole('button', { name: 'Add daily record' })
     .click();
   await expect(
@@ -431,7 +431,7 @@ test.describe('Daily compensation records (story #309)', () => {
     await expect(row).toHaveCount(1);
     const cells = row.locator('td');
     await expect(cells.nth(0)).toHaveText(name);
-    await expect(cells.nth(1)).toHaveText(longDate(workDate));
+    await expect(cells.nth(1)).toHaveText(adminDate(workDate));
     await expect(cells.nth(2)).toHaveText(peso(123456));
     await expect(cells.nth(3)).toHaveText(peso(7));
     await expect(cells.nth(4)).toHaveText(peso(123463));
@@ -485,7 +485,7 @@ test.describe('Daily compensation records (story #309)', () => {
     // `allInnerTexts()` is a one-shot read with no auto-waiting. Changing the
     // filter refetches the list, so the three seeded rows have to be on screen
     // before the read or it returns the pre-refetch rows — or none at all.
-    await expect(page.locator('.results-meta')).not.toContainText('Loading');
+    await expect(page.locator('.ui-results')).not.toContainText('Loading');
     for (const seeded of [newerA, newerB, older]) {
       await expect(names.filter({ hasText: seeded })).toHaveCount(1);
     }
@@ -683,10 +683,10 @@ test.describe('Compensation amount validation (story #309)', () => {
     await editorDialog(page)
       .getByRole('button', { name: 'Add record' })
       .click();
-    await expect(page.locator('#compensation-staff-error')).toHaveText(
+    await expect(page.locator('#compensation-staffMemberId-error')).toHaveText(
       'Choose an active staff member.',
     );
-    await expect(page.locator('#compensation-date-error')).toHaveText(
+    await expect(page.locator('#compensation-workDate-error')).toHaveText(
       'Choose a work date.',
     );
 
@@ -695,8 +695,8 @@ test.describe('Compensation amount validation (story #309)', () => {
     await editorDialog(page)
       .getByRole('button', { name: 'Add record' })
       .click();
-    await expect(page.locator('#compensation-staff-error')).toHaveCount(0);
-    await expect(page.locator('#compensation-date-error')).toHaveText(
+    await expect(page.locator('#compensation-staffMemberId-error')).toHaveCount(0);
+    await expect(page.locator('#compensation-workDate-error')).toHaveText(
       'Choose a work date.',
     );
 
@@ -753,7 +753,7 @@ test.describe('Compensation amount validation (story #309)', () => {
       .getByRole('button', { name: 'Add record' })
       .click();
 
-    await expect(page.locator('#compensation-date-error')).toHaveText(
+    await expect(page.locator('#compensation-workDate-error')).toHaveText(
       'Choose today or an earlier date.',
     );
     await expect(editorDialog(page)).toBeVisible();
@@ -963,7 +963,7 @@ test.describe('Deleting a daily record (story #309)', () => {
     await page
       .getByRole('button', { name: `Delete ${name}'s ${workDate} record` })
       .click();
-    const confirm = page.getByRole('dialog', {
+    const confirm = page.getByRole('alertdialog', {
       name: 'Delete daily record?',
     });
     await expect(confirm).toBeVisible();
@@ -997,7 +997,7 @@ test.describe('Deleting a daily record (story #309)', () => {
       .getByRole('button', { name: `Delete ${name}'s ${workDate} record` })
       .click();
     await page
-      .getByRole('dialog', { name: 'Delete daily record?' })
+      .getByRole('alertdialog', { name: 'Delete daily record?' })
       .getByRole('button', { name: 'Delete record' })
       .click();
 
@@ -1054,7 +1054,7 @@ test.describe('Deleting a daily record (story #309)', () => {
       .getByRole('button', { name: `Delete ${name}'s ${deletedDay} record` })
       .click();
     await page
-      .getByRole('dialog', { name: 'Delete daily record?' })
+      .getByRole('alertdialog', { name: 'Delete daily record?' })
       .getByRole('button', { name: 'Delete record' })
       .click();
     await expect(recordRow(page, name, deletedDay)).toHaveCount(0);
@@ -1283,7 +1283,7 @@ test.describe('Payslip generation (story #309)', () => {
       'End date must be on or after the start date',
     );
     await expect(payslipResult(page)).toHaveCount(0);
-    await expect(page.locator('.payslip-empty')).toHaveCount(0);
+    await expect(page.locator('.payslip-view .ui-empty')).toHaveCount(0);
 
     // Silently swapping the dates would produce a plausible-looking payslip.
     const form = page.locator('.payslip-filter form');
@@ -1311,7 +1311,7 @@ test.describe('Payslip generation (story #309)', () => {
       to: emptyTo,
     });
 
-    const empty = page.locator('.payslip-empty');
+    const empty = page.locator('.payslip-view .ui-empty');
     await expect(empty).toBeVisible();
     await expect(empty).toContainText('No records in this range');
     await expect(empty).toContainText(name);

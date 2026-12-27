@@ -245,7 +245,7 @@ async function gotoPayslips(page: Page): Promise<void> {
 }
 
 const adjustmentFilters = (page: Page) =>
-  page.locator('form[aria-label="Filter compensation adjustments"]');
+  page.locator('section[aria-label="Filter compensation adjustments"]');
 
 /** Scope the adjustments list to one member and an explicit inclusive range. */
 async function applyAdjustmentFilters(
@@ -278,7 +278,7 @@ const adjustmentDialog = (page: Page) =>
 
 async function openAddAdjustment(page: Page): Promise<void> {
   await page
-    .locator('.compensation-panel-head')
+    .locator('.ui-panel-head')
     .getByRole('button', { name: 'Add adjustment' })
     .click();
   await expect(
@@ -491,7 +491,7 @@ test.describe('Recording compensation adjustments (story #346)', () => {
 
     await gotoAdjustments(page);
     await openAddAdjustment(page);
-    const presets = adjustmentDialog(page).locator('.adjustment-preset');
+    const presets = adjustmentDialog(page).locator('.adjustment-presets button');
 
     // Allowance is the default kind — criterion 3.
     await expect(presets).toHaveText([...ALLOWANCE_PRESETS]);
@@ -955,7 +955,7 @@ test.describe('Payslips with adjustments (story #346)', () => {
     await gotoPayslips(page);
     await generatePayslip(page, { staffName: name, from, to });
 
-    await expect(page.locator('.payslip-empty')).toHaveCount(0);
+    await expect(page.locator('.payslip-view .ui-empty')).toHaveCount(0);
     await expect(payslipArtifact(page)).toBeVisible();
     await expect(payslipArtifact(page)).toContainText('Spot bonus');
     await expect(payslipTotal(page, 'Salary total')).toHaveText(peso(0));
@@ -976,7 +976,7 @@ test.describe('Payslips with adjustments (story #346)', () => {
     await gotoPayslips(page);
     await generatePayslip(page, { staffName: name, from, to });
 
-    await expect(page.locator('.payslip-empty')).toBeVisible();
+    await expect(page.locator('.payslip-view .ui-empty')).toBeVisible();
     await expect(
       page.getByRole('heading', { name: 'No records in this range' }),
     ).toBeVisible();

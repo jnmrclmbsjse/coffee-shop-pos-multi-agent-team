@@ -13,7 +13,12 @@ import {
   useState,
   type FormEvent,
 } from 'react';
-import { Notice } from '../ui/Notice';
+import { Button, buttonClass } from '../ui/Button';
+import { EmptyState } from '../ui/DataTable';
+import { Field } from '../ui/Field';
+import { formatDate } from '../ui/format';
+import { Loading, Notice } from '../ui/Notice';
+import { Panel } from '../ui/Panel';
 import {
   formatBusinessDate,
   formatMoney,
@@ -278,9 +283,9 @@ export function PayslipView({
     }
   }
 
-  function changeRange(field: 'from' | 'to', value: string) {
-    if (field === 'from') setFrom(value);
-    else setTo(value);
+  function changeRange(range: { from: string; to: string }) {
+    setFrom(range.from);
+    setTo(range.to);
     setServerRangeError('');
     setRequestError('');
     setDownloadError('');
@@ -408,113 +413,100 @@ export function PayslipView({
 
   return (
     <div className="payslip-view">
-      <section className="report-filter payslip-filter" aria-labelledby="payslip-range-title">
-        <div className="report-filter-copy">
-          <h2 id="payslip-range-title">Generate payslip</h2>
-          <p>
-            Review salary, commission, allowances, bonuses, advances, and net
-            payable for an inclusive date range.
-          </p>
-        </div>
-        <form noValidate onSubmit={generatePayslip}>
-          <label>
-            <span>Staff member</span>
-            <select
-              value={staffMemberId}
-              aria-invalid={Boolean(staffError)}
-              aria-describedby={
-                staffError ? 'payslip-staff-error' : 'payslip-staff-help'
-              }
-              onChange={(event) => {
-                setStaffMemberId(event.target.value);
-                setStaffError('');
-                setRequestError('');
-                setDownloadError('');
-                setDownloadNotice('');
-                setPrepared(null);
-              }}
+      <Panel
+        className="payslip-filter"
+        title="Generate payslip"
+        help="Review salary, commission, allowances, bonuses, advances, and net payable for an inclusive date range."
+      >
+        <form className="ui-panel-body" noValidate onSubmit={generatePayslip}>
+          <div className="payslip-filter-fields">
+            <Field
+              id="payslip-staff"
+              label="Staff member"
+              help="Includes active staff and deactivated staff with records."
+              error={staffError}
             >
-              <option value="">Choose staff member</option>
-              {selectableStaff.map((member) => (
-                <option value={member.id} key={member.id}>
-                  {member.displayName}
-                  {member.isActive ? '' : ' (inactive)'}
-                </option>
-              ))}
-            </select>
-            <span className="report-field-help" id="payslip-staff-help">
-              Includes active staff and deactivated staff with records.
-            </span>
-            {staffError && (
-              <span className="report-field-error" id="payslip-staff-error">
-                {staffError}
-              </span>
-            )}
-          </label>
-          <label>
-            <span>Start date</span>
-            <input
-              type="date"
-              value={from}
-              aria-invalid={Boolean(!from)}
-              aria-describedby={dateError ? 'payslip-range-error' : undefined}
-              onChange={(event) => changeRange('from', event.target.value)}
-            />
-          </label>
-          <label>
-            <span>End date</span>
-            <input
-              type="date"
-              value={to}
-              aria-invalid={Boolean(!to || (from && to && from > to))}
-              aria-describedby={dateError ? 'payslip-range-error' : undefined}
-              onChange={(event) => changeRange('to', event.target.value)}
-            />
-          </label>
-          <CutoffStepper
-            range={{ from, to }}
-            onChange={(range) => { setFrom(range.from); setTo(range.to); }}
-          />
-          <button
-            className="report-button report-button-primary"
-            type="submit"
-            disabled={loading}
-          >
-            {loading ? 'Generating…' : 'Generate payslip'}
-          </button>
+              {(control) => (
+                <select
+                  {...control}
+                  value={staffMemberId}
+                  onChange={(event) => {
+                    setStaffMemberId(event.target.value);
+                    setStaffError('');
+                    setRequestError('');
+                    setDownloadError('');
+                    setDownloadNotice('');
+                    setPrepared(null);
+                  }}
+                >
+                  <option value="">Choose staff member</option>
+                  {selectableStaff.map((member) => (
+                    <option value={member.id} key={member.id}>
+                      {member.displayName}
+                      {member.isActive ? '' : ' (inactive)'}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            <Field label="Start date">
+              {(control) => (
+                <input
+                  {...control}
+                  type="date"
+                  value={from}
+                  aria-invalid={!from || undefined}
+                  aria-describedby={dateError ? 'payslip-range-error' : undefined}
+                  onChange={(event) =>
+                    changeRange({ from: event.target.value, to })
+                  }
+                />
+              )}
+            </Field>
+            <Field label="End date">
+              {(control) => (
+                <input
+                  {...control}
+                  type="date"
+                  value={to}
+                  aria-invalid={!to || (from && from > to) ? true : undefined}
+                  aria-describedby={dateError ? 'payslip-range-error' : undefined}
+                  onChange={(event) =>
+                    changeRange({ from, to: event.target.value })
+                  }
+                />
+              )}
+            </Field>
+            <CutoffStepper range={{ from, to }} onChange={changeRange} />
+            <Button kind="primary" type="submit" busy={loading}>
+              Generate payslip
+            </Button>
+          </div>
+          {dateError && (
+            <p className="ui-field-error" id="payslip-range-error" role="alert">
+              {dateError}
+            </p>
+          )}
         </form>
-        {dateError && (
-          <p className="report-range-error" id="payslip-range-error" role="alert">
-            {dateError}
-          </p>
-        )}
-      </section>
+      </Panel>
 
       {requestError && <Notice tone="danger" title={requestError} />}
 
-      {loading && (
-        <section
-          className="report-panel payslip-loading"
-          aria-busy="true"
-          aria-label="Generating payslip"
-        >
-          <strong>Generating payslip…</strong>
-          <span />
-          <span />
-          <span />
-        </section>
-      )}
+      {loading && <Loading label="Generating payslip…" />}
 
       {summary && !hasPayslip && (
-        <section className="report-panel payslip-empty" role="status">
-          <h2>No records in this range</h2>
-          <p>
-            {summary.staffMember.displayName} has no daily compensation records
-            or adjustments from {formatBusinessDate(summary.from)} through{' '}
-            {formatBusinessDate(summary.to)}. No payslip or totals were
-            generated, so there is nothing to download.
-          </p>
-        </section>
+        <Panel>
+          <div role="status">
+            <EmptyState title="No records in this range">
+              <p>
+                {summary.staffMember.displayName} has no daily compensation
+                records or adjustments from {formatDate(summary.from)} through{' '}
+                {formatDate(summary.to)}. No payslip or totals were generated, so
+                there is nothing to download.
+              </p>
+            </EmptyState>
+          </div>
+        </Panel>
       )}
 
       {summary && hasPayslip && generatedAt && (
@@ -542,15 +534,14 @@ export function PayslipView({
                   {formatBusinessDate(summary.to)}
                 </p>
               </div>
-              <button
-                className="report-button report-button-primary"
-                type="button"
-                disabled={downloading}
+              <Button
+                kind="primary"
+                busy={downloading}
                 data-payslip-export-exclude="true"
                 onClick={downloadPayslip}
               >
                 {downloading ? 'Preparing image…' : 'Download PNG'}
-              </button>
+              </Button>
             </header>
 
             <section className="payslip-zone" aria-labelledby="payslip-earnings-title">
@@ -713,20 +704,14 @@ export function PayslipView({
               </p>
               <div className="payslip-save-actions">
                 <a
-                  className="report-button report-button-primary"
+                  className={buttonClass('primary')}
                   href={prepared.dataUrl}
                   download={prepared.filename}
                 >
                   Save PNG
                 </a>
                 {prepared.file && (
-                  <button
-                    className="report-button"
-                    type="button"
-                    onClick={sharePrepared}
-                  >
-                    Share
-                  </button>
+                  <Button onClick={sharePrepared}>Share</Button>
                 )}
               </div>
               {shareError && <p className="payslip-save-error">{shareError}</p>}
@@ -746,9 +731,7 @@ export function PayslipView({
             <div className="ui-notice is-danger payslip-download-status" role="alert">
               <strong>Image could not be prepared.</strong>
               <p>{downloadError}</p>
-              <button className="catalog-button small" type="button" onClick={downloadPayslip}>
-                Try again
-              </button>
+              <Button onClick={downloadPayslip}>Try again</Button>
             </div>
           )}
         </div>

@@ -9,6 +9,7 @@ import {
 } from '@coffee-shop/shared';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CompensationPage,
@@ -220,12 +221,17 @@ function renderPage(
     personalCommissionRateCents: null,
     suggestedPersonalCommissionCents: cents(0),
   },
+  address = '/compensation',
 ) {
   api.list.mockResolvedValue(records);
   if (adjustmentRecords !== null) api.adjustList.mockResolvedValue(adjustmentRecords);
   api.listStaff.mockResolvedValue(staffRecords);
   api.gross.mockResolvedValue(grossSuggestion);
-  return render(<CompensationPage />);
+  return render(
+    <MemoryRouter initialEntries={[address]}>
+      <CompensationPage />
+    </MemoryRouter>,
+  );
 }
 
 async function openAddForm() {
@@ -290,18 +296,18 @@ describe('CompensationPage', () => {
     renderPage();
     expect(screen.getByLabelText('From')).toHaveValue('2026-08-01');
     expect(screen.getByLabelText('To')).toHaveValue('2026-08-15');
-    expect(screen.getByText('Aug 1 – 15, 2026')).toBeInTheDocument();
+    expect(screen.getByText('1–15 Aug 2026')).toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Adjustments' }));
     expect(screen.getByLabelText('From')).toHaveValue('2026-08-01');
     expect(screen.getByLabelText('To')).toHaveValue('2026-08-15');
-    expect(screen.getByText('Aug 1 – 15, 2026')).toBeInTheDocument();
+    expect(screen.getByText('1–15 Aug 2026')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Payslips' }));
     expect(screen.getByLabelText('Start date')).toHaveValue('2026-08-01');
     expect(screen.getByLabelText('End date')).toHaveValue('2026-08-15');
-    expect(screen.getByText('Aug 1 – 15, 2026')).toBeInTheDocument();
+    expect(screen.getByText('1–15 Aug 2026')).toBeInTheDocument();
   });
 
   it('steps both directions in daily records without changing the staff filter', async () => {
@@ -331,7 +337,7 @@ describe('CompensationPage', () => {
     await user.type(from, '2026-08-12');
     await user.clear(to);
     await user.type(to, '2026-09-03');
-    expect(screen.getByText('Custom range: Aug 12, 2026 – Sep 3, 2026')).toBeInTheDocument();
+    expect(screen.getByText('Custom range: 12 Aug 2026 to 3 Sep 2026')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Next cutoff' }));
     expect(from).toHaveValue('2026-08-16');
@@ -386,7 +392,7 @@ describe('CompensationPage', () => {
   it('renders the staff member, date, salary, commission, and derived total', async () => {
     renderPage();
     expect(await screen.findByRole('button', { name: /Edit Mara Santos/ })).toBeInTheDocument();
-    expect(screen.getByText('August 14, 2026')).toBeInTheDocument();
+    expect(screen.getByText('14 Aug 2026')).toBeInTheDocument();
     expect(screen.getByText('₱1,200.00')).toBeInTheDocument();
     expect(screen.getByText('₱450.00')).toBeInTheDocument();
     expect(screen.getByText('₱1,650.00')).toBeInTheDocument();
@@ -646,7 +652,7 @@ describe('CompensationPage', () => {
     expect(amount).toHaveFocus();
     expect(
       await within(dialog).findByText(
-        'Mara Santos already has a Load allowance for August 15, 2026. Saving adds a second one.',
+        'Mara Santos already has a Load allowance for 15 Aug 2026. Saving adds a second one.',
       ),
     ).toBeInTheDocument();
 
@@ -921,7 +927,7 @@ describe('CompensationPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Add record' }));
 
     expect(await within(dialog).findByText('A record already exists')).toBeInTheDocument();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Nothing was changed. Mara Santos already has a record for August 15, 2026.');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Nothing was changed. Mara Santos already has a record for 15 Aug 2026.');
     expect(within(dialog).getByLabelText(/Salary amount/)).toHaveValue('1200.00');
     expect(within(dialog).getByLabelText(/Commission amount/)).toHaveValue('450.00');
   });
@@ -932,15 +938,15 @@ describe('CompensationPage', () => {
     await screen.findByText('₱1,650.00');
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /Delete Mara Santos/ }));
-    let dialog = screen.getByRole('dialog', { name: 'Delete daily record?' });
-    expect(dialog).toHaveTextContent("Mara Santos's record for August 14, 2026");
+    let dialog = screen.getByRole('alertdialog', { name: 'Delete daily record?' });
+    expect(dialog).toHaveTextContent("Mara Santos's record for 14 Aug 2026");
     expect(dialog).toHaveTextContent('₱1,650.00');
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(api.remove).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /Edit Mara Santos/ })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Delete Mara Santos/ }));
-    dialog = screen.getByRole('dialog', { name: 'Delete daily record?' });
+    dialog = screen.getByRole('alertdialog', { name: 'Delete daily record?' });
     await user.click(within(dialog).getByRole('button', { name: 'Delete record' }));
     await waitFor(() => expect(api.remove).toHaveBeenCalledWith('entry-1'));
     expect(screen.queryByText('₱1,650.00')).not.toBeInTheDocument();
@@ -1647,9 +1653,9 @@ describe('CompensationPage', () => {
     expect(await screen.findByText('Edited allowance')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Delete Edited allowance/ }));
-    let deleteDialog = screen.getByRole('dialog', { name: 'Delete adjustment?' });
+    let deleteDialog = screen.getByRole('alertdialog', { name: 'Delete adjustment?' });
     expect(deleteDialog).toHaveTextContent('Mara Santos');
-    expect(deleteDialog).toHaveTextContent('August 14, 2026');
+    expect(deleteDialog).toHaveTextContent('14 Aug 2026');
     expect(deleteDialog).toHaveTextContent('Allowance');
     expect(deleteDialog).toHaveTextContent('Edited allowance');
     expect(deleteDialog).toHaveTextContent('₱500.00');
@@ -1659,7 +1665,7 @@ describe('CompensationPage', () => {
     expect(screen.getByText('Edited allowance')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Delete Edited allowance/ }));
-    deleteDialog = screen.getByRole('dialog', { name: 'Delete adjustment?' });
+    deleteDialog = screen.getByRole('alertdialog', { name: 'Delete adjustment?' });
     await user.click(within(deleteDialog).getByRole('button', { name: 'Delete permanently' }));
     await waitFor(() => expect(api.adjustRemove).toHaveBeenCalledWith('adjustment-1'));
     expect(screen.queryByRole('button', { name: /Edit Edited allowance/ })).not.toBeInTheDocument();
@@ -1674,5 +1680,42 @@ describe('CompensationPage', () => {
     expect(await screen.findByText('Access denied')).toBeInTheDocument();
     expect(screen.getByText('You do not have permission to view staff compensation adjustments.')).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: /Compensation adjustments/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['adjustments', 'Adjustments'],
+    ['payslips', 'Payslips'],
+  ])('CompensationTab_WhenInTheAddress_Opens (%s)', async (tab, name) => {
+    renderPage([entry], [], staff, undefined, `/compensation?tab=${tab}`);
+    expect(await screen.findByRole('button', { name })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('RecordDelete_WhenRefused_ExplainsInTheWindow', async () => {
+    renderPage();
+    api.remove.mockRejectedValue(new Error('offline'));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Delete Mara Santos/ }));
+    await user.click(screen.getByRole('button', { name: 'Delete record' }));
+
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete daily record?' });
+    expect(
+      await within(dialog).findByText('The daily record could not be deleted. Try again.'),
+    ).toBeInTheDocument();
+  });
+
+  it('CompensationDates_WhenOutOfOrder_AreExplainedAndNotSent', async () => {
+    renderPage();
+    await screen.findByRole('button', { name: /Edit Mara Santos/ });
+    const calls = api.list.mock.calls.length;
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-07-01' } });
+
+    expect(
+      screen.getByText('The To date must be on or after the From date.'),
+    ).toBeInTheDocument();
+    expect(api.list.mock.calls).toHaveLength(calls);
+    expect(screen.queryByRole('button', { name: /Edit Mara Santos/ })).not.toBeInTheDocument();
   });
 });

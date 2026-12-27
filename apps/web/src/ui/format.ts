@@ -49,6 +49,15 @@ export function formatDate(isoDate: string): string {
   return `${part('day')} ${part('month')} ${part('year')}`;
 }
 
+/** `1–15 Aug 2026`, or both dates in full when they are in two months. */
+export function formatDateRange(from: string, to: string): string {
+  const start = formatDate(from);
+  if (from === to) return start;
+  return from.slice(0, 7) === to.slice(0, 7)
+    ? `${start.split(' ')[0]}–${formatDate(to)}`
+    : `${start} to ${formatDate(to)}`;
+}
+
 /** `Sun 27 Dec`, for headers and day columns. */
 export function formatDay(isoDate: string): string {
   const date = calendarDate(isoDate);

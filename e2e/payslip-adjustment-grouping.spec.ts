@@ -403,7 +403,7 @@ function lineDescription(row: Locator): Promise<string> {
 // ---- adjustment-screen page objects (for the AC 8 regression) ---------------
 
 const adjustmentFilters = (page: Page) =>
-  page.locator('form[aria-label="Filter compensation adjustments"]');
+  page.locator('section[aria-label="Filter compensation adjustments"]');
 
 async function applyAdjustmentFilters(
   page: Page,
@@ -434,7 +434,7 @@ const adjustmentDialog = (page: Page) =>
 
 async function openAddAdjustment(page: Page): Promise<void> {
   await page
-    .locator('.compensation-panel-head')
+    .locator('.ui-panel-head')
     .getByRole('button', { name: 'Add adjustment' })
     .click();
   await expect(
@@ -1025,7 +1025,7 @@ test.describe('Grouped payslip lines (story #412)', () => {
     await gotoPayslips(page);
     await generatePayslip(page, { staffName: name, from, to });
 
-    await expect(page.locator('.payslip-empty')).toBeVisible();
+    await expect(page.locator('.payslip-view .ui-empty')).toBeVisible();
     await expect(
       page.getByRole('heading', { name: 'No records in this range' }),
     ).toBeVisible();

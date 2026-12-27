@@ -7,14 +7,22 @@ import {
   type StaffMember,
   type StaffCommissionRate,
 } from '@coffee-shop/shared';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { shopDate, formatBusinessDate } from '../reporting/format';
+import { useEffect, useState, type FormEvent } from 'react';
+import { shopDate } from '../reporting/format';
 import { currencyToCents, formatCommissionRate } from '../compensation/money';
 import {
   deleteStaffCommissionRate,
   listStaffCommissionRates,
   saveStaffCommissionRate,
 } from '../compensation/api';
+import { AmountInput } from '../ui/AmountInput';
+import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { DataTable } from '../ui/DataTable';
+import { Dialog } from '../ui/Dialog';
+import { Field } from '../ui/Field';
+import { formatDate } from '../ui/format';
+import { Loading, Notice } from '../ui/Notice';
 import { EMPLOYMENT_TYPE_LABELS } from './employmentLabels';
 import {
   getStaffEmployment,
@@ -30,6 +38,22 @@ const EMPTY_IDS: StaffGovernmentIds = {
   pagibigNumber: null,
   tinNumber: null,
 };
+
+const ID_LABELS: Record<keyof StaffGovernmentIds, string> = {
+  sssNumber: 'SSS number',
+  philhealthNumber: 'PhilHealth number',
+  pagibigNumber: 'Pag-IBIG number',
+  tinNumber: 'TIN',
+};
+
+const FORM_ID = 'employment-form';
+
+function focusField(key: string) {
+  requestAnimationFrame(() =>
+    document.getElementById(`employment-${key}`)?.focus(),
+  );
+}
+
 export function EmploymentDetailsDialog({
   member,
   onClose,
@@ -50,15 +74,26 @@ export function EmploymentDetailsDialog({
   const [rateDate, setRateDate] = useState(shopDate());
   const [rateAmount, setRateAmount] = useState('');
   const [error, setError] = useState('');
+  const [rateErrors, setRateErrors] = useState<{
+    date?: string;
+    amount?: string;
+  }>({});
+  const [rateToRemove, setRateToRemove] =
+    useState<StaffCommissionRate | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState('');
+  const [addingRate, setAddingRate] = useState(false);
   const [saving, setSaving] = useState(false);
-  const firstRef = useRef<HTMLSelectElement>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
   useEffect(() => {
+    let current = true;
     void Promise.all([
       getStaffEmployment(member.id),
       listStaffCommissionRates(member.id),
     ])
       .then(([value, rateRows]) => {
+        if (!current) return;
         setDetails(value);
         setRates(rateRows);
         const next: Record<string, string> = {};
@@ -67,31 +102,49 @@ export function EmploymentDetailsDialog({
         for (const field of value.customFields)
           next[`custom:${field.id}`] = field.value ?? '';
         setDraft(next);
-        requestAnimationFrame(() => firstRef.current?.focus());
       })
-      .catch(() => setError('Employment details could not be loaded.'));
+      .catch(() => {
+        if (current) setError('Employment details could not be loaded.');
+      });
+    return () => {
+      current = false;
+    };
   }, [member.id]);
-  async function reveal() {
+
+  const loaded = details !== null;
+  useEffect(() => {
+    if (loaded) document.getElementById('employment-employmentType')?.focus();
+  }, [loaded]);
+
+  async function reveal(key: keyof StaffGovernmentIds) {
     try {
       const value = await revealStaffGovernmentIds(member.id);
-      setIds(value);
+      // A number typed before Show stays as typed.
+      setIds((typed) => ({
+        ...value,
+        ...Object.fromEntries([...changing].map((id) => [id, typed[id]])),
+      }));
       setRevealed(true);
+      focusField(key);
     } catch {
       setError('Government IDs could not be revealed.');
     }
   }
+
+  function startChange(key: keyof StaffGovernmentIds) {
+    setChanging((current) => new Set(current).add(key));
+    focusField(key);
+  }
+
   function change(key: string, value: string) {
     setDraft((current) => ({ ...current, [key]: value }));
-    setFieldErrors((current) => {
-      const next = { ...current };
-      delete next[key];
-      return next;
-    });
+    setFieldErrors((current) => ({ ...current, [key]: '' }));
     setError('');
   }
+
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!details) return;
+    if (!details || saving) return;
     setSaving(true);
     setError('');
     setFieldErrors({});
@@ -125,7 +178,6 @@ export function EmploymentDetailsDialog({
         })),
       );
       onSaved();
-      onClose();
     } catch (caught) {
       if (caught instanceof StaffApiError && caught.field) {
         const key = details.customFields.some(
@@ -134,6 +186,7 @@ export function EmploymentDetailsDialog({
           ? `custom:${caught.field}`
           : caught.field;
         setFieldErrors({ [key]: caught.message });
+        focusField(key);
       } else
         setError(
           caught instanceof Error
@@ -144,13 +197,21 @@ export function EmploymentDetailsDialog({
       setSaving(false);
     }
   }
+
   async function addRate(event: FormEvent) {
     event.preventDefault();
+    if (addingRate) return;
     const parsed = currencyToCents(rateAmount, 'Rate');
-    if (parsed.error) {
-      setError(parsed.error);
+    const refused = {
+      date: rateDate ? undefined : 'Choose a start date.',
+      amount: parsed.error,
+    };
+    setRateErrors(refused);
+    if (refused.date || refused.amount) {
+      focusField(refused.date ? 'rateDate' : 'rateAmount');
       return;
     }
+    setAddingRate(true);
     try {
       const saved = await saveStaffCommissionRate(member.id, {
         effectiveFrom: rateDate,
@@ -166,392 +227,360 @@ export function EmploymentDetailsDialog({
       );
       setRateAmount('');
     } catch {
-      setError('The commission rate could not be saved.');
+      setRateErrors({ amount: 'The commission rate could not be saved.' });
+    } finally {
+      setAddingRate(false);
     }
   }
-  async function removeRate(rate: StaffCommissionRate) {
-    if (
-      !window.confirm(
-        `Remove the ${formatCommissionRate(rate.ratePerBandCents)} per ₱1,000 rate from ${formatBusinessDate(rate.effectiveFrom)}? Saved daily records do not change.`,
-      )
-    )
-      return;
+
+  async function removeRate() {
+    if (!rateToRemove) return;
+    setRemoving(true);
+    setRemoveError('');
     try {
-      await deleteStaffCommissionRate(rate.id);
-      setRates((current) => current.filter((item) => item.id !== rate.id));
+      await deleteStaffCommissionRate(rateToRemove.id);
+      setRates((current) =>
+        current.filter((item) => item.id !== rateToRemove.id),
+      );
+      setRateToRemove(null);
     } catch {
-      setError('The commission rate could not be removed.');
+      setRemoveError('The commission rate could not be removed.');
+    } finally {
+      setRemoving(false);
     }
   }
-  if (!details)
+
+  const title = `Employment · ${member.displayName}`;
+  if (!details) {
     return (
-      <div className="inventory-modal-backdrop">
-        <section
-          className="inventory-modal staff-modal"
-          role="dialog"
-          aria-modal="true"
-        >
-          <p>{error || 'Loading employment details…'}</p>
-          <button className="catalog-button" onClick={onClose}>
-            Close
-          </button>
-        </section>
-      </div>
+      <Dialog wide title={title} onClose={onClose}>
+        {error ? (
+          <Notice tone="danger" title={error} />
+        ) : (
+          <Loading label="Loading employment details…" />
+        )}
+      </Dialog>
     );
+  }
+
   const currentRate = [...rates]
     .filter((rate) => rate.effectiveFrom <= shopDate())
     .at(-1);
-  const field = (key: string, label: string, type = 'date') => (
-    <label className="catalog-field">
-      <span>{label}</span>
-      <input
-        type={type}
-        value={draft[key] ?? ''}
-        aria-invalid={Boolean(fieldErrors[key])}
-        aria-describedby={
-          fieldErrors[key] ? `employment-${key}-error` : undefined
-        }
-        onChange={(event) => change(key, event.target.value)}
-      />
-      {fieldErrors[key] && (
-        <span className="catalog-field-error" id={`employment-${key}-error`}>
-          {fieldErrors[key]}
-        </span>
-      )}
-    </label>
-  );
-  return (
-    <div
-      className="inventory-modal-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !saving) onClose();
-      }}
+  const textField = (
+    key: string,
+    label: string,
+    type = 'date',
+    decimal = false,
+  ) => (
+    <Field
+      key={key}
+      id={`employment-${key}`}
+      label={label}
+      error={fieldErrors[key]}
     >
-      <section
-        className="inventory-modal staff-modal employment-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="employment-title"
-      >
-        <header className="inventory-modal-head">
-          <div>
-            <h2 id="employment-title">Employment · {member.displayName}</h2>
-            <p>
-              Employment, personal details, IDs, custom fields and personal
-              commission.
-            </p>
-          </div>
-          <button
-            className="catalog-button small"
-            onClick={onClose}
-            disabled={saving}
+      {(control) => (
+        <input
+          {...control}
+          type={type}
+          inputMode={decimal ? 'decimal' : undefined}
+          value={draft[key] ?? ''}
+          onChange={(event) => change(key, event.target.value)}
+        />
+      )}
+    </Field>
+  );
+  const choiceField = (
+    key: string,
+    label: string,
+    options: readonly (readonly [value: string, text: string])[],
+  ) => (
+    <Field
+      key={key}
+      id={`employment-${key}`}
+      label={label}
+      error={fieldErrors[key]}
+    >
+      {(control) => (
+        <select
+          {...control}
+          value={draft[key] ?? ''}
+          onChange={(event) => change(key, event.target.value)}
+        >
+          <option value="">Not set</option>
+          {options.map(([value, text]) => (
+            <option key={value} value={value}>
+              {text}
+            </option>
+          ))}
+        </select>
+      )}
+    </Field>
+  );
+
+  return (
+    <Dialog
+      wide
+      title={title}
+      description="Employment, personal details, IDs, custom fields and personal commission."
+      busy={saving}
+      onClose={onClose}
+      actions={
+        <>
+          <Button
+            onClick={() => {
+              if (!saving) onClose();
+            }}
           >
-            Close
-          </button>
-        </header>
-        {error && (
-          <p className="catalog-field-error" role="alert">
-            {error}
-          </p>
-        )}
-        <form onSubmit={save}>
+            Cancel
+          </Button>
+          <Button kind="primary" type="submit" form={FORM_ID} busy={saving}>
+            Save employment details
+          </Button>
+        </>
+      }
+    >
+      {error && <Notice tone="danger" title={error} takeFocus />}
+      <form
+        className="ui-page-stack"
+        id={FORM_ID}
+        noValidate
+        onSubmit={save}
+      >
+        <section className="employment-section">
           <h3>Employment</h3>
-          <div className="inventory-modal-grid">
-            <label className="catalog-field">
-              <span>Employment type</span>
-              <select
-                ref={firstRef}
-                value={draft.employmentType ?? ''}
-                aria-invalid={Boolean(fieldErrors.employmentType)}
-                aria-describedby={
-                  fieldErrors.employmentType
-                    ? 'employment-employmentType-error'
-                    : undefined
-                }
-                onChange={(event) =>
-                  change('employmentType', event.target.value)
-                }
-              >
-                <option value="">Not set</option>
-                {Object.values(EmploymentType).map((type) => (
-                  <option key={type} value={type}>
-                    {EMPLOYMENT_TYPE_LABELS[type]}
-                  </option>
-                ))}
-              </select>
-              {fieldErrors.employmentType && (
-                <span
-                  className="catalog-field-error"
-                  id="employment-employmentType-error"
-                >
-                  {fieldErrors.employmentType}
-                </span>
-              )}
-            </label>
+          <div className="ui-form-grid">
+            {choiceField(
+              'employmentType',
+              'Employment type',
+              Object.values(EmploymentType).map((type) => [
+                type,
+                EMPLOYMENT_TYPE_LABELS[type],
+              ]),
+            )}
             {draft.employmentType !== (details.employmentType ?? '') &&
-              field('employmentTypeEffectiveDate', 'Type change date')}
-            {field('startDate', 'Start date')}
-            {field('trainingEndDate', 'End of training')}
-            {field('probationEndDate', 'End of probation')}
-            {field('thirdMonthReviewDate', '3rd month review')}
-            {field('regularizationDate', 'Regularization')}
-            {field('endDate', 'End date')}
-            <label className="catalog-field">
-              <span>Separation reason</span>
-              <select
-                value={draft.separationReason ?? ''}
-                aria-invalid={Boolean(fieldErrors.separationReason)}
-                aria-describedby={
-                  fieldErrors.separationReason
-                    ? 'employment-separationReason-error'
-                    : undefined
-                }
-                onChange={(event) =>
-                  change('separationReason', event.target.value)
-                }
-              >
-                <option value="">Not set</option>
-                <option value={SeparationReason.RESIGNED}>Resigned</option>
-                <option value={SeparationReason.TERMINATED}>Terminated</option>
-              </select>
-              {fieldErrors.separationReason && (
-                <span
-                  className="catalog-field-error"
-                  id="employment-separationReason-error"
-                >
-                  {fieldErrors.separationReason}
-                </span>
-              )}
-            </label>
+              textField('employmentTypeEffectiveDate', 'Type change date')}
+            {textField('startDate', 'Start date')}
+            {textField('trainingEndDate', 'End of training')}
+            {textField('probationEndDate', 'End of probation')}
+            {textField('thirdMonthReviewDate', '3rd month review')}
+            {textField('regularizationDate', 'Regularisation')}
+            {textField('endDate', 'End date')}
+            {choiceField('separationReason', 'Separation reason', [
+              [SeparationReason.RESIGNED, 'Resigned'],
+              [SeparationReason.TERMINATED, 'Terminated'],
+            ])}
           </div>
+        </section>
+        <section className="employment-section">
           <h3>Personal</h3>
-          <div className="inventory-modal-grid">
-            {field('birthDate', 'Birthday')}
-            {field('contactNumber', 'Contact number', 'text')}
-            {field('emergencyContactName', 'Emergency contact name', 'text')}
-            {field(
+          <div className="ui-form-grid">
+            {textField('birthDate', 'Birthday')}
+            {textField('contactNumber', 'Contact number', 'text')}
+            {textField('emergencyContactName', 'Emergency contact name', 'text')}
+            {textField(
               'emergencyContactNumber',
               'Emergency contact number',
               'text',
             )}
           </div>
+        </section>
+        <section className="employment-section">
           <h3>Government IDs</h3>
-          {(Object.keys(EMPTY_IDS) as Array<keyof StaffGovernmentIds>).map(
-            (key) => (
-              <label className="catalog-field" key={key}>
-                <span>
-                  {
-                    (
-                      {
-                        sssNumber: 'SSS number',
-                        philhealthNumber: 'PhilHealth number',
-                        pagibigNumber: 'Pag-IBIG number',
-                        tinNumber: 'TIN',
-                      } as const
-                    )[key]
+          <div className="ui-form-grid">
+            {(Object.keys(EMPTY_IDS) as (keyof StaffGovernmentIds)[]).map(
+              (key) => (
+                <Field
+                  key={key}
+                  id={`employment-${key}`}
+                  label={ID_LABELS[key]}
+                  error={fieldErrors[key]}
+                >
+                  {(control) =>
+                    details.governmentIds[key].isSet &&
+                    !revealed &&
+                    !changing.has(key) ? (
+                      <div className="staff-field-row">
+                        <input
+                          {...control}
+                          readOnly
+                          value={`•••• ${details.governmentIds[key].last4}`}
+                        />
+                        <Button
+                          aria-label={`Show ${ID_LABELS[key]}`}
+                          onClick={() => void reveal(key)}
+                        >
+                          Show
+                        </Button>
+                        <Button
+                          aria-label={`Change ${ID_LABELS[key]}`}
+                          onClick={() => startChange(key)}
+                        >
+                          Change
+                        </Button>
+                      </div>
+                    ) : (
+                      <input
+                        {...control}
+                        value={ids[key] ?? ''}
+                        onChange={(event) => {
+                          const { value } = event.target;
+                          setIds((current) => ({ ...current, [key]: value }));
+                          setChanging((current) => new Set(current).add(key));
+                          setFieldErrors((current) => ({ ...current, [key]: '' }));
+                        }}
+                      />
+                    )
                   }
-                </span>
-                {details.governmentIds[key].isSet &&
-                !revealed &&
-                !changing.has(key) ? (
-                  <span>
-                    <input
-                      readOnly
-                      value={`•••• ${details.governmentIds[key].last4}`}
-                    />
-                    <button
-                      type="button"
-                      className="catalog-button small"
-                      onClick={reveal}
-                    >
-                      Show
-                    </button>
-                    <button
-                      type="button"
-                      className="catalog-button small"
-                      onClick={() =>
-                        setChanging((current) => new Set(current).add(key))
-                      }
-                    >
-                      Change
-                    </button>
-                  </span>
-                ) : (
-                  <input
-                    value={ids[key] ?? ''}
-                    aria-invalid={Boolean(fieldErrors[key])}
-                    aria-describedby={
-                      fieldErrors[key] ? `employment-${key}-error` : undefined
-                    }
-                    onChange={(event) => {
-                      setIds((current) => ({
-                        ...current,
-                        [key]: event.target.value,
-                      }));
-                      setChanging((current) => new Set(current).add(key));
-                      setFieldErrors((current) => {
-                        const next = { ...current };
-                        delete next[key];
-                        return next;
-                      });
-                    }}
-                  />
-                )}
-                {fieldErrors[key] && (
-                  <span
-                    className="catalog-field-error"
-                    id={`employment-${key}-error`}
-                  >
-                    {fieldErrors[key]}
-                  </span>
-                )}
-              </label>
-            ),
-          )}
-          <h3>Custom fields</h3>
-          <div className="inventory-modal-grid">
-            {details.customFields.map((item) => {
-              const key = `custom:${item.id}`;
-              return (
-                <label className="catalog-field" key={item.id}>
-                  <span>{item.label}</span>
-                  {item.fieldType === StaffCustomFieldType.CHOICE ? (
-                    <select
-                      value={draft[key] ?? ''}
-                      aria-invalid={Boolean(fieldErrors[key])}
-                      aria-describedby={
-                        fieldErrors[key]
-                          ? `employment-${item.id}-error`
-                          : undefined
-                      }
-                      onChange={(event) => change(key, event.target.value)}
-                    >
-                      <option value="">Not set</option>
-                      {item.value && !item.choices.includes(item.value) && (
-                        <option value={item.value}>
-                          {item.value} (removed option)
-                        </option>
-                      )}
-                      {item.choices.map((choice) => (
-                        <option key={choice}>{choice}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type={
-                        item.fieldType === StaffCustomFieldType.DATE
-                          ? 'date'
-                          : 'text'
-                      }
-                      inputMode={
-                        item.fieldType === StaffCustomFieldType.NUMBER
-                          ? 'decimal'
-                          : undefined
-                      }
-                      value={draft[key] ?? ''}
-                      aria-invalid={Boolean(fieldErrors[key])}
-                      aria-describedby={
-                        fieldErrors[key]
-                          ? `employment-${item.id}-error`
-                          : undefined
-                      }
-                      onChange={(event) => change(key, event.target.value)}
-                    />
-                  )}
-                  {fieldErrors[key] && (
-                    <span
-                      className="catalog-field-error"
-                      id={`employment-${item.id}-error`}
-                    >
-                      {fieldErrors[key]}
-                    </span>
-                  )}
-                </label>
-              );
-            })}
+                </Field>
+              ),
+            )}
           </div>
+        </section>
+        {details.customFields.length > 0 && (
+          <section className="employment-section">
+            <h3>Custom fields</h3>
+            <div className="ui-form-grid">
+              {details.customFields.map((item) => {
+                const key = `custom:${item.id}`;
+                if (item.fieldType === StaffCustomFieldType.CHOICE) {
+                  const removed =
+                    item.value && !item.choices.includes(item.value)
+                      ? [[item.value, `${item.value} (removed option)`] as const]
+                      : [];
+                  return choiceField(key, item.label, [
+                    ...removed,
+                    ...item.choices.map((choice) => [choice, choice] as const),
+                  ]);
+                }
+                return textField(
+                  key,
+                  item.label,
+                  item.fieldType === StaffCustomFieldType.DATE ? 'date' : 'text',
+                  item.fieldType === StaffCustomFieldType.NUMBER,
+                );
+              })}
+            </div>
+          </section>
+        )}
+        <section className="employment-section">
           <h3>Type history</h3>
           {details.typeHistory.length ? (
             <ul>
-              {details.typeHistory.map((change) => (
-                <li key={change.id}>
-                  {formatBusinessDate(change.effectiveDate)} ·{' '}
-                  {EMPLOYMENT_TYPE_LABELS[change.employmentType]} · by{' '}
-                  {change.changedBy.displayName || change.changedBy.username}
+              {details.typeHistory.map((entry) => (
+                <li key={entry.id}>
+                  {formatDate(entry.effectiveDate)} ·{' '}
+                  {EMPLOYMENT_TYPE_LABELS[entry.employmentType]} · by{' '}
+                  {entry.changedBy.displayName || entry.changedBy.username}
                 </li>
               ))}
             </ul>
           ) : (
-            <p>No type changes recorded.</p>
+            <p className="staff-window-note">No type changes recorded.</p>
           )}
-          <div className="staff-modal-actions">
-            <button className="catalog-button" type="button" onClick={onClose}>
-              Cancel
-            </button>
-            <button className="catalog-button primary" disabled={saving}>
-              {saving ? 'Saving…' : 'Save employment details'}
-            </button>
-          </div>
-        </form>
-        <section>
-          <h3>Personal commission</h3>
-          <p>
-            Current rate:{' '}
-            {currentRate
-              ? `${formatCommissionRate(currentRate.ratePerBandCents)} per ₱1,000`
-              : 'No personal rate'}
-          </p>
-          <table className="catalog-table">
-            <thead>
-              <tr>
-                <th>Start date</th>
-                <th>Rate</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rates.map((rate) => (
-                <tr key={rate.id}>
-                  <td>{formatBusinessDate(rate.effectiveFrom)}</td>
-                  <td>
-                    {formatCommissionRate(rate.ratePerBandCents)} per ₱1,000
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className="catalog-button small danger"
-                      onClick={() => void removeRate(rate)}
-                    >
-                      Remove
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <form className="inventory-modal-grid" onSubmit={addRate}>
-            <label className="catalog-field">
-              <span>Start date</span>
+        </section>
+      </form>
+
+      <section className="employment-section">
+        <h3>Personal commission</h3>
+        <p>
+          Current rate:{' '}
+          {currentRate
+            ? `${formatCommissionRate(currentRate.ratePerBandCents)} per ₱1,000`
+            : 'No personal rate'}
+          . Rates are saved on their own.
+        </p>
+        <DataTable
+          label="Personal commission rates"
+          rows={rates}
+          rowKey={(rate) => rate.id}
+          columns={[
+            {
+              key: 'date',
+              heading: 'Start date',
+              cell: (rate) => formatDate(rate.effectiveFrom),
+            },
+            {
+              key: 'rate',
+              heading: 'Rate',
+              numeric: true,
+              cell: (rate) =>
+                `${formatCommissionRate(rate.ratePerBandCents)} per ₱1,000`,
+            },
+            {
+              key: 'actions',
+              heading: <span className="sr-only">Actions</span>,
+              cell: (rate) => (
+                <div className="ui-row-actions">
+                  <Button
+                    aria-label={`Remove the rate from ${formatDate(rate.effectiveFrom)}`}
+                    onClick={() => {
+                      setRemoveError('');
+                      setRateToRemove(rate);
+                    }}
+                  >
+                    Remove
+                  </Button>
+                </div>
+              ),
+            },
+          ]}
+        />
+        <form className="employment-rate-form" noValidate onSubmit={addRate}>
+          <Field
+            id="employment-rateDate"
+            label="Start date"
+            error={rateErrors.date}
+          >
+            {(control) => (
               <input
+                {...control}
                 type="date"
                 value={rateDate}
-                onChange={(event) => setRateDate(event.target.value)}
+                onChange={(event) => {
+                  setRateDate(event.target.value);
+                  setRateErrors({});
+                }}
               />
-            </label>
-            <label className="catalog-field">
-              <span>Rate (PHP per ₱1,000)</span>
-              <input
-                inputMode="decimal"
+            )}
+          </Field>
+          <Field
+            id="employment-rateAmount"
+            label="Rate (PHP per ₱1,000)"
+            error={rateErrors.amount}
+          >
+            {(control) => (
+              <AmountInput
+                {...control}
                 value={rateAmount}
-                onChange={(event) => setRateAmount(event.target.value)}
+                onChange={(event) => {
+                  setRateAmount(event.target.value);
+                  setRateErrors({});
+                }}
               />
-            </label>
-            <button className="catalog-button" type="submit">
-              Add rate
-            </button>
-          </form>
-        </section>
+            )}
+          </Field>
+          <Button type="submit" busy={addingRate}>
+            Add rate
+          </Button>
+        </form>
       </section>
-    </div>
+
+      {rateToRemove && (
+        <ConfirmDialog
+          title="Remove this rate?"
+          action="Remove rate"
+          busy={removing}
+          error={removeError}
+          onConfirm={() => void removeRate()}
+          onClose={() => setRateToRemove(null)}
+        >
+          <p>
+            The {formatCommissionRate(rateToRemove.ratePerBandCents)} per ₱1,000
+            rate from {formatDate(rateToRemove.effectiveFrom)} is removed. Saved
+            daily records do not change.
+          </p>
+        </ConfirmDialog>
+      )}
+    </Dialog>
   );
 }

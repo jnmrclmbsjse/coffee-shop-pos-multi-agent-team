@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
   get: vi.fn(),
   reveal: vi.fn(),
   rates: vi.fn(),
+  deleteRate: vi.fn(),
 }));
 
 vi.mock('./api', async (importOriginal) => ({
@@ -22,6 +23,7 @@ vi.mock('./api', async (importOriginal) => ({
 vi.mock('../compensation/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../compensation/api')>()),
   listStaffCommissionRates: api.rates,
+  deleteStaffCommissionRate: api.deleteRate,
 }));
 
 const member: StaffMember = {
@@ -86,10 +88,54 @@ describe('EmploymentDetailsDialog', () => {
     expect(await screen.findByDisplayValue('•••• 7890')).toBeInTheDocument();
     expect(screen.queryByDisplayValue('1234567890')).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Show' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Show SSS number' }));
     await waitFor(() =>
       expect(screen.getByDisplayValue('1234567890')).toBeInTheDocument(),
     );
     expect(api.reveal).toHaveBeenCalledWith(member.id);
+  });
+
+  it('EmploymentWindow_WhenOpen_HoldsFocusAndClosesOnEsc', async () => {
+    const onClose = vi.fn();
+    render(
+      <EmploymentDetailsDialog
+        member={member}
+        onClose={onClose}
+        onSaved={vi.fn()}
+      />,
+    );
+    const type = await screen.findByLabelText('Employment type');
+    await waitFor(() => expect(type).toHaveFocus());
+    const dialog = screen.getByRole('dialog');
+
+    await userEvent.tab({ shift: true });
+    await userEvent.tab({ shift: true });
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('CommissionRate_WhenRemoved_AsksInAWindow', async () => {
+    api.rates.mockResolvedValue([
+      {
+        id: 'rate-1',
+        staffMemberId: member.id,
+        effectiveFrom: '2026-10-01',
+        ratePerBandCents: 2_000,
+      },
+    ]);
+    render(
+      <EmploymentDetailsDialog
+        member={member}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /Remove/ }));
+    expect(
+      screen.getByRole('alertdialog', { name: 'Remove this rate?' }),
+    ).toHaveTextContent('1 Oct 2026');
+    expect(api.deleteRate).not.toHaveBeenCalled();
   });
 });

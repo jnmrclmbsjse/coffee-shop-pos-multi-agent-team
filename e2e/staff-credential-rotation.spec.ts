@@ -1,4 +1,4 @@
-import {
+import { type Locator,
   expect,
   test,
   type APIRequestContext,
@@ -321,16 +321,27 @@ async function gotoStaffRow(page: Page, member: StaffMemberPayload): Promise<voi
   ).toHaveCount(1);
 }
 
+/** Open a row's "More" menu and return one of its actions. */
+async function rowAction(
+  page: Page,
+  member: StaffMemberPayload,
+  action: string,
+): Promise<Locator> {
+  await page
+    .getByRole('button', {
+      name: `More actions for ${member.displayName}`,
+      exact: true,
+    })
+    .click();
+  return page.getByRole('menuitem', { name: action });
+}
+
 /** Open the rotation dialog from the roster row's entry point. */
 async function openCredentialDialog(
   page: Page,
   member: StaffMemberPayload,
 ): Promise<void> {
-  await page
-    .getByRole('button', {
-      name: `Replace password or PIN for ${member.displayName}`,
-    })
-    .click();
+  await (await rowAction(page, member, 'Replace password or PIN')).click();
   await expect(
     dialog(page).getByRole('heading', { name: 'Replace password or PIN' }),
   ).toBeVisible();
@@ -418,7 +429,7 @@ test('password only: the new password signs in, the old one stops working, and t
   // The result names the credential without restating it, and does not claim
   // that other devices were signed out (ADR 0016 §7).
   await expect(dialog(page)).toContainText(
-    'Sessions already signed in were not ended.',
+    'Tills signed in with this account are signed out at their next action.',
   );
   await expect(dialog(page)).not.toContainText(/signed out everywhere/i);
   await expectCredentialsConcealed(page, {
@@ -773,7 +784,7 @@ test('a staff session cannot rotate credentials or open the administrator staff 
   await expect(page).toHaveURL(/\/pos(\/order)?$/);
   await expect(
     page.getByRole('button', {
-      name: `Replace password or PIN for ${target.member.displayName}`,
+      name: `More actions for ${target.member.displayName}`,
     }),
   ).toHaveCount(0);
 });
@@ -905,20 +916,15 @@ test('the rotation entry point is offered only for a member who has a login acco
   await signInAsAdmin(page);
   await gotoStaffRow(page, withAccount.member);
   await expect(
-    page.getByRole('button', {
-      name: `Replace password or PIN for ${withAccount.member.displayName}`,
-    }),
+    await rowAction(page, withAccount.member, 'Replace password or PIN'),
   ).toBeVisible();
+  await page.keyboard.press('Escape');
 
   await gotoStaffRow(page, withoutAccount);
   await expect(
-    page.getByRole('button', {
-      name: `Replace password or PIN for ${withoutAccount.displayName}`,
-    }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole('button', {
-      name: `Create login account for ${withoutAccount.displayName}`,
-    }),
+    await rowAction(page, withoutAccount, 'Create login account'),
   ).toBeVisible();
+  await expect(
+    page.getByRole('menuitem', { name: 'Replace password or PIN' }),
+  ).toHaveCount(0);
 });

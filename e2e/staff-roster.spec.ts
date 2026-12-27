@@ -104,12 +104,10 @@ function statusFilter(page: Page): Locator {
   return page.getByRole('combobox', { name: 'Status', exact: true });
 }
 
-function sortBy(page: Page): Locator {
-  return page.getByRole('combobox', { name: 'Sort by', exact: true });
-}
-
-function directionToggle(page: Page): Locator {
-  return page.getByRole('button', { name: /^Sort direction:/ });
+function sortHeading(page: Page, column: 'Name' | 'Is active'): Locator {
+  return page.locator('.staff-table').getByRole('button', {
+    name: new RegExp(`^${column}, `),
+  });
 }
 
 function rows(page: Page): Locator {
@@ -129,7 +127,7 @@ function row(page: Page, name: string): Locator {
 }
 
 function addStaffButton(page: Page): Locator {
-  return page.locator('.catalog-page-head').getByRole('button', { name: 'Add staff' });
+  return page.locator('.ui-page-head').getByRole('button', { name: 'Add staff' });
 }
 
 function modal(page: Page): Locator {
@@ -167,8 +165,8 @@ test.describe('Staff roster management (story #67)', () => {
 
     const headers = page.locator('.staff-table thead th');
     await expect(headers).toHaveCount(5);
-    await expect(headers.nth(0)).toHaveText('Name');
-    await expect(headers.nth(1)).toHaveText('Is active');
+    await expect(headers.nth(0)).toHaveText(/^Name/);
+    await expect(headers.nth(1)).toHaveText(/^Is active/);
     await expect(headers.nth(2)).toHaveText('Type');
     await expect(headers.nth(3)).toHaveText('Next milestone');
     // Last header is the row-action column, exposed to screen readers only —
@@ -257,20 +255,20 @@ test.describe('Staff roster management (story #67)', () => {
     await page.reload();
 
     // Defaults on first load: sort by Name, ascending.
-    await expect(sortBy(page)).toHaveValue('name');
-    await expect(directionToggle(page)).toHaveText(/Ascending/);
+    await expect(sortHeading(page, 'Name')).toHaveAccessibleName(/ascending/);
 
     await scopeTo(page, tag, 3);
     expect(await visibleNames(page)).toEqual([`Ana ${tag}`, `Bea ${tag}`, `Caro ${tag}`]);
 
-    await directionToggle(page).click();
-    await expect(directionToggle(page)).toHaveText(/Descending/);
+    await sortHeading(page, 'Name').click();
+    await expect(sortHeading(page, 'Name')).toHaveAccessibleName(/descending/);
     await expect(nameCells(page)).toHaveText([`Caro ${tag}`, `Bea ${tag}`, `Ana ${tag}`]);
 
     // Is active ascending → inactive before active.
-    await sortBy(page).selectOption('active');
-    await directionToggle(page).click();
-    await expect(directionToggle(page)).toHaveText(/Ascending/);
+    await sortHeading(page, 'Is active').click();
+    await expect(sortHeading(page, 'Is active')).toHaveAccessibleName(
+      /ascending/,
+    );
     await expect(nameCells(page)).toHaveText([
       `Ana ${tag}`,
       `Caro ${tag}`,
@@ -278,7 +276,7 @@ test.describe('Staff roster management (story #67)', () => {
     ]);
 
     // Descending reverses that: active first.
-    await directionToggle(page).click();
+    await sortHeading(page, 'Is active').click();
     await expect(nameCells(page)).toHaveText([
       `Bea ${tag}`,
       `Ana ${tag}`,
@@ -298,8 +296,7 @@ test.describe('Staff roster management (story #67)', () => {
 
     await searchBox(page).fill(`Barista ${tag}`);
     await statusFilter(page).selectOption('true');
-    await sortBy(page).selectOption('name');
-    await directionToggle(page).click(); // → descending
+    await sortHeading(page, 'Name').click(); // → descending
 
     // Barista + active + name descending: Roaster excluded by search, Nils by
     // the filter, and the two survivors are reverse-alphabetical.
@@ -307,7 +304,7 @@ test.describe('Staff roster management (story #67)', () => {
       `Zoe Barista ${tag}`,
       `Alma Barista ${tag}`,
     ]);
-    await expect(page.locator('.results-meta')).toContainText('2 staff members shown');
+    await expect(page.locator('.ui-results')).toContainText('2 staff members shown');
   });
 
   // AC 6 — add modal: required name, active choice, active by default, trimming,
@@ -367,7 +364,7 @@ test.describe('Staff roster management (story #67)', () => {
     await modal(page).getByRole('button', { name: 'Add staff' }).click();
     // Modal stays open with a specific correction message.
     await expect(modal(page)).toBeVisible();
-    await expect(page.locator('#staff-name-error')).toHaveText(NAME_REQUIRED_MESSAGE);
+    await expect(page.locator('#staff-display-name-error')).toHaveText(NAME_REQUIRED_MESSAGE);
     await expect(page.locator('#staff-display-name')).toHaveAttribute(
       'aria-invalid',
       'true',
@@ -377,11 +374,11 @@ test.describe('Staff roster management (story #67)', () => {
     await page.locator('#staff-display-name').fill('     ');
     await modal(page).getByRole('button', { name: 'Add staff' }).click();
     await expect(modal(page)).toBeVisible();
-    await expect(page.locator('#staff-name-error')).toHaveText(NAME_REQUIRED_MESSAGE);
+    await expect(page.locator('#staff-display-name-error')).toHaveText(NAME_REQUIRED_MESSAGE);
 
     // Correcting it clears the error and saves.
     await page.locator('#staff-display-name').fill(`Rosa ${tag}`);
-    await expect(page.locator('#staff-name-error')).toHaveCount(0);
+    await expect(page.locator('#staff-display-name-error')).toHaveCount(0);
     await modal(page).getByRole('button', { name: 'Add staff' }).click();
     await expect(modal(page)).toHaveCount(0);
     await expect(rows(page)).toHaveCount(2);
@@ -410,7 +407,7 @@ test.describe('Staff roster management (story #67)', () => {
     // Whitespace-only rejected on edit too.
     await page.locator('#staff-display-name').fill('   ');
     await modal(page).getByRole('button', { name: 'Save changes' }).click();
-    await expect(page.locator('#staff-name-error')).toHaveText(NAME_REQUIRED_MESSAGE);
+    await expect(page.locator('#staff-display-name-error')).toHaveText(NAME_REQUIRED_MESSAGE);
 
     // Change name and status together; the name is trimmed.
     await page.locator('#staff-display-name').fill(`  Renamed ${tag}  `);
@@ -539,7 +536,7 @@ test.describe('Staff roster management (story #67)', () => {
     // Close (X) an add after typing.
     await addStaffButton(page).click();
     await page.locator('#staff-display-name').fill(`Also discarded ${tag}`);
-    await modal(page).getByRole('button', { name: 'Close staff editor' }).click();
+    await modal(page).getByRole('button', { name: 'Close' }).click();
     await expect(modal(page)).toHaveCount(0);
     await expect(nameCells(page)).toHaveText([name]);
 
@@ -586,7 +583,7 @@ test.describe('Staff roster management (story #67)', () => {
     // Still usable: adding is offered, and the selections can be cleared.
     await expect(addStaffButton(page)).toBeEnabled();
     await page
-      .locator('.staff-empty')
+      .locator('.staff-page .ui-empty')
       .getByRole('button', { name: 'Clear search and filter' })
       .click();
     await expect(searchBox(page)).toHaveValue('');
@@ -620,7 +617,7 @@ test.describe('Staff roster management (story #67)', () => {
     await expect(rows(page)).toHaveCount(0);
 
     // Usable: the empty state itself offers the add modal.
-    await page.locator('.staff-empty').getByRole('button', { name: 'Add staff' }).click();
+    await page.locator('.staff-page .ui-empty').getByRole('button', { name: 'Add staff' }).click();
     await expect(modal(page).getByRole('heading', { name: 'Add staff' })).toBeVisible();
   });
 

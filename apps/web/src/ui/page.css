@@ -553,6 +553,21 @@
   margin-bottom: 0;
 }
 
+.ui-notice:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.ui-notice ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-5);
+}
+
+.ui-notice a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
 .ui-notice > svg {
   width: 20px;
   height: 20px;

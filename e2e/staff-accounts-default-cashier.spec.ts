@@ -313,15 +313,26 @@ async function gotoStaffRow(page: Page, member: StaffMemberPayload): Promise<voi
   ).toHaveCount(1);
 }
 
+/** Open a row's "More" menu and return one of its actions. */
+async function rowAction(
+  page: Page,
+  member: StaffMemberPayload,
+  action: string,
+): Promise<Locator> {
+  await page
+    .getByRole('button', {
+      name: `More actions for ${member.displayName}`,
+      exact: true,
+    })
+    .click();
+  return page.getByRole('menuitem', { name: action });
+}
+
 async function openAccountDialog(
   page: Page,
   member: StaffMemberPayload,
 ): Promise<void> {
-  await page
-    .getByRole('button', {
-      name: `Create login account for ${member.displayName}`,
-    })
-    .click();
+  await (await rowAction(page, member, 'Create login account')).click();
   await expect(
     dialog(page).getByRole('heading', { name: 'Create login account' }),
   ).toBeVisible();
@@ -542,7 +553,7 @@ test('provisioning: a PIN that is not exactly 4 digits is refused and creates no
     dialog(page).getByRole('heading', { name: 'Login account created' }),
   ).toBeVisible();
   await expect(
-    dialog(page).locator('.staff-account-success dl > div').filter({
+    dialog(page).locator('.staff-window-result dl > div').filter({
       hasText: 'PIN set',
     }),
   ).toContainText('No');
@@ -628,18 +639,10 @@ test('provisioning: an inactive roster member cannot be given an account', async
   await signInAsAdmin(page);
   await gotoStaffRow(page, member);
 
-  // The affordance is replaced by an explanation rather than silently missing.
-  // Scoped to this member's row — the roster keeps every inactive member every
-  // run of this suite ever created, so the message is on the page many times.
-  const row = page
-    .locator('.staff-table tbody tr')
-    .filter({ hasText: member.displayName });
-  await expect(
-    row.getByRole('button', {
-      name: `Create login account for ${member.displayName}`,
-    }),
-  ).toHaveCount(0);
-  await expect(row.getByText('Activate staff to create an account')).toBeVisible();
+  // The action is there but off, and says why, rather than silently missing.
+  const create = await rowAction(page, member, 'Create login account');
+  await expect(create).toBeDisabled();
+  await expect(create).toContainText('Activate staff to create an account');
 
   // The rule is enforced by the server, not only by the hidden button.
   const response = await createAccountRequest(member.id, {
@@ -692,10 +695,10 @@ test('provisioning: a roster member with an account cannot be given a second one
   const row = page.locator('.staff-table tbody tr').filter({ hasText: member.displayName });
   await expect(row).toContainText(`Account: ${first}`);
   await expect(
-    row.getByRole('button', { name: `Replace password or PIN for ${member.displayName}` }),
+    await rowAction(page, member, 'Replace password or PIN'),
   ).toBeVisible();
   await expect(
-    row.getByRole('button', { name: `Create login account for ${member.displayName}` }),
+    page.getByRole('menuitem', { name: 'Create login account' }),
   ).toHaveCount(0);
   expect(readAccountsByUsername(second)).toHaveLength(0);
   expect(readStaffMemberLink(member.id).userId).toBe(firstAccount.id);

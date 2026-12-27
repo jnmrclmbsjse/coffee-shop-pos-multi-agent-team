@@ -262,7 +262,7 @@ async function voidOrder(
 // ---------------------------------------------------------------------------
 
 function dialog(page: Page): Locator {
-  return page.locator('.inventory-modal[role="dialog"]');
+  return page.locator('.ui-dialog[role="dialog"]');
 }
 
 /** Open `/compensation` on the Daily records section. */
@@ -280,7 +280,7 @@ async function gotoCompensation(page: Page): Promise<void> {
  * depends on how many records the filters happen to match.
  */
 const addRecordButton = (page: Page) =>
-  page.locator('.catalog-page-head').getByRole('button', { name: 'Add daily record' });
+  page.locator('.ui-page-head').getByRole('button', { name: 'Add daily record' });
 
 /** Switch to the Daily records section — the Add button only exists there. */
 async function showDailyRecords(page: Page): Promise<void> {
@@ -325,7 +325,7 @@ async function setAllowance(page: Page, include: boolean): Promise<void> {
   const box = allowanceCheckbox(page);
   const toggled = (await box.isChecked()) !== include;
   if (toggled) {
-    await dialog(page).locator('label[for="compensation-loadAllowance"]').click();
+    await dialog(page).locator('#compensation-loadAllowance').click();
   }
 
   if (include) await expect(box).toBeChecked();
@@ -400,7 +400,7 @@ async function gotoStaff(page: Page): Promise<void> {
 
 async function openAddStaff(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: 'Add staff' }).click();
-  const modal = page.locator('.staff-modal[role="dialog"]');
+  const modal = page.locator('.ui-dialog[role="dialog"]');
   await expect(modal.getByRole('heading', { name: 'Add staff' })).toBeVisible();
   // The dialog focuses its name input on the next animation frame. Filling any
   // other field before that happens lets the autofocus re-route the keystrokes
@@ -415,7 +415,7 @@ async function openEditStaff(page: Page, displayName: string): Promise<Locator> 
   const row = page.locator('.staff-table tbody tr').filter({ hasText: displayName });
   await expect(row).toHaveCount(1);
   await row.getByRole('button', { name: `Edit ${displayName}` }).click();
-  const modal = page.locator('.staff-modal[role="dialog"]');
+  const modal = page.locator('.ui-dialog[role="dialog"]');
   await expect(modal.getByRole('heading', { name: 'Edit staff' })).toBeVisible();
   await expect(staffName(page)).toBeFocused();
   return modal;
@@ -1118,14 +1118,14 @@ test('saving with Include load allowance records the daily record and a Load all
   // The success message says so, but the criterion asks for the allowance to be
   // verifiable where allowances live, so the Adjustments view is what settles it.
   await page.getByRole('button', { name: 'Adjustments' }).click();
-  const filters = page.locator('form[aria-label="Filter compensation adjustments"]');
+  const filters = page.locator('section[aria-label="Filter compensation adjustments"]');
   await filters.locator('select').first().selectOption({ label: member.displayName });
   await filters.locator('input[type="date"]').first().fill(DATES.allowance);
   await filters.locator('input[type="date"]').nth(1).fill(DATES.allowance);
 
   const row = page.locator('.adjustment-table tbody tr').filter({ hasText: 'Load allowance' });
   await expect(row).toHaveCount(1);
-  await expect(row.locator('.adjustment-kind')).toHaveText('Allowance');
+  await expect(row.locator('.ui-badge')).toHaveText('Allowance');
   await expect(row.locator('.adjustment-description')).toHaveText('Load allowance');
   await expect(row.locator('.adjustment-amount')).toContainText('150.50');
 });
@@ -1283,7 +1283,7 @@ test('an existing Load allowance warns without blocking: the administrator may s
 
   // Two rows on the Adjustments view, not one deduplicated row.
   await page.getByRole('button', { name: 'Adjustments' }).click();
-  const filters = page.locator('form[aria-label="Filter compensation adjustments"]');
+  const filters = page.locator('section[aria-label="Filter compensation adjustments"]');
   await filters.locator('select').first().selectOption({ label: member.displayName });
   // The two allowances sit on different work dates, so the range has to span
   // both — oldest in From, newest in To. An inverted range matches neither day
@@ -1327,7 +1327,7 @@ test('editing a daily record offers no load allowance, no gross and no suggestio
   });
 
   await gotoCompensation(page);
-  const filters = page.locator('form[aria-label="Filter compensation records"]');
+  const filters = page.locator('section[aria-label="Filter compensation records"]');
   await filters.locator('select').first().selectOption({ label: member.displayName });
   await filters.locator('input[type="date"]').first().fill(DATES.gross2750);
   await filters.locator('input[type="date"]').nth(1).fill(DATES.gross2750);

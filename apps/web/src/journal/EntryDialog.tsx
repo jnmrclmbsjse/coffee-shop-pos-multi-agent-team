@@ -273,7 +273,7 @@ export function EntryDialog({
         label="Amount"
         required
         help={
-          <>
+          <span className="journal-amount-help">
             {showsSuggestion && (
               <span
                 className="journal-suggested"
@@ -290,7 +290,7 @@ export function EntryDialog({
                 ? '₱0.00 is a saved deposit and marks the day as recorded.'
                 : 'Must be greater than ₱0.00.'}
             </span>
-          </>
+          </span>
         }
         error={errors.amount}
       >
