@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { ExpenseReport } from '@coffee-shop/shared';
+import { ExpenseButtonsDialog } from '../expenses/ExpenseButtonsDialog';
 import {
   DateRangeLabel,
   ReportTypeNavigation,
@@ -27,6 +28,7 @@ export function ExpensesReportPage() {
   const [report, setReport] = useState<ExpenseReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
+  const [editingButtons, setEditingButtons] = useState(false);
   const validationMessage = rangeError(from, to);
 
   async function loadReport(nextFrom: string, nextTo: string) {
@@ -60,8 +62,17 @@ export function ExpensesReportPage() {
           <h1>Expenses</h1>
           <p>Review effective drawer expenses by category and entry.</p>
         </div>
-        <span className="read-only-label">Read-only</span>
+        <button
+          className="report-button expense-buttons-open"
+          type="button"
+          onClick={() => setEditingButtons(true)}
+        >
+          Expense buttons
+        </button>
       </header>
+      {editingButtons && (
+        <ExpenseButtonsDialog onClose={() => setEditingButtons(false)} />
+      )}
 
       <section className="report-filter" aria-labelledby="range-title">
         <div className="report-filter-copy">
@@ -191,7 +202,9 @@ export function ExpensesReportPage() {
                           <td>{formatTimestamp(item.recordedAt)}</td>
                           <td>{categoryLabel(item.category)}</td>
                           <td>
-                            {item.description}
+                            {[item.salaryStaffName, item.description]
+                              .filter(Boolean)
+                              .join(' / ') || 'None'}
                             {item.amended && (
                               <small className="order-line-note">Amended</small>
                             )}
