@@ -5,6 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type {
+  StockMovementHistory,
+  StockMovementLikelyRepeat,
   StockMovementList,
   StockMovementListItem,
 } from '@coffee-shop/shared';
@@ -18,7 +20,10 @@ import {
   OpenTradingDay,
   TradingDayService,
 } from '../trading-day/trading-day.service';
-import { CreateStockMovementDto } from './inventory.dto';
+import {
+  CreateStockMovementDto,
+  StockMovementHistoryQueryDto,
+} from './inventory.dto';
 import { saveOnce } from './stock-save-replay';
 
 const movementInclude = {
@@ -30,9 +35,21 @@ const movementInclude = {
   },
 } satisfies Prisma.StockMovementInclude;
 
+const HISTORY_PAGE_SIZE = 25;
+
 type StockMovementRecord = Prisma.StockMovementGetPayload<{
   include: typeof movementInclude;
 }>;
+
+/** A date as staff read it, for example 28 Dec 2026. */
+function readableDate(date: Date): string {
+  return new Intl.DateTimeFormat('en-AU', {
+    dateStyle: 'medium',
+    timeZone: 'UTC',
+  })
+    .format(date)
+    .replace('Sept', 'Sep');
+}
 
 @Injectable()
 export class StockMovementsService {
@@ -67,8 +84,88 @@ export class StockMovementsService {
     };
   }
 
-  create(input: CreateStockMovementDto): Promise<StockMovementListItem> {
-    return this.saveMovement(input, null);
+  /**
+   * Every day, newest first. A corrected entry is not a result of its own: it
+   * comes with the entry that replaced it. A filter also finds that entry when
+   * only an older version matches, so a delivery first saved under the wrong
+   * item can still be found there.
+   */
+  async history(
+    query: StockMovementHistoryQueryDto,
+  ): Promise<StockMovementHistory> {
+    const filters = [
+      ...(query.from
+        ? [Prisma.sql`"business_date" >= ${query.from}::date`]
+        : []),
+      ...(query.to ? [Prisma.sql`"business_date" <= ${query.to}::date`] : []),
+      ...(query.inventoryItemId
+        ? [Prisma.sql`"inventory_item_id" = ${query.inventoryItemId}::uuid`]
+        : []),
+      ...(query.type
+        ? [Prisma.sql`"type" = ${query.type}::"MovementType"`]
+        : []),
+    ];
+    const found = Prisma.sql`
+      WITH RECURSIVE "matched" AS (
+        SELECT "id" FROM "stock_movements"
+        ${filters.length > 0 ? Prisma.sql`WHERE ${Prisma.join(filters, ' AND ')}` : Prisma.empty}
+        UNION
+        SELECT "later"."id"
+        FROM "stock_movements" AS "later"
+        JOIN "matched" ON "later"."corrects_stock_movement_id" = "matched"."id"
+      ), "found" AS (
+        SELECT "entry".*
+        FROM "stock_movements" AS "entry"
+        JOIN "matched" ON "matched"."id" = "entry"."id"
+        WHERE NOT EXISTS (
+          SELECT 1 FROM "stock_movements" AS "later"
+          WHERE "later"."corrects_stock_movement_id" = "entry"."id"
+        )
+      )`;
+    const [counted] = await this.prisma.$queryRaw<{ total: number }[]>(
+      Prisma.sql`${found} SELECT COUNT(*)::int AS "total" FROM "found"`,
+    );
+    const totalEntries = counted?.total ?? 0;
+    const totalPages = Math.max(1, Math.ceil(totalEntries / HISTORY_PAGE_SIZE));
+    const page = Math.min(query.page, totalPages);
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+      ${found}
+      SELECT "id" FROM "found"
+      ORDER BY "business_date" DESC, "recorded_at" DESC, "id" DESC
+      LIMIT ${HISTORY_PAGE_SIZE} OFFSET ${(page - 1) * HISTORY_PAGE_SIZE}
+    `);
+
+    const [openDay, records] = await Promise.all([
+      this.tradingDayService.findCurrentOpenDay(),
+      this.withReplacedEntries(rows.map(({ id }) => id)),
+    ]);
+    const entries = rows.flatMap(({ id }) => {
+      const [entry, ...replaced] = this.chainFrom(id, records);
+      return entry === undefined
+        ? []
+        : [
+            {
+              ...this.toListItem(entry),
+              canCorrect: openDay !== null && this.isOfDay(entry, openDay),
+              replaced: replaced.map((record) => this.toListItem(record)),
+            },
+          ];
+    });
+    return {
+      entries,
+      page,
+      pageSize: HISTORY_PAGE_SIZE,
+      totalEntries,
+      totalPages,
+    };
+  }
+
+  /** `administratorId` is the login that saves, when it is not a till login. */
+  create(
+    input: CreateStockMovementDto,
+    administratorId: string | null = null,
+  ): Promise<StockMovementListItem> {
+    return this.saveMovement(input, null, administratorId);
   }
 
   /**
@@ -78,13 +175,15 @@ export class StockMovementsService {
   correct(
     correctsStockMovementId: string,
     input: CreateStockMovementDto,
+    administratorId: string | null = null,
   ): Promise<StockMovementListItem> {
-    return this.saveMovement(input, correctsStockMovementId);
+    return this.saveMovement(input, correctsStockMovementId, administratorId);
   }
 
   private async saveMovement(
     input: CreateStockMovementDto,
     correctsStockMovementId: string | null,
+    administratorId: string | null,
   ): Promise<StockMovementListItem> {
     const movement = await saveOnce(
       input.clientGeneratedId,
@@ -101,7 +200,7 @@ export class StockMovementsService {
         stored.recordedByStaffMemberId ===
           (input.recordedByStaffMemberId ?? null) &&
         stored.reason === (input.reason?.trim() || null),
-      () => this.save(input, correctsStockMovementId),
+      () => this.save(input, correctsStockMovementId, administratorId),
     );
     return this.toListItem(movement);
   }
@@ -109,6 +208,7 @@ export class StockMovementsService {
   private async save(
     input: CreateStockMovementDto,
     correctsStockMovementId: string | null,
+    administratorId: string | null,
   ): Promise<StockMovementRecord> {
     const openDay = await this.requireOpenDay();
     if (!Number.isInteger(input.quantity) || input.quantity < 0) {
@@ -123,15 +223,32 @@ export class StockMovementsService {
     }
 
     return this.prisma.$transaction(async (transaction) => {
+      const dayIsOpen = await this.lockOpenDay(transaction, openDay);
+      if (correctsStockMovementId === null && !dayIsOpen) {
+        throw new ConflictException('No business day is open');
+      }
+      // A correction names its entry, so it cannot land on another day.
+      const openBusinessDate = openDay.businessDate.toISOString().slice(0, 10);
+      if (
+        correctsStockMovementId === null &&
+        input.businessDate != null &&
+        input.businessDate !== openBusinessDate
+      ) {
+        throw new ConflictException({
+          code: 'OTHER_DAY_OPEN',
+          message: `The open day is now ${readableDate(openDay.businessDate)}. Check that it is the right day before you save this entry.`,
+          openBusinessDate,
+        });
+      }
       const target =
         correctsStockMovementId === null
           ? null
-          : await this.lockCorrectionTarget(
+          : await this.findCorrectionTarget(
               transaction,
               correctsStockMovementId,
-              openDay,
+              dayIsOpen ? openDay : null,
             );
-      const [item, recorder] = await Promise.all([
+      const [item, recorder, administrator] = await Promise.all([
         transaction.inventoryItem.findFirst({
           where: {
             id: input.inventoryItemId,
@@ -151,6 +268,12 @@ export class StockMovementsService {
               select: { id: true, displayName: true },
             })
           : Promise.resolve(null),
+        administratorId
+          ? transaction.user.findUnique({
+              where: { id: administratorId },
+              select: { displayName: true },
+            })
+          : Promise.resolve(null),
       ]);
 
       if (item === null) {
@@ -163,6 +286,9 @@ export class StockMovementsService {
           'recordedByStaffMemberId must reference an active staff member',
         );
       }
+      if (correctsStockMovementId === null) {
+        await this.refuseLikelyRepeat(transaction, input, openDay);
+      }
 
       return transaction.stockMovement.create({
         data: {
@@ -173,7 +299,8 @@ export class StockMovementsService {
           type: input.type as MovementType,
           quantity: input.quantity,
           recordedByStaffMemberId: recorder?.id ?? null,
-          recordedByNameSnapshot: recorder?.displayName ?? null,
+          recordedByNameSnapshot:
+            recorder?.displayName ?? administrator?.displayName ?? null,
           reason: input.reason?.trim() || null,
           correctsStockMovementId,
         },
@@ -183,18 +310,58 @@ export class StockMovementsService {
   }
 
   /**
-   * Closing a day stores its cup and lid figures. The lock keeps a correction
-   * from landing after they are read, and makes two corrections of one row wait
-   * for each other.
+   * Closing a day stores its cup and lid figures. The lock keeps an entry from
+   * landing after they are read. It also makes entries wait for each other, so
+   * a row is corrected once and the repeat check sees every earlier delivery.
    */
-  private async lockCorrectionTarget(
+  private async lockOpenDay(
     transaction: Prisma.TransactionClient,
-    id: string,
     openDay: OpenTradingDay,
-  ): Promise<{ inventoryItemId: string }> {
+  ): Promise<boolean> {
     const lockedDays = await transaction.$queryRaw<{ id: string }[]>(
       Prisma.sql`SELECT "id" FROM "trading_days" WHERE "id" = ${openDay.id}::uuid AND "status" = 'OPEN' FOR UPDATE`,
     );
+    return lockedDays.length > 0;
+  }
+
+  /** A page loaded before `seenDeliveryIds` existed cannot show the question. */
+  private async refuseLikelyRepeat(
+    transaction: Prisma.TransactionClient,
+    input: CreateStockMovementDto,
+    openDay: OpenTradingDay,
+  ): Promise<void> {
+    if (
+      input.seenDeliveryIds == null ||
+      input.type !== SharedMovementType.DELIVERY
+    ) {
+      return;
+    }
+    const deliveries = await transaction.stockMovement.findMany({
+      where: {
+        locationId: openDay.locationId,
+        businessDate: openDay.businessDate,
+        inventoryItemId: input.inventoryItemId,
+        type: MovementType.DELIVERY,
+        quantity: { gt: 0 },
+        correctedBy: null,
+      },
+      orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
+      include: movementInclude,
+    });
+    const seen = new Set(input.seenDeliveryIds);
+    if (deliveries.every(({ id }) => seen.has(id))) return;
+    throw new ConflictException({
+      message: 'This item already has a delivery on this business day',
+      reason: 'LIKELY_REPEAT',
+      repeats: deliveries.map((delivery) => this.toListItem(delivery)),
+    } satisfies StockMovementLikelyRepeat & { message: string });
+  }
+
+  private async findCorrectionTarget(
+    transaction: Prisma.TransactionClient,
+    id: string,
+    openDay: OpenTradingDay | null,
+  ): Promise<{ inventoryItemId: string }> {
     const target = await transaction.stockMovement.findUnique({
       where: { id },
       select: {
@@ -207,11 +374,7 @@ export class StockMovementsService {
     if (target === null) {
       throw new NotFoundException('Stock movement was not found');
     }
-    if (
-      lockedDays.length === 0 ||
-      target.locationId !== openDay.locationId ||
-      target.businessDate.getTime() !== openDay.businessDate.getTime()
-    ) {
+    if (openDay === null || !this.isOfDay(target, openDay)) {
       throw new ConflictException({
         message: 'This entry belongs to a closed business day',
         reason: 'ENTRY_DAY_CLOSED',
@@ -224,6 +387,49 @@ export class StockMovementsService {
       });
     }
     return target;
+  }
+
+  private isOfDay(
+    movement: { locationId: string | null; businessDate: Date },
+    day: OpenTradingDay,
+  ): boolean {
+    return (
+      movement.locationId === day.locationId &&
+      movement.businessDate.getTime() === day.businessDate.getTime()
+    );
+  }
+
+  /** The entries, and every older version of them, by id. */
+  private async withReplacedEntries(
+    ids: string[],
+  ): Promise<Map<string, StockMovementRecord>> {
+    const records = new Map<string, StockMovementRecord>();
+    let wanted = ids;
+    while (wanted.length > 0) {
+      const next = await this.prisma.stockMovement.findMany({
+        where: { id: { in: wanted } },
+        include: movementInclude,
+      });
+      next.forEach((record) => records.set(record.id, record));
+      wanted = next.flatMap(
+        ({ correctsStockMovementId }) => correctsStockMovementId ?? [],
+      );
+    }
+    return records;
+  }
+
+  /** The entry, then the ones it replaced, newest first. */
+  private chainFrom(
+    id: string,
+    records: Map<string, StockMovementRecord>,
+  ): StockMovementRecord[] {
+    const chain: StockMovementRecord[] = [];
+    let record = records.get(id);
+    while (record !== undefined) {
+      chain.push(record);
+      record = records.get(record.correctsStockMovementId ?? '');
+    }
+    return chain;
   }
 
   private async requireOpenDay(): Promise<OpenTradingDay> {

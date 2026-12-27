@@ -14,6 +14,7 @@ import {
   type RestockStatus,
   type RestockStatusResult,
   type StockMovementList,
+  type StockMovementListItem,
 } from '@coffee-shop/shared';
 import {
   ClosingCountPage,
@@ -1290,7 +1291,7 @@ describe('staff inventory screens', () => {
           await screen.findByLabelText(/^Item/),
           quantityItem.id,
         );
-        await user.type(screen.getByLabelText(/^Quantity/), '2');
+        await user.type(screen.getByLabelText(/^Total amount/), '2');
       };
       await fill();
       await record();
@@ -1319,7 +1320,7 @@ describe('staff inventory screens', () => {
         await screen.findByLabelText(/^Item/),
         quantityItem.id,
       );
-      const quantity = screen.getByLabelText(/^Quantity/);
+      const quantity = screen.getByLabelText(/^Total amount/);
       await user.type(quantity, '2');
       await user.click(screen.getByRole('button', { name: 'Record movement' }));
       await waitFor(() => expect(quantity).toBeEnabled());
@@ -1346,7 +1347,7 @@ describe('staff inventory screens', () => {
         await screen.findByLabelText(/^Item/),
         quantityItem.id,
       );
-      const quantity = screen.getByLabelText(/^Quantity/);
+      const quantity = screen.getByLabelText(/^Total amount/);
       await user.type(quantity, '2');
       await user.click(screen.getByRole('button', { name: 'Record movement' }));
       await waitFor(() => expect(quantity).toBeEnabled());
@@ -1410,7 +1411,7 @@ describe('staff inventory screens', () => {
         await screen.findByLabelText(/^Item/),
         quantityItem.id,
       );
-      const quantity = screen.getByLabelText(/^Quantity/);
+      const quantity = screen.getByLabelText(/^Total amount/);
       await user.type(quantity, '2');
       await user.click(screen.getByRole('button', { name: 'Record movement' }));
       expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -1420,8 +1421,283 @@ describe('staff inventory screens', () => {
       await user.click(screen.getByRole('button', { name: 'Record movement' }));
 
       expect(screen.getByRole('alert')).toHaveTextContent(
-        /^Enter a quantity and try again\.$/,
+        /^Enter the total amount and try again\.$/,
       );
+    });
+  });
+
+  describe('a delivery that is already there', () => {
+    const owners: StockMovementListItem = {
+      id: 'owner-delivery',
+      locationId: null,
+      businessDate: '2026-07-30',
+      inventoryItemId: quantityItem.id,
+      itemName: quantityItem.name,
+      type: MovementType.DELIVERY,
+      quantity: 200,
+      recordedByStaffMemberId: null,
+      recordedByNameSnapshot: 'Bruno',
+      reason: null,
+      recordedAt: '2026-07-30T02:45:00.000Z',
+      correctsStockMovementId: null,
+      correctedByStockMovementId: null,
+    };
+    const repeat = () =>
+      response(409, { message: 'Repeat', reason: 'LIKELY_REPEAT', repeats: [owners] });
+
+    async function record(replies: (Response | null)[], day: object = openDay) {
+      const posts: Record<string, unknown>[] = [];
+      fetchMock.mockImplementation(async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (init?.method === 'POST') {
+          posts.push(JSON.parse(String(init.body)));
+          const reply = replies.shift();
+          if (!reply) throw new TypeError('Failed to fetch');
+          return reply;
+        }
+        if (path === '/inventory/movements') {
+          return response(200, {
+            businessDay: posts.length > 0 ? day : openDay,
+            movements: posts.length > 0 ? [owners] : [],
+          });
+        }
+        if (path === '/inventory/counts/staff') return response(200, activeStaff);
+        return response(200, sheet('close'));
+      });
+      const user = userEvent.setup();
+      renderPage(<StockMovementsPage />);
+      await user.selectOptions(await screen.findByLabelText(/^Item/), quantityItem.id);
+      await user.type(screen.getByLabelText(/^Total amount/), '200');
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+      return { user, posts };
+    }
+    const question = () =>
+      screen.findByRole('dialog', { name: 'Is this the same delivery?' });
+
+    it('asks staff, names the owner, and leaves one entry after "Do not save"', async () => {
+      const { user, posts } = await record([repeat()]);
+      const dialog = await question();
+      expect(dialog).toHaveTextContent(
+        'This item already has a delivery of 200 pieces at 10:45 AM by Bruno.',
+      );
+      expect(posts[0]).toMatchObject({
+        seenDeliveryIds: [],
+        businessDate: '2026-07-30',
+      });
+      await user.click(within(dialog).getByRole('button', { name: 'Do not save' }));
+
+      expect(
+        await screen.findByText('What you typed is still in the form.'),
+      ).toBeInTheDocument();
+      expect(screen.getByText('Not saved.')).toBeInTheDocument();
+      expect(posts).toHaveLength(1);
+      expect(screen.getByLabelText(/^Total amount/)).toHaveValue(200);
+      expect(within(screen.getByRole('table')).getByText('Bruno')).toBeInTheDocument();
+    });
+
+    it('saves another delivery after a second yes, with the same save id', async () => {
+      const { user, posts } = await record([
+        repeat(),
+        response(201, { ...owners, id: 'second' }),
+      ]);
+      await user.click(
+        within(await question()).getByRole('button', { name: 'Save as another delivery' }),
+      );
+
+      expect(await screen.findByText(/^Movement recorded/)).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(posts[1]).toEqual({ ...posts[0], seenDeliveryIds: ['owner-delivery'] });
+    });
+
+    it('stays open after a lost reply, and does not say that nothing was saved', async () => {
+      const { user } = await record([repeat(), null]);
+      const dialog = within(await question());
+      await user.click(dialog.getByRole('button', { name: 'Save as another delivery' }));
+      expect(await dialog.findByRole('alert')).toHaveTextContent(/^We could not confirm/);
+      await user.click(dialog.getByRole('button', { name: 'Do not save' }));
+
+      expect(
+        await screen.findByText(/^We do not know if this delivery was saved/),
+      ).toBeInTheDocument();
+    });
+
+    it('names the new day when another day is open, and keeps the values', async () => {
+      await record(
+        [
+          response(409, {
+            code: 'OTHER_DAY_OPEN',
+            message: 'The open day is now 31 Jul 2026. Check that it is the right day before you save this entry.',
+            openBusinessDate: '2026-07-31',
+          }),
+        ],
+        { ...openDay, businessDate: '2026-07-31' },
+      );
+
+      expect(
+        await screen.findByText(
+          'This was not saved. The open day is now 31 Jul 2026. Check that it is the right day before you save this entry.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/^Total amount/)).toHaveValue(200);
+    });
+  });
+
+  describe('a delivery on a busy till', () => {
+    const entryOf = (id: string, quantity: number): StockMovementListItem => ({
+      id,
+      locationId: null,
+      businessDate: '2026-07-30',
+      inventoryItemId: quantityItem.id,
+      itemName: quantityItem.name,
+      type: MovementType.DELIVERY,
+      quantity,
+      recordedByStaffMemberId: null,
+      recordedByNameSnapshot: null,
+      reason: null,
+      recordedAt: '2026-07-30T02:45:00.000Z',
+      correctsStockMovementId: null,
+      correctedByStockMovementId: null,
+    });
+    const repeat = () =>
+      response(409, {
+        message: 'Repeat',
+        reason: 'LIKELY_REPEAT',
+        repeats: [entryOf('first', 200)],
+      });
+
+    /** `list` answers every load after the first one. */
+    async function openForm(
+      replies: Response[],
+      list: () => Response | Promise<Response>,
+    ) {
+      const posts: Record<string, unknown>[] = [];
+      let loads = 0;
+      fetchMock.mockImplementation(async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (init?.method === 'POST') {
+          posts.push(JSON.parse(String(init.body)));
+          return replies.shift()!;
+        }
+        if (path === '/inventory/movements') {
+          loads += 1;
+          return loads > 1
+            ? list()
+            : response(200, { businessDay: openDay, movements: [] });
+        }
+        if (path === '/inventory/counts/staff') return response(200, activeStaff);
+        return response(200, sheet('close'));
+      });
+      const user = userEvent.setup();
+      renderPage(<StockMovementsPage />);
+      await user.selectOptions(await screen.findByLabelText(/^Item/), quantityItem.id);
+      const record = () =>
+        user.click(screen.getByRole('button', { name: 'Record movement' }));
+      const doNotSave = async () =>
+        user.click(await screen.findByRole('button', { name: 'Do not save' }));
+      return { user, posts, record, doNotSave };
+    }
+    const amount = () => document.querySelector<HTMLInputElement>('#movement-quantity')!;
+
+    it('sends the day that the entry was typed for, until staff are told of the new one', async () => {
+      const nextOpenDay = { ...openDay, businessDate: '2026-07-31' };
+      const { user, posts, record, doNotSave } = await openForm(
+        [
+          repeat(),
+          response(409, { code: 'OTHER_DAY_OPEN', message: 'The open day is now 31 Jul 2026.' }),
+          response(201, { ...entryOf('second', 200), businessDate: '2026-07-31' }),
+        ],
+        () => response(200, { businessDay: nextOpenDay, movements: [] }),
+      );
+      await user.type(amount(), '200');
+      await record();
+      await doNotSave();
+      await waitFor(() => expect(screen.getByText('No movements recorded today.')).toBeVisible());
+      await record();
+      expect(await screen.findByText(/^This was not saved\. The open day is now/)).toBeVisible();
+      await record();
+      await screen.findByText(/^Movement recorded/);
+
+      expect(posts.map(({ businessDate }) => businessDate)).toEqual([
+        '2026-07-30',
+        '2026-07-30',
+        '2026-07-31',
+      ]);
+    });
+
+    it('keeps a quick new save when an older list arrives late', async () => {
+      const old = response(200, { businessDay: openDay, movements: [entryOf('first', 200)] });
+      let late = () => {};
+      const lists: (() => Response | Promise<Response>)[] = [
+        () => new Promise<Response>((resolve) => (late = () => resolve(old))),
+        () =>
+          response(200, {
+            businessDay: openDay,
+            movements: [entryOf('second', 77), entryOf('first', 200)],
+          }),
+      ];
+      const { user, record, doNotSave } = await openForm(
+        [repeat(), response(201, entryOf('second', 77))],
+        () => lists.shift()!(),
+      );
+      await user.type(amount(), '200');
+      await record();
+      await doNotSave();
+      await user.clear(amount());
+      await user.type(amount(), '77');
+      await record();
+      await screen.findByText(/^Movement recorded/);
+      late();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      const table = within(screen.getByRole('table'));
+      expect(table.getByText('77')).toBeInTheDocument();
+      expect(table.getByText('200')).toBeInTheDocument();
+    });
+
+    it('names the unit of the chosen item', async () => {
+      const { user } = await openForm([], () => response(500, {}));
+
+      expect(screen.getByLabelText(/^Total amount \(pieces\)/)).toBe(amount());
+      await user.selectOptions(screen.getByLabelText(/^Item/), '');
+      expect(screen.getByLabelText(/^Total amount( \*)?$/)).toBe(amount());
+    });
+
+    it('goes back to the Record button when Enter in the amount opened the question', async () => {
+      const { user, doNotSave } = await openForm([repeat()], () =>
+        response(200, { businessDay: openDay, movements: [entryOf('first', 200)] }),
+      );
+      await user.type(amount(), '200{Enter}');
+      await doNotSave();
+
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Record movement' })).toHaveFocus(),
+      );
+    });
+
+    it.each([
+      [
+        'inventoryItemId must reference an active inventory item',
+        'This was not saved. The item may be switched off. Choose another item and save again.',
+      ],
+      [
+        'recordedByStaffMemberId must reference an active staff member',
+        'This was not saved. The staff member may be switched off. Choose another name and save again.',
+      ],
+    ])('explains "%s" in plain words', async (message, text) => {
+      const { user, record } = await openForm([response(400, { message })], () => response(500, {}));
+      await user.type(amount(), '2');
+      await record();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    });
+
+    it('refuses an amount that is too large before it is sent', async () => {
+      const { user, posts, record } = await openForm([], () => response(500, {}));
+      await user.type(amount(), '1000001');
+      await record();
+
+      expect(screen.getByRole('alert')).toHaveTextContent('This is too large. Check the number.');
+      expect(posts).toHaveLength(0);
     });
   });
 
@@ -1487,7 +1763,7 @@ describe('staff inventory screens', () => {
       );
       const dialog = within(screen.getByRole('dialog'));
       const setQuantity = async (value: string) => {
-        const quantity = dialog.getByLabelText(/^Quantity/);
+        const quantity = dialog.getByLabelText(/^Total amount/);
         await user.clear(quantity);
         if (value) await user.type(quantity, value);
       };
@@ -1500,7 +1776,7 @@ describe('staff inventory screens', () => {
       const posts = installCorrection([response(201, corrected[0])]);
       const { dialog, setQuantity, save } = await openCorrection();
       expect(dialog.getByLabelText(/^Item/)).toHaveValue(quantityItem.id);
-      expect(dialog.getByLabelText(/^Quantity/)).toHaveValue(500);
+      expect(dialog.getByLabelText(/^Total amount/)).toHaveValue(500);
       expect(dialog.getByLabelText(/^Corrected by/)).toHaveValue(
         activeStaff[0]!.id,
       );
@@ -1568,7 +1844,7 @@ describe('staff inventory screens', () => {
       expect(
         await dialog.findByText(/We could not confirm that the correction was saved/),
       ).toBeInTheDocument();
-      expect(dialog.getByLabelText(/^Quantity/)).toHaveValue(50);
+      expect(dialog.getByLabelText(/^Total amount/)).toHaveValue(50);
       await save();
 
       expect(await screen.findByText(/Correction saved/)).toBeInTheDocument();
@@ -1678,14 +1954,14 @@ describe('staff inventory screens', () => {
       const { user, dialog } = await openCorrection();
       await user.click(dialog.getByRole('button', { name: 'Cancel' }));
       await user.selectOptions(screen.getByLabelText(/^Item/), quantityItem.id);
-      await user.type(screen.getByLabelText(/^Quantity/), '7');
+      await user.type(screen.getByLabelText(/^Total amount/), '7');
       const record = screen.getByRole('button', { name: 'Record movement' });
       await user.click(record);
       await screen.findByText(/We could not confirm/);
       await user.click(screen.getByRole('button', { name: /^Fix Delivery/ }));
       const second = within(screen.getByRole('dialog'));
-      await user.clear(second.getByLabelText(/^Quantity/));
-      await user.type(second.getByLabelText(/^Quantity/), '50');
+      await user.clear(second.getByLabelText(/^Total amount/));
+      await user.type(second.getByLabelText(/^Total amount/), '50');
       await user.click(second.getByRole('button', { name: 'Save correction' }));
       await screen.findByText(/^Correction saved/);
       await user.click(record);
@@ -2094,7 +2370,7 @@ describe('staff inventory screens', () => {
     fetchMock.mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname;
       if (path === '/inventory/movements' && init?.method === 'POST') {
-        return response(201, {
+        const saved = {
           id: 'movement-id',
           locationId: null,
           businessDate: '2026-07-30',
@@ -2106,7 +2382,11 @@ describe('staff inventory screens', () => {
           recordedByNameSnapshot: null,
           reason: null,
           recordedAt: '2026-07-30T09:00:00.000Z',
-        });
+          correctsStockMovementId: null,
+          correctedByStockMovementId: null,
+        };
+        movements.movements = [saved];
+        return response(201, saved);
       }
       if (path === '/inventory/movements') return response(200, movements);
       if (path === '/inventory/counts/closing-sheet') {
@@ -2124,7 +2404,7 @@ describe('staff inventory screens', () => {
     await user.click(wastage);
     expect(wastage).toBeChecked();
     await user.selectOptions(screen.getByLabelText(/^Item/), quantityItem.id);
-    await user.type(screen.getByLabelText(/^Quantity/), '2');
+    await user.type(screen.getByLabelText(/^Total amount/), '2');
     await user.click(screen.getByRole('button', { name: 'Record movement' }));
 
     expect(await screen.findByRole('status')).toHaveTextContent('Movement recorded.');

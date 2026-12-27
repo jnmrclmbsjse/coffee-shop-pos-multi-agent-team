@@ -145,4 +145,12 @@ describe('Route access', () => {
 
     expect(staff.sort()).toEqual(STAFF);
   });
+
+  it('keeps the history of deliveries for the owner', () => {
+    const history = routes.find(
+      ({ route }) => route === 'GET /inventory/movements/history',
+    );
+
+    expect(history?.roles).toEqual([Role.ADMIN]);
+  });
 });
