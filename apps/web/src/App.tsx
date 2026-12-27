@@ -22,7 +22,6 @@ import { CompensationPage } from './compensation/CompensationPage';
 import { JournalPage } from './journal/JournalPage';
 import { ProductEditorPage } from './catalog/ProductEditorPage';
 import { ProductsPage } from './catalog/ProductsPage';
-import { Icon } from './catalog/components';
 import { InventoryItemEditorPage } from './inventory/InventoryItemEditorPage';
 import { InventoryPage } from './inventory/InventoryPage';
 import { UcmLogo, type UcmLogoSize } from './Logo';
@@ -48,35 +47,39 @@ import { CashAndExpensesPage } from './trading-day/CashAndExpensesPage';
 import { StaffOrderHistoryPage } from './orders/StaffOrderHistoryPage';
 import { TakeOrderPage } from './orders/TakeOrderPage';
 import { SchedulePage } from './scheduling/SchedulePage';
+import { Icon } from './ui/Icon';
 
 const DEFAULT_ADMIN_PATH = '/dashboard';
 const INVALID_CREDENTIALS_MESSAGE = 'Invalid username or password.';
 
 const ADMIN_NAV_GROUPS = [
   {
-    label: 'Workspace',
+    label: 'Sales',
     destinations: [
-      { to: '/dashboard', label: 'Dashboard', icon: 'bars' as const },
+      { to: '/dashboard', label: 'Dashboard', icon: 'bars' },
+      { to: '/order-history', label: 'Order History', icon: 'receipt' },
+      { to: '/reports', label: 'Reports', icon: 'document' },
     ],
   },
   {
-    label: 'Catalog',
+    label: 'Menu and stock',
     destinations: [
-      { to: '/catalog/categories', label: 'Categories', icon: 'folder' as const },
-      { to: '/catalog/products', label: 'Products', icon: 'box' as const },
+      { to: '/catalog/categories', label: 'Categories', icon: 'folder' },
+      { to: '/catalog/products', label: 'Products', icon: 'box' },
+      { to: '/inventory', label: 'Inventory', icon: 'clipboard' },
     ],
   },
   {
-    label: 'Operations',
+    label: 'Team',
     destinations: [
-      { to: '/inventory', label: 'Inventory', icon: 'clipboard' as const },
-      { to: '/staff', label: 'Staff', icon: 'users' as const },
-      { to: '/schedule', label: 'Schedule', icon: 'calendar' as const },
-      { to: '/reports', label: 'Reports', icon: 'document' as const },
-      { to: '/compensation', label: 'Compensation', icon: 'wallet' as const },
-      { to: '/journal', label: 'Journal', icon: 'wallet' as const },
-      { to: '/order-history', label: 'Order History', icon: 'receipt' as const },
+      { to: '/staff', label: 'Staff', icon: 'users' },
+      { to: '/schedule', label: 'Schedule', icon: 'calendar' },
+      { to: '/compensation', label: 'Compensation', icon: 'wallet' },
     ],
+  },
+  {
+    label: 'Money',
+    destinations: [{ to: '/journal', label: 'Journal', icon: 'book' }],
   },
 ] as const;
 
@@ -430,8 +433,8 @@ function AdminLayout() {
       <aside className="admin-sidebar">
         <Brand logoSize="sidebar" />
         <nav ref={navigationRef} aria-label="Administrator navigation">
-          {ADMIN_NAV_GROUPS.map((group) => {
-            const labelId = `admin-nav-${group.label.toLowerCase()}`;
+          {ADMIN_NAV_GROUPS.map((group, index) => {
+            const labelId = `admin-nav-${index}`;
 
             return (
               <div
@@ -456,28 +459,13 @@ function AdminLayout() {
           })}
         </nav>
         <div className="admin-sidebar-user">
-          <div className="admin-identity">
-            <span aria-hidden="true">
-              {(auth.user?.username ?? 'A').slice(0, 1).toUpperCase()}
-            </span>
-            <div>
-              <strong>{auth.user?.username}</strong>
-              <small>Administrator</small>
-            </div>
-          </div>
+          <p className="admin-identity">
+            Signed in as {auth.user?.username}
+          </p>
           <AdminLogoutControl />
         </div>
       </aside>
       <div className="admin-workspace">
-        <header className="admin-topbar">
-          <div>
-            <strong>UCM Coffee Studio</strong>
-            <span>Back office</span>
-          </div>
-          <span className="access-label">
-            Signed in as {auth.user?.username}
-          </span>
-        </header>
         <Outlet />
       </div>
     </div>

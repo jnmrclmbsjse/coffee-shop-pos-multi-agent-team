@@ -240,7 +240,7 @@
   height: 52px;
   padding: var(--space-1) var(--space-3);
   border-top: 1px solid var(--border);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   vertical-align: middle;
 }
 
@@ -337,6 +337,10 @@
 .ui-table-actions,
 .ui-row-actions {
   text-align: right;
+}
+
+.ui-table .ui-button {
+  white-space: nowrap;
 }
 
 .ui-row-actions {

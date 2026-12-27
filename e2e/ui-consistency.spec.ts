@@ -101,10 +101,14 @@ const ADMIN_ROUTES = [
   '/catalog/products',
   '/inventory',
   '/staff',
+  '/schedule',
   '/reports',
   '/compensation',
+  '/journal',
   '/order-history',
 ] as const;
+
+const ADMIN_GROUPS = ['Sales', 'Menu and stock', 'Team', 'Money'] as const;
 
 /** The two supported viewports named by the acceptance criteria. */
 const VIEWPORTS = [
@@ -604,12 +608,12 @@ test.describe('administrator shell — distinct from the staff POS, internally c
     }
   });
 
-  test('AC: the sidebar keeps the Workspace, Catalog and Operations groups', async ({
+  test('AC: the sidebar keeps the Sales, Menu and stock, Team and Money groups', async ({
     page,
   }) => {
     await gotoAdmin(page, '/dashboard');
 
-    for (const group of ['Workspace', 'Catalog', 'Operations']) {
+    for (const group of ADMIN_GROUPS) {
       await expect(
         page.locator('.admin-sidebar .admin-nav-label', { hasText: group }),
       ).toHaveCount(1);
@@ -766,7 +770,7 @@ for (const viewport of VIEWPORTS) {
       }
 
       await gotoAdmin(page, '/dashboard');
-      for (const group of ['Workspace', 'Catalog', 'Operations']) {
+      for (const group of ADMIN_GROUPS) {
         await expect(
           page.locator('.admin-sidebar .admin-nav-label', { hasText: group }),
           `${group} label at ${viewport.name}`,

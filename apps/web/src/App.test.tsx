@@ -199,44 +199,36 @@ describe('administrator authentication routes', () => {
     });
 
     expect(
-      within(navigation).getByRole('group', { name: 'Workspace' }),
-    ).toBeInTheDocument();
-    expect(
-      within(navigation).getByRole('group', { name: 'Catalog' }),
-    ).toBeInTheDocument();
-    expect(
-      within(navigation).getByRole('group', { name: 'Operations' }),
-    ).toBeInTheDocument();
-    expect(
-      within(navigation).getAllByRole('link').map((link) => link.textContent),
+      within(navigation)
+        .getAllByRole('group')
+        .map((group) => [
+          group.querySelector('.admin-nav-label')?.textContent,
+          ...within(group).getAllByRole('link').map((link) => link.textContent),
+        ]),
     ).toEqual([
-      'Dashboard',
-      'Categories',
-      'Products',
-      'Inventory',
-      'Staff',
-      'Schedule',
-      'Reports',
-      'Compensation',
-      'Journal',
-      'Order History',
+      ['Sales', 'Dashboard', 'Order History', 'Reports'],
+      ['Menu and stock', 'Categories', 'Products', 'Inventory'],
+      ['Team', 'Staff', 'Schedule', 'Compensation'],
+      ['Money', 'Journal'],
     ]);
+    expect(
+      within(navigation).getByRole('group', { name: 'Menu and stock' }),
+    ).toBeInTheDocument();
     expect(
       [...navigation.querySelectorAll<SVGElement>('svg[data-icon]')].map(
         (icon) => icon.dataset.icon,
       ),
     ).toEqual([
       'bars',
+      'receipt',
+      'document',
       'folder',
       'box',
       'clipboard',
       'users',
       'calendar',
-      'document',
-      // Journal intentionally follows the task's specified wallet glyph.
       'wallet',
-      'wallet',
-      'receipt',
+      'book',
     ]);
     expect(within(navigation).getByRole('link', { name: 'Reports' }))
       .toHaveAttribute('aria-current', 'page');

@@ -1168,21 +1168,20 @@ textarea {
   height: 100svh;
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
-  padding: var(--space-5) var(--space-3);
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-3) var(--space-3);
   border-right: 1px solid var(--border);
   background: var(--surface);
 }
 
 .admin-sidebar > .brand {
-  padding: var(--space-1) var(--space-2) var(--space-5);
-  border-bottom: 1px solid var(--border);
+  padding: 0 var(--space-2);
 }
 
 .admin-sidebar nav {
   display: grid;
+  align-content: start;
   flex: 1 1 auto;
-  gap: var(--space-1);
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior-block: contain;
@@ -1197,15 +1196,13 @@ textarea {
   min-height: var(--touch-min);
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 10px;
+  gap: var(--space-3);
+  padding: 0 var(--space-3);
   border-radius: var(--radius-sm);
-  color: var(--ink-soft);
+  color: var(--fg);
+  font-size: 14px;
   text-decoration: none;
   font-weight: 600;
-  transition:
-    color 160ms ease-out,
-    background-color 160ms ease-out;
 }
 
 @media (hover: hover) {
@@ -1216,10 +1213,10 @@ textarea {
 }
 
 .admin-sidebar nav a.active {
-  color: var(--fg);
-  background: color-mix(in oklab, var(--accent) 10%, var(--surface));
+  color: var(--focus);
+  background: var(--success-surface);
   box-shadow: inset 3px 0 0 currentColor;
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .admin-sidebar nav svg,
@@ -1235,59 +1232,27 @@ textarea {
 }
 
 .admin-nav-label {
-  margin: var(--space-3) 10px var(--space-1);
+  margin: var(--space-2) var(--space-3) 0;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 13px;
+  font-weight: 650;
 }
 
 .admin-sidebar-user {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: auto;
-  flex: 0 0 auto;
-  padding: var(--space-3) var(--space-2) 0;
+  flex: none;
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) 0;
   border-top: 1px solid var(--border);
 }
 
 .admin-identity {
-  width: 100%;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.admin-identity > span {
-  width: 34px;
-  height: 34px;
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 50%;
-  color: var(--surface);
-  background: var(--fg);
-  font-weight: 700;
-}
-
-.admin-identity > div {
-  min-width: 0;
-}
-
-.admin-sidebar-user strong,
-.admin-sidebar-user small {
-  display: block;
+  margin: 0;
   overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.admin-sidebar-user small {
-  color: var(--muted);
-  font-size: 12px;
 }
 
 .admin-sign-out,
@@ -1382,28 +1347,6 @@ textarea {
 
 .admin-workspace {
   min-width: 0;
-}
-
-.admin-topbar {
-  min-height: 56px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: 0 clamp(16px, 3vw, 32px);
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.admin-topbar > div {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-
-.admin-topbar > div span {
-  color: var(--muted);
-  font-size: 12px;
 }
 
 .catalog-page {
@@ -2811,25 +2754,6 @@ textarea {
   }
 }
 
-@media (min-width: 761px) and (max-height: 800px) {
-  .admin-sidebar {
-    gap: var(--space-3);
-    padding-block: var(--space-3);
-  }
-
-  .admin-sidebar > .brand {
-    padding-bottom: var(--space-3);
-  }
-
-  .admin-sidebar nav a {
-    min-height: 40px;
-  }
-
-  .admin-nav-label {
-    margin-top: var(--space-2);
-  }
-}
-
 @media (max-width: 760px) {
   .inventory-filters {
     grid-template-columns: 1fr 1fr;
@@ -3109,15 +3033,6 @@ textarea {
   .admin-sidebar nav svg {
     width: 19px;
     height: 19px;
-  }
-
-  .admin-topbar {
-    min-height: 52px;
-  }
-
-  .admin-topbar > div span,
-  .admin-topbar .access-label {
-    display: none;
   }
 
   .catalog-page {

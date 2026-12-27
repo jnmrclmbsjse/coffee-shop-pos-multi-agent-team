@@ -7,7 +7,7 @@ export function Icon({
 }: {
   name:
     | 'alert'
-    | 'bank'
+    | 'book'
     | 'bars'
     | 'box'
     | 'check'
@@ -29,7 +29,7 @@ export function Icon({
 }) {
   const paths: Record<typeof name, ReactNode> = {
     calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01" /></>,
-    bank: <path d="M3 9 12 4l9 5v1H3ZM5 10v7M10 10v7M14 10v7M19 10v7M3 20h18M4 17h16" />,
+    book: <path d="M7 3h12v18H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM5 19a2 2 0 0 1 2-2h12M9 7h6M9 11h6" />,
     alert: (
       <>
         <path d="M10.3 3.8 2.2 18a2 2 0 0 0 1.8 3h16a2 2 0 0 0 1.8-3L13.7 3.8a2 2 0 0 0-3.4 0Z" />

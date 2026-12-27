@@ -48,8 +48,8 @@
       "0.8rem": 1,
       "0.9rem": 1,
       "10px": 5,
-      "11px": 43,
-      "12px": 96,
+      "11px": 42,
+      "12px": 94,
       "17px": 7,
       "18px": 13,
       "19px": 1,
@@ -65,7 +65,7 @@
       "clamp(36px, 4.1vw, 58px)": 1
     },
     "padding": {
-      "10px": 17,
+      "10px": 16,
       "11px": 7,
       "12px": 15,
       "13px": 3,
@@ -92,7 +92,6 @@
       "9px": 19,
       "calc(80px + env(safe-area-inset-bottom))": 1,
       "calc(var(--space-3) + env(safe-area-inset-bottom))": 1,
-      "clamp(16px, 3vw, 32px)": 1,
       "clamp(20px, 4vw, 48px)": 2,
       "clamp(20px, 4vw, 64px)": 1,
       "clamp(24px, 4vw, 40px)": 1,
@@ -134,7 +133,6 @@
       "max-width 85rem": 1,
       "max-width 980px": 1,
       "min-width 1024px": 1,
-      "min-width 761px": 1,
       "min-width 768px": 1
     }
   }

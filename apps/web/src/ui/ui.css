@@ -18,7 +18,7 @@
 }
 
 /* Safari zooms the page when a field under 16px takes focus. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 760px) {
   :root {
     --ui-control-text: 16px;
   }
