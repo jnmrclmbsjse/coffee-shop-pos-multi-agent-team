@@ -281,6 +281,12 @@ export function StaffCredentialDialog({
               Tills signed in with this account are signed out at their next
               action.
             </p>
+            {success.pinChanged && (
+              <p className="staff-account-privacy">
+                If this person is the active cashier on another till, choose
+                them there again with the new PIN.
+              </p>
+            )}
             <div className="staff-modal-actions">
               <button
                 ref={doneButtonRef}
