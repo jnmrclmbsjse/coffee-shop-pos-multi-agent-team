@@ -158,7 +158,10 @@ export function CountAnswer({
 /** The step on screen, and jumping to an item that is still empty. */
 export function useCountSteps(phase: StockCountPhase, items: CountSheetItem[]) {
   const [step, setStep] = useState<CountStep>('counter');
-  const [jump, setJump] = useState<{ itemId: string | null } | null>(null);
+  const [jump, setJump] = useState<{
+    itemId: string | null;
+    targetId?: string;
+  } | null>(null);
   const jumpRef = useRef(jump);
   const listTopRef = useRef<HTMLParagraphElement>(null);
 
@@ -169,15 +172,16 @@ export function useCountSteps(phase: StockCountPhase, items: CountSheetItem[]) {
       return;
     }
     document
-      .getElementById(answerId(phase, step, jump.itemId))
+      .getElementById(jump.targetId ?? answerId(phase, step, jump.itemId))
       ?.querySelector('input')
       ?.focus();
     // Only a new jump moves the focus, not a change of step.
   }, [jump]);
 
-  function goTo(nextStep: CountStep, itemId: string | null) {
+  /** `targetId` is another part of the item than its answer in this step. */
+  function goTo(nextStep: CountStep, itemId: string | null, targetId?: string) {
     setStep(nextStep);
-    jumpRef.current = { itemId };
+    jumpRef.current = { itemId, targetId };
     setJump(jumpRef.current);
   }
 
@@ -450,12 +454,14 @@ export function itemNames(items: CountSheetItem[]): string {
 
 export function MissingAnswersDialog({
   missing: { notCounted, onlyStorageMissing, onlyCounterMissing },
+  gapsWithoutReason,
   countedAt,
   onGoBack,
   onClose,
   onSubmit,
 }: {
   missing: MissingAnswers;
+  gapsWithoutReason: CountSheetItem[];
   /** The time of the count that this one corrects. */
   countedAt: string | null;
   onGoBack: () => void;
@@ -463,9 +469,12 @@ export function MissingAnswersDialog({
   onSubmit: () => void;
 }) {
   const halfCounted = onlyStorageMissing.length + onlyCounterMissing.length;
+  const isIncomplete = notCounted.length + halfCounted > 0;
+  const gaps = gapsWithoutReason.length;
   const title = [
     notCounted.length > 0 && `${notCounted.length} not counted`,
     halfCounted > 0 && `${halfCounted} half counted`,
+    gaps > 0 && `${gaps} ${gaps === 1 ? 'gap' : 'gaps'} without a reason`,
   ]
     .filter(Boolean)
     .join(', ');
@@ -481,13 +490,17 @@ export function MissingAnswersDialog({
   return (
     <Dialog
       title={title}
-      description="You can still submit. The owner sees these as not counted."
+      description={
+        gaps > 0
+          ? 'You can still submit. The owner sees the same list.'
+          : 'You can still submit. The owner sees these as not counted.'
+      }
       onClose={onClose}
       actions={
         <>
           <Button onClick={onSubmit}>Submit anyway</Button>
           <Button kind="primary" onClick={onGoBack}>
-            Go back and count
+            {isIncomplete ? 'Go back and count' : 'Go back and choose a reason'}
           </Button>
         </>
       }
@@ -495,10 +508,16 @@ export function MissingAnswersDialog({
       {group('Not counted', notCounted)}
       {group('Storage not counted', onlyStorageMissing)}
       {group('Counter not counted', onlyCounterMissing)}
-      <p>
-        If you add a count later, enter what was there at{' '}
-        {countedAt ?? 'the time of this count'}.
-      </p>
+      {group(
+        gaps === 1 ? 'Gap without a reason' : 'Gaps without a reason',
+        gapsWithoutReason,
+      )}
+      {isIncomplete && (
+        <p>
+          If you add a count later, enter what was there at{' '}
+          {countedAt ?? 'the time of this count'}.
+        </p>
+      )}
     </Dialog>
   );
 }

@@ -54,6 +54,7 @@ import {
   type CountStep,
   type StoredCountDraft,
 } from './count-draft';
+import { CupGap, cupGapId, SavedCupGap } from './CupGap';
 import { LARGEST_AMOUNT, amountWords, unitWord } from './delivery-words';
 import {
   answerErrorId,
@@ -71,6 +72,7 @@ import {
   useCountSteps,
   type WrongAnswer,
 } from './count-steps';
+import { useCupChecks } from './use-cup-checks';
 import {
   errorMessages,
   isAlreadySaved,
@@ -319,12 +321,15 @@ function ReadOnlyCount({
   sheet,
   submitted,
   justSaved,
+  movedMessage,
   onRecordAnother,
 }: {
   sheet: CountSheet;
   submitted: SubmittedStockCount;
   /** Shows staff at once that it was saved: they were at the bottom. */
   justSaved: boolean;
+  /** Expected numbers that changed during the count, or an empty string. */
+  movedMessage: string;
   /** Left out while an unfinished count waits for a decision. */
   onRecordAnother?: () => void;
 }) {
@@ -359,6 +364,11 @@ function ReadOnlyCount({
           </button>
         )}
       </div>
+      {movedMessage && (
+        <p className="staff-inventory-message" role="status">
+          {movedMessage}
+        </p>
+      )}
       {submitted.notes !== null && (
         <section
           className="staff-submitted-notes"
@@ -392,6 +402,7 @@ function ReadOnlyCount({
                       line={line}
                       counterLabel={(line && countValueLabel(line)) || null}
                     />
+                    <SavedCupGap item={item} line={line} />
                     {line?.notes && (
                       <p className="staff-readonly-item-note">
                         <span className="sr-only">
@@ -450,6 +461,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [recordingAnother, setRecordingAnother] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  const [movedMessage, setMovedMessage] = useState('');
   // An unfinished count from this device, continued on this page.
   const [resumedAt, setResumedAt] = useState<string | null>(null);
   // One that waits, because another count was saved after it was started.
@@ -508,7 +520,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     };
   }, [phase, loadVersion, signedInStaffMemberId]);
 
-  const lines = useMemo(
+  const countLines = useMemo(
     () =>
       sheet ? toCountLines(sheet.items, values, storage, itemNotes) : [],
     // itemNotes belongs here: without it a note typed after the count is
@@ -516,12 +528,29 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     // notes: null.
     [sheet, values, storage, itemNotes],
   );
+  const isEditing =
+    !loading &&
+    loadError === '' &&
+    sheet !== null &&
+    sheet.businessDay.isOpen &&
+    waitingDraft === null &&
+    (sheet.submittedCount === null || recordingAnother);
   const corrected = recordingAnother ? (sheet?.submittedCount ?? null) : null;
   const correctedLines = useMemo(
     () =>
       new Map(corrected?.lines.map((line) => [line.inventoryItemId, line])),
     [corrected],
   );
+  const cups = useCupChecks({
+    phase,
+    sheet,
+    step,
+    values,
+    storage,
+    correctedLines,
+    enabled: isEditing,
+  });
+  const lines = cups.addReasons(countLines);
   const missing = useMemo(
     () => findMissing({ items: sheet?.items ?? [], values, storage, corrected }),
     [sheet, values, storage, corrected],
@@ -641,25 +670,19 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     setStorage(draft.storage);
     setStep(draft.step);
     setItemNotes(draft.itemNotes);
+    cups.restore(draft.cups);
     setTypedFor(draft.typedFor);
     saveId.restore(draft.saveId);
     sentItemIds.current = new Set(draft.sentItemIds);
     setResumedAt(draft.changedAt);
   }
 
-  const isEditing =
-    !loading &&
-    loadError === '' &&
-    sheet !== null &&
-    sheet.businessDay.isOpen &&
-    waitingDraft === null &&
-    (sheet.submittedCount === null || recordingAnother);
-
   function storeDraft() {
     if (!isEditing || sheet.businessDay.businessDate === null) return;
     const hasEntries =
       saveId.pending() !== null ||
       notes.trim() !== '' ||
+      cups.hasAnswers ||
       [values, storage].some((entries) =>
         Object.values(entries).some((value) => value !== ''),
       );
@@ -684,6 +707,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
         step,
         fillState,
         itemNotes,
+        cups: cups.checks,
         saveId: saveId.pending(),
         sentItemIds: [...sentItemIds.current],
         changedAt: new Date().toISOString(),
@@ -706,6 +730,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     step,
     fillState,
     itemNotes,
+    cups.checks,
   ]);
 
   function continueWaitingDraft(draft: StoredCountDraft) {
@@ -746,12 +771,14 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     setStorage({});
     setStep('counter');
     setItemNotes({});
+    cups.clear();
     setFieldErrors({});
   }
 
   /** Shows a newly loaded sheet around the numbers that staff typed. */
   function showSheet(current: CountSheet, shownDate: string | null) {
     const typedDate = typedFor ?? shownDate;
+    if (current.businessDay.businessDate !== shownDate) cups.forgetExpected();
     setTypedFor(
       typedDate === current.businessDay.businessDate ? null : typedDate,
     );
@@ -875,7 +902,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     return message.join(' ');
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!sheet || isSubmitting) return;
 
@@ -908,7 +935,17 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     }
     setFieldErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
-    if (missing.counter.length > 0 || missing.storage.length > 0) {
+    let gaps = cups.gapsWithoutReason;
+    if (cups.isWaiting()) {
+      setIsSubmitting(true);
+      gaps = await cups.settle();
+      setIsSubmitting(false);
+    }
+    if (
+      missing.counter.length > 0 ||
+      missing.storage.length > 0 ||
+      gaps.length > 0
+    ) {
       setConfirmingMissing(true);
       return;
     }
@@ -943,6 +980,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
           : null,
         lines,
       });
+      setMovedMessage(cups.movedMessage(submitted));
       setSheet({ ...sheet, submittedCount: submitted });
       setRecordingAnother(false);
       setJustSaved(true);
@@ -1108,12 +1146,14 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
               sheet={sheet}
               submitted={submitted}
               justSaved={justSaved}
+              movedMessage={movedMessage}
               onRecordAnother={
                 waitingDraft
                   ? undefined
                   : () => {
                       resetDraft();
                       setJustSaved(false);
+                      setMovedMessage('');
                       setRecordingAnother(true);
                     }
               }
@@ -1271,6 +1311,9 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                 </select>
               </Field>
             </div>
+            <p className="sr-only" aria-live="polite">
+              {cups.announcement}
+            </p>
             <CountStepBar
               step={step}
               missing={missing}
@@ -1306,6 +1349,16 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                       const fillable = isFillable(item.id);
                       const indicatorId = `${phase}-${item.id}-filled`;
                       const savedLine = correctedLines.get(item.id);
+                      const cupGap = (
+                        <CupGap
+                          phase={phase}
+                          item={item}
+                          check={cups.checkOf(item)}
+                          disabled={isSubmitting}
+                          onAnswer={(answer) => cups.answer(item, answer)}
+                          onAskAgain={() => cups.askAgain(item)}
+                        />
+                      );
                       if (step === 'storage') {
                         return (
                           <div
@@ -1314,6 +1367,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                             onKeyDown={(event) =>
                               goOnWithReturn(event, missing, item.id)
                             }
+                            {...cups.rowEvents(item)}
                           >
                             <CountItemIdentity item={item} />
                             <StorageControl
@@ -1335,6 +1389,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                                 }));
                               }}
                             />
+                            {cupGap}
                           </div>
                         );
                       }
@@ -1346,6 +1401,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   onKeyDown={(event) =>
                     goOnWithReturn(event, missing, item.id)
                   }
+                  {...cups.rowEvents(item)}
                 >
                   <CountItemIdentity item={item} />
                   <CountAnswer
@@ -1504,6 +1560,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                       }}
                     />
                   </Field>
+                  {cupGap}
                 </div>
                       );
                     })}
@@ -1602,9 +1659,15 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       {confirmingMissing && (
         <MissingAnswersDialog
           missing={missing}
+          gapsWithoutReason={cups.gapsWithoutReason}
           countedAt={countTime}
           onGoBack={() => {
             setConfirmingMissing(false);
+            if (missing.counter.length === 0 && missing.storage.length === 0) {
+              const { id } = cups.gapsWithoutReason[0]!;
+              goTo(step, id, cupGapId(phase, id));
+              return;
+            }
             const place = missing[step].length > 0 ? step : otherStep;
             goTo(place, missing[place][0]!.id);
           }}

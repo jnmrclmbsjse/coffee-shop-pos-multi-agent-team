@@ -1,0 +1,955 @@
+import { randomUUID } from 'node:crypto';
+import { MovementType, StockGapReason } from '@coffee-shop/shared';
+import type {
+  StockGapRow,
+  SubmitStockCountLineInput,
+} from '@coffee-shop/shared';
+import {
+  CountMethod,
+  DayType,
+  LineDiscountKind,
+  OrderStatus,
+  SaleKind,
+  ServiceType,
+  TradingDayStatus,
+} from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  TradingDayService,
+  type OpenTradingDay,
+} from '../trading-day/trading-day.service';
+import { ExpectedAmountsService } from './expected-amounts.service';
+import type {
+  CreateStockMovementDto,
+  SubmitStockCountDto,
+} from './inventory.dto';
+import { PackagingReconciliationService } from './packaging-reconciliation.service';
+import { StockCountsService } from './stock-counts.service';
+import { StockGapsService } from './stock-gaps.service';
+import { StockMovementsService } from './stock-movements.service';
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
+
+/** Whole pieces in storage, as the quarters that are saved. */
+const pieces = (quantity: number) => quantity * 4;
+
+describeWithDatabase('Cups are counted first, against Postgres', () => {
+  const staffId = randomUUID();
+  const categoryId = randomUUID();
+  const productCategoryId = randomUUID();
+  const productId = randomUUID();
+  const variantId = randomUUID();
+  const cupId = randomUUID();
+  const lidId = randomUUID();
+  const napkinId = randomUUID();
+  const milkId = randomUUID();
+  let prisma: PrismaService;
+  let counts: StockCountsService;
+  let expected: ExpectedAmountsService;
+  let gaps: StockGapsService;
+  let movements: StockMovementsService;
+  let reconciliation: PackagingReconciliationService;
+  let locationId: string;
+  const locationIds: string[] = [];
+  let openDay: OpenTradingDay | null;
+  let orderNumber = 0;
+
+  /** A time on 1 June 2024 plus `day` days. Before now, as in a real shop. */
+  const at = (day: number, time: string) => {
+    const [hours, minutes] = time.split(':').map(Number);
+    return new Date(Date.UTC(2024, 5, 1 + day, hours, minutes));
+  };
+
+  const startDay = async (day: number) => {
+    openDay = {
+      id: randomUUID(),
+      locationId,
+      businessDate: at(day, '00:00'),
+      dayType: DayType.NORMAL,
+      openingFloatCents: 0,
+      openedAt: at(day, '07:00'),
+      openedByStaffMember: { displayName: 'Maya' },
+    };
+    await prisma.tradingDay.updateMany({
+      where: { locationId },
+      data: { status: TradingDayStatus.CLOSED },
+    });
+    await prisma.tradingDay.create({
+      data: {
+        id: openDay.id,
+        locationId,
+        businessDate: openDay.businessDate,
+        dayType: DayType.NORMAL,
+        status: TradingDayStatus.OPEN,
+        openingFloatCents: 0,
+        openedAt: openDay.openedAt,
+        openedByStaffMemberId: staffId,
+      },
+    });
+    return openDay;
+  };
+
+  const countInput = (
+    phase: 'open' | 'close',
+    lines: SubmitStockCountLineInput[],
+    correctsStockCountId?: string,
+  ) =>
+    ({
+      clientGeneratedId: randomUUID(),
+      phase,
+      submittedByStaffMemberId: staffId,
+      lines,
+      correctsStockCountId,
+    }) as SubmitStockCountDto;
+
+  const line = (
+    inventoryItemId: string,
+    quantity?: number,
+    storage?: number,
+    rest: Partial<SubmitStockCountLineInput> = {},
+  ): SubmitStockCountLineInput => ({
+    inventoryItemId,
+    quantity,
+    storageQuarters: storage === undefined ? undefined : pieces(storage),
+    ...rest,
+  });
+  const cups = (
+    quantity?: number,
+    storage?: number,
+    rest: Partial<SubmitStockCountLineInput> = {},
+  ) => [line(cupId, quantity, storage, rest)];
+
+  /** Saves a count through the service, then gives it the wanted time. */
+  const countAt = async (
+    time: Date,
+    phase: 'open' | 'close',
+    lines: SubmitStockCountLineInput[],
+  ) => {
+    const saved = await counts.submit(countInput(phase, lines));
+    await prisma.stockCount.update({
+      where: { id: saved.id },
+      data: { recordedAt: time, cutOffAt: time },
+    });
+    return saved;
+  };
+
+  const show = async (
+    phase: 'open' | 'close',
+    quantity: number,
+    storage: number,
+    inventoryItemId = cupId,
+  ) => {
+    const answer = await expected.show({
+      phase,
+      lines: [
+        { inventoryItemId, quantity, storageQuarters: pieces(storage) },
+      ],
+    });
+    return answer.lines[0]!.expectedQuantity;
+  };
+
+  const moveAt = async (time: Date, quantity: number, corrects?: string) => {
+    const input = {
+      clientGeneratedId: randomUUID(),
+      inventoryItemId: cupId,
+      type: MovementType.DELIVERY,
+      quantity,
+      recordedByStaffMemberId: staffId,
+      reason: 'Supplier',
+    } as CreateStockMovementDto;
+    const saved = corrects
+      ? await movements.correct(corrects, input)
+      : await movements.create(input);
+    await prisma.stockMovement.update({
+      where: { id: saved.id },
+      data: { recordedAt: time },
+    });
+    return saved;
+  };
+
+  const saleAt = async (time: Date, quantity: number, voids?: string) => {
+    const lineTotalCents = quantity * 10_000;
+    const { id } = await prisma.sale.create({
+      data: {
+        clientGeneratedId: randomUUID(),
+        tradingDayId: openDay!.id,
+        locationId,
+        cashierStaffMemberId: staffId,
+        kind: voids ? SaleKind.VOID : SaleKind.PURCHASE,
+        status: OrderStatus.COMPLETED,
+        completedAt: time,
+        correctsSaleId: voids,
+        dayOrderNumber: (orderNumber += 1),
+        serviceType: ServiceType.DINE_IN,
+        taxCents: 0,
+        subtotalCents: lineTotalCents,
+        totalCents: lineTotalCents,
+        lines: {
+          create: {
+            productVariantId: variantId,
+            productNameSnapshot: 'Latte',
+            variantNameSnapshot: 'Regular',
+            unitPriceCents: 10_000,
+            quantity,
+            lineGrossCents: lineTotalCents,
+            discountKind: LineDiscountKind.NONE,
+            freeUpsizeEligible: false,
+            lineTotalCents,
+          },
+        },
+      },
+    });
+    return id;
+  };
+
+  /** A day that starts with 54 + 100 cups and sells 25: 129 are expected. */
+  const dayWith129Expected = async () => {
+    const day = await startDay(0);
+    await countAt(at(0, '08:00'), 'open', cups(54, 100));
+    await saleAt(at(0, '12:00'), 25);
+    return day;
+  };
+
+  /** Saves a closing record, as Close Day does. */
+  const closeDay = async (day: OpenTradingDay, time: Date) => {
+    const rows = await reconciliation.getForTradingDay(day);
+    const cashCount = await prisma.cashCount.create({
+      data: {
+        tradingDayId: day.id,
+        countedByStaffMemberId: staffId,
+        countedAt: time,
+        countedCents: 0,
+      },
+    });
+    await prisma.dayClosing.create({
+      data: {
+        tradingDayId: day.id,
+        cashCountId: cashCount.id,
+        openingFloatCents: 0,
+        cashSalesCents: 0,
+        onlineSalesCents: 0,
+        cashTipsCents: 0,
+        cashInCents: 0,
+        cashOutCents: 0,
+        cashExpensesCents: 0,
+        outstandingChangeCents: 0,
+        expectedCashCents: 0,
+        actualCashCents: 0,
+        varianceCents: 0,
+        closedByStaffMemberId: staffId,
+        closedByNameSnapshot: 'Maya',
+        closedAt: time,
+        lines: {
+          create: rows.map((row) => ({
+            inventoryItemId: row.inventoryItemId,
+            itemNameSnapshot: row.itemName,
+            expectedQty: row.expectedQty,
+            actualQty: row.actualQty,
+            varianceQty: row.varianceQty,
+          })),
+        },
+      },
+    });
+    await prisma.tradingDay.update({
+      where: { id: day.id },
+      data: { status: TradingDayStatus.CLOSED },
+    });
+    openDay = null;
+  };
+
+  const gapsOf = (day: OpenTradingDay) => gaps.getForDay(day);
+  const gapRow = async (
+    day: OpenTradingDay,
+    phase: 'open' | 'close' = 'close',
+    itemId = cupId,
+  ): Promise<StockGapRow> => {
+    const count = (await gapsOf(day)).find((entry) => entry.phase === phase);
+    return count!.rows.find((row) => row.inventoryItemId === itemId)!;
+  };
+
+  beforeAll(async () => {
+    prisma = new PrismaService({
+      datasources: { db: { url: testDatabaseUrl } },
+    });
+    await prisma.$connect();
+    const tradingDay = {
+      findCurrentOpenDay: () => Promise.resolve(openDay),
+      toResponse: () => ({}),
+    } as unknown as TradingDayService;
+    reconciliation = new PackagingReconciliationService(prisma);
+    expected = new ExpectedAmountsService(prisma, tradingDay, reconciliation);
+    counts = new StockCountsService(prisma, tradingDay, expected);
+    gaps = new StockGapsService(prisma, tradingDay, reconciliation);
+    movements = new StockMovementsService(prisma, tradingDay);
+
+    await prisma.staffMember.create({
+      data: { id: staffId, displayName: 'Maya', isActive: true },
+    });
+    await prisma.stockCategory.create({
+      data: { id: categoryId, name: `Cups ${categoryId}`, sortWeight: 1 },
+    });
+    const item = (id: string, name: string, reconciled: boolean) => ({
+      id,
+      sku: `TEST-${id}`,
+      name,
+      categoryId,
+      unit: 'pcs',
+      countMethod: CountMethod.QUANTITY,
+      critical: true,
+      reconciled,
+      createdAt: at(-1, '00:00'),
+    });
+    await prisma.inventoryItem.createMany({
+      data: [
+        item(cupId, 'Cup', true),
+        item(lidId, 'Lid', true),
+        item(napkinId, 'Napkin', false),
+        { ...item(milkId, 'Milk', false), countMethod: CountMethod.LEVEL },
+      ],
+    });
+    await prisma.category.create({
+      data: {
+        id: productCategoryId,
+        name: `Cups ${productCategoryId}`,
+        sortWeight: 999,
+      },
+    });
+    await prisma.product.create({
+      data: {
+        id: productId,
+        sku: `CUPS-${productId}`,
+        name: 'Latte',
+        categoryId: productCategoryId,
+      },
+    });
+    await prisma.productVariant.create({
+      data: {
+        id: variantId,
+        productId,
+        name: 'Regular',
+        priceCents: 10_000,
+        sortWeight: 1,
+        cupInventoryItemId: cupId,
+      },
+    });
+  });
+
+  beforeEach(async () => {
+    locationId = randomUUID();
+    locationIds.push(locationId);
+    await prisma.location.create({
+      data: { id: locationId, name: `Cups ${locationId}` },
+    });
+  });
+
+  afterAll(async () => {
+    const here = { locationId: { in: locationIds } };
+    const inDays = { tradingDay: here };
+    await prisma.saleLine.deleteMany({ where: { sale: inDays } });
+    await prisma.sale.deleteMany({
+      where: { ...inDays, correctsSaleId: { not: null } },
+    });
+    await prisma.sale.deleteMany({ where: inDays });
+    await prisma.dayClosingLine.deleteMany({ where: { dayClosing: inDays } });
+    await prisma.dayClosing.deleteMany({ where: inDays });
+    await prisma.cashCount.deleteMany({ where: inDays });
+    await prisma.stockMovement.deleteMany({
+      where: { ...here, correctsStockMovementId: { not: null } },
+    });
+    await prisma.stockMovement.deleteMany({ where: here });
+    await prisma.stockCountLine.deleteMany({ where: { stockCount: here } });
+    for (;;) {
+      const { count } = await prisma.stockCount.deleteMany({
+        where: { ...here, corrections: { none: {} } },
+      });
+      if (count === 0) break;
+    }
+    await prisma.tradingDay.deleteMany({ where: here });
+    await prisma.productVariant.deleteMany({ where: { productId } });
+    await prisma.product.delete({ where: { id: productId } });
+    await prisma.category.delete({ where: { id: productCategoryId } });
+    await prisma.inventoryItem.deleteMany({ where: { categoryId } });
+    await prisma.stockCategory.delete({ where: { id: categoryId } });
+    await prisma.staffMember.delete({ where: { id: staffId } });
+    await prisma.location.deleteMany({ where: { id: { in: locationIds } } });
+    await prisma.$disconnect();
+  });
+
+  describe('asking for the expected number', () => {
+    it('gives it at closing, from the opening count and the sales', async () => {
+      await dayWith129Expected();
+      await expect(show('close', 27, 100)).resolves.toBe(129);
+    });
+
+    it('gives it at opening, from last night and what happened since', async () => {
+      const day = await startDay(0);
+      await countAt(at(0, '20:00'), 'close', cups(20, 80));
+      await saleAt(at(0, '20:10'), 1);
+      await closeDay(day, at(0, '20:30'));
+      await startDay(1);
+      await moveAt(at(1, '07:30'), 50);
+
+      await expect(show('open', 10, 10)).resolves.toBe(149);
+    });
+
+    it('has no number, and keeps nothing, without an earlier full count', async () => {
+      const day = await startDay(0);
+      await expect(show('close', 27, 100)).resolves.toBeNull();
+      await expect(
+        prisma.shownExpectedAmount.count({ where: { tradingDayId: day.id } }),
+      ).resolves.toBe(0);
+    });
+
+    it('keeps the first answers only, also when two requests arrive together', async () => {
+      const day = await dayWith129Expected();
+      await show('close', 0, 0);
+      await Promise.all([show('close', 29, 100), show('close', 27, 100)]);
+
+      await expect(
+        prisma.shownExpectedAmount.findMany({
+          where: { tradingDayId: day.id },
+          select: {
+            phase: true,
+            inventoryItemId: true,
+            quantity: true,
+            storageQuarters: true,
+            expectedQuantity: true,
+          },
+        }),
+      ).resolves.toEqual([
+        {
+          phase: 'CLOSE',
+          inventoryItemId: cupId,
+          quantity: 0,
+          storageQuarters: 0,
+          expectedQuantity: 129,
+        },
+      ]);
+    });
+
+    it('uses the time of a count that is already saved', async () => {
+      await dayWith129Expected();
+      await countAt(at(0, '20:00'), 'close', cups(27, undefined));
+      await saleAt(at(0, '20:10'), 1);
+
+      await expect(show('close', 27, 100)).resolves.toBe(129);
+      // Asking for the opening count in the evening does not give tonight's number.
+      await expect(show('open', 0, 0)).resolves.toBeNull();
+    });
+
+    it.each([
+      ['an item that is not compared', () => napkinId, 1, 4],
+      ['a part of a piece', () => cupId, 1, 5],
+    ])('refuses %s', async (_name, itemId, quantity, storageQuarters) => {
+      await dayWith129Expected();
+      await expect(
+        expected.show({
+          phase: 'close',
+          lines: [{ inventoryItemId: itemId(), quantity, storageQuarters }],
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+    });
+
+    it('refuses a page of another day, and a day that is not open', async () => {
+      await dayWith129Expected();
+      const input = {
+        phase: 'close' as const,
+        lines: [{ inventoryItemId: cupId, quantity: 1, storageQuarters: 4 }],
+      };
+      await expect(
+        expected.show({ ...input, businessDate: '2024-05-31' }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'OTHER_DAY_OPEN' },
+      });
+      openDay = null;
+      await expect(expected.show(input)).rejects.toMatchObject({ status: 409 });
+    });
+  });
+
+  describe('what the count sheets hold', () => {
+    it('Access: never an expected cup number before both boxes are answered', async () => {
+      const day = await startDay(0);
+      await countAt(at(0, '20:00'), 'close', cups(54, 100, { notes: '154' }));
+      await closeDay(day, at(0, '20:30'));
+      await startDay(1);
+
+      const opening = await counts.openingSheet();
+      // Last night's count is what the opening count should find.
+      expect(opening.lastClosingCount?.lines).toEqual([]);
+      await countAt(at(1, '08:00'), 'open', [...cups(54), line(lidId, 1)]);
+      await saleAt(at(1, '12:00'), 25);
+
+      for (const sheet of [
+        await counts.openingSheet(),
+        await counts.closingSheet(),
+      ]) {
+        expect(JSON.stringify(sheet)).not.toMatch(/\b(129|154)\b/);
+      }
+      const half = (await counts.openingSheet()).submittedCount!.lines;
+      expect(half.map((saved) => saved.expectedQuantity)).toEqual([null, null]);
+    });
+
+    it('still offers last night for items that are not compared', async () => {
+      await startDay(0);
+      await countAt(at(0, '20:00'), 'close', [
+        ...cups(1, 1),
+        line(napkinId, 7, 1),
+      ]);
+      const { lastClosingCount } = await counts.openingSheet();
+      expect(
+        lastClosingCount?.lines.map((saved) => saved.inventoryItemId),
+      ).toEqual([napkinId]);
+    });
+  });
+
+  describe('saving a count', () => {
+    it('Count_ChangedAfterExpectedShown_KeepsFirstValue', async () => {
+      const day = await dayWith129Expected();
+      await show('close', 20, 100);
+      const saved = await counts.submit(
+        countInput(
+          'close',
+          cups(27, 100, { gapReason: StockGapReason.DAMAGED }),
+        ),
+      );
+
+      expect(saved.lines).toEqual([
+        expect.objectContaining({
+          totalQuantity: 127,
+          expectedQuantity: 129,
+          gapReason: StockGapReason.DAMAGED,
+          gapReasonNotes: null,
+        }),
+      ]);
+      await expect(gapRow(day)).resolves.toMatchObject({
+        state: 'COUNTED',
+        countedQty: 127,
+        expectedQty: 129,
+        gapQty: -2,
+        reason: StockGapReason.DAMAGED,
+        firstQty: 120,
+      });
+    });
+
+    it('works out the expected number again, and says what the comparison says', async () => {
+      const day = await dayWith129Expected();
+      await expect(show('close', 27, 100)).resolves.toBe(129);
+      await saleAt(at(0, '20:05'), 1);
+      const saved = await counts.submit(
+        countInput(
+          'close',
+          cups(27, 100, { gapReason: StockGapReason.DAMAGED }),
+        ),
+      );
+
+      expect(saved.lines[0]).toMatchObject({
+        expectedQuantity: 128,
+        gapReason: StockGapReason.DAMAGED,
+      });
+      const [cup] = await reconciliation.getForTradingDay(day);
+      expect(cup).toMatchObject({ expectedQty: 128, varianceQty: -1 });
+    });
+
+    it('keeps no reason that does not fit the gap at saving', async () => {
+      const day = await dayWith129Expected();
+      await saleAt(at(0, '20:05'), 3);
+      const over = await counts.submit(
+        countInput(
+          'close',
+          cups(27, 100, { gapReason: StockGapReason.DAMAGED }),
+        ),
+      );
+      expect(over.lines[0]).toMatchObject({
+        expectedQuantity: 126,
+        gapReason: null,
+      });
+      await expect(gapRow(day)).resolves.toMatchObject({
+        gapQty: 1,
+        reasonAsked: true,
+        reason: null,
+      });
+    });
+
+    it('keeps the words of "Other", and refuses it without words', async () => {
+      await dayWith129Expected();
+      await expect(
+        counts.submit(
+          countInput('close', cups(27, 100, { gapReason: StockGapReason.OTHER })),
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+      const saved = await counts.submit(
+        countInput(
+          'close',
+          cups(27, 100, {
+            gapReason: StockGapReason.OTHER,
+            gapReasonNotes: 'Box was wet',
+          }),
+        ),
+      );
+      expect(saved.lines[0]).toMatchObject({
+        gapReason: StockGapReason.OTHER,
+        gapReasonNotes: 'Box was wet',
+      });
+    });
+
+    it('saves a gap without a reason, and a half count without a gap', async () => {
+      const day = await dayWith129Expected();
+      const saved = await counts.submit(
+        countInput('close', [
+          ...cups(27, 100),
+          line(lidId, 5, undefined, { gapReason: StockGapReason.UNKNOWN }),
+        ]),
+      );
+      const [cup, lid] = [cupId, lidId].map(
+        (id) => saved.lines.find((entry) => entry.inventoryItemId === id)!,
+      );
+      expect(cup).toMatchObject({ expectedQuantity: 129, gapReason: null });
+      expect(lid).toMatchObject({ expectedQuantity: null, gapReason: null });
+      await expect(gapRow(day, 'close', lidId)).resolves.toMatchObject({
+        state: 'HALF_COUNTED',
+        missingPlace: 'STORAGE',
+        countedQty: null,
+        gapQty: null,
+      });
+    });
+
+    it('compares nothing for an item that is not a cup or lid', async () => {
+      await startDay(0);
+      await countAt(at(0, '08:00'), 'open', [line(napkinId, 10, 10)]);
+      const saved = await counts.submit(
+        countInput('close', [line(napkinId, 5, 5)]),
+      );
+      expect(saved.lines[0]).toMatchObject({ expectedQuantity: null });
+    });
+
+    it('answers a retry with the first count, and refuses another reason', async () => {
+      await dayWith129Expected();
+      const input = countInput(
+        'close',
+        cups(27, 100, { gapReason: StockGapReason.DAMAGED }),
+      );
+      const first = await counts.submit(input);
+      await saleAt(at(0, '20:05'), 1);
+      await expect(counts.submit(input)).resolves.toEqual(first);
+
+      await expect(
+        counts.submit({
+          ...input,
+          lines: cups(27, 100, {
+            gapReason: StockGapReason.EXTRA_GIVEN,
+          }) as never,
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { reason: 'ALREADY_SAVED_DIFFERENTLY' },
+      });
+      // A page that knows nothing of reasons sends none.
+      await expect(
+        counts.submit({ ...input, lines: cups(27, 100) as never }),
+      ).rejects.toMatchObject({ status: 409 });
+    });
+
+    it('answers a retry whose reason did not fit the gap at saving', async () => {
+      await dayWith129Expected();
+      await saleAt(at(0, '20:05'), 3);
+      const input = countInput(
+        'close',
+        cups(27, 100, { gapReason: StockGapReason.DAMAGED }),
+      );
+      const first = await counts.submit(input);
+      await expect(counts.submit(input)).resolves.toEqual(first);
+    });
+  });
+
+  describe('correcting a count', () => {
+    const DAMAGED = { gapReason: StockGapReason.DAMAGED };
+
+    it('keeps the first value through two corrections', async () => {
+      const day = await dayWith129Expected();
+      await show('close', 20, 100);
+      const first = await counts.submit(countInput('close', cups(27, 100)));
+      const second = await counts.submit(
+        countInput('close', cups(28), first.id),
+      );
+      await counts.submit(countInput('close', cups(29), second.id));
+
+      await expect(gapRow(day)).resolves.toMatchObject({
+        countedQty: 129,
+        gapQty: 0,
+        firstQty: 120,
+      });
+    });
+
+    it('takes the saved total as the first value when nobody asked before', async () => {
+      // An older page does not ask, but the saved count shows the number.
+      const day = await dayWith129Expected();
+      const first = await counts.submit(countInput('close', cups(0, 0)));
+      await counts.submit(countInput('close', cups(29, 100), first.id));
+
+      await expect(gapRow(day)).resolves.toMatchObject({
+        countedQty: 129,
+        firstQty: 0,
+      });
+    });
+
+    it('keeps the reason while the gap stays the same', async () => {
+      await dayWith129Expected();
+      const first = await counts.submit(
+        countInput('close', cups(27, 100, DAMAGED)),
+      );
+      // Two cups moved to the counter: the total and the gap stay.
+      const moved = await counts.submit(
+        countInput('close', cups(29, 98), first.id),
+      );
+      expect(moved.lines[0]).toMatchObject({
+        expectedQuantity: 129,
+        gapReason: StockGapReason.DAMAGED,
+      });
+    });
+
+    it('drops the reason when the gap changes, and takes the new one', async () => {
+      await dayWith129Expected();
+      const first = await counts.submit(
+        countInput('close', cups(27, 100, DAMAGED)),
+      );
+      const changed = await counts.submit(
+        countInput('close', cups(26), first.id),
+      );
+      expect(changed.lines[0]).toMatchObject({
+        totalQuantity: 126,
+        gapReason: null,
+      });
+      const explained = await counts.submit(
+        countInput(
+          'close',
+          cups(undefined, 100, { gapReason: StockGapReason.UNKNOWN }),
+          changed.id,
+        ),
+      );
+      expect(explained.lines[0]).toMatchObject({
+        totalQuantity: 126,
+        gapReason: StockGapReason.UNKNOWN,
+      });
+    });
+
+    it('leaves everything of the items that it does not name', async () => {
+      await dayWith129Expected();
+      await show('close', 20, 100);
+      const first = await counts.submit(
+        countInput('close', [
+          ...cups(27, 100, {
+            gapReason: StockGapReason.OTHER,
+            gapReasonNotes: 'Box was wet',
+          }),
+          line(napkinId, 1, 1),
+        ]),
+      );
+      await saleAt(at(0, '19:00'), 4);
+      const corrected = await counts.submit(
+        countInput('close', [line(napkinId, 2)], first.id),
+      );
+      const ofCup = (saved: typeof first) =>
+        saved.lines.find((entry) => entry.inventoryItemId === cupId);
+      expect(ofCup(corrected)).toEqual(ofCup(first));
+      await expect(
+        prisma.stockCountLine.findFirst({
+          where: { stockCountId: corrected.id, inventoryItemId: cupId },
+          select: { firstTotalQuantity: true },
+        }),
+      ).resolves.toEqual({ firstTotalQuantity: 120 });
+    });
+
+    it('gives a half count its gap once the other place is added', async () => {
+      await dayWith129Expected();
+      const half = await countAt(at(0, '20:00'), 'close', cups(27));
+      await saleAt(at(0, '20:10'), 1);
+      const full = await counts.submit(
+        countInput('close', cups(undefined, 100, DAMAGED), half.id),
+      );
+      // Up to the time of the first count, so the later sale is left out.
+      expect(full.lines[0]).toMatchObject({
+        totalQuantity: 127,
+        expectedQuantity: 129,
+        gapReason: StockGapReason.DAMAGED,
+      });
+    });
+  });
+
+  describe("the owner's list", () => {
+    it('AC4: gives an estimate for skipped items, never zero and never "counted"', async () => {
+      const day = await startDay(0);
+      await countAt(at(0, '08:00'), 'open', [
+        ...cups(54, 100),
+        line(lidId, 10, 90),
+      ]);
+      await saleAt(at(0, '12:00'), 25);
+      await countAt(at(0, '20:00'), 'close', [
+        ...cups(undefined, 100),
+        line(napkinId, 1, 1),
+      ]);
+
+      await expect(gapRow(day)).resolves.toMatchObject({
+        state: 'HALF_COUNTED',
+        missingPlace: 'COUNTER',
+        countedQty: null,
+        expectedQty: 129,
+        gapQty: null,
+        reasonAsked: false,
+      });
+      await expect(gapRow(day, 'close', lidId)).resolves.toMatchObject({
+        state: 'NOT_COUNTED',
+        missingPlace: null,
+        countedQty: null,
+        expectedQty: 100,
+        gapQty: null,
+      });
+    });
+
+    it('shows that staff saw the number, then left the item empty', async () => {
+      const day = await dayWith129Expected();
+      await show('close', 1, 1);
+      await countAt(at(0, '20:00'), 'close', [line(napkinId, 1, 1)]);
+      await expect(gapRow(day)).resolves.toMatchObject({
+        state: 'NOT_COUNTED',
+        firstQty: 2,
+      });
+    });
+
+    it('lists the opening count with its own gaps', async () => {
+      const day = await startDay(0);
+      await countAt(at(0, '20:00'), 'close', cups(20, 80));
+      await closeDay(day, at(0, '20:30'));
+      const next = await startDay(1);
+      await countAt(
+        at(1, '08:00'),
+        'open',
+        cups(18, 80, { gapReason: StockGapReason.EARLIER_COUNT_WRONG }),
+      );
+
+      expect((await gapsOf(next)).map((count) => count.phase)).toEqual([
+        'open',
+      ]);
+      await expect(gapRow(next, 'open')).resolves.toMatchObject({
+        countedQty: 98,
+        expectedQty: 100,
+        gapQty: -2,
+        reason: StockGapReason.EARLIER_COUNT_WRONG,
+      });
+      await expect(gapRow(next, 'open', lidId)).resolves.toMatchObject({
+        state: 'NOT_COUNTED',
+        expectedQty: null,
+      });
+    });
+
+    it('AC7: a later cancellation changes no saved gap of a closed day', async () => {
+      const day = await startDay(0);
+      await countAt(at(0, '08:00'), 'open', cups(54, 100));
+      const sale = await saleAt(at(0, '12:00'), 25);
+      await counts.submit(
+        countInput(
+          'close',
+          cups(27, 100, { gapReason: StockGapReason.DAMAGED }),
+        ),
+      );
+      await closeDay(day, new Date());
+      const before = await gapsOf(day);
+      await startDay(1);
+      await saleAt(at(1, '09:00'), 25, sale);
+
+      await expect(gapsOf(day)).resolves.toEqual(before);
+      expect(before[1]!.rows[0]).toMatchObject({
+        gapQty: -2,
+        laterExpectedQty: null,
+      });
+    });
+
+    it('says so when an entry of the day was corrected after the count', async () => {
+      const day = await dayWith129Expected();
+      const delivery = await moveAt(at(0, '10:00'), 50);
+      await counts.submit(
+        countInput(
+          'close',
+          cups(77, 100, { gapReason: StockGapReason.UNKNOWN }),
+        ),
+      );
+      await moveAt(at(0, '21:00'), 48, delivery.id);
+
+      await expect(gapRow(day)).resolves.toMatchObject({
+        countedQty: 177,
+        expectedQty: 179,
+        gapQty: -2,
+        reason: StockGapReason.UNKNOWN,
+        laterExpectedQty: 177,
+      });
+    });
+
+    it('shows older days as they were, without asking for reasons', async () => {
+      const day = await startDay(0);
+      await countAt(at(0, '08:00'), 'open', cups(100));
+      await saleAt(at(0, '12:00'), 25);
+      await countAt(at(0, '20:00'), 'close', cups(73));
+
+      expect((await gapsOf(day)).map((count) => count.phase)).toEqual([
+        'close',
+      ]);
+      await expect(gapRow(day)).resolves.toMatchObject({
+        state: 'COUNTED',
+        countedQty: 73,
+        expectedQty: 75,
+        gapQty: -2,
+        reasonAsked: false,
+        reason: null,
+      });
+    });
+
+    it('fills in a gap that an older app version saved without its number', async () => {
+      const day = await dayWith129Expected();
+      const saved = await countAt(at(0, '20:00'), 'close', cups(27, 100));
+      await prisma.stockCountLine.updateMany({
+        where: { stockCountId: saved.id },
+        data: { expectedQuantity: null },
+      });
+      await expect(gapRow(day)).resolves.toMatchObject({
+        countedQty: 127,
+        expectedQty: 129,
+        gapQty: -2,
+        reasonAsked: false,
+      });
+    });
+  });
+
+  describe('Constraint_InvalidRow_IsRefusedByDatabase', () => {
+    it.each([
+      ['an expected number for half a count', { quantity: 1, expected: 1 }],
+      ['a first value below zero', { quantity: 1, first: -1 }],
+      ['a reason without an expected number', { quantity: 1, storage: 4, reason: 'DAMAGED' }],
+      ['a reason without a gap', { quantity: 1, storage: 4, expected: 2, reason: 'DAMAGED' }],
+      ['"Other" without words', { quantity: 1, storage: 4, expected: 3, reason: 'OTHER' }],
+      ['"Other" with blank words', { quantity: 1, storage: 4, expected: 3, reason: 'OTHER', words: ' ' }],
+      ['words without a reason', { quantity: 1, storage: 4, expected: 3, words: 'x' }],
+    ] as [string, Record<string, number | string>][])(
+      'refuses %s',
+      async (_name, row) => {
+        await startDay(0);
+        const { id } = await counts.submit(countInput('close', cups(1)));
+        const insert = (values: Record<string, number | string>) =>
+          prisma.$executeRaw`
+            INSERT INTO stock_count_lines (
+              id, stock_count_id, inventory_item_id, quantity, storage_quarters,
+              expected_quantity, first_total_quantity, gap_reason, gap_reason_notes
+            ) VALUES (
+              ${randomUUID()}::uuid, ${id}::uuid, ${lidId}::uuid,
+              ${values.quantity ?? null}::int, ${values.storage ?? null}::int,
+              ${values.expected ?? null}::int, ${values.first ?? null}::int,
+              ${values.reason ?? null}::"StockGapReason", ${values.words ?? null}
+            )`;
+        await expect(insert(row)).rejects.toThrow(/check constraint/);
+        await expect(
+          insert({ quantity: 1, storage: 4, expected: 3, reason: 'DAMAGED' }),
+        ).resolves.toBe(1);
+      },
+    );
+  });
+});

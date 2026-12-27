@@ -1064,13 +1064,14 @@ describe('staff inventory screens', () => {
 
     it('keeps the steps below the POS header, whatever its height', async () => {
       let resize: () => void = () => undefined;
+      const observe = vi.fn();
       vi.stubGlobal(
         'ResizeObserver',
         class {
           constructor(callback: () => void) {
             resize = callback;
           }
-          observe() {}
+          observe = observe;
           disconnect() {}
         },
       );
@@ -1092,6 +1093,8 @@ describe('staff inventory screens', () => {
       header.getBoundingClientRect = () => ({ height }) as DOMRect;
       document.body.append(header);
       await openPage();
+      // The page starts to watch the header just after it is drawn.
+      await waitFor(() => expect(observe).toHaveBeenCalledWith(header));
       resize();
       expect(top()).toBe('190px');
       height = 64;

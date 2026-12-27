@@ -617,6 +617,20 @@ export interface StockCount {
   lines: StockCountLine[];
 }
 
+/** Why a cup or lid count differs from what should be there (ADR 0035). */
+export enum StockGapReason {
+  DAMAGED = 'DAMAGED',
+  SPILLED_OR_REMADE = 'SPILLED_OR_REMADE',
+  EXTRA_GIVEN = 'EXTRA_GIVEN',
+  USED_BY_STAFF = 'USED_BY_STAFF',
+  ORDER_CHANGED = 'ORDER_CHANGED',
+  DELIVERY_NOT_RECORDED = 'DELIVERY_NOT_RECORDED',
+  DRINK_NOT_MADE = 'DRINK_NOT_MADE',
+  EARLIER_COUNT_WRONG = 'EARLIER_COUNT_WRONG',
+  UNKNOWN = 'UNKNOWN',
+  OTHER = 'OTHER',
+}
+
 export interface StockCountLine {
   inventoryItemId: string;
   quantity: number | null;
@@ -628,6 +642,12 @@ export interface StockCountLine {
   // Note about this item during the count. Null when none was given. Distinct
   // from StockCount.notes, which is about the session as a whole.
   notes: string | null;
+  // What should have been there when the count was saved. Only for a cup or lid
+  // compared with sales, with both places counted. An older server leaves out
+  // these three.
+  expectedQuantity?: number | null;
+  gapReason?: StockGapReason | null;
+  gapReasonNotes?: string | null;
 }
 
 export interface StockMovement {
@@ -745,6 +765,28 @@ export interface SubmitStockCountLineInput {
   // Left out means "not counted". In a correction it keeps the saved answer.
   storageQuarters?: number | null;
   notes?: string | null;
+  // Only kept when the saved count has a gap that the reason fits.
+  gapReason?: StockGapReason | null;
+  gapReasonNotes?: string | null;
+}
+
+/** Asks for the expected numbers of items with both places counted. */
+export interface ExpectedAmountsInput {
+  businessDate?: string;
+  phase: StockCountPhase;
+  lines: {
+    inventoryItemId: string;
+    quantity: number;
+    storageQuarters: number;
+  }[];
+}
+
+export interface ExpectedAmounts {
+  lines: {
+    inventoryItemId: string;
+    // Null when there is no earlier full count to start from.
+    expectedQuantity: number | null;
+  }[];
 }
 
 export interface SubmitStockCountInput {
@@ -891,6 +933,42 @@ export interface PackagingReconciliationRow {
   expectedQty: number | null;
   actualQty: number | null;
   varianceQty: number | null;
+}
+
+/** One cup or lid in one count, for the owner (ADR 0035). */
+export interface StockGapRow {
+  inventoryItemId: string;
+  itemName: string;
+  size: string | null;
+  unit: string;
+  state: 'COUNTED' | 'HALF_COUNTED' | 'NOT_COUNTED';
+  // The place that a half-counted item is missing.
+  missingPlace: 'COUNTER' | 'STORAGE' | null;
+  countedQty: number | null;
+  // As saved with the count. An estimate when the item was not fully counted.
+  expectedQty: number | null;
+  gapQty: number | null;
+  // Staff saw the gap and were asked for a reason.
+  reasonAsked: boolean;
+  reason: StockGapReason | null;
+  reasonNotes: string | null;
+  // Counter plus storage as first entered, when the expected number was shown.
+  firstQty: number | null;
+  // Set when a sale or a delivery of the day was corrected after the count.
+  laterExpectedQty: number | null;
+}
+
+export interface StockGapCount {
+  phase: StockCountPhase;
+  submittedByNameSnapshot: string;
+  recordedAt: string;
+  rows: StockGapRow[];
+}
+
+/** The newest opening and closing count of a day, when there is one. */
+export interface StockGapsReport {
+  businessDate: string;
+  counts: StockGapCount[];
 }
 
 export interface DailyInventoryItemNote {

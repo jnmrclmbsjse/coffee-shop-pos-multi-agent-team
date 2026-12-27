@@ -102,6 +102,7 @@ const STAFF = [
   'PATCH /orders/:clientGeneratedId',
   'PATCH /orders/:clientGeneratedId/lines/:lineId',
   'POST /inventory/counts',
+  'POST /inventory/counts/expected-amounts',
   'POST /inventory/movements',
   'POST /inventory/movements/:id/corrections',
   'POST /orders',
@@ -152,6 +153,20 @@ describe('Route access', () => {
     );
 
     expect(history?.roles).toEqual([Role.ADMIN]);
+  });
+
+  it("keeps the gaps in cups and lids for the owner, and lets staff ask for one count's number", () => {
+    const rolesOf = (path: string) =>
+      routes
+        .filter(({ route }) => route.endsWith(path))
+        .map(({ route, roles }) => [route, roles]);
+
+    expect(rolesOf('/inventory/gaps')).toEqual([
+      ['GET /inventory/gaps', [Role.ADMIN]],
+    ]);
+    expect(rolesOf('/expected-amounts')).toEqual([
+      ['POST /inventory/counts/expected-amounts', [Role.ADMIN, Role.STAFF]],
+    ]);
   });
 
   it('keeps every owner alert for administrators', () => {

@@ -22,10 +22,12 @@ import { Type } from 'class-transformer';
 import {
   CountMethod,
   MovementType,
+  StockGapReason,
   StockLevel,
 } from '@coffee-shop/shared';
 import type {
   CreateStockMovementInput,
+  ExpectedAmountsInput,
   StockMovementHistoryQuery,
   SubmitStockCountInput,
   SubmitStockCountLineInput,
@@ -242,6 +244,47 @@ export class SubmitStockCountLineDto
   @IsString()
   @MaxLength(500, { message: 'item notes must not exceed 500 characters' })
   notes?: string | null;
+
+  @IsOptional()
+  @IsEnum(StockGapReason)
+  gapReason?: StockGapReason | null;
+
+  @IsOptional()
+  @Transform(optionalTrimmedString)
+  @IsString()
+  @MaxLength(500, { message: 'gapReasonNotes must not exceed 500 characters' })
+  gapReasonNotes?: string | null;
+}
+
+export class ExpectedAmountsLineDto {
+  @IsUUID()
+  inventoryItemId!: string;
+
+  @IsInt()
+  @Min(0, { message: 'quantity must be zero or greater' })
+  @Max(1_000_000, { message: 'quantity is too large' })
+  quantity!: number;
+
+  @IsInt({ message: 'storageQuarters must be a whole number of quarters' })
+  @Min(0, { message: 'storageQuarters must be zero or greater' })
+  @Max(4_000_000, { message: 'storageQuarters is too large' })
+  storageQuarters!: number;
+}
+
+export class ExpectedAmountsDto implements ExpectedAmountsInput {
+  @IsOptional()
+  @IsDateString({ strict: true }, { message: 'businessDate must be a valid date' })
+  businessDate?: string;
+
+  @IsIn(['open', 'close'])
+  phase!: 'open' | 'close';
+
+  @IsArray()
+  @ArrayMinSize(1, { message: 'at least one line is required' })
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => ExpectedAmountsLineDto)
+  lines!: ExpectedAmountsLineDto[];
 }
 
 export class SubmitStockCountDto implements SubmitStockCountInput {
@@ -325,6 +368,14 @@ export class CreateStockMovementDto
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export class StockGapsQueryDto {
+  @Matches(ISO_DATE, {
+    message: 'businessDate must be a date in YYYY-MM-DD format',
+  })
+  @IsDateString({ strict: true }, { message: 'businessDate must be a valid date' })
+  businessDate!: string;
+}
 
 export class StockMovementHistoryQueryDto
   implements StockMovementHistoryQuery

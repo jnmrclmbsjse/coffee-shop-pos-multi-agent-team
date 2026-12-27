@@ -1,0 +1,209 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  StockGapReason,
+  type StockGapRow,
+  type StockGapsReport,
+} from '@coffee-shop/shared';
+import { StockGapsPanel } from './StockGapsPanel';
+
+const row = (
+  itemName: string,
+  rest: Partial<StockGapRow> = {},
+): StockGapRow => ({
+  inventoryItemId: itemName,
+  itemName,
+  size: null,
+  unit: 'pcs',
+  state: 'COUNTED',
+  missingPlace: null,
+  countedQty: 127,
+  expectedQty: 129,
+  gapQty: -2,
+  reasonAsked: true,
+  reason: null,
+  reasonNotes: null,
+  firstQty: null,
+  laterExpectedQty: null,
+  ...rest,
+});
+
+const report = (
+  rows: StockGapRow[],
+  phase: 'open' | 'close' = 'close',
+): StockGapsReport => ({
+  businessDate: '2026-12-27',
+  counts: [
+    {
+      phase,
+      submittedByNameSnapshot: 'Maya',
+      recordedAt: '2026-12-27T13:04:00.000Z',
+      rows,
+    },
+  ],
+});
+
+const answer = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
+const show = async (body: StockGapsReport) => {
+  vi.mocked(fetch).mockResolvedValue(answer(body));
+  render(<StockGapsPanel businessDate="2026-12-27" />);
+  await screen.findByRole('heading', { name: 'Gaps in cups and lids' });
+  await vi.waitFor(() =>
+    expect(screen.queryByText('Loading gaps…')).not.toBeInTheDocument(),
+  );
+};
+const rowOf = (name: string) =>
+  screen.getByRole('rowheader', { name: new RegExp(`^${name}`) }).closest('tr')!;
+
+describe('StockGapsPanel', () => {
+  beforeEach(() => vi.stubGlobal('fetch', vi.fn()));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows counted, expected, gap, reason and words of the day it is given', async () => {
+    await show(
+      report([
+        row('Cup', {
+          size: '16 oz',
+          reason: StockGapReason.OTHER,
+          reasonNotes: 'Box was wet',
+        }),
+        row('Lid', { countedQty: 131, gapQty: 2 }),
+      ]),
+    );
+    const url = new URL(String(vi.mocked(fetch).mock.calls[0]![0]));
+    expect(url.pathname + url.search).toBe(
+      '/inventory/gaps?businessDate=2026-12-27',
+    );
+    expect(
+      screen.getByRole('table', { name: 'Closing count by Maya' }),
+    ).toBeInTheDocument();
+    const cells = within(rowOf('Cup · 16 oz'))
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent);
+    expect(cells).toEqual(['127', '129', '2 pieces short', 'Other: Box was wet']);
+    expect(rowOf('Lid')).toHaveTextContent('2 pieces over');
+    expect(rowOf('Lid')).toHaveTextContent('No reason given');
+  });
+
+  it('never shows a skipped item as zero', async () => {
+    const skipped = { countedQty: null, gapQty: null, reasonAsked: false };
+    await show(
+      report([
+        row('Cup', { ...skipped, state: 'NOT_COUNTED' }),
+        row('Lid', {
+          ...skipped,
+          state: 'HALF_COUNTED',
+          missingPlace: 'STORAGE',
+        }),
+        row('Sleeve', {
+          ...skipped,
+          state: 'HALF_COUNTED',
+          missingPlace: 'COUNTER',
+          expectedQty: null,
+        }),
+      ]),
+    );
+    expect(rowOf('Cup')).toHaveTextContent('Not counted');
+    expect(rowOf('Cup')).toHaveTextContent('About 129');
+    expect(rowOf('Lid')).toHaveTextContent('Half counted');
+    expect(rowOf('Lid')).toHaveTextContent('Storage not counted');
+    expect(rowOf('Sleeve')).toHaveTextContent('Counter not counted');
+    expect(rowOf('Sleeve')).toHaveTextContent('No number yet');
+    for (const name of ['Cup', 'Lid', 'Sleeve']) {
+      expect(rowOf(name)).not.toHaveTextContent(/\b0\b/);
+      expect(rowOf(name)).toHaveTextContent('Not asked');
+    }
+  });
+
+  it('shows the first value when it was changed', async () => {
+    await show(
+      report([
+        row('Cup', { countedQty: 129, gapQty: 0, firstQty: 127 }),
+        row('Lid', { countedQty: 50, expectedQty: 50, gapQty: 0, firstQty: 50 }),
+        row('Sleeve', {
+          state: 'NOT_COUNTED',
+          countedQty: null,
+          gapQty: null,
+          reasonAsked: false,
+          firstQty: 40,
+        }),
+      ]),
+    );
+    expect(rowOf('Cup')).toHaveTextContent(
+      'Staff first typed 127, and changed it after seeing the expected number.',
+    );
+    expect(rowOf('Sleeve')).toHaveTextContent(
+      'Staff typed 40 and saw the expected number, but did not save this item.',
+    );
+    // The same value again is not a change.
+    expect(screen.queryByRole('rowheader', { name: 'Lid' })).toBeNull();
+    expect(screen.getByText('1 item had no gap.')).toBeInTheDocument();
+  });
+
+  it('says when a later record moved the expected number', async () => {
+    await show(report([row('Cup', { laterExpectedQty: 126 })]));
+    expect(rowOf('Cup')).toHaveTextContent(
+      'With later changes to sales or stock, expected is now 126.',
+    );
+  });
+
+  it('says that nobody was asked in an older count', async () => {
+    await show(report([row('Cup', { reasonAsked: false })]));
+    expect(rowOf('Cup')).toHaveTextContent('Not asked');
+    expect(rowOf('Cup')).not.toHaveTextContent('No reason given');
+  });
+
+  it('sums up what needs no look', async () => {
+    const fine = { countedQty: 50, expectedQty: 50, gapQty: 0 };
+    await show(
+      report(
+        [
+          row('Cup', fine),
+          row('Lid', fine),
+          row('Sleeve', { expectedQty: null, gapQty: null, reasonAsked: false }),
+        ],
+        'open',
+      ),
+    );
+    expect(
+      screen.getByRole('heading', { name: 'Opening count by Maya' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '2 items had no gap. 1 item has no expected number yet.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says so when there is no count', async () => {
+    await show({ businessDate: '2026-12-27', counts: [] });
+    expect(
+      screen.getByText('No count to compare on this day.'),
+    ).toBeInTheDocument();
+  });
+
+  it('never shows the gaps of another day, and can try again', async () => {
+    vi.mocked(fetch).mockResolvedValue(answer(report([row('Cup')])));
+    const { rerender } = render(<StockGapsPanel businessDate="2026-12-27" />);
+    await screen.findByRole('rowheader', { name: 'Cup' });
+    vi.mocked(fetch).mockResolvedValue(answer({}, 500));
+    rerender(<StockGapsPanel businessDate="2026-12-28" />);
+    expect(
+      await screen.findByText('The gaps could not be loaded.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('rowheader')).not.toBeInTheDocument();
+
+    vi.mocked(fetch).mockResolvedValue(answer(report([row('Lid')])));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByRole('rowheader', { name: 'Lid' }),
+    ).toBeInTheDocument();
+  });
+});

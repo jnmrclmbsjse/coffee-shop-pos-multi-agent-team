@@ -1,0 +1,28 @@
+import { StockGapReason } from './domain.js';
+
+/** What staff can answer, in the order of the buttons. */
+export const STOCK_GAP_REASONS = {
+  short: [
+    StockGapReason.DAMAGED,
+    StockGapReason.EXTRA_GIVEN,
+    StockGapReason.USED_BY_STAFF,
+    StockGapReason.SPILLED_OR_REMADE,
+    StockGapReason.ORDER_CHANGED,
+    StockGapReason.EARLIER_COUNT_WRONG,
+    StockGapReason.UNKNOWN,
+    StockGapReason.OTHER,
+  ],
+  over: [
+    StockGapReason.DELIVERY_NOT_RECORDED,
+    StockGapReason.DRINK_NOT_MADE,
+    StockGapReason.EARLIER_COUNT_WRONG,
+    StockGapReason.UNKNOWN,
+    StockGapReason.OTHER,
+  ],
+} as const;
+
+/** The reasons that can explain this gap. None when there is no gap. */
+export function reasonsForGap(gapQty: number | null): readonly StockGapReason[] {
+  if (gapQty === null || gapQty === 0) return [];
+  return gapQty < 0 ? STOCK_GAP_REASONS.short : STOCK_GAP_REASONS.over;
+}

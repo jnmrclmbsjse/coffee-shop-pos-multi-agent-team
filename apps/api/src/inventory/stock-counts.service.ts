@@ -4,6 +4,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import type {
+  CountedBoxes,
   CountSheet,
   CountSheetItem,
   InventoryStaffOption,
@@ -12,12 +13,16 @@ import type {
 import {
   countedTotal,
   CountMethod as SharedCountMethod,
+  reasonsForGap,
+  stockGap,
+  StockGapReason as SharedStockGapReason,
   StockLevel as SharedStockLevel,
   STORAGE_QUARTERS_PER_UNIT,
 } from '@coffee-shop/shared';
 import {
   CountMethod,
   Prisma,
+  type StockCountLine,
   StockCountPhase as PrismaStockCountPhase,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -25,19 +30,23 @@ import {
   OpenTradingDay,
   TradingDayService,
 } from '../trading-day/trading-day.service';
+import { newCutOff, refuseOtherDay } from './counted-day';
+import {
+  type ExpectedForCount,
+  ExpectedAmountsService,
+} from './expected-amounts.service';
 import {
   SubmitStockCountDto,
   SubmitStockCountLineDto,
 } from './inventory.dto';
 import { newestCountedLines } from './newest-counted-lines';
-import { readableDate } from './readable-date';
 import { saveOnce } from './stock-save-replay';
 
 const submittedCountInclude = {
   lines: {
     include: {
       inventoryItem: {
-        select: { name: true },
+        select: { name: true, reconciled: true },
       },
     },
   },
@@ -67,9 +76,49 @@ const openingSheetItem = {
 } satisfies Prisma.InventoryItemWhereInput;
 
 type CountLineValues = Pick<
-  Prisma.StockCountLineUncheckedCreateWithoutStockCountInput,
-  'inventoryItemId' | 'quantity' | 'level' | 'storageQuarters' | 'notes'
+  StockCountLine,
+  | 'inventoryItemId'
+  | 'quantity'
+  | 'level'
+  | 'storageQuarters'
+  | 'notes'
+  | 'expectedQuantity'
+  | 'firstTotalQuantity'
+  | 'gapReason'
+  | 'gapReasonNotes'
 >;
+
+/** What is kept about the gap of a line that staff answered (ADR 0035). */
+function gapValues(
+  counted: CountedBoxes,
+  given: SubmitStockCountLineDto,
+  earlier: CountLineValues | undefined,
+  { expected, firstTotals }: ExpectedForCount,
+) {
+  const total = countedTotal(counted);
+  const expectedQuantity =
+    total === null ? null : (expected.get(given.inventoryItemId) ?? null);
+  const gap = stockGap(total, expectedQuantity);
+  const earlierTotal = earlier ? countedTotal(earlier) : null;
+  const earlierExpected = earlier?.expectedQuantity ?? null;
+  // The saved count showed the number, so its total came before the number.
+  const firstTotalQuantity =
+    earlier?.firstTotalQuantity ??
+    (earlierExpected === null ? null : earlierTotal) ??
+    firstTotals.get(given.inventoryItemId) ??
+    null;
+  const isSameGap = gap === stockGap(earlierTotal, earlierExpected);
+  const answer =
+    given.gapReason == null && earlier && isSameGap ? earlier : given;
+  // A sale during the count can turn "short" into "over".
+  const fits = reasonsForGap(gap).some((reason) => reason === answer.gapReason);
+  return {
+    expectedQuantity,
+    firstTotalQuantity,
+    gapReason: (fits && answer.gapReason) || null,
+    gapReasonNotes: (fits && answer.gapReasonNotes) || null,
+  };
+}
 
 /**
  * The lines to store. Readers use only the latest count in a chain, so a
@@ -79,6 +128,7 @@ type CountLineValues = Pick<
 function linesToStore(
   input: SubmitStockCountLineDto[],
   correctedLines: CountLineValues[],
+  shown: ExpectedForCount,
 ): CountLineValues[] {
   const corrected = new Map(
     correctedLines.map((line) => [line.inventoryItemId, line]),
@@ -88,12 +138,16 @@ function linesToStore(
     corrected.delete(line.inventoryItemId);
     const countsCounter =
       line.quantity !== undefined || line.level !== undefined;
-    return {
-      inventoryItemId: line.inventoryItemId,
+    const counted = {
       quantity: line.quantity ?? earlier?.quantity ?? null,
       level: line.level ?? earlier?.level ?? null,
       storageQuarters: line.storageQuarters ?? earlier?.storageQuarters ?? null,
+    };
+    return {
+      inventoryItemId: line.inventoryItemId,
+      ...counted,
       notes: line.notes ?? (countsCounter ? null : (earlier?.notes ?? null)),
+      ...gapValues(counted, line, earlier, shown),
     };
   });
   return [...given, ...corrected.values()];
@@ -104,10 +158,16 @@ function isSameCount(
   input: SubmitStockCountDto,
 ): boolean {
   const expected = new Map(
-    linesToStore(input.lines, stored.corrects?.lines ?? []).map((line) => [
-      line.inventoryItemId,
-      line,
-    ]),
+    linesToStore(input.lines, stored.corrects?.lines ?? [], {
+      // As it was then: a sale since the first try does not make this another count.
+      expected: new Map(
+        stored.lines.map((line) => [
+          line.inventoryItemId,
+          line.expectedQuantity,
+        ]),
+      ),
+      firstTotals: new Map(),
+    }).map((line) => [line.inventoryItemId, line]),
   );
   return (
     stored.phase ===
@@ -126,7 +186,9 @@ function isSameCount(
         line.quantity === match.quantity &&
         line.level === match.level &&
         line.storageQuarters === match.storageQuarters &&
-        line.notes === match.notes
+        line.notes === match.notes &&
+        line.gapReason === match.gapReason &&
+        line.gapReasonNotes === match.gapReasonNotes
       );
     })
   );
@@ -137,6 +199,7 @@ export class StockCountsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tradingDayService: TradingDayService,
+    private readonly expectedAmounts: ExpectedAmountsService,
   ) {}
 
   openingSheet(): Promise<CountSheet> {
@@ -277,6 +340,10 @@ export class StockCountsService {
                   level: true,
                   storageQuarters: true,
                   notes: true,
+                  expectedQuantity: true,
+                  firstTotalQuantity: true,
+                  gapReason: true,
+                  gapReasonNotes: true,
                 },
               },
             },
@@ -305,8 +372,19 @@ export class StockCountsService {
         correctedLines = target.lines;
         cutOffAt = target.cutOffAt;
       } else {
-        cutOffAt = await this.newCutOff(transaction, openDay);
+        cutOffAt = await newCutOff(transaction, openDay);
       }
+      const shown = await this.expectedAmounts.forCount(
+        transaction,
+        openDay,
+        { phase: this.toPrismaPhase(input.phase), cutOffAt },
+        items
+          .filter(
+            (item) =>
+              item.reconciled && item.countMethod === CountMethod.QUANTITY,
+          )
+          .map((item) => item.id),
+      );
 
       return transaction.stockCount.create({
         data: {
@@ -321,7 +399,7 @@ export class StockCountsService {
           notes: input.notes ?? null,
           correctsStockCountId,
           cutOffAt,
-          lines: { create: linesToStore(input.lines, correctedLines) },
+          lines: { create: linesToStore(input.lines, correctedLines, shown) },
         },
         include: submittedCountInclude,
       });
@@ -345,34 +423,7 @@ export class StockCountsService {
         'The business day was just closed. This count was not saved.',
       );
     }
-    const openBusinessDate = openDay.businessDate.toISOString().slice(0, 10);
-    if (countedDate && countedDate !== openBusinessDate) {
-      throw new ConflictException({
-        code: 'OTHER_DAY_OPEN',
-        message: `The open day is now ${readableDate(openDay.businessDate)}. Check that your numbers are for that day before you save this count.`,
-        openBusinessDate,
-      });
-    }
-  }
-
-  /**
-   * Now, or the start of the next day when this day was opened again after
-   * that one began. Its count still comes before everything of the next day.
-   */
-  private async newCutOff(
-    transaction: Prisma.TransactionClient,
-    openDay: OpenTradingDay,
-  ): Promise<Date> {
-    const nextDay = await transaction.tradingDay.findFirst({
-      where: {
-        locationId: openDay.locationId,
-        businessDate: { gt: openDay.businessDate },
-      },
-      orderBy: { businessDate: 'asc' },
-      select: { openedAt: true },
-    });
-    const now = new Date();
-    return nextDay !== null && nextDay.openedAt < now ? nextDay.openedAt : now;
+    refuseOtherDay(openDay, countedDate);
   }
 
   private async sheet(phase: 'open' | 'close'): Promise<CountSheet> {
@@ -472,7 +523,14 @@ export class StockCountsService {
       lastClosingCount:
         lastClosingCount === null
           ? null
-          : this.toSubmittedCount(lastClosingCount),
+          : this.toSubmittedCount({
+              ...lastClosingCount,
+              // For a cup or lid this is close to the expected number, which
+              // staff must not see before they count (ADR 0035).
+              lines: lastClosingCount.lines.filter(
+                (line) => !line.inventoryItem.reconciled,
+              ),
+            }),
     };
   }
 
@@ -519,6 +577,14 @@ export class StockCountsService {
         !Object.values(SharedStockLevel).includes(line.level!)
       ) {
         throw new BadRequestException('Count level is invalid');
+      }
+      if (line.gapReason === SharedStockGapReason.OTHER && !line.gapReasonNotes) {
+        throw new BadRequestException(
+          'The reason "Other" needs a few words: gapReasonNotes',
+        );
+      }
+      if (line.gapReasonNotes && !line.gapReason) {
+        throw new BadRequestException('gapReasonNotes needs a gapReason');
       }
     }
   }
@@ -603,6 +669,9 @@ export class StockCountsService {
         storageQuarters: line.storageQuarters,
         totalQuantity: countedTotal(line),
         notes: line.notes,
+        expectedQuantity: line.expectedQuantity,
+        gapReason: line.gapReason as SharedStockGapReason | null,
+        gapReasonNotes: line.gapReasonNotes,
       })),
     };
   }

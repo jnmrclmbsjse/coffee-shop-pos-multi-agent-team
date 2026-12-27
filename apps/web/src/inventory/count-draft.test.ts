@@ -1,4 +1,4 @@
-import { CountMethod, DayType, StockLevel, cents } from '@coffee-shop/shared';
+import { CountMethod, DayType, StockGapReason, StockLevel, cents } from '@coffee-shop/shared';
 import type { CountSheet } from '@coffee-shop/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -83,6 +83,7 @@ const draft = (overrides: Partial<StoredCountDraft> = {}): StoredCountDraft => (
   step: 'counter',
   fillState: { cup: 'touched' },
   itemNotes: {},
+  cups: { expected: {}, answers: {} },
   saveId: null,
   sentItemIds: [],
   changedAt: '2026-12-28T11:00:00.000Z',
@@ -197,5 +198,46 @@ describe('unfinished count', () => {
         itemNotes: { cup: 'cracked' },
       },
     });
+  });
+
+  it('opens a draft from before the cup check', () => {
+    const older: Partial<StoredCountDraft> = draft();
+    delete older.cups;
+    window.localStorage.setItem(
+      'ucm.stock-count.close.v1',
+      JSON.stringify(older),
+    );
+    expect(readCountDraft('close')?.cups ?? null).toEqual({
+      expected: {},
+      answers: {},
+    });
+  });
+
+  it('knows a reason that the saved count does not have yet', () => {
+    const count = saved('count', 9);
+    count.lines[0] = {
+      ...count.lines[0]!,
+      storageQuarters: 0,
+      totalQuantity: 9,
+      expectedQuantity: 10,
+      gapReason: null,
+    };
+    const typed = draft({
+      cups: {
+        expected: { cup: 10 },
+        answers: {
+          cup: { reason: StockGapReason.DAMAGED, words: '', isShort: true },
+        },
+      },
+    });
+    const items = [{ ...item('cup', CountMethod.QUANTITY), reconciled: true }];
+    const decide = (gapReason: StockGapReason | null) => {
+      count.lines[0]!.gapReason = gapReason;
+      return decideCountDraft(
+        { ...typed, values: { cup: '9' } },
+        sheet({ items, submittedCount: count }),
+      ).action;
+    };
+    expect(decide(StockGapReason.DAMAGED)).not.toBe(decide(null));
   });
 });

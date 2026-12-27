@@ -1,0 +1,177 @@
+import { Injectable } from '@nestjs/common';
+import { countedTotal, stockGap } from '@coffee-shop/shared';
+import type {
+  PackagingReconciliationRow,
+  StockGapCount,
+  StockGapReason,
+  StockGapRow,
+  StockGapsReport,
+} from '@coffee-shop/shared';
+import { Prisma, StockCountPhase } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { TradingDayService } from '../trading-day/trading-day.service';
+import { firstShownTotals } from './expected-amounts.service';
+import {
+  latestStockCountCorrection,
+  PackagingReconciliationService,
+  type PackagingReconciliationTradingDay,
+} from './packaging-reconciliation.service';
+
+const gapCountSelect = {
+  id: true,
+  phase: true,
+  recordedAt: true,
+  cutOffAt: true,
+  correctsStockCountId: true,
+  submittedByNameSnapshot: true,
+  lines: {
+    select: {
+      inventoryItemId: true,
+      quantity: true,
+      storageQuarters: true,
+      expectedQuantity: true,
+      firstTotalQuantity: true,
+      gapReason: true,
+      gapReasonNotes: true,
+    },
+  },
+} satisfies Prisma.StockCountSelect;
+
+type GapCount = Prisma.StockCountGetPayload<{ select: typeof gapCountSelect }>;
+
+/** Counted, expected, gap and reason of each cup and lid, for the owner. */
+@Injectable()
+export class StockGapsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tradingDayService: TradingDayService,
+    private readonly reconciliation: PackagingReconciliationService,
+  ) {}
+
+  async getForDate(businessDate: string): Promise<StockGapsReport> {
+    const day = await this.tradingDayService.findByBusinessDate(businessDate);
+    return {
+      businessDate,
+      counts: day === null ? [] : await this.getForDay(day),
+    };
+  }
+
+  /** The newest opening and closing count of a day, when there is one. */
+  async getForDay(
+    day: PackagingReconciliationTradingDay,
+  ): Promise<StockGapCount[]> {
+    const { locationId, businessDate } = day;
+    const [closingRows, counts] = await Promise.all([
+      this.reconciliation.getReportForTradingDay(day),
+      this.prisma.stockCount.findMany({
+        where: { locationId, businessDate },
+        select: gapCountSelect,
+      }),
+    ]);
+    const comparesStorage = closingRows.some(
+      (row) => row.basis === 'COUNTER_AND_STORAGE',
+    );
+    const opening = latestStockCountCorrection(counts, StockCountPhase.OPEN);
+    const closing = latestStockCountCorrection(counts, StockCountPhase.CLOSE);
+    const result: StockGapCount[] = [];
+    // Before storage was counted, an opening count was compared with nothing.
+    if (opening !== null && comparesStorage) {
+      const expected = await this.reconciliation.getExpectedAt(
+        day,
+        opening,
+        closingRows.map((row) => row.inventoryItemId),
+      );
+      result.push(
+        await this.toGapCount(day, opening, closingRows, (line, row) => {
+          const now = expected.get(row.inventoryItemId) ?? null;
+          return { expectedQty: line?.expectedQuantity ?? now, now: null };
+        }),
+      );
+    }
+    if (closing !== null) {
+      result.push(
+        await this.toGapCount(day, closing, closingRows, (line, row) => ({
+          expectedQty: line?.expectedQuantity ?? row.expectedQty,
+          now: row.expectedQty,
+        })),
+      );
+    }
+    return result;
+  }
+
+  private async toGapCount(
+    day: PackagingReconciliationTradingDay,
+    count: GapCount,
+    comparedRows: PackagingReconciliationRow[],
+    expectedFor: (
+      line: GapCount['lines'][number] | undefined,
+      row: PackagingReconciliationRow,
+    ) => { expectedQty: number | null; now: number | null },
+  ): Promise<StockGapCount> {
+    const [items, firstTotals] = await Promise.all([
+      this.prisma.inventoryItem.findMany({
+        where: { id: { in: comparedRows.map((row) => row.inventoryItemId) } },
+        select: { id: true, size: true, unit: true, createdAt: true },
+      }),
+      firstShownTotals(this.prisma, day.id, count.phase),
+    ]);
+    const itemById = new Map(items.map((item) => [item.id, item]));
+    const lines = new Map(
+      count.lines.map((line) => [line.inventoryItemId, line]),
+    );
+
+    return {
+      phase: count.phase === StockCountPhase.OPEN ? 'open' : 'close',
+      submittedByNameSnapshot: count.submittedByNameSnapshot,
+      recordedAt: count.recordedAt.toISOString(),
+      rows: comparedRows.flatMap((row): StockGapRow[] => {
+        const item = itemById.get(row.inventoryItemId)!;
+        const line = lines.get(row.inventoryItemId);
+        // An item added later was not skipped by this count.
+        if (line === undefined && item.createdAt > count.recordedAt) return [];
+        const counterQty = line?.quantity ?? null;
+        const storageQuarters = line?.storageQuarters ?? null;
+        const comparesCounterOnly = row.basis === 'COUNTER_ONLY';
+        const countedQty = comparesCounterOnly
+          ? counterQty
+          : countedTotal({ quantity: counterQty, storageQuarters });
+        const { expectedQty, now } = expectedFor(line, row);
+        const isBlank = counterQty === null && storageQuarters === null;
+        const isHalf = !isBlank && countedQty === null;
+        const savedExpected = line?.expectedQuantity ?? null;
+        return [
+          {
+            inventoryItemId: row.inventoryItemId,
+            itemName: row.itemName,
+            size: item.size,
+            unit: item.unit,
+            state: isBlank
+              ? 'NOT_COUNTED'
+              : isHalf
+                ? 'HALF_COUNTED'
+                : 'COUNTED',
+            missingPlace: !isHalf
+              ? null
+              : counterQty === null
+                ? 'COUNTER'
+                : 'STORAGE',
+            countedQty,
+            expectedQty,
+            gapQty: stockGap(countedQty, expectedQty),
+            reasonAsked: savedExpected !== null,
+            reason: (line?.gapReason ?? null) as StockGapReason | null,
+            reasonNotes: line?.gapReasonNotes ?? null,
+            firstQty:
+              line?.firstTotalQuantity ??
+              firstTotals.get(row.inventoryItemId) ??
+              null,
+            laterExpectedQty:
+              savedExpected !== null && now !== null && now !== savedExpected
+                ? now
+                : null,
+          },
+        ];
+      }),
+    };
+  }
+}

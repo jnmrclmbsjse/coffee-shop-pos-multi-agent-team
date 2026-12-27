@@ -3,10 +3,17 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { CountMethod, MovementType, StockLevel } from '@coffee-shop/shared';
+import {
+  CountMethod,
+  MovementType,
+  StockGapReason,
+  StockLevel,
+} from '@coffee-shop/shared';
 import {
   CreateInventoryItemDto,
   CreateStockMovementDto,
+  ExpectedAmountsDto,
+  StockGapsQueryDto,
   StockMovementHistoryQueryDto,
   SubmitStockCountDto,
   UpsertParLevelDto,
@@ -223,5 +230,60 @@ describe('Deliveries and wastage', () => {
     );
 
     expect(errors.length === 0).toBe(valid);
+  });
+
+  describe('gaps in cups and lids', () => {
+    const inventoryItemId = '0f0a1cf2-7f6f-4a4f-9d2b-6f7d1d0f6a11';
+    const count = (line: object) =>
+      plainToInstance(SubmitStockCountDto, {
+        phase: 'close',
+        submittedByStaffMemberId: inventoryItemId,
+        lines: [{ inventoryItemId, quantity: 1, ...line }],
+      });
+
+    it('accepts a count line with a reason, and one from an older page', async () => {
+      const withReason = count({
+        gapReason: StockGapReason.OTHER,
+        gapReasonNotes: '  Box was wet ',
+      });
+      expect(await validate(withReason)).toHaveLength(0);
+      expect(withReason.lines[0]!.gapReasonNotes).toBe('Box was wet');
+      expect(await validate(count({}))).toHaveLength(0);
+    });
+
+    it.each([
+      { gapReason: 'REFILLED_FROM_STORAGE' },
+      { gapReason: StockGapReason.OTHER, gapReasonNotes: 'x'.repeat(501) },
+    ])('refuses %j', async (line) => {
+      expect(await validate(count(line))).not.toHaveLength(0);
+    });
+
+    it('asks for an expected number only with both places counted', async () => {
+      const ask = (line: object) =>
+        validate(
+          plainToInstance(ExpectedAmountsDto, {
+            phase: 'close',
+            lines: [{ inventoryItemId, ...line }],
+          }),
+        );
+      expect(await ask({ quantity: 27, storageQuarters: 400 })).toHaveLength(0);
+      for (const line of [
+        { quantity: 27 },
+        { storageQuarters: 400 },
+        { quantity: null, storageQuarters: 400 },
+        { quantity: -1, storageQuarters: 400 },
+        { quantity: 1.5, storageQuarters: 400 },
+      ]) {
+        expect(await ask(line)).not.toHaveLength(0);
+      }
+    });
+
+    it('takes a real date for the list of gaps', async () => {
+      const query = (businessDate?: string) =>
+        validate(plainToInstance(StockGapsQueryDto, { businessDate }));
+      expect(await query('2026-12-27')).toHaveLength(0);
+      expect(await query('2026-02-31')).not.toHaveLength(0);
+      expect(await query()).not.toHaveLength(0);
+    });
   });
 });
