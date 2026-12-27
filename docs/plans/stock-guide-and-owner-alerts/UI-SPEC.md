@@ -166,7 +166,7 @@ Cup and lid come from the size settings above.
 What happened?   [ Expense ] [ GCash swap ] [ Add cash to drawer ] [ Take cash from drawer ]
 
 Expense:     (Ice) (Helper pay) (Yakult) (Water) (Transport)
-             (Supplies) (Utilities) (Other)
+             (Supplies) (Utilities) (Rent) (Salary) (Other)
 Helper pay:  (Opening or closing) (Both)              Amount [ ₱      ]
 
 GCash swap:  What did the customer give us?   (Cash)   (GCash)
@@ -178,7 +178,8 @@ GCash swap:  What did the customer give us?   (Cash)   (GCash)
 | Part | Contract |
 | --- | --- |
 | Expense | One tap chooses the category. Ready amounts fill the amount, and staff can change it. Description is optional, except for "Other". |
-| Salary and Rent | No button is drawn until the owner answers the two open questions in the plan. |
+| Rent | An ordinary expense button. It has no link to the Journal. |
+| Salary | Asks "Who took it?" with the staff list. It cannot be saved without a name. After saving: "Saved. The owner confirms it in Compensation." |
 | GCash swap | **Cash**: "Customer gave cash, we sent GCash. The drawer goes up." **GCash**: "Customer sent GCash, we gave cash. The drawer goes down." One amount. Note optional. |
 | After saving | "Saved. ₱500.00 added to the drawer. ₱500.00 GCash sent to the customer." |
 | Correcting an entry | The same choices as a new entry, category and swap direction included. A correction never loses them. |
@@ -186,6 +187,20 @@ GCash swap:  What did the customer give us?   (Cash)   (GCash)
 | No open day, closed day, failed save | As today. A repeated tap never saves twice. |
 
 The owner edits categories, their order and ready amounts in a window opened from `/reports/expenses`. A used category can be hidden, never deleted.
+
+## Salary taken from the drawer (owner)
+
+A part of the Compensation page, beside the person's pay for the period.
+
+```text
+Taken from the drawer                                    not confirmed yet
+27 Dec 2026   ₱500.00   recorded by Maya        [ Confirm ]  [ Not salary ]
+```
+
+- Confirm asks once: "Count ₱500.00 as already paid to Maya? Her pay for this period goes down by ₱500.00."
+- After Confirm, the entry shows as an Advance in the list of pay changes, with "From the drawer, 27 Dec".
+- "The drawer entry changed to ₱400.00 after you confirmed ₱500.00" shows when a confirmed entry is corrected. Nothing changes by itself.
+- The part is not drawn when there is nothing to confirm.
 
 ## Dashboard (owner)
 

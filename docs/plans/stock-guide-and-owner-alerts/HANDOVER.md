@@ -19,8 +19,7 @@ Read this first, then [PLAN.md](PLAN.md). Its progress table says what is open a
 
 ## Waiting for the owner
 
-- Salary taken from the drawer: link to the pay record, expense only, or not offered.
-- Is the daily "rent" expense the same money as the Chair ledger's suggestion?
+Nothing. On 28 Dec the owner answered that drawer salary links to the pay record after a Confirm, and that the daily rent is different money from the Chair ledger.
 
 ## Test database
 

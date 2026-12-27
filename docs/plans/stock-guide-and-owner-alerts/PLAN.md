@@ -3,7 +3,7 @@
 > Authoring mode: `interview`
 
 Created: 27 Dec 2026 · Updated: 28 Dec 2026 · Verified against: `origin/master` at `8f2bba9`
-Status: in progress. On 28 Dec 2026 the owner asked for the plan to be built, one pull request for each part. The owner merges and releases. Two questions are still open, see [Decisions needed](#decisions-needed).
+Status: in progress. On 28 Dec 2026 the owner asked for the plan to be built, one pull request for each part. The owner merges and releases.
 
 **This repository is public.** Shop figures stay in a private file on the owner's computer, `shop-records.private.md`, which git ignores. Never paste them into an issue, a pull request or this file.
 
@@ -136,11 +136,12 @@ Checked on 27 Dec 2026: this repository's open issues, pull requests, plans and 
 
 ## Decisions needed
 
-1. **What happens when staff take salary from the drawer?** Open. It moves money and touches pay records, so this plan gives no recommendation. The expense buttons and the phase "Drawer salary reaches the pay record" wait for it.
-   - **Link to the pay record:** Compensation shows, for example, "₱500 taken from the drawer on 27 Dec" beside that person's pay for the period. The owner taps Confirm, and it is counted as already paid. Without Confirm, nothing changes.
-   - **Expense only:** the entry gets the Salary category and a name. Pay records stay separate.
-   - **Not from the drawer:** the Salary button is not offered.
-2. **Is the daily "rent" expense the same money as a Journal deposit?** Open. The amount equals what the Chair ledger suggests each day. If it is the same money, it is recorded in two places. The Rent button waits for the answer.
+None open. The owner answered both on 28 Dec 2026:
+
+| Question | The owner's answer | What it means |
+| --- | --- | --- |
+| What happens when staff take salary from the drawer? | Link it to the pay record. | Compensation shows, for example, "₱500 taken from the drawer on 27 Dec" beside that person's pay for the period. The owner taps Confirm, and it counts as already paid. Without Confirm, nothing changes. |
+| Is the daily "rent" expense the same money as a Journal deposit? | No, it is different money. | Staff get a Rent button. It is an ordinary expense. Nothing links it to the Chair ledger. |
 
 ## Goals / Non-goals
 
@@ -265,13 +266,13 @@ Sizes are story points: relative effort, not time. Value runs from 0 to 15.
 | | Staff check a suggested count | 3 | 7 | AC2 | the owner accepts the quiet run |
 | **4. GCash and expenses** (19) | The Journal suggests GCash from online sales | 3 | 4 | AC10 | bulk add total |
 | | Staff record GCash swaps | 5 | 4 | AC10, AC11 | GCash suggestion |
-| | Expenses use ready-made buttons | 5 | 5 | AC12 | both open questions |
+| | Expenses use ready-made buttons | 5 | 5 | AC12 | nothing |
 | | The owner edits the expense buttons | 3 | 2 | AC12 | expense buttons |
 | | Old expenses get a category | 3 | 2 | AC13 | expense buttons, live backups |
-| **Later** | Drawer salary reaches the pay record | ? | 4 | none yet | the owner's decision |
+| **Later** | Drawer salary reaches the pay record | 5 | 4 | AC19 | expense buttons |
 | **Finish** | Records are complete and temporary files are gone | 1 | 0 | none | releases 1 to 4 |
 
-The sized phases add up to 89 points, sized 100. Each release is useful even if the next never starts. AC15 also applies to every phase that adds an owner screen.
+The sized phases add up to 94 points, sized 100. Each release is useful even if the next never starts. AC15 also applies to every phase that adds an owner screen.
 
 ### Progress
 
@@ -414,7 +415,7 @@ Tests: the amount per pack, the warning, one entry after a retry, refused when n
 ### Expenses use ready-made buttons
 
 - [ ] Write the expense category decision record.
-- [ ] Buttons: Ice, Helper pay, Yakult, Water, Transport, Supplies, Utilities, Other. Salary and Rent follow the owner's answers. Ready amounts are entered in the app, not in the code.
+- [ ] Buttons: Ice, Helper pay, Yakult, Water, Transport, Supplies, Utilities, Rent, Salary, Other. Salary asks for the person's name. Ready amounts are entered in the app, not in the code.
 - [ ] "Add another" for two things on one trip.
 
 ### The owner edits the expense buttons
@@ -431,7 +432,15 @@ Tests: the amount per pack, the warning, one entry after a retry, refused when n
 
 ### Drawer salary reaches the pay record
 
-- [ ] Waits for the owner's decision. Size it after the answer.
+- [ ] A salary taken from the drawer names one staff member.
+- [ ] Compensation lists the entries that are not confirmed, beside that person's pay for the period: amount, date and who recorded it.
+- [ ] Confirm adds an Advance for the same amount and date, with a link to the drawer entry. The existing pay calculation and the payslip then subtract it. Pressing twice adds one Advance.
+- [ ] Without Confirm, pay does not change. "Not salary" removes the entry from the list, and changes nothing else.
+- [ ] When a confirmed drawer entry is corrected later, the page says so and shows both amounts. The owner decides. The Advance never changes by itself.
+- [ ] Only the owner sees and confirms. Staff see their own drawer entry, never pay.
+- [ ] The words shown when an Advance already exists for that person near that date ask the owner to check for a double entry.
+
+Tests: one Advance after two confirms at once; pay unchanged before Confirm; pay lower by exactly the amount after it; a corrected entry is reported; staff are refused.
 
 ### Records are complete and temporary files are gone
 
@@ -478,6 +487,7 @@ An item without a size shows no suggestion, so the guide can be switched off ite
 - [ ] AC16: after searching and filtering Products, Inventory, Staff or Reports, opening another page and going back restores the search, filters, sorting and tab. On Products and Inventory, Cancel and Save do the same.
 - [ ] AC17: staff can switch levels between words and pictures, and the same browser keeps the choice after a reload. Both views save the same level. Owner screens show both together.
 - [ ] AC18: an owner can record a delivery by pack for the open day, is warned about a likely repeat, and can find every delivery and wastage entry of past days.
+- [ ] AC19: salary taken from the drawer changes a person's pay only after the owner confirms it, by exactly that amount, and only once.
 
 ## Test strategy 🧪
 
@@ -561,7 +571,7 @@ CI does not run Playwright. Run the named specs locally against a test database,
 | Spare stock and Buy list | Yes, extend | half a bag and two sealed bags are not below target (AC3) |
 | GCash | Yes, one | swap, close the day, suggestion, save, reload (AC10, AC11) |
 | Expense buttons, and their editor | Yes, extend | tap, save, find it in the report; a hidden button disappears (AC12) |
-| Old expenses, drawer salary | No | a data check; the second waits for the decision |
+| Old expenses, drawer salary | No | a data check; page and Postgres tests cover the second |
 | Dashboard, both phases | Yes, one | one row fails and the others stay; each link opens the right day (AC14, AC15) |
 
 ### Existing specs that change
