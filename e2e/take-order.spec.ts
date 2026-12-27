@@ -527,7 +527,7 @@ test.describe('Catalog rendering and availability', () => {
         ).toBeVisible();
         // The product table is paged, so narrow it to this run's product first.
         await adminPage
-          .getByRole('searchbox', { name: 'Search product name' })
+          .getByPlaceholder('Search product name')
           .fill(catalog.products.tiny.name);
         await expect(
           adminPage

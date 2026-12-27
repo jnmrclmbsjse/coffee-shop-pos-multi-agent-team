@@ -533,6 +533,10 @@ test.describe('count-method switch before saving (#286)', () => {
     // Switch away again, then leave without saving: nothing was written.
     await chooseCountMethod(page, 'Level');
     await chooseLevel(page, 'Normal day', 'Half');
+    page.once('dialog', (dialog) => {
+      expect(dialog.message()).toContain('without saving');
+      void dialog.accept();
+    });
     await page.getByRole('link', { name: 'Cancel' }).click();
     await expect(page).toHaveURL(/\/inventory$/);
 
@@ -576,6 +580,10 @@ test.describe('count-method switch before saving (#286)', () => {
     // Leave without saving.
     await chooseCountMethod(page, 'Quantity');
     await fillQuantityPar(page, 'Normal day', { par: '7' });
+    page.once('dialog', (dialog) => {
+      expect(dialog.message()).toContain('without saving');
+      void dialog.accept();
+    });
     await page.getByRole('link', { name: 'Cancel' }).click();
     await expect(page).toHaveURL(/\/inventory$/);
 
