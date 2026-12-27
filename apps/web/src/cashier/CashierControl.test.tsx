@@ -217,6 +217,32 @@ describe('CashierControl', () => {
     expect(screen.getByRole('button', { name: /Active cashier/ })).toHaveFocus();
   });
 
+  it.each([
+    [900, 'Too many failed attempts. Try again in 15 minutes.'],
+    [30, 'Too many failed attempts. Try again in 30 seconds.'],
+  ])('CashierPin_WhenBlockedFor%iSeconds_ShowsOneReadableWait', async (seconds, wait) => {
+    vi.mocked(getActiveCashier).mockResolvedValue(previous);
+    vi.mocked(listSelectableCashiers).mockResolvedValue([pinGated]);
+    vi.mocked(selectActiveCashier).mockRejectedValue(
+      new CashierApiError(
+        429,
+        `Too many failed attempts. Try again in ${seconds} seconds.`,
+        seconds,
+      ),
+    );
+    const user = userEvent.setup();
+    render(<CashierControl />);
+    await screen.findByText(previous.displayName);
+    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    await user.click(await screen.findByRole('button', { name: /Alex Rivera/ }));
+    await user.keyboard('9999{Enter}');
+
+    const dialog = screen.getByRole('dialog', { name: 'Cashier PIN' });
+    expect(await within(dialog).findByText(wait)).toBeInTheDocument();
+    expect(within(dialog).getAllByText(/too many|unavailable/i)).toHaveLength(1);
+    expect(within(dialog).getByRole('button', { name: '1' })).toBeDisabled();
+  });
+
   it('clears without a PIN and shows the supported no-cashier state', async () => {
     vi.mocked(getActiveCashier)
       .mockResolvedValueOnce(previous)
