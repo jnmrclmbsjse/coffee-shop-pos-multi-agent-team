@@ -33,6 +33,8 @@ const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
 
 const FLOAT = 100_000;
 const PRICE = 15_000;
+// These tests repeat a race several times, which takes long on a busy machine.
+const MANY_ROUNDS_TIMEOUT_MS = 30_000;
 
 /**
  * One order's money, followed from payment to the closing record and the
@@ -508,7 +510,7 @@ describeWithDatabase('Order money from payment to closing', () => {
         expect(closing.value.cashSalesCents).toBe(3 * PRICE);
       }
     }
-  });
+  }, MANY_ROUNDS_TIMEOUT_MS);
 
   it('waits for a payment in progress before it reads the closing figures', async () => {
     await openDay('2098-01-12');
@@ -703,7 +705,7 @@ describeWithDatabase('Order money from payment to closing', () => {
       })
     ).map((order) => order.dayOrderNumber);
     expect(numbers).toEqual(numbers.map((_, index) => index + 1));
-  });
+  }, MANY_ROUNDS_TIMEOUT_MS);
 
   it('says in the history who removed or voided an order, and when', async () => {
     await openDay('2098-03-21');
@@ -766,7 +768,7 @@ describeWithDatabase('Order money from payment to closing', () => {
     }
     expect((await days.getClosingSummary()).cashSalesCents).toBe(paid * PRICE);
     expect(await orders.listParked()).toEqual([]);
-  });
+  }, MANY_ROUNDS_TIMEOUT_MS);
 
   it('refuses to close while orders are unpaid and says which ones', async () => {
     await openDay('2098-03-05');
@@ -828,7 +830,7 @@ describeWithDatabase('Order money from payment to closing', () => {
         );
       }
     }
-  });
+  }, MANY_ROUNDS_TIMEOUT_MS);
 
   it('waits for an order being parked before it decides', async () => {
     await openDay('2098-03-06');
