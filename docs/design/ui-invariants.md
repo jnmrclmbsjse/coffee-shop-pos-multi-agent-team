@@ -65,6 +65,15 @@ style its own. Their sizes and wording rules are in
   returns focus to the button that opened it. On the POS, focus starts on the
   heading, so the keyboard does not cover the window. One window may open another.
   Render it only while it is open. Keep Cancel from closing it while saving.
+- **ConfirmDialog** asks before anything is deleted for good. A refusal shows
+  inside it.
+- **Menu** holds a row's extra actions behind one More button, so each row has
+  one main action.
+- **ErrorSummary** lists what to fix at the top of a form, each line a link to
+  its field.
+- **AmountInput** is a peso amount, and **SwitchSetting** a labelled on or off.
+- **useLeaveWarning** asks before unsaved edits are lost. `confirmLeave` is for
+  a button that leaves without a link.
 - **PageHeader** holds the title, one line of help and the page's actions.
 - **Tabs** sit under the header. `useTab` keeps the selected tab in the address
   and leaves every other setting there alone.
