@@ -770,10 +770,20 @@ export interface CreateStockMovementInput {
   quantity: number;
   recordedByStaffMemberId?: string | null;
   reason?: string | null;
+  // The deliveries of this item on the open day that the person has seen. When
+  // it is sent and there is another one, nothing is saved and the answer is a
+  // StockMovementLikelyRepeat.
+  seenDeliveryIds?: string[];
+  // The open day that the person sees. When another day is open, nothing is
+  // saved and the answer is 409 OTHER_DAY_OPEN.
+  businessDate?: string;
 }
 
 // The corrected values in full. Quantity 0 means the entry should not count.
-export type CorrectStockMovementInput = CreateStockMovementInput;
+export type CorrectStockMovementInput = Omit<
+  CreateStockMovementInput,
+  'seenDeliveryIds' | 'businessDate'
+>;
 
 export interface StockMovementListItem extends StockMovement {
   itemName: string;
@@ -785,6 +795,34 @@ export interface StockMovementListItem extends StockMovement {
 export interface StockMovementList {
   businessDay: CurrentOpenBusinessDay;
   movements: StockMovementListItem[];
+}
+
+export interface StockMovementLikelyRepeat {
+  reason: 'LIKELY_REPEAT';
+  repeats: StockMovementListItem[];
+}
+
+export interface StockMovementHistoryQuery {
+  from?: string;
+  to?: string;
+  inventoryItemId?: string;
+  type?: MovementType;
+  page?: number;
+}
+
+export interface StockMovementHistoryEntry extends StockMovementListItem {
+  // Its business day is open now, which includes a day that was opened again.
+  canCorrect: boolean;
+  // The entries it replaced, newest first. No total uses them.
+  replaced: StockMovementListItem[];
+}
+
+export interface StockMovementHistory {
+  entries: StockMovementHistoryEntry[];
+  page: number;
+  pageSize: number;
+  totalEntries: number;
+  totalPages: number;
 }
 
 export type RestockStatus =

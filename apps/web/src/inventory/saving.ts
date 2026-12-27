@@ -60,3 +60,31 @@ export function useSaveId() {
     },
   };
 }
+
+/**
+ * The open day that was on the screen when the person began an entry. The page
+ * can load another day before the save, so this is the day that is sent. The
+ * server then refuses it, and the person hears about the new day first.
+ */
+export function useTypedForDay(dayOnScreen: string | null) {
+  const ref = useRef<string | null>(null);
+  return {
+    /** Call with the whole form after each change. An empty form has no day. */
+    typed: (draft: object) => {
+      // The type always has a value.
+      const hasText = Object.entries(draft).some(
+        ([field, value]) => field !== 'type' && value !== '',
+      );
+      ref.current = hasText ? (ref.current ?? dayOnScreen) : null;
+    },
+    current: () => (ref.current ??= dayOnScreen) ?? undefined,
+    /** The person was told that this day is open, so the entry is now for it. */
+    remember: (openBusinessDate: string | undefined) => {
+      ref.current = openBusinessDate ?? null;
+    },
+    /** After a save. */
+    forget: () => {
+      ref.current = null;
+    },
+  };
+}

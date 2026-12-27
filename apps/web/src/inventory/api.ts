@@ -11,6 +11,8 @@ import type {
   RestockStatusResult,
   StockLevel,
   StockCategorySummary,
+  StockMovementHistory,
+  StockMovementHistoryQuery,
   StockMovementList,
   StockMovementListItem,
   SubmitStockCountInput,
@@ -50,6 +52,10 @@ export class InventoryApiError extends Error {
     readonly field?: string,
     readonly reason?: string,
     readonly savedId?: string,
+    /** With LIKELY_REPEAT: the deliveries that are already there. */
+    readonly repeats?: StockMovementListItem[],
+    /** With OTHER_DAY_OPEN: the day that is open now. */
+    readonly openBusinessDate?: string,
   ) {
     super(messages[0] ?? 'Inventory request failed');
   }
@@ -69,13 +75,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let field: string | undefined;
     let reason: string | undefined;
     let savedId: string | undefined;
+    let repeats: StockMovementListItem[] | undefined;
+    let openBusinessDate: string | undefined;
     try {
       const body = (await response.json()) as {
         message?: unknown;
         field?: unknown;
         reason?: unknown;
-        savedId?: unknown;
         code?: unknown;
+        savedId?: unknown;
+        repeats?: unknown;
+        openBusinessDate?: unknown;
       };
       if (Array.isArray(body.message)) {
         messages = body.message.filter(
@@ -89,6 +99,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       const why = body.reason ?? body.code;
       reason = typeof why === 'string' ? why : undefined;
       savedId = typeof body.savedId === 'string' ? body.savedId : undefined;
+      repeats = Array.isArray(body.repeats)
+        ? (body.repeats as StockMovementListItem[])
+        : undefined;
+      openBusinessDate =
+        typeof body.openBusinessDate === 'string'
+          ? body.openBusinessDate
+          : undefined;
     } catch {
       // Keep the generic message when the server does not return JSON.
     }
@@ -98,6 +115,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       field,
       reason,
       savedId,
+      repeats,
+      openBusinessDate,
     );
   }
 
@@ -225,6 +244,17 @@ export function submitStockCount(
 
 export function listStockMovements(): Promise<StockMovementList> {
   return request('/inventory/movements');
+}
+
+export function getStockMovementHistory(
+  query: StockMovementHistoryQuery,
+): Promise<StockMovementHistory> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined) params.set(key, String(value));
+  }
+  const search = params.size > 0 ? `?${params.toString()}` : '';
+  return request(`/inventory/movements/history${search}`);
 }
 
 export function createStockMovement(

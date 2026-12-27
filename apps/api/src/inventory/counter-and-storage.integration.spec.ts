@@ -845,21 +845,23 @@ describeWithDatabase('Counter and storage against Postgres', () => {
 
       const report = async () =>
         cupRow(await reconciliation.getReportForTradingDay(day));
-      openDay = day;
-      await moveAt(at(0, '21:30'), MovementType.DELIVERY, 50);
-      openDay = null;
-      expect(await report()).toMatchObject({
-        expectedQty: 100,
-        actualQty: 150,
-        varianceQty: 50,
-      });
+      const saved = { expectedQty: 100, actualQty: 150, varianceQty: 50 };
+      expect(await report()).toMatchObject(saved);
 
       await reopen(day);
+      await moveAt(at(0, '21:30'), MovementType.DELIVERY, 50);
       expect(await report()).toMatchObject({
         deliveriesQty: 50,
         expectedQty: 150,
         varianceQty: 0,
       });
+
+      // Closed without a new closing, so the report still has the first one.
+      await prisma.tradingDay.update({
+        where: { id: day.id },
+        data: { status: TradingDayStatus.CLOSED },
+      });
+      expect(await report()).toMatchObject(saved);
     });
 
     it('counts a delivery added late once, not again on the next day', async () => {

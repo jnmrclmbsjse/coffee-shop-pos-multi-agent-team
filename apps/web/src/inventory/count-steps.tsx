@@ -496,8 +496,8 @@ export function MissingAnswersDialog({
       {group('Storage not counted', onlyStorageMissing)}
       {group('Counter not counted', onlyCounterMissing)}
       <p>
-        Counts you add later are for the time of this count
-        {countedAt && ` (${countedAt})`}, not for the time you add them.
+        If you add a count later, enter what was there at{' '}
+        {countedAt ?? 'the time of this count'}.
       </p>
     </Dialog>
   );
