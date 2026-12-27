@@ -99,7 +99,7 @@ describe('StaffCredentialDialog', () => {
     expect(within(dialog).queryByLabelText('New password')).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText('New PIN')).not.toBeInTheDocument();
     expect(dialog).not.toHaveTextContent(' exact password ');
-    expect(dialog).toHaveTextContent('Sessions already signed in were not ended');
+    expect(dialog).toHaveTextContent('Tills signed in with this account are signed out at their next action.');
   });
 
   it('updates only the PIN and omits the blank password', async () => {

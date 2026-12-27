@@ -421,10 +421,10 @@ test('password only: the new password signs in, the old one stops working, and t
     dialog(page).getByRole('heading', { name: 'Password replaced' }),
   ).toBeVisible();
   await expect(dialog(page)).toContainText(fixture.username);
-  // The result names the credential without restating it. The note about open
-  // sessions is from before ADR 0022 and changes with the Staff page.
+  // The result names the credential without restating it, and says what happens
+  // to open sessions (ADR 0022).
   await expect(dialog(page)).toContainText(
-    'Sessions already signed in were not ended.',
+    'Tills signed in with this account are signed out at their next action.',
   );
   await expect(dialog(page)).not.toContainText(/signed out everywhere/i);
   await expectCredentialsConcealed(page, {
