@@ -24,6 +24,7 @@ import {
   TradingDayService,
 } from '../trading-day/trading-day.service';
 import { SubmitStockCountDto } from './inventory.dto';
+import { saveOnce } from './stock-save-replay';
 
 const submittedCountInclude = {
   lines: {
@@ -35,9 +36,62 @@ const submittedCountInclude = {
   },
 } satisfies Prisma.StockCountInclude;
 
+// A retry is compared with what the first try sent. For a correction that means
+// telling its own lines from the ones carried over from the corrected count.
+const replayedCountInclude = {
+  ...submittedCountInclude,
+  corrects: { select: { lines: true } },
+} satisfies Prisma.StockCountInclude;
+
+type ReplayedStockCountRecord = Prisma.StockCountGetPayload<{
+  include: typeof replayedCountInclude;
+}>;
+
 type SubmittedStockCountRecord = Prisma.StockCountGetPayload<{
   include: typeof submittedCountInclude;
 }>;
+
+/**
+ * The opening sheet holds critical items, plus every cup and lid compared with
+ * sales: the comparison has no starting point without an opening count.
+ */
+const openingSheetItem = {
+  OR: [{ critical: true }, { reconciled: true }],
+} satisfies Prisma.InventoryItemWhereInput;
+
+function isSameCount(
+  stored: ReplayedStockCountRecord,
+  input: SubmitStockCountDto,
+): boolean {
+  // What this request would store: its own lines, then the untouched lines of
+  // the count it corrects.
+  const expected = new Map(
+    [...(stored.corrects?.lines ?? []), ...input.lines].map((line) => [
+      line.inventoryItemId,
+      line,
+    ]),
+  );
+  return (
+    stored.phase ===
+      (input.phase === 'open'
+        ? PrismaStockCountPhase.OPEN
+        : PrismaStockCountPhase.CLOSE) &&
+    stored.submittedByStaffMemberId === input.submittedByStaffMemberId &&
+    stored.shiftLeadStaffMemberId === (input.shiftLeadStaffMemberId ?? null) &&
+    stored.correctsStockCountId === (input.correctsStockCountId ?? null) &&
+    stored.notes === (input.notes ?? null) &&
+    stored.lines.length === expected.size &&
+    stored.lines.every((line) => {
+      const match = expected.get(line.inventoryItemId);
+      return (
+        match !== undefined &&
+        line.quantity === (match.quantity ?? null) &&
+        line.level === (match.level ?? null) &&
+        line.notes === (match.notes ?? null)
+      );
+    })
+  );
+}
 
 @Injectable()
 export class StockCountsService {
@@ -65,6 +119,22 @@ export class StockCountsService {
   }
 
   async submit(input: SubmitStockCountDto): Promise<SubmittedStockCount> {
+    const count = await saveOnce(
+      input.clientGeneratedId,
+      (clientGeneratedId) =>
+        this.prisma.stockCount.findUnique({
+          where: { clientGeneratedId },
+          include: replayedCountInclude,
+        }),
+      (stored) => isSameCount(stored, input),
+      () => this.save(input),
+    );
+    return this.toSubmittedCount(count);
+  }
+
+  private async save(
+    input: SubmitStockCountDto,
+  ): Promise<SubmittedStockCountRecord> {
     const openDay = await this.requireOpenDay();
     this.validateLineValues(input);
 
@@ -94,6 +164,7 @@ export class StockCountsService {
             id: true,
             active: true,
             critical: true,
+            reconciled: true,
             countMethod: true,
           },
         }),
@@ -116,7 +187,7 @@ export class StockCountsService {
         if (
           item === undefined ||
           !item.active ||
-          (input.phase === 'open' && !item.critical)
+          (input.phase === 'open' && !item.critical && !item.reconciled)
         ) {
           throw new BadRequestException(
             `Inventory item ${line.inventoryItemId} is not on the ${input.phase} count sheet`,
@@ -139,6 +210,8 @@ export class StockCountsService {
       // day, location, and phase, and only the latest count in a chain may be
       // corrected: correcting an older one would fork the chain.
       let correctsStockCountId: string | null = null;
+      let carriedLines: Prisma.StockCountLineUncheckedCreateWithoutStockCountInput[] =
+        [];
       if (input.correctsStockCountId) {
         const [target, existingCorrection] = await Promise.all([
           transaction.stockCount.findFirst({
@@ -148,6 +221,14 @@ export class StockCountsService {
               businessDate: true,
               locationId: true,
               phase: true,
+              lines: {
+                select: {
+                  inventoryItemId: true,
+                  quantity: true,
+                  level: true,
+                  notes: true,
+                },
+              },
             },
           }),
           transaction.stockCount.findFirst({
@@ -171,10 +252,16 @@ export class StockCountsService {
           );
         }
         correctsStockCountId = target.id;
+        // Readers use only the latest count in a chain, so an item left out of
+        // the correction must come along or it would read as never counted.
+        carriedLines = target.lines.filter(
+          (line) => !itemById.has(line.inventoryItemId),
+        );
       }
 
-      const count = await transaction.stockCount.create({
+      return transaction.stockCount.create({
         data: {
+          clientGeneratedId: input.clientGeneratedId ?? null,
           locationId: openDay.locationId,
           businessDate: openDay.businessDate,
           phase: this.toPrismaPhase(input.phase),
@@ -185,18 +272,19 @@ export class StockCountsService {
           notes: input.notes ?? null,
           correctsStockCountId,
           lines: {
-            create: input.lines.map((line) => ({
-              inventoryItemId: line.inventoryItemId,
-              quantity: line.quantity ?? null,
-              level: line.level ?? null,
-              notes: line.notes ?? null,
-            })),
+            create: [
+              ...input.lines.map((line) => ({
+                inventoryItemId: line.inventoryItemId,
+                quantity: line.quantity ?? null,
+                level: line.level ?? null,
+                notes: line.notes ?? null,
+              })),
+              ...carriedLines,
+            ],
           },
         },
         include: submittedCountInclude,
       });
-
-      return this.toSubmittedCount(count);
     }).catch((error: unknown) => this.rethrowCorrectionConflict(error));
   }
 
@@ -216,7 +304,7 @@ export class StockCountsService {
       this.prisma.inventoryItem.findMany({
         where: {
           active: true,
-          ...(phase === 'open' ? { critical: true } : {}),
+          ...(phase === 'open' ? openingSheetItem : {}),
         },
         // Category first so the sheet can be rendered in category groups;
         // the previous ordering is preserved within each group.

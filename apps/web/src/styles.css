@@ -8387,6 +8387,57 @@ textarea {
   letter-spacing: -0.01em;
 }
 
+.staff-inventory-screen:focus {
+  outline: none;
+}
+
+.staff-movement-table-section .staff-inventory-message,
+.staff-inventory-message:has(+ .staff-inventory-blocking) {
+  margin-bottom: var(--space-4);
+}
+
+.staff-movement-corrected > td {
+  color: var(--ink-soft);
+}
+
+.staff-movement-corrected strong,
+.staff-movement-corrected .staff-number-cell {
+  font-weight: 400;
+}
+
+.staff-movement-corrected .staff-number-cell {
+  text-decoration: line-through;
+}
+
+.staff-movement-corrected .ui-badge {
+  display: block;
+  width: fit-content;
+  margin-top: var(--space-1);
+}
+
+.staff-movement-correction,
+.staff-count-draft {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+.staff-count-draft {
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.staff-count-draft p {
+  margin: 0;
+}
+
+.staff-count-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .staff-inventory-table-wrap {
   max-width: 100%;
   overflow-x: auto;
