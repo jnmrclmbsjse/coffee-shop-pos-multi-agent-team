@@ -257,9 +257,63 @@ describeWithDatabase('Repeating a save through the running API', () => {
       ).map((line) => [line.variantNameSnapshot, line.quantity]),
     );
 
+  /**
+   * Runs `work` while the commit of any new row of this test in `table` fails.
+   * Statements succeed, so only the commit decides what is kept.
+   */
+  async function whileCommitFails(
+    table: string,
+    work: () => Promise<void>,
+  ): Promise<void> {
+    const [column, value] = {
+      cash_movements: ['trading_day_id', openDayId],
+      journal_deposits: ['ledger_id', ledgerId],
+      journal_withdrawals: ['ledger_id', ledgerId],
+      sales: ['trading_day_id', openDayId],
+      staff_compensation_adjustments: ['staff_member_id', staffId],
+      staff_compensation_entries: ['staff_member_id', staffId],
+    }[table]!;
+    const name = `retry_fail_commit_${tag}`;
+    try {
+      await prisma.$executeRawUnsafe(
+        `CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS
+         $$ BEGIN RAISE EXCEPTION 'commit refused by the test'; END $$`,
+      );
+      await prisma.$executeRawUnsafe(
+        `CREATE CONSTRAINT TRIGGER ${name} AFTER INSERT ON ${table}
+         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+         WHEN (NEW.${column} = '${value}') EXECUTE FUNCTION ${name}()`,
+      );
+      await work();
+    } finally {
+      await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${name}() CASCADE`);
+    }
+  }
+
+  async function expectNothingKeptByAFailedCommit(
+    table: string,
+    path: string,
+    request: Record<string, unknown>,
+    requestId: string,
+    count: () => Promise<number>,
+    expectedCount = 1,
+  ): Promise<void> {
+    await whileCommitFails(table, async () => {
+      expect((await post(path, request)).status).toBe(500);
+    });
+    expect(
+      await prisma.clientRequest.findUnique({ where: { id: requestId } }),
+    ).toBeNull();
+    expect(await count()).toBe(0);
+
+    expect((await post(path, request)).status).toBe(201);
+    expect(await count()).toBe(expectedCount);
+  }
+
   /** Every save that takes an ID and adds one new record. */
   const saves: Array<{
     name: string;
+    table: string;
     path: string;
     body: Record<string, unknown>;
     /** Each one alone makes the request a different save. */
@@ -269,6 +323,7 @@ describeWithDatabase('Repeating a save through the running API', () => {
   }> = [
     {
       name: 'a cash movement',
+      table: 'cash_movements',
       path: '/trading-day/cash-movements',
       body: { kind: 'CASH_OUT', amountCents: 500, description: 'Bank run' },
       changes: [
@@ -282,6 +337,7 @@ describeWithDatabase('Repeating a save through the running API', () => {
     },
     {
       name: 'an expense',
+      table: 'cash_movements',
       path: '/trading-day/cash-movements',
       body: {
         kind: 'EXPENSE',
@@ -304,6 +360,7 @@ describeWithDatabase('Repeating a save through the running API', () => {
     },
     {
       name: 'a journal withdrawal',
+      table: 'journal_withdrawals',
       path: `/journal/ledgers/${ledgerId}/withdrawals`,
       body: { withdrawnOn: '2097-03-02', amountCents: 700, note: 'Rent' },
       changes: [
@@ -316,6 +373,7 @@ describeWithDatabase('Repeating a save through the running API', () => {
     },
     {
       name: 'a journal deposit',
+      table: 'journal_deposits',
       path: `/journal/ledgers/${ledgerId}/deposits`,
       body: { businessDate: '2097-03-01', amountCents: 700 },
       changes: [
@@ -328,6 +386,7 @@ describeWithDatabase('Repeating a save through the running API', () => {
     },
     {
       name: 'a pay adjustment',
+      table: 'staff_compensation_adjustments',
       path: '/compensation/adjustments',
       body: {
         staffMemberId: staffId,
@@ -350,6 +409,7 @@ describeWithDatabase('Repeating a save through the running API', () => {
     },
     {
       name: 'a pay entry with a load allowance',
+      table: 'staff_compensation_entries',
       path: '/compensation/entries',
       body: {
         staffMemberId: staffId,
@@ -374,7 +434,7 @@ describeWithDatabase('Repeating a save through the running API', () => {
     },
   ];
 
-  describe.each(saves)('$name', ({ path, otherPath, body, changes, count }) => {
+  describe.each(saves)('$name', ({ table, path, otherPath, body, changes, count }) => {
     it('is saved once when the same request is sent again', async () => {
       const request = { ...body, clientGeneratedId: newId() };
       const first = await post(path, request);
@@ -406,6 +466,12 @@ describeWithDatabase('Repeating a save through the running API', () => {
       if (otherPath) expect(await post(otherPath, request)).toEqual(reused);
       expect(await count()).toBe(1);
     });
+
+    it('keeps neither the ID nor the record when the commit fails', async () => {
+      const id = newId();
+      const request = { ...body, clientGeneratedId: id };
+      await expectNothingKeptByAFailedCommit(table, path, request, id, count);
+    });
   });
 
   it('still adds two records for two saves without a request ID', async () => {
@@ -433,14 +499,29 @@ describeWithDatabase('Repeating a save through the running API', () => {
       productVariantId: mochaId,
       requestId,
     });
-    expect(
-      await post(`/journal/ledgers/${ledgerId}/withdrawals`, {
-        withdrawnOn: '2097-03-02',
-        amountCents: 700,
-        clientGeneratedId: requestId,
-      }),
-    ).toEqual(reused);
+    const path = `/journal/ledgers/${ledgerId}/withdrawals`;
+    const withdrawal = { withdrawnOn: '2097-03-02', amountCents: 700 };
+    const reply = await post(path, {
+      ...withdrawal,
+      clientGeneratedId: requestId,
+    });
+    expect(reply).toEqual(reused);
+    // The saved record is an order here, so its ID would mislead this page.
+    expect(reply.body).not.toHaveProperty('savedId');
     expect(await prisma.journalWithdrawal.count({ where: { ledgerId } })).toBe(0);
+  });
+
+  it('names the saved record when the same kind of save had other content', async () => {
+    const path = `/journal/ledgers/${ledgerId}/withdrawals`;
+    const request = {
+      withdrawnOn: '2097-03-02',
+      amountCents: 700,
+      clientGeneratedId: newId(),
+    };
+    const saved = await post(path, request);
+    const reply = await post(path, { ...request, amountCents: 701 });
+    expect(reply).toEqual(reused);
+    expect(reply.body.savedId).toBe(saved.body.id);
   });
 
   it('frees the request ID when the save itself was refused', async () => {
@@ -528,6 +609,52 @@ describeWithDatabase('Repeating a save through the running API', () => {
       expect(await post(path, request)).toEqual(removed);
     });
 
+    it('keeps neither the ID nor any day when the commit fails', async () => {
+      const id = newId();
+      await expectNothingKeptByAFailedCommit(
+        'journal_deposits',
+        path,
+        { deposits, clientGeneratedId: id },
+        id,
+        () => prisma.journalDeposit.count({ where: { ledgerId } }),
+        3,
+      );
+    });
+
+    it('never answers with a deposit that another save made', async () => {
+      const request = { deposits, clientGeneratedId: newId() };
+      const first = await post(path, request);
+      await send('DELETE', `/journal/deposits/${first.body[0].id}`);
+      const again = await post(`/journal/ledgers/${ledgerId}/deposits`, {
+        businessDate: CLOSED_DATES[0],
+        amountCents: 999,
+        clientGeneratedId: newId(),
+      });
+      expect(again.status).toBe(201);
+
+      expect(await post(path, request)).toEqual(removed);
+      expect(await prisma.journalDeposit.count({ where: { ledgerId } })).toBe(3);
+    });
+
+    it('answers a repeat with its own deposits after one moved to another day', async () => {
+      const request = {
+        deposits: deposits.slice(0, 2),
+        clientGeneratedId: newId(),
+      };
+      const first = await post(path, request);
+      const moved = await send(
+        'PATCH',
+        `/journal/deposits/${first.body[1].id}`,
+        { businessDate: CLOSED_DATES[2], amountCents: 555 },
+      );
+      expect(moved.status).toBe(200);
+
+      expect(await post(path, request)).toEqual({
+        status: 201,
+        body: [first.body[0], moved.body],
+      });
+    });
+
     it('refuses a request ID inside a row', async () => {
       const reply = await post(path, {
         deposits: [{ ...deposits[0], clientGeneratedId: newId() }],
@@ -571,6 +698,30 @@ describeWithDatabase('Repeating a save through the running API', () => {
         await prisma.cashMovement.count({ where: { tradingDayId: openDayId } }),
       ).toBe(3);
     });
+  });
+
+  it('reads the IDs of a repeated cash movement in upper or lower case', async () => {
+    const path = '/trading-day/cash-movements';
+    const movement = {
+      kind: 'CASH_IN',
+      amountCents: 500,
+      description: 'Change',
+      recordedByStaffMemberId: staffId.toUpperCase(),
+      clientGeneratedId: randomUUID(),
+    };
+    const saved = await post(path, movement);
+    expect(saved.status).toBe(201);
+    expect(await post(path, movement)).toEqual(saved);
+
+    const correction = {
+      ...movement,
+      amountCents: 300,
+      clientGeneratedId: randomUUID(),
+    };
+    const target = `${path}/${saved.body.id.toUpperCase()}/amendments`;
+    const corrected = await post(target, correction);
+    expect(corrected.status).toBe(201);
+    expect(await post(target, correction)).toEqual(corrected);
   });
 
   it('answers a repeated cash movement after its recorder left the shop', async () => {
@@ -718,6 +869,24 @@ describeWithDatabase('Repeating a save through the running API', () => {
       });
     });
 
+    it.each(['increment', 'decrement'])(
+      'frees the request ID when the %s was refused',
+      async (step) => {
+        const order = await startOrder(3);
+        const requestId = newId();
+
+        const reply = await post(
+          `/orders/${order.clientGeneratedId}/lines/${randomUUID()}/${step}`,
+          { requestId },
+        );
+
+        expect(reply.status).toBe(404);
+        expect(
+          await prisma.clientRequest.count({ where: { id: requestId } }),
+        ).toBe(0);
+      },
+    );
+
     it('keeps accepting steps without a body or an ID', async () => {
       const order = await startOrder(3);
       const line = `/orders/${order.clientGeneratedId}/lines/${order.lines[0].id}`;
@@ -761,6 +930,17 @@ describeWithDatabase('Repeating a save through the running API', () => {
       }
       expect(await quantities(request.clientGeneratedId)).toEqual({ Latte: 1 });
       expect(await prisma.sale.count({ where: { tradingDayId: openDayId } })).toBe(1);
+    });
+
+    it('keeps neither the ID nor the order when the commit fails', async () => {
+      const request = first();
+      await expectNothingKeptByAFailedCommit(
+        'sales',
+        '/orders',
+        request,
+        request.requestId,
+        () => prisma.sale.count({ where: { tradingDayId: openDayId } }),
+      );
     });
 
     it('refuses another item for an order that already started', async () => {
