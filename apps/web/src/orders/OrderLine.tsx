@@ -32,14 +32,12 @@ function details(line: LineItem): ReactNode[] {
 
 export function OrderLine({
   line,
-  busy,
   locked,
   onDecrease,
   onIncrease,
   onEdit,
 }: {
   line: LineItem;
-  busy: boolean;
   /** A completed order can be read, not changed. */
   locked: boolean;
   onDecrease: () => void;
@@ -56,7 +54,6 @@ export function OrderLine({
           aria-label={`Decrease ${line.productNameSnapshot} quantity`}
           aria-describedby={upsizeNeedsQuantity ? helpId : undefined}
           disabled={locked || upsizeNeedsQuantity}
-          busy={busy}
           onClick={onDecrease}
         >
           −
@@ -65,7 +62,6 @@ export function OrderLine({
         <Button
           aria-label={`Increase ${line.productNameSnapshot} quantity`}
           disabled={locked}
-          busy={busy}
           onClick={onIncrease}
         >
           +
@@ -95,10 +91,7 @@ export function OrderLine({
           <button
             type="button"
             aria-label={`Edit ${lineName(line)}`}
-            aria-disabled={busy || undefined}
-            onClick={() => {
-              if (!busy) onEdit();
-            }}
+            onClick={onEdit}
           />
         )}
       </div>

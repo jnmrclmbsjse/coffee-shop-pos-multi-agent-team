@@ -138,11 +138,12 @@ test('OrderLine_WithLongNote_ShowsWholeNote', async ({ page }) => {
 
 /** J1: a five-item order, changed, parked, resumed and charged. */
 test('TakeOrder_WithFiveItems_ChargesTheRightAmount', async ({ page }) => {
-  await order(page).getByRole('textbox', { name: /Customer name/ }).fill('Mina');
   for (const index of [0, 1, 2, 3, 4]) {
     await add(page, index, '16oz');
     await expect(order(page).getByRole('article')).toHaveCount(index + 1);
   }
+  // Leaving the name field saves it, and the tap that leaves it still counts.
+  await order(page).getByRole('textbox', { name: /Customer name/ }).fill('Mina');
   await line(page, 1).getByRole('button', { name: /^Increase/ }).tap();
   await expect(line(page, 1)).toContainText('₱129.00 each');
 

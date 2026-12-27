@@ -53,6 +53,16 @@ function newClientGeneratedId(): string {
   return globalThis.crypto.randomUUID();
 }
 
+/** The order in the panel. A queued change keeps the one it was tapped on. */
+interface Draft {
+  clientId: string;
+  order: Order | null;
+}
+
+function newDraft(): Draft {
+  return { clientId: newClientGeneratedId(), order: null };
+}
+
 function orderErrorMessage(error: unknown): string {
   return error instanceof OrderCaptureApiError
     ? error.message
@@ -75,15 +85,19 @@ export function TakeOrderPage() {
   const completionInFlightRef = useRef(false);
   const completionIdRef = useRef<string | null>(null);
   const voidClientGeneratedIdRef = useRef<string | null>(null);
-  const [clientGeneratedId, setClientGeneratedId] = useState(
-    newClientGeneratedId,
-  );
+  // Queued changes read these, because they can run before the page renders.
+  const draftRef = useRef<Draft | null>(null);
+  const customerNameRef = useRef('');
+  const serviceTypeRef = useRef(ServiceType.DINE_IN);
+  const changesRef = useRef<Promise<unknown>>(Promise.resolve());
+  const togglingRef = useRef(new Set<string>());
   const [categories, setCategories] = useState<CatalogCategorySummary[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [parkedOrders, setParkedOrders] = useState<Order[]>([]);
-  const [order, setOrder] = useState<Order | null>(null);
-  const [customerName, setCustomerName] = useState('');
-  const [serviceType, setServiceType] = useState(ServiceType.DINE_IN);
+  const [order, setOrderState] = useState<Order | null>(null);
+  const [customerName, setCustomerNameState] = useState('');
+  const [serviceType, setServiceTypeState] = useState(ServiceType.DINE_IN);
+  const [unsavedLines, setUnsavedLines] = useState(0);
   const [editedLineId, setEditedLineId] = useState<string | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [openWindow, setOpenWindow] = useState<OrderWindow>(null);
@@ -96,6 +110,20 @@ export function TakeOrderPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   if (deviceIdRef.current === null) deviceIdRef.current = getDeviceId();
+  draftRef.current ??= newDraft();
+
+  const setOrder = (next: Order | null) => {
+    draftRef.current!.order = next;
+    setOrderState(next);
+  };
+  const setCustomerName = (next: string) => {
+    customerNameRef.current = next;
+    setCustomerNameState(next);
+  };
+  const setServiceType = (next: ServiceType) => {
+    serviceTypeRef.current = next;
+    setServiceTypeState(next);
+  };
 
   useEffect(() => {
     document.title = 'Take Order · UCM Coffee Studio';
@@ -138,6 +166,7 @@ export function TakeOrderPage() {
   }, [loadWorkspace]);
 
   const clearDraft = (reuseClientId: boolean) => {
+    if (!reuseClientId) draftRef.current = newDraft();
     setOrder(null);
     setCustomerName('');
     setServiceType(ServiceType.DINE_IN);
@@ -147,7 +176,6 @@ export function TakeOrderPage() {
     setSettlementError(null);
     completionIdRef.current = null;
     voidClientGeneratedIdRef.current = null;
-    if (!reuseClientId) setClientGeneratedId(newClientGeneratedId());
   };
 
   const removeFromParkedList = (orderId: string) => {
@@ -156,74 +184,101 @@ export function TakeOrderPage() {
     );
   };
 
-  const runOrderMutation = async (
-    key: string,
-    mutation: () => Promise<Order | null>,
+  /**
+   * Saves changes one at a time, in the order they were tapped, so a fast tap
+   * waits its turn instead of being dropped. `change` gets the order as the
+   * changes before it left it, and returns undefined when nothing is left to do.
+   */
+  const queueChange = (
+    change: (draft: Draft) => Promise<Order | null> | undefined,
     reportError: (message: string) => void = setErrorMessage,
-  ) => {
-    if (pendingAction !== null) return;
-    setPendingAction(key);
+  ): Promise<boolean> => {
+    const draft = draftRef.current!;
     setErrorMessage(null);
     setMessage(null);
-    try {
-      const result = await mutation();
-      if (result === null) {
-        if (order) removeFromParkedList(order.id);
-        clearDraft(true);
-        setMessage('Empty order discarded.');
-      } else {
+    const run = async () => {
+      if (draft.order && draft.order.status !== OrderStatus.PARKED) return false;
+      const before = draft.order;
+      try {
+        const saving = change(draft);
+        if (!saving) return true;
+        const result = await saving;
+        draft.order = result;
+        // The order may have been parked while its name was saving.
+        if (draftRef.current !== draft) return true;
+        if (result === null) {
+          if (before) removeFromParkedList(before.id);
+          clearDraft(true);
+          setMessage('Empty order discarded.');
+          return true;
+        }
+        // Keep a name that is still being typed.
+        if (customerNameRef.current.trim() === (before?.customerName ?? '')) {
+          setCustomerName(result.customerName ?? '');
+        }
         setOrder(result);
-        setCustomerName(result.customerName ?? '');
         setServiceType(result.serviceType);
+        return true;
+      } catch (error) {
+        reportError(orderErrorMessage(error));
+        return false;
       }
-      return result;
-    } catch (error) {
-      reportError(orderErrorMessage(error));
-      return undefined;
+    };
+    const result = changesRef.current.then(run);
+    changesRef.current = result;
+    return result;
+  };
+
+  /** Park and Charge wait for these, because they change the amount due. */
+  const queueLineChange = async (
+    ...change: Parameters<typeof queueChange>
+  ): Promise<boolean> => {
+    setUnsavedLines((count) => count + 1);
+    try {
+      return await queueChange(...change);
     } finally {
-      setPendingAction(null);
+      setUnsavedLines((count) => count - 1);
     }
   };
 
-  const addVariant = async (productVariantId: string) => {
+  const addVariant = (productVariantId: string) => {
     const input = { productVariantId };
-    await runOrderMutation('add-line', () =>
-      order
-        ? addOrderLine(order.clientGeneratedId, input)
+    void queueLineChange(({ clientId, order: current }) =>
+      current
+        ? addOrderLine(current.clientGeneratedId, input)
         : createOrder({
             ...input,
-            clientGeneratedId,
+            clientGeneratedId: clientId,
             deviceId: deviceIdRef.current!,
-            customerName: customerName.trim() || null,
-            serviceType,
+            customerName: customerNameRef.current.trim() || null,
+            serviceType: serviceTypeRef.current,
           }),
     );
   };
 
-  const saveCustomerName = async () => {
-    const normalized = customerName.trim();
-    if (!order || normalized === (order.customerName ?? '')) return;
-    await runOrderMutation('order-header', () =>
-      updateOrder(order.clientGeneratedId, {
-        customerName: normalized || null,
-      }),
-    );
+  const saveCustomerName = () => {
+    const name = customerName.trim();
+    if (name === (order?.customerName ?? '')) return;
+    void queueChange(({ order: current }) => {
+      if (!current || name === (current.customerName ?? '')) return undefined;
+      return updateOrder(current.clientGeneratedId, { customerName: name || null });
+    });
   };
 
-  const chooseServiceType = async (nextServiceType: ServiceType) => {
-    if (nextServiceType === serviceType) return;
-    if (!order) {
-      setServiceType(nextServiceType);
-      return;
-    }
-    await runOrderMutation('order-header', () =>
-      updateOrder(order.clientGeneratedId, { serviceType: nextServiceType }),
-    );
+  const chooseServiceType = (nextServiceType: ServiceType) => {
+    void queueChange(({ order: current }) => {
+      if (!current) {
+        setServiceType(nextServiceType);
+        return undefined;
+      }
+      if (current.serviceType === nextServiceType) return undefined;
+      return updateOrder(current.clientGeneratedId, { serviceType: nextServiceType });
+    });
   };
 
   const toggleAvailability = async (product: Product) => {
-    if (pendingAction !== null) return;
-    setPendingAction(`availability-${product.id}`);
+    if (togglingRef.current.has(product.id)) return;
+    togglingRef.current.add(product.id);
     setErrorMessage(null);
     try {
       const updated = await updateProductAvailability(
@@ -241,36 +296,42 @@ export function TakeOrderPage() {
     } catch {
       setErrorMessage('Availability could not be changed. Try again.');
     } finally {
-      setPendingAction(null);
+      togglingRef.current.delete(product.id);
     }
   };
 
-  const increaseLine = (line: LineItem) => {
-    if (!order) return;
-    void runOrderMutation(`increment-${line.id}`, () =>
-      incrementOrderLine(order.clientGeneratedId, line.id),
+  const increaseLine = ({ id }: LineItem) => {
+    void queueLineChange(({ order: current }) =>
+      current?.lines.some((line) => line.id === id)
+        ? incrementOrderLine(current.clientGeneratedId, id)
+        : undefined,
     );
   };
 
-  const decreaseLine = (line: LineItem) => {
-    if (!order) return;
-    void runOrderMutation(`decrement-${line.id}`, () =>
-      decrementOrderLine(order.clientGeneratedId, line.id),
-    );
+  const decreaseLine = ({ id }: LineItem) => {
+    void queueLineChange(({ order: current }) => {
+      const line = current?.lines.find((candidate) => candidate.id === id);
+      const upsizeNeedsQuantity =
+        line && line.quantity > 1 && line.freeUpsizeCount >= line.quantity;
+      if (!current || !line || upsizeNeedsQuantity) return undefined;
+      return decrementOrderLine(current.clientGeneratedId, id);
+    });
   };
 
   /** Runs from the "Edit item" window, which stays open when it fails. */
   const changeEditedLine = async (
     mutation: (orderId: string, lineId: string) => Promise<Order | null>,
   ) => {
-    if (!order || !editedLineId) return;
+    if (!editedLineId) return;
     setEditError(null);
-    const result = await runOrderMutation(
-      'edit-line',
-      () => mutation(order.clientGeneratedId, editedLineId),
+    setPendingAction('edit-line');
+    const saved = await queueLineChange(
+      ({ order: current }) =>
+        current ? mutation(current.clientGeneratedId, editedLineId) : undefined,
       setEditError,
     );
-    if (result !== undefined) setEditedLineId(null);
+    setPendingAction(null);
+    if (saved) setEditedLineId(null);
   };
 
   const parkCurrentOrder = async () => {
@@ -282,6 +343,8 @@ export function TakeOrderPage() {
     clearDraft(false);
     setMessage(`Order #${order.dayOrderNumber} parked.`);
     try {
+      // The customer name may still be saving.
+      await changesRef.current;
       setParkedOrders(await listParkedOrders());
     } catch {
       setErrorMessage('The order was parked, but the parked list could not be refreshed.');
@@ -304,7 +367,7 @@ export function TakeOrderPage() {
         return;
       }
       completionIdRef.current = null;
-      setClientGeneratedId(current.clientGeneratedId);
+      draftRef.current = { clientId: current.clientGeneratedId, order: current };
       setOrder(current);
       setCustomerName(current.customerName ?? '');
       setServiceType(current.serviceType);
@@ -351,6 +414,7 @@ export function TakeOrderPage() {
     setPendingAction('complete-order');
     setSettlementError(null);
     try {
+      await changesRef.current;
       completionIdRef.current ??= newClientGeneratedId();
       const completed = await completeOrder(order.clientGeneratedId, {
         ...input,
@@ -467,9 +531,8 @@ export function TakeOrderPage() {
       <ProductList
         categories={categories}
         products={products}
-        busy={pendingAction !== null}
         canAdd={order?.status !== OrderStatus.COMPLETED}
-        onAdd={(variantId) => void addVariant(variantId)}
+        onAdd={addVariant}
         onToggleAvailability={(product) => void toggleAvailability(product)}
         messages={
           <div className="take-order-messages">
@@ -489,14 +552,14 @@ export function TakeOrderPage() {
       <OrderPanel
         order={order}
         isVoid={voidRecord !== null}
-        busy={pendingAction !== null}
+        busy={pendingAction !== null || unsavedLines > 0}
         headingRef={orderHeadingRef}
         customerName={customerName}
         serviceType={serviceType}
         parkedCount={otherParkedOrders.length}
         onCustomerNameChange={setCustomerName}
-        onCustomerNameSave={() => void saveCustomerName()}
-        onServiceTypeChange={(next) => void chooseServiceType(next)}
+        onCustomerNameSave={saveCustomerName}
+        onServiceTypeChange={chooseServiceType}
         onDecrease={decreaseLine}
         onIncrease={increaseLine}
         onEdit={(line) => {

@@ -669,6 +669,21 @@ test.describe('Lines', () => {
     await expect(orderLines(page)).toHaveCount(2);
   });
 
+  test('AddItem_WhenTappedFast_LosesNoTap', async ({ page }) => {
+    await signInAndOpenTakeOrder(page);
+    await searchFor(page, catalog.products.espresso.name);
+    const size = sizeButton(page, catalog.products.espresso.name, 'Regular');
+    // The mouse does not wait for the button to be ready, and nor do fingers.
+    const box = (await size.boundingBox())!;
+    for (let tap = 0; tap < 3; tap += 1) {
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    }
+
+    await expect(orderLines(page).getByLabel('Quantity 3')).toBeVisible();
+    expect(readOrders()).toHaveLength(1);
+    expect(readOrders()[0].lines[0].quantity).toBe(3);
+  });
+
   test('quantity can be increased, decreased, and the last unit removes the line', async ({
     page,
   }) => {

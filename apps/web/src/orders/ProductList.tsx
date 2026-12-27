@@ -9,14 +9,12 @@ const SIZES_PER_ROW = 3;
 function ProductCard({
   product,
   editingSoldOut,
-  busy,
   canAdd,
   onAdd,
   onToggleAvailability,
 }: {
   product: Product;
   editingSoldOut: boolean;
-  busy: boolean;
   canAdd: boolean;
   onAdd: (productVariantId: string) => void;
   onToggleAvailability: (product: Product) => void;
@@ -35,10 +33,7 @@ function ProductCard({
             className="take-order-sold-out-switch"
             aria-checked={!product.available}
             aria-label={`Sold out: ${product.name}`}
-            aria-disabled={busy || undefined}
-            onClick={() => {
-              if (!busy) onToggleAvailability(product);
-            }}
+            onClick={() => onToggleAvailability(product)}
           >
             Sold out
             <span aria-hidden="true" />
@@ -64,7 +59,6 @@ function ProductCard({
             key={variant.id}
             large
             className="take-order-size"
-            busy={busy}
             disabled={!product.available || editingSoldOut || !canAdd}
             onClick={() => onAdd(variant.id)}
           >
@@ -80,7 +74,6 @@ function ProductCard({
 export function ProductList({
   categories,
   products,
-  busy,
   canAdd,
   onAdd,
   onToggleAvailability,
@@ -88,7 +81,6 @@ export function ProductList({
 }: {
   categories: CatalogCategorySummary[];
   products: Product[];
-  busy: boolean;
   canAdd: boolean;
   onAdd: (productVariantId: string) => void;
   onToggleAvailability: (product: Product) => void;
@@ -201,7 +193,6 @@ export function ProductList({
                     key={product.id}
                     product={product}
                     editingSoldOut={editingSoldOut}
-                    busy={busy}
                     canAdd={canAdd}
                     onAdd={onAdd}
                     onToggleAvailability={onToggleAvailability}

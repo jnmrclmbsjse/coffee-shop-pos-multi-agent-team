@@ -513,6 +513,96 @@ describe('Take Order workspace', () => {
     expect(screen.getByRole('button', { name: 'Resume order #9' })).toBeDisabled();
   });
 
+  /** A server reply the test releases by hand. */
+  function held<T>() {
+    let release!: (value: T) => void;
+    const promise = new Promise<T>((resolve) => {
+      release = resolve;
+    });
+    return { promise, release };
+  }
+
+  it('AddItem_WhenTappedFast_SavesEveryTap', async () => {
+    const created = held<Order>();
+    mocks.createOrder.mockReturnValueOnce(created.promise);
+    const quantity = (count: number) =>
+      order([line('30000000-0000-4000-8000-000000000001', 'Signature Latte', { quantity: count })]);
+    mocks.addOrderLine
+      .mockResolvedValueOnce(quantity(2))
+      .mockResolvedValueOnce(quantity(3));
+    renderPage();
+    const card = (await screen.findByRole('heading', { name: 'Signature Latte' })).closest('article')!;
+    const size = within(card).getByRole('button', { name: /M.*₱150$/ });
+    await userEvent.tripleClick(size);
+    expect(mocks.createOrder).toHaveBeenCalledTimes(1);
+
+    created.release(quantity(1));
+    expect(await screen.findByLabelText('Quantity 3')).toBeInTheDocument();
+    expect(mocks.createOrder).toHaveBeenCalledTimes(1);
+    expect(mocks.addOrderLine).toHaveBeenCalledTimes(2);
+  });
+
+  it('ChangeQuantity_WhenTappedFast_StopsWhenTheLineIsGone', async () => {
+    const initial = await startOrder(order([
+      line('30000000-0000-4000-8000-000000000001', 'Signature Latte', { quantity: 2 }),
+    ]));
+    mocks.decrementOrderLine
+      .mockResolvedValueOnce(order([{ ...initial.lines[0]!, quantity: 1 }]))
+      .mockResolvedValueOnce(null);
+    await userEvent.tripleClick(
+      screen.getByRole('button', { name: 'Decrease Signature Latte quantity' }),
+    );
+    expect(await screen.findByText('Order is empty')).toBeInTheDocument();
+    expect(mocks.decrementOrderLine).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('CustomerName_WhileSaving_BlocksNoButton', async () => {
+    const initial = await startOrder();
+    const named = held<Order>();
+    mocks.updateOrder.mockReset();
+    mocks.updateOrder.mockReturnValueOnce(named.promise);
+    mocks.addOrderLine.mockResolvedValueOnce({
+      ...order([{ ...initial.lines[0]!, quantity: 2 }]),
+      customerName: 'Mina',
+    });
+    await userEvent.type(screen.getByRole('textbox', { name: /Customer name/ }), 'Mina');
+    // Tapping a size leaves the name field, which saves the name.
+    const card = screen.getAllByRole('heading', { name: 'Signature Latte' })[0]!.closest('article')!;
+    await userEvent.click(within(card).getByRole('button', { name: /M.*₱150$/ }));
+    named.release({ ...initial, customerName: 'Mina' });
+    expect(await screen.findByLabelText('Quantity 2')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Customer name/ })).toHaveValue('Mina');
+  });
+
+  it('Park_WhileTheNameSaves_ParksAndKeepsTheNextOrderEmpty', async () => {
+    const initial = await startOrder();
+    const named = held<Order>();
+    mocks.updateOrder.mockReset();
+    mocks.updateOrder.mockReturnValueOnce(named.promise);
+    mocks.listParkedOrders.mockResolvedValue([{ ...initial, customerName: 'Mina' }]);
+    await userEvent.type(screen.getByRole('textbox', { name: /Customer name/ }), 'Mina');
+    await userEvent.click(screen.getByRole('button', { name: 'Park' }));
+    expect(screen.getByRole('heading', { name: 'New order' })).toBeInTheDocument();
+
+    named.release({ ...initial, customerName: 'Mina' });
+    expect(await screen.findByRole('button', { name: 'Parked (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'New order' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Customer name/ })).toHaveValue('');
+  });
+
+  it('CustomerName_TypedWhileAnItemSaves_IsKept', async () => {
+    const initial = await startOrder();
+    const added = held<Order>();
+    mocks.addOrderLine.mockReturnValueOnce(added.promise);
+    const card = screen.getAllByRole('heading', { name: 'Signature Latte' })[0]!.closest('article')!;
+    await userEvent.click(within(card).getByRole('button', { name: /M.*₱150$/ }));
+    await userEvent.type(screen.getByRole('textbox', { name: /Customer name/ }), 'Mi');
+    added.release(order([{ ...initial.lines[0]!, quantity: 2 }]));
+    expect(await screen.findByLabelText('Quantity 2')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Customer name/ })).toHaveValue('Mi');
+  });
+
   it('ErrorMessage_WhenDismissed_GoesAway', async () => {
     mocks.createOrder.mockRejectedValueOnce(new Error('offline'));
     renderPage();

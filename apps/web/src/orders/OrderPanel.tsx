@@ -123,7 +123,6 @@ export function OrderPanel({
             <OrderLine
               key={line.id}
               line={line}
-              busy={busy}
               locked={completed}
               onDecrease={() => onDecrease(line)}
               onIncrease={() => onIncrease(line)}
