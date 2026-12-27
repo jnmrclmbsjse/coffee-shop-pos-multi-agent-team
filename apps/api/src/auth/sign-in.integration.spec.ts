@@ -1,7 +1,9 @@
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
+import { text } from 'node:stream/consumers';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -119,20 +121,26 @@ describeWithDatabase('Signing in through the running API', () => {
       .find((cookie) => cookie.startsWith(`${name}=`))!;
   }
 
-  function runScript(
+  /** Must not block: the API under test runs in this process. */
+  async function runScript(
     script: string,
     { args = [] as string[], input = '', env = {} as NodeJS.ProcessEnv } = {},
   ) {
-    return spawnSync(
+    const child = spawn(
       process.execPath,
       ['-r', 'ts-node/register', script, ...args],
       {
         cwd: resolve(__dirname, '../..'),
-        encoding: 'utf8',
-        input,
         env: { ...process.env, DATABASE_URL: testDatabaseUrl, ...env },
       },
     );
+    child.stdin.end(input);
+    const [stdout, stderr, [status]] = await Promise.all([
+      text(child.stdout),
+      text(child.stderr),
+      once(child, 'close') as Promise<[number | null]>,
+    ]);
+    return { status, stdout, stderr };
   }
 
   function sessionStatus(cookie: string): Promise<number> {
@@ -472,7 +480,7 @@ describeWithDatabase('Signing in through the running API', () => {
 
   it('refuses to seed a live shop that already has accounts', async () => {
     const user = await account(Role.ADMIN, 'live');
-    const seed = runScript('prisma/seed.ts', {
+    const seed = await runScript('prisma/seed.ts', {
       env: {
         NODE_ENV: 'production',
         SEED_ADMIN_USERNAME: user.username,
@@ -493,7 +501,7 @@ describeWithDatabase('Signing in through the running API', () => {
   }, 60_000);
 
   it('leaves nothing behind when seeding fails halfway', async () => {
-    const seed = runScript('prisma/seed.ts', {
+    const seed = await runScript('prisma/seed.ts', {
       env: {
         SEED_ADMIN_USERNAME: `halfway_${tag}`,
         SEED_ADMIN_DISPLAY_NAME: 'Halfway',
@@ -525,18 +533,18 @@ describeWithDatabase('Signing in through the running API', () => {
     const signIn = (password: string) =>
       send('/auth/login', { username: admin.username, password });
 
-    const short = reset(admin.username, 'too short');
+    const short = await reset(admin.username, 'too short');
     expect(short.status).toBe(1);
     expect(short.stderr).toContain('at least 12 characters');
     for (const username of [`nobody_${tag}`, staff.username]) {
-      const unknown = reset(username, 'a brand new password');
+      const unknown = await reset(username, 'a brand new password');
       expect(unknown.status).toBe(1);
       expect(unknown.stderr).toContain('There is no administrator');
     }
     const beforeReset = await signIn(PASSWORD);
     expect(beforeReset.status).toBe(201);
 
-    const replaced = reset(admin.username.toUpperCase(), 'a brand new password\n');
+    const replaced = await reset(admin.username.toUpperCase(), 'a brand new password\n');
     expect(replaced.stderr).toBe('');
     expect(replaced.status).toBe(0);
     expect(replaced.stdout).not.toContain('a brand new password');
