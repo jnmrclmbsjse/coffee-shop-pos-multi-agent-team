@@ -332,7 +332,7 @@ export function seedShopCategory(tag: string): {
     });
     const productNames = [];
     for (let index = 1; index <= 17; index += 1) {
-      const name = 'Drink ' + String(index).padStart(2, '0') + ' ' + tag;
+      const name = 'Drink ' + String(index).padStart(2, '0') + ' ' + tag.slice(-4);
       await prisma.product.create({
         data: {
           sku: 'E2E-197-SHOP-' + index + '-' + tag,

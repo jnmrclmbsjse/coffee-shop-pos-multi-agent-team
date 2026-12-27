@@ -233,6 +233,18 @@ async function startOrder(nextOrder = order()) {
   return nextOrder;
 }
 
+function orderLine(name: string): HTMLElement {
+  return screen
+    .getAllByRole('heading', { name })
+    .at(-1)!
+    .closest('article')!;
+}
+
+async function openEditWindow(name = 'Signature Latte') {
+  await userEvent.click(screen.getByRole('button', { name: `Edit ${name}, M` }));
+  return screen.getByRole('dialog', { name: `Edit ${name}, M` });
+}
+
 beforeEach(() => {
   mocks.businessDay = {
     isOpen: true,
@@ -300,7 +312,7 @@ describe('Take Order workspace', () => {
     expect(screen.getByText('Editing sold out')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
     // The order can still be parked and charged.
-    expect(screen.getByRole('button', { name: /^Park/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Park' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Charge ₱150.00' })).toBeEnabled();
   });
 
@@ -318,6 +330,7 @@ describe('Take Order workspace', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Decrease Signature Latte quantity' }));
     expect(await screen.findByLabelText('Quantity 1')).toBeInTheDocument();
 
+    await openEditWindow();
     await userEvent.click(screen.getByRole('button', { name: 'Remove Signature Latte' }));
     expect(await screen.findByText('Order is empty')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'New order' })).toBeInTheDocument();
@@ -345,13 +358,13 @@ describe('Take Order workspace', () => {
     );
 
     const firstLine = screen.getAllByRole('heading', { name: 'Signature Latte' }).at(-1)!.closest('article')!;
-    await userEvent.click(within(firstLine).getByRole('button', { name: 'Preferences' }));
+    await openEditWindow();
     await userEvent.click(screen.getByRole('checkbox', { name: 'Sweeter' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save line' }));
 
-    await waitFor(() => expect(within(firstLine).getByText('Sweeter')).toBeInTheDocument());
+    await waitFor(() => expect(within(firstLine).getByText(/Sweeter/)).toBeInTheDocument());
     const secondLine = screen.getAllByRole('heading', { name: 'Mocha' }).at(-1)!.closest('article')!;
-    expect(within(secondLine).queryByText('Sweeter')).not.toBeInTheDocument();
+    expect(within(secondLine).queryByText(/Sweeter/)).not.toBeInTheDocument();
   });
 
   it('applies a discount only to the selected line', async () => {
@@ -364,7 +377,7 @@ describe('Take Order workspace', () => {
     });
 
     const firstLine = screen.getAllByRole('heading', { name: 'Signature Latte' }).at(-1)!.closest('article')!;
-    await userEvent.click(within(firstLine).getByRole('button', { name: 'Discount' }));
+    await openEditWindow();
     await userEvent.click(screen.getByRole('radio', { name: 'PWD' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save line' }));
 
@@ -379,8 +392,9 @@ describe('Take Order workspace', () => {
     });
     await startOrder(order([ineligible]));
 
-    expect(screen.getByRole('button', { name: 'Free upsize' })).toBeDisabled();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await openEditWindow('Milk Chocolate');
+    expect(screen.getByRole('radio', { name: 'PWD' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Free upsize count' })).not.toBeInTheDocument();
   });
 
   it('renders server totals in the required deduction order without a negative zero', async () => {
@@ -394,11 +408,11 @@ describe('Take Order workspace', () => {
     });
     await startOrder(order([pricedLine]));
 
-    const totals = screen.getByText('Pre-discount subtotal').closest('dl')!;
+    const totals = screen.getByText('Subtotal').closest('dl')!;
     expect([...totals.querySelectorAll('dt')].map((node) => node.textContent)).toEqual([
-      'Pre-discount subtotal',
+      'Subtotal',
       'Free upsize',
-      'Line discounts',
+      'Discounts',
       'Amount due',
     ]);
     expect(totals).toHaveTextContent('₱150.00');
@@ -406,6 +420,97 @@ describe('Take Order workspace', () => {
     expect(totals).toHaveTextContent('−₱24.00');
     expect(totals).toHaveTextContent('₱96.00');
     expect(totals).not.toHaveTextContent('−₱0.00');
+  });
+
+  it('EditItem_WhenSaved_SendsAllChangesOnce', async () => {
+    const initial = await startOrder(order([
+      line('30000000-0000-4000-8000-000000000001', 'Signature Latte', { quantity: 2 }),
+    ]));
+    mocks.updateOrderLine.mockImplementationOnce(async (_orderId, _lineId, input) =>
+      order([{ ...initial.lines[0]!, ...input }]),
+    );
+    const dialog = await openEditWindow();
+    expect(within(dialog).getByRole('heading', { name: 'Edit Signature Latte, M' })).toHaveFocus();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Less ice' }));
+    await userEvent.type(screen.getByLabelText(/Preparation note/), ' Extra hot ');
+    await userEvent.click(screen.getByRole('radio', { name: 'Senior' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Increase free upsize count' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save line' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(mocks.updateOrderLine).toHaveBeenCalledTimes(1);
+    expect(mocks.updateOrderLine).toHaveBeenCalledWith(
+      initial.clientGeneratedId,
+      initial.lines[0]!.id,
+      {
+        preferences: ['LESS_ICE'],
+        preferenceNote: 'Extra hot',
+        discountKind: LineDiscountKind.SENIOR,
+        freeUpsizeCount: 1,
+      },
+    );
+    expect(orderLine('Signature Latte')).toHaveTextContent('Note: Extra hot');
+    expect(screen.getByRole('button', { name: 'Edit Signature Latte, M' })).toHaveFocus();
+  });
+
+  it('EditItem_WhenNothingChanged_ClosesWithoutSaving', async () => {
+    await startOrder();
+    await openEditWindow();
+    await userEvent.click(screen.getByRole('button', { name: 'Save line' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mocks.updateOrderLine).not.toHaveBeenCalled();
+  });
+
+  it('EditItem_WhenSaveFails_KeepsEdits', async () => {
+    await startOrder();
+    mocks.updateOrderLine.mockRejectedValueOnce(new Error('offline'));
+    const dialog = await openEditWindow();
+    await userEvent.type(screen.getByLabelText(/Preparation note/), 'Extra hot');
+    await userEvent.click(screen.getByRole('radio', { name: 'PWD' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save line' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('could not be saved');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByLabelText(/Preparation note/)).toHaveValue('Extra hot');
+    expect(screen.getByRole('radio', { name: 'PWD' })).toBeChecked();
+  });
+
+  it('DecreaseQuantity_WhenUpsizeNeedsIt_StaysDisabled', async () => {
+    await startOrder(order([
+      line('30000000-0000-4000-8000-000000000001', 'Signature Latte', {
+        quantity: 2,
+        freeUpsizeCount: 2,
+        freeUpsizeCents: cents(6_000),
+      }),
+    ]));
+    const decrease = screen.getByRole('button', { name: 'Decrease Signature Latte quantity' });
+    expect(decrease).toBeDisabled();
+    expect(decrease).toHaveAccessibleDescription(
+      'Reduce the free upsize count before reducing quantity.',
+    );
+  });
+
+  it('ResumedOrder_WithOtherCashier_ShowsItsOwnCashier', async () => {
+    const parked = { ...order(), cashierNameSnapshot: 'Mara' };
+    mocks.listParkedOrders.mockResolvedValue([parked]);
+    mocks.getOrder.mockResolvedValue(parked);
+    renderPage();
+    expect(await screen.findByText('Cashier: Set on first item')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Parked (1)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Resume order #12' }));
+    expect(await screen.findByText('Cashier: Mara')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Order #12' })).toHaveFocus();
+  });
+
+  it('ParkedWindow_WhileAnOrderIsOpen_SaysWhyResumeIsUnavailable', async () => {
+    mocks.listParkedOrders.mockResolvedValue([{ ...order(), id: 'other', dayOrderNumber: 9 }]);
+    await startOrder();
+    await userEvent.click(screen.getByRole('button', { name: 'Parked (1)' }));
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
+      'Park the current order before resuming another.',
+    );
+    expect(screen.getByRole('button', { name: 'Resume order #9' })).toBeDisabled();
   });
 
   it('ErrorMessage_WhenDismissed_GoesAway', async () => {
@@ -438,8 +543,7 @@ describe('Take Order workspace', () => {
   it('shows no cashier as a supported order attribution', async () => {
     await startOrder(order());
 
-    const cashier = screen.getByText('Cashier').closest('p')!;
-    expect(cashier).toHaveTextContent('No cashier');
+    expect(screen.getByText('Cashier: No cashier')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -652,7 +756,8 @@ describe('Take Order workspace', () => {
     async function resumeParkedOrder() {
       mocks.listParkedOrders.mockResolvedValue([order()]);
       renderPage();
-      await userEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Parked (1)' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Resume order #12' }));
     }
 
     it('drops a resumed order from the parked list once it is paid', async () => {
@@ -666,7 +771,7 @@ describe('Take Order workspace', () => {
       await userEvent.click(within(dialog).getByRole('button', { name: 'Start new order' }));
 
       await waitFor(() =>
-        expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument(),
+        expect(screen.getByRole('button', { name: 'Parked (0)' })).toBeDisabled(),
       );
     });
 
@@ -677,7 +782,7 @@ describe('Take Order workspace', () => {
       expect(
         await screen.findByText('Order #12 was already charged. Do not collect payment for it again. Check Order history.'),
       ).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Resume/ })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /^Charge/ })).toBeDisabled();
     });
 
@@ -688,7 +793,7 @@ describe('Take Order workspace', () => {
       expect(
         await screen.findByText('Order #12 could not be opened. Check the connection and try again.'),
       ).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /^Resume/ })).toBeEnabled();
     });
 
     it('warns the cashier when the server says the order was already paid', async () => {

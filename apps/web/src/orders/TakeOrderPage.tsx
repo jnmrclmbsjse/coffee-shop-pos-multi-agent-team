@@ -3,12 +3,9 @@ import {
   useEffect,
   useRef,
   useState,
-  type FormEvent,
 } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  LineDiscountKind,
-  LinePreference,
   OrderStatus,
   ServiceType,
   type CatalogCategorySummary,
@@ -16,7 +13,6 @@ import {
   type LineItem,
   type Order,
   type Product,
-  type UpdateOrderLineInput,
 } from '@coffee-shop/shared';
 import { getDeviceId } from '../auth/device';
 import {
@@ -24,7 +20,6 @@ import {
   listProducts,
   updateProductAvailability,
 } from '../catalog/api';
-import { formatPeso } from '../catalog/money';
 import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
 import {
   addOrderLine,
@@ -45,24 +40,14 @@ import {
   CompletedOrderDialog,
   VoidOrderDialog,
 } from './OrderSettlementDialogs';
+import { EditItemDialog } from './EditItemDialog';
+import { OrderPanel } from './OrderPanel';
+import { ParkedOrdersDialog } from './ParkedOrdersDialog';
 import { ProductList } from './ProductList';
-import { Button } from '../ui/Button';
-import { linePreferenceLabel } from '../reporting/orderHistoryFormat';
+import { Button, buttonClass } from '../ui/Button';
 import './take-order.css';
 
-type EditorKind = 'preferences' | 'discount' | 'upsize';
-type SettlementDialog = 'charge' | 'completed' | 'void' | null;
-
-interface EditorState {
-  kind: EditorKind;
-  lineId: string;
-}
-
-const DISCOUNT_LABELS: Record<LineDiscountKind, string> = {
-  [LineDiscountKind.NONE]: 'None',
-  [LineDiscountKind.PWD]: 'PWD',
-  [LineDiscountKind.SENIOR]: 'Senior',
-};
+type OrderWindow = 'charge' | 'completed' | 'void' | 'parked' | null;
 
 function newClientGeneratedId(): string {
   return globalThis.crypto.randomUUID();
@@ -79,236 +64,6 @@ function alreadyPaidMessage(order: Order): string {
   return `Order #${order.dayOrderNumber} was already charged. Do not collect payment for it again. Check Order history.`;
 }
 
-function deduction(cents: number): string {
-  return cents === 0 ? formatPeso(0) : `−${formatPeso(cents)}`;
-}
-
-function itemCount(order: Order): number {
-  return order.lines.reduce((total, line) => total + line.quantity, 0);
-}
-
-function lineName(line: LineItem): string {
-  return `${line.productNameSnapshot}, ${line.variantNameSnapshot}`;
-}
-
-function LineEditor({
-  kind,
-  line,
-  isSaving,
-  onClose,
-  onSave,
-}: {
-  kind: EditorKind;
-  line: LineItem;
-  isSaving: boolean;
-  onClose: () => void;
-  onSave: (input: UpdateOrderLineInput) => Promise<void>;
-}) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const [preferences, setPreferences] = useState<LinePreference[]>(
-    line.preferences,
-  );
-  const [note, setNote] = useState(line.preferenceNote ?? '');
-  const [discountKind, setDiscountKind] = useState(line.discountKind);
-  const [freeUpsizeCount, setFreeUpsizeCount] = useState(
-    line.freeUpsizeCount,
-  );
-  const trimmedNoteLength = note.trim().length;
-  const title =
-    kind === 'preferences'
-      ? `Preferences for ${lineName(line)}`
-      : kind === 'discount'
-        ? `Discount for ${lineName(line)}`
-        : `Free upsize for ${lineName(line)}`;
-
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    dialogRef.current?.querySelector<HTMLElement>('button, input, textarea')?.focus();
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !isSaving) onClose();
-    };
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [isSaving, onClose]);
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (kind === 'preferences') {
-      if (trimmedNoteLength > 255) return;
-      void onSave({
-        preferences,
-        preferenceNote: note.trim() || null,
-      });
-    } else if (kind === 'discount') {
-      void onSave({ discountKind });
-    } else {
-      void onSave({ freeUpsizeCount });
-    }
-  };
-
-  const togglePreference = (preference: LinePreference) => {
-    setPreferences((current) =>
-      current.includes(preference)
-        ? current.filter((value) => value !== preference)
-        : [...current, preference],
-    );
-  };
-
-  return (
-    <div className="order-dialog-backdrop" role="presentation">
-      <div
-        ref={dialogRef}
-        className="order-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="order-editor-title"
-      >
-        <form onSubmit={submit}>
-          <header className="order-dialog-header">
-            <div>
-              <span>
-                {kind === 'upsize' ? 'Promotion' : 'Line customization'}
-              </span>
-              <h2 id="order-editor-title">{title}</h2>
-            </div>
-            <button type="button" onClick={onClose} disabled={isSaving}>
-              Close
-            </button>
-          </header>
-
-          {kind === 'preferences' && (
-            <div className="order-dialog-body">
-              <fieldset className="order-choice-fieldset">
-                <legend>Choose any that apply</legend>
-                <div className="order-check-grid">
-                  {Object.values(LinePreference).map((preference) => (
-                    <label key={preference}>
-                      <input
-                        type="checkbox"
-                        checked={preferences.includes(preference)}
-                        onChange={() => togglePreference(preference)}
-                      />
-                      <span>{linePreferenceLabel(preference)}</span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-              {preferences.includes(LinePreference.SWEETER) &&
-                preferences.includes(LinePreference.LESS_SWEET) && (
-                  <p className="order-editor-note">
-                    Sweeter and Less sweet are both selected. This combination
-                    will be saved as requested.
-                  </p>
-                )}
-              <label className="order-field" htmlFor="preference-note">
-                <span>Preparation note (optional)</span>
-                <textarea
-                  id="preference-note"
-                  value={note}
-                  rows={4}
-                  aria-invalid={trimmedNoteLength > 255}
-                  aria-describedby="preference-note-count preference-note-error"
-                  onChange={(event) => setNote(event.target.value)}
-                />
-              </label>
-              <p
-                id="preference-note-count"
-                className="order-character-count"
-                aria-live="polite"
-              >
-                {trimmedNoteLength} / 255 characters
-              </p>
-              {trimmedNoteLength > 255 && (
-                <p id="preference-note-error" className="order-field-error" role="alert">
-                  Shorten the note to 255 characters or fewer.
-                </p>
-              )}
-            </div>
-          )}
-
-          {kind === 'discount' && (
-            <div className="order-dialog-body">
-              <fieldset className="order-choice-fieldset">
-                <legend>Apply to this line only</legend>
-                <div className="order-radio-stack">
-                  {Object.values(LineDiscountKind).map((discount) => (
-                    <label key={discount}>
-                      <input
-                        type="radio"
-                        name="line-discount"
-                        value={discount}
-                        checked={discountKind === discount}
-                        onChange={() => setDiscountKind(discount)}
-                      />
-                      <span>{DISCOUNT_LABELS[discount]}</span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-              <p className="order-editor-note">
-                PWD and Senior are recorded without customer ID details. The
-                server returns the discount amount for this line.
-              </p>
-            </div>
-          )}
-
-          {kind === 'upsize' && (
-            <div className="order-dialog-body">
-              <p className="order-editor-note is-promotion">
-                This promotion belongs to this eligible line and is shown
-                separately from PWD or Senior discount.
-              </p>
-              <div className="order-upsize-stepper" role="group" aria-label="Free upsize count">
-                <button
-                  type="button"
-                  aria-label="Decrease free upsize count"
-                  disabled={freeUpsizeCount === 0}
-                  onClick={() => setFreeUpsizeCount((count) => count - 1)}
-                >
-                  −
-                </button>
-                <output aria-live="polite">
-                  <strong>{freeUpsizeCount}</strong>
-                  <span>of {line.quantity} drinks</span>
-                </output>
-                <button
-                  type="button"
-                  aria-label="Increase free upsize count"
-                  disabled={freeUpsizeCount === line.quantity}
-                  onClick={() => setFreeUpsizeCount((count) => count + 1)}
-                >
-                  +
-                </button>
-              </div>
-              <p className="order-editor-note">
-                Choose from zero through this line’s quantity. The saved value
-                is returned by the server with updated totals.
-              </p>
-            </div>
-          )}
-
-          <footer className="order-dialog-actions">
-            <button type="button" onClick={onClose} disabled={isSaving}>
-              Cancel
-            </button>
-            <button
-              className="is-primary"
-              type="submit"
-              disabled={isSaving || (kind === 'preferences' && trimmedNoteLength > 255)}
-            >
-              {isSaving ? 'Saving…' : 'Save line'}
-            </button>
-          </footer>
-        </form>
-      </div>
-    </div>
-  );
-}
-
 export function TakeOrderPage() {
   const {
     businessDay,
@@ -316,6 +71,7 @@ export function TakeOrderPage() {
     retryBusinessDay,
   } = useStaffWorkspaceBusinessDay();
   const deviceIdRef = useRef<string | null>(null);
+  const orderHeadingRef = useRef<HTMLHeadingElement>(null);
   const completionInFlightRef = useRef(false);
   const completionIdRef = useRef<string | null>(null);
   const voidClientGeneratedIdRef = useRef<string | null>(null);
@@ -328,9 +84,9 @@ export function TakeOrderPage() {
   const [order, setOrder] = useState<Order | null>(null);
   const [customerName, setCustomerName] = useState('');
   const [serviceType, setServiceType] = useState(ServiceType.DINE_IN);
-  const [editor, setEditor] = useState<EditorState | null>(null);
-  const [settlementDialog, setSettlementDialog] =
-    useState<SettlementDialog>(null);
+  const [editedLineId, setEditedLineId] = useState<string | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [openWindow, setOpenWindow] = useState<OrderWindow>(null);
   const [voidRecord, setVoidRecord] = useState<Order | null>(null);
   const [settlementError, setSettlementError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -385,8 +141,8 @@ export function TakeOrderPage() {
     setOrder(null);
     setCustomerName('');
     setServiceType(ServiceType.DINE_IN);
-    setEditor(null);
-    setSettlementDialog(null);
+    setEditedLineId(null);
+    setOpenWindow(null);
     setVoidRecord(null);
     setSettlementError(null);
     completionIdRef.current = null;
@@ -403,7 +159,7 @@ export function TakeOrderPage() {
   const runOrderMutation = async (
     key: string,
     mutation: () => Promise<Order | null>,
-    successMessage?: string,
+    reportError: (message: string) => void = setErrorMessage,
   ) => {
     if (pendingAction !== null) return;
     setPendingAction(key);
@@ -419,11 +175,10 @@ export function TakeOrderPage() {
         setOrder(result);
         setCustomerName(result.customerName ?? '');
         setServiceType(result.serviceType);
-        if (successMessage) setMessage(successMessage);
       }
       return result;
     } catch (error) {
-      setErrorMessage(orderErrorMessage(error));
+      reportError(orderErrorMessage(error));
       return undefined;
     } finally {
       setPendingAction(null);
@@ -490,26 +245,32 @@ export function TakeOrderPage() {
     }
   };
 
-  const changeLine = async (
-    action: 'increment' | 'decrement' | 'remove',
-    line: LineItem,
-  ) => {
+  const increaseLine = (line: LineItem) => {
     if (!order) return;
-    const operation =
-      action === 'increment'
-        ? () => incrementOrderLine(order.clientGeneratedId, line.id)
-        : action === 'decrement'
-          ? () => decrementOrderLine(order.clientGeneratedId, line.id)
-          : () => removeOrderLine(order.clientGeneratedId, line.id);
-    await runOrderMutation(`${action}-${line.id}`, operation);
+    void runOrderMutation(`increment-${line.id}`, () =>
+      incrementOrderLine(order.clientGeneratedId, line.id),
+    );
   };
 
-  const saveLineEditor = async (input: UpdateOrderLineInput) => {
-    if (!order || !editor) return;
-    const result = await runOrderMutation('line-editor', () =>
-      updateOrderLine(order.clientGeneratedId, editor.lineId, input),
+  const decreaseLine = (line: LineItem) => {
+    if (!order) return;
+    void runOrderMutation(`decrement-${line.id}`, () =>
+      decrementOrderLine(order.clientGeneratedId, line.id),
     );
-    if (result) setEditor(null);
+  };
+
+  /** Runs from the "Edit item" window, which stays open when it fails. */
+  const changeEditedLine = async (
+    mutation: (orderId: string, lineId: string) => Promise<Order | null>,
+  ) => {
+    if (!order || !editedLineId) return;
+    setEditError(null);
+    const result = await runOrderMutation(
+      'edit-line',
+      () => mutation(order.clientGeneratedId, editedLineId),
+      setEditError,
+    );
+    if (result !== undefined) setEditedLineId(null);
   };
 
   const parkCurrentOrder = async () => {
@@ -547,6 +308,7 @@ export function TakeOrderPage() {
       setOrder(current);
       setCustomerName(current.customerName ?? '');
       setServiceType(current.serviceType);
+      setOpenWindow(null);
       setMessage(`${label} resumed.`);
     } catch (error) {
       if (error instanceof OrderCaptureApiError && error.status === 404) {
@@ -569,7 +331,7 @@ export function TakeOrderPage() {
       if (current.status === OrderStatus.PARKED) return false;
       setOrder(current);
       removeFromParkedList(current.id);
-      setSettlementDialog(null);
+      setOpenWindow(null);
       setErrorMessage(alreadyPaidMessage(current));
       return true;
     } catch {
@@ -598,7 +360,7 @@ export function TakeOrderPage() {
       setOrder(completed);
       setCustomerName(completed.customerName ?? '');
       setServiceType(completed.serviceType);
-      setSettlementDialog('completed');
+      setOpenWindow('completed');
       setMessage(`Order #${completed.dayOrderNumber} completed.`);
     } catch (error) {
       const alreadyPaid =
@@ -626,7 +388,7 @@ export function TakeOrderPage() {
         voidReason: reason,
       });
       setVoidRecord(correction);
-      setSettlementDialog('completed');
+      setOpenWindow('completed');
       setMessage(
         `Order #${order.dayOrderNumber} marked void. Enter a new order for any correction.`,
       );
@@ -649,7 +411,7 @@ export function TakeOrderPage() {
         <div>
           <h1>Business day could not be checked</h1>
           <p>Check the connection before starting an order.</p>
-          <button type="button" onClick={retryBusinessDay}>Try again</button>
+          <Button kind="primary" onClick={retryBusinessDay}>Try again</Button>
         </div>
       </main>
     );
@@ -675,7 +437,9 @@ export function TakeOrderPage() {
           <p>
             An order cannot be started until today’s business day is open.
           </p>
-          <Link to="/pos/open">Open business day</Link>
+          <Link className={buttonClass('primary')} to="/pos/open">
+            Open business day
+          </Link>
         </div>
       </main>
     );
@@ -687,15 +451,13 @@ export function TakeOrderPage() {
         <div>
           <h1>Take Order could not be loaded</h1>
           <p>Check the connection, then reload the catalog and parked orders.</p>
-          <button type="button" onClick={() => void loadWorkspace()}>Try again</button>
+          <Button kind="primary" onClick={() => void loadWorkspace()}>Try again</Button>
         </div>
       </main>
     );
   }
 
-  const activeEditorLine = editor
-    ? order?.lines.find((line) => line.id === editor.lineId) ?? null
-    : null;
+  const editedLine = order?.lines.find((line) => line.id === editedLineId);
   const otherParkedOrders = parkedOrders.filter(
     (parkedOrder) => parkedOrder.id !== order?.id,
   );
@@ -714,7 +476,7 @@ export function TakeOrderPage() {
             <div aria-live="polite" aria-atomic="true">
               {message && <p className="take-order-message">{message}</p>}
             </div>
-            {errorMessage && (
+            {errorMessage && openWindow !== 'parked' && (
               <div className="take-order-error">
                 <p role="alert">{errorMessage}</p>
                 <Button onClick={() => setErrorMessage(null)}>Dismiss</Button>
@@ -724,297 +486,108 @@ export function TakeOrderPage() {
         }
       />
 
-      <aside className="take-order-current" aria-labelledby="current-order-title">
-        <header className="current-order-header">
-          <div>
-            <span>Current order</span>
-            <h2 id="current-order-title">
-              {order ? `Order #${order.dayOrderNumber}` : 'New order'}
-            </h2>
-            {order?.status === OrderStatus.COMPLETED && (
-              <strong className={`current-order-status${voidRecord ? ' is-void' : ''}`}>
-                {voidRecord ? 'Void' : 'Completed'}
-              </strong>
-            )}
-          </div>
-          <p className="current-order-cashier">
-            <span>Cashier</span>
-            <strong>{order?.cashierNameSnapshot ?? (order ? 'No cashier' : 'Set on first item')}</strong>
-          </p>
-        </header>
+      <OrderPanel
+        order={order}
+        isVoid={voidRecord !== null}
+        busy={pendingAction !== null}
+        headingRef={orderHeadingRef}
+        customerName={customerName}
+        serviceType={serviceType}
+        parkedCount={otherParkedOrders.length}
+        onCustomerNameChange={setCustomerName}
+        onCustomerNameSave={() => void saveCustomerName()}
+        onServiceTypeChange={(next) => void chooseServiceType(next)}
+        onDecrease={decreaseLine}
+        onIncrease={increaseLine}
+        onEdit={(line) => {
+          setEditError(null);
+          setEditedLineId(line.id);
+        }}
+        onShowParked={() => {
+          setErrorMessage(null);
+          setOpenWindow('parked');
+        }}
+        onPark={() => void parkCurrentOrder()}
+        onCharge={() => {
+          setSettlementError(null);
+          setOpenWindow('charge');
+        }}
+        onReview={() => {
+          setSettlementError(null);
+          setOpenWindow('completed');
+        }}
+        onStartNew={startNewOrder}
+      />
 
-        <div className="current-order-details">
-          <label className="order-field" htmlFor="order-customer-name">
-            <span>Customer name (optional)</span>
-            <input
-              id="order-customer-name"
-              value={customerName}
-              maxLength={255}
-              placeholder="Walk-in"
-              disabled={
-                pendingAction === 'order-header' ||
-                order?.status === OrderStatus.COMPLETED
-              }
-              onChange={(event) => setCustomerName(event.target.value)}
-              onBlur={() => void saveCustomerName()}
-            />
-          </label>
-          <fieldset className="order-service-type">
-            <legend>Order type</legend>
-            <div>
-              <button
-                type="button"
-                aria-pressed={serviceType === ServiceType.DINE_IN}
-                disabled={
-                  pendingAction === 'order-header' ||
-                  order?.status === OrderStatus.COMPLETED
-                }
-                onClick={() => void chooseServiceType(ServiceType.DINE_IN)}
-              >
-                Dine-in
-              </button>
-              <button
-                type="button"
-                aria-pressed={serviceType === ServiceType.TAKE_OUT}
-                disabled={
-                  pendingAction === 'order-header' ||
-                  order?.status === OrderStatus.COMPLETED
-                }
-                onClick={() => void chooseServiceType(ServiceType.TAKE_OUT)}
-              >
-                Take-out
-              </button>
-            </div>
-          </fieldset>
-        </div>
-
-        <div className="current-order-lines">
-          {!order || order.lines.length === 0 ? (
-            <div className="current-order-empty">
-              <strong>Order is empty</strong>
-              <span>Choose a product size to begin.</span>
-            </div>
-          ) : (
-            order.lines.map((line) => {
-              const decrementWouldInvalidateUpsize =
-                line.quantity > 1 && line.freeUpsizeCount >= line.quantity;
-              return (
-                <article className="current-order-line" key={line.id}>
-                  <div className="current-order-line-main">
-                    <div>
-                      <h3>{line.productNameSnapshot}</h3>
-                      <p>
-                        {line.variantNameSnapshot} · {formatPeso(line.unitPriceCents)} each
-                      </p>
-                    </div>
-                    <strong>{formatPeso(line.lineTotalCents)}</strong>
-                  </div>
-                  <div className="current-order-line-details">
-                    {line.preferences.map((preference) => (
-                      <span key={preference}>
-                        {linePreferenceLabel(preference)}
-                      </span>
-                    ))}
-                    {line.freeUpsizeCount > 0 && (
-                      <span className="is-promotion">
-                        {line.freeUpsizeCount} free upsize{line.freeUpsizeCount === 1 ? '' : 's'} · {deduction(line.freeUpsizeCents)}
-                      </span>
-                    )}
-                    {line.discountKind !== LineDiscountKind.NONE && (
-                      <span className="is-discount">
-                        {DISCOUNT_LABELS[line.discountKind]} · {deduction(line.discountCents)}
-                      </span>
-                    )}
-                    {line.preferenceNote && (
-                      <p><strong>Note:</strong> {line.preferenceNote}</p>
-                    )}
-                  </div>
-                  <div className="current-order-line-actions" aria-label={`Controls for ${lineName(line)}`}>
-                    <button
-                      type="button"
-                      aria-label={`Decrease ${line.productNameSnapshot} quantity`}
-                      aria-describedby={decrementWouldInvalidateUpsize ? `decrement-help-${line.id}` : undefined}
-                      disabled={
-                        pendingAction !== null ||
-                        decrementWouldInvalidateUpsize ||
-                        order.status === OrderStatus.COMPLETED
-                      }
-                      onClick={() => void changeLine('decrement', line)}
-                    >
-                      −
-                    </button>
-                    <output aria-label={`Quantity ${line.quantity}`}>{line.quantity}</output>
-                    <button
-                      type="button"
-                      aria-label={`Increase ${line.productNameSnapshot} quantity`}
-                      disabled={pendingAction !== null || order.status === OrderStatus.COMPLETED}
-                      onClick={() => void changeLine('increment', line)}
-                    >
-                      +
-                    </button>
-                    <button type="button" disabled={pendingAction !== null || order.status === OrderStatus.COMPLETED} onClick={() => setEditor({ kind: 'preferences', lineId: line.id })}>
-                      Preferences
-                    </button>
-                    <button type="button" disabled={pendingAction !== null || order.status === OrderStatus.COMPLETED} onClick={() => setEditor({ kind: 'discount', lineId: line.id })}>
-                      Discount
-                    </button>
-                    <button
-                      type="button"
-                      className="is-promotion"
-                      disabled={
-                        pendingAction !== null ||
-                        !line.freeUpsizeEligible ||
-                        order.status === OrderStatus.COMPLETED
-                      }
-                      aria-describedby={!line.freeUpsizeEligible ? `upsize-help-${line.id}` : undefined}
-                      onClick={() => setEditor({ kind: 'upsize', lineId: line.id })}
-                    >
-                      Free upsize
-                    </button>
-                    <button
-                      type="button"
-                      className="is-remove"
-                      aria-label={`Remove ${line.productNameSnapshot}`}
-                      disabled={pendingAction !== null || order.status === OrderStatus.COMPLETED}
-                      onClick={() => void changeLine('remove', line)}
-                    >
-                      Remove
-                    </button>
-                    {decrementWouldInvalidateUpsize && (
-                      <span id={`decrement-help-${line.id}`} className="sr-only">
-                        Reduce the free upsize count before reducing quantity.
-                      </span>
-                    )}
-                    {!line.freeUpsizeEligible && (
-                      <span id={`upsize-help-${line.id}`} className="sr-only">
-                        This line is not eligible for the free upsize promotion.
-                      </span>
-                    )}
-                  </div>
-                </article>
-              );
-            })
-          )}
-        </div>
-
-        <dl className="current-order-totals" aria-live="polite">
-          <div><dt>Pre-discount subtotal</dt><dd>{formatPeso(order?.subtotalCents ?? 0)}</dd></div>
-          <div className="is-promotion"><dt>Free upsize</dt><dd>{deduction(order?.freeUpsizeCents ?? 0)}</dd></div>
-          <div className="is-discount"><dt>Line discounts</dt><dd>{deduction(order?.discountCents ?? 0)}</dd></div>
-          <div className="is-due"><dt>Amount due</dt><dd>{formatPeso(order?.totalCents ?? 0)}</dd></div>
-        </dl>
-
-        <div className="current-order-actions">
-          {order?.status === OrderStatus.COMPLETED ? (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setSettlementError(null);
-                  setSettlementDialog('completed');
-                }}
-              >
-                Review completed order
-              </button>
-              <button className="is-primary" type="button" onClick={startNewOrder}>
-                Start new order
-              </button>
-            </>
-          ) : (
-            <>
-              <button type="button" disabled={pendingAction !== null} onClick={() => void parkCurrentOrder()}>
-                {order ? 'Park order' : 'Discard empty order'}
-              </button>
-              <button
-                className="is-primary"
-                type="button"
-                disabled={!order || order.lines.length === 0 || pendingAction !== null}
-                onClick={() => {
-                  setSettlementError(null);
-                  setSettlementDialog('charge');
-                }}
-              >
-                Charge {formatPeso(order?.totalCents ?? 0)}
-              </button>
-            </>
-          )}
-        </div>
-
-        {otherParkedOrders.length > 0 && (
-          <section className="parked-orders" aria-labelledby="parked-orders-title">
-            <header>
-              <h3 id="parked-orders-title">Parked orders</h3>
-              <span>{otherParkedOrders.length}</span>
-            </header>
-            <ul>
-              {otherParkedOrders.map((parkedOrder) => (
-                <li key={parkedOrder.id}>
-                  <div>
-                    <strong>#{parkedOrder.dayOrderNumber} · {parkedOrder.customerName ?? 'Walk-in'}</strong>
-                    <span>
-                      {parkedOrder.serviceType === ServiceType.DINE_IN ? 'Dine-in' : 'Take-out'} · {itemCount(parkedOrder)} item{itemCount(parkedOrder) === 1 ? '' : 's'} · {formatPeso(parkedOrder.totalCents)}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={pendingAction !== null || order !== null}
-                    title={order ? 'Park the current order before resuming another.' : undefined}
-                    onClick={() => void resumeOrder(parkedOrder)}
-                  >
-                    Resume
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-      </aside>
-
-      {editor && activeEditorLine && (
-        <LineEditor
-          key={`${editor.kind}-${editor.lineId}`}
-          kind={editor.kind}
-          line={activeEditorLine}
-          isSaving={pendingAction === 'line-editor'}
-          onClose={() => setEditor(null)}
-          onSave={saveLineEditor}
+      {editedLine && (
+        <EditItemDialog
+          key={editedLine.id}
+          line={editedLine}
+          busy={pendingAction === 'edit-line'}
+          error={editError}
+          fallbackFocusRef={orderHeadingRef}
+          onClose={() => setEditedLineId(null)}
+          onSave={(changes) =>
+            void changeEditedLine((orderId, lineId) =>
+              updateOrderLine(orderId, lineId, changes),
+            )
+          }
+          onRemove={() => void changeEditedLine(removeOrderLine)}
         />
       )}
 
-      {settlementDialog === 'charge' && order && (
+      {openWindow === 'parked' && (
+        <ParkedOrdersDialog
+          orders={otherParkedOrders}
+          orderIsOpen={order !== null}
+          busy={pendingAction !== null}
+          error={errorMessage}
+          fallbackFocusRef={orderHeadingRef}
+          onClose={() => {
+            setErrorMessage(null);
+            setOpenWindow(null);
+          }}
+          onResume={(parkedOrder) => void resumeOrder(parkedOrder)}
+        />
+      )}
+
+      {openWindow === 'charge' && order && (
         <ChargeSheet
           order={order}
+          fallbackFocusRef={orderHeadingRef}
           isSaving={pendingAction === 'complete-order'}
           serverError={settlementError}
           onClose={() => {
             setSettlementError(null);
-            setSettlementDialog(null);
+            setOpenWindow(null);
           }}
           onComplete={completeCurrentOrder}
         />
       )}
 
-      {settlementDialog === 'completed' && order && (
+      {openWindow === 'completed' && order && (
         <CompletedOrderDialog
           order={order}
+          fallbackFocusRef={orderHeadingRef}
           voidReason={voidRecord?.voidReason ?? null}
-          onClose={() => setSettlementDialog(null)}
+          onClose={() => setOpenWindow(null)}
           onStartNewOrder={startNewOrder}
           onVoid={() => {
             setSettlementError(null);
-            setSettlementDialog('void');
+            setOpenWindow('void');
           }}
         />
       )}
 
-      {settlementDialog === 'void' && order && !voidRecord && (
+      {openWindow === 'void' && order && !voidRecord && (
         <VoidOrderDialog
           order={order}
+          fallbackFocusRef={orderHeadingRef}
           isSaving={pendingAction === 'void-order'}
           serverError={settlementError}
           onClose={() => {
             setSettlementError(null);
-            setSettlementDialog('completed');
+            setOpenWindow('completed');
           }}
           onConfirm={voidCurrentOrder}
         />

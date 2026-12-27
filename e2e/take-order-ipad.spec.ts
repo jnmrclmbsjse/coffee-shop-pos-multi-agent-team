@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { shopToday } from './fixtures/reporting-seed';
 import {
   openOrderDay,
+  readOrders,
   resetOrderWorld,
   seedOrderStaff,
   seedShopCategory,
@@ -43,7 +44,7 @@ test.beforeEach(async ({ page }) => {
 const order = (page: Page) => page.getByRole('complementary');
 
 function product(page: Page, index: number): Locator {
-  return page.getByRole('article').filter({
+  return page.locator('.take-order-product-scroll').getByRole('article').filter({
     has: page.getByRole('heading', {
       name: shop.productNames[index]!,
       exact: true,
@@ -55,6 +56,12 @@ async function add(page: Page, index: number, size: string): Promise<void> {
   await product(page, index)
     .getByRole('button', { name: new RegExp(`^${size}`) })
     .tap();
+}
+
+function line(page: Page, index: number): Locator {
+  return order(page)
+    .getByRole('article')
+    .filter({ hasText: shop.productNames[index]! });
 }
 
 /** How many items sit wholly inside their scrolling list. */
@@ -79,7 +86,15 @@ async function expectApart(one: Locator, other: Locator): Promise<void> {
   expect(overlaps, `${JSON.stringify(a)} covers ${JSON.stringify(b)}`).toBe(false);
 }
 
-test('TakeOrder_AtIpadSize_ShowsSixProducts', async ({ page }) => {
+test('TakeOrder_AtIpadSize_ShowsSixProductsAndFourLines', async ({ page }) => {
+  for (let index = 0; index < 5; index += 1) {
+    await add(page, index, '12oz');
+    await expect(order(page).getByRole('article')).toHaveCount(index + 1);
+  }
+  await expect(order(page)).toContainText('₱495.00');
+  expect(
+    await countWhole(page.locator('.current-order-lines'), 'article'),
+  ).toBeGreaterThanOrEqual(4);
   await expect(product(page, 0)).toBeInViewport({ ratio: 1 });
   expect(
     await countWhole(page.locator('.take-order-product-scroll'), 'article'),
@@ -89,6 +104,84 @@ test('TakeOrder_AtIpadSize_ShowsSixProducts', async ({ page }) => {
       () => document.documentElement.scrollWidth - window.innerWidth,
     ),
   ).toBeLessThanOrEqual(0);
+});
+
+test('OrderLine_WithLongNote_ShowsWholeNote', async ({ page }) => {
+  const note = 'No straw, extra ice, separate cup. '.repeat(8).slice(0, 254) + '!';
+  await add(page, 0, '12oz');
+  await line(page, 0).getByRole('button', { name: /^Edit/ }).tap();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('checkbox', { name: 'Less ice' }).check();
+  await dialog.getByLabel('Preparation note (optional)').fill(note);
+  await dialog.getByRole('radio', { name: 'Senior' }).check();
+  await dialog.getByRole('button', { name: 'Save line' }).tap();
+  await expect(dialog).toBeHidden();
+
+  await expect(line(page, 0)).toContainText('Less ice · Senior −₱19.80');
+  const shown = line(page, 0).getByText(`Note: ${note}`);
+  await expect(shown).toBeVisible();
+  // Nothing between the note and the list cuts it off.
+  expect(
+    await shown.evaluate((element) => {
+      const cut = (node: Element) =>
+        node.scrollHeight > node.clientHeight + 1 ||
+        node.scrollWidth > node.clientWidth + 1;
+      let node: Element | null = element;
+      while (node && !node.classList.contains('current-order-lines')) {
+        if (cut(node)) return node.className || node.tagName;
+        node = node.parentElement;
+      }
+      return null;
+    }),
+  ).toBeNull();
+});
+
+/** J1: a five-item order, changed, parked, resumed and charged. */
+test('TakeOrder_WithFiveItems_ChargesTheRightAmount', async ({ page }) => {
+  await order(page).getByRole('textbox', { name: /Customer name/ }).fill('Mina');
+  for (const index of [0, 1, 2, 3, 4]) {
+    await add(page, index, '16oz');
+    await expect(order(page).getByRole('article')).toHaveCount(index + 1);
+  }
+  await line(page, 1).getByRole('button', { name: /^Increase/ }).tap();
+  await expect(line(page, 1)).toContainText('₱129.00 each');
+
+  await line(page, 1).getByRole('button', { name: /^Edit/ }).tap();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('checkbox', { name: 'Less sweet' }).check();
+  await dialog.getByLabel('Preparation note (optional)').fill('Extra hot');
+  await dialog.getByRole('radio', { name: 'Senior' }).check();
+  await dialog.getByRole('button', { name: 'Increase free upsize count' }).tap();
+  await dialog.getByRole('button', { name: 'Save line' }).tap();
+  await expect(dialog).toBeHidden();
+
+  // 2 × ₱129.00 = ₱258.00, less ₱30.00, less 20% of ₱228.00 = ₱182.40.
+  await expect(line(page, 1)).toContainText('₱182.40');
+  await expect(order(page)).toContainText('Amount due₱698.40');
+
+  await order(page).getByRole('button', { name: 'Park', exact: true }).tap();
+  await expect(order(page)).toContainText('Order is empty');
+  await page.getByRole('button', { name: 'Parked (1)' }).tap();
+  await expect(page.getByRole('dialog')).toContainText('Mina');
+  await page.getByRole('button', { name: /^Resume/ }).tap();
+  await expect(line(page, 1)).toContainText('Note: Extra hot');
+
+  await order(page).getByRole('button', { name: 'Charge ₱698.40' }).tap();
+  await page.getByLabel('Cash received (optional)').fill('1000');
+  await expect(page.getByRole('dialog')).toContainText('Change due₱301.60');
+  await page.getByRole('button', { name: 'Complete cash payment' }).tap();
+  await expect(
+    page.getByRole('dialog', { name: 'Order #1 completed' }),
+  ).toBeVisible();
+
+  const [stored] = readOrders();
+  expect(stored.status).toBe('COMPLETED');
+  expect(stored.customerName).toBe('Mina');
+  expect(stored.subtotalCents).toBe(77_400);
+  expect(stored.freeUpsizeCents).toBe(3_000);
+  expect(stored.discountCents).toBe(4_560);
+  expect(stored.totalCents).toBe(69_840);
+  expect(stored.payments).toEqual([{ method: 'CASH', amountCents: 69_840 }]);
 });
 
 test('Message_WhenShown_LeavesChargeAndHeaderClear', async ({ page }) => {

@@ -143,7 +143,7 @@ function operationalArea(page: Page): Locator {
 
 /**
  * Take Order's primary order action — "Charge ₱x", which is present for an
- * empty draft as well as a filled one, unlike the "Park order" label beside it.
+ * empty draft as well as a filled one, unlike the "Park" label beside it.
  */
 function orderAction(page: Page): Locator {
   return page.locator('.current-order-actions button.is-primary');
