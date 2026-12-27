@@ -612,6 +612,9 @@ export interface StockCount {
   // given. Immutable once submitted, like the counts it accompanies.
   notes: string | null;
   recordedAt: string;
+  // Sales and deliveries up to this time are already in the count. A correction
+  // keeps the time of the count it corrects.
+  cutOffAt: string;
   lines: StockCountLine[];
 }
 
@@ -619,6 +622,10 @@ export interface StockCountLine {
   inventoryItemId: string;
   quantity: number | null;
   level: StockLevel | null;
+  // Quarters of a unit in storage. Null means storage was not counted.
+  storageQuarters: number | null;
+  // Counter plus storage, for an item counted by number with both counted.
+  totalQuantity: number | null;
   // Note about this item during the count. Null when none was given. Distinct
   // from StockCount.notes, which is about the session as a whole.
   notes: string | null;
@@ -700,10 +707,16 @@ export interface CountSheetItem {
   unit: string;
   countMethod: CountMethod;
   critical: boolean;
+  // A cup or lid that is compared with sales. Staff always count it themselves.
+  reconciled: boolean;
   // Category the count sheet groups this item under. Carried on the item
   // rather than as a nested list so the sheet stays a flat, ordered array.
   categoryId: string;
   categoryName: string;
+  // The newest storage answer for this item, from any earlier count.
+  lastStorageQuarters: number | null;
+  // The business day of that count.
+  lastStorageDate: string | null;
 }
 
 export interface SubmittedStockCountLine extends StockCountLine {
@@ -727,14 +740,19 @@ export interface CountSheet {
 
 export interface SubmitStockCountLineInput {
   inventoryItemId: string;
+  // At the counter: a number or a level, matching how the item is counted.
   quantity?: number;
   level?: StockLevel;
+  // Left out means "not counted". In a correction it keeps the saved answer.
+  storageQuarters?: number | null;
   notes?: string | null;
 }
 
 export interface SubmitStockCountInput {
   // One id per save. Sending the same id again returns the stored count.
   clientGeneratedId?: string;
+  // The day on the screen. The count is refused when another day is open.
+  businessDate?: string;
   phase: StockCountPhase;
   submittedByStaffMemberId: string;
   shiftLeadStaffMemberId?: string | null;
@@ -753,10 +771,20 @@ export interface CreateStockMovementInput {
   quantity: number;
   recordedByStaffMemberId?: string | null;
   reason?: string | null;
+  // The deliveries of this item on the open day that the person has seen. When
+  // it is sent and there is another one, nothing is saved and the answer is a
+  // StockMovementLikelyRepeat.
+  seenDeliveryIds?: string[];
+  // The open day that the person sees. When another day is open, nothing is
+  // saved and the answer is 409 OTHER_DAY_OPEN.
+  businessDate?: string;
 }
 
 // The corrected values in full. Quantity 0 means the entry should not count.
-export type CorrectStockMovementInput = CreateStockMovementInput;
+export type CorrectStockMovementInput = Omit<
+  CreateStockMovementInput,
+  'seenDeliveryIds' | 'businessDate'
+>;
 
 export interface StockMovementListItem extends StockMovement {
   itemName: string;
@@ -770,6 +798,34 @@ export interface StockMovementList {
   movements: StockMovementListItem[];
 }
 
+export interface StockMovementLikelyRepeat {
+  reason: 'LIKELY_REPEAT';
+  repeats: StockMovementListItem[];
+}
+
+export interface StockMovementHistoryQuery {
+  from?: string;
+  to?: string;
+  inventoryItemId?: string;
+  type?: MovementType;
+  page?: number;
+}
+
+export interface StockMovementHistoryEntry extends StockMovementListItem {
+  // Its business day is open now, which includes a day that was opened again.
+  canCorrect: boolean;
+  // The entries it replaced, newest first. No total uses them.
+  replaced: StockMovementListItem[];
+}
+
+export interface StockMovementHistory {
+  entries: StockMovementHistoryEntry[];
+  page: number;
+  pageSize: number;
+  totalEntries: number;
+  totalPages: number;
+}
+
 export type RestockStatus =
   | 'URGENT'
   | 'LOW'
@@ -781,8 +837,11 @@ export interface RestockStatusRow {
   itemName: string;
   critical: boolean;
   countMethod: CountMethod;
+  // At the counter. The status compares this with par, not the total.
   quantity: number | null;
   level: StockLevel | null;
+  storageQuarters?: number | null;
+  totalQuantity?: number | null;
   // Quantity-counted items carry a numeric par; level-counted items carry a
   // level-valued par. Exactly one side is populated, matching countMethod.
   par: number | null;
@@ -801,10 +860,32 @@ export interface RestockStatusResult {
   rows: RestockStatusRow[];
 }
 
+/** One item in one count. The total is null until both places are counted. */
+export interface StockPlacesCount {
+  counterQty: number | null;
+  storageQty: number | null;
+  totalQty: number | null;
+}
+
+/** The count that the expected number starts from. */
+export interface StockStartingPoint {
+  qty: number;
+  phase: StockCountPhase;
+  businessDate: string;
+}
+
 export interface PackagingReconciliationRow {
   inventoryItemId: string;
   itemName: string;
+  // COUNTER_ONLY: days before the shop started to count storage (ADR 0030).
+  basis?: 'COUNTER_ONLY' | 'COUNTER_AND_STORAGE';
+  openingCount?: StockPlacesCount | null;
+  closingCount?: StockPlacesCount | null;
+  // Often the opening count, or an earlier count when that one is not full.
+  startingPoint?: StockStartingPoint | null;
   openingQty: number | null;
+  // Deliveries, wastage and sales between the starting point and the closing
+  // count. Without a starting point: those of the day.
   deliveriesQty: number;
   wastageQty: number;
   soldQty: number;

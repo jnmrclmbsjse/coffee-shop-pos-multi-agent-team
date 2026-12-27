@@ -594,6 +594,9 @@ model StockCount {
   businessDate             DateTime         @map("business_date") @db.Date
   phase                    StockCountPhase
   recordedAt               DateTime         @default(now()) @map("recorded_at")
+  // Sales and deliveries up to this time are already in the count. A correction
+  // keeps the time of the count it corrects (ADR 0030).
+  cutOffAt                 DateTime         @default(now()) @map("cut_off_at")
   submittedByStaffMemberId String           @map("submitted_by_staff_member_id") @db.Uuid
   submittedByNameSnapshot  String           @map("submitted_by_name_snapshot")
   shiftLeadStaffMemberId   String?          @map("shift_lead_staff_member_id") @db.Uuid
@@ -621,6 +624,8 @@ model StockCountLine {
   inventoryItemId String        @map("inventory_item_id") @db.Uuid
   quantity        Int?
   level           StockLevel?
+  // Quarters of a unit in storage: 5 is one and a quarter. Null is not counted.
+  storageQuarters Int?          @map("storage_quarters")
   // Note about THIS item during the count — "lid cracked, 3 unusable". Distinct
   // from StockCount.notes, which is about the session as a whole. Immutable for
   // the same reason: a correction is a new count, carrying its own notes.

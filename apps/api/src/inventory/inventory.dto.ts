@@ -1,14 +1,18 @@
 import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsDateString,
   IsEnum,
   IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
+  Max,
   MaxLength,
   Min,
   ValidateIf,
@@ -25,6 +29,7 @@ import {
 import type {
   CreateStockMovementInput,
   StockItemSizes,
+  StockMovementHistoryQuery,
   SubmitStockCountInput,
   SubmitStockCountLineInput,
 } from '@coffee-shop/shared';
@@ -260,6 +265,13 @@ export class SubmitStockCountLineDto
   @IsEnum(StockLevel)
   level?: StockLevel;
 
+  // Quarters of a unit, as a whole number: 5 is one and a quarter.
+  @IsOptional()
+  @IsInt({ message: 'storageQuarters must be a whole number of quarters' })
+  @Min(0, { message: 'storageQuarters must be zero or greater' })
+  @Max(2_147_483_647, { message: 'storageQuarters is too large' })
+  storageQuarters?: number | null;
+
   // Same trim-to-null and cap as the session note, so a whitespace-only item
   // note is stored as absent rather than as a blank note.
   @IsOptional()
@@ -273,6 +285,11 @@ export class SubmitStockCountDto implements SubmitStockCountInput {
   @IsOptional()
   @IsUUID()
   clientGeneratedId?: string;
+
+  /** Left out by an older page, which then counts for the open day. */
+  @IsOptional()
+  @IsDateString({ strict: true }, { message: 'businessDate must be a valid date' })
+  businessDate?: string;
 
   @IsIn(['open', 'close'])
   phase!: 'open' | 'close';
@@ -319,6 +336,9 @@ export class CreateStockMovementDto
 
   @IsInt()
   @Min(0, { message: 'quantity must be zero or greater' })
+  @Max(1_000_000, {
+    message: 'This amount is too large. The most for one entry is 1,000,000.',
+  })
   quantity!: number;
 
   @IsOptional()
@@ -329,4 +349,44 @@ export class CreateStockMovementDto
   @Transform(optionalTrimmedString)
   @IsString()
   reason?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsUUID(undefined, { each: true })
+  seenDeliveryIds?: string[];
+
+  @IsOptional()
+  @IsDateString({ strict: true }, { message: 'businessDate must be a valid date' })
+  businessDate?: string;
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export class StockMovementHistoryQueryDto
+  implements StockMovementHistoryQuery
+{
+  @IsOptional()
+  @Matches(ISO_DATE, { message: 'from must be a date in YYYY-MM-DD format' })
+  @IsDateString({ strict: true }, { message: 'from must be a valid date' })
+  from?: string;
+
+  @IsOptional()
+  @Matches(ISO_DATE, { message: 'to must be a date in YYYY-MM-DD format' })
+  @IsDateString({ strict: true }, { message: 'to must be a valid date' })
+  to?: string;
+
+  @IsOptional()
+  @IsUUID()
+  inventoryItemId?: string;
+
+  @IsOptional()
+  @IsEnum(MovementType)
+  type?: MovementType;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page = 1;
 }

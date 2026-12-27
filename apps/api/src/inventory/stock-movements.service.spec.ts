@@ -30,6 +30,7 @@ describe('StockMovementsService', () => {
         findMany: jest.fn(),
         create: jest.fn(),
       },
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'day-id' }]),
       $transaction: jest.fn(),
     };
     prisma.$transaction.mockImplementation(

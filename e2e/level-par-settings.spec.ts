@@ -724,6 +724,7 @@ test.describe('Restock status follows the saved level target for the day type (#
       await countRow.getByText('One-third', { exact: true }).click();
       await expect(countRow.getByLabel('One-third', { exact: true })).toBeChecked();
       await staffPage.getByRole('button', { name: 'Submit closing count' }).click();
+      await staffPage.getByRole('button', { name: 'Submit anyway' }).click();
       await expect(staffPage.getByText('Count submitted')).toBeVisible();
 
       const restockRow = async () => {

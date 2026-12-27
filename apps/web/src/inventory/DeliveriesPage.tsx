@@ -1,0 +1,267 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  InventoryItem,
+  StockMovementList,
+  StockMovementListItem,
+} from '@coffee-shop/shared';
+import { Notice } from '../catalog/components';
+import { Button } from '../ui/Button';
+import { formatDate } from '../ui/format';
+import { listInventoryItems, listStockMovements } from './api';
+import { DeliveryForm } from './DeliveryForm';
+import { DeliveryHistory } from './DeliveryHistory';
+import { itemLabel, toChains } from './delivery-words';
+import {
+  MovementCorrectionDialog,
+  type CorrectionOutcome,
+} from './MovementCorrectionDialog';
+import { MovementEntryList, entryItemLabel } from './MovementEntryList';
+import './deliveries.css';
+
+const CORRECTION_MESSAGES: Record<CorrectionOutcome, [string, string]> = {
+  saved: [
+    'Correction saved.',
+    'The new entry is used. The old entry stays below it, but it is not used.',
+  ],
+  alreadySaved: [
+    'Your first correction was saved.',
+    'Your later changes were not saved. Check the entry below.',
+  ],
+  alreadyCorrected: [
+    'Your correction was not saved.',
+    'Someone already corrected this entry. If the new entry is wrong, fix that one.',
+  ],
+  dayClosed: [
+    'Your correction was not saved.',
+    'The business day of this entry is closed, so the entry cannot be changed.',
+  ],
+  unconfirmed: [
+    'We do not know if your correction was saved.',
+    'Look for it in the lists below.',
+  ],
+};
+
+export function DeliveriesPage() {
+  const [items, setItems] = useState<InventoryItem[] | null>(null);
+  const [current, setCurrent] = useState<StockMovementList | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const [listIsOld, setListIsOld] = useState(false);
+  const [dayClosed, setDayClosed] = useState(false);
+  const [fixing, setFixing] = useState<StockMovementListItem | null>(null);
+  const [fixed, setFixed] = useState<CorrectionOutcome | null>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
+  /** An answer is used only when no later one was asked for. */
+  const latestLoad = useRef(0);
+  // Only after a save: the button that opened the window is then gone.
+  const returnFocusRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    document.title = 'Deliveries and wastage · UCM Coffee Studio';
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const load = ++latestLoad.current;
+    setFailed(false);
+    Promise.all([listStockMovements(), listInventoryItems({})])
+      .then(([list, allItems]) => {
+        if (!active) return;
+        if (load === latestLoad.current) setCurrent(list);
+        setItems(
+          [...allItems].sort((a, b) =>
+            itemLabel(a).localeCompare(itemLabel(b)),
+          ),
+        );
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
+
+  /** The open day and the history together. Null when the day did not load. */
+  const reload = useCallback(async (): Promise<StockMovementList | null> => {
+    const load = ++latestLoad.current;
+    setHistoryVersion((version) => version + 1);
+    let list: StockMovementList | null = null;
+    try {
+      list = await listStockMovements();
+    } catch {
+      // `listIsOld` says so on the page.
+    }
+    if (load === latestLoad.current) {
+      setListIsOld(list === null);
+      if (list) setCurrent(list);
+    }
+    return list;
+  }, []);
+
+  useEffect(() => {
+    if (dayClosed) resultRef.current?.focus();
+  }, [dayClosed]);
+
+  function startFix(entry: StockMovementListItem) {
+    returnFocusRef.current = null;
+    setFixed(null);
+    setFixing(entry);
+  }
+
+  async function finishFix(outcome: CorrectionOutcome) {
+    await reload();
+    setFixed(outcome);
+    returnFocusRef.current = resultRef.current;
+    setFixing(null);
+  }
+
+  const entries = toChains(current?.movements ?? []);
+
+  return (
+    <main className="catalog-page deliveries-page">
+      <header className="catalog-page-head">
+        <div>
+          <h1>Deliveries and wastage</h1>
+          <p>
+            Record new stock from the supplier&apos;s receipt. Staff see the
+            same entries on the POS.
+          </p>
+          <a
+            className="delivery-to-history"
+            href="#delivery-history"
+            onClick={(event) => {
+              // A hash in the address would add a step to Back.
+              event.preventDefault();
+              const heading = document.getElementById('delivery-history');
+              heading?.scrollIntoView?.();
+              heading?.focus({ preventScroll: true });
+            }}
+          >
+            Go to history
+          </a>
+        </div>
+      </header>
+
+      <div ref={resultRef} tabIndex={-1} className="delivery-result">
+        {fixed && (
+          <Notice
+            tone={fixed === 'saved' ? 'success' : 'danger'}
+            title={CORRECTION_MESSAGES[fixed][0]}
+          >
+            <p>{CORRECTION_MESSAGES[fixed][1]}</p>
+          </Notice>
+        )}
+        {dayClosed && (
+          <Notice
+            tone="danger"
+            title="The business day closed before this was saved."
+          >
+            <p>Tell staff, or record it when the next day opens.</p>
+          </Notice>
+        )}
+        {listIsOld && (
+          <Notice
+            tone="danger"
+            title="The list could not be loaded again, so it may be out of date."
+          >
+            <Button onClick={() => void reload()}>Try again</Button>
+          </Notice>
+        )}
+      </div>
+
+      <section className="delivery-section" aria-labelledby="delivery-open-day">
+        <h2 id="delivery-open-day">
+          {current?.businessDay.businessDate
+            ? `Open day: ${formatDate(current.businessDay.businessDate)}`
+            : 'Open day'}
+        </h2>
+        {failed ? (
+          <Notice tone="danger" title="The open day could not be loaded.">
+            <Button
+              onClick={() => {
+                setAttempt((count) => count + 1);
+                setHistoryVersion((version) => version + 1);
+              }}
+            >
+              Try again
+            </Button>
+          </Notice>
+        ) : current === null || items === null ? (
+          <p className="delivery-quiet" role="status">
+            Loading the open day…
+          </p>
+        ) : !current.businessDay.isOpen ? (
+          <div className="delivery-no-day" role="status">
+            <strong>No business day is open.</strong>
+            <p>
+              You can record a delivery after staff open the day. Earlier
+              entries are in the history below.
+            </p>
+          </div>
+        ) : (
+          <>
+            <DeliveryForm
+              items={items.filter(({ active }) => active)}
+              businessDate={current.businessDay.businessDate}
+              onSaved={(movement) => {
+                setDayClosed(false);
+                setFixed(null);
+                setCurrent((list) =>
+                  list === null ||
+                  // A retry can return an entry of an earlier day.
+                  list.businessDay.businessDate !== movement.businessDate ||
+                  list.movements.some(({ id }) => id === movement.id)
+                    ? list
+                    : { ...list, movements: [movement, ...list.movements] },
+                );
+                void reload();
+              }}
+              onReload={reload}
+              onDayClosed={async () => {
+                setDayClosed(false);
+                await reload();
+                setDayClosed(true);
+              }}
+            />
+            <h3>Entries of this day</h3>
+            {entries.length === 0 ? (
+              <p className="delivery-quiet">
+                Nothing is recorded for this day yet.
+              </p>
+            ) : (
+              <MovementEntryList
+                label="Entries of the open day"
+                entries={entries}
+                items={items}
+                onFix={startFix}
+              />
+            )}
+          </>
+        )}
+      </section>
+
+      <DeliveryHistory
+        items={items}
+        listed={entries}
+        version={historyVersion}
+        onReload={() => void reload()}
+        onFix={startFix}
+      />
+
+      {fixing && (
+        <MovementCorrectionDialog
+          movement={fixing}
+          items={(items ?? []).filter(({ active }) => active)}
+          movementLabel={entryItemLabel(fixing, items ?? [])}
+          itemLabel={itemLabel}
+          itemUnit={(itemId) => items?.find(({ id }) => id === itemId)?.unit}
+          returnFocusRef={returnFocusRef}
+          onCancel={() => setFixing(null)}
+          onDone={(outcome) => void finishFix(outcome)}
+        />
+      )}
+    </main>
+  );
+}

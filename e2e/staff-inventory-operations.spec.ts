@@ -43,6 +43,8 @@ import {
 
 const STAFF_USERNAME = process.env.E2E_STAFF_USERNAME ?? 'staff';
 const STAFF_PASSWORD = process.env.E2E_STAFF_PASSWORD ?? 'replace-before-seeding';
+const ADMIN_USERNAME = process.env.E2E_ADMIN_USERNAME ?? 'admin';
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'replace-before-seeding';
 /**
  * Roster member linked to the staff login these tests sign in as (seeded by
  * `apps/api/prisma/seed.ts`). "Submitted by" defaults to it, so the test that
@@ -244,6 +246,15 @@ function submitCountButton(page: Page, phase: 'opening' | 'closing'): Locator {
   return page.getByRole('button', { name: `Submit ${phase} count` });
 }
 
+/** These counts leave storage empty, so the page asks before it submits. */
+async function submitWithGaps(
+  page: Page,
+  phase: 'opening' | 'closing',
+): Promise<void> {
+  await submitCountButton(page, phase).click();
+  await page.getByRole('button', { name: 'Submit anyway' }).click();
+}
+
 /** Fill and submit a complete closing count of every seeded item but Napkins. */
 async function submitSeededClosingCount(
   page: Page,
@@ -261,7 +272,7 @@ async function submitSeededClosingCount(
   await setQuantity(page, items.sugar, overrides.sugar ?? '12');
   await setQuantity(page, items.syrup, overrides.syrup ?? '9');
   // QA Napkins is deliberately left blank — it must stay uncounted.
-  await submitCountButton(page, 'closing').click();
+  await submitWithGaps(page, 'closing');
   await expect(page.getByText('Count submitted')).toBeVisible();
 }
 
@@ -275,7 +286,7 @@ async function submitSeededOpeningCount(page: Page): Promise<void> {
   await setQuantity(page, items.cups, '30');
   await setLevel(page, items.sanitizer, 'One-third');
   await setQuantity(page, items.milk, '5');
-  await submitCountButton(page, 'opening').click();
+  await submitWithGaps(page, 'opening');
   await expect(page.getByText('Count submitted')).toBeVisible();
 }
 
@@ -669,7 +680,7 @@ test.describe('submitted counts are immutable (#108)', () => {
       label: staff.bruno.displayName,
     });
     await setQuantity(page, items.beans, '9');
-    await submitCountButton(page, 'closing').click();
+    await submitWithGaps(page, 'closing');
     await expect(page.getByText('Count submitted')).toBeVisible();
 
     // Two separate counts exist; the first one still holds its original values.
@@ -717,7 +728,7 @@ test.describe('submitted counts are immutable (#108)', () => {
 
     await expect(quantityInput(page, items.beans.name)).toHaveValue('4');
     await expect(page.getByLabel('Submitted by')).toHaveValue(staff.ada.id);
-    await submitCountButton(page, 'closing').click();
+    await submitWithGaps(page, 'closing');
     await expect(page.getByText('Count submitted')).toBeVisible();
     expect(readStockCounts()).toHaveLength(1);
     await page.reload();
@@ -746,7 +757,7 @@ test.describe('submitted counts are immutable (#108)', () => {
       label: staff.ada.displayName,
     });
     await setQuantity(page, items.beans, '4');
-    await submitCountButton(page, 'closing').click();
+    await submitWithGaps(page, 'closing');
 
     await expect(
       page.getByText('We could not confirm that the count was saved.', {
@@ -756,7 +767,7 @@ test.describe('submitted counts are immutable (#108)', () => {
     expect(readStockCounts()).toHaveLength(1);
     await expect(quantityInput(page, items.beans.name)).toHaveValue('4');
 
-    await submitCountButton(page, 'closing').click();
+    await submitWithGaps(page, 'closing');
     await expect(page.getByText('Count submitted')).toBeVisible();
     expect(readStockCounts()).toHaveLength(1);
   });
@@ -780,7 +791,7 @@ test.describe('submitted counts are immutable (#108)', () => {
     );
     await gotoScreen(page, '/pos/movements');
     await page.getByLabel('Item').selectOption(items.cups.id);
-    await page.getByLabel('Quantity').fill('50');
+    await page.getByLabel('Total amount').fill('50');
     const record = page.getByRole('button', { name: 'Record movement' });
     await record.click();
     await expect(
@@ -821,6 +832,7 @@ test.describe('submitted counts are immutable (#108)', () => {
 
     const submit = submitCountButton(page, 'opening');
     await submit.click();
+    await page.getByRole('button', { name: 'Submit anyway' }).click();
 
     // In flight: the action is gone from reach.
     await expect(
@@ -904,13 +916,13 @@ test.describe('deliveries and wastage (#108)', () => {
     await signInAsStaff(page);
     await gotoScreen(page, '/pos/movements');
     await page.getByLabel('Item').selectOption({ label: items.beans.name });
-    await page.getByLabel('Quantity').fill('500');
+    await page.getByLabel('Total amount').fill('500');
     await page.getByRole('button', { name: 'Record movement' }).click();
     await expect(movementRows(page)).toHaveCount(1);
 
     await movementRows(page).first().getByRole('button').click();
     const dialog = page.getByRole('dialog', { name: 'Fix this entry' });
-    await dialog.getByLabel('Quantity').fill('50');
+    await dialog.getByLabel('Total amount (kg)').fill('50');
     // The first reply is lost after the server saved the correction.
     let dropped = false;
     await page.route(
@@ -943,6 +955,47 @@ test.describe('deliveries and wastage (#108)', () => {
     expect(readStockMovements().map(({ quantity }) => quantity)).toEqual([500, 50]);
   });
 
+  test('staff are asked about a delivery that the owner already recorded', async ({
+    page,
+    browser,
+  }) => {
+    // Loaded before the owner saves, as on the till.
+    await signInAsStaff(page);
+    await gotoScreen(page, '/pos/movements');
+
+    const owner = await (await browser.newContext()).newPage();
+    await owner.goto('/sign-in');
+    await owner.locator('#username').fill(ADMIN_USERNAME);
+    await owner.locator('#password').fill(ADMIN_PASSWORD);
+    await owner.getByRole('button', { name: 'Sign in' }).click();
+    await expect(owner).toHaveURL(/\/dashboard$/);
+    await owner.goto('/deliveries');
+    const form = owner.getByRole('region', { name: /^Open day/ });
+    await form.getByLabel('Item').selectOption({ label: items.cups.name });
+    await form.getByLabel('How many packs').fill('4');
+    await form.getByLabel('In one pack (pieces)').fill('50');
+    await form.getByRole('button', { name: 'Save delivery' }).click();
+    await expect(form.getByText('Delivery saved')).toBeVisible();
+    const [saved] = readStockMovements();
+    await owner.context().close();
+
+    await page.getByLabel('Item').selectOption({ label: items.cups.name });
+    await page.getByLabel('Total amount').fill('200');
+    await page
+      .getByLabel('Recorded by')
+      .selectOption({ label: staff.bruno.displayName });
+    await page.getByRole('button', { name: 'Record movement' }).click();
+    const question = page.getByRole('dialog', { name: 'Is this the same delivery?' });
+    await expect(question).toContainText('a delivery of 200 pieces at');
+    await expect(question).toContainText(`by ${saved.recordedByNameSnapshot}`);
+    await question.getByRole('button', { name: 'Do not save' }).click();
+
+    await expect(page.getByText('What you typed is still in the form.')).toBeVisible();
+    await expect(movementRows(page)).toHaveCount(1);
+    await expect(movementRows(page)).toContainText(saved.recordedByNameSnapshot!);
+    expect(readStockMovements().map(({ quantity }) => quantity)).toEqual([200]);
+  });
+
   test('Delivery is selected by default and can be changed to Wastage before recording', async ({
     page,
   }) => {
@@ -953,7 +1006,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await expect(page.getByLabel('Wastage', { exact: true })).not.toBeChecked();
 
     await page.getByLabel('Item').selectOption({ label: items.milk.name });
-    await page.getByLabel('Quantity').fill('3');
+    await page.getByLabel('Total amount').fill('3');
     await chooseMovementType(page, 'Wastage');
     await expect(page.getByLabel('Delivery', { exact: true })).not.toBeChecked();
     await page.getByRole('button', { name: 'Record movement' }).click();
@@ -966,7 +1019,7 @@ test.describe('deliveries and wastage (#108)', () => {
 
     // The form returns to its initial state, Delivery selected again.
     await expect(page.getByLabel('Delivery', { exact: true })).toBeChecked();
-    await expect(page.getByLabel('Quantity')).toHaveValue('');
+    await expect(page.getByLabel('Total amount')).toHaveValue('');
   });
 
   test('an entry records item, type, quantity, optional recorder and optional reason, and can only be corrected', async ({
@@ -977,7 +1030,7 @@ test.describe('deliveries and wastage (#108)', () => {
 
     // Fully specified entry, including both optional fields.
     await page.getByLabel('Item').selectOption({ label: items.beans.name });
-    await page.getByLabel('Quantity').fill('12');
+    await page.getByLabel('Total amount').fill('12');
     await page
       .getByLabel('Recorded by')
       .selectOption({ label: staff.bruno.displayName });
@@ -988,7 +1041,7 @@ test.describe('deliveries and wastage (#108)', () => {
     // Second entry omitting both optional fields.
     await page.getByLabel('Item').selectOption({ label: items.syrup.name });
     await chooseMovementType(page, 'Wastage');
-    await page.getByLabel('Quantity').fill('1');
+    await page.getByLabel('Total amount').fill('1');
     await page.getByRole('button', { name: 'Record movement' }).click();
     await expect(movementRows(page)).toHaveCount(2);
 
@@ -1057,7 +1110,7 @@ test.describe('deliveries and wastage (#108)', () => {
 
     await gotoScreen(page, '/pos/movements');
     await page.getByLabel('Item').selectOption({ label: items.beans.name });
-    await page.getByLabel('Quantity').fill('50');
+    await page.getByLabel('Total amount').fill('50');
     await page.getByRole('button', { name: 'Record movement' }).click();
     await expect(movementRows(page)).toHaveCount(1);
 

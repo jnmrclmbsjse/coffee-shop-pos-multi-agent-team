@@ -10,8 +10,10 @@ import type {
   SubmittedStockCount,
 } from '@coffee-shop/shared';
 import {
+  countedTotal,
   CountMethod as SharedCountMethod,
   StockLevel as SharedStockLevel,
+  STORAGE_QUARTERS_PER_UNIT,
 } from '@coffee-shop/shared';
 import {
   CountMethod,
@@ -23,7 +25,12 @@ import {
   OpenTradingDay,
   TradingDayService,
 } from '../trading-day/trading-day.service';
-import { SubmitStockCountDto } from './inventory.dto';
+import {
+  SubmitStockCountDto,
+  SubmitStockCountLineDto,
+} from './inventory.dto';
+import { newestCountedLines } from './newest-counted-lines';
+import { readableDate } from './readable-date';
 import { saveOnce } from './stock-save-replay';
 
 const submittedCountInclude = {
@@ -59,14 +66,45 @@ const openingSheetItem = {
   OR: [{ critical: true }, { reconciled: true }],
 } satisfies Prisma.InventoryItemWhereInput;
 
+type CountLineValues = Pick<
+  Prisma.StockCountLineUncheckedCreateWithoutStockCountInput,
+  'inventoryItemId' | 'quantity' | 'level' | 'storageQuarters' | 'notes'
+>;
+
+/**
+ * The lines to store. Readers use only the latest count in a chain, so a
+ * correction brings along every answer it does not give: whole items, and the
+ * counter or the storage of an item. The note belongs to the counter.
+ */
+function linesToStore(
+  input: SubmitStockCountLineDto[],
+  correctedLines: CountLineValues[],
+): CountLineValues[] {
+  const corrected = new Map(
+    correctedLines.map((line) => [line.inventoryItemId, line]),
+  );
+  const given = input.map((line) => {
+    const earlier = corrected.get(line.inventoryItemId);
+    corrected.delete(line.inventoryItemId);
+    const countsCounter =
+      line.quantity !== undefined || line.level !== undefined;
+    return {
+      inventoryItemId: line.inventoryItemId,
+      quantity: line.quantity ?? earlier?.quantity ?? null,
+      level: line.level ?? earlier?.level ?? null,
+      storageQuarters: line.storageQuarters ?? earlier?.storageQuarters ?? null,
+      notes: line.notes ?? (countsCounter ? null : (earlier?.notes ?? null)),
+    };
+  });
+  return [...given, ...corrected.values()];
+}
+
 function isSameCount(
   stored: ReplayedStockCountRecord,
   input: SubmitStockCountDto,
 ): boolean {
-  // What this request would store: its own lines, then the untouched lines of
-  // the count it corrects.
   const expected = new Map(
-    [...(stored.corrects?.lines ?? []), ...input.lines].map((line) => [
+    linesToStore(input.lines, stored.corrects?.lines ?? []).map((line) => [
       line.inventoryItemId,
       line,
     ]),
@@ -85,9 +123,10 @@ function isSameCount(
       const match = expected.get(line.inventoryItemId);
       return (
         match !== undefined &&
-        line.quantity === (match.quantity ?? null) &&
-        line.level === (match.level ?? null) &&
-        line.notes === (match.notes ?? null)
+        line.quantity === match.quantity &&
+        line.level === match.level &&
+        line.storageQuarters === match.storageQuarters &&
+        line.notes === match.notes
       );
     })
   );
@@ -139,6 +178,7 @@ export class StockCountsService {
     this.validateLineValues(input);
 
     return this.prisma.$transaction(async (transaction) => {
+      await this.lockDay(transaction, openDay, input.businessDate);
       const [submitter, shiftLead, items] = await Promise.all([
         transaction.staffMember.findFirst({
           where: {
@@ -195,12 +235,20 @@ export class StockCountsService {
         }
         if (
           (item.countMethod === CountMethod.QUANTITY &&
-            line.quantity === undefined) ||
+            line.level !== undefined) ||
           (item.countMethod === CountMethod.LEVEL &&
-            line.level === undefined)
+            line.quantity !== undefined)
         ) {
           throw new BadRequestException(
             `Count value does not match the count method for inventory item ${line.inventoryItemId}`,
+          );
+        }
+        if (
+          item.countMethod === CountMethod.QUANTITY &&
+          (line.storageQuarters ?? 0) % STORAGE_QUARTERS_PER_UNIT !== 0
+        ) {
+          throw new BadRequestException(
+            `Storage must be a whole number for inventory item ${line.inventoryItemId}`,
           );
         }
       }
@@ -210,8 +258,8 @@ export class StockCountsService {
       // day, location, and phase, and only the latest count in a chain may be
       // corrected: correcting an older one would fork the chain.
       let correctsStockCountId: string | null = null;
-      let carriedLines: Prisma.StockCountLineUncheckedCreateWithoutStockCountInput[] =
-        [];
+      let correctedLines: CountLineValues[] = [];
+      let cutOffAt: Date;
       if (input.correctsStockCountId) {
         const [target, existingCorrection] = await Promise.all([
           transaction.stockCount.findFirst({
@@ -221,11 +269,13 @@ export class StockCountsService {
               businessDate: true,
               locationId: true,
               phase: true,
+              cutOffAt: true,
               lines: {
                 select: {
                   inventoryItemId: true,
                   quantity: true,
                   level: true,
+                  storageQuarters: true,
                   notes: true,
                 },
               },
@@ -252,11 +302,10 @@ export class StockCountsService {
           );
         }
         correctsStockCountId = target.id;
-        // Readers use only the latest count in a chain, so an item left out of
-        // the correction must come along or it would read as never counted.
-        carriedLines = target.lines.filter(
-          (line) => !itemById.has(line.inventoryItemId),
-        );
+        correctedLines = target.lines;
+        cutOffAt = target.cutOffAt;
+      } else {
+        cutOffAt = await this.newCutOff(transaction, openDay);
       }
 
       return transaction.stockCount.create({
@@ -271,21 +320,59 @@ export class StockCountsService {
           shiftLeadNameSnapshot: shiftLead?.displayName ?? null,
           notes: input.notes ?? null,
           correctsStockCountId,
-          lines: {
-            create: [
-              ...input.lines.map((line) => ({
-                inventoryItemId: line.inventoryItemId,
-                quantity: line.quantity ?? null,
-                level: line.level ?? null,
-                notes: line.notes ?? null,
-              })),
-              ...carriedLines,
-            ],
-          },
+          cutOffAt,
+          lines: { create: linesToStore(input.lines, correctedLines) },
         },
         include: submittedCountInclude,
       });
     }).catch((error: unknown) => this.rethrowCorrectionConflict(error));
+  }
+
+  /**
+   * Closing a day takes the same lock before it reads the cup and lid figures.
+   * So those figures include this count, or this count is refused.
+   */
+  private async lockDay(
+    transaction: Prisma.TransactionClient,
+    openDay: OpenTradingDay,
+    countedDate: string | undefined,
+  ): Promise<void> {
+    const lockedDays = await transaction.$queryRaw<{ id: string }[]>(
+      Prisma.sql`SELECT "id" FROM "trading_days" WHERE "id" = ${openDay.id}::uuid AND "status" = 'OPEN' FOR UPDATE`,
+    );
+    if (lockedDays.length === 0) {
+      throw new ConflictException(
+        'The business day was just closed. This count was not saved.',
+      );
+    }
+    const openBusinessDate = openDay.businessDate.toISOString().slice(0, 10);
+    if (countedDate && countedDate !== openBusinessDate) {
+      throw new ConflictException({
+        code: 'OTHER_DAY_OPEN',
+        message: `The open day is now ${readableDate(openDay.businessDate)}. Check that your numbers are for that day before you save this count.`,
+        openBusinessDate,
+      });
+    }
+  }
+
+  /**
+   * Now, or the start of the next day when this day was opened again after
+   * that one began. Its count still comes before everything of the next day.
+   */
+  private async newCutOff(
+    transaction: Prisma.TransactionClient,
+    openDay: OpenTradingDay,
+  ): Promise<Date> {
+    const nextDay = await transaction.tradingDay.findFirst({
+      where: {
+        locationId: openDay.locationId,
+        businessDate: { gt: openDay.businessDate },
+      },
+      orderBy: { businessDate: 'asc' },
+      select: { openedAt: true },
+    });
+    const now = new Date();
+    return nextDay !== null && nextDay.openedAt < now ? nextDay.openedAt : now;
   }
 
   private async sheet(phase: 'open' | 'close'): Promise<CountSheet> {
@@ -328,6 +415,7 @@ export class StockCountsService {
           unit: true,
           countMethod: true,
           critical: true,
+          reconciled: true,
           categoryId: true,
           category: { select: { name: true } },
         },
@@ -356,11 +444,27 @@ export class StockCountsService {
           })
         : Promise.resolve(null),
     ]);
+    const lastStorage = new Map(
+      (
+        await newestCountedLines(this.prisma, {
+          locationId: openDay.locationId,
+          itemIds: items.map((item) => item.id),
+          businessDate: { upTo: openDay.businessDate },
+          fullOnly: false,
+        })
+      ).map((line) => [line.inventoryItemId, line]),
+    );
 
     return {
       businessDay: this.tradingDayService.toResponse(openDay),
       phase,
-      items: items.map((item) => this.toSheetItem(item)),
+      items: items.map((item) => ({
+        ...this.toSheetItem(item),
+        lastStorageQuarters: lastStorage.get(item.id)?.storageQuarters ?? null,
+        lastStorageDate:
+          lastStorage.get(item.id)?.businessDate.toISOString().slice(0, 10) ??
+          null,
+      })),
       submittedCount:
         submittedCount === null
           ? null
@@ -388,9 +492,18 @@ export class StockCountsService {
 
       const hasQuantity = line.quantity !== undefined;
       const hasLevel = line.level !== undefined;
-      if (hasQuantity === hasLevel) {
+      const hasStorage = (line.storageQuarters ?? null) !== null;
+      if ((hasQuantity && hasLevel) || !(hasQuantity || hasLevel || hasStorage)) {
         throw new BadRequestException(
-          `Exactly one count value is required for inventory item ${line.inventoryItemId}`,
+          `Exactly one count value, a storage amount, or both are required for inventory item ${line.inventoryItemId}`,
+        );
+      }
+      if (
+        hasStorage &&
+        (!Number.isInteger(line.storageQuarters) || line.storageQuarters! < 0)
+      ) {
+        throw new BadRequestException(
+          'Storage must be a whole number of quarters, zero or greater',
         );
       }
       if (
@@ -433,9 +546,10 @@ export class StockCountsService {
     unit: string;
     countMethod: CountMethod;
     critical: boolean;
+    reconciled: boolean;
     categoryId: string;
     category: { name: string };
-  }): CountSheetItem {
+  }): Omit<CountSheetItem, 'lastStorageQuarters' | 'lastStorageDate'> {
     const { category, ...rest } = item;
     return {
       ...rest,
@@ -480,11 +594,14 @@ export class StockCountsService {
       shiftLeadNameSnapshot: count.shiftLeadNameSnapshot,
       notes: count.notes,
       recordedAt: count.recordedAt.toISOString(),
+      cutOffAt: count.cutOffAt.toISOString(),
       lines: count.lines.map((line) => ({
         inventoryItemId: line.inventoryItemId,
         itemName: line.inventoryItem.name,
         quantity: line.quantity,
         level: line.level as SharedStockLevel | null,
+        storageQuarters: line.storageQuarters,
+        totalQuantity: countedTotal(line),
         notes: line.notes,
       })),
     };
