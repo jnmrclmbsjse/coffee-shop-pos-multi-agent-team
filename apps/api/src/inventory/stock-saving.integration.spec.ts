@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { MovementType, StockLevel } from '@coffee-shop/shared';
-import { CountMethod, DayType } from '@prisma/client';
+import { CountMethod, DayType, TradingDayStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   OpenTradingDay,
@@ -11,6 +11,7 @@ import type {
   SubmitStockCountDto,
 } from './inventory.dto';
 import { InventoryItemsService } from './inventory-items.service';
+import { PackagingReconciliationService } from './packaging-reconciliation.service';
 import { StockCountsService } from './stock-counts.service';
 import { StockMovementsService } from './stock-movements.service';
 
@@ -147,6 +148,7 @@ describeWithDatabase('Saving stock counts and movements against Postgres', () =>
 
   afterAll(async () => {
     await prisma.stockMovement.deleteMany({ where: { locationId } });
+    await prisma.tradingDay.deleteMany({ where: { locationId } });
     await prisma.stockCountLine.deleteMany({
       where: { stockCount: { locationId } },
     });
@@ -374,6 +376,191 @@ describeWithDatabase('Saving stock counts and movements against Postgres', () =>
       });
 
       expect(stored.quantity).toBe(40);
+    });
+  });
+
+  describe('correcting a delivery or wastage entry', () => {
+    beforeEach(async () => {
+      await prisma.tradingDay.updateMany({
+        where: { locationId, status: TradingDayStatus.OPEN },
+        data: { status: TradingDayStatus.CLOSED, closedAt: new Date() },
+      });
+      await prisma.tradingDay.create({
+        data: {
+          id: openDay!.id,
+          locationId,
+          businessDate: openDay!.businessDate,
+          status: TradingDayStatus.OPEN,
+          openedAt: openDay!.openedAt,
+          openingFloatCents: 0,
+          openedByStaffMemberId: staffId,
+        },
+      });
+    });
+
+    const compared = async (itemId: string) => {
+      const rows = await new PackagingReconciliationService(
+        prisma,
+      ).getForTradingDay(openDay!);
+      const row = rows.find(({ inventoryItemId }) => inventoryItemId === itemId);
+      return [row?.deliveriesQty, row?.wastageQty];
+    };
+
+    it('counts only the newest values, through two corrections', async () => {
+      const first = await movements.create(movement({ quantity: 500 }));
+      const second = await movements.correct(first.id, movement({ quantity: 5 }));
+      const third = await movements.correct(second.id, movement({ quantity: 50 }));
+
+      expect(await compared(cupId)).toEqual([50, 0]);
+      expect(third.correctsStockMovementId).toBe(second.id);
+      const { movements: listed } = await movements.list();
+      expect(
+        listed.map(({ quantity, correctedByStockMovementId }) => [
+          quantity,
+          correctedByStockMovementId,
+        ]),
+      ).toEqual([
+        [50, null],
+        [5, third.id],
+        [500, second.id],
+      ]);
+    });
+
+    it('moves the amount when the type or the item was wrong', async () => {
+      const delivery = await movements.create(movement({ quantity: 3 }));
+      const wastage = await movements.correct(
+        delivery.id,
+        movement({ type: MovementType.WASTAGE, quantity: 3 }),
+      );
+      expect(await compared(cupId)).toEqual([0, 3]);
+
+      await movements.correct(
+        wastage.id,
+        movement({ type: MovementType.WASTAGE, inventoryItemId: lidId, quantity: 3 }),
+      );
+      expect(await compared(cupId)).toEqual([0, 0]);
+      expect(await compared(lidId)).toEqual([0, 3]);
+    });
+
+    it('takes an entry out of the total with quantity 0', async () => {
+      const saved = await movements.create(movement());
+      await movements.correct(saved.id, movement({ quantity: 0 }));
+
+      expect(await compared(cupId)).toEqual([0, 0]);
+    });
+
+    it('saves one correction when the same one is sent again', async () => {
+      const saved = await movements.create(movement());
+      const input = movement({ quantity: 5 });
+      const replies = await Promise.all([
+        movements.correct(saved.id, input),
+        movements.correct(saved.id, input),
+      ]);
+      const late = await movements.correct(saved.id, input);
+
+      expect(new Set([...replies, late].map(({ id }) => id)).size).toBe(1);
+      expect(await savedMovements()).toBe(2);
+      await expect(
+        movements.correct(saved.id, { ...input, quantity: 6 }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { reason: 'ALREADY_SAVED_DIFFERENTLY' },
+      });
+    });
+
+    it('accepts one of two different corrections of the same entry', async () => {
+      const saved = await movements.create(movement());
+      const results = await Promise.allSettled([
+        movements.correct(saved.id, movement({ quantity: 5 })),
+        movements.correct(saved.id, movement({ quantity: 6 })),
+      ]);
+
+      expect(results.map(({ status }) => status).sort()).toEqual([
+        'fulfilled',
+        'rejected',
+      ]);
+      expect(results.find(({ status }) => status === 'rejected')).toMatchObject({
+        reason: { status: 409, response: { reason: 'ALREADY_CORRECTED' } },
+      });
+      expect(await savedMovements()).toBe(2);
+    });
+
+    it('refuses an entry of an earlier day', async () => {
+      const saved = await movements.create(movement());
+      openDay = {
+        ...openDay!,
+        businessDate: new Date(openDay!.businessDate.getTime() + 86_400_000),
+      };
+
+      await expect(
+        movements.correct(saved.id, movement({ quantity: 5 })),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { reason: 'ENTRY_DAY_CLOSED' },
+      });
+    });
+
+    it('refuses when the day closes while the correction is on its way', async () => {
+      const saved = await movements.create(movement());
+      await prisma.tradingDay.update({
+        where: { id: openDay!.id },
+        data: { status: TradingDayStatus.CLOSED, closedAt: new Date() },
+      });
+
+      await expect(
+        movements.correct(saved.id, movement({ quantity: 5 })),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { reason: 'ENTRY_DAY_CLOSED' },
+      });
+    });
+
+    it('waits for a day that is closing, and is then refused', async () => {
+      const saved = await movements.create(movement());
+      let correction: Promise<unknown> | undefined;
+      let answered = false;
+      await prisma.$transaction(async (closing) => {
+        await closing.$queryRaw`SELECT "id" FROM "trading_days" WHERE "id" = ${openDay!.id}::uuid FOR UPDATE`;
+        correction = movements
+          .correct(saved.id, movement({ quantity: 5 }))
+          .catch((error: unknown) => error)
+          .finally(() => (answered = true));
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(answered).toBe(false);
+        await closing.tradingDay.update({
+          where: { id: openDay!.id },
+          data: { status: TradingDayStatus.CLOSED, closedAt: new Date() },
+        });
+      });
+
+      expect(await correction).toMatchObject({
+        status: 409,
+        response: { reason: 'ENTRY_DAY_CLOSED' },
+      });
+      expect(await savedMovements()).toBe(1);
+    });
+
+    it('answers 404 for an entry that does not exist', async () => {
+      await expect(
+        movements.correct(randomUUID(), movement()),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('corrects the entry of an item that was switched off since', async () => {
+      const saved = await movements.create(movement());
+      const setActive = (active: boolean) =>
+        prisma.inventoryItem.update({ where: { id: cupId }, data: { active } });
+      await setActive(false);
+      try {
+        await expect(movements.create(movement())).rejects.toMatchObject({
+          status: 400,
+        });
+        await expect(
+          movements.correct(saved.id, movement({ quantity: 5 })),
+        ).resolves.toMatchObject({ quantity: 5 });
+      } finally {
+        await setActive(true);
+      }
     });
   });
 

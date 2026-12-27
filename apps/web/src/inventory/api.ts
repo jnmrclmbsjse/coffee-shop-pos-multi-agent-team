@@ -1,6 +1,7 @@
 import type {
   CountSheet,
   CountMethod,
+  CorrectStockMovementInput,
   CreateStockMovementInput,
   DayType,
   InventoryItem,
@@ -230,6 +231,16 @@ export function createStockMovement(
     method: 'POST',
     body: JSON.stringify(input),
   });
+}
+
+export function correctStockMovement(
+  movementId: string,
+  input: CorrectStockMovementInput,
+): Promise<StockMovementListItem> {
+  return request(
+    `/inventory/movements/${encodeURIComponent(movementId)}/corrections`,
+    { method: 'POST', body: JSON.stringify(input) },
+  );
 }
 
 export function getRestockStatus(): Promise<RestockStatusResult> {

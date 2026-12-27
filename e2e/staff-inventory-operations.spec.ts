@@ -682,7 +682,7 @@ test.describe('submitted counts are immutable (#108)', () => {
       level: null,
     });
     expect(counts[1].submittedByNameSnapshot).toBe(staff.bruno.displayName);
-    // Items left empty on the correction keep their earlier count.
+    // Items left empty on the correction keep their saved count.
     const byName = (a: { itemName: string }, b: { itemName: string }) =>
       a.itemName.localeCompare(b.itemName);
     expect([...counts[1].lines].sort(byName)).toEqual(
@@ -699,6 +699,29 @@ test.describe('submitted counts are immutable (#108)', () => {
     await expect(
       restockRows(page).filter({ hasText: items.beans.name }).locator('td').nth(1),
     ).toHaveText('9');
+  });
+
+  test('an unfinished count is still there after a reload and a visit to another page', async ({
+    page,
+  }) => {
+    await signInAsStaff(page);
+    await gotoScreen(page, '/pos/closing');
+    await page.getByLabel('Submitted by').selectOption({
+      label: staff.ada.displayName,
+    });
+    await setQuantity(page, items.beans, '4');
+    await page.reload();
+    await expect(page.getByText('This device has an unfinished closing count', { exact: false })).toBeVisible();
+    await gotoScreen(page, '/pos/restock');
+    await gotoScreen(page, '/pos/closing');
+
+    await expect(quantityInput(page, items.beans.name)).toHaveValue('4');
+    await expect(page.getByLabel('Submitted by')).toHaveValue(staff.ada.id);
+    await submitCountButton(page, 'closing').click();
+    await expect(page.getByText('Count submitted')).toBeVisible();
+    expect(readStockCounts()).toHaveLength(1);
+    await page.reload();
+    await expect(page.getByText('Count submitted')).toBeVisible();
   });
 
   test('a count whose reply is lost is saved once when staff submit it again', async ({
@@ -866,13 +889,58 @@ test.describe('deliveries and wastage (#108)', () => {
     await expect(movementRows(page)).toHaveCount(0);
   });
 
-  test('the screen states that each entry is permanent', async ({ page }) => {
+  test('the screen says until when an entry can be corrected', async ({ page }) => {
     await signInAsStaff(page);
     await gotoScreen(page, '/pos/movements');
 
     await expect(page.locator('.staff-permanence-warning')).toContainText(
-      'Each entry is permanent.',
+      'You can fix an entry until the business day closes.',
     );
+  });
+
+  test('a corrected delivery stays in the list and only the new values count', async ({
+    page,
+  }) => {
+    await signInAsStaff(page);
+    await gotoScreen(page, '/pos/movements');
+    await page.getByLabel('Item').selectOption({ label: items.beans.name });
+    await page.getByLabel('Quantity').fill('500');
+    await page.getByRole('button', { name: 'Record movement' }).click();
+    await expect(movementRows(page)).toHaveCount(1);
+
+    await movementRows(page).first().getByRole('button').click();
+    const dialog = page.getByRole('dialog', { name: 'Fix this entry' });
+    await dialog.getByLabel('Quantity').fill('50');
+    // The first reply is lost after the server saved the correction.
+    let dropped = false;
+    await page.route(
+      (url) => url.pathname.endsWith('/corrections'),
+      async (route) => {
+        if (route.request().method() !== 'POST' || dropped) {
+          await route.fallback();
+          return;
+        }
+        dropped = true;
+        await route.fetch();
+        await route.abort('connectionreset');
+      },
+    );
+    const save = dialog.getByRole('button', { name: 'Save correction' });
+    await save.click();
+    await expect(dialog.getByRole('alert')).toContainText(
+      'We could not confirm that the correction was saved.',
+    );
+    await expect(dialog.getByRole('alert')).toBeInViewport();
+    await save.click();
+
+    await expect(page.getByText('Correction saved.', { exact: false })).toBeVisible();
+    await expect(movementRows(page)).toHaveCount(2);
+    await expect(movementRows(page).nth(0)).toContainText('50');
+    await expect(movementRows(page).nth(0)).toContainText(
+      `Was: Delivery, ${items.beans.name}, 500`,
+    );
+    await expect(movementRows(page).nth(1)).toContainText('Old entry, not used');
+    expect(readStockMovements().map(({ quantity }) => quantity)).toEqual([500, 50]);
   });
 
   test('Delivery is selected by default and can be changed to Wastage before recording', async ({
@@ -901,7 +969,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await expect(page.getByLabel('Quantity')).toHaveValue('');
   });
 
-  test('an entry records item, type, quantity, optional recorder and optional reason, and is listed with no edit or delete action', async ({
+  test('an entry records item, type, quantity, optional recorder and optional reason, and can only be corrected', async ({
     page,
   }) => {
     await signInAsStaff(page);
@@ -924,7 +992,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await page.getByRole('button', { name: 'Record movement' }).click();
     await expect(movementRows(page)).toHaveCount(2);
 
-    // Item, Type, Quantity, Reason and Who — newest first.
+    // Newest first.
     const headers = page.locator('.staff-movement-table-section thead th');
     await expect(headers).toHaveText([
       'Item',
@@ -932,6 +1000,7 @@ test.describe('deliveries and wastage (#108)', () => {
       'Quantity',
       'Reason',
       'Who',
+      'Correction',
     ]);
     await expect(movementRows(page).nth(0).locator('td')).toHaveText([
       items.syrup.name,
@@ -939,6 +1008,7 @@ test.describe('deliveries and wastage (#108)', () => {
       '1',
       '—',
       '—',
+      'Fix',
     ]);
     await expect(movementRows(page).nth(1).locator('td')).toHaveText([
       items.beans.name,
@@ -946,12 +1016,13 @@ test.describe('deliveries and wastage (#108)', () => {
       '12',
       'AM delivery',
       staff.bruno.displayName,
+      'Fix',
     ]);
 
-    // No row offers an edit or delete action — the listing has no controls at all.
+    // Fix is the only action: nothing edits or deletes a row.
     await expect(
       page.locator('.staff-movement-table-section').getByRole('button'),
-    ).toHaveCount(0);
+    ).toHaveText(['Fix', 'Fix']);
     await expect(
       page.locator('.staff-movement-table-section').getByRole('link'),
     ).toHaveCount(0);

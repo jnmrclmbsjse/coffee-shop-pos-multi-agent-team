@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { Role } from '@coffee-shop/shared';
 import type {
   StockMovementList,
@@ -28,5 +36,13 @@ export class StockMovementsController {
     @Body() input: CreateStockMovementDto,
   ): Promise<StockMovementListItem> {
     return this.stockMovementsService.create(input);
+  }
+
+  @Post(':id/corrections')
+  correct(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: CreateStockMovementDto,
+  ): Promise<StockMovementListItem> {
+    return this.stockMovementsService.correct(id, input);
   }
 }
