@@ -20,6 +20,7 @@ import {
 } from '@coffee-shop/shared';
 import { Prisma } from '@prisma/client';
 import {
+  recordIdInRequest,
   savedEntryRemoved,
   type RememberRequest,
   saveRequestOnce,
@@ -366,10 +367,17 @@ export class JournalService {
     const rows = [...input.deposits].sort((left, right) =>
       left.businessDate.localeCompare(right.businessDate),
     );
+    const requestId = input.clientGeneratedId;
+    // Undefined without a request ID: Prisma then makes the ID.
+    const depositIds = rows.map((row) =>
+      requestId == null
+        ? undefined
+        : recordIdInRequest(requestId, row.businessDate),
+    );
     const deposits = await saveRequestOnce(
       this.prisma,
       {
-        id: input.clientGeneratedId,
+        id: requestId,
         operation: 'journal.deposits.bulk-create',
         content: {
           ledgerId,
@@ -378,18 +386,14 @@ export class JournalService {
       },
       async () => {
         const stored = await this.prisma.journalDeposit.findMany({
-          where: {
-            ledgerId,
-            businessDate: {
-              in: rows.map((row) => this.toDate(row.businessDate)),
-            },
-          },
+          where: { id: { in: depositIds.filter((id) => id !== undefined) } },
           orderBy: { businessDate: 'asc' },
         });
         if (stored.length !== rows.length) throw savedEntryRemoved();
         return stored;
       },
-      (remember) => this.saveDepositsBulk(ledgerId, rows, userId, remember),
+      (remember) =>
+        this.saveDepositsBulk(ledgerId, rows, depositIds, userId, remember),
     );
     return deposits.map((deposit) => this.toDeposit(deposit));
   }
@@ -397,6 +401,7 @@ export class JournalService {
   private async saveDepositsBulk(
     ledgerId: string,
     rows: readonly JournalDepositRowDto[],
+    depositIds: readonly (string | undefined)[],
     userId: string,
     remember: RememberRequest,
   ): Promise<DepositRecord[]> {
@@ -409,9 +414,10 @@ export class JournalService {
 
     try {
       // All-or-nothing is the transaction, not application ordering.
-      const creates = rows.map((row) =>
+      const creates = rows.map((row, index) =>
         this.prisma.journalDeposit.create({
           data: {
+            id: depositIds[index],
             ledgerId,
             businessDate: this.toDate(row.businessDate),
             amountCents: row.amountCents,
