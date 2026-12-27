@@ -5,11 +5,15 @@ import {
   missingSizes,
   NO_ITEM_SIZES,
   StockBaseUnit,
-  type StockItemSizes,
+  type ItemSizeRulesInput,
 } from './item-sizes.js';
 
-const sizes = (changes: Partial<StockItemSizes> = {}): StockItemSizes => ({
+const sizes = (
+  changes: Partial<ItemSizeRulesInput> = {},
+): ItemSizeRulesInput => ({
   ...NO_ITEM_SIZES,
+  countMethod: CountMethod.QUANTITY,
+  reconciled: false,
   ...changes,
 });
 const bottle = sizes({
@@ -60,6 +64,8 @@ describe('itemSizeProblems', () => {
       'packName',
       'PACK_NAME_REQUIRED',
     ],
+    [{ ...bottle, packName: '  ' }, 'packName', 'PACK_NAME_REQUIRED'],
+    [{ packName: '  ' }, 'packName', 'PACK_NAME_REQUIRED'],
     [
       { ...bottle, packName: 'x'.repeat(31) },
       'packName',
@@ -74,31 +80,58 @@ describe('itemSizeProblems', () => {
   });
 });
 
+describe('cups and lids that are compared with sales', () => {
+  const cup = sizes({
+    reconciled: true,
+    baseUnit: StockBaseUnit.PIECE,
+    packName: 'pack',
+    packSize: 50,
+  });
+
+  it('can have a pack, and 1 as the size of a full one', () => {
+    expect(itemSizeProblems(sizes({ reconciled: true }))).toEqual([]);
+    expect(itemSizeProblems(cup)).toEqual([]);
+    expect(itemSizeProblems({ ...cup, fullSize: 1 })).toEqual([]);
+  });
+
+  it.each([
+    [{ storageByPack: true }, 'storageByPack'],
+    [{ packName: null, packSize: null, storageByPack: true }, 'storageByPack'],
+    [{ openOneMeasured: true }, 'openOneMeasured'],
+    [{ baseUnit: StockBaseUnit.ML }, 'baseUnit'],
+    [{ baseUnit: StockBaseUnit.G }, 'baseUnit'],
+    [{ fullSize: 12 }, 'fullSize'],
+  ])('cannot have %j', (changes, field) => {
+    expect(itemSizeProblems({ ...cup, ...changes })).toEqual([
+      expect.objectContaining({ field, reason: 'COMPARED_IN_PIECES' }),
+    ]);
+  });
+});
+
 describe('missingSizes', () => {
   it('needs every size for a how-full item', () => {
     const item = { countMethod: CountMethod.LEVEL };
 
-    expect(missingSizes({ ...item, ...sizes() })).toEqual([
+    expect(missingSizes({ ...sizes(), ...item })).toEqual([
       'BASE_UNIT',
       'FULL_SIZE',
       'PACK_SIZE',
     ]);
-    expect(missingSizes({ ...item, ...bottle })).toEqual([]);
+    expect(missingSizes({ ...bottle, ...item })).toEqual([]);
   });
 
   it('needs nothing for an item counted in pieces', () => {
     const item = { countMethod: CountMethod.QUANTITY };
 
-    expect(missingSizes({ ...item, ...sizes() })).toEqual([]);
+    expect(missingSizes({ ...sizes(), ...item })).toEqual([]);
     expect(
-      missingSizes({ ...item, ...sizes({ baseUnit: StockBaseUnit.PIECE }) }),
+      missingSizes({ ...sizes({ baseUnit: StockBaseUnit.PIECE }), ...item }),
     ).toEqual([]);
   });
 
   it('needs the size of one for a counted item measured in ml or g', () => {
     expect(
       missingSizes({
-        countMethod: CountMethod.QUANTITY,
         ...sizes({ baseUnit: StockBaseUnit.ML }),
       }),
     ).toEqual(['FULL_SIZE']);

@@ -7,7 +7,6 @@ import {
 } from './item-sizes.js';
 import {
   ANY_DIFFERENCE_PARTS,
-  carriedForwardParts,
   counterStockParts,
   expectedStockParts,
   gapNeedsReason,
@@ -17,6 +16,8 @@ import {
   nearestStockLevel,
   quarterOfFullParts,
   restockNeed,
+  startingStockParts,
+  storageIsLow,
   stockGapParts,
   stockLevelParts,
   storageStockParts,
@@ -24,6 +25,7 @@ import {
   toStockParts,
   totalStockParts,
   type CountedStock,
+  type StartingCount,
   type StockChanges,
   type StockSuggestion,
 } from './stock-guide.js';
@@ -70,15 +72,43 @@ const drinks = (drinksSold: number, amount: number | null, servings = 1) => ({
   servings,
   amountParts: amount === null ? null : toStockParts(amount),
 });
+const saved = (answers: Partial<StartingCount>): StartingCount => ({
+  ...counted({ storageQuarters: 0 }),
+  storageByPack: false,
+  accepted: null,
+  ...answers,
+});
+/** A start with an exact amount at the counter, as after "Looks right". */
+const exactly = (
+  item: SizedItem,
+  counterAmount: number,
+  storageQuarters = 0,
+): StartingCount =>
+  saved({
+    storageQuarters,
+    storageByPack: item.storageByPack,
+    accepted: {
+      counterParts: toStockParts(counterAmount),
+      fullSize: item.fullSize ?? 1,
+    },
+  });
 const changes = (overrides: Partial<StockChanges> = {}): StockChanges => ({
-  startingParts: null,
-  storageQuarters: 0,
+  start: null,
   newStockParts: 0,
   wastageParts: 0,
   uses: [],
   soldDrinkWithoutList: false,
   ...overrides,
 });
+function need(
+  item: SizedItem,
+  answers: Partial<StartingCount>,
+  target: Parameters<typeof restockNeed>[2],
+) {
+  const result = restockNeed(item, saved(answers), target);
+  if (result.status !== 'KNOWN') throw new Error(result.reason);
+  return result;
+}
 function suggested(item: SizedItem, overrides: Partial<StockChanges>) {
   const result = suggestStock(item, changes(overrides));
   if (result.status !== 'SUGGESTED') throw new Error(result.reason);
@@ -121,7 +151,7 @@ describe('expected stock', () => {
 
   it('Expected_SalesExceedStock_StaysNegativeInRecord', () => {
     const suggestion = suggested(bottle, {
-      startingParts: toStockParts(70),
+      start: exactly(bottle, 70),
       uses: [drinks(3, 35)],
     });
 
@@ -130,8 +160,8 @@ describe('expected stock', () => {
       belowZero: true,
       level: StockLevel.EMPTY,
       storageQuarters: 0,
+      counterParts: 0,
     });
-    expect(carriedForwardParts(sizesOf(bottle), suggestion, 0)).toBe(0);
   });
 
   it('has no expected number without a starting point', () => {
@@ -210,7 +240,7 @@ describe('stock on hand', () => {
 describe('suggestion', () => {
   it('Expected_TwoDrinksFromFullBottle_SuggestsThreeQuarters', () => {
     const suggestion = suggested(bottle, {
-      startingParts: toStockParts(360),
+      start: saved({ level: StockLevel.FULL }),
       uses: [drinks(2, 35)],
     });
 
@@ -226,7 +256,7 @@ describe('suggestion', () => {
   it('Suggestion_MilkCartons_SplitsFullAndOpen', () => {
     expect(
       suggested(milk, {
-        startingParts: toStockParts(10_000),
+        start: saved({ quantity: 10, level: StockLevel.EMPTY }),
         uses: [drinks(2, 150)],
       }),
     ).toMatchObject({
@@ -239,8 +269,7 @@ describe('suggestion', () => {
 
   it('Suggestion_OpenOneCannotCoverSales_TakesPacksFromStorage', () => {
     const suggestion = suggested(bottle, {
-      startingParts: toStockParts(430),
-      storageQuarters: 4,
+      start: exactly(bottle, 70, 4),
       uses: [drinks(3, 35)],
     });
 
@@ -264,29 +293,69 @@ describe('suggestion', () => {
   it('leaves storage alone while the open one covers the sales', () => {
     expect(
       suggested(bottle, {
-        startingParts: toStockParts(360 + 720),
-        storageQuarters: 8,
+        start: saved({ level: StockLevel.FULL, storageQuarters: 8 }),
         uses: [drinks(2, 35)],
       }),
     ).toMatchObject({ level: StockLevel.THREE_QUARTERS, storageQuarters: 8 });
   });
 
-  it('puts new stock in storage, because only one is open', () => {
+  it.each([
+    [
+      'an empty bottle and 1 can',
+      bottle,
+      { level: StockLevel.EMPTY },
+      360,
+      { quantity: null, level: StockLevel.EMPTY, storageQuarters: 4 },
+    ],
+    [
+      'half a 1,000 g bag and one 500 g pack',
+      { ...bag, packSize: 500 },
+      { level: StockLevel.HALF },
+      500,
+      { quantity: null, level: StockLevel.HALF, storageQuarters: 4 },
+    ],
+    [
+      'milk, 24 cartons',
+      milk,
+      { quantity: 2, level: StockLevel.HALF, storageQuarters: 48 },
+      24_000,
+      { quantity: 2, level: StockLevel.HALF, storageQuarters: 144 },
+    ],
+    [
+      'half a pack, which stays in storage beside a full bag',
+      bag,
+      { level: StockLevel.FULL },
+      500,
+      { quantity: null, level: StockLevel.FULL, storageQuarters: 2 },
+    ],
+  ])(
+    'Suggestion_NewStock_GoesToStorage: %s',
+    (_, item, answers, newStock, shown) => {
+      expect(
+        suggested(item, {
+          start: saved(answers),
+          newStockParts: toStockParts(newStock),
+        }),
+      ).toMatchObject(shown);
+    },
+  );
+
+  it('takes wastage from the counter first, then from storage', () => {
+    const start = saved({ level: StockLevel.HALF, storageQuarters: 8 });
+
     expect(
-      suggested(bag, {
-        startingParts: toStockParts(2500),
-        storageQuarters: 8,
-        newStockParts: toStockParts(3000),
-      }),
-    ).toMatchObject({ level: StockLevel.HALF, storageQuarters: 20 });
+      suggested(bag, { start, wastageParts: toStockParts(250) }),
+    ).toMatchObject({ level: StockLevel.QUARTER, storageQuarters: 8 });
+    expect(
+      suggested(bag, { start, wastageParts: toStockParts(1000) }),
+    ).toMatchObject({ level: StockLevel.HALF, storageQuarters: 4 });
   });
 
   it('leaves the rest of a large pack in storage', () => {
     // A 1,000 ml pack fills a 360 ml bottle and keeps three quarters.
     expect(
       suggested({ ...bottle, packSize: 1000 }, {
-        startingParts: toStockParts(1000),
-        storageQuarters: 4,
+        start: saved({ level: StockLevel.EMPTY, storageQuarters: 4 }),
         uses: [drinks(1, 35)],
       }),
     ).toMatchObject({
@@ -296,42 +365,29 @@ describe('suggestion', () => {
   });
 
   it('Suggestion_SmallSalesAcceptedForTenDays_StillGoesDown', () => {
-    const sizes = sizesOf(bag);
-    let startingParts = toStockParts(1000);
+    let start = saved({ level: StockLevel.FULL });
     let firstLevel: StockLevel | null = null;
     for (let day = 0; day < 10; day += 1) {
       const suggestion = suggested(bag, {
-        startingParts,
+        start,
         uses: [drinks(2, 30)],
       });
       firstLevel ??= suggestion.level;
-      startingParts = carriedForwardParts(sizes, suggestion, 0);
+      start = saved({
+        level: suggestion.level,
+        accepted: { counterParts: suggestion.counterParts, fullSize: 1000 },
+      });
     }
 
     expect(firstLevel).toBe(StockLevel.FULL);
-    expect(startingParts).toBe(toStockParts(400));
-  });
-
-  it('carries the exact open amount forward with the storage staff counted', () => {
-    const suggestion = suggested(bag, {
-      startingParts: toStockParts(2000),
-      storageQuarters: 4,
-      uses: [drinks(2, 30)],
-    });
-
-    expect(carriedForwardParts(sizesOf(bag), suggestion, 8)).toBe(
-      toStockParts(2940),
-    );
+    expect(startingStockParts(bag, start)).toBe(toStockParts(400));
   });
 
   it('Suggestion_SizeOrAmountMissing_GivesReasonAndNoNumber', () => {
-    const start = { startingParts: toStockParts(360) };
+    const start = { start: saved({ level: StockLevel.FULL }) };
 
     expect(
       suggestStock({ ...bottle, fullSize: null }, changes(start)),
-    ).toEqual({ status: 'NONE', reason: 'SIZE_MISSING' });
-    expect(
-      suggestStock({ ...cups, baseUnit: null }, changes(start)),
     ).toEqual({ status: 'NONE', reason: 'SIZE_MISSING' });
     expect(
       suggestStock(
@@ -344,7 +400,12 @@ describe('suggestion', () => {
       reason: 'NO_STARTING_POINT',
     });
     expect(
-      suggestStock(bottle, changes({ ...start, storageQuarters: null })),
+      suggestStock(
+        bottle,
+        changes({
+          start: saved({ level: StockLevel.FULL, storageQuarters: null }),
+        }),
+      ),
     ).toEqual({ status: 'NONE', reason: 'NO_STARTING_POINT' });
     expect(
       suggested(bottle, { ...start, uses: [drinks(2, 35)] }).level,
@@ -353,7 +414,7 @@ describe('suggestion', () => {
 
   it('Suggestion_SoldDrinkWithoutList_SaysMayBeTooHigh', () => {
     const suggestion = suggested(bottle, {
-      startingParts: toStockParts(360),
+      start: saved({ level: StockLevel.FULL }),
       uses: [drinks(2, 35)],
       soldDrinkWithoutList: true,
     });
@@ -371,23 +432,47 @@ describe('suggestion', () => {
     ).toBe(false);
   });
 
+  it('counts an item without a unit as pieces', () => {
+    expect(
+      suggested({ ...cups, baseUnit: null }, {
+        start: saved({ quantity: 10, storageQuarters: 400 }),
+        uses: [drinks(25, 1)],
+      }),
+    ).toMatchObject({ expectedParts: toStockParts(85), storageQuarters: 340 });
+  });
+
+  it('shows the lower number when it is halfway between two pieces', () => {
+    const carton = { ...milk, openOneMeasured: false };
+    const quantity = (amount: number) =>
+      suggested(carton, { start: exactly(carton, amount) }).quantity;
+
+    expect(quantity(2500)).toBe(2);
+    expect(quantity(2501)).toBe(3);
+    expect(quantity(2499)).toBe(2);
+  });
+
   it('always splits the exact expected amount, with nothing below zero', () => {
     for (const packSize of [100, 355, 360, 1000]) {
-      for (let storageQuarters = 0; storageQuarters <= 9; storageQuarters += 1) {
-        for (let left = 0; left <= 3000; left += 35) {
-          const item = { ...bottle, packSize };
-          const suggestion = suggested(item, {
-            startingParts: toStockParts(left),
-            storageQuarters,
-          });
-          const inStorage = storageStockParts(
-            sizesOf(item),
-            suggestion.storageQuarters,
-          )!;
+      const item = { ...bottle, packSize };
+      for (let stored = 0; stored <= 9; stored += 1) {
+        for (let used = 0; used <= 3000; used += 35) {
+          for (const newStock of [0, packSize, 3 * packSize, 35]) {
+            const suggestion = suggested(item, {
+              start: saved({ level: StockLevel.HALF, storageQuarters: stored }),
+              newStockParts: toStockParts(newStock),
+              wastageParts: toStockParts(used),
+            });
+            const inStorage = storageStockParts(
+              sizesOf(item),
+              suggestion.storageQuarters,
+            )!;
 
-          expect(suggestion.storageQuarters).toBeGreaterThanOrEqual(0);
-          expect(suggestion.counterParts).toBeGreaterThanOrEqual(0);
-          expect(suggestion.counterParts + inStorage).toBe(toStockParts(left));
+            expect(suggestion.storageQuarters).toBeGreaterThanOrEqual(0);
+            expect(suggestion.counterParts).toBeGreaterThanOrEqual(0);
+            expect(suggestion.counterParts + inStorage).toBe(
+              Math.max(0, suggestion.expectedParts),
+            );
+          }
         }
       }
     }
@@ -435,41 +520,126 @@ describe('a reason for a gap', () => {
   });
 });
 
+describe('a size that changes after a count', () => {
+  const larger = { ...bottle, fullSize: 400 };
+
+  it('Size_ChangedAfterCount_DoesNotCreateGap', () => {
+    const full = { level: StockLevel.FULL, storageQuarters: 0 };
+    const { expectedParts } = suggested(larger, { start: saved(full) });
+
+    expect(stockGapParts(total(larger, full), expectedParts)).toBe(0);
+  });
+
+  it('Size_ChangedAfterCount_KeepsOldCounts', () => {
+    const sizesOnTheLine = sizesOf(bottle);
+    const answers = counted({ level: StockLevel.FULL, storageQuarters: 4 });
+
+    expect(totalStockParts(sizesOnTheLine, answers)).toBe(toStockParts(720));
+    expect(startingStockParts(larger, saved(answers))).toBe(toStockParts(760));
+  });
+
+  it('starts from the level that staff saw when the exact amount is old', () => {
+    const accepted = { counterParts: toStockParts(290), fullSize: 360 };
+    const start = saved({ level: StockLevel.THREE_QUARTERS, accepted });
+
+    expect(startingStockParts(bottle, start)).toBe(toStockParts(290));
+    expect(startingStockParts(larger, start)).toBe(toStockParts(300));
+  });
+
+  it('keeps 100 pieces as 100 pieces after a switch to packs', () => {
+    const byPack: SizedItem = {
+      ...cups,
+      packName: 'pack',
+      packSize: 40,
+      storageByPack: true,
+    };
+    const pieces = saved({ quantity: 5, storageQuarters: 400 });
+
+    expect(startingStockParts(byPack, pieces)).toBe(toStockParts(105));
+    expect(suggested(byPack, { start: pieces })).toMatchObject({
+      expectedParts: toStockParts(105),
+      quantity: 5,
+      storageQuarters: 10,
+    });
+    expect(
+      need(byPack, pieces, { parQty: 105, parLevel: null }),
+    ).toMatchObject({ belowTarget: false });
+  });
+
+  it('reads packs as packs after a switch to pieces', () => {
+    const byPiece: SizedItem = { ...cups, packName: 'pack', packSize: 40 };
+    const packs = saved({
+      quantity: 5,
+      storageQuarters: 9,
+      storageByPack: true,
+    });
+
+    expect(suggested(byPiece, { start: packs })).toMatchObject({
+      expectedParts: toStockParts(95),
+      quantity: 5,
+      storageQuarters: 360,
+    });
+    expect(
+      restockNeed(
+        { ...byPiece, packName: null, packSize: null },
+        packs,
+        null,
+      ),
+    ).toEqual({ status: 'NONE', reason: 'SIZE_MISSING' });
+  });
+});
+
 describe('target and restock', () => {
   const threeQuarters = { parQty: null, parLevel: StockLevel.THREE_QUARTERS };
   const pieces = (parQty: number) => ({ parQty, parLevel: null });
 
   it('Target_HalfOpenAndTwoSealedBags_IsNotBelowPar', () => {
-    const count = counted({ level: StockLevel.HALF, storageQuarters: 8 });
-
-    expect(totalStockParts(sizesOf(bag), count)).toBe(toStockParts(2500));
-    expect(restockNeed(bag, count, threeQuarters)).toMatchObject({
+    expect(
+      need(bag, { level: StockLevel.HALF, storageQuarters: 8 }, threeQuarters),
+    ).toMatchObject({
       totalParts: toStockParts(2500),
       targetParts: toStockParts(750),
       belowTarget: false,
+      refill: false,
       buy: false,
     });
   });
 
-  it('Restock_CounterLowStorageHasSome_SaysRefillNotBuy', () => {
-    const count = (quantity: number, storage: number) =>
-      counted({ quantity, storageQuarters: storage * 4 });
+  it('says refill for a how-full item only when the open one is empty', () => {
+    const answer = (level: StockLevel, storageQuarters: number) =>
+      need(bag, { level, storageQuarters }, threeQuarters);
 
-    expect(restockNeed(cups, count(10, 100), pieces(50))).toMatchObject({
+    expect(answer(StockLevel.EMPTY, 8)).toMatchObject({
+      refill: true,
+      buy: false,
+    });
+    expect(answer(StockLevel.LOW, 8).refill).toBe(false);
+    expect(answer(StockLevel.EMPTY, 0)).toMatchObject({
+      refill: false,
+      buy: true,
+    });
+    expect(answer(StockLevel.EMPTY, 2)).toMatchObject({
+      refill: true,
+      buy: true,
+    });
+  });
+
+  it('Restock_CounterLowStorageHasSome_SaysRefillNotBuy', () => {
+    const answer = (quantity: number, storage: number) =>
+      need(cups, { quantity, storageQuarters: storage * 4 }, pieces(50));
+
+    expect(answer(10, 100)).toMatchObject({
       belowTarget: false,
       refill: true,
       buy: false,
     });
-    expect(restockNeed(cups, count(10, 20), pieces(50))).toMatchObject({
+    expect(answer(10, 20)).toMatchObject({
       belowTarget: true,
       refill: true,
       buy: true,
     });
-    expect(restockNeed(cups, count(10, 0), pieces(50))).toMatchObject({
-      refill: false,
-      buy: true,
-    });
-    expect(restockNeed(cups, count(50, 0), pieces(50))).toMatchObject({
+    expect(answer(10, 0)).toMatchObject({ refill: false, buy: true });
+    expect(answer(50, 0)).toMatchObject({
       belowTarget: false,
       refill: false,
       buy: false,
@@ -478,43 +648,73 @@ describe('target and restock', () => {
 
   it('says buy when storage is below the limit of the owner', () => {
     const limited = { ...bag, buyWhenStorageBelow: 2 };
-    const count = (storageQuarters: number) =>
-      counted({ level: StockLevel.FULL, storageQuarters });
+    const answer = (
+      storageQuarters: number,
+      target: typeof threeQuarters | null = threeQuarters,
+    ) => need(limited, { level: StockLevel.FULL, storageQuarters }, target);
 
-    expect(restockNeed(limited, count(7), threeQuarters)).toMatchObject({
+    expect(answer(7)).toMatchObject({
       belowTarget: false,
       refill: false,
       buy: true,
     });
-    expect(restockNeed(limited, count(8), threeQuarters)?.buy).toBe(false);
-    expect(restockNeed(limited, count(7), null)).toMatchObject({
+    expect(answer(8).buy).toBe(false);
+    expect(answer(7, null)).toMatchObject({
       targetParts: null,
       belowTarget: false,
       buy: true,
     });
   });
 
+  it('compares a limit in packs with an older count in pieces', () => {
+    const limited: SizedItem = {
+      ...cups,
+      packName: 'pack',
+      packSize: 40,
+      storageByPack: true,
+      buyWhenStorageBelow: 2,
+    };
+    const inPieces = (amount: number) =>
+      saved({ quantity: 0, storageQuarters: amount * 4 });
+
+    expect(storageIsLow(limited, inPieces(79))).toBe(true);
+    expect(storageIsLow(limited, inPieces(80))).toBe(false);
+    expect(need(limited, inPieces(79), null).buy).toBe(true);
+  });
+
+  it('knows that storage is low before the sizes are complete', () => {
+    const item = { ...bag, packSize: null, buyWhenStorageBelow: 2 };
+
+    expect(storageIsLow(item, saved({ storageQuarters: 7 }))).toBe(true);
+    expect(storageIsLow(item, saved({ storageQuarters: 8 }))).toBe(false);
+    expect(storageIsLow(item, saved({ storageQuarters: null }))).toBe(false);
+  });
+
   it('works for pieces before the owner enters any size', () => {
     expect(
-      restockNeed(
+      need(
         { ...cups, baseUnit: null },
-        counted({ quantity: 10, storageQuarters: 400 }),
+        { quantity: 10, storageQuarters: 400 },
         pieces(50),
       ),
     ).toMatchObject({ belowTarget: false, refill: true, buy: false });
   });
 
-  it('gives no answer for a half count or a missing size', () => {
+  it('says why there is no answer', () => {
     expect(
-      restockNeed(cups, counted({ quantity: 10 }), pieces(50)),
-    ).toBeNull();
+      restockNeed(
+        cups,
+        saved({ quantity: 10, storageQuarters: null }),
+        pieces(50),
+      ),
+    ).toEqual({ status: 'NONE', reason: 'HALF_COUNTED' });
     expect(
       restockNeed(
         { ...bag, packSize: null },
-        counted({ level: StockLevel.HALF, storageQuarters: 8 }),
+        saved({ level: StockLevel.HALF, storageQuarters: 8 }),
         threeQuarters,
       ),
-    ).toBeNull();
+    ).toEqual({ status: 'NONE', reason: 'SIZE_MISSING' });
   });
 });
 
@@ -551,5 +751,14 @@ describe('exact amounts', () => {
     expect(toStockParts(0.1)).toBe(24);
     expect(() => toStockParts(12.34)).toThrow(RangeError);
     expect(() => toStockParts(Number.NaN)).toThrow(RangeError);
+  });
+
+  it('marks one item with an impossible amount instead of failing the list', () => {
+    const huge = { ...milk, fullSize: 1_000_000, openOneMeasured: false };
+    const start = saved({ quantity: 2_147_483_647 });
+    const none = { status: 'NONE', reason: 'AMOUNT_TOO_LARGE' };
+
+    expect(restockNeed(huge, start, null)).toEqual(none);
+    expect(suggestStock(huge, changes({ start }))).toEqual(none);
   });
 });

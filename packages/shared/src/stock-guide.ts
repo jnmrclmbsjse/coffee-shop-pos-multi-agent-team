@@ -28,9 +28,11 @@ const LEVEL_PARTS: Record<StockLevel, number> = {
   FULL: 240,
 };
 
+export class StockAmountError extends RangeError {}
+
 function exact(parts: number): number {
   if (!Number.isSafeInteger(parts)) {
-    throw new RangeError('This stock amount is too large or not exact');
+    throw new StockAmountError('This stock amount is too large or not exact');
   }
   return parts;
 }
@@ -39,7 +41,7 @@ function exact(parts: number): number {
 export function toStockParts(baseUnits: number): number {
   const tenths = Math.round(baseUnits * 10);
   if (tenths / 10 !== baseUnits) {
-    throw new RangeError('A stock amount has at most one decimal');
+    throw new StockAmountError('A stock amount has at most one decimal');
   }
   return exact(tenths * (PARTS_PER_BASE_UNIT / 10));
 }
@@ -62,10 +64,12 @@ export function nearestStockLevel(parts: number, fullSize: number): StockLevel {
   return nearest;
 }
 
+/** The sizes to read a count with. Kept with a count, its total never changes. */
 export interface GuideSizes {
   countMethod: CountMethod;
   measuresOpenOne: boolean;
   fullSize: number;
+  storageByPack: boolean;
   /** What one unit of the storage answer holds: a pack, or the counted thing. */
   storageUnitSize: number;
 }
@@ -75,11 +79,13 @@ export function guideSizes(item: SizedItem): GuideSizes | null {
   if (missingSizes(item).length > 0) return null;
   const isLevel = item.countMethod === CountMethod.LEVEL;
   const fullSize = item.fullSize ?? 1;
+  const storageByPack = isLevel || item.storageByPack;
   return {
     countMethod: item.countMethod,
     measuresOpenOne: isLevel || item.openOneMeasured,
     fullSize,
-    storageUnitSize: isLevel || item.storageByPack ? item.packSize! : fullSize,
+    storageByPack,
+    storageUnitSize: storageByPack ? item.packSize! : fullSize,
   };
 }
 
@@ -89,6 +95,22 @@ export interface CountedStock {
   /** How full the open one is. */
   level: StockLevel | null;
   storageQuarters: number | null;
+}
+
+/** The answers as they were saved, with what one of the storage answer was. */
+export interface SavedCount extends CountedStock {
+  storageByPack: boolean;
+}
+
+/**
+ * Today's sizes, with storage read in the unit it was counted in. 100 pieces
+ * stay 100 pieces after a switch to packs, and a full one stays a full one.
+ */
+function sizesForCount(
+  item: SizedItem,
+  { storageByPack }: Pick<SavedCount, 'storageByPack'>,
+): GuideSizes | null {
+  return guideSizes({ ...item, storageByPack });
 }
 
 export function counterStockParts(
@@ -188,10 +210,36 @@ export function gapNeedsReason(
   );
 }
 
+export interface StartingCount extends SavedCount {
+  /**
+   * After "Looks right": the exact amount behind the suggestion, and the size of
+   * a full one at that time. Null after a changed answer.
+   */
+  accepted: { counterParts: number; fullSize: number } | null;
+}
+
+/**
+ * What the next expected number starts from. An accepted suggestion keeps its
+ * exact amount, so small sales still add up while the level looks the same.
+ * After a change of size only the answer that staff saw still means something.
+ */
+export function startingStockParts(
+  item: SizedItem,
+  start: StartingCount,
+): number | null {
+  const sizes = sizesForCount(item, start);
+  if (sizes === null) return null;
+  const { accepted } = start;
+  if (accepted === null || accepted.fullSize !== sizes.fullSize) {
+    return totalStockParts(sizes, start);
+  }
+  const storage = storageStockParts(sizes, start.storageQuarters);
+  return storage === null ? null : exact(accepted.counterParts + storage);
+}
+
 export interface StockChanges {
-  startingParts: number | null;
-  /** The storage answer of the count at the starting point. */
-  storageQuarters: number | null;
+  /** The newest full count. Null when there is none. */
+  start: StartingCount | null;
   newStockParts: number;
   wastageParts: number;
   uses: IngredientUse[];
@@ -207,60 +255,94 @@ export interface StockSuggestion {
   /** What to show. The nearest answers, so they need not add up exactly. */
   quantity: number | null;
   level: StockLevel | null;
+  /** In the unit that storage is counted in today. */
   storageQuarters: number;
   /** The exact amount behind the counter answer, never below zero. */
   counterParts: number;
   mayBeTooHigh: boolean;
 }
 
-export interface NoStockSuggestion {
+export interface NoStockAnswer<Reason extends string> {
   status: 'NONE';
-  reason: 'SIZE_MISSING' | 'AMOUNT_MISSING' | 'NO_STARTING_POINT';
+  reason: Reason | 'SIZE_MISSING' | 'AMOUNT_TOO_LARGE';
 }
+
+/** One item with an impossible amount gets a reason, and the list still loads. */
+function forOneItem<Answer>(
+  work: () => Answer,
+): Answer | NoStockAnswer<never> {
+  try {
+    return work();
+  } catch (error) {
+    if (!(error instanceof StockAmountError)) throw error;
+    return { status: 'NONE', reason: 'AMOUNT_TOO_LARGE' };
+  }
+}
+
+export type SuggestionAnswer =
+  | StockSuggestion
+  | NoStockAnswer<'AMOUNT_MISSING' | 'NO_STARTING_POINT'>;
 
 export function suggestStock(
   item: SizedItem,
   changes: StockChanges,
-): StockSuggestion | NoStockSuggestion {
-  const sizes = guideSizes(item);
-  if (sizes === null || item.baseUnit === null) {
-    return { status: 'NONE', reason: 'SIZE_MISSING' };
-  }
-  const usedParts = ingredientUseParts(changes.uses);
-  if (usedParts === null) return { status: 'NONE', reason: 'AMOUNT_MISSING' };
-  const expectedParts = expectedStockParts({ ...changes, usedParts });
-  if (expectedParts === null || changes.storageQuarters === null) {
-    return { status: 'NONE', reason: 'NO_STARTING_POINT' };
-  }
+): SuggestionAnswer {
+  return forOneItem((): SuggestionAnswer => {
+    const { start } = changes;
+    const sizes = guideSizes(item);
+    const startSizes = start && sizesForCount(item, start);
+    if (sizes === null || (start !== null && startSizes === null)) {
+      return { status: 'NONE', reason: 'SIZE_MISSING' };
+    }
+    const usedParts = ingredientUseParts(changes.uses);
+    if (usedParts === null) return { status: 'NONE', reason: 'AMOUNT_MISSING' };
+    const storedParts =
+      startSizes && storageStockParts(startSizes, start!.storageQuarters);
+    const expectedParts = expectedStockParts({
+      startingParts: start && startingStockParts(item, start),
+      newStockParts: changes.newStockParts,
+      wastageParts: changes.wastageParts,
+      usedParts,
+    });
+    if (expectedParts === null || storedParts === null) {
+      return { status: 'NONE', reason: 'NO_STARTING_POINT' };
+    }
 
-  const split = splitStock(
-    sizes,
-    Math.max(0, expectedParts),
-    changes.storageQuarters,
-  );
-  return {
-    status: 'SUGGESTED',
-    expectedParts,
-    belowZero: expectedParts < 0,
-    ...nearestCounterAnswer(sizes, split.counterParts),
-    ...split,
-    mayBeTooHigh: changes.soldDrinkWithoutList,
-  };
+    const split = splitStock(sizes, {
+      totalParts: Math.max(0, expectedParts),
+      storedParts,
+      newStockParts: changes.newStockParts,
+    });
+    return {
+      status: 'SUGGESTED',
+      expectedParts,
+      belowZero: expectedParts < 0,
+      ...nearestCounterAnswer(sizes, split.counterParts),
+      ...split,
+      mayBeTooHigh: changes.soldDrinkWithoutList,
+    };
+  });
 }
 
 /**
- * Storage stays as it was last counted. Packs leave it when the counter would
- * go below zero, and go into it when more than one would be open.
+ * New stock goes to storage. Sales and wastage come from the counter first, and
+ * whole packs leave storage when the counter cannot cover them. What does not
+ * fit in the open one stays in storage, in quarter packs.
  */
 function splitStock(
   sizes: GuideSizes,
-  totalParts: number,
-  lastStorageQuarters: number,
+  {
+    totalParts,
+    storedParts,
+    newStockParts,
+  }: { totalParts: number; storedParts: number; newStockParts: number },
 ): { storageQuarters: number; counterParts: number } {
   const quarterParts = sizes.storageUnitSize * QUARTER;
   const packParts = quarterParts * 4;
-  let storageQuarters = lastStorageQuarters;
-  const counter = () => exact(totalParts - storageQuarters * quarterParts);
+  let storageQuarters =
+    storageAnswer(sizes, storedParts) +
+    Math.floor(newStockParts / packParts) * 4;
+  const counter = () => exact(totalParts - exact(storageQuarters * quarterParts));
 
   if (counter() < 0) {
     const packs = Math.ceil(-counter() / packParts);
@@ -268,16 +350,20 @@ function splitStock(
   }
   const over = counter() - sizes.fullSize * PARTS_PER_BASE_UNIT;
   if (sizes.countMethod === CountMethod.LEVEL && over > 0) {
-    const packs = Math.ceil(over / packParts);
-    storageQuarters +=
-      packs * packParts <= counter()
-        ? packs * 4
-        : Math.min(
-            Math.ceil(over / quarterParts),
-            Math.floor(counter() / quarterParts),
-          );
+    storageQuarters += Math.min(
+      Math.ceil(over / quarterParts),
+      Math.floor(counter() / quarterParts),
+    );
   }
   return { storageQuarters, counterParts: counter() };
+}
+
+/** The largest storage answer staff can give today for this amount. */
+function storageAnswer(sizes: GuideSizes, storedParts: number): number {
+  const quarterParts = sizes.storageUnitSize * QUARTER;
+  return sizes.storageByPack
+    ? Math.floor(storedParts / quarterParts)
+    : Math.floor(storedParts / (quarterParts * 4)) * 4;
 }
 
 function nearestCounterAnswer(
@@ -288,28 +374,12 @@ function nearestCounterAnswer(
     return { quantity: null, level: nearestStockLevel(counterParts, fullSize) };
   }
   const fullParts = fullSize * PARTS_PER_BASE_UNIT;
-  if (!measuresOpenOne) {
-    return { quantity: Math.round(counterParts / fullParts), level: null };
+  const quantity = Math.floor(counterParts / fullParts);
+  const rest = counterParts % fullParts;
+  if (measuresOpenOne) {
+    return { quantity, level: nearestStockLevel(rest, fullSize) };
   }
-  return {
-    quantity: Math.floor(counterParts / fullParts),
-    level: nearestStockLevel(counterParts % fullParts, fullSize),
-  };
-}
-
-/**
- * The next starting point after "Looks right": the exact amount behind the
- * suggestion, not the level it was shown as, plus the storage that staff
- * counted. After a changed answer, start from `totalStockParts` instead.
- */
-export function carriedForwardParts(
-  sizes: GuideSizes,
-  suggestion: StockSuggestion,
-  storageQuarters: number,
-): number {
-  return exact(
-    suggestion.counterParts + storageStockParts(sizes, storageQuarters)!,
-  );
+  return { quantity: rest * 2 > fullParts ? quantity + 1 : quantity, level: null };
 }
 
 /** A target as it is stored: a number for counted items, else a level. */
@@ -333,52 +403,77 @@ export function targetStockParts(
 }
 
 export interface RestockNeed {
+  status: 'KNOWN';
   counterParts: number;
   storageParts: number;
   totalParts: number;
   targetParts: number | null;
   belowTarget: boolean;
-  /** The counter is below the target and storage has some. */
+  /**
+   * The counter is below the target and storage has some. For a how-full item
+   * only when the open one is empty: nobody tops up a half bag.
+   */
   refill: boolean;
   /** Counter and storage together cannot reach the target, or storage is low. */
   buy: boolean;
 }
 
-/** Null for a half count, and while a size is missing. */
+export type RestockAnswer = RestockNeed | NoStockAnswer<'HALF_COUNTED'>;
+
 export function restockNeed(
   item: SizedItem,
-  counted: CountedStock,
+  counted: SavedCount,
   target: StockTarget | null,
-): RestockNeed | null {
-  const sizes = guideSizes(item);
-  if (sizes === null) return null;
-  const counterParts = counterStockParts(sizes, counted);
-  const storageParts = storageStockParts(sizes, counted.storageQuarters);
-  if (counterParts === null || storageParts === null) return null;
+): RestockAnswer {
+  return forOneItem((): RestockAnswer => {
+    const sizes = sizesForCount(item, counted);
+    if (sizes === null) return { status: 'NONE', reason: 'SIZE_MISSING' };
+    const counterParts = counterStockParts(sizes, counted);
+    const storageParts = storageStockParts(sizes, counted.storageQuarters);
+    if (counterParts === null || storageParts === null) {
+      return { status: 'NONE', reason: 'HALF_COUNTED' };
+    }
 
-  const totalParts = exact(counterParts + storageParts);
-  const targetParts = target && targetStockParts(sizes, target);
-  const belowTarget = targetParts !== null && totalParts < targetParts;
-  return {
-    counterParts,
-    storageParts,
-    totalParts,
-    targetParts,
-    belowTarget,
-    refill:
-      targetParts !== null && counterParts < targetParts && storageParts > 0,
-    buy: belowTarget || storageIsLow(item, counted.storageQuarters),
-  };
+    const totalParts = exact(counterParts + storageParts);
+    const targetParts = target && targetStockParts(sizes, target);
+    const belowTarget = targetParts !== null && totalParts < targetParts;
+    return {
+      status: 'KNOWN',
+      counterParts,
+      storageParts,
+      totalParts,
+      targetParts,
+      belowTarget,
+      refill:
+        targetParts !== null &&
+        counterParts < targetParts &&
+        storageParts > 0 &&
+        (item.countMethod !== CountMethod.LEVEL || counterParts === 0),
+      buy: belowTarget || storageIsLow(item, counted),
+    };
+  });
 }
 
-/** Below the owner's "buy more" limit. Needs no sizes. */
+/**
+ * Below the owner's "buy more" limit, which is in today's storage unit. Needs
+ * sizes only when storage was counted in the other unit; false without them.
+ */
 export function storageIsLow(
-  { buyWhenStorageBelow }: Pick<SizedItem, 'buyWhenStorageBelow'>,
-  storageQuarters: number | null,
+  item: SizedItem,
+  counted: Pick<SavedCount, 'storageQuarters' | 'storageByPack'>,
 ): boolean {
+  const limit = item.buyWhenStorageBelow;
+  if (limit === null || counted.storageQuarters === null) return false;
+  const sameUnit =
+    item.countMethod === CountMethod.LEVEL ||
+    item.storageByPack === counted.storageByPack;
+  if (sameUnit) return counted.storageQuarters < limit * 4;
+
+  const today = guideSizes(item);
+  const then = sizesForCount(item, counted);
+  if (today === null || then === null) return false;
   return (
-    buyWhenStorageBelow !== null &&
-    storageQuarters !== null &&
-    storageQuarters < buyWhenStorageBelow * 4
+    storageStockParts(then, counted.storageQuarters)! <
+    storageStockParts(today, limit * 4)!
   );
 }

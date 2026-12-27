@@ -5,8 +5,18 @@ import {
   missingSizes,
   NO_ITEM_SIZES,
   StockBaseUnit,
+  type ItemSizeRulesInput,
+  type SizedItem,
   type StockItemSizes,
 } from '@coffee-shop/shared';
+
+/** What the rest of the editor says about the item at this moment. */
+export type ItemCounting = Pick<
+  ItemSizeRulesInput,
+  'countMethod' | 'reconciled'
+>;
+
+type StorageCounting = 'OPEN_AND_PACKS' | 'PACKS' | 'PIECES';
 
 export interface ItemSizeDraft {
   baseUnit: StockBaseUnit | '';
@@ -15,22 +25,38 @@ export interface ItemSizeDraft {
   packSize: string;
   storageByPack: boolean;
   openOneMeasured: boolean;
-  buyWhenStorageBelow: string;
+  limit: string;
+  /** How storage was counted when the limit was entered. */
+  limitFor: StorageCounting;
 }
 
 export type ItemSizeErrors = Partial<Record<keyof StockItemSizes, string>>;
 
+const NEW_ITEM: Readonly<SizedItem> = {
+  ...NO_ITEM_SIZES,
+  countMethod: CountMethod.QUANTITY,
+};
+
 const text = (value: number | null) => (value === null ? '' : String(value));
 
-function draftOf(sizes: StockItemSizes): ItemSizeDraft {
+function storageCounting(
+  countMethod: CountMethod,
+  storageByPack: boolean,
+): StorageCounting {
+  if (countMethod === CountMethod.LEVEL) return 'OPEN_AND_PACKS';
+  return storageByPack ? 'PACKS' : 'PIECES';
+}
+
+function draftOf(item: SizedItem): ItemSizeDraft {
   return {
-    baseUnit: sizes.baseUnit ?? '',
-    fullSize: text(sizes.fullSize),
-    packName: sizes.packName ?? '',
-    packSize: text(sizes.packSize),
-    storageByPack: sizes.storageByPack,
-    openOneMeasured: sizes.openOneMeasured,
-    buyWhenStorageBelow: text(sizes.buyWhenStorageBelow),
+    baseUnit: item.baseUnit ?? '',
+    fullSize: text(item.fullSize),
+    packName: item.packName ?? '',
+    packSize: text(item.packSize),
+    storageByPack: item.storageByPack,
+    openOneMeasured: item.openOneMeasured,
+    limit: text(item.buyWhenStorageBelow),
+    limitFor: storageCounting(item.countMethod, item.storageByPack),
   };
 }
 
@@ -45,14 +71,14 @@ function wholeNumber(value: string): number | null {
 
 /** The sizes of one stock item while the owner edits them. */
 export function useItemSizes() {
-  const [saved, setSaved] = useState<Readonly<StockItemSizes>>(NO_ITEM_SIZES);
-  const [draft, setDraft] = useState(() => draftOf(NO_ITEM_SIZES));
+  const [saved, setSaved] = useState<Readonly<SizedItem>>(NEW_ITEM);
+  const [draft, setDraft] = useState(() => draftOf(NEW_ITEM));
   const [errors, setErrors] = useState<ItemSizeErrors>({});
 
-  function load(item: StockItemSizes | null) {
-    const sizes = { ...NO_ITEM_SIZES, ...item };
-    setSaved(sizes);
-    setDraft(draftOf(sizes));
+  function load(item: SizedItem | null) {
+    const loaded = { ...NEW_ITEM, ...item };
+    setSaved(loaded);
+    setDraft(draftOf(loaded));
     setErrors({});
   }
 
@@ -61,36 +87,59 @@ export function useItemSizes() {
     setErrors({});
   }
 
-  /** A counted piece holds 1, so the question would only confuse. */
-  function asksFullSize(countMethod: CountMethod): boolean {
-    return (
-      countMethod === CountMethod.LEVEL ||
-      draft.openOneMeasured ||
-      draft.baseUnit === StockBaseUnit.ML ||
-      draft.baseUnit === StockBaseUnit.G ||
-      saved.fullSize !== null
+  /**
+   * What the page asks for this way of counting. Anything it does not ask is
+   * saved as empty or off.
+   */
+  function questions({ countMethod, reconciled }: ItemCounting) {
+    const isLevel = countMethod === CountMethod.LEVEL;
+    const isCounted = !isLevel && !reconciled;
+    const openOneMeasured = isCounted && draft.openOneMeasured;
+    const counting = storageCounting(
+      countMethod,
+      isCounted && draft.storageByPack,
     );
+    return {
+      isLevel,
+      isCounted,
+      openOneMeasured,
+      counting,
+      // A counted piece holds 1, so the question would only confuse.
+      asksFullSize:
+        isLevel ||
+        openOneMeasured ||
+        draft.baseUnit === StockBaseUnit.ML ||
+        draft.baseUnit === StockBaseUnit.G ||
+        saved.fullSize !== null,
+      limit: draft.limitFor === counting ? draft.limit : '',
+      limitCleared: draft.limit !== '' && draft.limitFor !== counting,
+    };
   }
 
-  /** Only what is on the screen for this way of counting. */
-  function values(countMethod: CountMethod): StockItemSizes {
-    const isLevel = countMethod === CountMethod.LEVEL;
+  function values(item: ItemCounting): ItemSizeRulesInput {
+    const asked = questions(item);
     return {
+      countMethod: item.countMethod,
+      reconciled: item.reconciled,
       baseUnit: draft.baseUnit === '' ? null : draft.baseUnit,
-      fullSize: asksFullSize(countMethod) ? wholeNumber(draft.fullSize) : null,
+      fullSize: asked.asksFullSize ? wholeNumber(draft.fullSize) : null,
       packName: draft.packName.trim() || null,
       packSize: wholeNumber(draft.packSize),
-      storageByPack: !isLevel && draft.storageByPack,
-      openOneMeasured: !isLevel && draft.openOneMeasured,
-      buyWhenStorageBelow: wholeNumber(draft.buyWhenStorageBelow),
+      storageByPack: asked.counting === 'PACKS',
+      openOneMeasured: asked.openOneMeasured,
+      buyWhenStorageBelow: wholeNumber(asked.limit),
     };
   }
 
   /** The sizes to save, or null after showing what is wrong. */
-  function validate(countMethod: CountMethod): StockItemSizes | null {
-    const sizes = values(countMethod);
+  function validate(item: ItemCounting): StockItemSizes | null {
+    const { countMethod, reconciled, ...sizes } = values(item);
     const next: ItemSizeErrors = {};
-    for (const { field, message } of itemSizeProblems(sizes)) {
+    for (const { field, message } of itemSizeProblems({
+      countMethod,
+      reconciled,
+      ...sizes,
+    })) {
       next[field] ??= message;
     }
     setErrors(next);
@@ -104,9 +153,8 @@ export function useItemSizes() {
     load,
     set,
     validate,
-    asksFullSize,
-    missing: (countMethod: CountMethod) =>
-      missingSizes({ countMethod, ...values(countMethod) }),
+    questions,
+    missing: (item: ItemCounting) => missingSizes(values(item)),
   };
 }
 

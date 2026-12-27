@@ -44,8 +44,15 @@ export interface ItemSizeProblem {
   message: string;
 }
 
+export interface ItemSizeRulesInput extends SizedItem {
+  // Compared with sales, as cups and lids are.
+  reconciled: boolean;
+}
+
 /** Everything that stops these sizes from being saved. Sizes may be incomplete. */
-export function itemSizeProblems(sizes: StockItemSizes): ItemSizeProblem[] {
+export function itemSizeProblems(
+  sizes: ItemSizeRulesInput,
+): ItemSizeProblem[] {
   const problems: ItemSizeProblem[] = [];
   const add = (
     field: keyof StockItemSizes,
@@ -66,6 +73,7 @@ export function itemSizeProblems(sizes: StockItemSizes): ItemSizeProblem[] {
       );
     }
   }
+  if (sizes.reconciled) addComparedProblems(sizes, add);
   if (
     sizes.baseUnit === null &&
     (sizes.fullSize !== null || sizes.packSize !== null)
@@ -83,7 +91,8 @@ export function itemSizeProblems(sizes: StockItemSizes): ItemSizeProblem[] {
       `Use a shorter pack name, ${MAX_PACK_NAME_LENGTH} letters at most.`,
     );
   }
-  if (sizes.packSize !== null && sizes.packName === null) {
+  const isBlank = sizes.packName?.trim() === '';
+  if (isBlank || (sizes.packSize !== null && sizes.packName === null)) {
     add(
       'packName',
       'PACK_NAME_REQUIRED',
@@ -92,14 +101,51 @@ export function itemSizeProblems(sizes: StockItemSizes): ItemSizeProblem[] {
   }
   if (
     sizes.packSize === null &&
-    (sizes.packName !== null || sizes.storageByPack)
+    ((sizes.packName !== null && !isBlank) ||
+      (sizes.storageByPack && !sizes.reconciled))
   ) {
     add('packSize', 'PACK_SIZE_REQUIRED', 'Enter how much one pack holds.');
   }
-  if (sizes.openOneMeasured && sizes.fullSize === null) {
+  if (sizes.openOneMeasured && sizes.fullSize === null && !sizes.reconciled) {
     add('fullSize', 'FULL_SIZE_REQUIRED', 'Enter how much a full one holds.');
   }
   return problems;
+}
+
+/** The comparison with sales is in pieces, at the counter and in storage. */
+function addComparedProblems(
+  sizes: StockItemSizes,
+  add: (field: keyof StockItemSizes, reason: string, message: string) => void,
+): void {
+  const reason = 'COMPARED_IN_PIECES';
+  if (sizes.baseUnit !== null && sizes.baseUnit !== StockBaseUnit.PIECE) {
+    add(
+      'baseUnit',
+      reason,
+      'Cups and lids are compared with sales in pieces. Choose Pieces.',
+    );
+  }
+  if (sizes.fullSize !== null && sizes.fullSize !== 1) {
+    add(
+      'fullSize',
+      reason,
+      'Cups and lids are compared one by one. Leave this empty.',
+    );
+  }
+  if (sizes.storageByPack) {
+    add(
+      'storageByPack',
+      reason,
+      'Cups and lids are compared in pieces. Count storage by pieces.',
+    );
+  }
+  if (sizes.openOneMeasured) {
+    add(
+      'openOneMeasured',
+      reason,
+      'Cups and lids are compared in pieces. Turn off "how full the open one is".',
+    );
+  }
 }
 
 export type MissingSize = 'BASE_UNIT' | 'FULL_SIZE' | 'PACK_SIZE';

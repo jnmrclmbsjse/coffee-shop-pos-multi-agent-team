@@ -1,12 +1,11 @@
 import {
-  CountMethod,
   MAX_PACK_NAME_LENGTH,
   StockBaseUnit,
   type MissingSize,
 } from '@coffee-shop/shared';
 import { useId } from 'react';
 import { Field } from '../ui/Field';
-import type { ItemSizeDraft, ItemSizesForm } from './use-item-sizes';
+import type { ItemCounting, ItemSizesForm } from './use-item-sizes';
 import './item-sizes.css';
 
 const UNITS: [StockBaseUnit, string][] = [
@@ -39,33 +38,34 @@ function missingText(missing: MissingSize[], pack: string): string {
 /** What a full one and an unopened pack hold, and how storage is counted. */
 export function ItemSizeFields({
   sizes,
-  countMethod,
+  item,
 }: {
   sizes: ItemSizesForm;
-  countMethod: CountMethod;
+  item: ItemCounting;
 }) {
   const { draft, errors, set } = sizes;
   const radioName = useId();
-  const isLevel = countMethod === CountMethod.LEVEL;
+  const asked = sizes.questions(item);
+  const { isLevel } = asked;
   const unit = UNIT_IN_LABEL[draft.baseUnit];
   const pack = draft.packName.trim() || 'pack';
-  const missing = sizes.missing(countMethod);
+  const missing = sizes.missing(item);
 
   const numberField = (
-    name: 'fullSize' | 'packSize' | 'buyWhenStorageBelow',
+    error: string | undefined,
     label: string,
+    value: string,
+    onType: (typed: string) => void,
     help?: string,
   ) => (
-    <Field label={label} help={help} error={errors[name]}>
+    <Field label={label} help={help} error={error}>
       {(control) => (
         <input
           {...control}
           inputMode="numeric"
           autoComplete="off"
-          value={draft[name]}
-          onChange={(event) =>
-            set({ [name]: event.target.value } as Partial<ItemSizeDraft>)
-          }
+          value={value}
+          onChange={(event) => onType(event.target.value)}
         />
       )}
     </Field>
@@ -95,10 +95,12 @@ export function ItemSizeFields({
             </select>
           )}
         </Field>
-        {sizes.asksFullSize(countMethod) &&
+        {asked.asksFullSize &&
           numberField(
-            'fullSize',
+            errors.fullSize,
             `A full one holds${unit}`,
+            draft.fullSize,
+            (fullSize) => set({ fullSize }),
             isLevel
               ? 'How much does a full bottle hold? Example: 360 ml'
               : 'How much does one hold when it is full? Example: 1,000 ml',
@@ -120,12 +122,19 @@ export function ItemSizeFields({
             />
           )}
         </Field>
-        {numberField('packSize', `One ${pack} holds${unit}`)}
+        {numberField(
+          errors.packSize,
+          `One ${pack} holds${unit}`,
+          draft.packSize,
+          (packSize) => set({ packSize }),
+        )}
       </div>
 
-      {isLevel ? (
+      {!asked.isCounted ? (
         <p className="item-sizes-note">
-          Staff count unopened packs in storage, in quarter steps.
+          {isLevel
+            ? 'Staff count unopened packs in storage, in quarter steps.'
+            : 'Staff count these in pieces, at the counter and in storage. Sales are compared with that number.'}
         </p>
       ) : (
         <>
@@ -172,9 +181,13 @@ export function ItemSizeFields({
 
       <div className="item-sizes-grid">
         {numberField(
-          'buyWhenStorageBelow',
-          `Buy more when storage is below (${isLevel || draft.storageByPack ? 'packs' : 'pieces'})`,
-          'Optional',
+          errors.buyWhenStorageBelow,
+          `Buy more when storage is below (${asked.counting === 'PIECES' ? 'pieces' : 'packs'})`,
+          asked.limit,
+          (limit) => set({ limit, limitFor: asked.counting }),
+          asked.limitCleared
+            ? 'Storage is counted in another way now, so the old limit is removed. Enter a new one if you want.'
+            : 'Optional',
         )}
       </div>
     </div>

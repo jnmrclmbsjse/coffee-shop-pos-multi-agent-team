@@ -24,27 +24,33 @@ const bottle: StockItemSizes = {
 function Editor({
   saved,
   startsAs,
+  reconciled,
   onSave,
 }: {
   saved: StockItemSizes | null;
   startsAs: CountMethod;
+  reconciled: boolean;
   onSave: (sizes: StockItemSizes | null) => void;
 }) {
   const [countMethod, setCountMethod] = useState(startsAs);
   const sizes = useItemSizes();
+  const item = { countMethod, reconciled };
   return (
     <form
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        onSave(sizes.validate(countMethod));
+        onSave(sizes.validate(item));
       }}
     >
-      <button type="button" onClick={() => sizes.load(saved)}>Load</button>
+      <button type="button" onClick={() => sizes.load(saved && { ...saved, countMethod: startsAs })}>Load</button>
       <button type="button" onClick={() => setCountMethod(CountMethod.LEVEL)}>
         Count by level
       </button>
-      <ItemSizeFields sizes={sizes} countMethod={countMethod} />
+      <button type="button" onClick={() => setCountMethod(startsAs)}>
+        Count as before
+      </button>
+      <ItemSizeFields sizes={sizes} item={item} />
       <p>{sizes.changed ? 'Changed' : 'Not changed'}</p>
       <button type="submit">Save</button>
     </form>
@@ -54,10 +60,18 @@ function Editor({
 async function show(
   saved: StockItemSizes | null,
   countMethod: CountMethod = CountMethod.LEVEL,
+  reconciled = false,
 ) {
   const user = userEvent.setup();
   const onSave = vi.fn();
-  render(<Editor saved={saved} startsAs={countMethod} onSave={onSave} />);
+  render(
+    <Editor
+      saved={saved}
+      startsAs={countMethod}
+      reconciled={reconciled}
+      onSave={onSave}
+    />,
+  );
   await user.click(screen.getByRole('button', { name: 'Load' }));
   return {
     user,
@@ -198,6 +212,75 @@ describe('ItemSizeFields', () => {
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     await save();
-    expect(onSave).toHaveBeenCalledWith(bottle);
+    expect(onSave).toHaveBeenCalledWith({
+      ...bottle,
+      buyWhenStorageBelow: null,
+    });
+  });
+
+  it('clears the limit when storage is counted in another way, and says so', async () => {
+    const { user, onSave, save } = await show(bottle, CountMethod.QUANTITY);
+    const cleared = /Storage is counted in another way now, so the old limit/;
+
+    expect(field('Buy more when storage is below (pieces)')).toHaveValue('2');
+    await user.click(screen.getByRole('radio', { name: /^Packs/ }));
+
+    const limit = field('Buy more when storage is below (packs)');
+    expect(limit).toHaveValue('');
+    expect(limit).toHaveAccessibleDescription(cleared);
+    await save();
+    expect(onSave).toHaveBeenLastCalledWith({
+      ...bottle,
+      storageByPack: true,
+      buyWhenStorageBelow: null,
+    });
+
+    await user.type(limit, '3');
+    expect(limit).not.toHaveAccessibleDescription(cleared);
+    await save();
+    expect(onSave).toHaveBeenLastCalledWith({
+      ...bottle,
+      storageByPack: true,
+      buyWhenStorageBelow: 3,
+    });
+  });
+
+  it('gives the limit back when the count method goes back', async () => {
+    const { user } = await show(bottle, CountMethod.QUANTITY);
+    const limit = () => field(/^Buy more when storage is below/);
+
+    await user.click(screen.getByRole('button', { name: 'Count by level' }));
+    expect(limit()).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: 'Count as before' }));
+    expect(limit()).toHaveValue('2');
+    expect(screen.getByText('Not changed')).toBeVisible();
+  });
+
+  it('offers only pieces for cups and lids that are compared with sales', async () => {
+    const { user, onSave, save } = await show(
+      { ...NO_ITEM_SIZES, baseUnit: StockBaseUnit.ML, fullSize: 1 },
+      CountMethod.QUANTITY,
+      true,
+    );
+
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Staff count these in pieces, at the counter and in storage/),
+    ).toBeVisible();
+
+    await save();
+    expect(onSave).toHaveBeenLastCalledWith(null);
+    expect(field('Measured in')).toHaveAccessibleDescription(
+      'Cups and lids are compared with sales in pieces. Choose Pieces.',
+    );
+
+    await user.selectOptions(field('Measured in'), 'Pieces');
+    await save();
+    expect(onSave).toHaveBeenLastCalledWith({
+      ...NO_ITEM_SIZES,
+      baseUnit: StockBaseUnit.PIECE,
+      fullSize: 1,
+    });
   });
 });

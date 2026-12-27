@@ -140,7 +140,6 @@ describeWithDatabase('Item sizes through the running API', () => {
 
     const renamed = await send('PATCH', `/${id}`, {
       name: 'Condensed milk, large',
-      countMethod: 'QUANTITY',
     });
 
     expect(renamed).toMatchObject({
@@ -219,6 +218,120 @@ describeWithDatabase('Item sizes through the running API', () => {
     }
     expect((await send('GET', `/${id}`)).body).toMatchObject(bottle);
   });
+
+  describe('cups and lids that are compared with sales', () => {
+    const cup = { countMethod: 'QUANTITY', reconciled: true };
+
+    it('cannot be counted by pack', async () => {
+      const { id } = await addItem({
+        ...cup,
+        baseUnit: 'PIECE',
+        packName: 'pack',
+        packSize: 50,
+      });
+
+      expect(await send('PATCH', `/${id}`, { storageByPack: true })).toMatchObject({
+        status: 400,
+        body: {
+          field: 'storageByPack',
+          message:
+            'Cups and lids are compared in pieces. Count storage by pieces.',
+        },
+      });
+    });
+
+    it('cannot be compared while the saved sizes do not fit', async () => {
+      const { id } = await addItem({ ...bottle, countMethod: 'QUANTITY' });
+
+      expect(await send('PATCH', `/${id}`, { reconciled: true })).toMatchObject({
+        status: 400,
+        body: { field: 'baseUnit', reason: 'COMPARED_IN_PIECES' },
+      });
+      expect((await send('GET', `/${id}`)).body).toMatchObject({
+        reconciled: false,
+      });
+    });
+  });
+
+  describe('the limit to buy more', () => {
+    const counted = { ...bottle, countMethod: 'QUANTITY' };
+
+    it('is cleared when storage is counted in another way', async () => {
+      const { id } = await addItem(counted);
+
+      expect(
+        (await send('PATCH', `/${id}`, { storageByPack: false })).body,
+      ).toMatchObject({ buyWhenStorageBelow: 2 });
+      expect(
+        (await send('PATCH', `/${id}`, { storageByPack: true })).body,
+      ).toMatchObject({ storageByPack: true, buyWhenStorageBelow: null });
+    });
+
+    it('is cleared when the count method changes', async () => {
+      const { id } = await addItem(counted);
+
+      expect(
+        (await send('PATCH', `/${id}`, { countMethod: 'LEVEL' })).body,
+      ).toMatchObject({ countMethod: 'LEVEL', buyWhenStorageBelow: null });
+    });
+
+    it('keeps a new one that is sent with the change', async () => {
+      const { id } = await addItem(counted);
+
+      expect(
+        (
+          await send('PATCH', `/${id}`, {
+            storageByPack: true,
+            buyWhenStorageBelow: 3,
+          })
+        ).body,
+      ).toMatchObject({ storageByPack: true, buyWhenStorageBelow: 3 });
+    });
+  });
+
+  it('checks the second of two conflicting saves against the first', async () => {
+    const { id } = await addItem({ ...bottle, countMethod: 'QUANTITY' });
+    let second: ReturnType<typeof send>;
+
+    // The first save holds the row until the second one is waiting for it.
+    await prisma.$transaction(async (first) => {
+      await first.inventoryItem.update({
+        where: { id },
+        data: { packName: null, packSize: null },
+      });
+      second = send('PATCH', `/${id}`, { storageByPack: true });
+      await waitForBlockedQuery();
+    });
+
+    expect(await second!).toMatchObject({
+      status: 400,
+      body: { field: 'packSize', message: 'Enter how much one pack holds.' },
+    });
+  });
+
+  it('saves the valid one of two conflicting requests, never both', async () => {
+    const { id } = await addItem({ ...bottle, countMethod: 'QUANTITY' });
+
+    const answers = await Promise.all([
+      send('PATCH', `/${id}`, { packName: null, packSize: null }),
+      send('PATCH', `/${id}`, { storageByPack: true }),
+    ]);
+
+    expect(answers.map(({ status }) => status).sort()).toEqual([200, 400]);
+  });
+
+  async function waitForBlockedQuery(): Promise<void> {
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      const [{ blocked }] = await prisma.$queryRaw<[{ blocked: bigint }]>`
+        SELECT count(*) AS blocked FROM pg_stat_activity
+        WHERE datname = current_database()
+          AND wait_event_type = 'Lock'
+          AND query ILIKE '%inventory_items%'`;
+      if (blocked > 0n) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('The second save never waited for the first one');
+  }
 
   describe('Constraint_InvalidRow_IsRefusedByDatabase', () => {
     const insert = (columns: Record<string, unknown>) => {
