@@ -1,0 +1,429 @@
+# Consistent admin screens and an iPad-first Take Order
+
+> Authoring mode: `default`
+
+Created: 27 Dec 2026 · Updated: 27 Dec 2026 · Verified against: `origin/master` at `797955d`
+Status: in progress. The owner asked for the work to start on 27 Dec 2026.
+
+## Overview
+
+**The problem**
+
+- Cashiers on the shop iPad see 1 whole product out of 17, and less than one whole order line, before they scroll.
+- The Charge button loses its words when it is tapped, because the text and the button become almost the same colour.
+- The admin pages use different sizes, buttons, tables, dates and money formats for the same things. The Schedule page is 2,000 pixels wide and shows about 4 of 7 days.
+- The evidence is the [design audit of 27 Dec 2026](../../design/audit-2026-12-27/design-audit.html), measured on sample data and a simulated iPad.
+
+**What changes**
+
+- A cashier sees at least 6 products and at least 4 order lines at once, with larger text and buttons.
+- The owner plans a whole week on one page.
+- Every admin page has the same header, tabs, filters, table, buttons and windows.
+- A new page cannot quietly bring back its own styles, because an automatic check stops it.
+
+**Who it is for**
+
+Cashiers and shift leads on the shop iPad Air. The owner and administrators on a computer.
+
+### Stories
+
+| As a | I want to | So that | Where |
+| --- | --- | --- | --- |
+| cashier | trust that every button and colour reads correctly | I never guess what a button does | [Every button and colour reads correctly](#every-button-and-colour-reads-correctly) |
+| cashier | see more of the menu at once | I find a drink without scrolling | [Products fit two across](#products-fit-two-across) |
+| cashier | check the whole order at once | I catch a mistake before payment | [The order is short and clear](#the-order-is-short-and-clear) |
+| shift lead | reach every POS screen from one Menu button | the links do not take space from selling | [One Menu button on every POS screen](#one-menu-button-on-every-pos-screen) |
+| owner | see and change a whole week on one page | I spot gaps in the week at once | [A whole week fits on the Schedule page](#a-whole-week-fits-on-the-schedule-page) |
+| owner | find the same controls in the same place on every page | I do not relearn each page | [Admin pages match](#sales-menu-and-stock-pages-match) |
+| shift lead | complete a stock count without a very long page | I finish opening and closing sooner | [Stock counts are quick to complete](#stock-counts-are-quick-to-complete) |
+
+**Preview:** [Take Order](preview/take-order-landscape.png) · [Menu button](preview/take-order-menu.png) · [Schedule](preview/schedule-desktop.png)
+
+## Usage scenarios
+
+### Taking a five-item order: a change to existing behaviour
+
+- **Kind** (`kind`): `change`
+- **Title** (`title`): Taking a five-item order
+- **Persona** (`persona`): `{ role: "cashier" }`
+- **Situation** (`situation`): A queue at the counter. The cashier holds the iPad sideways.
+- **Today** (`today`):
+  1. The cashier scrolls to find each drink.
+  2. The cashier taps a size.
+  3. The cashier scrolls the order to check it, one line at a time.
+  4. The cashier taps Charge, and its words disappear.
+- **What goes wrong** (`whatGoesWrong`): The links and the headings use the space. A wrong line is easy to miss.
+- **After** (`after`):
+  1. The cashier finds the drink among at least 6 on the screen.
+  2. The cashier taps a size.
+  3. The cashier taps the item name to add "Less ice" and a note.
+  4. The cashier reads the order back from one screen.
+  5. The cashier taps Charge and still reads its amount.
+- **Why it is better** (`whyBetter`): Less scrolling, and the order is checked before payment.
+
+### Going from selling to the closing count: a change to existing behaviour
+
+- **Kind** (`kind`): `change`
+- **Title** (`title`): Going from selling to the closing count
+- **Persona** (`persona`): `{ role: "shift lead" }`
+- **Situation** (`situation`): The end of the day.
+- **Today** (`today`):
+  1. The shift lead finds Closing among nine links across the top.
+  2. The shift lead scrolls a page of about 3,000 pixels to count 16 items.
+- **What goes wrong** (`whatGoesWrong`): The links are always there and take room from selling. The count is long.
+- **After** (`after`):
+  1. The shift lead taps Menu.
+  2. The shift lead taps Closing, under Stock.
+  3. The shift lead counts in compact rows, with the number still to count on screen.
+- **Why it is better** (`whyBetter`): One more tap to change screen, in return for more room on every screen.
+
+### Planning next week: a change to existing behaviour
+
+- **Kind** (`kind`): `change`
+- **Title** (`title`): Planning next week
+- **Persona** (`persona`): `{ role: "owner" }`
+- **Situation** (`situation`): Sunday evening, at a computer.
+- **Today** (`today`):
+  1. The owner scrolls sideways through seven wide cards.
+  2. The owner uses small, unstyled time boxes.
+- **What goes wrong** (`whatGoesWrong`): The owner cannot compare days or see who works too much.
+- **After** (`after`):
+  1. The owner opens next week and sees every person and all seven days.
+  2. The owner clicks a cell and sets the start and end.
+  3. The owner saves the week.
+  4. The owner copies the message for the staff chat.
+- **Why it is better** (`whyBetter`): Gaps show at once.
+
+## Context
+
+The owner asked for a full design audit because paddings, forms, navigation and tables differ between pages. The audit's answer was: no redesign of the admin side from scratch. It needs one set of shared parts. Two screens need a true redesign: Take Order and Schedule.
+
+The styles are one file of 12,107 lines with 30 text sizes, 109 padding settings and 21 screen-width breakpoints. The design contract is [UI-SPEC.md](UI-SPEC.md).
+
+## Related and conflicting work ✅
+
+Searched on 27 Dec 2026: open issues and pull requests in the project's own repository, `docs/`, and the other sessions on this computer.
+
+- Issue 174, "one consistent product interface" (delivered): **conflict**. It fixed the nine POS links in a visible strip, their order, and the admin groups Workspace, Catalog and Operations.
+- Issue 349, "use the full POS workspace when the menu is hidden" (built and live, issue still open): **conflict**. A Menu button makes its "Hide menu" button pointless.
+- Issue 173, "Product Experience Consistency" (open epic): **overlap**. This plan's stories go under it. It also holds issue 250, so it stays open after this work.
+- Issue 506, compensation and schedule tests (open; the code of its story 503 is merged): **overlap**. It must finish before the Schedule phase.
+- The "Project audit and fixes" session: **overlap**. It audits the whole project, screens included. Agree who fixes a shared finding before the first phase starts.
+
+## Decision needed
+
+**Do the nine POS links move into one Menu button?** Taken as **yes**: on 27 Dec 2026 the owner said "do everything". It has its own pull request, so the owner can still decline it.
+
+- **Yes:** every POS screen gains about 116 pixels of height. Changing screen takes two taps instead of one. This reverses a choice made in issue 174, and it ends "Hide menu".
+- **No:** the links stay visible in one thin row that scrolls sideways, and "Hide menu" stays. Take Order should still reach 6 products and 4 lines, with little to spare. Acceptance criterion 7, journey `J2`, the second usage scenario and the 64-pixel header are rewritten.
+
+Only the phase "One Menu button on every POS screen" waits for this answer. Link names stay the same either way.
+
+**Assumed, tell us if wrong:** the ten admin links are regrouped into Sales, Menu and stock, Team, and Money. This also changes issue 174's choice. It costs little to undo.
+
+## Goals / Non-goals
+
+### Goals
+
+- [ ] The nine faults from the audit are fixed.
+- [ ] Every POS screen uses the shared parts, and Take Order meets the iPad numbers in the design contract.
+- [ ] A whole week is visible on Schedule at 1180 pixels and wider.
+- [ ] Every admin page uses the shared parts.
+- [ ] A new one-off style fails the automatic check.
+- [ ] A stock count takes no more than two iPad screens for 16 items.
+
+### Non-goals
+
+- Any change to prices, discounts, totals, pay, stock figures or permissions.
+- Any change to the database or the server.
+- Offline use, hardware, a phone redesign.
+- A component library or a new styling system.
+- New names for the POS links.
+
+## Technology choices 🔍
+
+No new technology. Uses the existing coffee-shop-pos-v2 stack.
+
+## Dependencies introduced ✅
+
+- New packages: none
+- New external services: none
+- New environment variables: none
+
+## Architecture
+
+Frontend only, in `apps/web`.
+
+- **Shared parts** go in a new `apps/web/src/ui/` folder. The existing parts in `catalog/components.tsx`, `reporting/components.tsx` and `staff/StaffPageHeading.tsx` move there first, so nothing is written twice.
+- **Styles** for the shared parts go in `apps/web/src/ui/ui.css`. Each page that moves over deletes its own rules from `styles.css`, in the same pull request.
+- **The style check** is a script in `scripts/tests/`, run by `pnpm check`. It holds a list of allowed values for text size, padding, button height and breakpoint, and the number of places that use each old value. A value outside the list fails. An old value may be used less, never more. It also refuses hover rules without a hover guard and `oklch` mixes with a neutral. The list is a file in the repository, so widening it is visible in review.
+- **POS frame** is `staff/StaffWorkspace.tsx`. Its link list and open-day rules stay. Only how they are shown changes.
+- **Take Order** splits its 1,063-line page into product list, order panel, line and windows. Saving uses the same calls. One update can already carry choices, note, discount and free upsize together, and the server checks the whole line before it saves.
+- **Tests find things by name**, so a changed label or class changes tests. About 30 browser specs use a class name. Each phase updates the specs it touches.
+
+## Phased delivery
+
+Sizes are story points: relative effort, not time. Value scores run from 0 to 15. The product review sized the first draft at 62 points, against 39 in that draft. This version uses the review's sizes and its split. It adds the POS screens the draft had missed.
+
+The work is three parts. Each part is worth having if the next never starts.
+
+| Part | Phase | Points | Value | Waits for |
+| --- | --- | --- | --- | --- |
+| **Selling and counting on the iPad** (33, sized 40) | Every button and colour reads correctly | 5 | 5 | the overlap agreement |
+| | The shared basics exist | 5 | 4 | the phase above |
+| | Products fit two across | 5 | 7 | shared basics |
+| | The order is short and clear | 5 | 7 | shared basics |
+| | One Menu button on every POS screen | 5 | 7 | the owner's decision |
+| | Stock counts are quick to complete | 5 | 4 | shared basics |
+| | The other POS screens match | 3 | not scored | shared basics |
+| **Planning the week** (8) | A whole week fits on the Schedule page | 8 | 4 | shared basics, issue 506 |
+| **Matching admin pages** (24, sized 40) | The shared page parts exist | 5 | 4 | shared basics |
+| | The admin menu is grouped | 1 | 2 | nothing |
+| | Sales, menu and stock pages match | 8 | 2 | shared page parts |
+| | Journal is quick to complete | 3 | 4 | shared page parts |
+| | Team pages match | 5 | 1 | shared page parts |
+| | Old styles and records are cleared away | 2 | 1 | everything above |
+
+The three Take Order phases share one value score, 7. Journal and stock counts share one, 4.
+
+**Do the parts in this order.** The last part is mostly tidiness. It is reasonable to stop after "Sales, menu and stock pages match".
+
+### Progress
+
+| Phase | Issue | Pull request | Released | Test evidence |
+| --- | --- | --- | --- | --- |
+| Every button and colour reads correctly | none yet | [517](https://github.com/jnmrclmbsjse/coffee-shop-pos-multi-agent-team/pull/517) | no | Built and reviewed twice: approved on 27 Dec 2026. Merged on 27 Dec 2026. Not yet checked in Safari or on the iPad. [Before and after pictures](before-after/1-buttons-and-colours.html). |
+| The shared basics exist | none yet | [519](https://github.com/jnmrclmbsjse/coffee-shop-pos-multi-agent-team/pull/519) | no | Built and reviewed twice: approved on 27 Dec 2026. `pnpm check` passes. Browser run: no new failures. Not yet checked in Safari or on the iPad. [Before and after pictures](before-after/2-shared-basics.html). |
+
+### Proposed: a dark mode
+
+The owner raised this on 27 Dec 2026. The owner said "do everything" on 27 Dec 2026, so it is built last. The size is a first estimate of 8 points, and no reviewer has checked it.
+
+- **What:** a Light, Dark or Automatic switch for the POS and the admin. Automatic follows the device. Each device remembers its own choice.
+- **When:** after the POS screens match, because it then needs one set of parts to change instead of many.
+- **Why it is realistic:** almost every colour comes from one list. Only 17 places outside that list use a fixed colour, and most are shadows. In 19 places, white text uses the page colour, so it would turn dark. Those need their own colour first.
+- **Must be true:** text contrast is 4.5:1 or more on every screen in both modes. The mode is set before the page shows, so there is no white flash. Payslip pictures stay white, because they are sent to staff.
+- **Tests:** the contrast and tint tests run in both modes on every screen. A unit test covers the remembered choice.
+
+### Every button and colour reads correctly
+
+- [ ] Commit this plan and the audit to the repository first, and create the stories under issue 173.
+- [ ] **Status board:** keep the progress table above current, in the same pull request as each change. It replaces a published board, because this project stays out of the shared work tools.
+- [ ] Charge keeps its words when tapped, and looks disabled when the order is empty.
+- [ ] White text sits only on the darker green, everywhere.
+- [ ] Hover styles apply only on devices that hover.
+- [ ] Green tints are green, not pink.
+- [ ] Schedule fields and the Copy week window have the standard look.
+- [ ] Dashboard and Reports amounts line up with their labels.
+- [ ] Record deposit choices have normal-sized buttons.
+- [ ] POS text boxes use the page font.
+- [ ] Admin Order History has a white table background.
+- [ ] Keep before and after pictures for this phase, and for every later one, in `before-after/`.
+- [ ] Run the headline journeys that exist and the payment tests in Safari's engine and in Chrome, on every pull request. This changes the release pipeline, so it is its own pull request. Tracked in [issue 516](https://github.com/jnmrclmbsjse/coffee-shop-pos-multi-agent-team/issues/516).
+
+### The shared basics exist
+
+- [ ] Button, field, window, badge, and the date and money formats.
+- [ ] The style check and its own test, both added to the `test:scripts` list in `package.json`.
+- [ ] Record the rules in `docs/design/ui-invariants.md`.
+
+### Products fit two across
+
+- [ ] Show the previews to a cashier before building.
+- [ ] Two-column product list and "Edit sold out".
+- [ ] Messages never cover the header or Charge.
+
+### The order is short and clear
+
+- [ ] First change only the test helpers for the new controls. Every peso amount in the tests stays as it is.
+- [ ] Compact order lines, with one "Edit item" window.
+- [ ] Parked orders behind a counted button.
+- [ ] Try it on the real shop iPad with a cashier before release.
+
+### One Menu button on every POS screen
+
+- [ ] One 64-pixel header row and the Menu button, with every cashier and business-day state.
+- [ ] Update `docs/ui-reconciliation.md` with the reversed decision, and close issue 349 as replaced.
+- [ ] Update the tests that look for the old strip. They are listed under Test strategy.
+
+### Stock counts are quick to complete
+
+- [ ] Opening and Closing use compact rows, with the number still to count always visible.
+
+### The other POS screens match
+
+- [ ] Restock, Deliveries & Wastage, Cash & Expenses, Open Day, Close Day and POS Order History use the shared basics.
+
+### A whole week fits on the Schedule page
+
+- [ ] First write tests that hold today's saved week and copied message.
+- [ ] The staff-by-day grid, its edit window, and "Give this shift to".
+- [ ] The day picker for narrower screens.
+- [ ] Copy, event notes, copied weeks, read-only weeks and the unsaved warning work as today.
+
+### The shared page parts exist
+
+- [ ] Page header, tabs, filter bar and table, with the existing parts moved in.
+- [ ] Move Categories and Order History over as proof.
+
+### The admin menu is grouped
+
+- [ ] Group the ten links, and give each its own icon.
+
+### Sales, menu and stock pages match
+
+- [ ] Dashboard, Reports, Products and Inventory use the shared parts, and so do the product and stock item editors.
+- [ ] The sales report fits its page. Extra columns move into a row's details.
+- [ ] Reports update when a filter changes, without "Apply range". An older reply never replaces a newer one, and the export uses the dates on screen.
+- [ ] The Inventory tab is in the address.
+
+### Journal is quick to complete
+
+- [ ] Help opens on request, windows use the shared window, and the tab is in the address.
+
+### Team pages match
+
+- [ ] Staff and Compensation use the shared parts. Staff rows show one main action, with the rest in a menu.
+- [ ] The Compensation tab is in the address.
+
+### Old styles and records are cleared away
+
+- [ ] Remove style rules that no page uses, after a search proves it.
+- [ ] Repeat the audit measurements, and record before and after in this file.
+- [ ] Update issue 173.
+- [ ] Remove the audit worktree only when this plan and the audit are on `master`, and only with the owner's yes. This repository has no clean-up script for it.
+
+## Risks & rollback
+
+| Risk | What we do |
+| --- | --- |
+| A cashier cannot find a screen on a busy day | Release outside opening hours. Show the team the new Menu button first. |
+| A money window changes by accident | No change to calculations or calls. The payment specs must pass before and after. |
+| Many tests break on renamed parts | Keep names where possible. Update specs in the same pull request. |
+| Browser tests do not run automatically | The three journeys and the payment tests run on every pull request. The full set runs by hand before each release, compared with the previous version. |
+| A report shows the wrong dates' figures | A late reply is ignored, and a test sends replies out of order. |
+| Staff forget sold-out editing is on | A bar stays on screen until Done, and the mode ends on leaving. |
+| Two sessions edit the same style file | One phase in progress at a time. |
+
+**Rollback:** each phase is a separate release with no database change. Revert its pull request and deploy again. Later phases need the shared basics, so revert the newest first. Every release also restarts the server, so release only outside opening hours.
+
+## Acceptance criteria
+
+- [ ] AC1: enabled, hovered and tapped buttons have text contrast of 4.5:1 or more. A disabled button never uses the primary colour.
+- [ ] AC2: no green tint renders pink in Safari's engine or Chrome.
+- [ ] AC3: at 1180 × 734, Take Order shows at least 6 whole products and 4 whole order lines with one row of detail each.
+- [ ] AC4: on all nine POS screens, no text is under 14 pixels and no target is under 44 pixels.
+- [ ] AC5: every current line action still works: quantity, preferences, note, discount, free upsize, remove.
+- [ ] AC6: a note is always fully visible in the order.
+- [ ] AC7 (if the Menu button is chosen): all nine POS links are reachable from Menu, and a link that needs an open day cannot be used without one.
+- [ ] AC8: at 1180 pixels and wider, Schedule shows seven days with no sideways scroll. Narrower screens show one day at a time.
+- [ ] AC9: a week saved in the new Schedule gives the same shifts and the same copied message as today. Copied weeks, read-only weeks and the unsaved warning work as today.
+- [ ] AC10: these pages share one title size and position, and use the shared parts they need: Dashboard, Order History, Reports, Categories, Products, product editor, Inventory, stock item editor, Staff, Schedule, Compensation, Journal.
+- [ ] AC11: on those pages and the nine POS screens, dates and money use the formats in the design contract.
+- [ ] AC12: a new one-off text size, padding, button height or breakpoint fails `pnpm check`.
+- [ ] AC13: every total, report figure and payslip amount is unchanged. The payment, order, reporting, expenses, journal and payslip specs pass with no amount edited.
+- [ ] AC14: Opening and Closing show how many items remain. With 16 items and no note open, each page is at most two screens of 734 pixels.
+- [ ] AC15: a message never covers the header or Charge.
+- [ ] AC16: refresh and Back keep the selected tab on Compensation, Inventory and Journal.
+- [ ] AC17: sold-out editing cannot add an item, and always shows how to finish.
+- [ ] AC18: Reports show and export the dates on screen, even when replies arrive out of order.
+- [ ] AC19: each Staff row shows one main action, and Journal help is closed until asked for.
+
+## Worked example
+
+What the style check allows and refuses:
+
+| Change | Result |
+| --- | --- |
+| A page uses the shared button | Allowed |
+| A page adds a new 15.5px text size | Refused, with the nearest standard size named |
+| A page removes three uses of an old padding | Allowed, and the author lowers the recorded number |
+| A page swaps one old padding for a new odd one | Refused, although the total is the same |
+| A tint mixed in `oklab`, or `--success-surface` | Allowed |
+| A tint mixed in `oklch` with a neutral | Refused |
+| A hover rule outside the hover guard | Refused |
+| Someone widens the allowed list | Visible in the pull request, and the reviewer must agree |
+
+## Test strategy 🧪
+
+No red-first harness. Tests are written first on each branch and seen to fail, and the pull request says so.
+
+Browser tests do not run automatically today, and use Chrome only, while the shop uses Safari. The first phase adds a small automatic run in both engines at 1180 × 734 with touch: `J1` to `J3` as each is written, plus `order-settlement.spec.ts`. It uses the test tool the project already has. It needs a prepared database with sample accounts, and sign-in cookies that work without https in tests only. The full set still runs by hand before each release, and the real iPad check stays.
+
+### Headline journeys
+
+- [ ] `J1`: a cashier takes, edits, parks, resumes and charges a five-item order at iPad size, and the stored centavos are right (new, `e2e/take-order-ipad.spec.ts`)
+- [ ] `J2`: a shift lead reaches all nine screens from Menu, before and after the day opens (new, `e2e/pos-menu.spec.ts`)
+- [ ] `J3`: the owner plans, saves, reopens and copies a week (new, `e2e/schedule-week.spec.ts`)
+- [ ] `J4`: the owner sees the same header on every admin page (`e2e/ui-consistency.spec.ts`)
+
+### Existing tests this work changes
+
+| Change | Tests to update in the same pull request |
+| --- | --- |
+| Menu button | `ui-consistency`, `pos-workspace-menu-space`, `logout`, `signout-deep-entry`, `staff-inventory-operations`, `StaffWorkspace.test.tsx`, `App.test.tsx`. Check `brand-logo`, `business-day-open-close`, `active-cashier` and `staff-accounts-default-cashier`. `logout` checks that the links are gone, which a closed menu always passes: check that the Menu button is gone instead. |
+| Order lines, sold out, parked | `take-order` (its helpers only; every amount stays) and `order-settlement` ("Park order") |
+| No "Apply range" | `owner-reporting`, `expenses-report`, `close-day-discrepancy-confirmation`, `cash-movement-amendments`, `ReportingPages.test.tsx`, `ExpensesReportPage.test.tsx` |
+| No "Read-only" label | `owner-reporting`, `order-history` |
+| Admin groups | `ui-consistency` |
+| Tables and windows | `staff-roster`, `staff-credential-rotation`, `inventory-management`, `compensation-pay-cutoffs`, `base-salary-and-suggestions` |
+
+### Selling and counting on the iPad: cases
+
+| Layer | Name | Given / when / then | Spec path |
+| --- | --- | --- | --- |
+| end-to-end | `ChargeButton_WhenTapped_KeepsReadableText` | Given an order, when Charge is hovered with a mouse and tapped with touch, then contrast is 4.5:1 or more | `e2e/take-order.spec.ts` |
+| end-to-end | `ChargeButton_WhenOrderIsEmpty_LooksDisabled` | Given no lines, then Charge is disabled and not the primary colour | `e2e/take-order.spec.ts` |
+| end-to-end | `GreenTint_WhenRendered_IsGreen` | Given each tinted part, when its colour is drawn and read as RGB, then green is highest (data-driven: part) | `e2e/ui-consistency.spec.ts` |
+| end-to-end | `TakeOrder_AtIpadSize_ShowsSixProductsAndFourLines` | Given 17 products and 5 lines at 1180 × 734, then the counts are met and nothing scrolls sideways | `e2e/take-order-ipad.spec.ts` (new) |
+| end-to-end | `OrderLine_WithLongNote_ShowsWholeNote` | Given a 255-character note, then none of it is cut off | `e2e/take-order-ipad.spec.ts` (new) |
+| end-to-end | `Message_WhenShown_LeavesChargeAndHeaderClear` | Given a saved change, then the message overlaps neither | `e2e/take-order-ipad.spec.ts` (new) |
+| end-to-end | `PosScreens_AtIpadSize_MeetTextAndTargetSizes` | Given each POS screen, then no text is under 14 and no target under 44 (data-driven: nine screens) | `e2e/ui-consistency.spec.ts` |
+| end-to-end | `PosMenu_WhenDayIsClosed_BlocksDayLinks` | Given no open day, when Menu opens, then day links are visible, explained and unusable | `e2e/pos-menu.spec.ts` (new) |
+| end-to-end | `StockCount_WithSixteenItems_ShowsRemaining` | Given 16 items, when 3 are counted, then 13 is shown and the page is at most two screens (data-driven: Opening, Closing) | `e2e/staff-inventory-operations.spec.ts` |
+| integration | `UpdateLine_WithNoteDiscountAndUpsize_SavesAllWithRightTotal` | Given an eligible line, when one update carries all three, then the stored amounts match the existing rules | `apps/api/src/orders/orders.integration.spec.ts` |
+| unit | `EditItem_WhenSaved_SendsAllChangesOnce` | Given a line, when choice, note and discount change, then one save holds all three | `apps/web/src/orders/TakeOrderPage.test.tsx` |
+| unit | `EditItem_WhenSaveFails_KeepsEdits` | Given edits, when the save fails, then the error is in the window and the edits remain | `apps/web/src/orders/TakeOrderPage.test.tsx` |
+| unit | `DecreaseQuantity_WhenUpsizeNeedsIt_StaysDisabled` | Given 2 items with 2 free upsizes, then minus is disabled with its help | `apps/web/src/orders/TakeOrderPage.test.tsx` |
+| unit | `ResumedOrder_WithOtherCashier_ShowsItsOwnCashier` | Given an order parked by another cashier, when it is resumed, then the panel names that cashier | `apps/web/src/orders/TakeOrderPage.test.tsx` |
+| unit | `SoldOutMode_WhenActive_StopsAddingItems` | Given edit mode, when a size is tapped, then no item is added and Done is visible | `apps/web/src/orders/TakeOrderPage.test.tsx` |
+| unit | `Dialog_WhenClosed_ReturnsFocusToOpener` | Given an open window, when Esc is pressed, then focus is on the opener | `apps/web/src/ui/Dialog.test.tsx` (new) |
+| unit | `FormatValue_ForDatesAndMoney_MatchesContract` | Given a value, then the text matches (data-driven: zero, negative, thousands, dates) | `apps/web/src/ui/format.test.ts` (new) |
+| unit | `StyleCheck_ForEachExample_AllowsOrRefuses` | Given each row of the worked example, then the result matches (data-driven: row) | `scripts/tests/style-check.test.mjs` (new) |
+| manual | `TakeOrder_OnShopIpad_IsUsableByCashier` | Given the real iPad in Safari, when a cashier takes five orders, then none needs help | checklist in this file |
+
+- **End-to-end decision:** new `J1` and `J2`. Unit tests cannot see layout or colour, so those checks run in a browser.
+
+### Planning the week: cases
+
+| Layer | Name | Given / when / then | Spec path |
+| --- | --- | --- | --- |
+| end-to-end | `Schedule_AtIpadWidth_ShowsSevenDays` | Given six staff at 1180 wide, then every day column is on screen | `e2e/schedule-week.spec.ts` (new) |
+| end-to-end | `Schedule_BelowIpadWidth_ShowsOneDay` | Given 820 wide, when a day is picked, then that day's staff show | `e2e/schedule-week.spec.ts` (new) |
+| unit | `SaveWeek_WithSevenDays_KeepsPayloadAndMessage` | Given a full week with a midnight end, when saved and copied, then both equal today's. Written before the redesign | `apps/web/src/scheduling/SchedulePage.test.tsx` |
+| unit | `EditShift_WithInvalidEnd_ShowsError` | Given an end that is not after the start, then Update is refused (data-driven: equal, before; midnight is allowed) | `apps/web/src/scheduling/SchedulePage.test.tsx` |
+| unit | `GiveShift_ToPersonOff_KeepsTimes` | Given a shift, when it is given to a person who is off, then the times stay and the first person is off | `apps/web/src/scheduling/SchedulePage.test.tsx` |
+| unit | `SetDayOff_ForWorkingPerson_MovesThemToDayOff` | Given a shift, when it is set off, then the saved week and message show it | `apps/web/src/scheduling/SchedulePage.test.tsx` |
+| unit | `LeaveWeek_WithUnsavedChanges_Warns` | Given a change, when another week is chosen, then the warning shows | `apps/web/src/scheduling/SchedulePage.test.tsx` |
+| unit | `ReadOnlyWeek_WithInactivePerson_ShowsPlainRow` | Given a saved past week, then the person shows and no cell can be edited (data-driven: past, copied) | `apps/web/src/scheduling/SchedulePage.test.tsx` |
+
+- **End-to-end decision:** new `J3`, because Schedule has no browser test today.
+
+### Matching admin pages: cases
+
+| Layer | Name | Given / when / then | Spec path |
+| --- | --- | --- | --- |
+| end-to-end | `AdminPages_WhenOpened_ShareHeaderPosition` | Given each page in AC10, then title size and position are equal (data-driven: page) | `e2e/ui-consistency.spec.ts` |
+| end-to-end | `PageTab_WhenReloaded_StaysSelected` | Given a chosen tab, when the page reloads, then it is still chosen (data-driven: Compensation, Inventory, Journal) | `e2e/ui-consistency.spec.ts` |
+| unit | `DataTable_WhenHeadingClicked_SortsAndAnnounces` | Given rows, when a heading is clicked, then order and `aria-sort` change | `apps/web/src/ui/DataTable.test.tsx` (new) |
+| unit | `ReportFilter_WhenRepliesArriveOutOfOrder_KeepsNewestRange` | Given two loads, when the older replies last, then the newer range stays and the export uses it (data-driven: sales, expenses) | `apps/web/src/reporting/ReportingPages.test.tsx` |
+| unit | `StaffRow_WhenShown_HasOneMainAction` | Given a person, then one action shows and the rest are in the menu | `apps/web/src/staff/StaffPage.test.tsx` |
+| unit | `JournalHelp_WhenPageOpens_IsClosed` | Given the Journal, then help is closed and opens on request | `apps/web/src/journal/JournalPage.test.tsx` |
+| manual | `AdminPages_AgainstContract_UseSharedParts` | Given each page in AC10, then its tables, filters, buttons and windows match the contract | checklist in this file |
+
+- **End-to-end decision:** extend existing specs through `J4`. Reports, payslips and Journal keep their amount checks unchanged.
+- **Clean-up phase:** no new cases. The full set runs again after the old styles go.
+
+## Reviews of this plan
+
+Reviewed on 27 Dec 2026 for tests, design, scope and delivery. All four asked for changes, and this version includes them. The reviewers read the code and previews; they did not run tests or use an iPad. This version has not been reviewed again.
