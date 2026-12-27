@@ -833,7 +833,10 @@ describe('staff business-day pages', () => {
     await user.click(screen.getByRole('button', { name: 'Close day anyway' }));
 
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByRole('button', { name: 'Go back' })).toBeDisabled();
+    const goBack = within(dialog).getByRole('button', { name: 'Go back' });
+    expect(goBack).toHaveAttribute('aria-disabled', 'true');
+    await user.click(goBack);
+    expect(dialog).toBeInTheDocument();
     expect(
       within(dialog).getByRole('button', { name: 'Closing day…' }),
     ).toHaveAttribute('aria-disabled', 'true');

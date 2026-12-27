@@ -776,7 +776,7 @@ function CloseDiscrepancyDialog({
       onClose={onDismiss}
       actions={
         <>
-          <Button disabled={busy} onClick={onDismiss}>
+          <Button busy={busy} onClick={onDismiss}>
             Go back
           </Button>
           <Button kind="primary" busy={busy} onClick={onConfirm}>

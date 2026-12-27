@@ -228,6 +228,7 @@ export function StaffWorkspaceLayout() {
   const [loadError, setLoadError] = useState(false);
   const [loadVersion, setLoadVersion] = useState(0);
   const dayChangesRef = useRef(0);
+  const dayRequestsRef = useRef({ sent: 0, shown: 0 });
   const [navVisible, setNavVisible] = useNavVisibility();
 
   const setBusinessDay = useCallback((day: CurrentOpenBusinessDay) => {
@@ -235,13 +236,27 @@ export function StaffWorkspaceLayout() {
     setBusinessDayState(day);
   }, []);
 
+  /** Call before a request. What it returns says if the reply is still wanted. */
+  const startDayRequest = useCallback(() => {
+    const requests = dayRequestsRef.current;
+    const request = ++requests.sent;
+    const changes = dayChangesRef.current;
+    return () => {
+      // This tablet opened or closed the day, or a newer reply came first.
+      if (changes !== dayChangesRef.current || request < requests.shown) return false;
+      requests.shown = request;
+      return true;
+    };
+  }, []);
+
   useEffect(() => {
     let active = true;
+    const isWanted = startDayRequest();
     setLoadError(false);
 
     void getCurrentBusinessDay()
       .then((day) => {
-        if (active) setBusinessDay(day);
+        if (active && isWanted()) setBusinessDayState(day);
       })
       .catch(() => {
         if (active) setLoadError(true);
@@ -250,18 +265,17 @@ export function StaffWorkspaceLayout() {
     return () => {
       active = false;
     };
-  }, [loadVersion, setBusinessDay]);
+  }, [loadVersion, startDayRequest]);
 
   // Another tablet may open or close the day.
   useEffect(() => {
     let active = true;
     const refresh = () => {
       if (document.hidden) return;
-      const changes = dayChangesRef.current;
+      const isWanted = startDayRequest();
       void refreshCurrentBusinessDay()
         .then((day) => {
-          // This tablet opened or closed the day while the reply was coming.
-          if (!active || changes !== dayChangesRef.current) return;
+          if (!active || !isWanted()) return;
           setBusinessDayState((current) =>
             JSON.stringify(current) === JSON.stringify(day) ? current : day,
           );
@@ -278,7 +292,7 @@ export function StaffWorkspaceLayout() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, []);
+  }, [startDayRequest]);
 
   useEffect(() => {
     // A collapsed navigation has no layout to scroll; this reruns when it

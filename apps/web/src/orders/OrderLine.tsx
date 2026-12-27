@@ -38,7 +38,7 @@ export function OrderLine({
   onEdit,
 }: {
   line: LineItem;
-  /** A completed order can be read, not changed. */
+  /** A completed order, or one of a closed day, can be read, not changed. */
   locked: boolean;
   onDecrease: () => void;
   onIncrease: () => void;

@@ -69,6 +69,9 @@ function orderErrorMessage(error: unknown): string {
     : 'The order change could not be saved. Try again.';
 }
 
+const DAY_CLOSED_MESSAGE =
+  'The business day has been closed. You can finish with this customer, but you cannot change an order or take a payment.';
+
 /** Worded to stay true for an order that was paid and then voided. */
 function alreadyPaidMessage(order: Order): string {
   return `Order #${order.dayOrderNumber} was already charged. Do not collect payment for it again. Check Order history.`;
@@ -91,6 +94,8 @@ export function TakeOrderPage() {
   const serviceTypeRef = useRef(ServiceType.DINE_IN);
   const changesRef = useRef<Promise<unknown>>(Promise.resolve());
   const togglingRef = useRef(new Set<string>());
+  /** When the day that this order belongs to was opened. */
+  const dayOpenedAtRef = useRef<string | null>(null);
   const [categories, setCategories] = useState<CatalogCategorySummary[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [parkedOrders, setParkedOrders] = useState<Order[]>([]);
@@ -111,6 +116,12 @@ export function TakeOrderPage() {
 
   if (deviceIdRef.current === null) deviceIdRef.current = getDeviceId();
   draftRef.current ??= newDraft();
+
+  /** Park, Charge and Resume wait until every tap is saved. */
+  const isBusy = pendingAction !== null || unsavedLines > 0;
+  const dayIsClosed = businessDay !== null && !businessDay.isOpen;
+  /** Never taken off the screen by a day that another tablet closed. */
+  const isInUse = order !== null || openWindow !== null || isBusy;
 
   const setOrder = (next: Order | null) => {
     draftRef.current!.order = next;
@@ -159,7 +170,7 @@ export function TakeOrderPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [businessDay?.isOpen]);
+  }, [businessDay?.isOpen, businessDay?.openedAt]);
 
   useEffect(() => {
     void loadWorkspace();
@@ -177,6 +188,17 @@ export function TakeOrderPage() {
     completionIdRef.current = null;
     voidClientGeneratedIdRef.current = null;
   };
+
+  // A tablet can stay on this page overnight, or sleep through the change of day.
+  useEffect(() => {
+    if (!businessDay?.isOpen) return;
+    const previous = dayOpenedAtRef.current;
+    dayOpenedAtRef.current = businessDay.openedAt;
+    if (previous === null || previous === businessDay.openedAt) return;
+    const hadOrder = draftRef.current!.order !== null;
+    clearDraft(false);
+    if (hadOrder) setMessage('A new business day is open, so this is a new order.');
+  }, [businessDay?.isOpen, businessDay?.openedAt]);
 
   const removeFromParkedList = (orderId: string) => {
     setParkedOrders((current) =>
@@ -354,7 +376,11 @@ export function TakeOrderPage() {
   // The list can be out of date: another till may have paid or changed the
   // order since it loaded, so always open the server's current copy.
   const resumeOrder = async (parkedOrder: Order) => {
-    if (pendingAction !== null) return;
+    if (isBusy) return;
+    if (dayIsClosed) {
+      setErrorMessage(DAY_CLOSED_MESSAGE);
+      return;
+    }
     const label = `Order #${parkedOrder.dayOrderNumber}`;
     setPendingAction('resume-order');
     setErrorMessage(null);
@@ -481,7 +507,7 @@ export function TakeOrderPage() {
     );
   }
 
-  if (businessDay === null || isLoading) {
+  if (businessDay === null || (isLoading && !isInUse)) {
     return (
       <main id="staff-main" className="take-order-state" aria-live="polite">
         <div>
@@ -492,7 +518,7 @@ export function TakeOrderPage() {
     );
   }
 
-  if (!businessDay.isOpen) {
+  if (dayIsClosed && !isInUse) {
     return (
       <main id="staff-main" className="take-order-state">
         <div>
@@ -509,7 +535,7 @@ export function TakeOrderPage() {
     );
   }
 
-  if (loadError) {
+  if (loadError && !isInUse) {
     return (
       <main id="staff-main" className="take-order-state">
         <div>
@@ -531,11 +557,16 @@ export function TakeOrderPage() {
       <ProductList
         categories={categories}
         products={products}
-        canAdd={order?.status !== OrderStatus.COMPLETED}
+        canAdd={!dayIsClosed && order?.status !== OrderStatus.COMPLETED}
         onAdd={addVariant}
         onToggleAvailability={(product) => void toggleAvailability(product)}
         messages={
           <div className="take-order-messages">
+            {dayIsClosed && (
+              <div className="take-order-error">
+                <p role="status">{DAY_CLOSED_MESSAGE}</p>
+              </div>
+            )}
             <div aria-live="polite" aria-atomic="true">
               {message && <p className="take-order-message">{message}</p>}
             </div>
@@ -552,7 +583,8 @@ export function TakeOrderPage() {
       <OrderPanel
         order={order}
         isVoid={voidRecord !== null}
-        busy={pendingAction !== null || unsavedLines > 0}
+        dayIsClosed={dayIsClosed}
+        busy={isBusy}
         headingRef={orderHeadingRef}
         customerName={customerName}
         serviceType={serviceType}
@@ -603,7 +635,7 @@ export function TakeOrderPage() {
         <ParkedOrdersDialog
           orders={otherParkedOrders}
           orderIsOpen={order !== null}
-          busy={pendingAction !== null}
+          busy={isBusy}
           error={errorMessage}
           fallbackFocusRef={orderHeadingRef}
           onClose={() => {

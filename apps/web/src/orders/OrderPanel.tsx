@@ -40,6 +40,7 @@ function useShowChangedLine(order: Order | null) {
 export function OrderPanel({
   order,
   isVoid,
+  dayIsClosed,
   busy,
   headingRef,
   customerName,
@@ -59,6 +60,8 @@ export function OrderPanel({
 }: {
   order: Order | null;
   isVoid: boolean;
+  /** The order can then be parked, but not changed or charged. */
+  dayIsClosed: boolean;
   busy: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   customerName: string;
@@ -77,6 +80,7 @@ export function OrderPanel({
   onStartNew: () => void;
 }) {
   const completed = order?.status === OrderStatus.COMPLETED;
+  const locked = completed || dayIsClosed;
   const lines = order?.lines ?? [];
   const linesRef = useShowChangedLine(order);
   const hasReduction =
@@ -117,7 +121,7 @@ export function OrderPanel({
           placeholder="Customer name"
           value={customerName}
           maxLength={255}
-          disabled={completed}
+          disabled={locked}
           onChange={(event) => onCustomerNameChange(event.target.value)}
           onBlur={onCustomerNameSave}
         />
@@ -130,7 +134,7 @@ export function OrderPanel({
             <Button
               key={option}
               aria-pressed={serviceType === option}
-              disabled={completed}
+              disabled={locked}
               onClick={() => onServiceTypeChange(option)}
             >
               {SERVICE_TYPE_LABELS[option]}
@@ -150,7 +154,7 @@ export function OrderPanel({
             <OrderLine
               key={line.id}
               line={line}
-              locked={completed}
+              locked={locked}
               onDecrease={() => onDecrease(line)}
               onIncrease={() => onIncrease(line)}
               onEdit={() => onEdit(line)}
@@ -203,7 +207,7 @@ export function OrderPanel({
               large
               kind="primary"
               busy={busy}
-              disabled={lines.length === 0}
+              disabled={lines.length === 0 || dayIsClosed}
               onClick={onCharge}
             >
               Charge {formatMoney(order?.totalCents ?? 0)}
