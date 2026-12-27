@@ -439,6 +439,15 @@ cash-only in v1.
   route; it discards the row as a consequence of removing the lines, and staff
   cannot use it to dismiss an order they want to keep the contents of. Restated
   as a revisit trigger.
+  - **Amended 2026-12-28.** A parked order that still has lines can be removed
+    with `POST /orders/:clientGeneratedId/remove` and a reason. This was needed
+    once unpaid orders began to block closing (ADR 0006 §4). The order keeps its
+    row, its lines and its number. Its `VOID` correcting row has no lines and
+    zero amounts, because nothing was sold or paid, so no report changes. The
+    order history shows it as Void with the reason. A removed order cannot be
+    paid, changed or resumed. The route is separate from `void`, so a request
+    for an order that another till has just paid is refused, never refunded.
+    Emptying an order line by line still deletes the row, as described above.
 
 ### 7. Cashier attribution is fixed when the order row is created
 
@@ -591,10 +600,6 @@ new permission.
   fixed* value by migration does **not** fire this trigger; the set is still
   closed, just longer.
   Either of the two above → move `LinePreference[]` to a join table.
-- **An abandoned *non-empty* parked order needs to disappear from the board** →
-  §6 has no answer today; emptying it line by line is the only path that removes
-  a row, and that is deliberately not an abandon route. Re-decide alongside
-  ADR 0005 §2's same trigger.
 - **A parked order needs a `dayOrderNumber` that survives being emptied** —
   e.g. the number gets printed, called out, or written on a cup before the order
   is completed, so staff cannot tolerate it changing. §6's discard-and-reallocate

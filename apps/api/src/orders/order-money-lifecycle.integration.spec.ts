@@ -21,7 +21,9 @@ import {
   CHANGE_NEEDS_OPEN_DAY_MESSAGE,
   CHANGE_RETURNED_WITH_VOID_MESSAGE,
   NO_OPEN_DAY_MESSAGE,
+  ORDER_REMOVED_MESSAGE,
   OrdersService,
+  PAID_ORDER_NOT_REMOVABLE_MESSAGE,
 } from './orders.service';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -195,6 +197,13 @@ describeWithDatabase('Order money from payment to closing', () => {
       { clientGeneratedId: randomUUID(), deviceId, voidReason: 'Mistake' },
       role,
     );
+
+  const removeOrder = (id: string, clientGeneratedId: string = randomUUID()) =>
+    orders.removeParked(id, {
+      clientGeneratedId,
+      deviceId,
+      voidReason: 'Customer left',
+    });
 
   const close = (actualCashCents: number) =>
     days.close({
@@ -447,6 +456,7 @@ describeWithDatabase('Order money from payment to closing', () => {
       () => orders.incrementLine(id, lineId),
       () => orders.decrementLine(id, lineId),
       () => orders.removeLine(id, lineId),
+      () => removeOrder(id),
       () => voidOrder(id),
     ];
     for (const attempt of attempts.slice(0, -1)) {
@@ -583,5 +593,88 @@ describeWithDatabase('Order money from payment to closing', () => {
         expectedCashCents: FLOAT,
       }),
     );
+  });
+
+  it('removes an unpaid order and keeps it in the history with its reason', async () => {
+    await openDay('2098-03-01');
+    const id = await takeOrder(2);
+    const removal = await removeOrder(id);
+    expect(removal).toEqual(
+      expect.objectContaining({
+        kind: 'VOID',
+        totalCents: 0,
+        voidReason: 'Customer left',
+        lines: [],
+        payments: [],
+      }),
+    );
+
+    expect(await orders.listParked()).toEqual([]);
+    expect(await days.getClosingSummary()).toEqual(
+      expect.objectContaining({ grossSalesCents: 0, expectedCashCents: FLOAT }),
+    );
+    const report = await reports.getReport('2098-03-01', '2098-03-01');
+    expect(JSON.stringify(report)).not.toContain(productId);
+    const { orders: ledger } = await reports.getStaffOrderLedger(dayIds[0]!, {});
+    expect(ledger).toEqual([
+      expect.objectContaining({
+        clientGeneratedId: id,
+        dayOrderNumber: 1,
+        status: 'Void',
+        paymentMethod: null,
+        totalCents: 2 * PRICE,
+        voidReason: 'Customer left',
+        lines: [expect.objectContaining({ quantity: 2 })],
+      }),
+    ]);
+  });
+
+  it('refuses to pay, change or resume an order after it was removed', async () => {
+    await openDay('2098-03-02');
+    const id = await takeOrder();
+    const lineId = (await orders.get(id)).lines[0]!.id;
+    const requestId = randomUUID();
+    const first = await removeOrder(id, requestId);
+    expect((await removeOrder(id, requestId)).id).toBe(first.id);
+
+    for (const attempt of [
+      () => orders.complete(id, payment()),
+      () => orders.update(id, { customerName: 'Late' }),
+      () => orders.incrementLine(id, lineId),
+      () => orders.removeLine(id, lineId),
+      () => orders.get(id),
+      () => removeOrder(id),
+    ]) {
+      await expect(attempt()).rejects.toThrow(ORDER_REMOVED_MESSAGE);
+    }
+    expect((await days.getClosingSummary()).grossSalesCents).toBe(0);
+  });
+
+  it('never removes an order that was paid', async () => {
+    await openDay('2098-03-03');
+    const id = await paidOrder();
+    await expect(removeOrder(id)).rejects.toThrow(
+      PAID_ORDER_NOT_REMOVABLE_MESSAGE,
+    );
+    expect((await days.getClosingSummary()).cashSalesCents).toBe(PRICE);
+  });
+
+  it('either pays or removes an order when two tills act at once', async () => {
+    await openDay('2098-03-04');
+    let paid = 0;
+    for (let round = 0; round < 8; round += 1) {
+      const id = await takeOrder();
+      const [payResult, removeResult] = await Promise.allSettled([
+        orders.complete(id, payment()),
+        removeOrder(id),
+      ]);
+      expect([payResult.status, removeResult.status].sort()).toEqual([
+        'fulfilled',
+        'rejected',
+      ]);
+      if (payResult.status === 'fulfilled') paid += 1;
+    }
+    expect((await days.getClosingSummary()).cashSalesCents).toBe(paid * PRICE);
+    expect(await orders.listParked()).toEqual([]);
   });
 });

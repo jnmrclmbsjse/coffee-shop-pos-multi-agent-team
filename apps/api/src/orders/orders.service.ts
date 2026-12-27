@@ -19,6 +19,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SalesService } from '../sales/sales.service';
+import { unpaidOrderWhere } from './unpaid-orders';
 import {
   AddOrderLineDto,
   CompleteOrderDto,
@@ -42,6 +43,10 @@ export const CHANGE_RETURNED_WITH_VOID_MESSAGE =
 export const ORDER_FROZEN_MESSAGE = 'Completed orders cannot be changed';
 export const STAFF_VOID_OPEN_DAY_ONLY_MESSAGE =
   'Staff can only void orders from the business day that is open now. Ask an administrator to void an order from an earlier day.';
+export const ORDER_REMOVED_MESSAGE =
+  'This order was removed. Start a new order.';
+export const PAID_ORDER_NOT_REMOVABLE_MESSAGE =
+  'This order is already paid, so it cannot be removed. Void it to give the money back.';
 export const VOID_REQUEST_ID_IN_USE_MESSAGE =
   'This void request ID is already used by another record';
 
@@ -343,8 +348,7 @@ export class OrdersService {
     return this.prisma.sale.findMany({
       where: {
         tradingDayId: day.id,
-        kind: SaleKind.PURCHASE,
-        status: OrderStatus.PARKED,
+        ...unpaidOrderWhere,
       },
       orderBy: [{ dayOrderNumber: 'asc' }],
       include: orderInclude,
@@ -355,6 +359,13 @@ export class OrdersService {
     const order = await this.findByClientGeneratedId(clientGeneratedId);
     if (order === null || order.kind !== SaleKind.PURCHASE) {
       throw new NotFoundException('Order not found');
+    }
+    // A removed order cannot be resumed; it can be read in the order history.
+    if (
+      order.status === OrderStatus.PARKED &&
+      (await this.isRemoved(order.id, this.prisma))
+    ) {
+      throw new NotFoundException(ORDER_REMOVED_MESSAGE);
     }
     return order;
   }
@@ -515,6 +526,7 @@ export class OrdersService {
         }
         return order;
       }
+      await this.requireNotRemoved(order.id, transaction);
       if (order.lines.length === 0) {
         throw new BadRequestException('An empty order cannot be completed');
       }
@@ -675,6 +687,68 @@ export class OrdersService {
     });
   }
 
+  /**
+   * Takes an unpaid order off the parked list and keeps it in the order history
+   * with its reason. The correcting row carries no lines or money, because
+   * nothing was sold or paid.
+   *
+   * Kept apart from `void`, so a till with an old copy of an order that has
+   * since been paid is refused instead of refunding it.
+   */
+  async removeParked(
+    originalClientGeneratedId: string,
+    input: VoidOrderDto,
+  ): Promise<OrderRecord> {
+    return this.prisma.$transaction(async (transaction) => {
+      const original = await this.lockAndRequireOrder(
+        originalClientGeneratedId,
+        transaction,
+      );
+      const replay = await this.findVoidReplay(
+        input.clientGeneratedId,
+        originalClientGeneratedId,
+        transaction,
+      );
+      if (replay !== null) return replay;
+      if (original.status !== OrderStatus.PARKED) {
+        throw new ConflictException(PAID_ORDER_NOT_REMOVABLE_MESSAGE);
+      }
+      await this.requireNotRemoved(original.id, transaction);
+
+      await this.lockTradingDay(transaction, original.tradingDayId);
+      await this.requireDayOpen(transaction, original.tradingDayId);
+      const [lastOrder, cashier] = await Promise.all([
+        transaction.sale.findFirst({
+          where: { tradingDayId: original.tradingDayId },
+          orderBy: { dayOrderNumber: 'desc' },
+          select: { dayOrderNumber: true },
+        }),
+        this.salesService.activeCashier(input.deviceId, transaction),
+      ]);
+
+      return transaction.sale.create({
+        data: {
+          clientGeneratedId: input.clientGeneratedId,
+          locationId: original.locationId,
+          tradingDayId: original.tradingDayId,
+          cashierStaffMemberId: cashier?.id ?? null,
+          cashierNameSnapshot: cashier?.displayName ?? null,
+          kind: SaleKind.VOID,
+          correctsSaleId: original.id,
+          dayOrderNumber: (lastOrder?.dayOrderNumber ?? 0) + 1,
+          status: OrderStatus.COMPLETED,
+          customerName: original.customerName,
+          serviceType: original.serviceType,
+          subtotalCents: 0,
+          taxCents: 0,
+          totalCents: 0,
+          voidReason: input.voidReason.trim(),
+        },
+        include: orderInclude,
+      });
+    });
+  }
+
   async settleChange(clientGeneratedId: string): Promise<OrderRecord> {
     return this.prisma.$transaction(async (transaction) => {
       const order = await this.lockAndRequireOrder(
@@ -779,6 +853,7 @@ export class OrdersService {
       if (order.status !== OrderStatus.PARKED) {
         throw new ConflictException(ORDER_FROZEN_MESSAGE);
       }
+      await this.requireNotRemoved(order.id, transaction);
       await this.requireDayOpen(transaction, order.tradingDayId);
       await mutation(transaction, order);
       await this.recalculateOrder(transaction, order.id);
@@ -801,6 +876,7 @@ export class OrdersService {
       if (order.status !== OrderStatus.PARKED) {
         throw new ConflictException(ORDER_FROZEN_MESSAGE);
       }
+      await this.requireNotRemoved(order.id, transaction);
       await this.requireDayOpen(transaction, order.tradingDayId);
       await mutation(transaction, order);
 
@@ -927,6 +1003,26 @@ export class OrdersService {
       select: { id: true },
     });
     if (day === null) throw new ConflictException(message);
+  }
+
+  /** Callers that go on to write hold the order's row lock. */
+  private async isRemoved(
+    saleId: string,
+    client: Prisma.TransactionClient | PrismaService,
+  ): Promise<boolean> {
+    const corrections = await client.sale.count({
+      where: { kind: SaleKind.VOID, correctsSaleId: saleId },
+    });
+    return corrections > 0;
+  }
+
+  private async requireNotRemoved(
+    saleId: string,
+    transaction: Prisma.TransactionClient,
+  ): Promise<void> {
+    if (await this.isRemoved(saleId, transaction)) {
+      throw new ConflictException(ORDER_REMOVED_MESSAGE);
+    }
   }
 
   private async requireOrder(

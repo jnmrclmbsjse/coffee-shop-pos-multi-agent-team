@@ -114,6 +114,14 @@ export class OrdersController {
     return this.ordersService.void(id, input, request.user!.role);
   }
 
+  @Post(':clientGeneratedId/remove')
+  removeParked(
+    @Param('clientGeneratedId', new ParseUUIDPipe()) id: string,
+    @Body() input: VoidOrderDto,
+  ): Promise<OrderRecord> {
+    return this.ordersService.removeParked(id, input);
+  }
+
   @Post(':clientGeneratedId/change-settlement')
   settleChange(
     @Param('clientGeneratedId', new ParseUUIDPipe()) id: string,
