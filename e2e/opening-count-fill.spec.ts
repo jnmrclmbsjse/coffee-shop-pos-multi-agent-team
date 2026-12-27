@@ -216,7 +216,7 @@ test('uses the latest older correction and fills only eligible untouched fields'
     'Fills only untouched empty fields. Values you entered are kept.',
   );
 
-  // The opening sheet remains critical-only; a closing-only source line does
+  // This item is neither critical nor compared with sales; its source line does
   // not create a row. Missing and method-mismatched source values stay blank
   // and have no inert per-item action.
   await expect(row(page, items.closingOnly)).toHaveCount(0);
@@ -356,13 +356,16 @@ test('filled and typed drafts submit the same payload shape and stored lines', a
     });
   seedSource();
 
-  const submittedPayloads: unknown[] = [];
+  const submittedPayloads: Record<string, unknown>[] = [];
   page.on('request', (request) => {
     if (
       request.method() === 'POST' &&
       new URL(request.url()).pathname === '/inventory/counts'
     ) {
-      submittedPayloads.push(request.postDataJSON());
+      const payload = request.postDataJSON();
+      // Each save has its own id by design; everything else must match.
+      expect(payload.clientGeneratedId).toEqual(expect.any(String));
+      submittedPayloads.push({ ...payload, clientGeneratedId: null });
     }
   });
 

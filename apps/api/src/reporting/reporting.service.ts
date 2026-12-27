@@ -246,6 +246,7 @@ export class ReportingService {
         submittedByNameSnapshot: true,
         recordedAt: true,
         correctsStockCountId: true,
+        corrects: { select: { lines: { select: { inventoryItemId: true, notes: true } } } },
         lines: {
           where: { notes: { not: null } },
           select: {
@@ -259,7 +260,21 @@ export class ReportingService {
       orderBy: [{ recordedAt: 'asc' }, { id: 'asc' }],
     });
 
-    return counts.map((count) => ({
+    // A correction carries over the lines it did not change. Their notes belong
+    // to the earlier count, which lists them under the person who wrote them.
+    const withOwnNotes = counts.map((count) => {
+      const earlier = new Map(
+        count.corrects?.lines.map((line) => [line.inventoryItemId, line.notes]),
+      );
+      return {
+        ...count,
+        lines: count.lines.filter(
+          (line) => earlier.get(line.inventoryItemId) !== line.notes,
+        ),
+      };
+    }).filter((count) => count.notes !== null || count.lines.length > 0);
+
+    return withOwnNotes.map((count) => ({
       stockCountId: count.id,
       phase: count.phase === PrismaStockCountPhase.OPEN ? 'open' : 'close',
       notes: count.notes,

@@ -103,6 +103,7 @@ const STAFF = [
   'PATCH /orders/:clientGeneratedId/lines/:lineId',
   'POST /inventory/counts',
   'POST /inventory/movements',
+  'POST /inventory/movements/:id/corrections',
   'POST /orders',
   'POST /orders/:clientGeneratedId/change-settlement',
   'POST /orders/:clientGeneratedId/complete',

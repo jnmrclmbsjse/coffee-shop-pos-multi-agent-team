@@ -40,5 +40,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:generate
-      - run: pnpm --filter @coffee-shop/api exec prisma db push --skip-generate
+      - name: Build the test database from the real migrations
+        run: pnpm --filter @coffee-shop/api exec prisma migrate deploy
+      - name: Check that the migrations match the schema
+        run: >-
+          pnpm --filter @coffee-shop/api exec prisma migrate diff
+          --from-url "$DATABASE_URL"
+          --to-schema-datamodel prisma/schema.prisma
+          --exit-code
       - run: pnpm check

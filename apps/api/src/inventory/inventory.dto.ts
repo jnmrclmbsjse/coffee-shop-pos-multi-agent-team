@@ -233,6 +233,10 @@ export class SubmitStockCountLineDto
 }
 
 export class SubmitStockCountDto implements SubmitStockCountInput {
+  @IsOptional()
+  @IsUUID()
+  clientGeneratedId?: string;
+
   @IsIn(['open', 'close'])
   phase!: 'open' | 'close';
 
@@ -266,6 +270,10 @@ export class SubmitStockCountDto implements SubmitStockCountInput {
 export class CreateStockMovementDto
   implements CreateStockMovementInput
 {
+  @IsOptional()
+  @IsUUID()
+  clientGeneratedId?: string;
+
   @IsUUID()
   inventoryItemId!: string;
 
