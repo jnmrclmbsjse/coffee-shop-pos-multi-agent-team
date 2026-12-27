@@ -158,6 +158,11 @@ describe('TradingDayService', () => {
         findUnique: jest.fn(),
         create: jest.fn(),
       },
+      dayReopening: {
+        count: jest.fn().mockResolvedValue(0),
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       $transaction: jest.fn(),
       $queryRaw: jest.fn().mockResolvedValue([]),
     };
@@ -238,6 +243,7 @@ describe('TradingDayService', () => {
     expect(prisma.dayClosing.findFirst).toHaveBeenCalledWith({
       where: {
         tradingDay: { status: TradingDayStatus.CLOSED },
+        reopening: { is: null },
       },
       orderBy: [
         { tradingDay: { businessDate: 'desc' } },
@@ -308,6 +314,7 @@ describe('TradingDayService', () => {
       openingFloatCents: 50000,
       openedByDisplayName: 'Current Opener Name',
       openedAt: '2026-07-22T23:00:00.000Z',
+      reopening: null,
     });
     expect(prisma.tradingDay.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -327,6 +334,7 @@ describe('TradingDayService', () => {
       openingFloatCents: null,
       openedByDisplayName: null,
       openedAt: null,
+      reopening: null,
     });
   });
 

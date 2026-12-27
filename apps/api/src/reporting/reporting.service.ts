@@ -739,6 +739,16 @@ export class ReportingService {
             sale.change_settled_at IS NULL
             -- Paid from a later day's drawer: this day closed still holding it.
             OR sale.change_settled_at > selected_day.closed_at
+            -- Or paid while this day was closed, before it was reopened.
+            OR EXISTS (
+              SELECT 1
+              FROM day_reopenings AS reopening
+              INNER JOIN day_closings AS earlier
+                ON earlier.id = reopening.day_closing_id
+              WHERE reopening.trading_day_id = sale.trading_day_id
+                AND sale.change_settled_at > earlier.closed_at
+                AND sale.change_settled_at < reopening.reopened_at
+            )
           )
           AND NOT ${voidedOnOwnDaySql}
         GROUP BY sale.trading_day_id
@@ -772,6 +782,12 @@ export class ReportingService {
         ON outstanding_change.trading_day_id = day.id
       LEFT JOIN day_closings AS closing
         ON closing.trading_day_id = day.id
+        -- A reopened day has older closings; only the current one counts.
+        AND NOT EXISTS (
+          SELECT 1
+          FROM day_reopenings AS reopening
+          WHERE reopening.day_closing_id = closing.id
+        )
       LEFT JOIN LATERAL (
         SELECT counted_cents
         FROM cash_counts

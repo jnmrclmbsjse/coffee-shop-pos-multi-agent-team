@@ -240,6 +240,8 @@ model DayClosingLine {
   attribution-snapshot pattern so a later roster change cannot rewrite history.
 - Since ADR 0024 a close is refused while the day has unpaid orders, or when
   the expected cash differs from the figure the person saw.
+- Since ADR 0026 an administrator can reopen a closed day, and closing it again
+  stores another closing. Before that:
 - Nothing re-opens a closed day (ADR 0004 §4, unchanged). A corrected count is
   a new `CashCount` on the closed day; it does not alter the `DayClosing`.
 

@@ -1,0 +1,55 @@
+import type {
+  CurrentOpenBusinessDay,
+  DayClosing,
+  TradingDayStatus,
+} from './domain.js';
+
+export interface ReopenBusinessDayInput {
+  /** One id per decision to reopen, reused only when that request is retried. */
+  clientGeneratedId: string;
+  reason: string;
+}
+
+/** The permanent record of an administrator reopening a closed day. */
+export interface DayReopening {
+  id: string;
+  tradingDayId: string;
+  businessDate: string;
+  /** The closing that this reopening set aside. */
+  dayClosingId: string;
+  reopenedByUserId: string;
+  reopenedByName: string;
+  reason: string;
+  reopenedAt: string;
+}
+
+export type CurrentOpenBusinessDayWithReopening = CurrentOpenBusinessDay & {
+  /** Set while the open day is one that was closed before. */
+  reopening: Pick<
+    DayReopening,
+    'reopenedByName' | 'reason' | 'reopenedAt'
+  > | null;
+};
+
+export interface NumberedDayClosing extends DayClosing {
+  /** 1 for the first closing of the day. */
+  closingNumber: number;
+  /** Set when the day was reopened after this closing. */
+  reopening: DayReopening | null;
+}
+
+export interface DayClosingHistory {
+  tradingDayId: string;
+  businessDate: string;
+  status: TradingDayStatus;
+  /** Every closing of the day, first to last. */
+  closings: NumberedDayClosing[];
+  /**
+   * Records saved from this day's sales. They do not change when the day does,
+   * so an administrator has to check them after closing the day again.
+   */
+  savedFromThisDay: {
+    journalDeposits: number;
+    payEntries: number;
+  };
+}

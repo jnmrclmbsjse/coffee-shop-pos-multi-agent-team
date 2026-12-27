@@ -9,6 +9,7 @@ import {
   IsUUID,
   Max,
   Matches,
+  MaxLength,
   Min,
   registerDecorator,
   ValidateIf,
@@ -22,6 +23,7 @@ import {
   type CreateCashMovementInput,
   type CloseBusinessDayInput,
   type OpenBusinessDayInput,
+  type ReopenBusinessDayInput,
 } from '@coffee-shop/shared';
 
 const optionalTrimmedString = ({ value }: { value: unknown }): unknown => {
@@ -100,6 +102,13 @@ export class CloseBusinessDayDto implements CloseBusinessDayInput {
   @IsInt({ message: 'expectedCashCents must be an integer' })
   expectedCashCents?: number | null;
 
+  /** The date of the day on that screen, checked in the same way. */
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'businessDate must be a date in YYYY-MM-DD format',
+  })
+  businessDate?: string | null;
+
   @IsOptional()
   @Transform(optionalTrimmedString)
   @IsString()
@@ -109,6 +118,19 @@ export class CloseBusinessDayDto implements CloseBusinessDayInput {
     message: 'closedByStaffMemberId must be a valid UUID',
   })
   closedByStaffMemberId!: string;
+}
+
+export class ReopenBusinessDayDto implements ReopenBusinessDayInput {
+  @IsUUID(undefined, {
+    message: 'clientGeneratedId must be a valid UUID',
+  })
+  clientGeneratedId!: string;
+
+  @Transform(optionalTrimmedString)
+  @IsString({ message: 'reason must not be blank' })
+  @IsNotEmpty({ message: 'reason must not be blank' })
+  @MaxLength(255, { message: 'reason must be 255 characters or fewer' })
+  reason!: string;
 }
 
 export class CreateCashMovementDto

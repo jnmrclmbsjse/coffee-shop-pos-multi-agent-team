@@ -18,6 +18,7 @@ import type {
   CashMovementList,
   CashReconciliation,
   CurrentOpenBusinessDay,
+  CurrentOpenBusinessDayWithReopening,
   DayClosing as DayClosingResponse,
   LatestDayClosing,
   TradingDayClosingSummary,
@@ -33,6 +34,7 @@ import {
 import { PackagingReconciliationService } from '../inventory/packaging-reconciliation.service';
 import { unpaidOrderWhere } from '../orders/unpaid-orders';
 import { PrismaService } from '../prisma/prisma.service';
+import { dayClosingInclude, toDateOnly, toDayClosing } from './day-closing.mapper';
 import {
   AmendCashMovementDto,
   CloseBusinessDayDto,
@@ -50,6 +52,7 @@ import {
 export const CloseRefusal = {
   PARKED_ORDERS: 'PARKED_ORDERS',
   EXPECTED_CASH_CHANGED: 'EXPECTED_CASH_CHANGED',
+  OTHER_DAY_OPEN: 'OTHER_DAY_OPEN',
 } as const;
 
 export const BUSINESS_DATE_OUT_OF_RANGE = 'BUSINESS_DATE_OUT_OF_RANGE';
@@ -84,22 +87,12 @@ const openTradingDaySelect = {
   },
 } satisfies Prisma.TradingDaySelect;
 
-const dayClosingInclude = {
-  lines: {
-    orderBy: [{ itemNameSnapshot: 'asc' }, { inventoryItemId: 'asc' }],
-  },
-} satisfies Prisma.DayClosingInclude;
-
 const latestDayClosingInclude = {
   ...dayClosingInclude,
   tradingDay: {
     select: { businessDate: true },
   },
 } satisfies Prisma.DayClosingInclude;
-
-type DayClosingRecord = Prisma.DayClosingGetPayload<{
-  include: typeof dayClosingInclude;
-}>;
 
 const cashMovementInclude = {
   amendedBy: {
@@ -137,14 +130,33 @@ export class TradingDayService {
     });
   }
 
-  async getCurrentOpenDay(): Promise<CurrentOpenBusinessDay> {
-    return this.toResponse(await this.findCurrentOpenDay());
+  async getCurrentOpenDay(): Promise<CurrentOpenBusinessDayWithReopening> {
+    const day = await this.findCurrentOpenDay();
+    const reopening =
+      day === null
+        ? null
+        : await this.prisma.dayReopening.findFirst({
+            where: { tradingDayId: day.id },
+            orderBy: { reopenedAt: 'desc' },
+          });
+    return {
+      ...this.toResponse(day),
+      reopening:
+        reopening === null
+          ? null
+          : {
+              reopenedByName: reopening.reopenedByNameSnapshot,
+              reason: reopening.reason,
+              reopenedAt: reopening.reopenedAt.toISOString(),
+            },
+    };
   }
 
   async getLatestClosing(): Promise<LatestDayClosing> {
     const closing = await this.prisma.dayClosing.findFirst({
       where: {
         tradingDay: { status: TradingDayStatus.CLOSED },
+        reopening: { is: null },
       },
       orderBy: [
         { tradingDay: { businessDate: 'desc' } },
@@ -158,8 +170,8 @@ export class TradingDayService {
         closing === null
           ? null
           : {
-              ...this.toDayClosing(closing),
-              businessDate: this.toDateOnly(closing.tradingDay.businessDate),
+              ...toDayClosing(closing),
+              businessDate: toDateOnly(closing.tradingDay.businessDate),
             },
     };
   }
@@ -181,7 +193,7 @@ export class TradingDayService {
     return {
       items: days.map((day) => ({
         id: day.id,
-        businessDate: this.toDateOnly(day.businessDate),
+        businessDate: toDateOnly(day.businessDate),
         status: day.status as SharedTradingDayStatus,
       })),
       currentOpenBusinessDayId:
@@ -279,7 +291,7 @@ export class TradingDayService {
 
     return {
       isOpen: true,
-      businessDate: this.toDateOnly(day.businessDate),
+      businessDate: toDateOnly(day.businessDate),
       openingFloatCents: cents(day.openingFloatCents),
       cashSalesCents: cash.cashSalesCents,
       onlineSalesCents: cash.onlineSalesCents,
@@ -531,11 +543,21 @@ export class TradingDayService {
       where: { id: input.clientGeneratedId },
       include: dayClosingInclude,
     });
-    if (replay !== null) return this.toDayClosing(replay);
+    if (replay !== null) return toDayClosing(replay);
 
     const initiallyOpenDay = await this.findCurrentOpenDay();
     if (initiallyOpenDay === null) {
       throw new ConflictException('No business day is open');
+    }
+    // Another day can be open than the one on the screen, since an earlier day
+    // can be reopened. Its closing must not get this day's cash count.
+    const openDate = toDateOnly(initiallyOpenDay.businessDate);
+    if (input.businessDate && input.businessDate !== openDate) {
+      throw new ConflictException({
+        code: CloseRefusal.OTHER_DAY_OPEN,
+        message: `The open day is now ${readableDate(openDate)}. Open this page again before you close it.`,
+        openBusinessDate: openDate,
+      });
     }
 
     const closing = await this.prisma.$transaction(async (transaction) => {
@@ -547,7 +569,10 @@ export class TradingDayService {
 
       await this.lockTradingDay(transaction, initiallyOpenDay.id);
 
-      const [day, closer] = await Promise.all([
+      const [reopenings, day, closer] = await Promise.all([
+        transaction.dayReopening.count({
+          where: { tradingDayId: initiallyOpenDay.id },
+        }),
         transaction.tradingDay.findUnique({
           where: { id: initiallyOpenDay.id },
           select: {
@@ -567,6 +592,14 @@ export class TradingDayService {
         }),
       ]);
 
+      const closingNumber = reopenings + 1;
+      const currentClosing = {
+        tradingDayId_closingNumber: {
+          tradingDayId: initiallyOpenDay.id,
+          closingNumber,
+        },
+      };
+
       if (closer === null) {
         throw new BadRequestException(
           'closedByStaffMemberId must reference an active staff member',
@@ -574,7 +607,7 @@ export class TradingDayService {
       }
       if (day === null || day.status !== TradingDayStatus.OPEN) {
         const existing = await transaction.dayClosing.findUnique({
-          where: { tradingDayId: initiallyOpenDay.id },
+          where: currentClosing,
           include: dayClosingInclude,
         });
         if (existing !== null) return existing;
@@ -618,7 +651,7 @@ export class TradingDayService {
 
       if (transition.count === 0) {
         const existing = await transaction.dayClosing.findUnique({
-          where: { tradingDayId: day.id },
+          where: currentClosing,
           include: dayClosingInclude,
         });
         if (existing !== null) return existing;
@@ -639,6 +672,7 @@ export class TradingDayService {
         data: {
           id: input.clientGeneratedId,
           tradingDayId: day.id,
+          closingNumber,
           cashCountId: cashCount.id,
           openingFloatCents: day.openingFloatCents,
           cashSalesCents: cash.cashSalesCents,
@@ -669,7 +703,7 @@ export class TradingDayService {
       });
     });
 
-    return this.toDayClosing(closing);
+    return toDayClosing(closing);
   }
 
   toResponse(day: OpenTradingDay | null): CurrentOpenBusinessDay {
@@ -686,7 +720,7 @@ export class TradingDayService {
 
     return {
       isOpen: day.status !== TradingDayStatus.CLOSED,
-      businessDate: this.toDateOnly(day.businessDate),
+      businessDate: toDateOnly(day.businessDate),
       dayType: day.dayType as SharedDayType,
       openingFloatCents: cents(day.openingFloatCents),
       openedByDisplayName: day.openedByStaffMember.displayName,
@@ -733,7 +767,7 @@ export class TradingDayService {
     status: 'OPEN' | 'CLOSED',
     countedCents: number | null,
   ): Promise<CashReconciliation> {
-    const [payments, sales, movements] = await Promise.all([
+    const [payments, sales, movements, reopenings] = await Promise.all([
       client.salePayment.findMany({
         where: { sale: { tradingDayId: day.id } },
         select: { method: true, amountCents: true },
@@ -757,7 +791,22 @@ export class TradingDayService {
         },
         select: { kind: true, amountCents: true },
       }),
+      client.dayReopening.findMany({
+        where: { tradingDayId: day.id },
+        select: {
+          reopenedAt: true,
+          dayClosing: { select: { closedAt: true } },
+        },
+      }),
     ]);
+
+    // While this day was closed, its owed change was paid from the drawer of
+    // another day, which recorded it as cash out. This day still held it.
+    const paidWhileClosed = (settledAt: Date) =>
+      reopenings.some(
+        ({ dayClosing, reopenedAt }) =>
+          settledAt > dayClosing.closedAt && settledAt < reopenedAt,
+      );
 
     const movementTotal = (kind: CashMovementKind) =>
       addMoney(
@@ -781,7 +830,8 @@ export class TradingDayService {
         ...sales
           .filter(
             (sale) =>
-              sale.changeSettledAt === null &&
+              (sale.changeSettledAt === null ||
+                paidWhileClosed(sale.changeSettledAt)) &&
               sale.corrections.length === 0,
           )
           .map((sale) => cents(sale.changeOwedCents)),
@@ -931,47 +981,11 @@ export class TradingDayService {
     const date = new Date(`${value}T00:00:00.000Z`);
     if (
       Number.isNaN(date.getTime()) ||
-      this.toDateOnly(date) !== value
+      toDateOnly(date) !== value
     ) {
       throw new BadRequestException('businessDate must be a valid date');
     }
     return date;
-  }
-
-  private toDateOnly(value: Date): string {
-    return value.toISOString().slice(0, 10);
-  }
-
-  private toDayClosing(record: DayClosingRecord): DayClosingResponse {
-    return {
-      id: record.id,
-      tradingDayId: record.tradingDayId,
-      cashCountId: record.cashCountId,
-      openingFloatCents: cents(record.openingFloatCents),
-      cashSalesCents: cents(record.cashSalesCents),
-      onlineSalesCents: cents(record.onlineSalesCents),
-      cashTipsCents: cents(record.cashTipsCents),
-      cashInCents: cents(record.cashInCents),
-      cashOutCents: cents(record.cashOutCents),
-      cashExpensesCents: cents(record.cashExpensesCents),
-      outstandingChangeCents: cents(record.outstandingChangeCents),
-      expectedCashCents: cents(record.expectedCashCents),
-      actualCashCents: cents(record.actualCashCents),
-      varianceCents: cents(record.varianceCents),
-      varianceReason: record.varianceReason,
-      closedByStaffMemberId: record.closedByStaffMemberId,
-      closedByNameSnapshot: record.closedByNameSnapshot,
-      closedAt: record.closedAt.toISOString(),
-      lines: record.lines.map((line) => ({
-        id: line.id,
-        dayClosingId: line.dayClosingId,
-        inventoryItemId: line.inventoryItemId,
-        itemNameSnapshot: line.itemNameSnapshot,
-        expectedQty: line.expectedQty,
-        actualQty: line.actualQty,
-        varianceQty: line.varianceQty,
-      })),
-    };
   }
 
   private toCashMovement(
