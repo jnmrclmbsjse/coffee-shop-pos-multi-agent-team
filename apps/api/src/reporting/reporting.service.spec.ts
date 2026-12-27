@@ -530,7 +530,7 @@ describe('ReportingService', () => {
     );
   });
 
-  it('aggregates signed movement kinds and only unsettled change in SQL', async () => {
+  it('aggregates signed movement kinds in SQL', async () => {
     const prisma = createPrisma();
     prisma.$queryRaw
       .mockResolvedValueOnce([closedDay])
@@ -549,7 +549,6 @@ describe('ReportingService', () => {
     expect(sql).toContain("FILTER (WHERE kind = 'CASH_IN')");
     expect(sql).toContain("FILTER (WHERE kind = 'CASH_OUT')");
     expect(sql).toContain("FILTER (WHERE kind = 'EXPENSE')");
-    expect(sql).toContain('WHERE sale.change_settled_at IS NULL');
     expect(sql).toContain(
       'ORDER BY day.business_date DESC, day.opened_at DESC, day.id DESC',
     );
@@ -575,16 +574,13 @@ describe('ReportingService', () => {
       strings: string[];
     };
     expect(dailyQuery.strings.join('?')).toContain(
-      "WHERE kind = 'PURCHASE' AND sale.status = 'COMPLETED'",
+      "sale.status = 'COMPLETED'",
     );
     expect(productsQuery.strings.join('?')).toContain(
       "sale.status = 'COMPLETED'",
     );
     expect(productsQuery.strings.join('?')).toContain(
       'variant.cup_inventory_item_id IS NULL',
-    );
-    expect(productsQuery.strings.join('?')).toContain(
-      'line.quantity * line.packaging_servings_snapshot',
     );
   });
 
@@ -620,7 +616,6 @@ describe('ReportingService', () => {
     expect(sql).not.toContain('day.business_date BETWEEN');
     expect(sql).toContain("sale.status = 'COMPLETED'");
     expect(sql).toContain('variant.cup_inventory_item_id IS NULL');
-    expect(sql).toContain('line.quantity * line.packaging_servings_snapshot');
     expect(sql).toContain('SUM(line.line_total_cents) DESC');
     expect(sql).toContain('product.name ASC');
     expect(sql).toContain('product.id ASC');

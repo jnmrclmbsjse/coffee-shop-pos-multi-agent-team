@@ -15,7 +15,7 @@ jest.mock('./app.module', () => ({
 }));
 
 describe('API bootstrap', () => {
-  it('trusts the first proxy and installs Helmet', async () => {
+  it('trusts CloudFront and nginx, and installs the request protections', async () => {
     const helmetMiddleware = jest.fn();
     const app = {
       enableCors: jest.fn(),
@@ -31,7 +31,7 @@ describe('API bootstrap', () => {
     await import('./main');
     await new Promise<void>((resolve) => setImmediate(resolve));
 
-    expect(app.set).toHaveBeenCalledWith('trust proxy', 1);
+    expect(app.set).toHaveBeenCalledWith('trust proxy', 2);
     expect(app.use).toHaveBeenCalledWith(helmetMiddleware);
     expect(app.listen).toHaveBeenCalledWith(3000);
   });
