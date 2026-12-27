@@ -853,6 +853,24 @@ describeWithDatabase('Repeating a save through the running API', () => {
       });
     });
 
+    it.each(['increment', 'decrement'])(
+      'frees the request ID when the %s was refused',
+      async (step) => {
+        const order = await startOrder(3);
+        const requestId = newId();
+
+        const reply = await post(
+          `/orders/${order.clientGeneratedId}/lines/${randomUUID()}/${step}`,
+          { requestId },
+        );
+
+        expect(reply.status).toBe(404);
+        expect(
+          await prisma.clientRequest.count({ where: { id: requestId } }),
+        ).toBe(0);
+      },
+    );
+
     it('keeps accepting steps without a body or an ID', async () => {
       const order = await startOrder(3);
       const line = `/orders/${order.clientGeneratedId}/lines/${order.lines[0].id}`;
