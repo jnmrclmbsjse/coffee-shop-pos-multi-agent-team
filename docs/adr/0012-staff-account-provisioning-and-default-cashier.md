@@ -11,6 +11,10 @@
   created staff accounts and decides the one question none of those ADRs answered
   — what happens to the active cashier when a linked staff member signs in.
 
+> **Amended 2026-12-28.** A person whose linked staff member is inactive can no
+> longer sign in (ADR 0011 amendment). In §4, the cleared row now applies only to
+> an account with no linked member.
+
 ---
 
 ## Context

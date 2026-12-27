@@ -36,7 +36,10 @@ import {
   settleOrderChange,
   voidOrder,
 } from './api';
-import { VoidOrderDialog } from './OrderSettlementDialogs';
+import {
+  CHANGE_RETURNED_LABEL,
+  VoidOrderDialog,
+} from './OrderSettlementDialogs';
 import '../staff/pos-page.css';
 import './staff-order-history.css';
 
@@ -139,6 +142,11 @@ function StaffPaymentFact({
       )}
     </span>
   );
+}
+
+function changeLabel(order: StaffOrderLedgerOrder): string {
+  if (order.status === 'Void') return CHANGE_RETURNED_LABEL;
+  return order.changeSettled ? 'Change given' : 'Change still owed';
 }
 
 function PaymentBreakdown({ order }: { order: StaffOrderLedgerOrder }) {
@@ -299,12 +307,14 @@ export function StaffOrderCard({
         {order.changeOwedCents > 0 && (
           <div
             className={`staff-order-change${
-              order.changeSettled ? ' is-given' : ' is-owed'
+              order.changeSettled || order.status === 'Void'
+                ? ' is-given'
+                : ' is-owed'
             }`}
           >
             <div>
               <span>
-                {order.changeSettled ? 'Change given' : 'Change still owed'}
+                {changeLabel(order)}
               </span>
               {order.changeSettledAt && (
                 <small>Handed over {formatDateTime(order.changeSettledAt)}</small>
@@ -556,6 +566,7 @@ export function StaffOrderHistoryPage() {
                       ...candidate,
                       status: 'Void',
                       voidReason: correction.voidReason ?? reason,
+                      changeSettled: true,
                     }
                   : candidate,
               ),

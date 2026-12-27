@@ -5,18 +5,10 @@ import { CashierSelectionModule } from '../sales/cashier-selection.module';
 import { UsersModule } from '../users/users.module';
 import { AuthController } from './auth.controller';
 import { JwtAuthGuard } from './jwt-auth.guard';
+import { requireJwtSecret } from './jwt-secret';
 import { RolesGuard } from './roles.guard';
 import { AuthService } from './auth.service';
 import { AuthAttemptThrottleService } from './auth-attempt-throttle.service';
-
-function jwtSecret(config: ConfigService): string {
-  const secret = config.get<string>('JWT_SECRET');
-  if (!secret || secret.length < 32) {
-    throw new Error('JWT_SECRET must be configured with at least 32 characters');
-  }
-
-  return secret;
-}
 
 @Module({
   imports: [
@@ -26,7 +18,10 @@ function jwtSecret(config: ConfigService): string {
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        secret: jwtSecret(config),
+        secret: requireJwtSecret(
+          config.get<string>('JWT_SECRET'),
+          process.env.NODE_ENV,
+        ),
         signOptions: { expiresIn: '8h' },
       }),
     }),
@@ -38,6 +33,6 @@ function jwtSecret(config: ConfigService): string {
     JwtAuthGuard,
     RolesGuard,
   ],
-  exports: [JwtModule, AuthService, JwtAuthGuard, RolesGuard],
+  exports: [JwtModule, UsersModule, AuthService, JwtAuthGuard, RolesGuard],
 })
 export class AuthModule {}

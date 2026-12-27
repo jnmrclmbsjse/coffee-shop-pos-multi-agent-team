@@ -8,4 +8,7 @@ export const USERNAME_REQUIRED_MESSAGE = 'Username is required';
 export const PASSWORD_REQUIRED_MESSAGE = 'Password is required';
 export const DEVICE_ID_REQUIRED_MESSAGE = 'Device identifier is required';
 
+export const KNOWN_DEVICE_COOKIE_NAME = 'ucm_known_device';
+/** Browsers keep a cookie for 400 days at most. */
+export const KNOWN_DEVICE_DAYS = 400;
 export const AUTH_COOKIE_MAX_AGE_MS = 8 * 60 * 60 * 1000;

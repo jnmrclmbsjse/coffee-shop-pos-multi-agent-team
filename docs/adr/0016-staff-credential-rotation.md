@@ -11,6 +11,21 @@
   question ADR 0011 §2 deliberately left open for a future story: what a
   credential change does to sessions that are already live.
 
+> **Amended 2026-12-28.** The guard now reads the account on every request
+> (ADR 0011 amendment), but §7 stands: replacing a password or PIN does not end
+> open sessions.
+>
+> §8 no longer applies. Attempts are counted per account and network address,
+> with an account-wide limit on top. A browser that has signed in to the account
+> before carries a signed cookie and has a limit of its own, so attempts from
+> elsewhere cannot lock a till out. A till where the person has never signed in
+> shares the general limits, also for the cashier PIN. Waits double from 30
+> seconds up to 15 minutes, so replacing a password or PIN on the Staff page now
+> clears them. It also ends the separate limit of every browser that used the old
+> one, until the person signs in there again. The administrator reset command on
+> the server does the same, but cannot clear waits (infra/DEPLOYMENT.md).
+> Administrator sign-in, staff sign-in and the cashier PIN share these limits.
+
 ---
 
 ## Context

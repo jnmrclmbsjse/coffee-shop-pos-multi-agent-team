@@ -1,0 +1,168 @@
+import { CountMethod, DayType, StockLevel, cents } from '@coffee-shop/shared';
+import type { CountSheet } from '@coffee-shop/shared';
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  decideCountDraft,
+  readCountDraft,
+  writeCountDraft,
+  type StoredCountDraft,
+} from './count-draft';
+
+const item = (id: string, countMethod: CountMethod) => ({
+  id,
+  name: id,
+  size: null,
+  unit: 'pcs',
+  countMethod,
+  critical: true,
+  categoryId: 'category',
+  categoryName: 'Category',
+});
+
+const saved = (
+  id: string,
+  quantity: number,
+): NonNullable<CountSheet['submittedCount']> => ({
+  id,
+  locationId: null,
+  businessDate: '2026-12-28',
+  phase: 'close',
+  submittedByStaffMemberId: 'staff',
+  submittedByNameSnapshot: 'Maya',
+  shiftLeadStaffMemberId: null,
+  shiftLeadNameSnapshot: null,
+  notes: null,
+  recordedAt: '2026-12-28T12:00:00.000Z',
+  lines: [
+    { inventoryItemId: 'cup', itemName: 'cup', quantity, level: null, notes: null },
+    {
+      inventoryItemId: 'milk',
+      itemName: 'milk',
+      quantity: null,
+      level: StockLevel.HALF,
+      notes: null,
+    },
+  ],
+});
+
+const sheet = (overrides: Partial<CountSheet> = {}): CountSheet => ({
+  phase: 'close',
+  businessDay: {
+    isOpen: true,
+    businessDate: '2026-12-28',
+    dayType: DayType.NORMAL,
+    openingFloatCents: cents(0),
+    openedByDisplayName: 'Maya',
+    openedAt: '2026-12-28T00:00:00.000Z',
+  },
+  items: [
+    item('cup', CountMethod.QUANTITY),
+    item('milk', CountMethod.LEVEL),
+  ],
+  submittedCount: null,
+  lastClosingCount: null,
+  ...overrides,
+});
+
+const draft = (overrides: Partial<StoredCountDraft> = {}): StoredCountDraft => ({
+  businessDate: '2026-12-28',
+  correctsStockCountId: null,
+  signedInStaffMemberId: 'staff',
+  submittedBy: 'staff',
+  shiftLead: '',
+  notes: '',
+  values: { cup: '9', milk: StockLevel.HALF },
+  fillState: { cup: 'touched' },
+  itemNotes: {},
+  saveId: null,
+  sentItemIds: [],
+  changedAt: '2026-12-28T11:00:00.000Z',
+  ...overrides,
+});
+
+describe('unfinished count', () => {
+  beforeEach(() => window.localStorage.clear());
+
+  it('reads back what was stored, for its own phase only', () => {
+    writeCountDraft('close', draft());
+
+    expect(readCountDraft('close')).toEqual(draft());
+    expect(readCountDraft('open')).toBeNull();
+  });
+
+  it('keeps the time of the last change when only the page was opened', () => {
+    const later = { changedAt: '2026-12-28T12:00:00.000Z' };
+    writeCountDraft('close', draft());
+    writeCountDraft('close', draft({ ...later, submittedBy: '' }));
+    expect(readCountDraft('close')).toEqual(draft({ submittedBy: '' }));
+
+    writeCountDraft('close', draft({ ...later, values: { cup: '8' } }));
+    expect(readCountDraft('close')).toMatchObject(later);
+  });
+
+  it.each(['not json', '{}', '[]', '{"values":{"cup":9}}'])(
+    'ignores stored text it cannot use: %s',
+    (text) => {
+      window.localStorage.setItem('ucm.stock-count.close.v1', text);
+
+      expect(readCountDraft('close')).toBeNull();
+    },
+  );
+
+  it.each<[string, Partial<CountSheet>, Partial<StoredCountDraft>, string]>([
+    ['nothing was saved', {}, {}, 'resume'],
+    [
+      'it corrects the saved count',
+      { submittedCount: saved('a', 1) },
+      { correctsStockCountId: 'a' },
+      'resume',
+    ],
+    ['another count was saved', { submittedCount: saved('b', 1) }, {}, 'ask'],
+    [
+      'its count was corrected by someone else',
+      { submittedCount: saved('b', 1) },
+      { correctsStockCountId: 'a' },
+      'ask',
+    ],
+    ['its values are all saved', { submittedCount: saved('b', 9) }, {}, 'remove'],
+    [
+      'only a note is not saved',
+      { submittedCount: saved('b', 9) },
+      { itemNotes: { cup: 'cracked' } },
+      'ask',
+    ],
+    ['its day is over', {}, { businessDate: '2026-12-27' }, 'remove'],
+  ])('when %s', (_label, sheetChange, draftChange, action) => {
+    expect(decideCountDraft(draft(draftChange), sheet(sheetChange)).action).toBe(
+      action,
+    );
+  });
+
+  it('waits while no day is open', () => {
+    const closed = { ...sheet().businessDay, isOpen: false, businessDate: null };
+
+    expect(decideCountDraft(draft(), sheet({ businessDay: closed })).action).toBe(
+      'none',
+    );
+  });
+
+  it('leaves out items that left the sheet or are counted another way', () => {
+    const decision = decideCountDraft(
+      draft({
+        values: { cup: '9', milk: StockLevel.HALF, gone: '3' },
+        itemNotes: { cup: 'cracked', milk: 'open', gone: 'old' },
+      }),
+      sheet({
+        items: [
+          item('cup', CountMethod.QUANTITY),
+          item('milk', CountMethod.QUANTITY),
+        ],
+      }),
+    );
+
+    expect(decision).toMatchObject({
+      action: 'resume',
+      draft: { values: { cup: '9' }, itemNotes: { cup: 'cracked' } },
+    });
+  });
+});

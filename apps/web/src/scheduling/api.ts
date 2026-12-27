@@ -3,6 +3,17 @@ import type {
   ScheduleWeekView,
 } from '@coffee-shop/shared';
 import { sessionFetch } from '../auth/session-fetch';
+
+export class ScheduleApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ScheduleApiError';
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await sessionFetch(path, {
     ...init,
@@ -16,7 +27,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const body = (await response.json().catch(() => ({}))) as {
       message?: string;
     };
-    throw new Error(body.message ?? 'Schedule request failed');
+    throw new ScheduleApiError(
+      response.status,
+      body.message ?? 'The schedule was refused.',
+    );
   }
   return response.json() as Promise<T>;
 }

@@ -8,6 +8,7 @@ import {
   staffPasswordLogin,
   staffPinLogin,
 } from './auth/api';
+import { signInErrorMessage, throttleMessage } from './auth/sign-in-error';
 import {
   getDeviceId,
   readRememberedStaff,
@@ -30,12 +31,6 @@ function initials(displayName: string): string {
     .map((part) => part[0]?.toLocaleUpperCase())
     .join('');
   return value || 'ST';
-}
-
-function throttleMessage(seconds: number): string {
-  return `Too many failed attempts. Try again in ${seconds} second${
-    seconds === 1 ? '' : 's'
-  }.`;
 }
 
 function StaffBrand() {
@@ -160,7 +155,7 @@ export function StaffSignInPage() {
       return;
     }
 
-    setStatusMessage(GENERIC_FAILURE);
+    setStatusMessage(signInErrorMessage(error, GENERIC_FAILURE));
   }
 
   function completeStaffLogin(user: StaffAuthenticatedUser) {
@@ -372,7 +367,7 @@ export function StaffSignInPage() {
                 <button
                   className="staff-text-button"
                   type="button"
-                  disabled={controlsLocked}
+                  disabled={isSubmitting}
                   onClick={() => showView('picker')}
                 >
                   Back to remembered staff
@@ -417,7 +412,7 @@ export function StaffSignInPage() {
                 <button
                   className="staff-text-button choose-staff-button"
                   type="button"
-                  disabled={controlsLocked}
+                  disabled={isSubmitting}
                   onClick={() => showView('picker')}
                 >
                   Choose another staff member

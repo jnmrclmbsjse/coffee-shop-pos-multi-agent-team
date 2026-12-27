@@ -573,6 +573,7 @@ model ParLevel {
 // correctsStockCountId. Application code must not update or delete records.
 model StockCount {
   id                       String           @id @default(uuid()) @db.Uuid
+  clientGeneratedId        String?          @unique @map("client_generated_id") @db.Uuid
   locationId               String?          @map("location_id") @db.Uuid
   businessDate             DateTime         @map("business_date") @db.Date
   phase                    StockCountPhase
@@ -615,10 +616,11 @@ model StockCountLine {
   @@map("stock_count_lines")
 }
 
-// Append-only: deliveries and wastage are recorded permanently. They are not
-// used to derive a running stock balance.
+// Append-only: a correction is a new row that replaces the row it names, so
+// totals leave out every row with correctedBy. Not a running stock balance.
 model StockMovement {
   id                      String        @id @default(uuid()) @db.Uuid
+  clientGeneratedId       String?       @unique @map("client_generated_id") @db.Uuid
   locationId              String?       @map("location_id") @db.Uuid
   businessDate            DateTime      @map("business_date") @db.Date
   inventoryItemId         String        @map("inventory_item_id") @db.Uuid
@@ -627,10 +629,13 @@ model StockMovement {
   recordedByStaffMemberId String?       @map("recorded_by_staff_member_id") @db.Uuid
   recordedByNameSnapshot  String?       @map("recorded_by_name_snapshot")
   reason                  String?
+  correctsStockMovementId String?       @unique @map("corrects_stock_movement_id") @db.Uuid
   recordedAt              DateTime      @default(now()) @map("recorded_at")
   location                Location?     @relation(fields: [locationId], references: [id], onDelete: Restrict)
   inventoryItem           InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
   recordedByStaffMember   StaffMember?  @relation("StockMovementRecordedBy", fields: [recordedByStaffMemberId], references: [id], onDelete: Restrict)
+  corrects                StockMovement? @relation("StockMovementCorrection", fields: [correctsStockMovementId], references: [id], onDelete: Restrict)
+  correctedBy             StockMovement? @relation("StockMovementCorrection")
 
   @@index([locationId, businessDate, recordedAt])
   @@map("stock_movements")
@@ -799,6 +804,7 @@ model Sale {
   @@unique([tradingDayId, dayOrderNumber])
   @@index([locationId, recordedAt])
   @@index([tradingDayId])
+  @@index([correctsSaleId])
   @@map("sales")
 }
 
@@ -835,5 +841,6 @@ model SaleLine {
   sale                      Sale             @relation(fields: [saleId], references: [id], onDelete: Restrict)
   productVariant            ProductVariant   @relation(fields: [productVariantId], references: [id], onDelete: Restrict)
 
+  @@index([saleId])
   @@map("sale_lines")
 }
