@@ -5,6 +5,7 @@ import type {
   StaffOrderLedger,
   StaffOrderLedgerOrder,
 } from './domain.js';
+import type { OrderTip } from './refund.js';
 
 /** Who voided or removed an order, and when. Empty for any other order. */
 export interface OrderVoidRecord {
@@ -15,14 +16,17 @@ export interface OrderVoidRecord {
   removedUnpaid: boolean;
 }
 
-export type OrderHistoryDetailWithVoid = OrderHistoryDetail & OrderVoidRecord;
+export type OrderHistoryDetailWithVoid = OrderHistoryDetail &
+  OrderVoidRecord &
+  OrderTip;
 export type OrderHistoryListItemWithVoid = OrderHistoryListItem &
   OrderVoidRecord;
 export type OrderHistoryListWithVoids = Omit<OrderHistoryList, 'items'> & {
   items: OrderHistoryListItemWithVoid[];
 };
 export type StaffOrderLedgerOrderWithVoid = StaffOrderLedgerOrder &
-  OrderVoidRecord;
+  OrderVoidRecord &
+  OrderTip;
 export type StaffOrderLedgerWithVoids = Omit<StaffOrderLedger, 'orders'> & {
   orders: StaffOrderLedgerOrderWithVoid[];
 };

@@ -160,7 +160,8 @@ closed. It follows that:
   closed holding it, and is recorded as a `CASH_OUT` movement on the day whose
   drawer paid it. With no day open, the handover is refused.
 - The refund for a voided order includes its unsettled change, which is settled
-  by the same rule in the same transaction. Cash tips are not refunded.
+  by the same rule in the same transaction. It also includes the cash tip since
+  ADR 0025; before that, the tip stayed in the drawer.
 - Reports apply this to past days too. A day closed before this rule, with a
   same-day void of an order that was owed change, now shows an expected cash and variance
   that differ from its closing record by that change. The record is not altered.

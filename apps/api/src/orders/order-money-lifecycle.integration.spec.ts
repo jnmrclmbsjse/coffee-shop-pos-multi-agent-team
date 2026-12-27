@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { cents, DayType as SharedDayType, Role } from '@coffee-shop/shared';
+import {
+  calculateCashRefund,
+  cents,
+  DayType as SharedDayType,
+  Role,
+  type OrderTip,
+} from '@coffee-shop/shared';
 import {
   CountMethod,
   DayType,
@@ -234,6 +240,22 @@ describeWithDatabase('Order money from payment to closing', () => {
   const reportDay = async (date: string) =>
     (await reports.getReport(date, date)).dailyReconciliation[0]!;
 
+  async function tipInHistory(clientGeneratedId: string) {
+    const { id, tradingDayId } = await prisma.sale.findUniqueOrThrow({
+      where: { clientGeneratedId },
+    });
+    const detail = await reports.getOrderHistoryDetail(id);
+    const ledger = await reports.getStaffOrderLedger(tradingDayId!, {});
+    const tip = ({ tipCents, tipReturnedCents }: OrderTip) => ({
+      tipCents,
+      tipReturnedCents,
+    });
+    return {
+      detail: tip(detail),
+      ledger: tip(ledger.orders.find((order) => order.id === id)!),
+    };
+  }
+
   it('returns the till, sales and product figures to zero when an order is voided', async () => {
     await openDay('2098-01-01');
     const id = await paidOrder();
@@ -277,6 +299,146 @@ describeWithDatabase('Order money from payment to closing', () => {
       }),
     );
     expect((await reportDay('2098-01-02')).expectedCashCents).toBe(FLOAT);
+  });
+
+  it('gives the cash tip back with the refund on the same day', async () => {
+    await openDay('2098-03-01');
+    const id = await paidOrder({ cashTipCents: 2_000 });
+    expect((await days.getClosingSummary()).expectedCashCents).toBe(
+      FLOAT + PRICE + 2_000,
+    );
+
+    const correction = await voidOrder(id);
+
+    expect(correction.cashTipCents).toBe(-2_000);
+    expect(await days.getClosingSummary()).toEqual(
+      expect.objectContaining({ cashTipsCents: 0, expectedCashCents: FLOAT }),
+    );
+    expect((await close(FLOAT)).varianceCents).toBe(0);
+    expect(await reportDay('2098-03-01')).toEqual(
+      expect.objectContaining({
+        tipsCents: 0,
+        expectedCashCents: FLOAT,
+        varianceCents: 0,
+      }),
+    );
+    expect(await tipInHistory(id)).toEqual({
+      detail: { tipCents: 2_000, tipReturnedCents: 2_000 },
+      ledger: { tipCents: 2_000, tipReturnedCents: 2_000 },
+    });
+  });
+
+  it('takes a tip returned on a later day out of that day and leaves the closed day alone', async () => {
+    await openDay('2098-03-02');
+    const id = await paidOrder({ cashTipCents: 2_000 });
+    const closed = await close(FLOAT + PRICE + 2_000);
+    const reportBefore = await reportDay('2098-03-02');
+
+    await openDay('2098-03-03');
+    await voidOrder(id, Role.ADMIN);
+
+    expect(await days.getClosingSummary()).toEqual(
+      expect.objectContaining({
+        cashSalesCents: -PRICE,
+        cashTipsCents: -2_000,
+        expectedCashCents: FLOAT - PRICE - 2_000,
+      }),
+    );
+    expect(await close(FLOAT - PRICE - 2_000)).toEqual(
+      expect.objectContaining({ cashTipsCents: -2_000, varianceCents: 0 }),
+    );
+    expect(await reportDay('2098-03-03')).toEqual(
+      expect.objectContaining({
+        tipsCents: -2_000,
+        expectedCashCents: FLOAT - PRICE - 2_000,
+        varianceCents: 0,
+      }),
+    );
+    expect(await reportDay('2098-03-02')).toEqual(reportBefore);
+    expect(closed.cashTipsCents).toBe(2_000);
+  });
+
+  it('gives back the payment, the tip and the owed change together', async () => {
+    await openDay('2098-03-04');
+    const id = await paidOrder({ cashTipCents: 2_000, changeOwedCents: 5_000 });
+    const { expectedCashCents } = await days.getClosingSummary();
+    const refund = calculateCashRefund({
+      cashPaymentCents: cents(PRICE),
+      cashTipCents: cents(2_000),
+      changeOwedCents: cents(5_000),
+      changeSettled: false,
+    });
+    expect(refund.totalCents).toBe(PRICE + 2_000 + 5_000);
+
+    await voidOrder(id);
+
+    // The drawer goes down by exactly what the cashier is told to hand back.
+    expect((await days.getClosingSummary()).expectedCashCents).toBe(
+      expectedCashCents! - refund.totalCents,
+    );
+
+    // The same on a later day, where the owed change is recorded as cash out.
+    const later = await paidOrder({
+      cashTipCents: 2_000,
+      changeOwedCents: 5_000,
+    });
+    await close(FLOAT + refund.totalCents);
+    await openDay('2098-03-05');
+    await voidOrder(later, Role.ADMIN);
+    expect((await days.getClosingSummary()).expectedCashCents).toBe(
+      FLOAT - refund.totalCents,
+    );
+  });
+
+  it('gives back the cash tip of an order that was paid online', async () => {
+    await openDay('2098-03-06');
+    const id = await paidOrder({
+      payments: [{ method: PaymentMethod.ONLINE, amountCents: PRICE }],
+      cashReceivedCents: null,
+      cashTipCents: 2_000,
+    });
+
+    await voidOrder(id);
+
+    expect(await days.getClosingSummary()).toEqual(
+      expect.objectContaining({
+        onlineSalesCents: 0,
+        cashTipsCents: 0,
+        expectedCashCents: FLOAT,
+      }),
+    );
+  });
+
+  it('keeps the figures of a void recorded before tips were given back', async () => {
+    await openDay('2098-03-07');
+    const id = await paidOrder({ cashTipCents: 2_000 });
+    const correction = await voidOrder(id);
+    // What the earlier version stored: the tip stayed in the drawer.
+    await prisma.sale.update({
+      where: { id: correction.id },
+      data: { cashTipCents: 0 },
+    });
+
+    expect(await days.getClosingSummary()).toEqual(
+      expect.objectContaining({
+        cashTipsCents: 2_000,
+        expectedCashCents: FLOAT + 2_000,
+      }),
+    );
+    expect((await reportDay('2098-03-07')).tipsCents).toBe(2_000);
+    expect(await tipInHistory(id)).toEqual({
+      detail: { tipCents: 2_000, tipReturnedCents: 0 },
+      ledger: { tipCents: 2_000, tipReturnedCents: 0 },
+    });
+  });
+
+  it('shows no returned tip on an order that is not void', async () => {
+    await openDay('2098-03-08');
+    const id = await paidOrder({ cashTipCents: 2_000 });
+    expect((await tipInHistory(id)).ledger).toEqual({
+      tipCents: 2_000,
+      tipReturnedCents: null,
+    });
   });
 
   it('leaves out owed change on orders voided before voids settled it', async () => {

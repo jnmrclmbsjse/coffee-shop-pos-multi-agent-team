@@ -126,6 +126,7 @@ interface OrderHistoryBaseRow {
 }
 
 interface OrderHistoryDetailRow extends OrderHistoryBaseRow {
+  tipReturnedCents: number | null;
   cashierNameSnapshot: string | null;
   cashPortionCents: DatabaseInteger;
   onlinePortionCents: DatabaseInteger;
@@ -930,6 +931,7 @@ function orderHistoryCte(businessDayId?: string): Prisma.Sql {
         correction.void_reason,
         correction.voided_at,
         correction.voided_by_name,
+        correction.tip_returned_cents,
         EXISTS (
           SELECT 1
           FROM sale_payments AS payment
@@ -949,7 +951,8 @@ function orderHistoryCte(businessDayId?: string): Prisma.Sql {
           TRUE AS has_correction,
           correcting_sale.void_reason,
           correcting_sale.recorded_at AS voided_at,
-          correcting_sale.cashier_name_snapshot AS voided_by_name
+          correcting_sale.cashier_name_snapshot AS voided_by_name,
+          -correcting_sale.cash_tip_cents AS tip_returned_cents
         FROM sales AS correcting_sale
         WHERE correcting_sale.kind = 'VOID'
           AND correcting_sale.corrects_sale_id = sale.id
@@ -984,6 +987,7 @@ function orderHistoryExpandedColumns(): Prisma.Sql {
     history.void_reason AS "voidReason",
     history.voided_at AS "voidedAt",
     history.voided_by_name AS "voidedByName",
+    history.tip_returned_cents AS "tipReturnedCents",
     history.has_cash AS "hasCash",
     history.has_online AS "hasOnline",
     COALESCE(
@@ -1232,6 +1236,7 @@ function toOrderHistoryDetail(
     completedAt: isParked ? null : toIsoTimestamp(row.completedAt),
     voidReason: status === 'Void' ? row.voidReason : null,
     ...toVoidRecord(row),
+    tipReturnedCents: tipReturned(row),
   };
 }
 
@@ -1277,10 +1282,16 @@ function toStaffOrderLedgerOrder(
         : cents(cashReceivedCents - cashPortionCents),
     voidReason: status === 'Void' ? row.voidReason : null,
     ...toVoidRecord(row),
+    tipReturnedCents: tipReturned(row),
     changeOwedCents: cents(row.changeOwedCents),
     changeSettled: row.changeSettledAt !== null,
     changeSettledAt: toIsoTimestamp(row.changeSettledAt),
+    tipCents: cents(row.cashTipCents),
   };
+}
+
+function tipReturned(row: OrderHistoryDetailRow): MoneyCents | null {
+  return row.tipReturnedCents === null ? null : cents(row.tipReturnedCents);
 }
 
 function parseOrderHistoryLines(value: unknown): OrderHistoryLine[] {
