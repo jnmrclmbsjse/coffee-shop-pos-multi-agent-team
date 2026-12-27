@@ -103,6 +103,8 @@ describe('trading day DTOs', () => {
     ],
     [{ ...validClose, actualCashCents: -1 }, 'actualCashCents'],
     [{ ...validClose, actualCashCents: 1.5 }, 'actualCashCents'],
+    [{ ...validClose, expectedCashCents: 1.5 }, 'expectedCashCents'],
+    [{ ...validClose, expectedCashCents: '100' }, 'expectedCashCents'],
     [
       { ...validClose, closedByStaffMemberId: undefined },
       'closedByStaffMemberId',

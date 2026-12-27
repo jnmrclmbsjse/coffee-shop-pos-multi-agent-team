@@ -87,6 +87,14 @@ export class CloseBusinessDayDto implements CloseBusinessDayInput {
   @Min(0, { message: 'actualCashCents must be zero or greater' })
   actualCashCents!: CloseBusinessDayInput['actualCashCents'];
 
+  /**
+   * The expected cash on the screen when the person confirmed. A till loaded
+   * before this field existed sends none and closes without the check.
+   */
+  @IsOptional()
+  @IsInt({ message: 'expectedCashCents must be an integer' })
+  expectedCashCents?: number | null;
+
   @IsOptional()
   @Transform(optionalTrimmedString)
   @IsString()

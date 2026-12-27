@@ -206,9 +206,10 @@ describeWithDatabase('Order money from payment to closing', () => {
       voidReason: 'Customer left',
     });
 
-  const close = (actualCashCents: number) =>
+  const close = (actualCashCents: number, expectedCashCents?: number) =>
     days.close({
       clientGeneratedId: randomUUID(),
+      expectedCashCents,
       actualCashCents: cents(actualCashCents),
       closedByStaffMemberId: staffId,
       varianceReason: null,
@@ -784,5 +785,30 @@ describeWithDatabase('Order money from payment to closing', () => {
     });
 
     expect(await parkedRefusal(await closing!)).toEqual([1]);
+  });
+
+  it('refuses to close on an expected figure that changed, and returns the new one', async () => {
+    await openDay('2098-03-07');
+    const seen = (await days.getClosingSummary()).expectedCashCents!;
+    await paidOrder();
+
+    const refusal = await close(FLOAT, seen).catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(ConflictException);
+    expect((refusal as ConflictException).getResponse()).toEqual({
+      code: 'EXPECTED_CASH_CHANGED',
+      message:
+        'Expected cash changed after you opened this screen. Check the new figure, then close again.',
+      expectedCashCents: FLOAT + PRICE,
+    });
+    expect((await days.getCurrentOpenDay()).isOpen).toBe(true);
+
+    const closing = await close(FLOAT + PRICE, FLOAT + PRICE);
+    expect(closing.expectedCashCents).toBe(FLOAT + PRICE);
+  });
+
+  it('still closes for a till that does not send the figure it saw', async () => {
+    await openDay('2098-03-08');
+    await paidOrder();
+    expect((await close(FLOAT)).varianceCents).toBe(-PRICE);
   });
 });

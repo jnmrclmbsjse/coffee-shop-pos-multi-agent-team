@@ -43,6 +43,7 @@ import {
 /** Tells the closing screen which refusal it received. */
 export const CloseRefusal = {
   PARKED_ORDERS: 'PARKED_ORDERS',
+  EXPECTED_CASH_CHANGED: 'EXPECTED_CASH_CHANGED',
 } as const;
 
 export interface OpenTradingDay {
@@ -580,6 +581,17 @@ export class TradingDayService {
         ),
         this.packagingReconciliation.getForTradingDay(day, transaction),
       ]);
+      if (
+        typeof input.expectedCashCents === 'number' &&
+        input.expectedCashCents !== cash.expectedCashCents
+      ) {
+        throw new ConflictException({
+          code: CloseRefusal.EXPECTED_CASH_CHANGED,
+          message:
+            'Expected cash changed after you opened this screen. Check the new figure, then close again.',
+          expectedCashCents: cash.expectedCashCents,
+        });
+      }
       const closedAt = new Date();
       const transition = await transaction.tradingDay.updateMany({
         where: {
