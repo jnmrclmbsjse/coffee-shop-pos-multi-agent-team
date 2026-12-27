@@ -3,7 +3,7 @@ import * as pulumi from "@pulumi/pulumi";
 import * as tls from "@pulumi/tls";
 import { githubDeployBranch, githubOidcSubjectPrefix, ssmParamPath } from "./config";
 import { instanceId } from "./compute";
-import { spaBucket } from "./storage";
+import { backupsBucket, spaBucket } from "./storage";
 import { apiRepository } from "./registry";
 
 // GitHub's OIDC token issuer thumbprint, fetched live from the actual TLS
@@ -51,8 +51,8 @@ export const deployRole = new aws.iam.Role("github-deploy-role", {
 new aws.iam.RolePolicy("github-deploy-policy", {
   role: deployRole.id,
   policy: pulumi
-    .all([spaBucket.arn, instanceId, apiRepository.arn])
-    .apply(([spaArn, instId, repositoryArn]) =>
+    .all([spaBucket.arn, instanceId, apiRepository.arn, backupsBucket.arn])
+    .apply(([spaArn, instId, repositoryArn, backupsArn]) =>
     JSON.stringify({
       Version: "2012-10-17",
       Statement: [
@@ -73,6 +73,12 @@ new aws.iam.RolePolicy("github-deploy-policy", {
               ],
             },
           },
+        },
+        {
+          Sid: "ListBackupsForFreshnessCheck",
+          Effect: "Allow",
+          Action: ["s3:ListBucket"],
+          Resource: backupsArn,
         },
         {
           Sid: "UploadSpaAndDeployConfig",

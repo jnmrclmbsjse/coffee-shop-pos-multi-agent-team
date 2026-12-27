@@ -11,8 +11,9 @@ readonly API_ENV_FILE="${DEPLOY_DIR}/api.env"
 
 readonly SSM_PATH="/coffee-shop-pos/prod"
 
-readonly SPA_BUCKET="${1:?Usage: remote-deploy.sh <spa-bucket> <api-image>}"
-readonly API_IMAGE="${2:?Usage: remote-deploy.sh <spa-bucket> <api-image>}"
+readonly SPA_BUCKET="${1:?Usage: remote-deploy.sh <spa-bucket> <api-image> <backups-bucket>}"
+readonly API_IMAGE="${2:?Usage: remote-deploy.sh <spa-bucket> <api-image> <backups-bucket>}"
+readonly BACKUPS_BUCKET="${3:?Usage: remote-deploy.sh <spa-bucket> <api-image> <backups-bucket>}"
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "ERROR: This deployment script must run as root." >&2
@@ -21,6 +22,11 @@ fi
 
 if [[ ! "$SPA_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]]; then
   echo "ERROR: Invalid S3 bucket name." >&2
+  exit 1
+fi
+
+if [[ ! "$BACKUPS_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]]; then
+  echo "ERROR: Invalid backups bucket name." >&2
   exit 1
 fi
 
@@ -44,6 +50,9 @@ readonly TEMP_COMPOSE
 TEMP_NGINX="$(mktemp)"
 readonly TEMP_NGINX
 
+TEMP_BACKUP_DIR="$(mktemp -d)"
+readonly TEMP_BACKUP_DIR
+
 cleanup() {
   docker logout "$ECR_REGISTRY" >/dev/null 2>&1 || true
 
@@ -52,6 +61,8 @@ cleanup() {
     "$TEMP_API_ENV" \
     "$TEMP_COMPOSE" \
     "$TEMP_NGINX"
+
+  rm -rf "$TEMP_BACKUP_DIR"
 }
 
 trap cleanup EXIT
@@ -142,6 +153,18 @@ aws s3 cp \
   "$TEMP_NGINX" \
   --no-cli-pager
 
+for backup_file in \
+  backup-db.sh \
+  coffee-shop-pos-backup.service \
+  coffee-shop-pos-backup.timer; do
+  aws s3 cp \
+    "s3://${SPA_BUCKET}/deploy-config/${backup_file}" \
+    "${TEMP_BACKUP_DIR}/${backup_file}" \
+    --no-cli-pager
+
+  test -s "${TEMP_BACKUP_DIR}/${backup_file}"
+done
+
 test -s "$TEMP_COMPOSE"
 test -s "$TEMP_NGINX"
 
@@ -158,6 +181,23 @@ install \
   -m 0644 \
   "$TEMP_NGINX" \
   "${DEPLOY_DIR}/nginx.conf"
+
+install \
+  -o root \
+  -g root \
+  -m 0755 \
+  "${TEMP_BACKUP_DIR}/backup-db.sh" \
+  "${DEPLOY_DIR}/backup-db.sh"
+
+install \
+  -o root \
+  -g root \
+  -m 0644 \
+  "${TEMP_BACKUP_DIR}/coffee-shop-pos-backup.service" \
+  "${TEMP_BACKUP_DIR}/coffee-shop-pos-backup.timer" \
+  /etc/systemd/system/
+
+printf "BACKUPS_BUCKET=%s\n" "$BACKUPS_BUCKET" > "${DEPLOY_DIR}/backup.env"
 
 echo
 echo "== Render Compose environment =="
@@ -234,6 +274,25 @@ echo
 echo "== Pull deployment images =="
 
 docker compose pull
+
+echo
+echo "== Back up the database before migrations =="
+
+# A failed backup stops the deploy here, before anything touches the schema.
+docker compose up \
+  -d \
+  --wait \
+  --wait-timeout 180 \
+  db
+
+"${DEPLOY_DIR}/backup-db.sh" "$BACKUPS_BUCKET" pre-deploy
+
+echo
+echo "== Schedule nightly database backups =="
+
+systemctl daemon-reload
+systemctl enable --now coffee-shop-pos-backup.timer
+systemctl is-active coffee-shop-pos-backup.timer
 
 echo
 echo "== Apply production migrations =="
