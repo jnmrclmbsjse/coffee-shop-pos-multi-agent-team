@@ -5,6 +5,7 @@ import {
 import type { ActiveCashier } from '@coffee-shop/shared';
 import type { Prisma } from '@prisma/client';
 import { AuthService } from '../auth/auth.service';
+import type { SignInClient } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { CashierSelectionService } from './cashier-selection.service';
 
@@ -32,6 +33,7 @@ export class SalesService {
     staffMemberId: string,
     pin: unknown,
     selectedByUserId: string,
+    client: SignInClient,
   ): Promise<ActiveCashier> {
     if (!UUID_PATTERN.test(staffMemberId)) {
       throw new BadRequestException(CASHIER_UNAVAILABLE_MESSAGE);
@@ -57,7 +59,7 @@ export class SalesService {
       await this.authService.authorizeCashierPin(
         member.id,
         pin,
-        deviceId,
+        client,
       );
     }
 

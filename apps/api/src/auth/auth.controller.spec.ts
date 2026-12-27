@@ -6,11 +6,16 @@ import {
   AUTH_COOKIE_MAX_AGE_MS,
   AUTH_COOKIE_NAME,
   DEVICE_ID_REQUIRED_MESSAGE,
+  KNOWN_DEVICE_COOKIE_NAME,
   PASSWORD_REQUIRED_MESSAGE,
   USERNAME_REQUIRED_MESSAGE,
 } from './auth.constants';
+import type { AuthenticatedRequest } from './auth.types';
 import { AuthController } from './auth.controller';
 import type { AuthService } from './auth.service';
+
+const CLIENT = { address: '203.0.113.9', knownDeviceToken: null };
+const request: AuthenticatedRequest = { headers: {}, ip: '203.0.113.9' };
 
 describe('AuthController', () => {
   const login = jest.fn().mockResolvedValue({
@@ -22,6 +27,7 @@ describe('AuthController', () => {
       },
     },
     token: 'signed-token',
+    knownDeviceToken: 'device-token',
   });
   const staffPasswordLogin = jest.fn().mockResolvedValue({
     response: {
@@ -33,6 +39,7 @@ describe('AuthController', () => {
       },
     },
     token: 'staff-token',
+    knownDeviceToken: 'device-token',
   });
   const staffPinLogin = jest.fn().mockResolvedValue({
     response: {
@@ -44,6 +51,7 @@ describe('AuthController', () => {
       },
     },
     token: 'staff-token',
+    knownDeviceToken: 'device-token',
   });
   const withLinkedStaffMember = jest.fn(
     async (user: { role: Role }) => ({
@@ -138,6 +146,7 @@ describe('AuthController', () => {
 
     await controller.login(
       { username: 'admin', password: 'password' },
+      request,
       response,
     );
     controller.logout(response);
@@ -160,10 +169,11 @@ describe('AuthController', () => {
   it('sets a persistent httpOnly secure cookie after login', async () => {
     const result = await controller.login(
       { username: ' admin ', password: ' exact password ' },
+      request,
       response,
     );
 
-    expect(login).toHaveBeenCalledWith(' admin ', ' exact password ');
+    expect(login).toHaveBeenCalledWith(' admin ', ' exact password ', CLIENT);
     expect(cookie).toHaveBeenCalledWith(AUTH_COOKIE_NAME, 'signed-token', {
       httpOnly: true,
       secure: true,
@@ -182,10 +192,84 @@ describe('AuthController', () => {
     expect(staffPinLogin).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      'administrator',
+      'signed-token',
+      () =>
+        controller.login(
+          { username: 'admin', password: 'password' },
+          request,
+          response,
+        ),
+    ],
+    [
+      'staff password',
+      'staff-token',
+      () =>
+        controller.staffPasswordLogin(
+          { username: 'staff', password: 'password', deviceId: 'device-1' },
+          request,
+          response,
+        ),
+    ],
+    [
+      'staff PIN',
+      'staff-token',
+      () =>
+        controller.staffPinLogin(
+          { staffId: 'staff-id', pin: '1234', deviceId: 'device-1' },
+          request,
+          response,
+        ),
+    ],
+  ])(
+    'sets the session and known-device cookies after %s login',
+    async (_method, token, signIn) => {
+      await signIn();
+
+      const shared = {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'lax',
+        path: '/',
+      };
+      expect(cookie.mock.calls).toEqual([
+        [AUTH_COOKIE_NAME, token, { ...shared, maxAge: AUTH_COOKIE_MAX_AGE_MS }],
+        [
+          KNOWN_DEVICE_COOKIE_NAME,
+          'device-token',
+          { ...shared, maxAge: 400 * 24 * 60 * 60 * 1000 },
+        ],
+      ]);
+    },
+  );
+
+  it('keeps the known-device cookie on logout', () => {
+    controller.logout(response);
+
+    expect(clearCookie.mock.calls.map(([name]) => name)).toEqual([
+      AUTH_COOKIE_NAME,
+    ]);
+  });
+
+  it('passes the known-device cookie on to the service', async () => {
+    await controller.login(
+      { username: 'admin', password: 'password' },
+      { ...request, headers: { cookie: `${KNOWN_DEVICE_COOKIE_NAME}=marker` } },
+      response,
+    );
+
+    expect(login).toHaveBeenCalledWith('admin', 'password', {
+      ...CLIENT,
+      knownDeviceToken: 'marker',
+    });
+  });
+
   it.each([undefined, null, {}, { username: '   ', password: 'password' }])(
     'rejects a missing or all-space username',
     async (body) => {
-      await expect(controller.login(body, response)).rejects.toEqual(
+      await expect(controller.login(body, request, response)).rejects.toEqual(
         new BadRequestException(USERNAME_REQUIRED_MESSAGE),
       );
       expect(login).not.toHaveBeenCalled();
@@ -196,16 +280,16 @@ describe('AuthController', () => {
     { username: 'admin' },
     { username: 'admin', password: '' },
   ])('rejects a missing password', async (body) => {
-    await expect(controller.login(body, response)).rejects.toEqual(
+    await expect(controller.login(body, request, response)).rejects.toEqual(
       new BadRequestException(PASSWORD_REQUIRED_MESSAGE),
     );
     expect(login).not.toHaveBeenCalled();
   });
 
   it('does not trim password spaces', async () => {
-    await controller.login({ username: 'admin', password: '   ' }, response);
+    await controller.login({ username: 'admin', password: '   ' }, request, response);
 
-    expect(login).toHaveBeenCalledWith('admin', '   ');
+    expect(login).toHaveBeenCalledWith('admin', '   ', CLIENT);
   });
 
   it('forces Secure when cross-site cookies are enabled', async () => {
@@ -214,6 +298,7 @@ describe('AuthController', () => {
 
     await controller.login(
       { username: 'admin', password: 'password' },
+      request,
       response,
     );
 
@@ -234,6 +319,7 @@ describe('AuthController', () => {
         password: ' exact password ',
         deviceId: 'device-1',
       },
+      request,
       response,
     );
 
@@ -241,6 +327,7 @@ describe('AuthController', () => {
       ' staff ',
       ' exact password ',
       'device-1',
+      CLIENT,
     );
     expect(cookie).toHaveBeenCalledWith(AUTH_COOKIE_NAME, 'staff-token', {
       httpOnly: true,
@@ -259,6 +346,7 @@ describe('AuthController', () => {
         pin: '1234',
         deviceId: 'device-1',
       },
+      request,
       response,
     );
 
@@ -266,6 +354,7 @@ describe('AuthController', () => {
       'staff-id',
       '1234',
       'device-1',
+      CLIENT,
     );
     expect(cookie).toHaveBeenCalledWith(
       AUTH_COOKIE_NAME,
@@ -276,8 +365,8 @@ describe('AuthController', () => {
   });
 
   it.each([
-    ['password', () => controller.staffPasswordLogin({}, response)],
-    ['PIN', () => controller.staffPinLogin({}, response)],
+    ['password', () => controller.staffPasswordLogin({}, request, response)],
+    ['PIN', () => controller.staffPinLogin({}, request, response)],
   ])('requires a device identifier for staff %s login', async (_method, call) => {
     await expect(call()).rejects.toEqual(
       new BadRequestException(DEVICE_ID_REQUIRED_MESSAGE),
@@ -287,8 +376,13 @@ describe('AuthController', () => {
   });
 
   it('passes missing staff credentials to the service for generic handling', async () => {
-    await controller.staffPinLogin({ deviceId: 'device-1' }, response);
+    await controller.staffPinLogin({ deviceId: 'device-1' }, request, response);
 
-    expect(staffPinLogin).toHaveBeenCalledWith('', '', 'device-1');
+    expect(staffPinLogin).toHaveBeenCalledWith(
+      '',
+      '',
+      'device-1',
+      CLIENT,
+    );
   });
 });
