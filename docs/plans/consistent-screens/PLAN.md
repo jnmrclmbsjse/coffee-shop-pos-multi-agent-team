@@ -112,7 +112,7 @@ Searched on 27 Dec 2026: open issues and pull requests in the project's own repo
 
 ## Decision needed
 
-**Do the nine POS links move into one Menu button?** Open: the owner decides.
+**Do the nine POS links move into one Menu button?** Taken as **yes**: on 27 Dec 2026 the owner said "do everything". It has its own pull request, so the owner can still decline it.
 
 - **Yes:** every POS screen gains about 116 pixels of height. Changing screen takes two taps instead of one. This reverses a choice made in issue 174, and it ends "Hide menu".
 - **No:** the links stay visible in one thin row that scrolls sideways, and "Hide menu" stays. Take Order should still reach 6 products and 4 lines, with little to spare. Acceptance criterion 7, journey `J2`, the second usage scenario and the 64-pixel header are rewritten.
@@ -192,11 +192,12 @@ The three Take Order phases share one value score, 7. Journal and stock counts s
 
 | Phase | Issue | Pull request | Released | Test evidence |
 | --- | --- | --- | --- | --- |
-| Every button and colour reads correctly | none yet | [517](https://github.com/jnmrclmbsjse/coffee-shop-pos-multi-agent-team/pull/517) | no | Built and reviewed twice: approved on 27 Dec 2026. Pull request open. Not yet checked in Safari or on the iPad. [Before and after pictures](before-after/1-buttons-and-colours.html). |
+| Every button and colour reads correctly | none yet | [517](https://github.com/jnmrclmbsjse/coffee-shop-pos-multi-agent-team/pull/517) | no | Built and reviewed twice: approved on 27 Dec 2026. Merged on 27 Dec 2026. Not yet checked in Safari or on the iPad. [Before and after pictures](before-after/1-buttons-and-colours.html). |
+| The shared basics exist | none yet | [519](https://github.com/jnmrclmbsjse/coffee-shop-pos-multi-agent-team/pull/519) | no | Built and reviewed twice: approved on 27 Dec 2026. `pnpm check` passes. Browser run: no new failures. Not yet checked in Safari or on the iPad. [Before and after pictures](before-after/2-shared-basics.html). |
 
 ### Proposed: a dark mode
 
-The owner raised this on 27 Dec 2026. It starts only on the owner's yes. The size is a first estimate of 8 points, and no reviewer has checked it.
+The owner raised this on 27 Dec 2026. The owner said "do everything" on 27 Dec 2026, so it is built last. The size is a first estimate of 8 points, and no reviewer has checked it.
 
 - **What:** a Light, Dark or Automatic switch for the POS and the admin. Automatic follows the device. Each device remembers its own choice.
 - **When:** after the POS screens match, because it then needs one set of parts to change instead of many.
