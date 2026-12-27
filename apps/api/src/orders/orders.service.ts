@@ -45,6 +45,8 @@ export const STAFF_VOID_OPEN_DAY_ONLY_MESSAGE =
   'Staff can only void orders from the business day that is open now. Ask an administrator to void an order from an earlier day.';
 export const ORDER_REMOVED_MESSAGE =
   'This order was removed. Start a new order.';
+export const ORDER_ALREADY_VOIDED_MESSAGE =
+  'This order was already voided.';
 export const PAID_ORDER_NOT_REMOVABLE_MESSAGE =
   'This order is already paid, so it cannot be removed. Void it to give the money back.';
 export const VOID_REQUEST_ID_IN_USE_MESSAGE =
@@ -262,12 +264,12 @@ export class OrdersService {
   ) {}
 
   async create(input: CreateOrderDto): Promise<OrderRecord> {
-    const replay = await this.findByClientGeneratedId(input.clientGeneratedId);
+    const replay = await this.findCreateReplay(input.clientGeneratedId);
     if (replay !== null) return replay;
 
     try {
       return await this.prisma.$transaction(async (transaction) => {
-        const transactionReplay = await this.findByClientGeneratedId(
+        const transactionReplay = await this.findCreateReplay(
           input.clientGeneratedId,
           transaction,
         );
@@ -289,7 +291,7 @@ export class OrdersService {
           throw new ConflictException(NO_OPEN_DAY_MESSAGE);
         }
 
-        const lockedReplay = await this.findByClientGeneratedId(
+        const lockedReplay = await this.findCreateReplay(
           input.clientGeneratedId,
           transaction,
         );
@@ -334,9 +336,7 @@ export class OrdersService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        const replay = await this.findByClientGeneratedId(
-          input.clientGeneratedId,
-        );
+        const replay = await this.findCreateReplay(input.clientGeneratedId);
         if (replay !== null) return replay;
       }
       throw error;
@@ -363,7 +363,7 @@ export class OrdersService {
     // A removed order cannot be resumed; it can be read in the order history.
     if (
       order.status === OrderStatus.PARKED &&
-      (await this.isRemoved(order.id, this.prisma))
+      (await this.hasVoid(order.id, this.prisma))
     ) {
       throw new NotFoundException(ORDER_REMOVED_MESSAGE);
     }
@@ -711,7 +711,11 @@ export class OrdersService {
       );
       if (replay !== null) return replay;
       if (original.status !== OrderStatus.PARKED) {
-        throw new ConflictException(PAID_ORDER_NOT_REMOVABLE_MESSAGE);
+        throw new ConflictException(
+          (await this.hasVoid(original.id, transaction))
+            ? ORDER_ALREADY_VOIDED_MESSAGE
+            : PAID_ORDER_NOT_REMOVABLE_MESSAGE,
+        );
       }
       await this.requireNotRemoved(original.id, transaction);
 
@@ -1006,7 +1010,22 @@ export class OrdersService {
   }
 
   /** Callers that go on to write hold the order's row lock. */
-  private async isRemoved(
+  /** The order an earlier try of the same create request stored, if any. */
+  private async findCreateReplay(
+    clientGeneratedId: string,
+    client: Prisma.TransactionClient | PrismaService = this.prisma,
+  ): Promise<OrderRecord | null> {
+    const order = await this.findByClientGeneratedId(clientGeneratedId, client);
+    if (
+      order?.status === OrderStatus.PARKED &&
+      (await this.hasVoid(order.id, client))
+    ) {
+      throw new ConflictException(ORDER_REMOVED_MESSAGE);
+    }
+    return order;
+  }
+
+  private async hasVoid(
     saleId: string,
     client: Prisma.TransactionClient | PrismaService,
   ): Promise<boolean> {
@@ -1020,7 +1039,7 @@ export class OrdersService {
     saleId: string,
     transaction: Prisma.TransactionClient,
   ): Promise<void> {
-    if (await this.isRemoved(saleId, transaction)) {
+    if (await this.hasVoid(saleId, transaction)) {
       throw new ConflictException(ORDER_REMOVED_MESSAGE);
     }
   }

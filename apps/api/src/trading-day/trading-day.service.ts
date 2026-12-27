@@ -722,7 +722,7 @@ export class TradingDayService {
     );
     throw new ConflictException({
       code: CloseRefusal.PARKED_ORDERS,
-      message: `Pay or remove these unpaid orders before you close the day: ${names.join(', ')}.`,
+      message: `Pay or remove these unpaid orders before you close the day: ${names.join(', ')}. Then open this page again.`,
       parkedOrders,
     });
   }

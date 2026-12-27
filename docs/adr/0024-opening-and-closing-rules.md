@@ -18,7 +18,9 @@ accepted any date.
 
 - A day closes only when each of its orders is paid or removed. The refusal is
   `409` with `code: PARKED_ORDERS`, a message that names the orders, and
-  `parkedOrders`: number, customer, service type, total and start time.
+  `parkedOrders`: number, customer, service type, total and start time. Paying
+  one of them changes the expected cash, so the message ends by asking the person
+  to open the page again.
 - The check runs under the trading-day row lock that starting and paying an
   order also take. An order on another till is either seen by the check or
   refused because the day has closed.
