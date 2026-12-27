@@ -1,8 +1,9 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './App';
+// Before App, so a page stylesheet can adjust a shared part.
 import './styles.css';
 import './ui/ui.css';
+import { App } from './App';
 
 const root = document.getElementById('root');
 

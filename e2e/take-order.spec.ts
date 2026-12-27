@@ -190,6 +190,21 @@ async function addSize(
   await expect(currentOrder(page).getByText('Order is empty')).toBeHidden();
 }
 
+/** Availability is behind "Edit sold out", so a stray tap cannot change it. */
+async function setSoldOut(
+  page: Page,
+  productName: string,
+  soldOut: boolean,
+): Promise<void> {
+  await page.getByRole('button', { name: 'Edit sold out' }).click();
+  const toggle = productCard(page, productName).getByRole('switch', {
+    name: `Sold out: ${productName}`,
+  });
+  await toggle.click();
+  await expect(toggle).toBeChecked({ checked: soldOut });
+  await page.getByRole('button', { name: 'Done' }).click();
+}
+
 async function openLineEditor(
   page: Page,
   line: Locator,
@@ -345,10 +360,8 @@ test.describe('Touch layout at 1024×768', () => {
     const controls: Array<[string, Locator]> = [
       ['product size', sizeButton(page, catalog.products.espresso.name, 'Regular')],
       [
-        'availability',
-        productCard(page, catalog.products.espresso.name).getByRole('button', {
-          name: /^Mark /,
-        }),
+        'edit sold out',
+        catalogPane(page).getByRole('button', { name: 'Edit sold out' }),
       ],
       [
         'order type Dine-in',
@@ -442,14 +455,14 @@ test.describe('Catalog rendering and availability', () => {
     ]);
 
     const espresso = productCard(page, catalog.products.espresso.name);
-    await expect(espresso).toContainText('Available');
+    await expect(espresso).not.toContainText('Sold out');
     // Each size shows its label and current price.
     await expect(
       espresso.getByRole('button', { name: /^Regular/ }),
-    ).toContainText('₱150.00');
+    ).toContainText('₱150');
     await expect(
       espresso.getByRole('button', { name: /^Large/ }),
-    ).toContainText('₱180.00');
+    ).toContainText('₱180');
 
     // The eligible category is marked as such; the other is not.
     await expect(
@@ -492,9 +505,7 @@ test.describe('Catalog rendering and availability', () => {
     await searchFor(page, catalog.products.tiny.name);
 
     try {
-      await productCard(page, catalog.products.tiny.name)
-        .getByRole('button', { name: 'Mark sold out' })
-        .click();
+      await setSoldOut(page, catalog.products.tiny.name, true);
       await expect(announcement(page)).toContainText('marked sold out');
       expect(readProductAvailability(catalog.products.tiny.id)).toBe(false);
 
@@ -539,9 +550,7 @@ test.describe('Catalog rendering and availability', () => {
       }
 
       // Marking it available again also persists.
-      await productCard(page, catalog.products.tiny.name)
-        .getByRole('button', { name: 'Mark available' })
-        .click();
+      await setSoldOut(page, catalog.products.tiny.name, false);
       await expect(announcement(page)).toContainText('marked available');
       expect(readProductAvailability(catalog.products.tiny.id)).toBe(true);
     } finally {

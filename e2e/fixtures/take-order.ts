@@ -310,6 +310,55 @@ export function seedOrderCatalog(tag: string): SeededOrderCatalog {
   return JSON.parse(output) as SeededOrderCatalog;
 }
 
+/**
+ * A shop-sized category: 17 drinks in three sizes, for measuring the iPad
+ * layout. The first size is ₱99, then ₱129 and ₱149. Cleared with the rest of
+ * the `E2E-197-` catalog. Returns the category and the product names in order.
+ */
+export function seedShopCategory(tag: string): {
+  categoryName: string;
+  productNames: string[];
+} {
+  clearPreviousOrderCatalogs();
+  const output = runPrisma(`
+    const tag = ${JSON.stringify(tag)};
+    const category = await prisma.category.create({
+      data: {
+        name: 'QA Coffee ' + tag,
+        sortWeight: 991000,
+        active: true,
+        freeUpsizeEligible: true,
+      },
+    });
+    const productNames = [];
+    for (let index = 1; index <= 17; index += 1) {
+      const name = 'Drink ' + String(index).padStart(2, '0') + ' ' + tag;
+      await prisma.product.create({
+        data: {
+          sku: 'E2E-197-SHOP-' + index + '-' + tag,
+          name,
+          categoryId: category.id,
+          active: true,
+          available: true,
+          variants: {
+            create: [
+              { name: '12oz', priceCents: 9900, sortWeight: 100, active: true },
+              { name: '16oz', priceCents: 12900, sortWeight: 200, active: true },
+              { name: '22oz', priceCents: 14900, sortWeight: 300, active: true },
+            ],
+          },
+        },
+      });
+      productNames.push(name);
+    }
+    process.stdout.write(JSON.stringify({
+      categoryName: category.name,
+      productNames,
+    }));
+  `);
+  return JSON.parse(output) as { categoryName: string; productNames: string[] };
+}
+
 /** Create one roster member for the run, used to open the business day. */
 export function seedOrderStaff(displayName: string): SeededOrderStaff {
   const output = runPrisma(`

@@ -9082,22 +9082,9 @@ textarea {
   }
 }
 
-/* Take Order */
-.take-order-page {
-  width: min(100%, 1504px);
-  height: 100%;
-  min-height: 540px;
-  display: grid;
-  grid-template-columns: minmax(0, 58fr) minmax(360px, 42fr);
-  grid-template-rows: minmax(0, 1fr);
-  margin: 0 auto;
-  overflow: clip;
-  background: var(--surface);
-}
-
-.take-order-page button,
-.take-order-page input,
-.take-order-page textarea,
+.take-order-current button,
+.take-order-current input,
+.take-order-current textarea,
 .take-order-state button,
 .take-order-state a,
 .order-dialog button,
@@ -9106,8 +9093,8 @@ textarea {
 }
 
 /* The order dialogs also open from both Order History screens (void), which
-   sit outside .take-order-page, so they carry their own button styling. */
-.take-order-page button,
+   sit outside .take-order-current, so they carry their own button styling. */
+.take-order-current button,
 .order-dialog button {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -9118,26 +9105,26 @@ textarea {
 }
 
 @media (hover: hover) {
-  .take-order-page button:hover:not(:disabled),
+  .take-order-current button:hover:not(:disabled),
   .order-dialog button:hover:not(:disabled) {
     border-color: color-mix(in oklab, var(--accent) 55%, var(--border-strong));
     background: color-mix(in oklab, var(--accent) 5%, var(--surface));
   }
 }
 
-.take-order-page button:active:not(:disabled),
+.take-order-current button:active:not(:disabled),
 .order-dialog button:active:not(:disabled) {
   background: color-mix(in oklab, var(--accent) 10%, var(--surface));
 }
 
-.take-order-page button:disabled,
+.take-order-current button:disabled,
 .order-dialog button:disabled {
   cursor: not-allowed;
 }
 
-.take-order-page button:focus-visible,
-.take-order-page input:focus-visible,
-.take-order-page textarea:focus-visible,
+.take-order-current button:focus-visible,
+.take-order-current input:focus-visible,
+.take-order-current textarea:focus-visible,
 .take-order-state button:focus-visible,
 .take-order-state a:focus-visible,
 .order-dialog button:focus-visible,
@@ -9146,74 +9133,15 @@ textarea {
   outline-offset: 2px;
 }
 
-.take-order-announcements {
-  position: fixed;
-  top: var(--space-2);
-  right: var(--space-5);
-  z-index: 20;
-  width: min(calc(100% - 40px), 420px);
-  pointer-events: none;
-}
-
-.take-order-message,
-.take-order-error {
-  margin: var(--space-2) 0 0;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-sm);
-  background: var(--fg);
-  color: var(--surface);
-  box-shadow: 0 2px 5px oklch(22% 0.02 240 / 0.18);
-  font-weight: 700;
-}
-
-.take-order-error {
-  background: var(--danger);
-}
-
-.take-order-catalog,
 .take-order-current {
   min-width: 0;
 }
 
-.take-order-catalog {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  border-right: 1px solid var(--border);
-  background: var(--bg);
-}
-
-.take-order-pane-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-5) var(--space-6) var(--space-4);
-}
-
-.take-order-pane-heading h1,
-.take-order-pane-heading p,
 .current-order-header h2,
 .current-order-header p {
   margin: 0;
 }
 
-.take-order-pane-heading h1 {
-  font-size: 28px;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
-}
-
-.take-order-pane-heading p {
-  margin-top: var(--space-1);
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.take-order-pane-heading label {
-  width: min(42%, 260px);
-}
-
-.take-order-pane-heading input,
 .order-field input,
 .order-field textarea {
   width: 100%;
@@ -9225,167 +9153,9 @@ textarea {
   background: var(--surface);
 }
 
-.take-order-pane-heading input::placeholder,
 .order-field input::placeholder {
   color: var(--muted);
   opacity: 1;
-}
-
-.take-order-categories {
-  display: flex;
-  gap: var(--space-2);
-  overflow-x: auto;
-  padding: 0 var(--space-6) var(--space-3);
-  scrollbar-width: thin;
-}
-
-.take-order-categories button {
-  flex: 0 0 auto;
-  padding: 0 var(--space-4);
-}
-
-.take-order-categories button[aria-pressed='true'] {
-  border-color: var(--accent);
-  color: var(--focus);
-  background: var(--success-surface);
-}
-
-.take-order-product-scroll {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 0 var(--space-6) var(--space-8);
-  scroll-behavior: smooth;
-}
-
-.take-order-category-section {
-  scroll-margin-top: var(--space-4);
-}
-
-.take-order-category-section + .take-order-category-section {
-  margin-top: var(--space-8);
-}
-
-.take-order-category-section > header {
-  min-height: var(--touch-min);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  border-bottom: 1px solid var(--border-strong);
-}
-
-.take-order-category-section h2 {
-  margin: 0;
-  font-size: 18px;
-}
-
-.take-order-category-section > header span {
-  color: var(--promotion-ink);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.take-order-product-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-  padding-top: var(--space-3);
-}
-
-.take-order-product {
-  min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-
-.take-order-product.is-sold-out {
-  border-style: dashed;
-  border-color: var(--border-strong);
-  background: var(--surface-subtle);
-}
-
-.take-order-product-heading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--space-2);
-  padding: var(--space-3);
-}
-
-.take-order-product-heading h3 {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-
-.take-order-product-state {
-  display: block;
-  margin-top: 2px;
-  color: var(--focus);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.is-sold-out .take-order-product-state {
-  color: var(--danger);
-}
-
-.take-order-availability {
-  min-width: 92px;
-  padding: 6px 9px;
-  font-size: 11px;
-  line-height: 1.2;
-}
-
-.take-order-size-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
-  gap: var(--space-2);
-  padding: 0 var(--space-3) var(--space-3);
-}
-
-.take-order-size-grid button {
-  min-height: 54px;
-  display: grid;
-  align-content: center;
-  justify-items: start;
-  padding: 6px 10px;
-  text-align: left;
-}
-
-.take-order-size-grid span {
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.take-order-size-grid strong {
-  font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.take-order-size-grid button:disabled {
-  border-style: dashed;
-  color: var(--muted);
-  background: transparent;
-  text-decoration: line-through;
-}
-
-.take-order-empty-catalog {
-  min-height: 180px;
-  display: grid;
-  place-content: center;
-  gap: var(--space-1);
-  color: var(--muted);
-  text-align: center;
-}
-
-.take-order-empty-catalog strong {
-  color: var(--fg);
 }
 
 .take-order-current {
@@ -9968,14 +9738,14 @@ textarea {
 
 /* Keep the filled actions filled: the generic button hover/active background
    above would otherwise put white text on a near-white fill. */
-.take-order-page .current-order-actions button.is-primary:active:not(:disabled),
+.take-order-current .current-order-actions button.is-primary:active:not(:disabled),
 .order-dialog-actions button.is-primary:active:not(:disabled) {
   border-color: var(--accent-pressed);
   background: var(--accent-pressed);
 }
 
 @media (hover: hover) {
-  .take-order-page .current-order-actions button.is-primary:hover:not(:disabled),
+  .take-order-current .current-order-actions button.is-primary:hover:not(:disabled),
   .order-dialog-actions button.is-primary:hover:not(:disabled) {
     border-color: var(--accent-pressed);
     background: var(--accent-pressed);
@@ -10311,23 +10081,6 @@ textarea {
 }
 
 @media (max-width: 1180px) {
-  .take-order-page {
-    grid-template-columns: minmax(0, 55fr) minmax(340px, 45fr);
-  }
-
-  .take-order-product-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .take-order-pane-heading {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .take-order-pane-heading label {
-    width: 100%;
-  }
-
   .current-order-line-actions {
     grid-template-columns: 44px 32px 44px repeat(2, minmax(76px, 1fr));
   }
@@ -10344,31 +10097,6 @@ textarea {
   .staff-workspace-content.is-fitted,
   .staff-workspace-content.is-fitted > :where(#staff-main) {
     flex: 0 0 auto;
-  }
-
-  .take-order-page {
-    height: auto;
-    min-height: 0;
-    display: block;
-    overflow: visible;
-  }
-
-  .take-order-catalog {
-    display: block;
-    border-right: 0;
-    border-bottom: 1px solid var(--border-strong);
-  }
-
-  .take-order-pane-heading,
-  .take-order-categories,
-  .take-order-product-scroll {
-    padding-right: var(--space-4);
-    padding-left: var(--space-4);
-  }
-
-  .take-order-product-scroll {
-    max-height: none;
-    overflow: visible;
   }
 
   .take-order-current {
@@ -10422,16 +10150,6 @@ textarea {
 
   .current-order-actions {
     padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .take-order-page *,
-  .take-order-page *::before,
-  .take-order-page *::after {
-    scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
   }
 }
 

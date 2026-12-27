@@ -228,7 +228,7 @@ async function startOrder(nextOrder = order()) {
   const productCard = screen
     .getByRole('heading', { name: 'Signature Latte' })
     .closest('article')!;
-  await userEvent.click(within(productCard).getByRole('button', { name: /M.*₱150\.00/ }));
+  await userEvent.click(within(productCard).getByRole('button', { name: /M.*₱150$/ }));
   await screen.findByRole('heading', { name: 'Order #12' });
   return nextOrder;
 }
@@ -266,20 +266,42 @@ describe('Take Order workspace', () => {
 
     const heading = await screen.findByRole('heading', { name: 'Signature Latte' });
     const card = heading.closest('article')!;
-    expect(within(card).getByText('Sold out · Unbuyable')).toBeInTheDocument();
-    expect(within(card).getByRole('button', { name: /M.*₱150\.00/ })).toBeDisabled();
+    expect(within(card).getByText('Sold out')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: /M.*₱150$/ })).toBeDisabled();
     expect(mocks.createOrder).not.toHaveBeenCalled();
   });
 
-  it('changes availability from the product card and shows the returned state', async () => {
+  it('changes availability in sold-out mode and shows the returned state', async () => {
     renderPage();
     const card = (await screen.findByRole('heading', { name: 'Signature Latte' })).closest('article')!;
+    expect(within(card).queryByRole('switch')).not.toBeInTheDocument();
 
-    await userEvent.click(within(card).getByRole('button', { name: 'Mark sold out' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Edit sold out' }));
+    const soldOut = within(card).getByRole('switch', { name: 'Sold out: Signature Latte' });
+    expect(soldOut).not.toBeChecked();
+    await userEvent.click(soldOut);
 
     expect(mocks.updateProductAvailability).toHaveBeenCalledWith(latte.id, false);
-    expect(await within(card).findByText('Sold out · Unbuyable')).toBeInTheDocument();
-    expect(within(card).getByRole('button', { name: /M.*₱150\.00/ })).toBeDisabled();
+    await waitFor(() => expect(soldOut).toBeChecked());
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    expect(within(card).getByText('Sold out')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: /M.*₱150$/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Edit sold out' })).toHaveFocus();
+  });
+
+  it('SoldOutMode_WhenActive_StopsAddingItems', async () => {
+    await startOrder();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit sold out' }));
+    const card = screen.getAllByRole('heading', { name: 'Signature Latte' })[0]!.closest('article')!;
+    await userEvent.click(within(card).getByRole('button', { name: /M.*₱150$/ }));
+
+    expect(mocks.addOrderLine).not.toHaveBeenCalled();
+    expect(screen.getByText('Editing sold out')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+    // The order can still be parked and charged.
+    expect(screen.getByRole('button', { name: /^Park/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Charge ₱150.00' })).toBeEnabled();
   });
 
   it('increases, decreases, and removes a line using server-returned orders', async () => {
@@ -306,7 +328,7 @@ describe('Take Order workspace', () => {
     const productCard = screen
       .getByRole('heading', { name: 'Signature Latte' })
       .closest('article')!;
-    await userEvent.click(within(productCard).getByRole('button', { name: /M.*₱150\.00/ }));
+    await userEvent.click(within(productCard).getByRole('button', { name: /M.*₱150$/ }));
     expect(await screen.findByRole('heading', { name: 'Order #13' })).toBeInTheDocument();
     expect(mocks.createOrder.mock.calls[1]![0].clientGeneratedId).toBe(firstClientId);
   });
@@ -384,6 +406,16 @@ describe('Take Order workspace', () => {
     expect(totals).toHaveTextContent('−₱24.00');
     expect(totals).toHaveTextContent('₱96.00');
     expect(totals).not.toHaveTextContent('−₱0.00');
+  });
+
+  it('ErrorMessage_WhenDismissed_GoesAway', async () => {
+    mocks.createOrder.mockRejectedValueOnce(new Error('offline'));
+    renderPage();
+    const card = (await screen.findByRole('heading', { name: 'Signature Latte' })).closest('article')!;
+    await userEvent.click(within(card).getByRole('button', { name: /M.*₱150$/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be saved');
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('explains that an order cannot start when no business day is open', async () => {
@@ -702,7 +734,7 @@ describe('Take Order workspace', () => {
       const card = screen
         .getByRole('heading', { name: 'Signature Latte' })
         .closest('article')!;
-      await userEvent.click(within(card).getByRole('button', { name: /M.*₱150\.00/ }));
+      await userEvent.click(within(card).getByRole('button', { name: /M.*₱150$/ }));
       await userEvent.click(await screen.findByRole('button', { name: 'Charge ₱150.00' }));
       await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
       await waitFor(() => expect(mocks.completeOrder).toHaveBeenCalledTimes(3));

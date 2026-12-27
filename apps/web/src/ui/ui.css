@@ -80,6 +80,15 @@
   background: var(--danger);
 }
 
+/* A chosen option. The line under it keeps colour from being the only cue. */
+.ui-button[aria-pressed='true'],
+.ui-button[aria-selected='true'] {
+  border-color: var(--accent);
+  color: var(--focus);
+  background: var(--success-surface);
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+
 @media (hover: hover) {
   .ui-button:hover {
     border-color: var(--muted);

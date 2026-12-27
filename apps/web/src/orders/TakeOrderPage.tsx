@@ -45,7 +45,10 @@ import {
   CompletedOrderDialog,
   VoidOrderDialog,
 } from './OrderSettlementDialogs';
+import { ProductList } from './ProductList';
+import { Button } from '../ui/Button';
 import { linePreferenceLabel } from '../reporting/orderHistoryFormat';
+import './take-order.css';
 
 type EditorKind = 'preferences' | 'discount' | 'upsize';
 type SettlementDialog = 'charge' | 'completed' | 'void' | null;
@@ -325,8 +328,6 @@ export function TakeOrderPage() {
   const [order, setOrder] = useState<Order | null>(null);
   const [customerName, setCustomerName] = useState('');
   const [serviceType, setServiceType] = useState(ServiceType.DINE_IN);
-  const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [settlementDialog, setSettlementDialog] =
     useState<SettlementDialog>(null);
@@ -369,11 +370,6 @@ export function TakeOrderPage() {
       setCategories(activeCategories);
       setProducts(nextProducts.filter((product) => product.active));
       setParkedOrders(nextParkedOrders);
-      setActiveCategoryId((current) =>
-        current && activeCategories.some((category) => category.id === current)
-          ? current
-          : (activeCategories[0]?.id ?? null),
-      );
     } catch {
       setLoadError(true);
     } finally {
@@ -697,14 +693,6 @@ export function TakeOrderPage() {
     );
   }
 
-  const normalizedSearch = search.trim().toLocaleLowerCase('en-US');
-  const visibleProducts = products.filter(
-    (product) =>
-      product.category.active &&
-      product.variants.some((variant) => variant.active) &&
-      (normalizedSearch.length === 0 ||
-        product.name.toLocaleLowerCase('en-US').includes(normalizedSearch)),
-  );
   const activeEditorLine = editor
     ? order?.lines.find((line) => line.id === editor.lineId) ?? null
     : null;
@@ -714,120 +702,27 @@ export function TakeOrderPage() {
 
   return (
     <main id="staff-main" className="take-order-page">
-      <div className="take-order-announcements" aria-live="polite" aria-atomic="true">
-        {message && <p className="take-order-message">{message}</p>}
-        {errorMessage && <p className="take-order-error" role="alert">{errorMessage}</p>}
-      </div>
-
-      <section className="take-order-catalog" aria-labelledby="take-order-title">
-        <header className="take-order-pane-heading">
-          <div>
-            <h1 id="take-order-title">Take order</h1>
-            <p>Select a size to add it to the current order.</p>
-          </div>
-          <label>
-            <span className="sr-only">Search products</span>
-            <input
-              type="search"
-              value={search}
-              placeholder="Search products"
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </label>
-        </header>
-
-        <nav className="take-order-categories" aria-label="Product categories">
-          {categories.map((category) => (
-            <button
-              key={category.id}
-              type="button"
-              aria-pressed={activeCategoryId === category.id}
-              aria-controls={`order-category-${category.id}`}
-              onClick={() => {
-                setActiveCategoryId(category.id);
-                document
-                  .getElementById(`order-category-${category.id}`)
-                  ?.scrollIntoView({ behavior: 'auto', block: 'start' });
-              }}
-            >
-              {category.name}
-            </button>
-          ))}
-        </nav>
-
-        <div className="take-order-product-scroll">
-          {categories.map((category) => {
-            const categoryProducts = visibleProducts.filter(
-              (product) => product.categoryId === category.id,
-            );
-            if (categoryProducts.length === 0) return null;
-            return (
-              <section
-                id={`order-category-${category.id}`}
-                className="take-order-category-section"
-                key={category.id}
-                aria-labelledby={`order-category-title-${category.id}`}
-              >
-                <header>
-                  <h2 id={`order-category-title-${category.id}`}>{category.name}</h2>
-                  {category.freeUpsizeEligible && <span>Free upsize eligible</span>}
-                </header>
-                <div className="take-order-product-grid">
-                  {categoryProducts.map((product) => (
-                    <article
-                      key={product.id}
-                      className={`take-order-product${product.available ? '' : ' is-sold-out'}`}
-                    >
-                      <div className="take-order-product-heading">
-                        <div>
-                          <h3>{product.name}</h3>
-                          <span className="take-order-product-state">
-                            {product.available ? 'Available' : 'Sold out · Unbuyable'}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          className="take-order-availability"
-                          aria-pressed={!product.available}
-                          disabled={pendingAction !== null}
-                          onClick={() => void toggleAvailability(product)}
-                        >
-                          {product.available ? 'Mark sold out' : 'Mark available'}
-                        </button>
-                      </div>
-                      <div className="take-order-size-grid" aria-label={`Sizes for ${product.name}`}>
-                        {product.variants
-                          .filter((variant) => variant.active)
-                          .map((variant) => (
-                            <button
-                              key={variant.id}
-                              type="button"
-                              disabled={
-                                !product.available ||
-                                pendingAction !== null ||
-                                order?.status === OrderStatus.COMPLETED
-                              }
-                              onClick={() => void addVariant(variant.id)}
-                            >
-                              <span>{variant.name}</span>
-                              <strong>{formatPeso(variant.priceCents)}</strong>
-                            </button>
-                          ))}
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              </section>
-            );
-          })}
-          {visibleProducts.length === 0 && (
-            <div className="take-order-empty-catalog">
-              <strong>No matching products</strong>
-              <span>Clear the search to see the active catalog.</span>
+      <ProductList
+        categories={categories}
+        products={products}
+        busy={pendingAction !== null}
+        canAdd={order?.status !== OrderStatus.COMPLETED}
+        onAdd={(variantId) => void addVariant(variantId)}
+        onToggleAvailability={(product) => void toggleAvailability(product)}
+        messages={
+          <div className="take-order-messages">
+            <div aria-live="polite" aria-atomic="true">
+              {message && <p className="take-order-message">{message}</p>}
             </div>
-          )}
-        </div>
-      </section>
+            {errorMessage && (
+              <div className="take-order-error">
+                <p role="alert">{errorMessage}</p>
+                <Button onClick={() => setErrorMessage(null)}>Dismiss</Button>
+              </div>
+            )}
+          </div>
+        }
+      />
 
       <aside className="take-order-current" aria-labelledby="current-order-title">
         <header className="current-order-header">

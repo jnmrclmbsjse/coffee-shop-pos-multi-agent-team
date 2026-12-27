@@ -1,0 +1,225 @@
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import type { CatalogCategorySummary, Product } from '@coffee-shop/shared';
+import { Button } from '../ui/Button';
+import { formatPrice } from '../ui/format';
+
+/** Four or more sizes wrap to a second row. */
+const SIZES_PER_ROW = 3;
+
+function ProductCard({
+  product,
+  editingSoldOut,
+  busy,
+  canAdd,
+  onAdd,
+  onToggleAvailability,
+}: {
+  product: Product;
+  editingSoldOut: boolean;
+  busy: boolean;
+  canAdd: boolean;
+  onAdd: (productVariantId: string) => void;
+  onToggleAvailability: (product: Product) => void;
+}) {
+  const sizes = product.variants.filter((variant) => variant.active);
+  return (
+    <article
+      className={`take-order-product${product.available ? '' : ' is-sold-out'}`}
+    >
+      <div className="take-order-product-heading">
+        <h3>{product.name}</h3>
+        {editingSoldOut ? (
+          <button
+            type="button"
+            role="switch"
+            className="take-order-sold-out-switch"
+            aria-checked={!product.available}
+            aria-label={`Sold out: ${product.name}`}
+            aria-disabled={busy || undefined}
+            onClick={() => {
+              if (!busy) onToggleAvailability(product);
+            }}
+          >
+            Sold out
+            <span aria-hidden="true" />
+          </button>
+        ) : (
+          !product.available && (
+            <span className="take-order-sold-out">Sold out</span>
+          )
+        )}
+      </div>
+      <div
+        className="take-order-sizes"
+        role="group"
+        aria-label={`Sizes for ${product.name}`}
+        style={
+          {
+            '--sizes': Math.min(sizes.length, SIZES_PER_ROW),
+          } as CSSProperties
+        }
+      >
+        {sizes.map((variant) => (
+          <Button
+            key={variant.id}
+            large
+            className="take-order-size"
+            busy={busy}
+            disabled={!product.available || editingSoldOut || !canAdd}
+            onClick={() => onAdd(variant.id)}
+          >
+            <span>{variant.name}</span>
+            <strong>{formatPrice(variant.priceCents)}</strong>
+          </Button>
+        ))}
+      </div>
+    </article>
+  );
+}
+
+export function ProductList({
+  categories,
+  products,
+  busy,
+  canAdd,
+  onAdd,
+  onToggleAvailability,
+  messages,
+}: {
+  categories: CatalogCategorySummary[];
+  products: Product[];
+  busy: boolean;
+  canAdd: boolean;
+  onAdd: (productVariantId: string) => void;
+  onToggleAvailability: (product: Product) => void;
+  /** Sits over the bottom of the list, clear of the header and Charge. */
+  messages: ReactNode;
+}) {
+  const editButtonRef = useRef<HTMLButtonElement>(null);
+  const [search, setSearch] = useState('');
+  const [chosenCategoryId, setChosenCategoryId] = useState<string | null>(null);
+  const [editingSoldOut, setEditingSoldOut] = useState(false);
+
+  const activeCategoryId = chosenCategoryId ?? categories[0]?.id;
+  const normalizedSearch = search.trim().toLocaleLowerCase('en-US');
+  const visibleProducts = products.filter(
+    (product) =>
+      product.category.active &&
+      product.variants.some((variant) => variant.active) &&
+      (normalizedSearch.length === 0 ||
+        product.name.toLocaleLowerCase('en-US').includes(normalizedSearch)),
+  );
+
+  return (
+    <section
+      className={`take-order-catalog${editingSoldOut ? ' is-editing' : ''}`}
+      aria-labelledby="take-order-title"
+    >
+      <h1 id="take-order-title" className="sr-only">
+        Take order
+      </h1>
+
+      <div className="take-order-tools">
+        <input
+          type="search"
+          className="ui-control"
+          aria-label="Search products"
+          placeholder="Search products"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        <nav className="take-order-categories" aria-label="Product categories">
+          {categories.map((category) => (
+            <Button
+              key={category.id}
+              aria-pressed={activeCategoryId === category.id}
+              aria-controls={`order-category-${category.id}`}
+              onClick={() => {
+                setChosenCategoryId(category.id);
+                document
+                  .getElementById(`order-category-${category.id}`)
+                  ?.scrollIntoView({ behavior: 'auto', block: 'start' });
+              }}
+            >
+              {category.name}
+            </Button>
+          ))}
+        </nav>
+        <Button
+          ref={editButtonRef}
+          aria-pressed={editingSoldOut}
+          onClick={() => setEditingSoldOut((editing) => !editing)}
+        >
+          Edit sold out
+        </Button>
+      </div>
+
+      <div className="take-order-edit-status" role="status">
+        {editingSoldOut && (
+          <div className="take-order-edit-bar">
+            <p>
+              <strong>Editing sold out</strong> Sizes cannot be added until you
+              tap Done.
+            </p>
+            <Button
+              kind="primary"
+              onClick={() => {
+                setEditingSoldOut(false);
+                editButtonRef.current?.focus();
+              }}
+            >
+              Done
+            </Button>
+          </div>
+        )}
+      </div>
+
+      <div className="take-order-product-scroll">
+        {categories.map((category) => {
+          const categoryProducts = visibleProducts.filter(
+            (product) => product.categoryId === category.id,
+          );
+          if (categoryProducts.length === 0) return null;
+          return (
+            <section
+              id={`order-category-${category.id}`}
+              className="take-order-category"
+              key={category.id}
+              aria-labelledby={`order-category-title-${category.id}`}
+            >
+              <header>
+                <h2 id={`order-category-title-${category.id}`}>
+                  {category.name}
+                </h2>
+                {category.freeUpsizeEligible && (
+                  <span>Free upsize eligible</span>
+                )}
+              </header>
+              <div className="take-order-product-grid">
+                {categoryProducts.map((product) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    editingSoldOut={editingSoldOut}
+                    busy={busy}
+                    canAdd={canAdd}
+                    onAdd={onAdd}
+                    onToggleAvailability={onToggleAvailability}
+                  />
+                ))}
+              </div>
+            </section>
+          );
+        })}
+        {visibleProducts.length === 0 && (
+          <div className="take-order-empty">
+            <strong>No matching products</strong>
+            <span>Clear the search to see the active catalog.</span>
+          </div>
+        )}
+      </div>
+
+      {messages}
+    </section>
+  );
+}
