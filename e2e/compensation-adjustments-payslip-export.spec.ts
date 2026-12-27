@@ -117,19 +117,19 @@ interface PayslipPayload {
  * a rounding bug from `formatMoney`.
  */
 function peso(totalCents: number): string {
-  const sign = totalCents < 0 ? '-' : '';
+  const sign = totalCents < 0 ? '−' : '';
   const absolute = Math.abs(totalCents);
   const centavos = String(absolute % 100).padStart(2, '0');
   const pesos = String(Math.trunc(absolute / 100)).replace(
     /\B(?=(\d{3})+(?!\d))/g,
     ',',
   );
-  return `₱${sign}${pesos}.${centavos}`;
+  return `${sign}₱${pesos}.${centavos}`;
 }
 
-/** `-₱1.00` / `−₱1.00` — the deduction prefix is a typographic minus in the UI. */
+/** `−₱1.00` — the deduction prefix is a typographic minus in the UI. */
 function negatedPeso(totalCents: number): RegExp {
-  return new RegExp(`^[-−]${escapeRegExp(peso(totalCents))}$`);
+  return new RegExp(`^−${escapeRegExp(peso(totalCents))}$`);
 }
 
 function escapeRegExp(value: string): string {
@@ -453,7 +453,7 @@ test.describe('Recording compensation adjustments (story #346)', () => {
     await expect(
       adjustmentRow(page, name, 'Mid-month cash advance').locator('td').nth(2),
     ).toHaveText('Advance');
-    // The list signs the number itself (`₱-1,234.56`); the payslip prefixes a
+    // The list signs the number itself (`−₱1,234.56`); the payslip prefixes a
     // typographic minus to a positive figure. Both are the same money.
     await expect(
       adjustmentRow(page, name, 'Mid-month cash advance').locator('td').nth(4),

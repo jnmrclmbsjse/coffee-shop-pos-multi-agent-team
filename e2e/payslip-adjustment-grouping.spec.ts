@@ -131,23 +131,23 @@ interface PayslipPayload {
  * a rounding bug from `formatMoney`.
  */
 function peso(totalCents: number): string {
-  const sign = totalCents < 0 ? '-' : '';
+  const sign = totalCents < 0 ? '−' : '';
   const absolute = Math.abs(totalCents);
   const centavos = String(absolute % 100).padStart(2, '0');
   const pesos = String(Math.trunc(absolute / 100)).replace(
     /\B(?=(\d{3})+(?!\d))/g,
     ',',
   );
-  return `₱${sign}${pesos}.${centavos}`;
+  return `${sign}₱${pesos}.${centavos}`;
 }
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** `-₱1.00` / `−₱1.00` — the deduction prefix is a typographic minus in the UI. */
+/** `−₱1.00` — the deduction prefix is a typographic minus in the UI. */
 function negatedPeso(totalCents: number): RegExp {
-  return new RegExp(`^[-−]${escapeRegExp(peso(totalCents))}$`);
+  return new RegExp(`^−${escapeRegExp(peso(totalCents))}$`);
 }
 
 // ---- expected grouped-line text --------------------------------------------
