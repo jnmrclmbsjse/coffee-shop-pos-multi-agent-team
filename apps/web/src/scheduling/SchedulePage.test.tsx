@@ -458,7 +458,7 @@ describe('SchedulePage', () => {
       await press('Set day off');
       await press('Copy message for Mon 28 Dec');
       await press('Save and copy');
-      expect(await screen.findByText('Not saved or copied')).toBeVisible();
+      expect(await screen.findByText(/^Not saved or copied\./)).toBeVisible();
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
       vi.unstubAllGlobals();
     });

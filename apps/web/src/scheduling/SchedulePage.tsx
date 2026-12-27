@@ -590,9 +590,9 @@ export function SchedulePage() {
           }
         >
           {error && (
-            <Notice tone="danger" title="Not saved or copied">
-              <p>{error}</p>
-            </Notice>
+            <p className="ui-field-error" role="alert">
+              Not saved or copied. {error}
+            </p>
           )}
         </Dialog>
       )}
