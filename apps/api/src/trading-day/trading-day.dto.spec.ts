@@ -9,6 +9,7 @@ import {
   CloseBusinessDayDto,
   CreateCashMovementDto,
   OpenBusinessDayDto,
+  ReopenBusinessDayDto,
 } from './trading-day.dto';
 
 describe('trading day DTOs', () => {
@@ -197,4 +198,54 @@ describe('trading day DTOs', () => {
     const result = await messages(CreateCashMovementDto, value);
     expect(result.join(' ')).toContain(field);
   });
+
+  it.each([
+    ['nothing', ''],
+    ['spaces', '   '],
+    ['no text at all', undefined],
+    ['only zero-width spaces', '\u200b\u200b'],
+    ['only an invisible filler', '\u3164'],
+    ['only an empty Braille cell', '\u2800'],
+  ])('refuses a reason to reopen with %s', async (_case, reason) => {
+    expect(await reasonMessages(reason)).toEqual([
+      'Write why you are reopening this day.',
+    ]);
+  });
+
+  it.each([
+    ['a NUL', 'Missed\u0000 expense'],
+    ['a line break', 'Missed\nexpense'],
+    ['a line separator', 'Missed\u2028expense'],
+    ['a direction change', 'Missed \u202eexpense'],
+    ['a direction isolate', 'Missed \u2066expense'],
+    ['half of a character pair', 'Missed \ud83d expense'],
+  ])('refuses a reason to reopen that contains %s', async (_case, reason) => {
+    expect(await reasonMessages(reason)).toEqual([
+      'The reason has a line break or a hidden character. Type it again on one line.',
+    ]);
+  });
+
+  it.each(['Missed expense', 'Kulang ang resibo ng gatas, ₱500', '忘れた', '👍🏽'])(
+    'accepts %s as a reason to reopen',
+    async (reason) => {
+      expect(await reasonMessages(`  ${reason}  `)).toEqual([]);
+    },
+  );
+
+  it('refuses a reason to reopen of more than 255 characters', async () => {
+    expect(await reasonMessages('x'.repeat(255))).toEqual([]);
+    expect(await reasonMessages('x'.repeat(256))).toEqual([
+      'The reason is too long. Use 255 characters or fewer.',
+    ]);
+  });
+
+  async function reasonMessages(reason: unknown): Promise<string[]> {
+    const errors = await validate(
+      plainToInstance(ReopenBusinessDayDto, {
+        clientGeneratedId: validClose.clientGeneratedId,
+        reason,
+      }),
+    );
+    return errors.flatMap((error) => Object.values(error.constraints ?? {}));
+  }
 });

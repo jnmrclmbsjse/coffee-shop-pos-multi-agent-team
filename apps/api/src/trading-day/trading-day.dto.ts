@@ -9,7 +9,6 @@ import {
   IsUUID,
   Max,
   Matches,
-  MaxLength,
   Min,
   registerDecorator,
   ValidateIf,
@@ -25,6 +24,7 @@ import {
   type OpenBusinessDayInput,
   type ReopenBusinessDayInput,
 } from '@coffee-shop/shared';
+import { reopenReasonProblem } from './reopen-reason';
 
 const optionalTrimmedString = ({ value }: { value: unknown }): unknown => {
   if (typeof value !== 'string') return value;
@@ -47,6 +47,20 @@ function IsExpenseOnlyCategory(
           const input = args.object as { kind?: CashMovementKind };
           return input.kind === CashMovementKind.EXPENSE;
         },
+      },
+    });
+  };
+}
+
+function IsReopenReason(): PropertyDecorator {
+  return (object, propertyName) => {
+    registerDecorator({
+      name: 'isReopenReason',
+      target: object.constructor,
+      propertyName: propertyName.toString(),
+      validator: {
+        validate: (value: unknown) => reopenReasonProblem(value) === null,
+        defaultMessage: (args) => reopenReasonProblem(args?.value) ?? '',
       },
     });
   };
@@ -102,7 +116,10 @@ export class CloseBusinessDayDto implements CloseBusinessDayInput {
   @IsInt({ message: 'expectedCashCents must be an integer' })
   expectedCashCents?: number | null;
 
-  /** The date of the day on that screen, checked in the same way. */
+  /**
+   * The date of the day on that screen, checked in the same way. A reopened day
+   * does not close without it.
+   */
   @IsOptional()
   @Matches(/^\d{4}-\d{2}-\d{2}$/, {
     message: 'businessDate must be a date in YYYY-MM-DD format',
@@ -127,9 +144,7 @@ export class ReopenBusinessDayDto implements ReopenBusinessDayInput {
   clientGeneratedId!: string;
 
   @Transform(optionalTrimmedString)
-  @IsString({ message: 'reason must not be blank' })
-  @IsNotEmpty({ message: 'reason must not be blank' })
-  @MaxLength(255, { message: 'reason must be 255 characters or fewer' })
+  @IsReopenReason()
   reason!: string;
 }
 

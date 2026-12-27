@@ -16,6 +16,7 @@ import {
   toDayClosing,
   toDayReopening,
 } from './day-closing.mapper';
+import { reopenReasonProblem } from './reopen-reason';
 import { readableDate } from './shop-date';
 import { ReopenBusinessDayDto } from './trading-day.dto';
 
@@ -25,8 +26,6 @@ export const ReopenRefusal = {
   DAY_ALREADY_OPEN: 'DAY_ALREADY_OPEN',
   NO_CLOSING_RECORD: 'NO_CLOSING_RECORD',
 } as const;
-
-const MAX_REASON_LENGTH = 255;
 
 @Injectable()
 export class DayReopeningService {
@@ -42,11 +41,8 @@ export class DayReopeningService {
     userId: string,
   ): Promise<DayReopening> {
     const reason = input.reason?.trim() ?? '';
-    if (reason.length === 0 || reason.length > MAX_REASON_LENGTH) {
-      throw new BadRequestException(
-        `reason must have 1 to ${MAX_REASON_LENGTH} characters`,
-      );
-    }
+    const problem = reopenReasonProblem(reason);
+    if (problem !== null) throw new BadRequestException(problem);
 
     try {
       return await this.prisma.$transaction(async (transaction) => {
