@@ -19,7 +19,8 @@ ADR 0004 §6 said had to exist before reporting could be tested against real
 records. Opening is already served by the merged schema: `TradingDay` carries
 `businessDate`, `dayType` (`NORMAL` | `PEAK`), `openingFloatCents`,
 `openedByStaffMemberId`, and the partial unique index that permits at most one
-`OPEN` day per location. Nothing about opening needs a new decision.
+`OPEN` day per location. Nothing about opening needs a new decision. (ADR 0024
+later limits the date.)
 
 Closing does. The story's own Scope Notes name the gap, and discovery
 (2026-07-31, `/pos/close`) shows what v1 actually puts on that screen:
@@ -237,6 +238,8 @@ model DayClosingLine {
 - `closedByStaffMemberId` is **required** and must reference an active staff
   member, resolved at write time; `closedByNameSnapshot` follows ADR 0003's
   attribution-snapshot pattern so a later roster change cannot rewrite history.
+- Since ADR 0024 a close is refused while the day has unpaid orders, or when
+  the expected cash differs from the figure the person saw.
 - Nothing re-opens a closed day (ADR 0004 §4, unchanged). A corrected count is
   a new `CashCount` on the closed day; it does not alter the `DayClosing`.
 

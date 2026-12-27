@@ -441,7 +441,7 @@ cash-only in v1.
   as a revisit trigger.
   - **Amended 2026-12-28.** A parked order that still has lines can be removed
     with `POST /orders/:clientGeneratedId/remove` and a reason. This was needed
-    once unpaid orders began to block closing (ADR 0006 §4). The order keeps its
+    once unpaid orders began to block closing (ADR 0024). The order keeps its
     row, its lines and its number. Its `VOID` correcting row has no lines and
     zero amounts, because nothing was sold or paid, so no report changes. The
     order history shows it as Void with the reason. A removed order cannot be
