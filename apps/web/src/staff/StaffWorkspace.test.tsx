@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -171,5 +171,81 @@ describe('staff workspace navigation toggle', () => {
     expect(
       screen.queryByRole('navigation', { name: 'Staff workspace' }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('business day refresh', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  const openDay = {
+    isOpen: true,
+    businessDate: '2026-12-27',
+    dayType: 'PEAK',
+    openingFloatCents: 100_000,
+    openedByDisplayName: 'Mara',
+    openedAt: '2026-12-27T00:00:00.000Z',
+  };
+  let day: () => Promise<Response>;
+  const dayRequests = () =>
+    fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith('/trading-day/current'),
+    ).length;
+  const context = () => screen.getByLabelText('Business day context');
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fetchMock.mockReset();
+    day = async () => response(200, noOpenDay);
+    fetchMock.mockImplementation(async (url) =>
+      String(url).endsWith('/trading-day/current')
+        ? day()
+        : response(200, { cashier: null }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('BusinessDay_WhenThePageIsShownAgain_IsRefreshed', async () => {
+    renderWorkspace();
+    expect(await screen.findByText('No business day open')).toBeInTheDocument();
+    day = async () => response(200, openDay);
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(await screen.findByText('Peak day')).toBeInTheDocument();
+  });
+
+  it('BusinessDay_WhenLeftOpen_IsRefreshedEveryMinute', async () => {
+    renderWorkspace();
+    expect(await screen.findByText('No business day open')).toBeInTheDocument();
+    day = async () => response(200, openDay);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(await screen.findByText('Peak day')).toBeInTheDocument();
+  });
+
+  it('BusinessDay_WhileThePageIsHidden_IsNotRequested', async () => {
+    renderWorkspace();
+    await screen.findByText('No business day open');
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const before = dayRequests();
+    await act(() => vi.advanceTimersByTimeAsync(180_000));
+    expect(dayRequests()).toBe(before);
+  });
+
+  it.each([
+    ['the connection fails', async () => Promise.reject(new Error('offline'))],
+    ['the session has ended', async () => response(401)],
+  ])('BusinessDay_When%s_KeepsTheGoodStatus', async (_name, failure) => {
+    day = async () => response(200, openDay);
+    renderWorkspace();
+    await screen.findByText('Peak day');
+    day = failure;
+    const before = dayRequests();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(dayRequests()).toBe(before + 1);
+    expect(context()).toHaveTextContent('Peak day');
+    expect(screen.queryByText('Business day unavailable')).not.toBeInTheDocument();
   });
 });

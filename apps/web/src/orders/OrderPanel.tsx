@@ -1,4 +1,4 @@
-import type { RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import {
   OrderStatus,
   ServiceType,
@@ -10,6 +10,32 @@ import { Button } from '../ui/Button';
 import { formatMoney } from '../ui/format';
 import { OrderLine } from './OrderLine';
 import { deduction, SERVICE_TYPE_LABELS } from './orderText';
+
+/** Brings an added or changed line into view, without moving the page. */
+function useShowChangedLine(order: Order | null) {
+  const linesRef = useRef<HTMLDivElement>(null);
+  const previousRef = useRef<Order | null>(null);
+  useEffect(() => {
+    const previous = previousRef.current;
+    previousRef.current = order;
+    if (!order || previous?.id !== order.id) return;
+    const changed = order.lines.findIndex((line) => {
+      const before = previous.lines.find(({ id }) => id === line.id);
+      return JSON.stringify(before) !== JSON.stringify(line);
+    });
+    const list = linesRef.current;
+    const row = list?.children[changed];
+    if (!list || !row) return;
+    const frame = list.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    if (box.top < frame.top || box.height > frame.height) {
+      list.scrollTop += box.top - frame.top;
+    } else if (box.bottom > frame.bottom) {
+      list.scrollTop += box.bottom - frame.bottom;
+    }
+  }, [order]);
+  return linesRef;
+}
 
 export function OrderPanel({
   order,
@@ -52,6 +78,7 @@ export function OrderPanel({
 }) {
   const completed = order?.status === OrderStatus.COMPLETED;
   const lines = order?.lines ?? [];
+  const linesRef = useShowChangedLine(order);
   const hasReduction =
     order !== null && (order.freeUpsizeCents > 0 || order.discountCents > 0);
 
@@ -112,7 +139,7 @@ export function OrderPanel({
         </div>
       </div>
 
-      <div className="current-order-lines">
+      <div className="current-order-lines" ref={linesRef}>
         {lines.length === 0 ? (
           <div className="take-order-empty">
             <strong>Order is empty</strong>

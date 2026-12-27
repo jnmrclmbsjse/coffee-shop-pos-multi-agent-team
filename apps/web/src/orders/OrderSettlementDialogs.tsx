@@ -95,6 +95,7 @@ export function ChargeSheet({
     0,
     effectiveCashReceived - cashPaymentCents,
   );
+  const shortCents = Math.max(0, cashPaymentCents - effectiveCashReceived);
   const splitRemainderCents =
     order.totalCents - cashPaymentCents - onlinePaymentCents;
   const portionsAreNonNegative =
@@ -281,10 +282,17 @@ export function ChargeSheet({
                 <dt>Cash portion</dt>
                 <dd>{formatMoney(cashPaymentCents)}</dd>
               </div>
-              <div>
-                <dt>Change due</dt>
-                <dd>{formatMoney(changeDueCents)}</dd>
-              </div>
+              {shortCents > 0 ? (
+                <div className="is-short">
+                  <dt>Short by</dt>
+                  <dd>{formatMoney(shortCents)}</dd>
+                </div>
+              ) : (
+                <div>
+                  <dt>Change due</dt>
+                  <dd>{formatMoney(changeDueCents)}</dd>
+                </div>
+              )}
             </dl>
           </>
         )}

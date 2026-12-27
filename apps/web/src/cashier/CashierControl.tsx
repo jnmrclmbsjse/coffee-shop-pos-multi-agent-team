@@ -1,14 +1,8 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent,
-} from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ActiveCashier, SelectableStaffMember } from '@coffee-shop/shared';
 import { getDeviceId } from '../auth/device';
+import { Button } from '../ui/Button';
+import { Dialog } from '../ui/Dialog';
 import {
   CashierApiError,
   clearActiveCashier,
@@ -16,6 +10,7 @@ import {
   listSelectableCashiers,
   selectActiveCashier,
 } from './api';
+import './cashier.css';
 
 type PickerStatus = 'loading' | 'ready' | 'error';
 type DialogView = 'picker' | 'pin';
@@ -29,14 +24,9 @@ function messageFor(error: unknown): string {
     : 'Cashier selection could not be completed. Try again.';
 }
 
-function focusableControls(container: HTMLElement): HTMLElement[] {
-  return [...container.querySelectorAll<HTMLElement>('button:not(:disabled)')];
-}
-
 export function CashierControl() {
   const deviceIdRef = useRef<string | null>(null);
   const indicatorRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
   const [activeCashier, setActiveCashier] = useState<ActiveCashier | null>(null);
   const [activeLoadError, setActiveLoadError] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
@@ -87,20 +77,6 @@ export function CashierControl() {
   }, [refreshActiveCashier]);
 
   useEffect(() => {
-    if (!isOpen) return;
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    queueMicrotask(() => {
-      if (dialogRef.current) focusableControls(dialogRef.current)[0]?.focus();
-    });
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [isOpen, view, pickerStatus]);
-
-  useEffect(() => {
     if (cooldownUntil === null) {
       setCooldownSeconds(0);
       return;
@@ -131,7 +107,6 @@ export function CashierControl() {
     setIsOpen(false);
     setView('picker');
     resetAttempt();
-    queueMicrotask(() => indicatorRef.current?.focus());
   };
 
   const openPicker = () => {
@@ -222,30 +197,40 @@ export function CashierControl() {
     }
   };
 
-  const handleDialogKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      closeDialog();
-      return;
-    }
-    if (event.key !== 'Tab' || !dialogRef.current) return;
-
-    const controls = focusableControls(dialogRef.current);
-    if (controls.length === 0) return;
-    const first = controls[0]!;
-    const last = controls.at(-1)!;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
+  const keypadLocked = cooldownSeconds > 0 || isSubmitting;
+  const addDigit = (digit: string) => {
+    setPin((value) =>
+      value.length < PIN_LENGTH ? `${value}${digit}` : value,
+    );
+    setFailureMessage(null);
+  };
+  const deleteDigit = () => {
+    setPin((value) => value.slice(0, -1));
+    setFailureMessage(null);
   };
 
-  const handleBackdropClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.target === event.currentTarget) closeDialog();
-  };
+  useEffect(() => {
+    if (!isOpen || view !== 'pin') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (keypadLocked || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (/^\d$/.test(event.key)) {
+        addDigit(event.key);
+      } else if (event.key === 'Backspace') {
+        deleteDigit();
+      } else if (event.key === 'Enter') {
+        // Return on Back, Cancel or another action still presses that button.
+        const button = document.activeElement?.closest('button');
+        if (button && !button.matches('.cashier-digit')) return;
+        void submitPin();
+      } else {
+        return;
+      }
+      event.preventDefault();
+    };
+    // The window keeps key presses to itself, so listen before it does.
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  });
 
   const activeName = activeCashier?.displayName ?? 'No cashier selected';
 
@@ -289,222 +274,173 @@ export function CashierControl() {
         {announcement}
       </span>
 
-      {isOpen &&
-        createPortal(
-          <div
-            className="cashier-dialog-backdrop"
-            onMouseDown={handleBackdropClick}
-          >
+      {isOpen && view === 'picker' && (
+        <Dialog
+          key="picker"
+          title="Select cashier"
+          description="Choose who should be attributed to new orders on this register."
+          busy={isSubmitting}
+          fallbackFocusRef={indicatorRef}
+          onClose={closeDialog}
+          startAction={
+            <Button busy={isSubmitting} onClick={() => void clearCashier(true)}>
+              Clear selection
+            </Button>
+          }
+          actions={
+            <Button busy={isSubmitting} onClick={closeDialog}>
+              Cancel
+            </Button>
+          }
+        >
+          <p className="cashier-current-summary">
+            Current selection <strong>{activeName}</strong>
+          </p>
+
+          {pickerStatus === 'loading' && (
             <div
-              ref={dialogRef}
-              className="cashier-dialog"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="cashier-dialog-title"
-              aria-describedby="cashier-dialog-description"
-              onKeyDown={handleDialogKeyDown}
+              className="cashier-card-grid"
+              role="group"
+              aria-label="Loading selectable cashiers"
             >
-              <header className="cashier-dialog-header">
-                <div>
-                  <h2 id="cashier-dialog-title">
-                    {view === 'picker' ? 'Select cashier' : 'Cashier PIN'}
-                  </h2>
-                  <p id="cashier-dialog-description">
-                    {view === 'picker'
-                      ? 'Choose who should be attributed to new orders on this register.'
-                      : 'The signed-in POS user will not change.'}
-                  </p>
-                </div>
-                <button
-                  className="cashier-dialog-close"
-                  type="button"
-                  aria-label="Close cashier selection"
-                  onClick={closeDialog}
-                >
-                  ×
-                </button>
-              </header>
-
-              {view === 'picker' ? (
-                <div className="cashier-dialog-body">
-                  <div className="cashier-current-summary">
-                    <span>Current selection</span>
-                    <strong>{activeName}</strong>
-                  </div>
-
-                  {pickerStatus === 'loading' && (
-                    <div
-                      className="cashier-card-grid"
-                      aria-label="Loading selectable cashiers"
-                    >
-                      <span className="cashier-card-skeleton" />
-                      <span className="cashier-card-skeleton" />
-                    </div>
-                  )}
-
-                  {pickerStatus === 'error' && (
-                    <div className="cashier-picker-state" role="status">
-                      <strong>Cashiers could not be loaded</strong>
-                      <span>Check the connection, then try again.</span>
-                      <button type="button" onClick={() => void loadCashiers()}>
-                        Try again
-                      </button>
-                    </div>
-                  )}
-
-                  {pickerStatus === 'ready' && cashiers.length === 0 && (
-                    <div className="cashier-picker-state" role="status">
-                      <strong>No selectable staff members</strong>
-                      <span>You can continue with no cashier selected.</span>
-                    </div>
-                  )}
-
-                  {pickerStatus === 'ready' && cashiers.length > 0 && (
-                    <div className="cashier-card-grid">
-                      {cashiers.map((cashier) => {
-                        const isActive = activeCashier?.id === cashier.id;
-                        return (
-                          <button
-                            key={cashier.id}
-                            className="cashier-card"
-                            type="button"
-                            aria-current={isActive ? 'true' : undefined}
-                            disabled={isSubmitting}
-                            onClick={() => void chooseCashier(cashier)}
-                          >
-                            <span>
-                              <strong>{cashier.displayName}</strong>
-                              {isActive && <small>Currently active</small>}
-                            </span>
-                            <small>
-                              {cashier.requiresPin ? 'PIN required' : 'Selects now'}
-                            </small>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {failureMessage && (
-                    <div className="cashier-failure" role="alert">
-                      {failureMessage}
-                    </div>
-                  )}
-
-                  <div className="cashier-dialog-actions">
-                    <button
-                      type="button"
-                      disabled={isSubmitting}
-                      onClick={() => void clearCashier(true)}
-                    >
-                      Clear selection
-                    </button>
-                    <button type="button" onClick={closeDialog}>
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="cashier-dialog-body cashier-pin-layout">
-                  <div className="cashier-pin-copy">
-                    <h3>Enter PIN for {pendingCashier?.displayName}</h3>
-                    <p>Use the keypad to enter the 4-digit PIN.</p>
-                    <div
-                      className="cashier-pin-slots"
-                      role="img"
-                      aria-label={`${pin.length} of ${PIN_LENGTH} PIN digits entered`}
-                    >
-                      {Array.from({ length: PIN_LENGTH }, (_, index) => (
-                        <span
-                          key={index}
-                          className={index < pin.length ? 'is-filled' : undefined}
-                          aria-hidden="true"
-                        />
-                      ))}
-                    </div>
-                    <span className="sr-only">PIN digits are masked.</span>
-                    {failureMessage && (
-                      <div className="cashier-failure" role="alert">
-                        {failureMessage}
-                      </div>
-                    )}
-                    {cooldownSeconds > 0 && (
-                      <p className="cashier-cooldown" aria-live="polite">
-                        Keypad unavailable for {cooldownSeconds} seconds.
-                      </p>
-                    )}
-                  </div>
-
-                  <div>
-                    <div className="cashier-keypad" aria-label="PIN keypad">
-                      {KEYPAD_DIGITS.map((digit) => (
-                        <button
-                          key={digit}
-                          type="button"
-                          disabled={
-                            cooldownSeconds > 0 ||
-                            isSubmitting ||
-                            pin.length === PIN_LENGTH
-                          }
-                          onClick={() => {
-                            setPin((value) => `${value}${digit}`);
-                            setFailureMessage(null);
-                          }}
-                        >
-                          {digit}
-                        </button>
-                      ))}
-                      <button type="button" onClick={returnToPicker}>
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        disabled={
-                          cooldownSeconds > 0 ||
-                          isSubmitting ||
-                          pin.length === PIN_LENGTH
-                        }
-                        onClick={() => {
-                          setPin((value) => `${value}0`);
-                          setFailureMessage(null);
-                        }}
-                      >
-                        0
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Delete last PIN digit"
-                        disabled={
-                          cooldownSeconds > 0 || isSubmitting || pin.length === 0
-                        }
-                        onClick={() => {
-                          setPin((value) => value.slice(0, -1));
-                          setFailureMessage(null);
-                        }}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                    <div className="cashier-dialog-actions cashier-pin-actions">
-                      <button type="button" onClick={returnToPicker}>
-                        Back
-                      </button>
-                      <button
-                        className="is-primary"
-                        type="button"
-                        disabled={cooldownSeconds > 0 || isSubmitting}
-                        onClick={() => void submitPin()}
-                      >
-                        {isSubmitting ? 'Checking…' : 'Confirm PIN'}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
+              <span className="cashier-card-skeleton" />
+              <span className="cashier-card-skeleton" />
             </div>
-          </div>,
-          document.body,
-        )}
+          )}
+
+          {pickerStatus === 'error' && (
+            <div className="cashier-picker-state" role="status">
+              <strong>Cashiers could not be loaded</strong>
+              <span>Check the connection, then try again.</span>
+              <Button onClick={() => void loadCashiers()}>Try again</Button>
+            </div>
+          )}
+
+          {pickerStatus === 'ready' && cashiers.length === 0 && (
+            <div className="cashier-picker-state" role="status">
+              <strong>No selectable staff members</strong>
+              <span>You can continue with no cashier selected.</span>
+            </div>
+          )}
+
+          {pickerStatus === 'ready' && cashiers.length > 0 && (
+            <div className="cashier-card-grid">
+              {cashiers.map((cashier) => {
+                const isActive = activeCashier?.id === cashier.id;
+                return (
+                  <Button
+                    key={cashier.id}
+                    large
+                    className="cashier-card"
+                    aria-current={isActive ? 'true' : undefined}
+                    busy={isSubmitting}
+                    onClick={() => void chooseCashier(cashier)}
+                  >
+                    <strong>{cashier.displayName}</strong>
+                    {isActive && <span>Currently active</span>}
+                    <span>
+                      {cashier.requiresPin ? 'PIN required' : 'Selects now'}
+                    </span>
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+
+          {failureMessage && (
+            <p className="cashier-failure" role="alert">
+              {failureMessage}
+            </p>
+          )}
+        </Dialog>
+      )}
+
+      {isOpen && view === 'pin' && (
+        <Dialog
+          key="pin"
+          title="Cashier PIN"
+          description="The signed-in POS user will not change."
+          busy={isSubmitting}
+          fallbackFocusRef={indicatorRef}
+          onClose={closeDialog}
+          actions={
+            <>
+              <Button busy={isSubmitting} onClick={returnToPicker}>
+                Back
+              </Button>
+              <Button
+                kind="primary"
+                busy={isSubmitting}
+                disabled={cooldownSeconds > 0}
+                onClick={() => void submitPin()}
+              >
+                {isSubmitting ? 'Checking…' : 'Confirm PIN'}
+              </Button>
+            </>
+          }
+        >
+          <div className="cashier-pin-copy">
+            <h3>Enter PIN for {pendingCashier?.displayName}</h3>
+            <p>Enter the 4-digit PIN.</p>
+            <div
+              className="cashier-pin-slots"
+              role="img"
+              aria-label={`${pin.length} of ${PIN_LENGTH} PIN digits entered`}
+            >
+              {Array.from({ length: PIN_LENGTH }, (_, index) => (
+                <span
+                  key={index}
+                  className={index < pin.length ? 'is-filled' : undefined}
+                  aria-hidden="true"
+                />
+              ))}
+            </div>
+            <span className="sr-only">PIN digits are masked.</span>
+            {failureMessage && (
+              <p className="cashier-failure" role="alert">
+                {failureMessage}
+              </p>
+            )}
+            {cooldownSeconds > 0 && (
+              <p className="cashier-cooldown" aria-live="polite">
+                Keypad unavailable for {cooldownSeconds} seconds.
+              </p>
+            )}
+          </div>
+          <div className="cashier-keypad" role="group" aria-label="PIN keypad">
+            {KEYPAD_DIGITS.map((digit) => (
+              <Button
+                key={digit}
+                large
+                className="cashier-digit"
+                disabled={keypadLocked || pin.length === PIN_LENGTH}
+                onClick={() => addDigit(digit)}
+              >
+                {digit}
+              </Button>
+            ))}
+            <Button large busy={isSubmitting} onClick={returnToPicker}>
+              Cancel
+            </Button>
+            <Button
+              large
+              className="cashier-digit"
+              disabled={keypadLocked || pin.length === PIN_LENGTH}
+              onClick={() => addDigit('0')}
+            >
+              0
+            </Button>
+            <Button
+              large
+              aria-label="Delete last PIN digit"
+              disabled={keypadLocked || pin.length === 0}
+              onClick={deleteDigit}
+            >
+              Delete
+            </Button>
+          </div>
+        </Dialog>
+      )}
     </>
   );
 }

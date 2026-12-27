@@ -106,6 +106,26 @@ test('TakeOrder_AtIpadSize_ShowsSixProductsAndFourLines', async ({ page }) => {
   ).toBeLessThanOrEqual(0);
 });
 
+test('OrderLine_WhenAddedOrChanged_ScrollsIntoView', async ({ page }) => {
+  // The server may put a new line anywhere in the list, so try several.
+  for (let index = 0; index < 8; index += 1) {
+    await add(page, index, '12oz');
+    await expect(order(page).getByRole('article')).toHaveCount(index + 1);
+    await expect(line(page, index)).toBeInViewport({ ratio: 0.99 });
+  }
+  const lines = page.locator('.current-order-lines');
+  for (const end of [0, 10_000]) {
+    await lines.evaluate((element, top) => (element.scrollTop = top), end);
+    const hidden = order(page).getByRole('article').nth(end === 0 ? 7 : 0);
+    // Tapping the product again changes a line that is out of sight.
+    const name = await hidden.getByRole('heading').textContent();
+    const index = shop.productNames.indexOf(name!);
+    await add(page, index, '12oz');
+    await expect(line(page, index).getByLabel('Quantity 2')).toBeVisible();
+    await expect(line(page, index)).toBeInViewport({ ratio: 0.99 });
+  }
+});
+
 test('OrderLine_WithLongNote_ShowsWholeNote', async ({ page }) => {
   const note = 'No straw, extra ice, separate cup. '.repeat(8).slice(0, 254) + '!';
   await add(page, 0, '12oz');

@@ -54,4 +54,31 @@ describe('Charge window', () => {
     await userEvent.keyboard('0');
     expect(cash).toHaveValue('200');
   });
+
+  it('ChargeSheet_WithTooLittleCash_ShowsHowMuchIsShort', async () => {
+    render(sheet());
+    const cash = screen.getByRole('textbox', { name: 'Cash received (optional)' });
+    await userEvent.type(cash, '100');
+    const summary = screen.getByText('Cash portion').closest('dl')!;
+    expect(summary).toHaveTextContent('Short by₱50.00');
+    expect(summary).not.toHaveTextContent('Change due');
+
+    await userEvent.clear(cash);
+    expect(summary).toHaveTextContent('Change due₱0.00');
+    await userEvent.type(cash, '200');
+    expect(summary).toHaveTextContent('Change due₱50.00');
+    expect(summary).not.toHaveTextContent('Short by');
+  });
+
+  it('ChargeSheet_WithTooLittleCashForASplit_ComparesWithTheCashPortion', async () => {
+    render(sheet());
+    await userEvent.click(screen.getByRole('tab', { name: 'Split' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Cash portion' }), '60');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Online portion' }), '90');
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Cash received (optional)' }),
+      '40',
+    );
+    expect(screen.getByRole('dialog')).toHaveTextContent('Short by₱20.00');
+  });
 });

@@ -1,11 +1,21 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { DayType, type CurrentOpenBusinessDay } from '@coffee-shop/shared';
 import { useAuth } from '../auth/AuthContext';
 import { StaffLogoutControl } from '../auth/LogoutControls';
 import { CashierControl } from '../cashier/CashierControl';
 import { UcmLogo } from '../Logo';
-import { getCurrentBusinessDay } from '../trading-day/api';
+import {
+  getCurrentBusinessDay,
+  refreshCurrentBusinessDay,
+} from '../trading-day/api';
 
 const NO_OPEN_BUSINESS_DAY: CurrentOpenBusinessDay = {
   isOpen: false,
@@ -15,6 +25,8 @@ const NO_OPEN_BUSINESS_DAY: CurrentOpenBusinessDay = {
   openedByDisplayName: null,
   openedAt: null,
 };
+
+const DAY_REFRESH_MS = 60_000;
 
 interface StaffWorkspaceContextValue {
   businessDay: CurrentOpenBusinessDay | null;
@@ -211,11 +223,17 @@ export function StaffWorkspaceLayout() {
     '/pos/order',
   );
   const navigationRef = useRef<HTMLElement>(null);
-  const [businessDay, setBusinessDay] =
+  const [businessDay, setBusinessDayState] =
     useState<CurrentOpenBusinessDay | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [loadVersion, setLoadVersion] = useState(0);
+  const dayChangesRef = useRef(0);
   const [navVisible, setNavVisible] = useNavVisibility();
+
+  const setBusinessDay = useCallback((day: CurrentOpenBusinessDay) => {
+    dayChangesRef.current += 1;
+    setBusinessDayState(day);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -232,7 +250,35 @@ export function StaffWorkspaceLayout() {
     return () => {
       active = false;
     };
-  }, [loadVersion]);
+  }, [loadVersion, setBusinessDay]);
+
+  // Another tablet may open or close the day.
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      if (document.hidden) return;
+      const changes = dayChangesRef.current;
+      void refreshCurrentBusinessDay()
+        .then((day) => {
+          // This tablet opened or closed the day while the reply was coming.
+          if (!active || changes !== dayChangesRef.current) return;
+          setBusinessDayState((current) =>
+            JSON.stringify(current) === JSON.stringify(day) ? current : day,
+          );
+          setLoadError(false);
+        })
+        .catch(() => {
+          // Keep the last good status. The next refresh tries again.
+        });
+    };
+    const timer = window.setInterval(refresh, DAY_REFRESH_MS);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
 
   useEffect(() => {
     // A collapsed navigation has no layout to scroll; this reruns when it

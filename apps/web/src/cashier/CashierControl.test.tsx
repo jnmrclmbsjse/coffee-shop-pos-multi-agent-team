@@ -162,6 +162,61 @@ describe('CashierControl', () => {
     expect(screen.getAllByText(previous.displayName)).not.toHaveLength(0);
   });
 
+  it('CashierPin_WhenTypedOnAKeyboard_IsAccepted', async () => {
+    vi.mocked(getActiveCashier).mockResolvedValue(previous);
+    vi.mocked(listSelectableCashiers).mockResolvedValue([pinGated]);
+    vi.mocked(selectActiveCashier).mockResolvedValue({
+      id: pinGated.id,
+      displayName: pinGated.displayName,
+    });
+    const user = userEvent.setup();
+    render(<CashierControl />);
+    await screen.findByText(previous.displayName);
+    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    await user.click(await screen.findByRole('button', { name: /Alex Rivera/ }));
+
+    await user.keyboard('129{Backspace}3x45');
+    expect(
+      screen.getByRole('img', { name: '4 of 4 PIN digits entered' }),
+    ).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    expect(selectActiveCashier).toHaveBeenCalledTimes(1);
+    expect(selectActiveCashier).toHaveBeenCalledWith(
+      'register-1',
+      pinGated.id,
+      '1234',
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('CashierPin_WhenEnterIsPressedOnBack_GoesBack', async () => {
+    vi.mocked(getActiveCashier).mockResolvedValue(previous);
+    vi.mocked(listSelectableCashiers).mockResolvedValue([pinGated]);
+    const user = userEvent.setup();
+    render(<CashierControl />);
+    await screen.findByText(previous.displayName);
+    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    await user.click(await screen.findByRole('button', { name: /Alex Rivera/ }));
+    screen.getByRole('button', { name: 'Back' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('dialog', { name: 'Select cashier' })).toBeInTheDocument();
+    expect(selectActiveCashier).not.toHaveBeenCalled();
+  });
+
+  it('CashierWindow_WhenClosed_ReturnsFocusToItsButton', async () => {
+    vi.mocked(getActiveCashier).mockResolvedValue(previous);
+    vi.mocked(listSelectableCashiers).mockResolvedValue([pinGated]);
+    const user = userEvent.setup();
+    render(<CashierControl />);
+    await screen.findByText(previous.displayName);
+    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    expect(screen.getByRole('heading', { name: 'Select cashier' })).toHaveFocus();
+    await user.click(await screen.findByRole('button', { name: /Alex Rivera/ }));
+    expect(screen.getByRole('heading', { name: 'Cashier PIN' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: /Active cashier/ })).toHaveFocus();
+  });
+
   it('clears without a PIN and shows the supported no-cashier state', async () => {
     vi.mocked(getActiveCashier)
       .mockResolvedValueOnce(previous)
