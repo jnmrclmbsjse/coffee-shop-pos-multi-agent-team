@@ -1,0 +1,6 @@
+:root{--bg:oklch(98% .005 250);--surface:#fff;--fg:oklch(22% .02 240);--muted:oklch(50% .018 240);--border:oklch(90% .008 240);--border-strong:oklch(76% .012 240);--subtle:oklch(96.5% .007 240);--primary:oklch(52% .16 145);--primary-dark:oklch(46% .14 145);--pale:oklch(96% .028 145);--focus:oklch(43% .14 145);--danger:oklch(48% .18 28);--warn:oklch(97% .03 85);--warn-ink:oklch(41% .09 75)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.35 -apple-system,BlinkMacSystemFont,Inter,sans-serif;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}h1,h2,h3,p{margin:0}
+.btn{min-height:44px;padding:0 16px;border:1px solid var(--border-strong);border-radius:6px;background:var(--surface);font-weight:600;font-size:15px}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}.btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
