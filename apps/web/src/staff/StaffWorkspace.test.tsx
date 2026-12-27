@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import type { CurrentOpenBusinessDay } from '@coffee-shop/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SignedInAs } from '../auth/session-test-utils';
@@ -27,12 +27,15 @@ const noOpenDay = {
 };
 
 function renderWorkspace(
-  initialEntry = '/pos/order',
+  initialEntry: string | string[] = '/pos/order',
   takeOrder = <main id="staff-main">Take Order</main>,
 ) {
   return render(
     <SignedInAs staffMemberId="roster-id">
-      <MemoryRouter initialEntries={[initialEntry]}>
+      <MemoryRouter
+        initialEntries={[initialEntry].flat()}
+        initialIndex={[initialEntry].flat().length - 1}
+      >
         <Routes>
           <Route path="/pos" element={<StaffWorkspaceLayout />}>
             <Route
@@ -54,6 +57,16 @@ function renderWorkspace(
         </Routes>
       </MemoryRouter>
     </SignedInAs>,
+  );
+}
+
+function Navigation() {
+  const navigate = useNavigate();
+  return (
+    <main id="staff-main">
+      <button onClick={() => navigate('/pos/orders', { replace: true })}>Redirect</button>
+      <button onClick={() => navigate(-1)}>Back</button>
+    </main>
   );
 }
 
@@ -165,13 +178,36 @@ describe('POS menu', () => {
     expect(context()).toHaveTextContent('Check the connection, then try again');
     await user.click(menuButton());
     expect(menu()).toHaveAccessibleDescription(
-      'Business day unavailable. Locked screens need an open day.',
+      'Could not check the business day. Check the connection, then try again.',
     );
     await user.keyboard('{Escape}');
 
     day = async () => response(200, openDay);
     await user.click(within(context()).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Peak day')).toBeVisible();
+  });
+
+  it('PosMenu_TryAgain_UnlocksTheLinksAndKeepsTheFocusInTheMenu', async () => {
+    day = async () => Promise.reject(new Error('offline'));
+    const user = userEvent.setup();
+    renderWorkspace();
+    await screen.findByText('Business day unavailable');
+    await user.click(menuButton());
+    const retry = () => within(menu()).queryByRole('button', { name: 'Try again' });
+
+    let release!: (value: Response) => void;
+    day = () => new Promise((resolve) => (release = resolve));
+    await user.click(retry()!);
+    expect(retry()).toHaveAttribute('aria-disabled', 'true');
+    expect(retry()).toHaveFocus();
+
+    await act(async () => release(response(200, openDay)));
+    expect(retry()).not.toBeInTheDocument();
+    expect(within(menu()).getByRole('link', { name: 'Closing' })).toHaveAttribute(
+      'href',
+      '/pos/closing',
+    );
+    expect(within(menu()).getByRole('navigation')).toHaveFocus();
   });
 
   it('PosMenu_WhenALinkIsChosen_OpensItAndCloses', async () => {
@@ -183,6 +219,26 @@ describe('POS menu', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(await screen.findByText('Every order of a day.')).toBeVisible();
     expect(menuButton()).toHaveFocus();
+  });
+
+  it('PosMenu_WhenTheAddressIsRedirected_StaysOpen', async () => {
+    const user = userEvent.setup();
+    renderWorkspace('/pos/order', <Navigation />);
+    const redirect = screen.getByRole('button', { name: 'Redirect' });
+    await user.click(menuButton());
+    act(() => redirect.click());
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Order History');
+    expect(menu()).toBeInTheDocument();
+  });
+
+  it('PosMenu_WhenBackIsUsed_Closes', async () => {
+    const user = userEvent.setup();
+    renderWorkspace(['/pos/orders', '/pos/order'], <Navigation />);
+    const back = screen.getByRole('button', { name: 'Back' });
+    await user.click(menuButton());
+    act(() => back.click());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Order History');
   });
 
   it('PosMenu_WhenTheCurrentScreenIsChosen_Closes', async () => {

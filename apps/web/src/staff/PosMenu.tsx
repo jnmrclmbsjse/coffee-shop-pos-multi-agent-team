@@ -1,7 +1,8 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { StaffLogoutControl } from '../auth/LogoutControls';
+import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 
 interface StaffDestination {
@@ -102,20 +103,40 @@ function DestinationLink({
 export function PosMenu({
   dayStatus,
   dayIsOpen,
+  dayCheck,
+  onRetry,
   onClose,
 }: {
   dayStatus: string;
   dayIsOpen: boolean;
+  /** How the last check of the business day went. */
+  dayCheck: 'done' | 'checking' | 'failed';
+  onRetry: () => void;
   onClose: () => void;
 }) {
   const auth = useAuth();
   const id = useId();
+  const navRef = useRef<HTMLElement>(null);
+  const [hasFailed, setHasFailed] = useState(false);
+
+  // "Try again" stays while it checks. Once the day is known it goes away, and
+  // the focus it held moves to the links.
+  useEffect(() => {
+    if (dayCheck === 'failed') setHasFailed(true);
+    if (dayCheck !== 'done') return;
+    setHasFailed(false);
+    if (hasFailed && document.activeElement === document.body) {
+      navRef.current?.focus();
+    }
+  }, [dayCheck, hasFailed]);
 
   return (
     <Dialog
       title="Menu"
       description={
-        dayIsOpen ? dayStatus : `${dayStatus} Locked screens need an open day.`
+        dayIsOpen || dayCheck === 'failed'
+          ? dayStatus
+          : `${dayStatus} Locked screens need an open day.`
       }
       wide
       onClose={onClose}
@@ -126,7 +147,21 @@ export function PosMenu({
       }
       actions={<StaffLogoutControl />}
     >
-      <nav className="pos-menu" aria-label="Staff workspace">
+      {(dayCheck === 'failed' || (dayCheck === 'checking' && hasFailed)) && (
+        <Button
+          className="pos-menu-retry"
+          busy={dayCheck === 'checking'}
+          onClick={onRetry}
+        >
+          Try again
+        </Button>
+      )}
+      <nav
+        className="pos-menu"
+        aria-label="Staff workspace"
+        ref={navRef}
+        tabIndex={-1}
+      >
         {STAFF_DESTINATIONS.map((group) => (
           <div
             key={group.label}

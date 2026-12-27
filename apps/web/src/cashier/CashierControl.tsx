@@ -257,7 +257,9 @@ export function CashierControl() {
           onClick={openPicker}
         >
           <span>
-            {activeCashier !== null && 'Cashier: '}
+            {activeCashier !== null && (
+              <span className="cashier-label">Cashier:</span>
+            )}{' '}
             <strong>{activeName}</strong>
           </span>
         </Button>

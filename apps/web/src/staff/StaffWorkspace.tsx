@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { DayType, type CurrentOpenBusinessDay } from '@coffee-shop/shared';
 import { CashierControl } from '../cashier/CashierControl';
 import { UcmLogo } from '../Logo';
@@ -59,7 +59,9 @@ function dayStatus(
   if (businessDay?.isOpen && businessDay.businessDate) {
     return `${formatDay(businessDay.businessDate)} · ${dayTypeLabel(businessDay.dayType)}`;
   }
-  if (loadError) return 'Business day unavailable.';
+  if (loadError) {
+    return 'Could not check the business day. Check the connection, then try again.';
+  }
   if (businessDay === null) return 'Checking business day…';
   return 'No business day open.';
 }
@@ -157,6 +159,8 @@ export function StaffWorkspaceLayout() {
   const dayRequestsRef = useRef({ sent: 0, shown: 0 });
   const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const navigationType = useNavigationType();
+  const menuPathRef = useRef(location.pathname);
 
   const setBusinessDay = useCallback((day: CurrentOpenBusinessDay) => {
     dayChangesRef.current += 1;
@@ -222,8 +226,12 @@ export function StaffWorkspaceLayout() {
   }, [startDayRequest]);
 
   // Back and Forward change the screen behind the menu. A filter in the address
-  // does not.
-  useEffect(() => setMenuOpen(false), [location.pathname]);
+  // does not, and a redirect only finishes the move that came before it.
+  useEffect(() => {
+    if (menuPathRef.current === location.pathname) return;
+    menuPathRef.current = location.pathname;
+    if (navigationType !== 'REPLACE') setMenuOpen(false);
+  }, [location.pathname, navigationType]);
 
   const retryBusinessDay = () => setLoadVersion((version) => version + 1);
 
@@ -276,6 +284,16 @@ export function StaffWorkspaceLayout() {
           <PosMenu
             dayStatus={dayStatus(businessDay, loadError)}
             dayIsOpen={businessDay?.isOpen ?? false}
+            dayCheck={
+              businessDay?.isOpen
+                ? 'done'
+                : loadError
+                  ? 'failed'
+                  : businessDay === null
+                    ? 'checking'
+                    : 'done'
+            }
+            onRetry={retryBusinessDay}
             onClose={() => setMenuOpen(false)}
           />
         )}

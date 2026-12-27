@@ -137,7 +137,7 @@ test('PosMenu_WhenTheFilterInTheAddressChanges_StaysOpen', async ({ page }) => {
   await expect(posMenu(page)).toHaveCount(0);
 });
 
-test('PosHeader_InEveryState_IsOneRowOf64Pixels', async ({ page }) => {
+test('PosHeader_WithADayStatus_IsOneRowOf64Pixels', async ({ page }) => {
   const header = page.locator('header.staff-workspace-header');
   const expectOneRow = async (what: string) => {
     const parts = await header.evaluate((element) => ({
@@ -183,6 +183,36 @@ test('PosHeader_InEveryState_IsOneRowOf64Pixels', async ({ page }) => {
     await expect(
       dayContext(page).getByRole('button', { name: 'Try again' }),
     ).toBeVisible();
-    await expectOneRow(`connection errors at ${size.width}px`);
+    const what = `connection errors at ${size.width}px`;
+    if (size.width > 900) {
+      await expectOneRow(what);
+      continue;
+    }
+    const cut = await header.evaluate((element) => ({
+      height: element.getBoundingClientRect().height,
+      text: Array.from(element.querySelectorAll('h1, .cashier-indicator > span'))
+        .filter((part) => part.scrollWidth > part.clientWidth)
+        .map((part) => part.textContent),
+      sideways: document.documentElement.scrollWidth > innerWidth,
+    }));
+    expect(cut, what).toEqual({ height: 121, text: [], sideways: false });
   }
+});
+
+test('PosHeader_OnAPhone_ShowsTheCashierName', async ({ page }) => {
+  openDay();
+  await page.route('**/active-cashier*', (route) =>
+    route.fulfill({ json: { cashier: { id: staff.lead.id, displayName: 'Maria Clara Sample' } } }),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/pos/order');
+  const name = page.getByRole('button', { name: 'Cashier: Maria Clara Sample' }).locator('strong');
+  await expect(name).toBeVisible();
+  const text = name.locator('..');
+  expect(
+    await text.evaluate((part) => ({
+      cutAtTheSide: part.scrollWidth > part.clientWidth,
+      cutBelow: part.scrollHeight > part.clientHeight + 1,
+    })),
+  ).toEqual({ cutAtTheSide: false, cutBelow: false });
 });

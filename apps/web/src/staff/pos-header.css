@@ -100,6 +100,14 @@
 
 /* Menu */
 
+.pos-menu:focus {
+  outline: none;
+}
+
+.pos-menu-retry {
+  justify-self: start;
+}
+
 .pos-menu {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -189,9 +197,24 @@
     gap: var(--space-2);
   }
 
-  .staff-workspace-day-context.is-unavailable {
-    width: 288px;
-    gap: var(--space-2);
+  /* A connection error takes a second row, so the title and the cashier fit. */
+  .staff-workspace-header:has(.cashier-refresh, .is-unavailable) {
+    height: auto;
+  }
+
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable) {
+    height: auto;
+    flex-wrap: wrap;
+    padding-top: var(--space-2);
+    padding-bottom: var(--space-2);
+  }
+
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable)
+    > .staff-workspace-day-context {
+    flex: 1 0 100%;
+    order: 1;
+    justify-content: space-between;
+    text-align: left;
   }
 }
 
@@ -237,6 +260,24 @@
   .staff-workspace-header .cashier-indicator {
     min-width: 0;
     padding: 0 var(--space-3);
+  }
+
+  .staff-workspace-header .cashier-indicator > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.2;
+    text-align: left;
+    white-space: normal;
+  }
+
+  /* Still read out, but the name needs the room. */
+  .cashier-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .pos-menu-button {

@@ -400,7 +400,7 @@ test.describe('staff POS menu — one coherent navigation experience', () => {
     ] as const) {
       await openPosMenu(page);
       await staffNavItem(page, label).click();
-      await expect(page).toHaveURL(new RegExp(`${path.replace('/', '\\/')}`));
+      await expect(page).toHaveURL(new RegExp(`${path}(\\?|$)`));
       await expect(posMenu(page)).toHaveCount(0);
       await openPosMenu(page);
       await expect(staffNavItem(page, label)).toHaveAttribute(
