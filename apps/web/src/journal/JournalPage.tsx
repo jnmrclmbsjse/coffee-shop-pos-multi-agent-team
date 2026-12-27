@@ -6,6 +6,7 @@ import {
   type JournalWithdrawal,
 } from '@coffee-shop/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -90,6 +91,7 @@ function activityRows(
 
 export function JournalPage() {
   const [tab, setTab] = useTab(['activity', 'bulk']);
+  const [params] = useSearchParams();
   const [ledgers, setLedgers] = useState<JournalLedgerBalance[]>([]);
   const [selectedLedgerId, setSelectedLedgerId] = useState('');
   const [detail, setDetail] = useState<JournalLedgerDetail | null>(null);
@@ -152,7 +154,8 @@ export function JournalPage() {
 
   useEffect(() => {
     document.title = 'Journal · UCM Coffee Studio';
-    void loadLedgers();
+    // A link can name its ledger. An unknown one opens the first.
+    void loadLedgers(params.get('ledger') ?? undefined);
   }, []);
 
   useEffect(() => {

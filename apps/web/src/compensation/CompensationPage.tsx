@@ -1,12 +1,13 @@
 import type { StaffCompensationEntry, StaffMember } from '@coffee-shop/shared';
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { shopDate } from '../reporting/format';
 import { listStaffMembers } from '../staff/api';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { DataTable, EmptyState } from '../ui/DataTable';
 import { ResultCount } from '../ui/FilterBar';
-import { formatDate, formatMoney } from '../ui/format';
+import { formatDate, formatMoney, isDate } from '../ui/format';
 import { Icon } from '../ui/Icon';
 import { Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
@@ -40,7 +41,12 @@ export function compensationDefaultRange(now = new Date()): {
 }
 
 export function CompensationPage() {
-  const [initialRange] = useState(compensationDefaultRange);
+  const [params] = useSearchParams();
+  // A link opens the pay period that holds its `?day=`.
+  const [initialRange] = useState(() => {
+    const day = params.get('day');
+    return isDate(day) ? cutoffContaining(day) : compensationDefaultRange();
+  });
   const [section, setSection] = useTab(['records', 'adjustments', 'payslips']);
   const [entries, setEntries] = useState<StaffCompensationEntry[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);

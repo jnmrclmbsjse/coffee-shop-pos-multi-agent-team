@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { isDate } from '../ui/format';
 import { rangeError, reportingDefaultRange } from './format';
 
 /** Long enough to type a year without asking for each digit's report. */
@@ -6,13 +8,21 @@ const TYPING_PAUSE_MS = 300;
 
 /**
  * A report that follows its two dates. It loads when both are valid, and a
- * slow reply for dates that are no longer on screen is ignored.
+ * slow reply for dates that are no longer on screen is ignored. A link can open
+ * it on other dates with `?from=` and `?to=`.
  */
 export function useReportRange<Report>(
   load: (from: string, to: string) => Promise<Report>,
   failure: string,
 ) {
-  const [range, setRange] = useState(() => reportingDefaultRange());
+  const [params] = useSearchParams();
+  const [range, setRange] = useState(() => {
+    const from = params.get('from');
+    const to = params.get('to');
+    return isDate(from) && isDate(to) && !rangeError(from, to)
+      ? { from, to }
+      : reportingDefaultRange();
+  });
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

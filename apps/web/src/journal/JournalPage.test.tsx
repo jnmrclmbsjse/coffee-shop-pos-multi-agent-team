@@ -131,17 +131,18 @@ function renderPage(
     ledgers?: JournalLedgerBalance[];
     ledgerDetail?: JournalLedgerDetail;
     missingDays?: JournalMissingDay[];
+    address?: string;
   } = {},
 ) {
   api.listLedgers.mockResolvedValue(options.ledgers ?? [rent]);
   api.getLedger.mockResolvedValue(options.ledgerDetail ?? detail);
   api.listMissingDays.mockResolvedValue(options.missingDays ?? []);
-  return renderJournal();
+  return renderJournal(options.address);
 }
 
-function renderJournal() {
+function renderJournal(address = '/journal') {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[address]}>
       <JournalPage />
     </MemoryRouter>,
   );
@@ -547,6 +548,29 @@ describe('JournalPage', () => {
       screen.queryByRole('button', { name: 'Save selected deposits' }),
     ).toBeNull();
   });
+
+  it.each([
+    ['known', 'ledger-chair', 'Chair'],
+    ['unknown', 'ledger-gone', 'Rent'],
+    ['empty', '', 'Rent'],
+  ])(
+    'JournalLedger_FromTheAddress_OpensOrFallsBack (%s)',
+    async (_case, asked, opened) => {
+      const chair = { ...rent, id: 'ledger-chair', name: 'Chair' };
+      renderPage({
+        ledgers: [rent, chair],
+        address: `/journal?ledger=${asked}`,
+      });
+      const row = (name: string) =>
+        screen.findByRole('button', { name: new RegExp(`^${name}`) });
+      expect(await row(opened)).toHaveAttribute('aria-current', 'true');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      const other = opened === 'Chair' ? 'Rent' : 'Chair';
+      await userEvent.click(await row(other));
+      expect(await row(other)).toHaveAttribute('aria-current', 'true');
+    },
+  );
 
   it('BulkAdd_WithTypedAmounts_AsksBeforeLeaving', async () => {
     const confirm = vi.fn().mockReturnValue(false);

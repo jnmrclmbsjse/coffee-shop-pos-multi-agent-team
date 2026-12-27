@@ -123,9 +123,9 @@ function reportWithDayCount(count: number): SalesRangeReport {
   };
 }
 
-function renderReportsPage() {
+function renderReportsPage(address = '/reports') {
   return render(
-    <MemoryRouter initialEntries={['/reports']}>
+    <MemoryRouter initialEntries={[address]}>
       <ReportsPage />
     </MemoryRouter>,
   );
@@ -146,6 +146,30 @@ describe('reporting pages', () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
+
+  it.each([
+    ['valid', '?from=2026-07-01&to=2026-07-07', '2026-07-01', '2026-07-07'],
+    ['missing', '?from=2026-07-01', '2026-07-13', '2026-07-26'],
+    ['not a date', '?from=2026-02-31&to=soon', '2026-07-13', '2026-07-26'],
+    ['reversed', '?from=2026-07-07&to=2026-07-01', '2026-07-13', '2026-07-26'],
+  ])(
+    'ReportDates_FromTheAddress_OpenOrFallBack (%s)',
+    async (_case, search, from, to) => {
+      fetchMock.mockResolvedValue(jsonResponse(report));
+      renderReportsPage(`/reports${search}`);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      const asked = new URL(String(fetchMock.mock.calls[0]![0])).searchParams;
+      expect([asked.get('from'), asked.get('to')]).toEqual([from, to]);
+      expect(screen.getByLabelText('From')).toHaveValue(from);
+      expect(screen.getByLabelText('To')).toHaveValue(to);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText('From'), {
+        target: { value: '2026-06-01' },
+      });
+      expect(screen.getByLabelText('From')).toHaveValue('2026-06-01');
+    },
+  );
 
   it('shows the open business date and readable chart values', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(dashboard));

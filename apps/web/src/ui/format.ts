@@ -28,6 +28,11 @@ function calendarDate(isoDate: string): Date | null {
     : null;
 }
 
+/** Whether the text is a real day, such as one read from the address. */
+export function isDate(text: string | null): text is string {
+  return text !== null && calendarDate(text) !== null;
+}
+
 /** en-GB writes "Sept"; every other month has three letters. */
 function parts(date: Date, options: Intl.DateTimeFormatOptions) {
   const found = new Intl.DateTimeFormat('en-GB', {

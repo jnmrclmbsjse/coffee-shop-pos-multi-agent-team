@@ -1106,6 +1106,31 @@ describe('CompensationPage', () => {
   });
 
   it.each([
+    ['a payday', '2026-12-31', '2026-12-16', '2026-12-31'],
+    ['an earlier day', '2026-07-03', '2026-07-01', '2026-07-15'],
+    ['not a date', '2026-02-31', '2026-08-01', '2026-08-15'],
+    ['empty', '', '2026-08-01', '2026-08-15'],
+  ])(
+    'CompensationDay_FromTheAddress_OpensItsPayPeriod (%s)',
+    async (_case, day, from, to) => {
+      renderPage([entry], [], staff, undefined, `/compensation?day=${day}`);
+      await waitFor(() =>
+        expect(api.list).toHaveBeenCalledWith(
+          expect.objectContaining({ from, to }),
+        ),
+      );
+      expect(screen.getByLabelText('From')).toHaveValue(from);
+      expect(screen.getByLabelText('To')).toHaveValue(to);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Previous cutoff' }),
+      );
+      expect(screen.getByLabelText('From')).not.toHaveValue(from);
+    },
+  );
+
+  it.each([
     ['daily record', openAddForm, 'Add record', () => api.create],
     ['adjustment', openAdjustmentForm, 'Add adjustment', () => api.adjustCreate],
   ] as const)(
