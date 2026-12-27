@@ -35,6 +35,8 @@ const cases = [
   ['HoverWithGuard', `${old} @media (hover: hover) { .d:hover { color: red; } }`, null],
   ['NotAHoverRule', `${old} .d:not(:hover) { color: red; }`, null],
   ['HoverGuardTurnedAround', `${old} @media not (hover: hover) { .d:hover { color: red; } }`, /needs @media/],
+  ['HoverGuardWithAnOr', `${old} @media (hover: hover), (max-width: 900px) { .d:hover { color: red; } }`, /needs @media/],
+  ['HoverGuardInsideNot', `${old} @media screen and (not (hover: hover)) { .d:hover { color: red; } }`, /needs @media/],
   ['SharedPartResized', `${old} .page .ui-button { --ui-button-text: 17px; }`, /Only ui\.css sets --ui-/],
   ['TextSizeInFontShorthand', `${old} .d { font: 700 17px/1 serif; }`, /text size "17px"/],
   ['InheritedFont', `${old} .d { font: inherit; }`, null],
