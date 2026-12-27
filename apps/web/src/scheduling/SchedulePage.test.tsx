@@ -390,6 +390,8 @@ describe('SchedulePage', () => {
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(
         'Check the internet connection, then save again.',
       );
+      // Said once: the page behind stays quiet while the window is open.
+      expect(screen.queryByText('Schedule not saved')).not.toBeInTheDocument();
       expect(writeText).not.toHaveBeenCalled();
       expect(screen.queryByText('Copied')).not.toBeInTheDocument();
       expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
