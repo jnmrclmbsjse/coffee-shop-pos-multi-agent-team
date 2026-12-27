@@ -73,14 +73,14 @@ interface ScreenUnderTest {
 const TAKE_ORDER: ScreenUnderTest = {
   name: 'Take Order',
   path: '/pos/order',
-  ready: (page) => page.getByRole('heading', { name: 'Take order' }),
+  ready: (page) => page.getByRole('heading', { name: 'Take order', exact: true }),
 };
 
 const FLOW_SCREENS: ScreenUnderTest[] = [
   {
     name: 'Order History',
     path: '/pos/orders',
-    ready: (page) => page.locator('.staff-order-filters'),
+    ready: (page) => page.locator('.staff-order-ledger > li').first(),
   },
   {
     name: 'Stock Counts',
