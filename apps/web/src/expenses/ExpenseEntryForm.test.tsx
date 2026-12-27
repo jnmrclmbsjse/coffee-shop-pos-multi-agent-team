@@ -343,6 +343,20 @@ describe('ExpenseEntryForm', () => {
     expect(sent[1]).toEqual(sent[0]);
   });
 
+  it('keeps the reason for the locked page while the save is not known', async () => {
+    saves = [() => Promise.reject(new TypeError('Failed to fetch'))];
+    await open();
+    await choose('Ice');
+    await user.type(amount(), '50');
+    await save();
+    await screen.findByText(/could not confirm/);
+
+    await user.type(amount(), '5');
+    await choose('Helper');
+    expect(isBusy()).toBe(true);
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not confirm/);
+  });
+
   it('sends one save for a double tap', async () => {
     let finish: (value: Response) => void = () => undefined;
     saves = [() => new Promise<Response>((resolve) => (finish = resolve))];
@@ -564,6 +578,7 @@ describe('ExpenseEntryForm', () => {
       );
       await confirm();
       await screen.findByText(/could not confirm/);
+      expect(screen.queryByText('Nothing is saved yet.')).not.toBeInTheDocument();
       expect(isBusy()).toBe(true);
       onChanged.mockClear();
       await user.click(screen.getByRole('button', { name: 'Cancel' }));

@@ -325,11 +325,16 @@ function EntryFields({
     onClose?.();
   }
 
+  function clearFormError() {
+    // The page stays locked until the save is known, so the reason stays too.
+    if (!unconfirmed) setFormError('');
+  }
+
   function clearError(name: FieldName) {
     setErrors((current) =>
       current[name] ? { ...current, [name]: undefined } : current,
     );
-    setFormError('');
+    clearFormError();
   }
 
   function chooseCategory(next: ExpenseCategory) {
@@ -339,7 +344,7 @@ function EntryFields({
       setAmountIsReady(false);
     }
     setErrors({});
-    setFormError('');
+    clearFormError();
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -494,7 +499,9 @@ function EntryFields({
         <h3 id={`${id}-review`} tabIndex={-1} ref={reviewRef}>
           Check the correction
         </h3>
-        <p className="expense-note">Nothing is saved yet.</p>
+        {!unconfirmed && (
+          <p className="expense-note">Nothing is saved yet.</p>
+        )}
         <table className="expense-review">
           <thead>
             <tr>
