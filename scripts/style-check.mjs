@@ -164,7 +164,10 @@ export function checkStyles(sources, { allowed, legacy }) {
         selector.replace(/:not\([^)]*\)/g, '').includes(':hover') &&
         !parents.some(
           (parent) =>
-            /\(hover:\s*hover\)/.test(parent) && !/^@media not\b/.test(parent),
+            /^@media\b/.test(parent) &&
+            !/\bnot\b/.test(parent) &&
+            // A comma means "or", so every part needs the guard.
+            parent.split(',').every((part) => /\(hover:\s*hover\)/.test(part)),
         )
       ) {
         problems.push(

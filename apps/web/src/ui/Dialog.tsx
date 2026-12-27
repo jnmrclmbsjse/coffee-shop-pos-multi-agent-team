@@ -1,7 +1,9 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
+  useState,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
@@ -58,6 +60,21 @@ function findOpener(): HTMLElement | null {
   return active;
 }
 
+/** Esc callbacks of the open windows, newest last. */
+const escapeStack: (() => void)[] = [];
+// On the document, because focus can leave the window when the focused control
+// is removed. Only the newest window answers.
+document.addEventListener(
+  'keydown',
+  (event) => {
+    const escape = escapeStack.at(-1);
+    if (event.key !== 'Escape' || event.isComposing || !escape) return;
+    event.stopPropagation();
+    escape();
+  },
+  true,
+);
+
 let openWindows = 0;
 let pageOverflow = '';
 
@@ -74,29 +91,7 @@ function lockPageScroll() {
   };
 }
 
-/**
- * The one window. Render it only while it is open: it takes focus when it
- * mounts and gives it back to the opener when it unmounts.
- *
- * Focus starts on the heading unless `initialFocusRef` names a field. The POS
- * keeps the default, so the on-screen keyboard does not cover the window.
- *
- * One window may open another, even from inside its form.
- */
-export function Dialog({
-  title,
-  description,
-  onClose,
-  onSubmit,
-  actions,
-  startAction,
-  initialFocusRef,
-  returnFocusRef,
-  busy = false,
-  wide = false,
-  role = 'dialog',
-  children,
-}: {
+interface DialogProps {
   title: ReactNode;
   description?: ReactNode;
   onClose: () => void;
@@ -114,9 +109,59 @@ export function Dialog({
   wide?: boolean;
   role?: 'dialog' | 'alertdialog';
   children?: ReactNode;
-}) {
+}
+
+/**
+ * The one window. Render it only while it is open: it takes focus when it
+ * mounts and gives it back to the opener when it unmounts.
+ *
+ * Focus starts on the heading unless `initialFocusRef` names a field. The POS
+ * keeps the default, so the on-screen keyboard does not cover the window.
+ *
+ * One window may open another, even from inside its form.
+ */
+export function Dialog(props: DialogProps) {
+  // Found once, after the page is there: a window can be open on first render,
+  // and moving it later would lose what was typed.
+  const [frame, setFrame] = useState<Element | null>(null);
+  useLayoutEffect(() => {
+    // Inside the POS frame, so POS windows keep their POS sizes.
+    setFrame(document.querySelector('.staff-inventory-shell') ?? document.body);
+  }, []);
+  return frame && createPortal(<DialogWindow {...props} />, frame);
+}
+
+function DialogWindow({
+  title,
+  description,
+  onClose,
+  onSubmit,
+  actions,
+  startAction,
+  initialFocusRef,
+  returnFocusRef,
+  busy = false,
+  wide = false,
+  role = 'dialog',
+  children,
+}: DialogProps) {
   const id = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const escapeRef = useRef(() => undefined as void);
+
+  useEffect(() => {
+    escapeRef.current = () => {
+      if (!busy) onClose();
+    };
+  });
+
+  useEffect(() => {
+    const escape = () => escapeRef.current();
+    escapeStack.push(escape);
+    return () => {
+      escapeStack.splice(escapeStack.indexOf(escape), 1);
+    };
+  }, []);
 
   useEffect(() => {
     const opener = findOpener();
@@ -144,7 +189,7 @@ export function Dialog({
     </>
   );
 
-  return createPortal(
+  return (
     <div
       className="ui-dialog-backdrop"
       onMouseDown={(event) => {
@@ -164,11 +209,7 @@ export function Dialog({
           // React events pass through a portal, so stop them reaching the
           // window or page behind.
           event.stopPropagation();
-          if (event.key === 'Escape') {
-            if (!busy) onClose();
-          } else {
-            trapDialogFocus(event);
-          }
+          trapDialogFocus(event);
         }}
       >
         <header className="ui-dialog-head">
@@ -207,8 +248,6 @@ export function Dialog({
           content
         )}
       </section>
-    </div>,
-    // Inside the POS frame, so POS windows keep their POS sizes.
-    document.querySelector('.staff-inventory-shell') ?? document.body,
+    </div>
   );
 }
