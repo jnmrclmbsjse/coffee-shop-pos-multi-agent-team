@@ -21,7 +21,7 @@ import type {
   CurrentOpenBusinessDayWithReopening,
   DayClosing as DayClosingResponse,
   LatestDayClosing,
-  TradingDayClosingSummary,
+  TradingDayClosingSummaryWithReopening,
 } from '@coffee-shop/shared';
 import {
   CashMovementKind,
@@ -133,19 +133,15 @@ export class TradingDayService {
 
   async getCurrentOpenDay(): Promise<CurrentOpenBusinessDayWithReopening> {
     const day = await this.findCurrentOpenDay();
-    const reopening =
-      day === null
-        ? null
-        : await this.prisma.dayReopening.findFirst({
-            where: { tradingDayId: day.id },
-            orderBy: { reopenedAt: 'desc' },
-          });
+    const [reopening = null] =
+      day === null ? [] : await this.findReopenings(day.id, this.prisma);
     return {
       ...this.toResponse(day),
       reopening:
         reopening === null
           ? null
           : {
+              id: reopening.id,
               reopenedByName: reopening.reopenedByNameSnapshot,
               reason: reopening.reason,
               reopenedAt: reopening.reopenedAt.toISOString(),
@@ -273,11 +269,11 @@ export class TradingDayService {
     }
   }
 
-  async getClosingSummary(): Promise<TradingDayClosingSummary> {
+  async getClosingSummary(): Promise<TradingDayClosingSummaryWithReopening> {
     const day = await this.findCurrentOpenDay();
     if (day === null) return this.noOpenDaySummary();
 
-    const [cash, packaging, closingCount] = await Promise.all([
+    const [cash, packaging, closingCount, reopenings] = await Promise.all([
       this.calculateCash(day, this.prisma, 'OPEN', null),
       this.packagingReconciliation.getForTradingDay(day),
       this.prisma.stockCount.findFirst({
@@ -288,10 +284,12 @@ export class TradingDayService {
         },
         select: { id: true },
       }),
+      this.findReopenings(day.id, this.prisma),
     ]);
 
     return {
       isOpen: true,
+      reopeningId: reopenings[0]?.id ?? null,
       businessDate: toDateOnly(day.businessDate),
       openingFloatCents: cents(day.openingFloatCents),
       cashSalesCents: cash.cashSalesCents,
@@ -550,14 +548,15 @@ export class TradingDayService {
     // Another day can be open than the one on the screen, since an earlier day
     // can be reopened. Its closing must not get this day's cash count.
     const openDate = toDateOnly(initiallyOpenDay.businessDate);
-    const otherDayOpen = () =>
+    const otherDayOpen = (what: string) =>
       new ConflictException({
         code: CloseRefusal.OTHER_DAY_OPEN,
-        message: `The open day is now ${readableDate(openDate)}. Open this page again before you close it.`,
+        message: `${what}. Open this page again before you close it.`,
         openBusinessDate: openDate,
       });
+    const nowOpen = `The open day is now ${readableDate(openDate)}`;
     if (input.businessDate && input.businessDate !== openDate) {
-      throw otherDayOpen();
+      throw otherDayOpen(nowOpen);
     }
 
     const closing = await this.prisma.$transaction(async (transaction) => {
@@ -570,9 +569,7 @@ export class TradingDayService {
       await this.lockTradingDay(transaction, initiallyOpenDay.id);
 
       const [reopenings, day, closer] = await Promise.all([
-        transaction.dayReopening.count({
-          where: { tradingDayId: initiallyOpenDay.id },
-        }),
+        this.findReopenings(initiallyOpenDay.id, transaction),
         transaction.tradingDay.findUnique({
           where: { id: initiallyOpenDay.id },
           select: {
@@ -592,7 +589,7 @@ export class TradingDayService {
         }),
       ]);
 
-      const closingNumber = reopenings + 1;
+      const closingNumber = reopenings.length + 1;
       const currentClosing = {
         tradingDayId_closingNumber: {
           tradingDayId: initiallyOpenDay.id,
@@ -614,8 +611,16 @@ export class TradingDayService {
         throw new ConflictException('No business day is open');
       }
 
-      // A page from before this field existed can still show another day.
-      if (reopenings > 0 && !input.businessDate) throw otherDayOpen();
+      // A page from before these fields existed can still show another day.
+      if (reopenings.length > 0 && !input.businessDate) {
+        throw otherDayOpen(nowOpen);
+      }
+      const seenReopening = input.reopeningId?.toLowerCase() ?? null;
+      if (seenReopening !== (reopenings[0]?.id ?? null)) {
+        throw otherDayOpen(
+          `${readableDate(openDate)} was closed and opened again`,
+        );
+      }
 
       await this.requireNoUnpaidOrders(day.id, transaction);
 
@@ -764,6 +769,14 @@ export class TradingDayService {
     });
   }
 
+  /** Newest first. */
+  private findReopenings(tradingDayId: string, client: TradingDayClient) {
+    return client.dayReopening.findMany({
+      where: { tradingDayId },
+      orderBy: { dayClosing: { closingNumber: 'desc' } },
+    });
+  }
+
   private async calculateCash(
     day: Pick<OpenTradingDay, 'id' | 'openingFloatCents'>,
     client: TradingDayClient,
@@ -844,9 +857,10 @@ export class TradingDayService {
     });
   }
 
-  private noOpenDaySummary(): TradingDayClosingSummary {
+  private noOpenDaySummary(): TradingDayClosingSummaryWithReopening {
     return {
       isOpen: false,
+      reopeningId: null,
       businessDate: null,
       openingFloatCents: null,
       cashSalesCents: null,

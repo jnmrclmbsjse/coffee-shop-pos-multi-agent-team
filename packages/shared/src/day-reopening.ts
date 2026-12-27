@@ -1,10 +1,12 @@
 import type {
+  CloseBusinessDayInput,
   CurrentOpenBusinessDay,
   DailyReconciliation,
   DashboardTradingDaySummary,
   DayClosing,
   ReportingDashboard,
   SalesRangeReport,
+  TradingDayClosingSummary,
   TradingDayStatus,
 } from './domain.js';
 
@@ -31,8 +33,22 @@ export type CurrentOpenBusinessDayWithReopening = CurrentOpenBusinessDay & {
   /** Set while the open day is one that was closed before. */
   reopening: Pick<
     DayReopening,
-    'reopenedByName' | 'reason' | 'reopenedAt'
+    'id' | 'reopenedByName' | 'reason' | 'reopenedAt'
   > | null;
+};
+
+export type TradingDayClosingSummaryWithReopening = TradingDayClosingSummary & {
+  /**
+   * The latest reopening of this day, or null. A close request sends it back, so
+   * that figures from before a reopening cannot close the day again.
+   */
+  reopeningId: string | null;
+};
+
+export type CloseBusinessDayInputWithScreen = CloseBusinessDayInput & {
+  expectedCashCents?: number | null;
+  businessDate?: string | null;
+  reopeningId?: string | null;
 };
 
 export interface NumberedDayClosing extends DayClosing {

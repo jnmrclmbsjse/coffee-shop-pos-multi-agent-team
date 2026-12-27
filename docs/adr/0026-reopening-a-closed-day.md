@@ -65,6 +65,11 @@ belongs, with a record of who opened it again and why.
   could close the reopened day with the cash count of another day. A reopened day
   does not close without the date, and gives the same answer. Any other day still
   closes without it, for a page that was loaded before this change.
+- A closing request also names the reopening that its screen saw, in
+  `reopeningId` from the closing summary: null for a day that was never reopened.
+  When that has changed, or is missing on a reopened day, the answer has the same
+  code. Without this, figures from before a reopening could close the day again
+  when nothing else had changed.
 - A late retry of the first closing request returns that first closing. It does
   not close the day again.
 
@@ -106,6 +111,8 @@ deposits and pay entries for that date, so the screen can warn before reopening.
 - An application version from before this change lists a day twice in reports
   once it has two closings. Before releasing an older version, check
   `day_reopenings`.
+- The migration adds a column and a table, and replaces the unique index on the day
+  in `day_closings` with one on the day and the closing number. No row changes.
 - That older version cannot close a reopened day: the closing number is taken.
 - Test clean-up must switch off the triggers for its own transaction.
 

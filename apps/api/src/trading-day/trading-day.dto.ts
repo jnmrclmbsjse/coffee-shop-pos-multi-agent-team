@@ -20,7 +20,7 @@ import {
   DayType,
   type AmendCashMovementInput,
   type CreateCashMovementInput,
-  type CloseBusinessDayInput,
+  type CloseBusinessDayInputWithScreen,
   type OpenBusinessDayInput,
   type ReopenBusinessDayInput,
 } from '@coffee-shop/shared';
@@ -98,7 +98,7 @@ export class OpenBusinessDayDto
   openedByStaffMemberId!: string;
 }
 
-export class CloseBusinessDayDto implements CloseBusinessDayInput {
+export class CloseBusinessDayDto implements CloseBusinessDayInputWithScreen {
   @IsUUID(undefined, {
     message: 'clientGeneratedId must be a valid UUID',
   })
@@ -106,7 +106,7 @@ export class CloseBusinessDayDto implements CloseBusinessDayInput {
 
   @IsInt({ message: 'actualCashCents must be an integer' })
   @Min(0, { message: 'actualCashCents must be zero or greater' })
-  actualCashCents!: CloseBusinessDayInput['actualCashCents'];
+  actualCashCents!: CloseBusinessDayInputWithScreen['actualCashCents'];
 
   /**
    * The expected cash on the screen when the person confirmed. A till loaded
@@ -125,6 +125,11 @@ export class CloseBusinessDayDto implements CloseBusinessDayInput {
     message: 'businessDate must be a date in YYYY-MM-DD format',
   })
   businessDate?: string | null;
+
+  /** The `reopeningId` of the closing summary on that screen. */
+  @IsOptional()
+  @IsUUID(undefined, { message: 'reopeningId must be a valid UUID' })
+  reopeningId?: string | null;
 
   @IsOptional()
   @Transform(optionalTrimmedString)

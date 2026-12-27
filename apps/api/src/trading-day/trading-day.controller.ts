@@ -19,7 +19,7 @@ import type {
   DayClosingHistory,
   DayReopening,
   LatestDayClosing,
-  TradingDayClosingSummary,
+  TradingDayClosingSummaryWithReopening,
 } from '@coffee-shop/shared';
 import type { AuthenticatedRequest } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -55,7 +55,7 @@ export class TradingDayController {
   }
 
   @Get('current/closing-summary')
-  closingSummary(): Promise<TradingDayClosingSummary> {
+  closingSummary(): Promise<TradingDayClosingSummaryWithReopening> {
     return this.tradingDayService.getClosingSummary();
   }
 

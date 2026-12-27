@@ -255,19 +255,22 @@ describeWithDatabase('Reopening a closed day', () => {
       description: 'Milk',
     } as unknown as Parameters<TradingDayService['recordCashMovement']>[0]);
 
-  /** Names the open day, as a current screen does. */
+  /** Names the open day and its reopening, as a current screen does. */
   const close = async (
     actualCashCents: number,
     extra: Partial<CloseBusinessDayDto> = {},
-  ) =>
-    days.close({
+  ) => {
+    const { businessDate, reopeningId } = await days.getClosingSummary();
+    return days.close({
       clientGeneratedId: randomUUID(),
       actualCashCents: cents(actualCashCents),
       closedByStaffMemberId: staffId,
       varianceReason: null,
-      businessDate: (await days.getCurrentOpenDay()).businessDate,
+      businessDate,
+      reopeningId,
       ...extra,
     });
+  };
 
   const reopen = (
     dayId: string,
@@ -339,6 +342,7 @@ describeWithDatabase('Reopening a closed day', () => {
           isOpen: true,
           businessDate: MONDAY,
           reopening: {
+            id: record.id,
             reopenedByName: 'Ana Admin',
             reason: 'Missed expense',
             reopenedAt: record.reopenedAt,
@@ -585,6 +589,66 @@ describeWithDatabase('Reopening a closed day', () => {
     }
     expect((await days.findCurrentOpenDay())!.id).toBe(dayId);
     await close(FLOAT);
+  });
+
+  it('is not closed by a screen from before the reopening, also when nothing else changed', async () => {
+    const dayId = await openDay(MONDAY);
+    const seen = async () => {
+      const summary = await days.getClosingSummary();
+      return {
+        businessDate: summary.businessDate,
+        expectedCashCents: summary.expectedCashCents,
+        reopeningId: summary.reopeningId,
+      };
+    };
+    const refused = {
+      code: 'OTHER_DAY_OPEN',
+      message:
+        '4 Mar 2097 was closed and opened again. Open this page again before you close it.',
+      openBusinessDate: MONDAY,
+    };
+
+    const tillBeforeClosing = await seen();
+    expect(tillBeforeClosing.reopeningId).toBeNull();
+    await close(FLOAT);
+    const first = await reopen(dayId);
+    expect(await refusal(close(FLOAT - 10_000, tillBeforeClosing))).toEqual(
+      refused,
+    );
+    expect(await refusal(close(FLOAT, { reopeningId: undefined }))).toEqual(
+      refused,
+    );
+
+    const tillAfterReopening = await seen();
+    expect(tillAfterReopening.reopeningId).toBe(first.id);
+    await close(FLOAT, {
+      ...tillAfterReopening,
+      reopeningId: first.id.toUpperCase(),
+    });
+    await reopen(dayId);
+    expect(await refusal(close(FLOAT, tillAfterReopening))).toEqual(refused);
+    expect(
+      (await reopenings.closingHistory(dayId)).closings.map(
+        (closing) => closing.actualCashCents,
+      ),
+    ).toEqual([FLOAT, FLOAT]);
+  });
+
+  it('does not count change again that was handed over before the first closing', async () => {
+    const dayId = await openDay(MONDAY);
+    await orders.settleChange(await paidOrder(5_000));
+    await close(FLOAT + PRICE);
+    await reopen(dayId);
+
+    const outstanding = async () => [
+      (await days.getClosingSummary()).outstandingChangeCents,
+      (await reportDay(MONDAY))[0]!.outstandingChangeCents,
+    ];
+    expect(await outstanding()).toEqual([0, 0]);
+    expect((await close(FLOAT + PRICE)).varianceCents).toBe(0);
+    expect((await reportDay(MONDAY))[0]).toEqual(
+      expect.objectContaining({ outstandingChangeCents: 0, varianceCents: 0 }),
+    );
   });
 
   it('refuses every change to a reopening and to the closing it set aside', async () => {

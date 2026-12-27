@@ -159,8 +159,6 @@ describe('TradingDayService', () => {
         create: jest.fn(),
       },
       dayReopening: {
-        count: jest.fn().mockResolvedValue(0),
-        findFirst: jest.fn().mockResolvedValue(null),
         findMany: jest.fn().mockResolvedValue([]),
       },
       $transaction: jest.fn(),
@@ -525,6 +523,7 @@ describe('TradingDayService', () => {
 
     await expect(service.getClosingSummary()).resolves.toEqual({
       isOpen: true,
+      reopeningId: null,
       businessDate: '2026-07-23',
       openingFloatCents: 50000,
       cashSalesCents: 10000,
@@ -548,6 +547,7 @@ describe('TradingDayService', () => {
 
     await expect(service.getClosingSummary()).resolves.toEqual({
       isOpen: false,
+      reopeningId: null,
       businessDate: null,
       openingFloatCents: null,
       cashSalesCents: null,
