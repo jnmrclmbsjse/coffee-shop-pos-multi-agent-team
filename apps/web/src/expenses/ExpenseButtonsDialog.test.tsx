@@ -23,6 +23,7 @@ const reply = (status: number, body: unknown) =>
 describe('ExpenseButtonsDialog', () => {
   const user = userEvent.setup();
   const onClose = vi.fn();
+  const scrollIntoView = vi.fn();
   let stored: ManagedExpenseCategory[];
   let list: () => Response;
   let saves: Array<(body: Record<string, unknown>) => Response | Promise<Response>>;
@@ -30,6 +31,7 @@ describe('ExpenseButtonsDialog', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    Element.prototype.scrollIntoView = scrollIntoView;
     stored = [
       category('Ice'),
       category('Helper', {
@@ -139,7 +141,17 @@ describe('ExpenseButtonsDialog', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The list of buttons changed',
     );
+    expect(scrollIntoView.mock.contexts).toContain(screen.getByRole('alert'));
     expect(names()).toEqual(['Water', 'Ice', 'Helper', 'Salary']);
+  });
+
+  it('asks to sign in again when the session ended', async () => {
+    saves = [() => reply(403, { message: 'Forbidden resource' })];
+    await open();
+    await press('Hide Ice');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Not saved. Sign in again, then save.',
+    );
   });
 
   it('adds a button with two ready amounts, and sends the same ID after a lost reply', async () => {
@@ -161,11 +173,12 @@ describe('ExpenseButtonsDialog', () => {
       editor().getAllByRole('textbox', { name: /^Amount/ })[1]!,
       '45.5',
     );
-    await press('Save button');
+    await press('Save');
     expect(await editor().findByRole('alert')).toHaveTextContent(
       'could not confirm',
     );
-    await press('Save button');
+    expect(scrollIntoView.mock.contexts).toContain(editor().getByRole('alert'));
+    await press('Save');
     await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
     expect(names().at(-1)).toBe('Gas');
     expect(sent[0]!.body).toEqual({
@@ -191,7 +204,7 @@ describe('ExpenseButtonsDialog', () => {
     await user.clear(name);
     await user.type(name, 'Assistant');
     await press('Remove ready amount 1');
-    await press('Save button');
+    await press('Save');
     await waitFor(() => expect(names()).toEqual(['Ice', 'Assistant', 'Salary']));
     expect(sent[0]).toEqual({
       method: 'PATCH',
@@ -203,14 +216,14 @@ describe('ExpenseButtonsDialog', () => {
   it('does not save an empty name or a wrong amount', async () => {
     await open();
     await press('Add a button');
-    await press('Save button');
+    await press('Save');
     const name = editor().getByRole('textbox', { name: /^Name/ });
     expect(name).toHaveAccessibleDescription('Enter a name.');
     expect(name).toHaveFocus();
     await user.type(name, 'Gas');
     await press('Add a ready amount');
     await user.type(editor().getByRole('textbox', { name: /^Amount/ }), '0');
-    await press('Save button');
+    await press('Save');
     expect(editor().getByRole('textbox', { name: /^Amount/ })).toBeInvalid();
     expect(editor().getByRole('textbox', { name: /^Amount/ })).toHaveFocus();
     expect(sent).toHaveLength(0);
@@ -229,13 +242,13 @@ describe('ExpenseButtonsDialog', () => {
     await press('Add a button');
     const name = editor().getByRole('textbox', { name: /^Name/ });
     await user.type(name, 'Ice');
-    await press('Save button');
+    await press('Save');
     await waitFor(() =>
       expect(name).toHaveAccessibleDescription(/Another button has this name/),
     );
     await user.clear(name);
     await user.type(name, 'Gas');
-    await press('Save button');
+    await press('Save');
     await waitFor(() => expect(names()).toContain('Gas'));
     expect(sent[1]!.body.clientGeneratedId).not.toBe(
       sent[0]!.body.clientGeneratedId,
@@ -254,11 +267,11 @@ describe('ExpenseButtonsDialog', () => {
     await open();
     await press('Add a button');
     await user.type(editor().getByRole('textbox', { name: /^Name/ }), 'Gas');
-    await press('Save button');
+    await press('Save');
     expect(await editor().findByRole('alert')).toHaveTextContent(
       'This entry was not saved',
     );
-    await press('Save button');
+    await press('Save');
     await waitFor(() => expect(names()).toContain('Gas'));
     expect(sent[1]!.body.clientGeneratedId).not.toBe(
       sent[0]!.body.clientGeneratedId,
@@ -279,11 +292,11 @@ describe('ExpenseButtonsDialog', () => {
     await press('Add a button');
     const name = editor().getByRole('textbox', { name: /^Name/ });
     await user.type(name, 'Gas');
-    await press('Save button');
+    await press('Save');
     await editor().findByRole('alert');
     await user.type(name, 'oline');
     stored = [...stored, category('Gas')];
-    await press('Save button');
+    await press('Save');
     expect(await screen.findByText(/Your first try was saved/)).toBeVisible();
     await waitFor(() => expect(names()).toContain('Gas'));
     expect(screen.getAllByRole('dialog')).toHaveLength(1);

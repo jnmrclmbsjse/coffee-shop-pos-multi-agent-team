@@ -24,7 +24,7 @@ import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
 import { formatMoney, formatPrice } from '../ui/format';
 import { ExpensesApiError, listExpenseCategories, saveExpense } from './api';
-import { AMOUNT_ERROR, isSavableAmount } from './expense-text';
+import { AMOUNT_ERROR, SIGN_IN_AGAIN, isSavableAmount } from './expense-text';
 import './expenses.css';
 
 type FieldName = 'category' | 'person' | 'amount' | 'description';
@@ -33,6 +33,9 @@ type Errors = Partial<Record<FieldName, string>>;
 const CHOOSE_CATEGORY = 'Choose what the money was for.';
 const UNCONFIRMED =
   'We could not confirm that this was saved. What you typed is still here. Save again: it will not be saved twice.';
+
+const UNCONFIRMED_SIGN_IN =
+  'We could not confirm that this was saved. Sign in again, then check the list before you save.';
 
 const KIND_NAMES: Record<CashMovementKind, string> = {
   CASH_IN: 'Cash in',
@@ -49,6 +52,26 @@ const FIELD_OF_REASON: Record<string, FieldName> = {
   EXPENSE_STAFF_NOT_AVAILABLE: 'person',
   EXPENSE_DESCRIPTION_REQUIRED: 'description',
 };
+
+interface Outcome {
+  tone: 'success' | 'error';
+  title: string;
+  text: string;
+}
+
+/** Moves the focus, and brings `shown` out from under the header of the page. */
+function focusOn(
+  element: HTMLElement | null | undefined,
+  shown: Element | null | undefined = element,
+) {
+  element?.focus({ preventScroll: true });
+  shown?.scrollIntoView?.({ block: 'center' });
+}
+
+/** The form is taller than the screen, so its first line is shown. */
+function focusOnForm(form: HTMLFormElement | null) {
+  focusOn(form, form?.querySelector('legend'));
+}
 
 /** The button of the entry being corrected, when the owner has hidden it. */
 function withOriginal(
@@ -85,6 +108,11 @@ interface ExpenseEntryFormProps {
   onDayClosed: () => void;
   /** Leaves a correction, saved or not. */
   onClose?: () => void;
+  /**
+   * True while a save is under way or nobody knows whether it arrived. The page
+   * must keep this form then: another form would save the same expense again.
+   */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 /**
@@ -96,7 +124,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
   const [categories, setCategories] = useState<ExpenseCategory[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [entryNumber, setEntryNumber] = useState(0);
-  const [done, setDone] = useState<{ title: string; text: string } | null>(null);
+  const [done, setDone] = useState<Outcome | null>(null);
   const doneRef = useRef<HTMLParagraphElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -114,17 +142,20 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
   }, []);
 
   useEffect(() => {
-    if (done) doneRef.current?.focus();
+    if (done) focusOn(doneRef.current);
   }, [done]);
 
   useEffect(() => {
-    if (entryNumber > 0) formRef.current?.focus();
+    if (entryNumber > 0) focusOnForm(formRef.current);
   }, [entryNumber]);
 
   if (done) {
     return (
       <div className="expense-form">
-        <div className="staff-inventory-message success" role="status">
+        <div
+          className={`staff-inventory-message ${done.tone}`}
+          role={done.tone === 'error' ? 'alert' : 'status'}
+        >
           <p tabIndex={-1} ref={doneRef}>
             <strong>{done.title}</strong> {done.text}
           </p>
@@ -194,7 +225,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
       categories={choices}
       formRef={formRef}
       onCategoriesOutOfDate={() => void load()}
-      onDone={(title, text) => setDone({ title, text })}
+      onDone={setDone}
     />
   );
 }
@@ -207,13 +238,14 @@ function EntryFields({
   onChanged,
   onDayClosed,
   onClose,
+  onBusyChange,
   onCategoriesOutOfDate,
   onDone,
 }: ExpenseEntryFormProps & {
   categories: ExpenseCategory[];
   formRef: RefObject<HTMLFormElement | null>;
   onCategoriesOutOfDate: () => void;
-  onDone: (title: string, text: string) => void;
+  onDone: (outcome: Outcome) => void;
 }) {
   const id = useId();
   const signedInStaffMemberId = useSignedInStaffMemberId();
@@ -236,7 +268,13 @@ function EntryFields({
   const [formError, setFormError] = useState('');
   const [reviewing, setReviewing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  /** Counts up when the form must take the focus, and not while typing. */
+  const [focusRequest, setFocusRequest] = useState(0);
   const saveId = useSaveId();
+  const busy = saving || unconfirmed;
+  const reportBusy = useRef(onBusyChange);
+  reportBusy.current = onBusyChange;
   const reviewRef = useRef<HTMLHeadingElement>(null);
 
   const category = categories.find((choice) => choice.id === categoryId);
@@ -258,16 +296,34 @@ function EntryFields({
 
   // After the render, so a field that was just added can take the focus.
   useEffect(() => {
+    if (focusRequest === 0) return;
     const invalid = formRef.current?.querySelector<HTMLElement>(
       '[aria-invalid="true"]',
     );
     // The group of buttons cannot take the focus, its first button can.
-    (invalid?.querySelector('input') ?? invalid)?.focus();
-  }, [errors, formRef]);
+    if (invalid) focusOn(invalid.querySelector('input') ?? invalid);
+    else focusOnForm(formRef.current);
+  }, [focusRequest, formRef]);
 
   useEffect(() => {
-    if (reviewing) reviewRef.current?.focus();
+    if (reviewing) focusOn(reviewRef.current);
   }, [reviewing]);
+
+  useEffect(() => {
+    if (!busy) return;
+    reportBusy.current?.(true);
+    return () => reportBusy.current?.(false);
+  }, [busy]);
+
+  function requestFocus() {
+    setFocusRequest((count) => count + 1);
+  }
+
+  function leave() {
+    // The correction may be saved after all.
+    if (unconfirmed) onChanged();
+    onClose?.();
+  }
 
   function clearError(name: FieldName) {
     setErrors((current) =>
@@ -296,11 +352,12 @@ function EntryFields({
       found.person = 'Choose who took the money.';
     }
     if (category?.needsDescription && !description.trim()) {
-      found.description = 'Write a few words about what you bought.';
+      found.description =
+        'Write a few words about what you bought or paid for.';
     }
     setErrors(found);
     setFormError('');
-    if (Object.keys(found).length > 0) return;
+    if (Object.keys(found).length > 0) return requestFocus();
     if (!correcting) return void save();
     if (
       correcting.kind === CashMovementKind.EXPENSE &&
@@ -333,9 +390,10 @@ function EntryFields({
     try {
       const saved = await saveExpense(input, correcting?.id);
       onChanged();
-      onDone(
-        correcting ? 'Correction saved.' : 'Saved.',
-        [
+      onDone({
+        tone: 'success',
+        title: correcting ? 'Correction saved.' : 'Saved.',
+        text: [
           `${formatMoney(saved.amountCents)} for ${saved.category}`,
           saved.salaryStaffName && `, taken by ${saved.salaryStaffName}`,
           saved.description && `: ${saved.description}`,
@@ -345,7 +403,7 @@ function EntryFields({
         ]
           .filter(Boolean)
           .join(''),
-      );
+      });
     } catch (error) {
       setSaving(false);
       showProblem(error, isRetry);
@@ -354,23 +412,30 @@ function EntryFields({
 
   function showProblem(error: unknown, isRetry: boolean) {
     if (!(error instanceof ExpensesApiError) || error.status >= 500) {
+      setUnconfirmed(true);
+      // The list can show whether the entry is there.
+      onChanged();
       setFormError(UNCONFIRMED);
       return;
     }
+    // Any other refusal can come before the server looks for an earlier try.
+    if (error.reason || error.status === 409) setUnconfirmed(false);
     if (error.reason === 'ALREADY_SAVED_DIFFERENTLY' && error.savedId) {
       onChanged();
-      onDone(
-        'Your first try was saved.',
-        'It has the values you entered then. Your later changes were not saved. Find it in the list and correct it there if needed.',
-      );
+      onDone({
+        tone: 'error',
+        title: 'Your first try was saved.',
+        text: 'It has the values you entered then. Your later changes were not saved. Find it in the list and correct it there if needed.',
+      });
       return;
     }
     if (error.correctedById) {
       onChanged();
-      onDone(
-        'Not saved.',
-        'Someone else corrected this entry first. Check the list for the newest values.',
-      );
+      onDone({
+        tone: 'error',
+        title: 'Not saved.',
+        text: 'Someone else corrected this entry first. Check the list for the newest values.',
+      });
       return;
     }
     if (error.status === 409 && error.reason === null) {
@@ -386,7 +451,11 @@ function EntryFields({
       setCategoryId('');
       onCategoriesOutOfDate();
     }
-    if (field) setErrors({ [field]: error.message });
+    if (field) {
+      setErrors({ [field]: error.message });
+      requestFocus();
+    } else if (error.needsSignIn)
+      setFormError(isRetry ? UNCONFIRMED_SIGN_IN : SIGN_IN_AGAIN);
     else {
       // Without a reason, the server's text is not written for staff.
       setFormError(
@@ -457,10 +526,16 @@ function EntryFields({
         </table>
         {problem}
         <div className="expense-actions">
-          <Button disabled={saving} onClick={onClose}>
+          <Button disabled={saving} onClick={leave}>
             Cancel
           </Button>
-          <Button disabled={saving} onClick={() => setReviewing(false)}>
+          <Button
+            disabled={saving}
+            onClick={() => {
+              setReviewing(false);
+              requestFocus();
+            }}
+          >
             Back
           </Button>
           <Button kind="primary" busy={saving} onClick={() => void save()}>
@@ -639,7 +714,7 @@ function EntryFields({
       {problem}
       <div className="expense-actions">
         {correcting && (
-          <Button disabled={saving} onClick={onClose}>
+          <Button disabled={saving} onClick={leave}>
             Cancel
           </Button>
         )}
@@ -648,7 +723,7 @@ function EntryFields({
             ? 'Check correction'
             : saving
               ? 'Saving…'
-              : 'Save expense'}
+              : `Save ${category?.name ?? 'expense'}`}
         </Button>
       </div>
     </form>
