@@ -1029,8 +1029,15 @@ export interface CashMovement {
   supersededByCashMovementId: string | null;
   kind: CashMovementKind;
   amountCents: MoneyCents;
+  /** Empty when staff wrote nothing about an expense. */
   description: string;
+  /** The button's name when the entry was saved, or the typed words of an old entry. */
   category: string | null;
+  /** Missing on an entry from before the expense buttons. */
+  expenseCategoryId?: string | null;
+  /** Who took salary from the drawer. */
+  salaryStaffMemberId?: string | null;
+  salaryStaffName?: string | null;
   recordedByStaffMemberId: string | null;
   recordedByNameSnapshot: string | null;
   recordedAt: string;
@@ -1040,9 +1047,48 @@ export interface CreateCashMovementInput {
   clientGeneratedId: string;
   kind: CashMovementKind;
   amountCents: MoneyCents;
-  description: string;
+  /** Optional for an expense, unless its category needs words. */
+  description?: string | null;
+  /** Only a page from before the expense buttons sends typed words. */
   category?: string | null;
+  /** Required for an expense. */
+  expenseCategoryId?: string | null;
+  /** Required for a category with `needsStaffName`. */
+  salaryStaffMemberId?: string | null;
   recordedByStaffMemberId?: string | null;
+}
+
+export interface ExpenseReadyAmount {
+  /** Such as "Both", when one button has several amounts. */
+  label: string | null;
+  amountCents: MoneyCents;
+}
+
+/** One expense button, as staff see it. */
+export interface ExpenseCategory {
+  id: string;
+  name: string;
+  needsStaffName: boolean;
+  needsDescription: boolean;
+  readyAmounts: ExpenseReadyAmount[];
+}
+
+/** One expense button, as the owner sees it. */
+export interface ManagedExpenseCategory extends ExpenseCategory {
+  isHidden: boolean;
+}
+
+export interface CreateExpenseCategoryInput {
+  clientGeneratedId: string;
+  name: string;
+  readyAmounts: ExpenseReadyAmount[];
+}
+
+export interface UpdateExpenseCategoryInput {
+  name?: string;
+  isHidden?: boolean;
+  /** Replaces the whole list. */
+  readyAmounts?: ExpenseReadyAmount[];
 }
 
 export type AmendCashMovementInput = CreateCashMovementInput;
@@ -1147,6 +1193,8 @@ export interface ExpenseReportItem {
   category: string | null;
   description: string;
   amountCents: MoneyCents;
+  /** Who took salary from the drawer. */
+  salaryStaffName?: string | null;
   recordedByName: string | null;
   amended: boolean;
 }

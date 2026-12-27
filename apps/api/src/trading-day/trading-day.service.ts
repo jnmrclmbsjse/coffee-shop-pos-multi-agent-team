@@ -31,6 +31,7 @@ import {
   TradingDayStatus,
 } from '@prisma/client';
 import { PackagingReconciliationService } from '../inventory/packaging-reconciliation.service';
+import { resolveExpenseDetails } from '../expenses/expense-details';
 import { saveOnce } from '../inventory/stock-save-replay';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -342,13 +343,20 @@ export class TradingDayService {
     input: CreateCashMovementDto,
     amendsCashMovementId: string | null,
   ): boolean {
+    // The database returns UUIDs in lower case; a client may send either.
+    const sameId = (left: string | null, right: string | null | undefined) =>
+      left === (right?.toLowerCase() ?? null);
     return (
-      stored.amendsCashMovementId === amendsCashMovementId &&
+      sameId(stored.amendsCashMovementId, amendsCashMovementId) &&
       stored.kind === (input.kind as CashMovementKind) &&
       stored.amountCents === input.amountCents &&
-      stored.description === input.description.trim() &&
-      stored.category === (input.category?.trim() || null) &&
-      stored.recordedByStaffMemberId === (input.recordedByStaffMemberId ?? null)
+      stored.description === (input.description?.trim() ?? '') &&
+      // Typed words are never stored beside a button.
+      stored.category ===
+        (input.expenseCategoryId ? null : input.category?.trim() || null) &&
+      sameId(stored.expenseCategoryId, input.expenseCategoryId) &&
+      sameId(stored.salaryStaffMemberId, input.salaryStaffMemberId) &&
+      sameId(stored.recordedByStaffMemberId, input.recordedByStaffMemberId)
     );
   }
 
@@ -398,8 +406,8 @@ export class TradingDayService {
             tradingDayId: day.id,
             kind: input.kind as CashMovementKind,
             amountCents: input.amountCents,
-            description: input.description.trim(),
-            category: input.category?.trim() || null,
+            description: input.description?.trim() ?? '',
+            ...(await resolveExpenseDetails(transaction, input, null)),
             recordedByStaffMemberId: recorder?.id ?? null,
             recordedByNameSnapshot: recorder?.displayName ?? null,
           },
@@ -433,6 +441,10 @@ export class TradingDayService {
                 tradingDayId: true,
                 tradingDay: { select: { status: true } },
                 amendedBy: { select: { id: true } },
+                expenseCategoryId: true,
+                expenseCategoryNameSnapshot: true,
+                salaryStaffMemberId: true,
+                salaryStaffNameSnapshot: true,
               },
             }),
             input.recordedByStaffMemberId
@@ -475,8 +487,12 @@ export class TradingDayService {
               amendsCashMovementId: targetId,
               kind: input.kind as CashMovementKind,
               amountCents: input.amountCents,
-              description: input.description.trim(),
-              category: input.category?.trim() || null,
+              description: input.description?.trim() ?? '',
+              ...(await resolveExpenseDetails(
+                transaction,
+                input,
+                lockedTarget,
+              )),
               recordedByStaffMemberId: recorder?.id ?? null,
               recordedByNameSnapshot: recorder?.displayName ?? null,
             },
@@ -806,16 +822,17 @@ export class TradingDayService {
         'amountCents must be a positive integer no greater than 2147483647',
       );
     }
+    const isExpense = input.kind === SharedCashMovementKind.EXPENSE;
     if (
-      typeof input.description !== 'string' ||
-      input.description.trim().length === 0
+      !input.description?.trim() &&
+      !(isExpense && input.expenseCategoryId)
     ) {
       throw new BadRequestException('description must not be blank');
     }
     if (
-      input.kind !== SharedCashMovementKind.EXPENSE &&
-      input.category !== undefined &&
-      input.category !== null
+      !isExpense &&
+      (input.category ?? input.expenseCategoryId ?? input.salaryStaffMemberId) !=
+        null
     ) {
       throw new BadRequestException(
         'category is only allowed for EXPENSE',
@@ -899,7 +916,10 @@ export class TradingDayService {
       kind: record.kind as SharedCashMovementKind,
       amountCents: cents(record.amountCents),
       description: record.description,
-      category: record.category,
+      category: record.expenseCategoryNameSnapshot ?? record.category,
+      expenseCategoryId: record.expenseCategoryId,
+      salaryStaffMemberId: record.salaryStaffMemberId,
+      salaryStaffName: record.salaryStaffNameSnapshot,
       recordedByStaffMemberId: record.recordedByStaffMemberId,
       recordedByNameSnapshot: record.recordedByNameSnapshot,
       recordedAt: record.recordedAt.toISOString(),

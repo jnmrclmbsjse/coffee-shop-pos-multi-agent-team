@@ -188,6 +188,7 @@ model StaffMember {
   ledStockCounts          StockCount[]                  @relation("StockCountShiftLead")
   recordedStockMovements  StockMovement[]               @relation("StockMovementRecordedBy")
   recordedCashMovements   CashMovement[]                @relation("CashMovementRecordedBy")
+  salaryCashMovements     CashMovement[]                @relation("CashMovementSalaryStaff")
   cashCounts              CashCount[]
   dayClosings             DayClosing[]                  @relation("DayClosingClosedBy")
   cashierSales            Sale[]                        @relation("SaleCashier")
@@ -691,17 +692,52 @@ model CashMovement {
   kind                    CashMovementKind
   amountCents             Int              @map("amount_cents")
   description             String
+  // Typed by staff before ADR 0032. Never written since, never changed.
   category                String?
+  expenseCategoryId       String?          @map("expense_category_id") @db.Uuid
+  expenseCategoryNameSnapshot String?      @map("expense_category_name_snapshot")
+  salaryStaffMemberId     String?          @map("salary_staff_member_id") @db.Uuid
+  salaryStaffNameSnapshot String?          @map("salary_staff_name_snapshot")
   recordedByStaffMemberId String?          @map("recorded_by_staff_member_id") @db.Uuid
   recordedByNameSnapshot  String?          @map("recorded_by_name_snapshot")
   recordedAt              DateTime         @default(now()) @map("recorded_at")
   tradingDay              TradingDay       @relation(fields: [tradingDayId], references: [id], onDelete: Restrict)
   recordedByStaffMember   StaffMember?     @relation("CashMovementRecordedBy", fields: [recordedByStaffMemberId], references: [id], onDelete: Restrict)
+  expenseCategory         ExpenseCategory? @relation(fields: [expenseCategoryId], references: [id], onDelete: Restrict)
+  salaryStaffMember       StaffMember?     @relation("CashMovementSalaryStaff", fields: [salaryStaffMemberId], references: [id], onDelete: Restrict)
   amendsCashMovement      CashMovement?    @relation("CashMovementAmendment", fields: [amendsCashMovementId], references: [id], onDelete: Restrict)
   amendedBy               CashMovement?    @relation("CashMovementAmendment")
 
   @@index([tradingDayId, recordedAt])
   @@map("cash_movements")
+}
+
+// One expense button. Hidden, never deleted, because entries point at it.
+model ExpenseCategory {
+  id               String               @id @default(uuid()) @db.Uuid
+  name             String
+  sortWeight       Int                  @map("sort_weight")
+  needsStaffName   Boolean              @default(false) @map("needs_staff_name")
+  needsDescription Boolean              @default(false) @map("needs_description")
+  isHidden         Boolean              @default(false) @map("is_hidden")
+  createdAt        DateTime             @default(now()) @map("created_at")
+  updatedAt        DateTime             @updatedAt @map("updated_at")
+  readyAmounts     ExpenseReadyAmount[]
+  cashMovements    CashMovement[]
+
+  @@map("expense_categories")
+}
+
+model ExpenseReadyAmount {
+  id                String          @id @default(uuid()) @db.Uuid
+  expenseCategoryId String          @map("expense_category_id") @db.Uuid
+  label             String?
+  amountCents       Int             @map("amount_cents")
+  sortWeight        Int             @map("sort_weight")
+  expenseCategory   ExpenseCategory @relation(fields: [expenseCategoryId], references: [id], onDelete: Restrict)
+
+  @@index([expenseCategoryId])
+  @@map("expense_ready_amounts")
 }
 
 // Immutable snapshot of the final cash reconciliation for one trading day.

@@ -225,10 +225,6 @@ const KIND_VALUE: Record<EntryType, 'CASH_IN' | 'CASH_OUT' | 'EXPENSE'> = {
   Expense: 'EXPENSE',
 };
 
-function amendPanel(page: Page): Locator {
-  return page.locator('.staff-cash-entry-panel');
-}
-
 function reviewPanel(page: Page): Locator {
   return page.locator('.staff-cash-review');
 }
@@ -250,19 +246,42 @@ async function chooseType(page: Page, type: EntryType): Promise<void> {
   ).toBeChecked();
 }
 
-async function fillCorrection(
-  page: Page,
-  input: { type?: EntryType; amount?: string; reason?: string; category?: string },
-): Promise<void> {
+interface Correction {
+  type?: EntryType;
+  amount?: string;
+  reason?: string;
+  /** The button of an Expense. */
+  category?: string;
+}
+
+/** The form that corrects an entry into an Expense. */
+function expenseForm(page: Page): Locator {
+  return page.getByRole('form', { name: 'Correct the expense' });
+}
+
+async function fillCorrection(page: Page, input: Correction): Promise<void> {
   if (input.type !== undefined) await chooseType(page, input.type);
+  if (await page.locator('input[name="kind"][value="EXPENSE"]').isChecked()) {
+    const form = expenseForm(page);
+    if (input.category !== undefined) {
+      await form
+        .locator('.expense-choice-grid label')
+        .filter({ hasText: new RegExp(`^${input.category}$`) })
+        .click();
+    }
+    if (input.amount !== undefined) {
+      await form.getByLabel(/^Amount in pesos/).fill(input.amount);
+    }
+    if (input.reason !== undefined) {
+      await form.getByLabel(/^Description/).fill(input.reason);
+    }
+    return;
+  }
   if (input.amount !== undefined) {
     await page.locator('#cash-amend-amount').fill(input.amount);
   }
   if (input.reason !== undefined) {
     await page.locator('#cash-amend-reason').fill(input.reason);
-  }
-  if (input.category !== undefined) {
-    await page.locator('#cash-amend-category').fill(input.category);
   }
 }
 
@@ -279,10 +298,19 @@ async function confirmCorrection(page: Page): Promise<void> {
 async function amend(
   page: Page,
   description: string,
-  corrected: { type?: EntryType; amount?: string; reason?: string; category?: string },
+  corrected: Correction,
 ): Promise<void> {
   await startAmend(page, description);
   await fillCorrection(page, corrected);
+  if (await expenseForm(page).isVisible()) {
+    await page.getByRole('button', { name: 'Check correction' }).click();
+    await page.getByRole('button', { name: 'Save correction' }).click();
+    await expect(
+      page.locator('.staff-inventory-message.success'),
+    ).toContainText('Correction saved.');
+    await page.getByRole('button', { name: 'Done' }).click();
+    return;
+  }
   await goToReview(page);
   await confirmCorrection(page);
   await expect(page.locator('.staff-inventory-message.success')).toContainText(
@@ -449,17 +477,21 @@ test('offers an Amend action that names the entry it corrects and opens with eve
   // crit 2 — type, amount, description and category are all correctable, and
   // they open pre-loaded with the recorded values.
   await expect(page.locator('input[name="kind"][value="EXPENSE"]')).toBeChecked();
-  await expect(page.locator('#cash-amend-amount')).toHaveValue('123.45');
-  await expect(page.locator('#cash-amend-reason')).toHaveValue(`Milk delivery ${TAG}`);
-  await expect(page.locator('#cash-amend-category')).toHaveValue('Supplies');
-
-  // Category is accepted only for an expense: choosing another type withdraws
-  // the field rather than sending a category the server would refuse.
-  await chooseType(page, 'Cash out');
-  await expect(page.locator('#cash-amend-category')).toHaveCount(0);
-  await expect(amendPanel(page)).toContainText(
-    'Category is not available for Cash out.',
+  await expect(expenseForm(page).getByLabel(/^Amount in pesos/)).toHaveValue(
+    '123.45',
   );
+  await expect(expenseForm(page).getByLabel(/^Description/)).toHaveValue(
+    `Milk delivery ${TAG}`,
+  );
+  // This entry has a typed category. A correction needs one of the buttons.
+  await expect(
+    expenseForm(page).locator('.expense-choice-grid input:checked'),
+  ).toHaveCount(0);
+
+  // Only an expense has a category: another type takes the buttons away.
+  await chooseType(page, 'Cash out');
+  await expect(expenseForm(page)).toHaveCount(0);
+  await expect(page.locator('#cash-amend-amount')).toHaveValue('123.45');
 
   // Nothing has been written by merely opening the flow.
   expect(countCashMovements()).toBe(1);
@@ -631,7 +663,8 @@ test('a description-and-category-only correction moves no total and still reads 
     kind: 'EXPENSE',
     amountCents: 4_500,
     description: `Corrected reason ${TAG}`,
-    category: 'Supplies',
+    category: null,
+    expenseCategoryName: 'Supplies',
   });
 
   // Not a centavo moves — the amount was never in question.
@@ -943,10 +976,10 @@ test('a two-link chain is effective at its tail, and the close summary, daily re
 
     const openRow = await reportRow(admin.page, date);
     expect(openRow[1]).toBe('Open');
-    expect(openRow[6]).toBe(money(7_500)); // Cash in
-    expect(openRow[7]).toBe(money(0)); // Cash out
-    expect(openRow[8]).toBe(money(0)); // Cash expenses
-    expect(openRow[10]).toBe(money(7_500)); // Expected cash
+    expect(openRow[7]).toBe(money(7_500)); // Cash in
+    expect(openRow[8]).toBe(money(0)); // Cash out
+    expect(openRow[9]).toBe(money(0)); // Cash expenses
+    expect(openRow[11]).toBe(money(7_500)); // Expected cash
 
     const openCsv = await csvRow(admin.page, date);
     expect(openCsv[6]).toBe('75.00'); // Cash in
@@ -970,10 +1003,10 @@ test('a two-link chain is effective at its tail, and the close summary, daily re
     await applyRange(admin.page, date, date);
     const closedRow = await reportRow(admin.page, date);
     expect(closedRow[1]).toBe('Closed');
-    expect(closedRow[6]).toBe(money(7_500));
-    expect(closedRow[10]).toBe(money(7_500));
-    expect(closedRow[11]).toBe(money(7_500)); // Actual cash
-    expect(closedRow[12]).toBe(money(0)); // Variance
+    expect(closedRow[7]).toBe(money(7_500));
+    expect(closedRow[11]).toBe(money(7_500));
+    expect(closedRow[12]).toBe(money(7_500)); // Actual cash
+    expect(closedRow[13]).toBe(money(0)); // Variance
 
     const closedCsv = await csvRow(admin.page, date);
     expect(closedCsv[6]).toBe('75.00');
@@ -1006,12 +1039,12 @@ test('a day that closes between the review step and confirmation refuses the cor
   await signInAsStaff(page);
   await gotoCashScreen(page);
   await startAmend(page, `Closing race ${TAG}`);
-  await fillCorrection(page, { amount: '20' });
-  await goToReview(page);
+  await fillCorrection(page, { amount: '20', category: 'Supplies' });
+  await page.getByRole('button', { name: 'Check correction' }).click();
 
   // The day closes while the review step is open.
   closeBusinessDayDirect(day.id);
-  await confirmCorrection(page);
+  await page.getByRole('button', { name: 'Save correction' }).click();
 
   await expect(page.locator('.staff-cash-no-day')).toContainText(
     'The business day closed before confirmation. No correction was recorded.',

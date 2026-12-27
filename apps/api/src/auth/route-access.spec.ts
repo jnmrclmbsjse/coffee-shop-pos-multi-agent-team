@@ -83,6 +83,7 @@ const STAFF = [
   'GET /auth/session',
   'GET /catalog/categories',
   'GET /catalog/products',
+  'GET /expense-categories',
   'GET /inventory/counts/closing-sheet',
   'GET /inventory/counts/opening-sheet',
   'GET /inventory/counts/staff',

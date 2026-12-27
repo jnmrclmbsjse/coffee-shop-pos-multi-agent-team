@@ -195,8 +195,19 @@ function reasonField(page: Page): Locator {
   return page.locator('#cash-reason');
 }
 
-function categoryField(page: Page): Locator {
-  return page.locator('#cash-category');
+/** The form with the ready-made buttons, which only an Expense uses. */
+function expenseForm(page: Page): Locator {
+  return page.getByRole('form', { name: 'New expense' });
+}
+
+async function chooseCategory(page: Page, name: string): Promise<void> {
+  const choice = expenseForm(page).getByRole('radio', { name, exact: true });
+  // The styled label is the control that a person taps.
+  await expenseForm(page)
+    .locator('.expense-choice-grid label')
+    .filter({ hasText: new RegExp(`^${name}$`) })
+    .click();
+  await expect(choice).toBeChecked();
 }
 
 function recordedByField(page: Page): Locator {
@@ -207,18 +218,43 @@ function recordButton(page: Page): Locator {
   return page.getByRole('button', { name: 'Record entry' });
 }
 
-async function fillEntry(
-  page: Page,
-  input: {
-    type?: EntryType;
-    amount?: string;
-    reason?: string;
-    category?: string;
-    recordedBy?: string;
-  },
-): Promise<void> {
+function saveExpenseButton(page: Page): Locator {
+  return page.getByRole('button', { name: 'Save expense' });
+}
+
+interface EntryInput {
+  type?: EntryType;
+  amount?: string;
+  reason?: string;
+  /** The button of an Expense. */
+  category?: string;
+  /** Who took the money, for Salary. */
+  person?: string;
+  recordedBy?: string;
+}
+
+async function fillEntry(page: Page, input: EntryInput): Promise<void> {
   if (input.type !== undefined) {
     await chooseType(page, input.type);
+  }
+  if (input.type === 'Expense') {
+    const form = expenseForm(page);
+    if (input.category !== undefined) await chooseCategory(page, input.category);
+    if (input.person !== undefined) {
+      await form.getByLabel(/^Who took it/).selectOption({ label: input.person });
+    }
+    if (input.amount !== undefined) {
+      await form.getByLabel(/^Amount in pesos/).fill(input.amount);
+    }
+    if (input.reason !== undefined) {
+      await form.getByLabel(/^Description/).fill(input.reason);
+    }
+    if (input.recordedBy !== undefined) {
+      await form
+        .getByLabel(/^Recorded by/)
+        .selectOption({ label: input.recordedBy });
+    }
+    return;
   }
   if (input.amount !== undefined) {
     await amountField(page).fill(input.amount);
@@ -226,22 +262,22 @@ async function fillEntry(
   if (input.reason !== undefined) {
     await reasonField(page).fill(input.reason);
   }
-  if (input.category !== undefined) {
-    await categoryField(page).fill(input.category);
-  }
   if (input.recordedBy !== undefined) {
     await recordedByField(page).selectOption({ label: input.recordedBy });
   }
 }
 
-/** Fill and submit one entry, waiting for the success acknowledgement. */
-async function recordEntry(
-  page: Page,
-  input: Parameters<typeof fillEntry>[1],
-): Promise<void> {
+/** Fill and submit one entry, and wait until the page shows it. */
+async function recordEntry(page: Page, input: EntryInput): Promise<void> {
+  const before = await ledgerRows(page).count();
   await fillEntry(page, input);
-  await recordButton(page).click();
+  if (input.type === 'Expense') {
+    await saveExpenseButton(page).click();
+  } else {
+    await recordButton(page).click();
+  }
   await expect(page.locator('.staff-inventory-message.success')).toBeVisible();
+  await expect(ledgerRows(page)).toHaveCount(before + 1);
 }
 
 function ledgerRows(page: Page): Locator {
@@ -390,10 +426,20 @@ test('marks amount and reason as required programmatically, not only visually', 
     await expect(field).toHaveAttribute('aria-required', 'true');
   }
 
-  // Category and attribution are optional and must not claim otherwise.
-  await chooseType(page, 'Expense');
-  await expect(categoryField(page)).not.toHaveAttribute('required', '');
+  // Attribution is optional and must not claim otherwise.
   await expect(recordedByField(page)).not.toHaveAttribute('required', '');
+
+  // An Expense needs a button and an amount. Its description is optional.
+  await chooseType(page, 'Expense');
+  await expect(
+    expenseForm(page).getByRole('radiogroup', { name: /What was it for/ }),
+  ).toHaveAttribute('aria-required', 'true');
+  await expect(
+    expenseForm(page).getByLabel(/^Amount in pesos/),
+  ).toHaveAttribute('aria-required', 'true');
+  await expect(
+    expenseForm(page).getByLabel('Description (optional)'),
+  ).not.toHaveAttribute('aria-required', 'true');
 });
 
 // ---------------------------------------------------------------------------
@@ -603,54 +649,143 @@ test('does not offer an inactive staff member for attribution', async ({
 });
 
 // ---------------------------------------------------------------------------
-// AC 6 / AC 8 — category is Expense-only, optional, and renders exactly
+// Expense buttons: only an Expense has them, one is needed, and the row shows it
 // ---------------------------------------------------------------------------
 
-test('requests a category only for Expense', async ({ page }) => {
+test('offers the ready-made buttons only for Expense, with nothing chosen', async ({
+  page,
+}) => {
   openDay(8);
   await signInAsStaff(page);
   await gotoCashScreen(page);
 
-  const slot = page.locator('.staff-cash-category-slot');
-
   for (const type of ['Cash in', 'Cash out'] as EntryType[]) {
     await chooseType(page, type);
-    await expect(slot).toHaveAttribute('aria-hidden', 'true');
-    await expect(categoryField(page)).toBeDisabled();
-    // Hidden from the accessibility tree, so it is genuinely not requested.
-    await expect(
-      page.getByRole('textbox', { name: /Category/ }),
-    ).toHaveCount(0);
+    await expect(expenseForm(page)).toHaveCount(0);
   }
 
   await chooseType(page, 'Expense');
-  await expect(slot).toHaveAttribute('aria-hidden', 'false');
-  await expect(categoryField(page)).toBeEnabled();
-  await expect(categoryField(page)).toBeVisible();
+  const buttons = expenseForm(page).locator('.expense-choice-grid label');
+  await expect(buttons).toHaveText([
+    'Ice',
+    'Helper pay',
+    'Yakult',
+    'Water',
+    'Transport',
+    'Supplies',
+    'Utilities',
+    'Rent',
+    'Salary',
+    'Other',
+  ]);
+  await expect(
+    expenseForm(page).locator('.expense-choice-grid input:checked'),
+  ).toHaveCount(0);
+  for (const button of await buttons.all()) {
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  // Nobody types a category any more.
+  await expect(page.getByRole('textbox', { name: /Category/ })).toHaveCount(0);
 });
 
-test('records an Expense with the category left blank and shows no category artifact', async ({
-  page,
-}) => {
+test('does not save an Expense without a button', async ({ page, baseURL }) => {
   openDay(9);
   await signInAsStaff(page);
   await gotoCashScreen(page);
 
-  await recordEntry(page, {
-    type: 'Expense',
-    amount: '250.00',
-    reason: 'Cleaning supplies',
-  });
+  await fillEntry(page, { type: 'Expense', amount: '250.00', reason: 'Soap' });
+  await saveExpenseButton(page).click();
+  await expect(expenseForm(page)).toContainText('Choose what the money was for.');
+  await expect(
+    expenseForm(page).getByLabel(/^Amount in pesos/),
+  ).toHaveValue('250.00');
 
+  // A page from before this release sends typed words. It is told to reload.
+  for (const category of ['Supplies', undefined]) {
+    const response = await page.request.post(
+      `${apiOrigin(baseURL)}/trading-day/cash-movements`,
+      {
+        data: {
+          clientGeneratedId: crypto.randomUUID(),
+          kind: 'EXPENSE',
+          amountCents: 25_000,
+          description: 'Soap',
+          category,
+        },
+      },
+    );
+    expect(response.status()).toBe(400);
+    expect(await response.text()).toContain('Reload the page');
+  }
+  expect(countCashMovements()).toBe(0);
+});
+
+test('records an Expense with one tap and an amount, then another one', async ({
+  page,
+}) => {
+  openDay(11);
+  await signInAsStaff(page);
+  await gotoCashScreen(page);
+
+  await recordEntry(page, { type: 'Expense', amount: '45', category: 'Ice' });
+  await expect(page.locator('.staff-inventory-message.success')).toContainText(
+    'Saved. ₱45.00 for Ice.',
+  );
+  // The exact text of the row. No separator is left behind without words.
+  expect(await detailText(page, 0)).toBe('Ice');
+
+  await page.getByRole('button', { name: 'Add another' }).click();
+  await expect(
+    expenseForm(page).locator('.expense-choice-grid input:checked'),
+  ).toHaveCount(0);
+  await chooseCategory(page, 'Other');
+  await expenseForm(page).getByLabel(/^Amount in pesos/).fill('20');
+  await saveExpenseButton(page).click();
+  await expect(expenseForm(page)).toContainText('Write a few words');
+  await expenseForm(page).getByLabel(/^Description/).fill('Key copy');
+  await saveExpenseButton(page).click();
+  await expect(ledgerRows(page)).toHaveCount(2);
+  expect(await detailText(page, 0)).toBe('Other / Key copy');
+
+  expect(
+    readCashMovements().map((entry) => [
+      entry.expenseCategoryName,
+      entry.description,
+      entry.category,
+    ]),
+  ).toEqual([
+    ['Ice', '', null],
+    ['Other', 'Key copy', null],
+  ]);
+});
+
+test('asks who took a Salary, and keeps the person on the entry', async ({
+  page,
+}) => {
+  openDay(12);
+  await signInAsStaff(page);
+  await gotoCashScreen(page);
+
+  await fillEntry(page, { type: 'Expense', amount: '100', category: 'Salary' });
+  await saveExpenseButton(page).click();
+  await expect(expenseForm(page)).toContainText('Choose who took the money.');
+  expect(countCashMovements()).toBe(0);
+  const people = await expenseForm(page)
+    .getByLabel(/^Who took it/)
+    .locator('option')
+    .allInnerTexts();
+  expect(people).not.toContain(staff.zara.displayName);
+
+  await expenseForm(page)
+    .getByLabel(/^Who took it/)
+    .selectOption({ label: staff.bruno.displayName });
+  await saveExpenseButton(page).click();
   await expect(ledgerRows(page)).toHaveCount(1);
-
-  // The exact rendered text. A stray separator, placeholder or empty span would
-  // change this string — that is the point of asserting equality, not containment.
-  expect(await detailText(page, 0)).toBe('Cleaning supplies');
-
-  const stored = readCashMovements();
-  expect(stored).toHaveLength(1);
-  expect(stored[0]!.category).toBeNull();
+  expect(await detailText(page, 0)).toBe(`Salary / ${staff.bruno.displayName}`);
+  expect(readCashMovements()[0]).toMatchObject({
+    expenseCategoryName: 'Salary',
+    salaryStaffMemberId: staff.bruno.id,
+  });
 });
 
 test('renders reason and category for an Expense that has one, and only the reason for Cash in and Cash out', async ({
@@ -688,50 +823,6 @@ test('renders reason and category for an Expense that has one, and only the reas
   // fragment leaks into a non-expense row.
   expect(await detailText(page, 1)).not.toContain('/');
   expect(await detailText(page, 2)).not.toContain('/');
-});
-
-test('treats a whitespace-only category as absent', async ({ page }) => {
-  openDay(11);
-  await signInAsStaff(page);
-  await gotoCashScreen(page);
-
-  await recordEntry(page, {
-    type: 'Expense',
-    amount: '45.00',
-    reason: 'Bin liners',
-    category: '   ',
-  });
-
-  await expect(ledgerRows(page)).toHaveCount(1);
-  expect(await detailText(page, 0)).toBe('Bin liners');
-
-  const stored = readCashMovements();
-  expect(stored[0]!.category).toBeNull();
-});
-
-test('discards a category typed for an Expense when the type is switched before submitting', async ({
-  page,
-}) => {
-  openDay(12);
-  await signInAsStaff(page);
-  await gotoCashScreen(page);
-
-  await fillEntry(page, {
-    type: 'Expense',
-    amount: '75.00',
-    reason: 'Changed my mind',
-    category: 'Supplies',
-  });
-  // Switch away from Expense after the category was typed.
-  await fillEntry(page, { type: 'Cash out' });
-  await recordButton(page).click();
-  await expect(page.locator('.staff-inventory-message.success')).toBeVisible();
-
-  const stored = readCashMovements();
-  expect(stored).toHaveLength(1);
-  expect(stored[0]!.kind).toBe('CASH_OUT');
-  expect(stored[0]!.category, 'the abandoned category was attached anyway').toBeNull();
-  expect(await detailText(page, 0)).toBe('Changed my mind');
 });
 
 test('refuses a category on a non-expense submitted directly to the API', async ({
@@ -779,7 +870,7 @@ test('lists a recorded entry with its type, amount, detail and staff member, new
     type: 'Expense',
     amount: '19.99',
     reason: 'Coffee filters',
-    category: 'Consumables',
+    category: 'Supplies',
     recordedBy: staff.bruno.displayName,
   });
 
@@ -788,7 +879,7 @@ test('lists a recorded entry with its type, amount, detail and staff member, new
   expect(await ledgerRow(page, 0)).toEqual({
     type: 'Expense',
     amount: money(1999),
-    detail: 'Consumables / Coffee filters',
+    detail: 'Supplies / Coffee filters',
     by: staff.bruno.displayName,
   });
   expect(await ledgerRow(page, 1)).toEqual({
@@ -802,11 +893,11 @@ test('lists a recorded entry with its type, amount, detail and staff member, new
   // artifact of having just prepended a row.
   await page.reload();
   await expect(page.locator('.staff-inventory-loading')).toHaveCount(0);
-  expect((await ledgerRow(page, 0)).detail).toBe('Consumables / Coffee filters');
+  expect((await ledgerRow(page, 0)).detail).toBe('Supplies / Coffee filters');
   expect((await ledgerRow(page, 1)).detail).toBe('Opening top-up');
 });
 
-test('keeps a very long reason and category readable without losing them', async ({
+test('keeps a very long description readable without losing it', async ({
   page,
 }) => {
   openDay(15);
@@ -814,24 +905,22 @@ test('keeps a very long reason and category readable without losing them', async
   await gotoCashScreen(page);
 
   const longReason = `Emergency replacement of the espresso machine group head gasket ${TAG} after the morning service, purchased from the supplier on Session Road because the usual one had no stock`;
-  const longCategory = `Equipment maintenance and unscheduled repairs ${TAG}`;
 
   await recordEntry(page, {
     type: 'Expense',
     amount: '3500.00',
     reason: longReason,
-    category: longCategory,
+    category: 'Supplies',
   });
 
   await expect(ledgerRows(page)).toHaveCount(1);
 
   // The full text is present — a CSS ellipsis is acceptable, silently dropping
   // the reason is not.
-  expect(await detailText(page, 0)).toBe(`${longCategory} / ${longReason}`);
+  expect(await detailText(page, 0)).toBe(`Supplies / ${longReason}`);
 
   const stored = readCashMovements();
   expect(stored[0]!.description).toBe(longReason);
-  expect(stored[0]!.category).toBe(longCategory);
 
   // The row does not push the ledger past its own scroll container.
   const overflow = await page
@@ -1065,7 +1154,12 @@ test('entries do not affect a different business day\'s expected cash', async ({
   await signInAsStaff(page);
   await gotoCashScreen(page);
   await recordEntry(page, { type: 'Cash in', amount: '500.00', reason: 'Top-up' });
-  await recordEntry(page, { type: 'Expense', amount: '75.25', reason: 'Milk' });
+  await recordEntry(page, {
+    type: 'Expense',
+    amount: '75.25',
+    reason: 'Milk',
+    category: 'Supplies',
+  });
 
   // Move to a different business day with the same float and nothing recorded.
   closeBusinessDayDirect(first.id);
@@ -1281,7 +1375,7 @@ test('rejects a submission when the day closed while the form was open, writing 
   // The day closes elsewhere while this form sits open.
   closeBusinessDayDirect(day.id);
 
-  await recordButton(page).click();
+  await saveExpenseButton(page).click();
 
   // A clear explanation, and no success.
   await expect(page.locator('.staff-inventory-message.success')).toHaveCount(0);
