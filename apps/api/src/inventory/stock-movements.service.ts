@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  NotFoundException,
 } from '@nestjs/common';
 import type {
   StockMovementList,
@@ -23,6 +24,9 @@ import { saveOnce } from './stock-save-replay';
 const movementInclude = {
   inventoryItem: {
     select: { name: true },
+  },
+  correctedBy: {
+    select: { id: true },
   },
 } satisfies Prisma.StockMovementInclude;
 
@@ -63,8 +67,24 @@ export class StockMovementsService {
     };
   }
 
-  async create(
+  create(input: CreateStockMovementDto): Promise<StockMovementListItem> {
+    return this.saveMovement(input, null);
+  }
+
+  /**
+   * Appends a row with the corrected values in full and links it to the row it
+   * replaces, as ADR 0015 does for cash. Nothing is edited or deleted.
+   */
+  correct(
+    correctsStockMovementId: string,
     input: CreateStockMovementDto,
+  ): Promise<StockMovementListItem> {
+    return this.saveMovement(input, correctsStockMovementId);
+  }
+
+  private async saveMovement(
+    input: CreateStockMovementDto,
+    correctsStockMovementId: string | null,
   ): Promise<StockMovementListItem> {
     const movement = await saveOnce(
       input.clientGeneratedId,
@@ -74,19 +94,21 @@ export class StockMovementsService {
           include: movementInclude,
         }),
       (stored) =>
+        stored.correctsStockMovementId === correctsStockMovementId &&
         stored.inventoryItemId === input.inventoryItemId &&
         stored.type === (input.type as MovementType) &&
         stored.quantity === input.quantity &&
         stored.recordedByStaffMemberId ===
           (input.recordedByStaffMemberId ?? null) &&
         stored.reason === (input.reason?.trim() || null),
-      () => this.save(input),
+      () => this.save(input, correctsStockMovementId),
     );
     return this.toListItem(movement);
   }
 
   private async save(
     input: CreateStockMovementDto,
+    correctsStockMovementId: string | null,
   ): Promise<StockMovementRecord> {
     const openDay = await this.requireOpenDay();
     if (!Number.isInteger(input.quantity) || input.quantity < 0) {
@@ -101,9 +123,23 @@ export class StockMovementsService {
     }
 
     return this.prisma.$transaction(async (transaction) => {
+      const target =
+        correctsStockMovementId === null
+          ? null
+          : await this.lockCorrectionTarget(
+              transaction,
+              correctsStockMovementId,
+              openDay,
+            );
       const [item, recorder] = await Promise.all([
         transaction.inventoryItem.findFirst({
-          where: { id: input.inventoryItemId, active: true },
+          where: {
+            id: input.inventoryItemId,
+            // An item switched off since then can still have its entry fixed.
+            ...(input.inventoryItemId === target?.inventoryItemId
+              ? {}
+              : { active: true }),
+          },
           select: { id: true },
         }),
         input.recordedByStaffMemberId
@@ -139,10 +175,55 @@ export class StockMovementsService {
           recordedByStaffMemberId: recorder?.id ?? null,
           recordedByNameSnapshot: recorder?.displayName ?? null,
           reason: input.reason?.trim() || null,
+          correctsStockMovementId,
         },
         include: movementInclude,
       });
     });
+  }
+
+  /**
+   * Closing a day stores its cup and lid figures. The lock keeps a correction
+   * from landing after they are read, and makes two corrections of one row wait
+   * for each other.
+   */
+  private async lockCorrectionTarget(
+    transaction: Prisma.TransactionClient,
+    id: string,
+    openDay: OpenTradingDay,
+  ): Promise<{ inventoryItemId: string }> {
+    const lockedDays = await transaction.$queryRaw<{ id: string }[]>(
+      Prisma.sql`SELECT "id" FROM "trading_days" WHERE "id" = ${openDay.id}::uuid AND "status" = 'OPEN' FOR UPDATE`,
+    );
+    const target = await transaction.stockMovement.findUnique({
+      where: { id },
+      select: {
+        inventoryItemId: true,
+        businessDate: true,
+        locationId: true,
+        correctedBy: { select: { id: true } },
+      },
+    });
+    if (target === null) {
+      throw new NotFoundException('Stock movement was not found');
+    }
+    if (
+      lockedDays.length === 0 ||
+      target.locationId !== openDay.locationId ||
+      target.businessDate.getTime() !== openDay.businessDate.getTime()
+    ) {
+      throw new ConflictException({
+        message: 'This entry belongs to a closed business day',
+        reason: 'ENTRY_DAY_CLOSED',
+      });
+    }
+    if (target.correctedBy !== null) {
+      throw new ConflictException({
+        message: 'This entry was already corrected',
+        reason: 'ALREADY_CORRECTED',
+      });
+    }
+    return target;
   }
 
   private async requireOpenDay(): Promise<OpenTradingDay> {
@@ -168,6 +249,8 @@ export class StockMovementsService {
       recordedByNameSnapshot: movement.recordedByNameSnapshot,
       reason: movement.reason,
       recordedAt: movement.recordedAt.toISOString(),
+      correctsStockMovementId: movement.correctsStockMovementId ?? null,
+      correctedByStockMovementId: movement.correctedBy?.id ?? null,
     };
   }
 }

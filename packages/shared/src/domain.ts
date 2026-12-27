@@ -754,8 +754,14 @@ export interface CreateStockMovementInput {
   reason?: string | null;
 }
 
+// The corrected values in full. Quantity 0 means the entry should not count.
+export type CorrectStockMovementInput = CreateStockMovementInput;
+
 export interface StockMovementListItem extends StockMovement {
   itemName: string;
+  correctsStockMovementId: string | null;
+  // Set when a later row corrects this one. Totals leave such a row out.
+  correctedByStockMovementId: string | null;
 }
 
 export interface StockMovementList {
