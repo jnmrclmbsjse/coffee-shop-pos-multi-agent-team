@@ -160,9 +160,17 @@ test('J3: the owner plans, saves, reopens and copies a week', async ({
   await expect(page.getByText('Unsaved changes')).toBeVisible();
   page.off('dialog', stay);
 
-  await page.getByRole('button', { name: 'Save week' }).click();
+  // Copying an unsaved plan saves it first, and the copy holds the saved plan.
+  await page.getByRole('button', { name: 'Copy week' }).click();
+  await page.getByRole('button', { name: 'Save and copy' }).click();
   await expect(page.getByText('Schedule saved.')).toBeVisible();
   await expect(page.getByText('Unsaved changes')).toBeHidden();
+  await expect(
+    page.getByRole('button', { name: 'Copied', exact: true }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+    `• ${BEA}: 2:00 PM – 12:00 AM`,
+  );
 
   await openNextWeek(page);
   await expect(cell(page, BEA, 0)).toHaveText('2:00 PM to 12:00 AM');

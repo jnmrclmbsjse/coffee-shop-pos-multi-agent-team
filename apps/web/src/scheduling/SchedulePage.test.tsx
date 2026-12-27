@@ -94,6 +94,29 @@ function mockClipboard() {
   return writeText;
 }
 
+/** Replies like the server: the week as it was sent, now saved. */
+function replyWithSavedWeek() {
+  api.save.mockImplementation(
+    async (weekStartDate: string, input: SaveScheduleWeekInput) => ({
+      ...fullWeek,
+      weekStartDate,
+      days: input.days.map(({ date, eventNote, shifts }) =>
+        day(
+          date,
+          eventNote?.trim() || null,
+          ...shifts.map(
+            (shift): Shift => [
+              shift.staffMemberId,
+              shift.startMinute,
+              shift.endMinute,
+            ],
+          ),
+        ),
+      ),
+    }),
+  );
+}
+
 function cell(name: string) {
   return screen.findByRole('button', { name });
 }
@@ -136,7 +159,7 @@ describe('SchedulePage', () => {
   it('SaveWeek_WithSevenDays_KeepsPayloadAndMessage', async () => {
     const writeText = mockClipboard();
     api.get.mockResolvedValue(fullWeek);
-    api.save.mockImplementation(() => new Promise(() => {}));
+    replyWithSavedWeek();
     render(<SchedulePage />);
     await moveBenToMidnight();
 
@@ -153,6 +176,8 @@ describe('SchedulePage', () => {
     expect(copyDay).toHaveLength(7);
     for (const [index, message] of days.entries()) {
       await userEvent.click(copyDay[index]!);
+      // Only the first copy finds unsaved changes.
+      if (index === 0) await press('Save and copy');
       expect(writeText).toHaveBeenLastCalledWith(message);
     }
     await userEvent.click(screen.getByRole('button', { name: 'Copy week' }));
@@ -160,7 +185,6 @@ describe('SchedulePage', () => {
       ['🗓️ Weekly schedule: 27 Dec 2026 – 2 Jan 2027', ...days].join('\n\n'),
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Save week' }));
     const shift = (
       staffMemberId: string,
       startMinute: number,
@@ -293,6 +317,151 @@ describe('SchedulePage', () => {
     expect(opener).toHaveFocus();
   });
 
+  describe('when the plan on screen is not saved', () => {
+    it.each(['COPIED', 'EMPTY'] as const)(
+      'Copy_WhenWeekWasNeverSaved_AsksAndSavesFirst (%s)',
+      async (source) => {
+        const writeText = mockClipboard();
+        api.get.mockResolvedValue({
+          ...fullWeek,
+          source,
+          copiedFromWeekStartDate: source === 'COPIED' ? '2026-12-20' : null,
+        });
+        replyWithSavedWeek();
+        render(<SchedulePage />);
+        await userEvent.click(await cell('Copy week'));
+        expect(
+          screen.getByRole('dialog', { name: 'Save and copy?' }),
+        ).toHaveAccessibleDescription(/^This week is not saved yet\./);
+        expect(api.save).not.toHaveBeenCalled();
+        expect(writeText).not.toHaveBeenCalled();
+
+        await press('Save and copy');
+        expect(api.save).toHaveBeenCalledTimes(1);
+        expect(writeText).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(screen.getByText('Schedule saved.')).toBeInTheDocument();
+        expect(await cell('Copied')).toHaveFocus();
+      },
+    );
+
+    it('Copy_WhenCancelled_ChangesNothing', async () => {
+      const writeText = mockClipboard();
+      api.get.mockResolvedValue(fullWeek);
+      render(<SchedulePage />);
+      await moveBenToMidnight();
+      await press('Copy week');
+      await press('Cancel');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(api.save).not.toHaveBeenCalled();
+      expect(writeText).not.toHaveBeenCalled();
+      expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    });
+
+    it('Copy_WhileTheWeekIsBeingSaved_Waits', async () => {
+      const writeText = mockClipboard();
+      let finish!: (week: ScheduleWeekView) => void;
+      api.get.mockResolvedValue(fullWeek);
+      api.save.mockReturnValue(
+        new Promise<ScheduleWeekView>((resolve) => (finish = resolve)),
+      );
+      render(<SchedulePage />);
+      await moveBenToMidnight();
+      await press('Save week');
+      await press('Copy week');
+      await press('Copy message for Sun 27 Dec');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(writeText).not.toHaveBeenCalled();
+      await act(async () => finish(fullWeek));
+      await press('Copy week');
+      expect(writeText).toHaveBeenCalledTimes(1);
+    });
+
+    it('Copy_WhenTheSaveFails_CopiesNothingAndCanTryAgain', async () => {
+      const writeText = mockClipboard();
+      api.get.mockResolvedValue(fullWeek);
+      api.save.mockRejectedValue(new TypeError('Failed to fetch'));
+      render(<SchedulePage />);
+      await moveBenToMidnight();
+      await press('Copy week');
+      await press('Save and copy');
+      const dialog = screen.getByRole('dialog', { name: 'Save and copy?' });
+      expect(dialog).toHaveAccessibleDescription(/^This week has changes/);
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'Check the internet connection, then save again.',
+      );
+      expect(writeText).not.toHaveBeenCalled();
+      expect(screen.queryByText('Copied')).not.toBeInTheDocument();
+      expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+
+      replyWithSavedWeek();
+      await press('Save and copy');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(writeText).toHaveBeenCalledTimes(1);
+    });
+
+    it('Copy_WhenSavedButClipboardIsBlocked_OpensTheText', async () => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: undefined,
+      });
+      api.get.mockResolvedValue(fullWeek);
+      replyWithSavedWeek();
+      render(<SchedulePage />);
+      await moveBenToMidnight();
+      await press('Copy week');
+      await press('Save and copy');
+      const text = await screen.findByRole('textbox', {
+        name: 'Schedule message',
+      });
+      expect((text as HTMLTextAreaElement).value).toContain(
+        'Ben: 2:00 PM – 12:00 AM',
+      );
+      await userEvent.keyboard('{Escape}');
+      expect(await cell('Copy week')).toHaveFocus();
+    });
+
+    it('Copy_WhenTheBrowserNeedsTheTap_OpensTheClipboardBeforeTheSaveEnds', async () => {
+      const write = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { write, writeText: vi.fn() },
+      });
+      vi.stubGlobal(
+        'ClipboardItem',
+        class {
+          constructor(readonly items: Record<string, Promise<Blob>>) {}
+        },
+      );
+      let finish!: (week: ScheduleWeekView) => void;
+      api.get.mockResolvedValue(fullWeek);
+      api.save.mockReturnValue(
+        new Promise<ScheduleWeekView>((resolve) => (finish = resolve)),
+      );
+      render(<SchedulePage />);
+      await moveBenToMidnight();
+      await press('Copy week');
+      await press('Save and copy');
+      expect(write).toHaveBeenCalledTimes(1);
+      await act(async () => finish(fullWeek));
+      const [[item]] = write.mock.lastCall as [
+        [{ items: Record<string, Promise<Blob>> }],
+      ];
+      expect((await item.items['text/plain'])!.size).toBeGreaterThan(100);
+
+      // Refused by the browser and by the server: no text, and no stray error.
+      write.mockRejectedValue(new DOMException('', 'NotAllowedError'));
+      api.save.mockRejectedValue(new TypeError('Failed to fetch'));
+      await openShift('Anna, Sun 27 Dec, 7:00 AM to 3:00 PM');
+      await press('Set day off');
+      await press('Copy message for Mon 28 Dec');
+      await press('Save and copy');
+      expect(await screen.findByText('Not saved or copied')).toBeVisible();
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+      vi.unstubAllGlobals();
+    });
+  });
+
   it('Grid_WhenLoaded_HasARowForEachPersonAndAColumnForEachDay', async () => {
     api.get.mockResolvedValue(fullWeek);
     render(<SchedulePage />);
@@ -410,7 +579,9 @@ describe('SchedulePage', () => {
       await cell('Ben, Mon 28 Dec, 8:00 AM to 4:00 PM'),
     ).toBeInTheDocument();
     expect(await cell('Anna, Mon 28 Dec, Off')).toHaveFocus();
+    replyWithSavedWeek();
     await press('Copy message for Mon 28 Dec');
+    await press('Save and copy');
     expect(writeText.mock.lastCall![0]).toContain(
       '• Ben: 8:00 AM – 4:00 PM\nDay off: Anna',
     );
@@ -435,7 +606,9 @@ describe('SchedulePage', () => {
     await openShift('Anna, Sun 27 Dec, 7:00 AM to 3:00 PM');
     await press('Set day off');
     expect(await cell('Anna, Sun 27 Dec, Off')).toHaveFocus();
+    replyWithSavedWeek();
     await press('Copy message for Sun 27 Dec');
+    await press('Save and copy');
     expect(writeText).toHaveBeenLastCalledWith(
       '📅 Sunday, 27 Dec 2026\nOn duty:\n• Ben: 2:00 PM – 10:00 PM\nDay off: Anna',
     );

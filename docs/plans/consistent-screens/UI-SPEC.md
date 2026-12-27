@@ -103,7 +103,7 @@ Previews: [desktop](preview/schedule-desktop.png) · [iPad width](preview/schedu
 | Checks | End must be after start, shown beside the field before Update. A midnight end keeps working. |
 | Event note | First row, same window pattern, 200 characters. The cell shows two lines; the window shows all of it. |
 | Nobody on duty | The day heading shows today's words, "Nobody is on duty". |
-| Copy | "Copy week" and one Copy per day, named "Copy message for Sun 27 Dec". Both stay in read-only weeks. The button says "Copied" for 2 seconds. If the browser refuses, the text opens in the standard window, selected. |
+| Copy | "Copy week" and one Copy per day, named "Copy message for Sun 27 Dec". Both stay in read-only weeks. The button says "Copied" for 2 seconds. If the browser refuses, the text opens in the standard window, selected. When the week is not saved, a window asks first: "Save and copy" or Cancel. A save that fails copies nothing, and the window stays open and says why. |
 | Week | Previous, following, "This week", "Next week". The date range is the heading. Unsaved changes show a badge and still warn before leaving. |
 | States | Loading; load failure hides the old grid; save failure keeps the edits, is titled "Schedule not saved" and says what to do next; "Schedule saved". No active staff: a line that links to the Staff page. Rows come from the week's own shifts and days off, so a failed staff list cannot blank the grid. |
 | Read-only weeks | Same grid with plain cells and today's explanation. The "Copied from the week of…" note stays. A past week that was never saved says so. |

@@ -54,6 +54,33 @@ function saveFailure(error: unknown) {
   return error.message;
 }
 
+/** `key` is a day's date, or WEEK_COPY_KEY for the whole week. */
+function messageFor(week: ScheduleWeekView, key: string) {
+  const day = week.days.find((item) => item.date === key);
+  return day ? formatScheduleDayMessage(day) : formatScheduleWeekMessage(week);
+}
+
+/**
+ * Safari only allows a copy that starts in the tap itself. So the clipboard is
+ * opened at once, and the text follows when the save is done.
+ */
+async function writeClipboard(text: string | Promise<string>) {
+  if (
+    typeof text !== 'string' &&
+    typeof ClipboardItem !== 'undefined' &&
+    'write' in navigator.clipboard
+  ) {
+    const blob = text.then(
+      (value) => new Blob([value], { type: 'text/plain' }),
+    );
+    // A browser that refused the copy no longer listens for a failed save.
+    blob.catch(() => undefined);
+    await navigator.clipboard.write([
+      new ClipboardItem({ 'text/plain': blob }),
+    ]);
+  } else await navigator.clipboard.writeText(await text);
+}
+
 /** Why a week that cannot be edited looks the way it does. */
 function readOnlyReason(week: ScheduleWeekView, isPast: boolean) {
   if (!isPast) return 'Only this week and next week can be edited.';
@@ -76,6 +103,8 @@ export function SchedulePage() {
   const [dirty, setDirty] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
   const [fallback, setFallback] = useState('');
+  // What to copy once the week is saved.
+  const [askToSaveFor, setAskToSaveFor] = useState('');
   const [editing, setEditing] = useState<{
     date: string;
     person: SchedulePerson;
@@ -192,8 +221,9 @@ export function SchedulePage() {
     );
   }
 
-  async function save() {
-    if (!week || saving) return;
+  /** The saved week, or null when it was not saved. */
+  async function save(): Promise<ScheduleWeekView | null> {
+    if (!week || saving) return null;
     const load = loads.current;
     setSaving(true);
     setError('');
@@ -212,10 +242,11 @@ export function SchedulePage() {
         })),
       });
       // A newer edit, or another week, is on screen by now: leave it there.
-      if (latestWeek.current !== week) return;
+      if (latestWeek.current !== week) return null;
       setWeek(saved);
       setDirty(false);
       setNotice('Schedule saved.');
+      return saved;
     } catch (caught) {
       // Once a week has been left, its edits are gone and "Save week" saves
       // whatever is open now.
@@ -224,23 +255,44 @@ export function SchedulePage() {
           ? `Your changes are still here. ${saveFailure(caught)}`
           : `The week of ${formatDate(week.weekStartDate)} was not saved. Open that week and make the changes again.`,
       );
+      return null;
     } finally {
       setSaving(false);
     }
   }
 
-  // `key` is a day's date, or WEEK_COPY_KEY for the whole week.
-  async function copyText(text: string, key: string) {
+  function copy(key: string) {
+    if (!week || saving) return;
+    // Staff must not get a plan that is not kept.
+    if (week.editable && (dirty || week.source !== 'SAVED')) {
+      setError('');
+      setAskToSaveFor(key);
+    } else void copyText(messageFor(week, key), key);
+  }
+  async function saveAndCopy() {
+    const key = askToSaveFor;
+    await copyText(
+      save().then((saved) => {
+        // The window stays open and shows why.
+        if (!saved) throw new Error('The week was not saved.');
+        // Closed before a blocked copy opens the next window.
+        setAskToSaveFor('');
+        return messageFor(saved, key);
+      }),
+      key,
+    );
+  }
+  async function copyText(text: string | Promise<string>, key: string) {
     try {
-      if (!navigator.clipboard?.writeText) throw new Error();
-      await navigator.clipboard.writeText(text);
+      await writeClipboard(text);
       setCopiedKey(key);
       window.setTimeout(
         () => setCopiedKey((current) => (current === key ? '' : current)),
         2000,
       );
     } catch {
-      setFallback(text);
+      // Empty when the save failed: the window already says so.
+      setFallback(await Promise.resolve(text).catch(() => ''));
     }
   }
 
@@ -314,10 +366,8 @@ export function SchedulePage() {
         </div>
         <div className="catalog-head-actions">
           <Button
-            onClick={() =>
-              week &&
-              void copyText(formatScheduleWeekMessage(week), WEEK_COPY_KEY)
-            }
+            busy={saving}
+            onClick={() => copy(WEEK_COPY_KEY)}
             disabled={!week}
           >
             {copiedKey === WEEK_COPY_KEY ? 'Copied' : 'Copy week'}
@@ -375,7 +425,7 @@ export function SchedulePage() {
           </Button>
         </Notice>
       )}
-      {error && (
+      {error && !askToSaveFor && (
         <Notice tone="danger" title="Schedule not saved">
           <p>{error}</p>
         </Notice>
@@ -475,12 +525,8 @@ export function SchedulePage() {
                           type="button"
                           className="schedule-cell is-copy"
                           aria-label={`${copied ? 'Copied' : 'Copy'} message for ${formatDay(day.date)}`}
-                          onClick={() =>
-                            void copyText(
-                              formatScheduleDayMessage(day),
-                              day.date,
-                            )
-                          }
+                          aria-disabled={saving || undefined}
+                          onClick={() => copy(day.date)}
                         >
                           {copied ? 'Copied' : 'Copy'}
                         </button>
@@ -517,6 +563,38 @@ export function SchedulePage() {
             setNoteDate('');
           }}
         />
+      )}
+      {askToSaveFor && (
+        <Dialog
+          title="Save and copy?"
+          description={`${
+            dirty
+              ? 'This week has changes that are not saved.'
+              : 'This week is not saved yet.'
+          } Save the whole week now, so the message you send matches the schedule.`}
+          busy={saving}
+          onClose={() => setAskToSaveFor('')}
+          actions={
+            <>
+              <Button onClick={() => setAskToSaveFor('')} disabled={saving}>
+                Cancel
+              </Button>
+              <Button
+                kind="primary"
+                busy={saving}
+                onClick={() => void saveAndCopy()}
+              >
+                {saving ? 'Saving…' : 'Save and copy'}
+              </Button>
+            </>
+          }
+        >
+          {error && (
+            <Notice tone="danger" title="Not saved or copied">
+              <p>{error}</p>
+            </Notice>
+          )}
+        </Dialog>
       )}
       {fallback && (
         <Dialog
