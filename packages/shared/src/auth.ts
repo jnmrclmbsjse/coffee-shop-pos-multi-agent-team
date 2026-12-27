@@ -3,6 +3,9 @@ export enum Role {
   STAFF = 'STAFF',
 }
 
+/** The `reason` on a 401 when the session's password or PIN was replaced. */
+export const CREDENTIALS_CHANGED = 'CREDENTIALS_CHANGED';
+
 export interface LoginRequest {
   username: string;
   password: string;

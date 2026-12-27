@@ -7,6 +7,9 @@ export interface AuthTokenPayload {
   username: string;
   role: Role;
   displayName?: string;
+  /** Missing from tokens issued before 28 December 2026. */
+  credentials?: string;
+  iat?: number;
 }
 
 export interface AuthenticatedRequest {
