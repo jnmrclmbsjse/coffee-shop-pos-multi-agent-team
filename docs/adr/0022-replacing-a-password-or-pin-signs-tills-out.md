@@ -28,7 +28,10 @@ that read (ADR 0011 amendment), so that reason is gone. The owner decided on
   administrator who made the change stays signed in, unless it is their own
   account.
 - A token from before this change has no mark. It ends when the account was
-  changed after the token was issued, so nobody is signed out by the release.
+  changed after the token was issued, so the release signs out only people whose
+  password or PIN was replaced after they signed in.
+- Going back to the old version makes ended sessions valid again until they
+  expire.
 
 ### Active cashier
 
@@ -38,6 +41,10 @@ that read (ADR 0011 amendment), so that reason is gone. The owner decided on
   stays signed in, and the selection log is not rewritten (ADR 0016 §6).
 - A new password alone does not end a selection.
 - An older selection has no mark. It stands until the account changes.
+- A till signed in with another account is not told about the change. It reads
+  the active cashier again when a new order or a void is saved without a cashier
+  although it shows a name, and when its page becomes visible again. There is no
+  polling. The first order after the change can therefore have no cashier.
 
 ## Consequences
 
