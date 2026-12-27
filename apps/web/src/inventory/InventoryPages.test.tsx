@@ -224,6 +224,32 @@ describe('inventory management pages', () => {
     ).toBeInTheDocument();
   });
 
+  it('ItemEditor_WithUnsavedEdits_AsksBeforeLeaving', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    fetchMock.mockImplementation(async (url) =>
+      new URL(String(url)).pathname === '/inventory/categories'
+        ? response(200, [category])
+        : response(200, item),
+    );
+    const user = userEvent.setup();
+    renderEditor(`/inventory/items/${item.id}/edit`);
+    const name = await screen.findByDisplayValue(item.name);
+    const cancel = () => user.click(screen.getByRole('link', { name: 'Cancel' }));
+
+    await user.type(name, 's');
+    await cancel();
+    expect(confirm).toHaveBeenCalledWith(
+      'Leave this stock item without saving? Your changes will be lost.',
+    );
+    expect(name).toHaveValue(`${item.name}s`);
+
+    await user.type(name, '{Backspace}');
+    await cancel();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(name).not.toBeInTheDocument();
+  });
+
   it('ItemDelete_WhenTapped_AsksFirst', async () => {
     fetchMock.mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname;

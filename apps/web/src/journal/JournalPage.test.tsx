@@ -8,7 +8,7 @@ import {
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { JournalPage } from './JournalPage';
 import { JournalApiError, type JournalLedgerDetail } from './api';
 
@@ -148,6 +148,8 @@ function renderJournal() {
 }
 
 describe('JournalPage', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   beforeEach(() => {
     vi.useRealTimers();
     Object.values(api).forEach((mock) => mock.mockReset());
@@ -546,9 +548,62 @@ describe('JournalPage', () => {
     ).toBeNull();
   });
 
+  it('BulkAdd_WithTypedAmounts_AsksBeforeLeaving', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    const chair = { ...rent, id: 'ledger-chair', name: 'Chair' };
+    renderPage({
+      ledgers: [rent, chair],
+      missingDays: [positiveSuggestionDay],
+    });
+    const user = userEvent.setup();
+    await screen.findByRole('heading', { name: 'Rent' });
+    const press = (name: string | RegExp) =>
+      user.click(screen.getByRole('button', { name }));
+    await press('Bulk add');
+    const amount = await waitFor(() => {
+      const input = document.getElementById(
+        `journal-bulk-amount-${positiveSuggestionDay.businessDate}`,
+      );
+      expect(input).toHaveValue('800.00');
+      return input as HTMLInputElement;
+    });
+
+    await press('Activity');
+    expect(confirm).not.toHaveBeenCalled();
+    await press('Bulk add');
+    const typed = await waitFor(() => {
+      const input = document.getElementById(amount.id) as HTMLInputElement;
+      expect(input).toHaveValue('800.00');
+      return input;
+    });
+    await user.type(typed, '{Backspace}5');
+
+    for (const name of ['Activity', /^Chair/, 'Add ledger']) {
+      confirm.mockClear();
+      await press(name);
+      expect(confirm).toHaveBeenCalledWith(
+        'Leave Bulk add without saving? The amounts you typed will be lost.',
+      );
+      expect(typed).toHaveValue('800.05');
+    }
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // The row's own ledger and tab lose nothing.
+    confirm.mockClear();
+    await press(/^Rent/);
+    await press('Bulk add');
+    expect(confirm).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    await press('Activity');
+    expect(typed).not.toBeInTheDocument();
+  });
+
   it('LedgerSwitch_WhenNextLedgerLoads_CarriesNoAmounts', async () => {
     const day = positiveSuggestionDay.businessDate;
     const chair = { ...rent, id: 'ledger-chair', name: 'Chair' };
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
     renderPage({ ledgers: [rent, chair] });
     api.getLedger.mockImplementation(async (id: string) =>
       id === chair.id ? { ...detail, ...chair } : detail,

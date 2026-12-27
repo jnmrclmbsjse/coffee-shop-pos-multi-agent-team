@@ -32,6 +32,7 @@ import { Loading, Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Switch, SwitchSetting } from '../ui/Switch';
+import { useLeaveWarning } from '../ui/use-leave-warning';
 import { PromotionBadge, StateBadge } from './components';
 import { formatCentsAsPesosInput, parsePesosToCents } from './money';
 import './catalog.css';
@@ -121,6 +122,8 @@ export function ProductEditorPage() {
   const isEditing = Boolean(id);
   const navigate = useNavigate();
   const [draft, setDraft] = useState<ProductDraft>(emptyDraft);
+  // What the server holds, to tell when there is something to lose.
+  const [saved, setSaved] = useState(draft);
   const [original, setOriginal] = useState<Product | null>(null);
   const [categories, setCategories] = useState<CatalogCategorySummary[]>([]);
   const [inventoryItems, setInventoryItems] = useState<InventoryItemOption[]>([]);
@@ -151,7 +154,9 @@ export function ProductEditorPage() {
         setInventoryItems(nextItems);
         if (product) {
           setOriginal(product);
-          setDraft(draftFromProduct(product));
+          const loaded = draftFromProduct(product);
+          setDraft(loaded);
+          setSaved(loaded);
           document.title = `Edit ${product.name} · UCM Coffee Studio`;
         } else {
           document.title = 'Create product · UCM Coffee Studio';
@@ -171,6 +176,11 @@ export function ProductEditorPage() {
       active = false;
     };
   }, [id]);
+
+  useLeaveWarning(
+    !loading && !saving && JSON.stringify(draft) !== JSON.stringify(saved),
+    'Leave this product without saving? Your changes will be lost.',
+  );
 
   const inventoryIds = new Set(inventoryItems.map((item) => item.id));
 
@@ -341,6 +351,10 @@ export function ProductEditorPage() {
     try {
       await removeSize(id, sizeToRemove.id);
       dropSize(sizeToRemove);
+      setSaved((current) => ({
+        ...current,
+        sizes: current.sizes.filter(({ key }) => key !== sizeToRemove.key),
+      }));
       setSizeToRemove(null);
     } catch (error) {
       setRemoveError(
@@ -371,6 +385,13 @@ export function ProductEditorPage() {
           lidInventoryItemId: size.lidInventoryItemId || null,
         })),
       );
+      // Only the order was sent. Typed names and prices are still unsaved.
+      setSaved((current) => ({
+        ...current,
+        sizes: next.flatMap(({ key }) =>
+          current.sizes.filter((size) => size.key === key),
+        ),
+      }));
       setOrderNotice('Size order saved.');
     } catch {
       setDraft((current) => ({ ...current, sizes: previous }));

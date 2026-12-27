@@ -256,6 +256,85 @@ describe('catalog management pages', () => {
     expect(screen.getByDisplayValue('Large')).toBeInTheDocument();
   });
 
+  it('ProductEditor_WithUnsavedEdits_AsksBeforeLeaving', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    fetchMock
+      .mockResolvedValueOnce(response(200, categories))
+      .mockResolvedValueOnce(response(200, inventoryItems));
+    const user = userEvent.setup();
+    renderEditor();
+    const name = await screen.findByLabelText(/^Product name/);
+    const cancel = () => user.click(screen.getByRole('link', { name: 'Cancel' }));
+
+    await user.type(name, 'Latte');
+    await cancel();
+    expect(confirm).toHaveBeenCalledWith(
+      'Leave this product without saving? Your changes will be lost.',
+    );
+    expect(name).toHaveValue('Latte');
+
+    // Back to how it was: nothing to lose, so nothing to ask.
+    await user.clear(name);
+    await cancel();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(name).not.toBeInTheDocument();
+  });
+
+  it('SizeOrder_WhenSaved_StillAsksAboutTypedPrices', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    const productId = '9bbf25dd-dfe1-449a-b613-86662980f6b1';
+    const size = {
+      priceCents: 14500,
+      active: true,
+      cupInventoryItemId: null,
+      lidInventoryItemId: null,
+    };
+    fetchMock
+      .mockResolvedValueOnce(response(200, categories))
+      .mockResolvedValueOnce(response(200, inventoryItems))
+      .mockResolvedValueOnce(
+        response(200, {
+          id: productId,
+          sku: 'LATTE',
+          name: 'Spanish Latte',
+          categoryId: categories[0]!.id,
+          category: categories[0]!,
+          packagingServings: 1,
+          active: true,
+          available: true,
+          variants: [
+            { ...size, id: 'size-regular', name: 'Regular', sortWeight: 10 },
+            { ...size, id: 'size-large', name: 'Large', sortWeight: 20 },
+          ],
+        }),
+      )
+      .mockResolvedValue(response(204));
+    const user = userEvent.setup();
+    renderEditor(`/catalog/products/${productId}/edit`);
+    const large = await screen.findByDisplayValue('Large');
+    const cancel = () => user.click(screen.getByRole('link', { name: 'Cancel' }));
+    const move = async (key: string) => {
+      document
+        .querySelector<HTMLButtonElement>('[data-size-handle="size-large"]')!
+        .focus();
+      await user.keyboard(key);
+      await screen.findByText('Size order saved.');
+    };
+
+    await user.type(large, 'r');
+    await move(' {ArrowUp}');
+    await cancel();
+    expect(confirm).toHaveBeenCalledTimes(1);
+
+    // With the typing undone, only the saved order is left.
+    await user.type(screen.getByDisplayValue('Larger'), '{Backspace}');
+    await cancel();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.queryByDisplayValue('Large')).not.toBeInTheDocument();
+  });
+
   it('SizeDelete_WhenSaved_AsksFirst', async () => {
     const productId = '9bbf25dd-dfe1-449a-b613-86662980f6b1';
     const size = {

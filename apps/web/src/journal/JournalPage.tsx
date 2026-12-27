@@ -17,6 +17,7 @@ import { Loading, Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Tabs, useTab } from '../ui/Tabs';
+import { confirmLeave } from '../ui/use-leave-warning';
 import {
   deleteJournalDeposit,
   deleteJournalWithdrawal,
@@ -288,7 +289,11 @@ export function JournalPage() {
             )}
             <Button
               kind="primary"
-              onClick={() => openWindow(() => setLedgerWindow({ ledger: null }))}
+              onClick={() => {
+                // A new ledger takes the page, and Bulk add with it.
+                if (confirmLeave())
+                  openWindow(() => setLedgerWindow({ ledger: null }));
+              }}
             >
               <Icon name="plus" />
               Add ledger
@@ -342,6 +347,8 @@ export function JournalPage() {
                   }
                   key={ledger.id}
                   onClick={() => {
+                    if (ledger.id !== selectedLedgerId && !confirmLeave())
+                      return;
                     setNotice('');
                     setRefreshFailed(false);
                     setSelectedLedgerId(ledger.id);
@@ -416,7 +423,9 @@ export function JournalPage() {
                     { value: 'bulk', label: 'Bulk add' },
                   ]}
                   value={tab}
-                  onChange={setTab}
+                  onChange={(next) => {
+                    if (next === tab || confirmLeave()) setTab(next);
+                  }}
                 />
 
                 {tab === 'bulk' ? (

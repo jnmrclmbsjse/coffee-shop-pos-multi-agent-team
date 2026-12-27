@@ -17,6 +17,7 @@ import { EmptyState } from '../ui/DataTable';
 import { formatDate, formatMoney } from '../ui/format';
 import { Loading, Notice } from '../ui/Notice';
 import { Panel } from '../ui/Panel';
+import { useLeaveWarning } from '../ui/use-leave-warning';
 import {
   JournalApiError,
   createJournalDepositsBulk,
@@ -182,6 +183,10 @@ export function BulkAddPanel({
   const [conflict, setConflict] = useState('');
   const [saving, setSaving] = useState(false);
   const selectAllRef = useRef<HTMLInputElement>(null);
+  useLeaveWarning(
+    !saving && Object.values(rows).some((row) => row.dirty),
+    'Leave Bulk add without saving? The amounts you typed will be lost.',
+  );
 
   useEffect(() => {
     setRows((current) => mergeRowStates(days ?? [], current));

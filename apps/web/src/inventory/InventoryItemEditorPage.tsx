@@ -19,6 +19,7 @@ import { Loading, Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { SwitchSetting } from '../ui/Switch';
+import { useLeaveWarning } from '../ui/use-leave-warning';
 import {
   createInventoryItem,
   deleteInventoryItem,
@@ -248,6 +249,15 @@ export function InventoryItemEditorPage() {
       active = false;
     };
   }, [id]);
+
+  const saved = original ? draftFromItem(original) : EMPTY_ITEM;
+  useLeaveWarning(
+    !loading &&
+      !saving &&
+      !deleting &&
+      JSON.stringify(draft) !== JSON.stringify(saved),
+    'Leave this stock item without saving? Your changes will be lost.',
+  );
 
   function setField<K extends keyof ItemDraft>(key: K, value: ItemDraft[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
