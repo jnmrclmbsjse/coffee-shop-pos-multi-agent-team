@@ -7,6 +7,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { createPortal } from 'react-dom';
 
 const FOCUSABLE =
   'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href]';
@@ -33,11 +34,54 @@ export function trapDialogFocus(event: KeyboardEvent<HTMLElement>) {
 }
 
 /**
+ * Safari does not focus a tapped button, so document.activeElement cannot name
+ * the opener there. Remember the last control pressed instead.
+ */
+let lastPressed: HTMLElement | null = null;
+document.addEventListener(
+  'pointerdown',
+  (event) => {
+    lastPressed =
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>(FOCUSABLE)
+        : null;
+  },
+  true,
+);
+document.addEventListener('keydown', () => (lastPressed = null), true);
+
+function findOpener(): HTMLElement | null {
+  const active = document.activeElement as HTMLElement | null;
+  if (lastPressed && (!active || active.contains(lastPressed))) {
+    return lastPressed;
+  }
+  return active;
+}
+
+let openWindows = 0;
+let pageOverflow = '';
+
+/** Counts windows, so closing several at once still frees the page. */
+function lockPageScroll() {
+  if (openWindows === 0) {
+    pageOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+  openWindows += 1;
+  return () => {
+    openWindows -= 1;
+    if (openWindows === 0) document.body.style.overflow = pageOverflow;
+  };
+}
+
+/**
  * The one window. Render it only while it is open: it takes focus when it
  * mounts and gives it back to the opener when it unmounts.
  *
  * Focus starts on the heading unless `initialFocusRef` names a field. The POS
  * keeps the default, so the on-screen keyboard does not cover the window.
+ *
+ * One window may open another, even from inside its form.
  */
 export function Dialog({
   title,
@@ -65,7 +109,7 @@ export function Dialog({
   initialFocusRef?: RefObject<HTMLElement | null>;
   /** Only when the opener is gone by the time the window closes. */
   returnFocusRef?: RefObject<HTMLElement | null>;
-  /** While saving, Esc and the close button do nothing. */
+  /** While saving, Esc, the close button and a second send do nothing. */
   busy?: boolean;
   wide?: boolean;
   role?: 'dialog' | 'alertdialog';
@@ -75,12 +119,11 @@ export function Dialog({
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
+    const opener = findOpener();
     (initialFocusRef?.current ?? headingRef.current)?.focus();
-    const { overflow } = document.body.style;
-    document.body.style.overflow = 'hidden';
+    const unlockPageScroll = lockPageScroll();
     return () => {
-      document.body.style.overflow = overflow;
+      unlockPageScroll();
       const target = returnFocusRef?.current ?? opener;
       if (target?.isConnected) target.focus();
     };
@@ -101,18 +144,27 @@ export function Dialog({
     </>
   );
 
-  return (
-    <div className="ui-dialog-backdrop">
+  return createPortal(
+    <div
+      className="ui-dialog-backdrop"
+      onMouseDown={(event) => {
+        // A press outside must not take focus out of the window.
+        if (event.target === event.currentTarget) event.preventDefault();
+      }}
+    >
       <section
         className={`ui-dialog${wide ? ' is-wide' : ''}`}
         role={role}
         aria-modal="true"
+        tabIndex={-1}
         aria-labelledby={`${id}-title`}
         aria-describedby={description ? `${id}-description` : undefined}
         aria-busy={busy || undefined}
         onKeyDown={(event) => {
+          // React events pass through a portal, so stop them reaching the
+          // window or page behind.
+          event.stopPropagation();
           if (event.key === 'Escape') {
-            event.stopPropagation();
             if (!busy) onClose();
           } else {
             trapDialogFocus(event);
@@ -141,13 +193,22 @@ export function Dialog({
           </button>
         </header>
         {onSubmit ? (
-          <form noValidate onSubmit={onSubmit}>
+          <form
+            noValidate
+            onSubmit={(event) => {
+              event.stopPropagation();
+              if (busy) event.preventDefault();
+              else onSubmit(event);
+            }}
+          >
             {content}
           </form>
         ) : (
           content
         )}
       </section>
-    </div>
+    </div>,
+    // Inside the POS frame, so POS windows keep their POS sizes.
+    document.querySelector('.staff-inventory-shell') ?? document.body,
   );
 }

@@ -5,6 +5,7 @@ export interface FieldControlProps {
   className: string;
   'aria-describedby': string | undefined;
   'aria-invalid': true | undefined;
+  'aria-required': true | undefined;
 }
 
 /** A visible label, the control, then help and error text tied to it. */
@@ -45,6 +46,7 @@ export function Field({
         className: 'ui-control',
         'aria-describedby': describedBy,
         'aria-invalid': error ? true : undefined,
+        'aria-required': required || undefined,
       })}
       {help && (
         <p className="ui-field-help" id={helpId}>

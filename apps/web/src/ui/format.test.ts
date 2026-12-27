@@ -31,6 +31,7 @@ describe('formats', () => {
     ['2026-09-01', '1 Sep 2026', 'Tue 1 Sep'],
     ['not a date', 'not a date', 'not a date'],
     ['2026-13-40', '2026-13-40', '2026-13-40'],
+    ['2026-02-31', '2026-02-31', '2026-02-31'],
   ])('FormatDate_For%s_MatchesContract', (value, date, day) => {
     expect(formatDate(value)).toBe(date);
     expect(formatDay(value)).toBe(day);
