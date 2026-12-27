@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DashboardPage } from './DashboardPage';
 import { ReportsPage } from './ReportsPage';
 
+vi.mock('../dashboard/AttentionPanel', () => ({
+  AttentionPanel: () => 'Owner alerts',
+}));
+
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status: 200,
@@ -148,6 +152,7 @@ describe('reporting pages', () => {
     expect(
       await screen.findByRole('heading', { name: 'Current trading day' }),
     ).toBeInTheDocument();
+    expect(screen.getByText('Owner alerts')).toBeInTheDocument();
     expect(screen.getByText('July 25, 2026')).toBeInTheDocument();
     expect(screen.getAllByText('₱30,240.00')).not.toHaveLength(0);
     expect(screen.getByText('143 sold')).toBeInTheDocument();
