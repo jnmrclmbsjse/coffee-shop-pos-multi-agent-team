@@ -27,8 +27,92 @@ source "$(dirname "${BASH_SOURCE[0]}")/dependency-utils.sh"
 # Export both in your shell profile; scripts select the right one per role.
 : "${GH_TOKEN_HUMAN:=$(gh auth token 2>/dev/null || true)}"
 
-as_dev()   { export GH_TOKEN="${GH_TOKEN_DEV:?GH_TOKEN_DEV not set}"; }
-as_human() { export GH_TOKEN="${GH_TOKEN_HUMAN:?GH_TOKEN_HUMAN not set}"; }
+use_human_token() { export GH_TOKEN="${GH_TOKEN_HUMAN:?GH_TOKEN_HUMAN not set}"; }
+
+as_dev()   { export GH_TOKEN="${GH_TOKEN_DEV:?GH_TOKEN_DEV not set}"; require_trusted_board; }
+as_human() { use_human_token; require_trusted_board; }
+
+# Agents act on what the board says, so only these accounts may write on it.
+# Both lists are separated by spaces, commas or newlines; override them by env.
+#   TRUSTED_GH_LOGINS  accounts whose content agents may read
+#   TRUSTED_GH_ITEMS   single items the owner has read and accepted, for content
+#                      GitHub cannot delete (pull requests, reviews). An entry is
+#                      URL@last-updated, so an item edited later is refused again
+: "${TRUSTED_GH_LOGINS:=jnmrclmbsjse jnmrclmbsjse-dev-bot}"
+: "${TRUSTED_GH_ITEMS:=}"
+
+# The poller's kill switch. A refusal sets it, so the poller stops even when a
+# nested script was refused and the outer agent still exited 0.
+: "${POLL_STOP_FILE:=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.poll-stop}"
+
+# Outside the codes the wrappers, `gh` and `timeout` use (gh uses 4 itself).
+UNTRUSTED_BOARD_RC=40
+
+# untrusted_board_content: print "login<TAB>url@last-updated" for everything on the board
+# from outside the two lists. Returns non-zero if any part could not be read, so
+# a caller can never mistake "GitHub did not answer" for "nothing found".
+#
+# The whole board is checked, closed items included, because agents follow links
+# to parent stories, sub-tasks and pull requests.
+untrusted_board_content() {
+  local repo="repos/{owner}/{repo}" rows="" part path
+  for path in "issues?state=all&per_page=100" "issues/comments?per_page=100" \
+              "pulls/comments?per_page=100" "comments?per_page=100"; do
+    part="$(gh api --paginate "$repo/$path" \
+      -q '.[] | [(.user.login // "ghost"), "\(.html_url)@\(.updated_at)"] | @tsv')" || return 1
+    rows+="$part"$'\n'
+  done
+  # A pull request with more reviews than one page holds is reported, not skipped.
+  part="$(gh api graphql --paginate -F owner='{owner}' -F repo='{repo}' -f query='
+    query($owner: String!, $repo: String!, $endCursor: String) {
+      repository(owner: $owner, name: $repo) {
+        pullRequests(first: 100, after: $endCursor) {
+          pageInfo { hasNextPage endCursor }
+          nodes { url updatedAt reviews(first: 100) {
+            pageInfo { hasNextPage } nodes { url updatedAt author { login } } } }
+        }
+      }
+    }' -q '.data.repository.pullRequests.nodes[]
+      | (.reviews.nodes[] | [(.author.login // "ghost"), "\(.url)@\(.updatedAt)"]),
+        (select(.reviews.pageInfo.hasNextPage) | ["over-100-reviews", "\(.url)@\(.updatedAt)"])
+      | @tsv')" || return 1
+  rows+="$part"$'\n'
+  awk -F '\t' \
+    -v logins="$(tr ',\n' '  ' <<<"$TRUSTED_GH_LOGINS")" \
+    -v items="$(tr ',\n' '  ' <<<"$TRUSTED_GH_ITEMS")" '
+    BEGIN {
+      n = split(tolower(logins), t, /[ \t]+/); for (i = 1; i <= n; i++) if (t[i] != "") login[t[i]] = 1
+      n = split(items, u, /[ \t]+/); for (i = 1; i <= n; i++) if (u[i] != "") item[u[i]] = 1
+    }
+    NF && !(tolower($1) in login) && !($2 in item)' <<<"$rows"
+}
+
+# board_is_trusted: false, with the reason on stderr and the kill switch set,
+# when an outsider has written on the board or that could not be checked.
+board_is_trusted() {
+  local found try
+  for try in 1 2 3; do
+    if found="$(untrusted_board_content)"; then
+      [[ -z "$found" ]] && return 0
+      touch "$POLL_STOP_FILE"
+      echo "UNTRUSTED_BOARD: content from accounts outside TRUSTED_GH_LOGINS. Refusing to start an agent." >&2
+      printf '%s\n' "$found" | head -20 >&2
+      echo "Delete each item on GitHub. If GitHub cannot delete it, read it, then add its full entry above (URL@date) to TRUSTED_GH_ITEMS." >&2
+      return 1
+    fi
+    (( try < 3 )) && sleep "${BOARD_RETRY_DELAY:-10}"
+  done
+  touch "$POLL_STOP_FILE"
+  echo "UNTRUSTED_BOARD: GitHub did not answer, so the board could not be checked. Refusing to start an agent." >&2
+  return 1
+}
+
+# require_trusted_board: called from as_dev/as_human because every lane runs one
+# of them in its own shell; inside render() an exit would only leave the $(...)
+# subshell and the agent would still launch.
+require_trusted_board() {
+  board_is_trusted || exit "$UNTRUSTED_BOARD_RC"
+}
 
 prompt_sha() {
   git rev-parse --short HEAD -- "$PROMPTS_DIR" 2>/dev/null || echo "nogit"
