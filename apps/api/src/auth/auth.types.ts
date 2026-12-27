@@ -1,4 +1,6 @@
 import type { AuthenticatedUser, Role } from '@coffee-shop/shared';
+import { KNOWN_DEVICE_COOKIE_NAME } from './auth.constants';
+import { readCookie } from './cookies';
 
 export interface AuthTokenPayload {
   sub: string;
@@ -16,6 +18,19 @@ export interface AuthenticatedRequest {
   user?: AuthenticatedUser;
 }
 
-export function addressOf(request: AuthenticatedRequest): string {
-  return request.ip ?? 'unknown';
+/** Where a sign-in attempt comes from. */
+export interface SignInClient {
+  address: string;
+  /** The signed marker of a browser that has signed in before. */
+  knownDeviceToken: string | null;
+}
+
+export function clientOf(request: AuthenticatedRequest): SignInClient {
+  return {
+    address: request.ip ?? 'unknown',
+    knownDeviceToken: readCookie(
+      request.headers.cookie,
+      KNOWN_DEVICE_COOKIE_NAME,
+    ),
+  };
 }

@@ -14,25 +14,34 @@ import { RolesGuard } from './roles.guard';
 
 type Class = { new (...args: never[]): object; prototype: object };
 
-function controllersOf(module: unknown, seen = new Set<unknown>()): Class[] {
+async function controllersOf(
+  imported: unknown,
+  seen = new Set<unknown>(),
+): Promise<Class[]> {
+  const module = await imported;
   const target =
     typeof module === 'object' && module !== null && 'module' in module
-      ? (module as { module: unknown }).module
+      ? module.module
       : module;
-  if (typeof target !== 'function' || seen.has(target)) return [];
+  if (typeof target === 'object' && target !== null && 'forwardRef' in target) {
+    return controllersOf((target as { forwardRef(): unknown }).forwardRef(), seen);
+  }
+  if (typeof target !== 'function') {
+    throw new Error('This test cannot read one of the imported modules');
+  }
+  if (seen.has(target)) return [];
   seen.add(target);
   const read = (key: string) =>
     (Reflect.getMetadata(key, target) as unknown[] | undefined) ?? [];
-  return [
-    ...(read(MODULE_METADATA.CONTROLLERS) as Class[]),
-    ...read(MODULE_METADATA.IMPORTS).flatMap((imported) =>
-      controllersOf(imported, seen),
-    ),
-  ];
+  const controllers = [...(read(MODULE_METADATA.CONTROLLERS) as Class[])];
+  for (const next of read(MODULE_METADATA.IMPORTS)) {
+    controllers.push(...(await controllersOf(next, seen)));
+  }
+  return controllers;
 }
 
-const routes = controllersOf(AppModule).flatMap((controller) =>
-  Object.getOwnPropertyNames(controller.prototype).flatMap((name) => {
+function routesOf(controller: Class) {
+  return Object.getOwnPropertyNames(controller.prototype).flatMap((name) => {
     const handler = (controller.prototype as Record<string, unknown>)[name];
     if (typeof handler !== 'function' || name === 'constructor') return [];
     const method = Reflect.getMetadata(METHOD_METADATA, handler) as
@@ -55,8 +64,8 @@ const routes = controllersOf(AppModule).flatMap((controller) =>
       Reflect.getMetadata(ROLES_KEY, controller) ??
       []) as Role[];
     return [{ route: `${RequestMethod[method]} ${path}`, guards, roles }];
-  }),
-);
+  });
+}
 
 /** Open to anyone, because no session exists yet or none is needed. */
 const PUBLIC = [
@@ -109,6 +118,12 @@ const STAFF = [
 ];
 
 describe('Route access', () => {
+  let routes: ReturnType<typeof routesOf>;
+
+  beforeAll(async () => {
+    routes = (await controllersOf(AppModule)).flatMap(routesOf);
+  });
+
   it('opens only the listed routes to visitors who are not signed in', () => {
     const open = routes
       .filter(

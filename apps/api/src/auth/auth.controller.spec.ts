@@ -6,6 +6,7 @@ import {
   AUTH_COOKIE_MAX_AGE_MS,
   AUTH_COOKIE_NAME,
   DEVICE_ID_REQUIRED_MESSAGE,
+  KNOWN_DEVICE_COOKIE_NAME,
   PASSWORD_REQUIRED_MESSAGE,
   USERNAME_REQUIRED_MESSAGE,
 } from './auth.constants';
@@ -13,6 +14,7 @@ import type { AuthenticatedRequest } from './auth.types';
 import { AuthController } from './auth.controller';
 import type { AuthService } from './auth.service';
 
+const CLIENT = { address: '203.0.113.9', knownDeviceToken: null };
 const request: AuthenticatedRequest = { headers: {}, ip: '203.0.113.9' };
 
 describe('AuthController', () => {
@@ -25,6 +27,7 @@ describe('AuthController', () => {
       },
     },
     token: 'signed-token',
+    knownDeviceToken: 'device-token',
   });
   const staffPasswordLogin = jest.fn().mockResolvedValue({
     response: {
@@ -36,6 +39,7 @@ describe('AuthController', () => {
       },
     },
     token: 'staff-token',
+    knownDeviceToken: 'device-token',
   });
   const staffPinLogin = jest.fn().mockResolvedValue({
     response: {
@@ -47,6 +51,7 @@ describe('AuthController', () => {
       },
     },
     token: 'staff-token',
+    knownDeviceToken: 'device-token',
   });
   const withLinkedStaffMember = jest.fn(
     async (user: { role: Role }) => ({
@@ -168,7 +173,7 @@ describe('AuthController', () => {
       response,
     );
 
-    expect(login).toHaveBeenCalledWith(' admin ', ' exact password ', '203.0.113.9');
+    expect(login).toHaveBeenCalledWith(' admin ', ' exact password ', CLIENT);
     expect(cookie).toHaveBeenCalledWith(AUTH_COOKIE_NAME, 'signed-token', {
       httpOnly: true,
       secure: true,
@@ -185,6 +190,80 @@ describe('AuthController', () => {
     });
     expect(staffPasswordLogin).not.toHaveBeenCalled();
     expect(staffPinLogin).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'administrator',
+      'signed-token',
+      () =>
+        controller.login(
+          { username: 'admin', password: 'password' },
+          request,
+          response,
+        ),
+    ],
+    [
+      'staff password',
+      'staff-token',
+      () =>
+        controller.staffPasswordLogin(
+          { username: 'staff', password: 'password', deviceId: 'device-1' },
+          request,
+          response,
+        ),
+    ],
+    [
+      'staff PIN',
+      'staff-token',
+      () =>
+        controller.staffPinLogin(
+          { staffId: 'staff-id', pin: '1234', deviceId: 'device-1' },
+          request,
+          response,
+        ),
+    ],
+  ])(
+    'sets the session and known-device cookies after %s login',
+    async (_method, token, signIn) => {
+      await signIn();
+
+      const shared = {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'lax',
+        path: '/',
+      };
+      expect(cookie.mock.calls).toEqual([
+        [AUTH_COOKIE_NAME, token, { ...shared, maxAge: AUTH_COOKIE_MAX_AGE_MS }],
+        [
+          KNOWN_DEVICE_COOKIE_NAME,
+          'device-token',
+          { ...shared, maxAge: 400 * 24 * 60 * 60 * 1000 },
+        ],
+      ]);
+    },
+  );
+
+  it('keeps the known-device cookie on logout', () => {
+    controller.logout(response);
+
+    expect(clearCookie.mock.calls.map(([name]) => name)).toEqual([
+      AUTH_COOKIE_NAME,
+    ]);
+  });
+
+  it('passes the known-device cookie on to the service', async () => {
+    await controller.login(
+      { username: 'admin', password: 'password' },
+      { ...request, headers: { cookie: `${KNOWN_DEVICE_COOKIE_NAME}=marker` } },
+      response,
+    );
+
+    expect(login).toHaveBeenCalledWith('admin', 'password', {
+      ...CLIENT,
+      knownDeviceToken: 'marker',
+    });
   });
 
   it.each([undefined, null, {}, { username: '   ', password: 'password' }])(
@@ -210,7 +289,7 @@ describe('AuthController', () => {
   it('does not trim password spaces', async () => {
     await controller.login({ username: 'admin', password: '   ' }, request, response);
 
-    expect(login).toHaveBeenCalledWith('admin', '   ', '203.0.113.9');
+    expect(login).toHaveBeenCalledWith('admin', '   ', CLIENT);
   });
 
   it('forces Secure when cross-site cookies are enabled', async () => {
@@ -248,7 +327,7 @@ describe('AuthController', () => {
       ' staff ',
       ' exact password ',
       'device-1',
-      '203.0.113.9',
+      CLIENT,
     );
     expect(cookie).toHaveBeenCalledWith(AUTH_COOKIE_NAME, 'staff-token', {
       httpOnly: true,
@@ -275,7 +354,7 @@ describe('AuthController', () => {
       'staff-id',
       '1234',
       'device-1',
-      '203.0.113.9',
+      CLIENT,
     );
     expect(cookie).toHaveBeenCalledWith(
       AUTH_COOKIE_NAME,
@@ -303,7 +382,7 @@ describe('AuthController', () => {
       '',
       '',
       'device-1',
-      '203.0.113.9',
+      CLIENT,
     );
   });
 });

@@ -124,7 +124,9 @@ The SPA is built with `VITE_API_URL=/api` (a **relative** path, not baked to any
 absolute host). This removes CORS entirely and lets the `ucm_admin_session`
 auth cookie stay `SameSite=Lax; Secure; HttpOnly` — the strongest posture
 achievable without extra work. Cross-origin (`SameSite=None`) is only needed if
-SPA and API ever live on different hosts — avoid that scenario if possible.
+SPA and API ever live on different hosts: avoid that scenario if possible. It
+would also need a change in `apps/api/src/auth/cross-site.ts`, which refuses
+changes sent from another site.
 
 **SPA cache rule:** nginx sends `Cache-Control: no-cache` on `index.html`,
 including when a client-side deep link falls back to that entry document. The
@@ -162,8 +164,21 @@ At deploy time, the EC2 instance renders these into the compose env file by
 reading SSM (see `deploy.yml` §5). The seed creates the first administrator and
 the first staff account, and runs **once**, on an empty database. In production
 it refuses to run when any account exists, because it would reset those
-accounts' passwords and could open a business day. Add staff accounts and
-replace their passwords and PINs on the Staff page (ADR 0012, ADR 0016).
+accounts' passwords and could open a business day. A run that fails changes
+nothing and can be repeated. Add staff accounts and replace their passwords and
+PINs on the Staff page (ADR 0012, ADR 0016).
+
+To replace a lost **administrator** password, run this on the server as root, in
+`/opt/coffee-shop-pos`. It asks for the new password (at least 12
+characters) without showing it:
+
+```bash
+bash -c 'IFS= read -rsp "New password: " P; printf %s "$P" | docker compose exec -T api node dist/reset-admin-password.js "$1"' reset ADMIN_USERNAME
+```
+
+It does not end sessions that are already open (ADR 0016 §7), and it does not
+lift a block after too many wrong passwords. Wait up to 15 minutes, or lift all
+blocks at once with `docker compose restart api nginx`.
 
 ---
 

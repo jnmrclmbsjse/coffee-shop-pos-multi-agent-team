@@ -131,7 +131,7 @@ describe('SalesController', () => {
       '9e55c455-879c-4ea8-8365-433e0e2cf4a3',
       '1234',
       request.user.id,
-      '203.0.113.9',
+      { address: '203.0.113.9', knownDeviceToken: null },
     );
     expect(request.headers.cookie).toBe(
       'ucm_admin_session=unchanged-session-token',

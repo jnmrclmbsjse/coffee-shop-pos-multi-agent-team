@@ -1,8 +1,16 @@
 import type { ConfigService } from '@nestjs/config';
-import { AuthAttemptThrottleService } from './auth-attempt-throttle.service';
+import {
+  AuthAttemptThrottleService,
+  type AttemptOrigin,
+} from './auth-attempt-throttle.service';
 
 const ACCOUNT = 'user:owner';
 const SHOP = '203.0.113.9';
+const TILL: AttemptOrigin = { address: SHOP, knownDeviceId: 'till' };
+
+function stranger(address = SHOP): AttemptOrigin {
+  return { address, knownDeviceId: null };
+}
 
 function throttle(values: Record<string, string> = {}) {
   return new AuthAttemptThrottleService({
@@ -13,14 +21,21 @@ function throttle(values: Record<string, string> = {}) {
 function guess(
   service: AuthAttemptThrottleService,
   times: number,
-  address: string | ((attempt: number) => string) = SHOP,
+  origin: AttemptOrigin | ((attempt: number) => AttemptOrigin) = stranger(),
 ): Array<number | null> {
   return Array.from({ length: times }, (_, attempt) =>
     service.begin(
       ACCOUNT,
-      typeof address === 'string' ? address : address(attempt),
+      typeof origin === 'function' ? origin(attempt) : origin,
     ),
   );
+}
+
+/** Sixty guesses, each from another address: enough to block the account. */
+function attackFromEverywhere(
+  service: AuthAttemptThrottleService,
+): Array<number | null> {
+  return guess(service, 60, (attempt) => stranger(`198.51.100.${attempt}`));
 }
 
 describe('AuthAttemptThrottleService', () => {
@@ -49,7 +64,7 @@ describe('AuthAttemptThrottleService', () => {
     const waits: number[] = [];
 
     for (let round = 0; round < 8; round += 1) {
-      const wait = guess(service, 6, SHOP).at(-1)!;
+      const wait = guess(service, 6).at(-1)!;
       waits.push(wait);
       jest.advanceTimersByTime(wait * 1000);
     }
@@ -67,36 +82,81 @@ describe('AuthAttemptThrottleService', () => {
 
   it('starts again after a correct sign-in', () => {
     const service = throttle();
-    for (let day = 0; day < 40; day += 1) {
-      expect(guess(service, 4)).toEqual([null, null, null, null]);
-      service.succeeded(ACCOUNT, SHOP);
+    guess(service, 4);
+    service.succeeded(ACCOUNT, stranger());
+
+    expect(guess(service, 4)).toEqual([null, null, null, null]);
+  });
+
+  it('never blocks a till where people mistype a few times before each sign-in', () => {
+    const service = throttle();
+    for (let signIn = 0; signIn < 40; signIn += 1) {
+      expect(guess(service, 4, TILL)).toEqual([null, null, null, null]);
+      service.succeeded(ACCOUNT, TILL);
     }
   });
 
   it('limits guesses spread over many addresses', () => {
     const service = throttle();
-    const results = guess(service, 60, (attempt) => `198.51.100.${attempt}`);
+    const results = attackFromEverywhere(service);
 
     expect(results.filter((wait) => wait === null)).toHaveLength(50);
     expect(results.at(-1)).toBe(30);
   });
 
-  it('lets the shop sign in while others guess from elsewhere', () => {
+  it('lets a known device sign in while others guess from many addresses', () => {
     const service = throttle();
-    service.begin(ACCOUNT, SHOP);
-    service.succeeded(ACCOUNT, SHOP);
-    guess(service, 60, (attempt) => `198.51.100.${attempt}`);
+    attackFromEverywhere(service);
 
-    expect(guess(service, 1, '192.0.2.1')).toEqual([30]);
-    expect(guess(service, 1, SHOP)).toEqual([null]);
+    expect(guess(service, 1, stranger('192.0.2.1'))).toEqual([30]);
+    expect(guess(service, 1, TILL)).toEqual([null]);
   });
 
-  it('still limits guesses from an address that has signed in before', () => {
+  it("lets a known device sign in while someone guesses from the shop's own address", () => {
     const service = throttle();
-    service.begin(ACCOUNT, SHOP);
-    service.succeeded(ACCOUNT, SHOP);
 
     expect(guess(service, 6).at(-1)).toBe(30);
+    expect(guess(service, 1, TILL)).toEqual([null]);
+  });
+
+  it('still limits guesses made on a known device', () => {
+    const service = throttle();
+
+    expect(guess(service, 6, TILL)).toEqual([null, null, null, null, null, 30]);
+    // Moving to another network does not give it a new allowance.
+    expect(
+      guess(service, 1, { ...TILL, address: '192.0.2.1' }),
+    ).toEqual([30]);
+    expect(guess(service, 1, { ...TILL, knownDeviceId: 'office' })).toEqual([
+      null,
+    ]);
+  });
+
+  it('does not let sign-ins on a known device make room for guesses elsewhere', () => {
+    const service = throttle();
+    guess(service, 49, (attempt) => stranger(`198.51.100.${attempt}`));
+    for (let signIn = 0; signIn < 10; signIn += 1) {
+      service.begin(ACCOUNT, TILL);
+      service.succeeded(ACCOUNT, TILL);
+    }
+
+    expect(guess(service, 1, stranger('192.0.2.1'))).toEqual([null]);
+    expect(guess(service, 1, stranger('192.0.2.2'))).toEqual([30]);
+  });
+
+  it('clears every block on one account when it is forgotten', () => {
+    const service = throttle();
+    attackFromEverywhere(service);
+    guess(service, 5);
+    guess(service, 5, TILL);
+    for (let n = 0; n < 5; n += 1) service.begin('user:owner2', stranger());
+
+    service.forget(ACCOUNT);
+
+    expect(guess(service, 1)).toEqual([null]);
+    expect(guess(service, 1, TILL)).toEqual([null]);
+    expect(guess(service, 1, stranger('198.51.100.1'))).toEqual([null]);
+    expect(service.begin('user:owner2', stranger())).toBe(30);
   });
 
   it.each([
@@ -105,7 +165,7 @@ describe('AuthAttemptThrottleService', () => {
   ])('counts %s and %s as one home connection', (first, second) => {
     const service = throttle();
     const results = guess(service, 6, (attempt) =>
-      attempt % 2 === 0 ? first : second,
+      stranger(attempt % 2 === 0 ? first : second),
     );
 
     expect(results.at(-1)).toBe(30);
@@ -113,9 +173,9 @@ describe('AuthAttemptThrottleService', () => {
 
   it('keeps separate IPv6 networks apart', () => {
     const service = throttle();
-    guess(service, 5, '2001:db8:1:2::1');
+    guess(service, 5, stranger('2001:db8:1:2::1'));
 
-    expect(guess(service, 1, '2001:db8:1:3::1')).toEqual([null]);
+    expect(guess(service, 1, stranger('2001:db8:1:3::1'))).toEqual([null]);
   });
 
   it('drops the least recently used counter when full', () => {
@@ -123,13 +183,26 @@ describe('AuthAttemptThrottleService', () => {
       AUTH_THROTTLE_MAX_FAILURES: '2',
       AUTH_THROTTLE_MAX_BUCKETS: '4',
     });
-    service.begin('user:a', SHOP);
-    service.begin('user:b', SHOP);
-    service.begin('user:a', SHOP);
-    service.begin('user:c', SHOP);
+    service.begin('user:a', stranger());
+    service.begin('user:b', stranger());
+    service.begin('user:a', stranger());
+    service.begin('user:c', stranger());
 
-    expect(service.begin('user:a', SHOP)).toBe(30);
-    expect(service.begin('user:b', SHOP)).toBeNull();
+    expect(service.begin('user:a', stranger())).toBe(30);
+    expect(service.begin('user:b', stranger())).toBeNull();
+  });
+
+  it('keeps a real account blocked when invented usernames fill the memory', () => {
+    const service = throttle({ AUTH_THROTTLE_MAX_BUCKETS: '6' });
+    guess(service, 5);
+    for (let n = 0; n < 20; n += 1) {
+      service.begin(
+        service.keyForUnknown('password', `invented-${n}`),
+        stranger(),
+      );
+    }
+
+    expect(guess(service, 1)).toEqual([30]);
   });
 
   it('rejects invalid throttle configuration', () => {

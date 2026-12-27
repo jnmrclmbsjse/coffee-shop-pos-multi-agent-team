@@ -15,7 +15,7 @@ import {
   type ActiveCashierResponse,
 } from '@coffee-shop/shared';
 import { DEVICE_ID_REQUIRED_MESSAGE } from '../auth/auth.constants';
-import { addressOf, type AuthenticatedRequest } from '../auth/auth.types';
+import { clientOf, type AuthenticatedRequest } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
@@ -55,7 +55,7 @@ export class SalesController {
       staffMemberId,
       body?.pin,
       request.user!.id,
-      addressOf(request),
+      clientOf(request),
     );
   }
 

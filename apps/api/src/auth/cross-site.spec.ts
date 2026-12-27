@@ -1,13 +1,15 @@
 import type { Request, Response } from 'express';
 import { refuseCrossSiteChanges } from './cross-site';
 
-function send(method: string, site?: string) {
+const APP = 'https://till.example.com';
+
+function send(method: string, site?: string, origin?: string) {
   const status = jest.fn().mockReturnThis();
   const next = jest.fn();
-  refuseCrossSiteChanges(
+  refuseCrossSiteChanges([APP])(
     {
       method,
-      headers: site === undefined ? {} : { 'sec-fetch-site': site },
+      headers: { 'sec-fetch-site': site, origin },
     } as unknown as Request,
     { status, json: jest.fn() } as unknown as Response,
     next,
@@ -25,13 +27,23 @@ describe('refuseCrossSiteChanges', () => {
     },
   );
 
+  it.each(['https://blog.example.com', 'null', undefined])(
+    'refuses a change from %s on the same domain',
+    (origin) => {
+      const { status, next } = send('POST', 'same-site', origin);
+      expect(status).toHaveBeenCalledWith(403);
+      expect(next).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
-    ['POST', 'same-origin'],
-    ['POST', 'same-site'],
-    ['POST', undefined],
-    ['GET', 'cross-site'],
-  ])('allows %s with %s', (method, site) => {
-    const { status, next } = send(method, site);
+    ['POST', 'same-origin', undefined],
+    ['POST', 'same-site', APP],
+    ['POST', undefined, undefined],
+    ['GET', 'cross-site', undefined],
+    ['GET', 'same-site', 'https://blog.example.com'],
+  ])('allows %s with %s from %s', (method, site, origin) => {
+    const { status, next } = send(method, site, origin);
     expect(next).toHaveBeenCalledTimes(1);
     expect(status).not.toHaveBeenCalled();
   });

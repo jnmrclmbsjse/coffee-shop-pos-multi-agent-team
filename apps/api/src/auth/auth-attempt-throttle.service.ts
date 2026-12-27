@@ -14,7 +14,6 @@ const FORGET_AFTER_MS = 60 * 60 * 1000;
 const MAX_COOLDOWN_MS = 15 * 60 * 1000;
 /** Allowance across all addresses, as a multiple of the per-address one. */
 const ACCOUNT_WIDE_FACTOR = 10;
-const TRUSTED_ADDRESSES_PER_ACCOUNT = 20;
 
 function positiveInteger(
   config: ConfigService,
@@ -50,19 +49,24 @@ function networkOf(address: string): string {
     .join(':')}::/64`;
 }
 
+export interface AttemptOrigin {
+  address: string;
+  /** Set only when this browser has signed in to this account before. */
+  knownDeviceId: string | null;
+}
+
 /**
  * Limits guesses at one account, both from one address and from all addresses
  * together. Each further block lasts twice as long, up to 15 minutes.
  *
- * The account-wide limit does not apply to an address that has already signed in
- * to the account, so guessing from elsewhere cannot lock the shop out. State is
- * in memory: one API process serves the shop.
+ * A browser that has signed in to the account before has a limit of its own, so
+ * guessing from elsewhere, even on the shop's wifi, cannot lock a till out.
+ * Counts are in memory: one API process serves the shop.
  */
 @Injectable()
 export class AuthAttemptThrottleService {
   private readonly logger = new Logger(AuthAttemptThrottleService.name);
   private readonly buckets = new Map<string, AttemptBucket>();
-  private readonly trustedAddresses = new Map<string, Set<string>>();
   private readonly maxFailures: number;
   private readonly cooldownMs: number;
   private readonly maxBuckets: number;
@@ -95,13 +99,12 @@ export class AuthAttemptThrottleService {
    * same time cannot all slip under the limit. Returns the seconds to wait when
    * the attempt is refused, otherwise null. Call `succeeded` if it was correct.
    */
-  begin(accountKey: string, address: string): number | null {
+  begin(accountKey: string, origin: AttemptOrigin): number | null {
     this.evictExpiredBuckets();
-    const network = networkOf(address);
     const allowances: Array<[key: string, maxFailures: number]> = [
-      [this.addressKey(accountKey, network), this.maxFailures],
+      [this.originKey(accountKey, origin), this.maxFailures],
     ];
-    if (!this.trustedAddresses.get(accountKey)?.has(network)) {
+    if (origin.knownDeviceId === null) {
       allowances.push([accountKey, this.maxFailures * ACCOUNT_WIDE_FACTOR]);
     }
 
@@ -115,23 +118,26 @@ export class AuthAttemptThrottleService {
     return null;
   }
 
-  succeeded(accountKey: string, address: string): void {
-    const network = networkOf(address);
-    this.buckets.delete(this.addressKey(accountKey, network));
+  succeeded(accountKey: string, origin: AttemptOrigin): void {
+    this.buckets.delete(this.originKey(accountKey, origin));
+    if (origin.knownDeviceId !== null) return;
     const accountWide = this.buckets.get(accountKey);
     if (accountWide && accountWide.failures > 0) accountWide.failures -= 1;
-
-    const trusted = this.trustedAddresses.get(accountKey) ?? new Set<string>();
-    trusted.delete(network);
-    trusted.add(network);
-    if (trusted.size > TRUSTED_ADDRESSES_PER_ACCOUNT) {
-      trusted.delete(trusted.values().next().value!);
-    }
-    this.trustedAddresses.set(accountKey, trusted);
   }
 
-  private addressKey(accountKey: string, network: string): string {
-    return `${accountKey}|from:${network}`;
+  /** Lets an account try again at once, after its password or PIN is replaced. */
+  forget(accountKey: string): void {
+    for (const key of this.buckets.keys()) {
+      if (key === accountKey || key.startsWith(`${accountKey}|`)) {
+        this.buckets.delete(key);
+      }
+    }
+  }
+
+  private originKey(accountKey: string, origin: AttemptOrigin): string {
+    return origin.knownDeviceId === null
+      ? `${accountKey}|from:${networkOf(origin.address)}`
+      : `${accountKey}|device:${origin.knownDeviceId}`;
   }
 
   private retryAfterSeconds(key: string): number | null {
@@ -159,8 +165,13 @@ export class AuthAttemptThrottleService {
       bucket.blocks += 1;
       bucket.blockedUntil = now + cooldownMs;
       bucket.expiresAt = bucket.blockedUntil + FORGET_AFTER_MS;
+      // The key of an unknown account holds the text typed, which can be a
+      // password or a forged log line, so leave it out.
       this.logger.warn(
-        `Sign-in blocked for ${cooldownMs / 1000}s after ${maxFailures} failures: ${key}`,
+        // This attempt is still being checked, so it may yet succeed.
+        `Sign-in limit reached after ${maxFailures} attempts, next wait ${cooldownMs / 1000}s: ${
+          key.startsWith('user:') ? key : 'unknown account'
+        }`,
       );
     }
 
@@ -179,11 +190,16 @@ export class AuthAttemptThrottleService {
     }
   }
 
+  /**
+   * Drops the oldest unknown account first: anyone can add those by inventing
+   * usernames, and that must not lift the block on a real account.
+   */
   private makeRoomForBucket(): void {
     while (this.buckets.size >= this.maxBuckets) {
-      const oldestKey = this.buckets.keys().next().value as string | undefined;
-      if (oldestKey === undefined) return;
-      this.buckets.delete(oldestKey);
+      const keys = [...this.buckets.keys()];
+      this.buckets.delete(
+        keys.find((key) => !key.startsWith('user:')) ?? keys[0]!,
+      );
     }
   }
 }

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { Test } from '@nestjs/testing';
@@ -31,6 +31,14 @@ describeWithDatabase('Signing in through the running API', () => {
   beforeAll(async () => {
     process.env.JWT_SECRET = 'test-jwt-secret-with-at-least-32-characters';
     process.env.AUTH_THROTTLE_MAX_FAILURES = '5';
+    [passwordHash, pinHash] = await Promise.all([
+      argon2.hash(PASSWORD),
+      argon2.hash(PIN),
+    ]);
+    await startApi();
+  });
+
+  async function startApi(): Promise<void> {
     prisma = new PrismaService({
       datasources: { db: { url: testDatabaseUrl } },
     });
@@ -45,18 +53,16 @@ describeWithDatabase('Signing in through the running API', () => {
     await app.listen(0, '127.0.0.1');
     const { port } = app.getHttpServer().address() as AddressInfo;
     url = `http://127.0.0.1:${port}`;
-    [passwordHash, pinHash] = await Promise.all([
-      argon2.hash(PASSWORD),
-      argon2.hash(PIN),
-    ]);
-  });
+  }
 
   afterAll(async () => {
     await prisma.cashierSelection.deleteMany({
       where: { selectedByUserId: { in: userIds } },
     });
     await prisma.staffMember.deleteMany({ where: { userId: { in: userIds } } });
-    await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    await prisma.user.deleteMany({
+      where: { OR: [{ id: { in: userIds } }, { username: { contains: tag } }] },
+    });
     await app.close();
     process.env = originalEnvironment;
   });
@@ -83,10 +89,14 @@ describeWithDatabase('Signing in through the running API', () => {
   function send(
     path: string,
     body: unknown,
-    { from = newVisitor(), headers = {} as Record<string, string> } = {},
+    {
+      from = newVisitor(),
+      headers = {} as Record<string, string>,
+      method = 'POST',
+    } = {},
   ): Promise<Response> {
     return fetch(`${url}${path}`, {
-      method: 'POST',
+      method,
       headers: {
         'Content-Type': 'application/json',
         'X-Forwarded-For': `${from}, ${CLOUDFRONT}`,
@@ -98,11 +108,30 @@ describeWithDatabase('Signing in through the running API', () => {
 
   function newVisitor(): string {
     visitors += 1;
-    return `203.0.113.${visitors}`;
+    return `203.0.${113 + Math.floor(visitors / 250)}.${visitors % 250}`;
   }
 
-  function cookieFrom(response: Response): string {
-    return response.headers.get('set-cookie')!.split(';')[0]!;
+  function cookieFrom(response: Response, name = 'ucm_admin_session'): string {
+    return response.headers
+      .getSetCookie()
+      .map((cookie) => cookie.split(';')[0]!)
+      .find((cookie) => cookie.startsWith(`${name}=`))!;
+  }
+
+  function runScript(
+    script: string,
+    { args = [] as string[], input = '', env = {} as NodeJS.ProcessEnv } = {},
+  ) {
+    return spawnSync(
+      process.execPath,
+      ['-r', 'ts-node/register', script, ...args],
+      {
+        cwd: resolve(__dirname, '../..'),
+        encoding: 'utf8',
+        input,
+        env: { ...process.env, DATABASE_URL: testDatabaseUrl, ...env },
+      },
+    );
   }
 
   function sessionStatus(cookie: string): Promise<number> {
@@ -201,6 +230,76 @@ describeWithDatabase('Signing in through the running API', () => {
     ).toBe(201);
   });
 
+  it('lets a till that has signed in before keep working through an attack, also after a restart', async () => {
+    const user = await account(Role.STAFF, 'till');
+    const shop = newVisitor();
+    const pin = { staffId: user.id, pin: PIN, deviceId: 'till' };
+    const till = {
+      from: shop,
+      headers: {
+        cookie: cookieFrom(
+          await send('/auth/staff/pin', pin, { from: shop }),
+          'ucm_known_device',
+        ),
+      },
+    };
+    await app.close();
+    await startApi();
+
+    const wrong = { ...pin, pin: '0000' };
+    for (let n = 0; n < 5; n += 1) {
+      await send('/auth/staff/pin', wrong, { from: shop });
+    }
+    expect((await send('/auth/staff/pin', pin, { from: shop })).status).toBe(429);
+    for (let n = 0; n < 45; n += 1) await send('/auth/staff/pin', wrong);
+    expect((await send('/auth/staff/pin', pin)).status).toBe(429);
+
+    expect((await send('/auth/staff/pin', pin, till)).status).toBe(201);
+
+    // The marker helps only the account that signed in, and is not a session.
+    const other = await account(Role.STAFF, 'other');
+    const otherWrong = { ...wrong, staffId: other.id };
+    for (let n = 0; n < 5; n += 1) {
+      await send('/auth/staff/pin', otherWrong, { from: shop });
+    }
+    expect((await send('/auth/staff/pin', otherWrong, till)).status).toBe(429);
+    const marker = till.headers.cookie.split('=')[1]!;
+    expect(await sessionStatus(`ucm_admin_session=${marker}`)).toBe(401);
+  }, 60_000);
+
+  it('lets a person sign in at once after their PIN is replaced', async () => {
+    const admin = await account(Role.ADMIN, 'manager');
+    const user = await account(Role.STAFF, 'forgetful');
+    const from = newVisitor();
+    const tryPin = (pin: string, headers = {}) =>
+      send(
+        '/auth/staff/pin',
+        { staffId: user.id, pin, deviceId: 'till' },
+        { from, headers },
+      );
+    const oldMarker = {
+      cookie: cookieFrom(await tryPin(PIN), 'ucm_known_device'),
+    };
+    for (let n = 0; n < 5; n += 1) await tryPin('0000');
+    expect((await tryPin(PIN)).status).toBe(429);
+
+    const cookie = cookieFrom(
+      await send('/auth/login', { username: admin.username, password: PASSWORD }),
+    );
+    const replaced = await send(
+      `/staff/${user.staffMember!.id}/account/credentials`,
+      { pin: '7305' },
+      { method: 'PATCH', headers: { cookie } },
+    );
+    expect(replaced.status).toBe(200);
+
+    expect((await tryPin('7305')).status).toBe(201);
+
+    // Browsers that knew the old PIN get no guesses of their own at the new one.
+    for (let n = 0; n < 5; n += 1) await tryPin('0000');
+    expect((await tryPin('0000', oldMarker)).status).toBe(429);
+  });
+
   it('refuses a change sent from another website', async () => {
     const response = await send('/auth/logout', {}, {
       headers: { 'Sec-Fetch-Site': 'cross-site' },
@@ -214,31 +313,77 @@ describeWithDatabase('Signing in through the running API', () => {
 
   it('refuses to seed a live shop that already has accounts', async () => {
     const user = await account(Role.ADMIN, 'live');
-    const seed = spawnSync(
-      process.execPath,
-      ['-r', 'ts-node/register', 'prisma/seed.ts'],
-      {
-        cwd: resolve(__dirname, '../..'),
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          NODE_ENV: 'production',
-          DATABASE_URL: testDatabaseUrl,
-          SEED_ADMIN_USERNAME: user.username,
-          SEED_ADMIN_DISPLAY_NAME: 'Replaced',
-          SEED_ADMIN_PASSWORD: 'replaced',
-          SEED_STAFF_USERNAME: `seeded_${tag}`,
-          SEED_STAFF_DISPLAY_NAME: `Seeded ${tag}`,
-          SEED_STAFF_PASSWORD: 'replaced',
-          SEED_STAFF_PIN: '1111',
-        },
+    const seed = runScript('prisma/seed.ts', {
+      env: {
+        NODE_ENV: 'production',
+        SEED_ADMIN_USERNAME: user.username,
+        SEED_ADMIN_DISPLAY_NAME: 'Replaced',
+        SEED_ADMIN_PASSWORD: 'replaced',
+        SEED_STAFF_USERNAME: `seeded_${tag}`,
+        SEED_STAFF_DISPLAY_NAME: `Seeded ${tag}`,
+        SEED_STAFF_PASSWORD: 'replaced',
+        SEED_STAFF_PIN: '1111',
       },
-    );
+    });
 
     expect(seed.status).toBe(1);
     expect(seed.stderr).toContain('This database already has accounts');
     expect(
       await prisma.user.findUniqueOrThrow({ where: { id: user.id } }),
     ).toMatchObject({ displayName: user.displayName, passwordHash });
+  }, 60_000);
+
+  it('leaves nothing behind when seeding fails halfway', async () => {
+    const seed = runScript('prisma/seed.ts', {
+      env: {
+        SEED_ADMIN_USERNAME: `halfway_${tag}`,
+        SEED_ADMIN_DISPLAY_NAME: 'Halfway',
+        SEED_ADMIN_PASSWORD: PASSWORD,
+        // Saved second, and too long for the index on usernames.
+        SEED_STAFF_USERNAME: randomBytes(20_000).toString('base64'),
+        SEED_STAFF_DISPLAY_NAME: `Halfway ${tag}`,
+        SEED_STAFF_PASSWORD: PASSWORD,
+        SEED_STAFF_PIN: '1111',
+      },
+    });
+
+    expect(seed.status).toBe(1);
+    expect(seed.stderr).toContain('index row');
+    expect(
+      await prisma.user.count({ where: { username: `halfway_${tag}` } }),
+    ).toBe(0);
+  }, 60_000);
+
+  it('replaces a lost administrator password from the server', async () => {
+    const admin = await account(Role.ADMIN, 'lost');
+    const staff = await account(Role.STAFF, 'notadmin');
+    const reset = (username: string, password: string) =>
+      runScript('src/reset-admin-password.ts', {
+        args: [username],
+        input: password,
+      });
+    const signIn = (password: string) =>
+      send('/auth/login', { username: admin.username, password });
+
+    const short = reset(admin.username, 'too short');
+    expect(short.status).toBe(1);
+    expect(short.stderr).toContain('at least 12 characters');
+    for (const username of [`nobody_${tag}`, staff.username]) {
+      const unknown = reset(username, 'a brand new password');
+      expect(unknown.status).toBe(1);
+      expect(unknown.stderr).toContain('There is no administrator');
+    }
+    expect((await signIn(PASSWORD)).status).toBe(201);
+
+    const replaced = reset(admin.username.toUpperCase(), 'a brand new password\n');
+    expect(replaced.stderr).toBe('');
+    expect(replaced.status).toBe(0);
+    expect(replaced.stdout).not.toContain('a brand new password');
+
+    expect((await signIn(PASSWORD)).status).toBe(401);
+    expect((await signIn('a brand new password')).status).toBe(201);
+    expect(
+      await prisma.user.findUniqueOrThrow({ where: { id: staff.id } }),
+    ).toMatchObject({ passwordHash });
   }, 60_000);
 });

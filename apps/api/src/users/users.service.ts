@@ -10,27 +10,6 @@ import {
 import { Prisma, type User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
-const withStaffStatus = {
-  staffMember: { select: { isActive: true } },
-} satisfies Prisma.UserInclude;
-
-export type SignInUser = User & {
-  staffMember?: { isActive: boolean } | null;
-};
-
-/**
- * A staff login stops working as soon as its person is made inactive, and works
- * again when they are made active. The person's own status is the only switch.
- */
-export function canUseAccount(
-  user: Pick<SignInUser, 'isActive' | 'role' | 'staffMember'>,
-): boolean {
-  return (
-    user.isActive &&
-    (user.role !== Role.STAFF || user.staffMember?.isActive !== false)
-  );
-}
-
 /** Prisma compares case-insensitively with ILIKE, where these are wildcards. */
 function literalUsername(username: string): string {
   return username.trim().replace(/[\\%_]/g, '\\$&');
@@ -40,7 +19,7 @@ function literalUsername(username: string): string {
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  findByUsername(username: string): Promise<SignInUser | null> {
+  findByUsername(username: string): Promise<User | null> {
     return this.prisma.user.findFirst({
       where: {
         username: {
@@ -48,31 +27,41 @@ export class UsersService {
           mode: 'insensitive',
         },
       },
-      include: withStaffStatus,
     });
   }
 
-  findById(id: string): Promise<SignInUser | null> {
+  findById(id: string): Promise<User | null> {
     return this.prisma.user.findUnique({
       where: { id },
-      include: withStaffStatus,
     });
   }
 
-  findByStaffMemberId(staffMemberId: string): Promise<SignInUser | null> {
+  findByStaffMemberId(staffMemberId: string): Promise<User | null> {
     return this.prisma.user.findFirst({
       where: { staffMember: { id: staffMemberId } },
-      include: withStaffStatus,
     });
   }
 
-  /** Whether a session that is already signed in may still be used. */
+  /**
+   * Whether a session that is already signed in may still be used. A staff
+   * login stops working as soon as its person is made inactive, and works again
+   * when they are made active. The person's own status is the only switch.
+   */
   async sessionIsAllowed(userId: string, role: Role): Promise<boolean> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { isActive: true, role: true, ...withStaffStatus },
+      select: {
+        isActive: true,
+        role: true,
+        staffMember: { select: { isActive: true } },
+      },
     });
-    return user !== null && user.role === role && canUseAccount(user);
+    return (
+      user !== null &&
+      user.isActive &&
+      user.role === role &&
+      user.staffMember?.isActive !== false
+    );
   }
 
   findLinkedStaffMember(userId: string): Promise<{

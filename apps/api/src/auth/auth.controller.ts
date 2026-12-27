@@ -23,11 +23,13 @@ import {
   AUTH_COOKIE_MAX_AGE_MS,
   AUTH_COOKIE_NAME,
   DEVICE_ID_REQUIRED_MESSAGE,
+  KNOWN_DEVICE_COOKIE_NAME,
+  KNOWN_DEVICE_DAYS,
   PASSWORD_REQUIRED_MESSAGE,
   USERNAME_REQUIRED_MESSAGE,
 } from './auth.constants';
-import { AuthService } from './auth.service';
-import { addressOf, type AuthenticatedRequest } from './auth.types';
+import { AuthService, type LoginResult } from './auth.service';
+import { clientOf, type AuthenticatedRequest } from './auth.types';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { Roles } from './roles.decorator';
 import { RolesGuard } from './roles.guard';
@@ -98,9 +100,9 @@ export class AuthController {
     const result = await this.authService.login(
       body.username,
       body.password,
-      addressOf(request),
+      clientOf(request),
     );
-    this.setSessionCookie(response, result.token);
+    this.setCookies(response, result);
 
     return result.response;
   }
@@ -116,9 +118,9 @@ export class AuthController {
       typeof body?.username === 'string' ? body.username : '',
       typeof body?.password === 'string' ? body.password : '',
       deviceId,
-      addressOf(request),
+      clientOf(request),
     );
-    this.setSessionCookie(response, result.token);
+    this.setCookies(response, result);
     return result.response;
   }
 
@@ -133,9 +135,9 @@ export class AuthController {
       typeof body?.staffId === 'string' ? body.staffId : '',
       typeof body?.pin === 'string' ? body.pin : '',
       deviceId,
-      addressOf(request),
+      clientOf(request),
     );
-    this.setSessionCookie(response, result.token);
+    this.setCookies(response, result);
     return result.response;
   }
 
@@ -147,10 +149,18 @@ export class AuthController {
     return deviceId;
   }
 
-  private setSessionCookie(response: Response, token: string): void {
+  private setCookies(
+    response: Response,
+    { token, knownDeviceToken }: LoginResult<unknown>,
+  ): void {
     response.cookie(AUTH_COOKIE_NAME, token, {
       ...sessionCookieOptions(),
       maxAge: AUTH_COOKIE_MAX_AGE_MS,
+    });
+    // Signing out leaves this one, so the till keeps its own attempt limit.
+    response.cookie(KNOWN_DEVICE_COOKIE_NAME, knownDeviceToken, {
+      ...sessionCookieOptions(),
+      maxAge: KNOWN_DEVICE_DAYS * 24 * 60 * 60 * 1000,
     });
   }
 }

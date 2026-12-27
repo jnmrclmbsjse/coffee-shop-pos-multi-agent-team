@@ -4,11 +4,16 @@ import helmet from 'helmet';
 import { refuseCrossSiteChanges } from './auth/cross-site';
 
 export function configureApp(app: NestExpressApplication): void {
+  const allowedOrigins = (process.env.WEB_ORIGIN ?? 'http://localhost:5173')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
   // Requests pass CloudFront and then nginx, and each adds the address it saw.
   // Skipping both leaves the visitor's own address, which sign-in limits use.
   app.set('trust proxy', 2);
   app.use(helmet());
-  app.use(refuseCrossSiteChanges);
+  app.use(refuseCrossSiteChanges(allowedOrigins));
 
   app.useGlobalPipes(
     new ValidationPipe({
@@ -17,11 +22,6 @@ export function configureApp(app: NestExpressApplication): void {
       forbidNonWhitelisted: true,
     }),
   );
-
-  const allowedOrigins = (process.env.WEB_ORIGIN ?? 'http://localhost:5173')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
 
   app.enableCors({
     origin: allowedOrigins,

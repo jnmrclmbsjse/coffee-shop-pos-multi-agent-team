@@ -1,4 +1,9 @@
-import { PrismaClient, Role, TradingDayStatus } from '@prisma/client';
+import {
+  type Prisma,
+  PrismaClient,
+  Role,
+  TradingDayStatus,
+} from '@prisma/client';
 import * as argon2 from 'argon2';
 import { config } from 'dotenv';
 import { resolve } from 'node:path';
@@ -6,6 +11,7 @@ import { resolve } from 'node:path';
 config({ path: resolve(process.cwd(), '../../.env') });
 
 const prisma = new PrismaClient();
+type Database = Prisma.TransactionClient;
 
 interface SeedUser {
   username: string;
@@ -64,7 +70,7 @@ function readSeedUser(
   };
 }
 
-async function seedUser(user: SeedUser): Promise<string> {
+async function seedUser(db: Database, user: SeedUser): Promise<string> {
   const passwordHash = await argon2.hash(user.password, {
     type: argon2.argon2id,
   });
@@ -72,7 +78,7 @@ async function seedUser(user: SeedUser): Promise<string> {
     ? await argon2.hash(user.pin, { type: argon2.argon2id })
     : null;
 
-  const seededUser = await prisma.user.upsert({
+  const seededUser = await db.user.upsert({
     where: { username: user.username },
     update: {
       displayName: user.displayName,
@@ -95,9 +101,9 @@ async function seedUser(user: SeedUser): Promise<string> {
   return seededUser.id;
 }
 
-async function seedStockCategories(): Promise<void> {
+async function seedStockCategories(db: Database): Promise<void> {
   for (const category of initialStockCategories) {
-    const existing = await prisma.stockCategory.findFirst({
+    const existing = await db.stockCategory.findFirst({
       where: {
         name: { equals: category.name, mode: 'insensitive' },
       },
@@ -105,21 +111,21 @@ async function seedStockCategories(): Promise<void> {
     });
 
     if (existing) {
-      await prisma.stockCategory.update({
+      await db.stockCategory.update({
         where: { id: existing.id },
         data: { sortWeight: category.sortWeight },
       });
     } else {
-      await prisma.stockCategory.create({
+      await db.stockCategory.create({
         data: category,
       });
     }
   }
 }
 
-async function seedCatalogCategories(): Promise<void> {
+async function seedCatalogCategories(db: Database): Promise<void> {
   for (const category of initialCatalogCategories) {
-    const existing = await prisma.category.findFirst({
+    const existing = await db.category.findFirst({
       where: {
         name: { equals: category.name, mode: 'insensitive' },
       },
@@ -127,7 +133,7 @@ async function seedCatalogCategories(): Promise<void> {
     });
 
     if (existing) {
-      await prisma.category.update({
+      await db.category.update({
         where: { id: existing.id },
         data: {
           sortWeight: category.sortWeight,
@@ -135,16 +141,17 @@ async function seedCatalogCategories(): Promise<void> {
         },
       });
     } else {
-      await prisma.category.create({ data: category });
+      await db.category.create({ data: category });
     }
   }
 }
 
 async function seedStaffMember(
+  db: Database,
   displayName: string,
   userId: string | null = null,
 ): Promise<string> {
-  const existing = await prisma.staffMember.findFirst({
+  const existing = await db.staffMember.findFirst({
     where: userId
       ? {
           OR: [
@@ -165,14 +172,14 @@ async function seedStaffMember(
   });
 
   if (existing) {
-    await prisma.staffMember.update({
+    await db.staffMember.update({
       where: { id: existing.id },
       data: { displayName, isActive: true, userId },
     });
     return existing.id;
   }
 
-  const staffMember = await prisma.staffMember.create({
+  const staffMember = await db.staffMember.create({
     data: { displayName, userId },
     select: { id: true },
   });
@@ -188,9 +195,10 @@ function currentBusinessDate(): Date {
 }
 
 async function seedOpenTradingDay(
+  db: Database,
   openedByStaffMemberId: string,
 ): Promise<void> {
-  const existing = await prisma.tradingDay.findFirst({
+  const existing = await db.tradingDay.findFirst({
     where: {
       locationId: null,
       status: TradingDayStatus.OPEN,
@@ -202,7 +210,7 @@ async function seedOpenTradingDay(
     return;
   }
 
-  await prisma.tradingDay.create({
+  await db.tradingDay.create({
     data: {
       businessDate: currentBusinessDate(),
       status: TradingDayStatus.OPEN,
@@ -217,17 +225,16 @@ async function seedOpenTradingDay(
  * Seeding again resets the first accounts' passwords and names, makes them
  * active and may open a business day, so a live shop is seeded only once.
  */
-async function refuseLiveShop(): Promise<void> {
+async function refuseLiveShop(db: Database): Promise<void> {
   if (process.env.NODE_ENV !== 'production') return;
-  if ((await prisma.user.count()) > 0) {
+  if ((await db.user.count()) > 0) {
     throw new Error(
-      'This database already has accounts, so it was not seeded. Change accounts on the Staff page.',
+      'This database already has accounts, so it was not seeded. To add or change accounts, see "Secrets & configuration" in infra/DEPLOYMENT.md.',
     );
   }
 }
 
 async function main(): Promise<void> {
-  await refuseLiveShop();
   const admin = readSeedUser(
     'SEED_ADMIN_USERNAME',
     'SEED_ADMIN_DISPLAY_NAME',
@@ -242,13 +249,24 @@ async function main(): Promise<void> {
     'SEED_STAFF_PIN',
   );
 
-  await seedUser(admin);
-  const staffUserId = await seedUser(staff);
-  await seedCatalogCategories();
-  await seedStockCategories();
-  const staffMemberId = await seedStaffMember(staff.displayName, staffUserId);
-  await seedStaffMember('Unlinked Barista');
-  await seedOpenTradingDay(staffMemberId);
+  // All or nothing, so a run that fails can simply be repeated.
+  await prisma.$transaction(
+    async (db) => {
+      await refuseLiveShop(db);
+      await seedUser(db, admin);
+      const staffUserId = await seedUser(db, staff);
+      await seedCatalogCategories(db);
+      await seedStockCategories(db);
+      const staffMemberId = await seedStaffMember(
+        db,
+        staff.displayName,
+        staffUserId,
+      );
+      await seedStaffMember(db, 'Unlinked Barista');
+      await seedOpenTradingDay(db, staffMemberId);
+    },
+    { timeout: 30_000 },
+  );
 
   console.log(`Seeded administrator "${admin.username}"`);
   console.log(`Seeded staff user "${staff.username}"`);
