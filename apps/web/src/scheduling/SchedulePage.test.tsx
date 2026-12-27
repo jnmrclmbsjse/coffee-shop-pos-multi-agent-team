@@ -5,7 +5,8 @@ import type {
 } from '@coffee-shop/shared';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SchedulePage } from './SchedulePage';
 
 const api = vi.hoisted(() => ({
@@ -303,5 +304,99 @@ describe('SchedulePage', () => {
     ]) {
       expect(field.closest('.catalog-field')).not.toBeNull();
     }
+  });
+
+  it('ChangeWeek_WhenLoadFails_ClearsTheOldWeekAndTriesAgain', async () => {
+    render(<SchedulePage />);
+    await screen.findByRole('button', { name: /^Copy message/ });
+    api.get.mockRejectedValueOnce(new Error('offline'));
+    await userEvent.click(screen.getByRole('button', { name: 'This week' }));
+    expect(api.get).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Previous week' }));
+    expect(
+      await screen.findByText('The schedule could not be loaded.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^Copy message/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Save week' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy week' })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByRole('button', { name: /^Copy message/ }),
+    ).toBeInTheDocument();
+    expect(api.get.mock.calls[2]).toEqual(api.get.mock.calls[1]);
+    expect(
+      screen.queryByText('The schedule could not be loaded.'),
+    ).not.toBeInTheDocument();
+  });
+
+  describe('leaving with unsaved changes', () => {
+    const confirm = vi.fn();
+
+    beforeEach(() => {
+      confirm.mockReset();
+      vi.stubGlobal('confirm', confirm);
+      api.get.mockResolvedValue(fullWeek);
+      window.history.replaceState(null, '', '/dashboard');
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      window.history.replaceState(null, '', '/');
+    });
+
+    async function openSchedule() {
+      render(
+        <BrowserRouter>
+          <Link to="/schedule">Schedule</Link>
+          <Link to="/staff">Staff</Link>
+          <Routes>
+            <Route path="/schedule" element={<SchedulePage />} />
+            <Route path="*" element={<h1>Another page</h1>} />
+          </Routes>
+        </BrowserRouter>,
+      );
+      await userEvent.click(screen.getByRole('link', { name: 'Schedule' }));
+      await screen.findByRole('button', { name: 'Save week' });
+    }
+
+    const leave: Record<string, () => Promise<void>> = {
+      'a menu link': () =>
+        userEvent.click(screen.getByRole('link', { name: 'Staff' })),
+      Back: async () => window.history.back(),
+    };
+
+    it.each(Object.keys(leave))(
+      'LeavePage_WithUnsavedChanges_WarnsAndCanStay (%s)',
+      async (way) => {
+        await openSchedule();
+        await changeEndTime('Ben', '2026-12-27', '00:00');
+        confirm.mockReturnValue(false);
+        await leave[way]!();
+        await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(window.location.pathname).toBe('/schedule'));
+        expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+
+        confirm.mockReturnValue(true);
+        await leave[way]!();
+        expect(
+          await screen.findByRole('heading', { name: 'Another page' }),
+        ).toBeInTheDocument();
+        expect(confirm).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it('LeavePage_WithNothingToSave_DoesNotWarn', async () => {
+      await openSchedule();
+      await leave['a menu link']!();
+      expect(
+        await screen.findByRole('heading', { name: 'Another page' }),
+      ).toBeInTheDocument();
+      expect(confirm).not.toHaveBeenCalled();
+    });
   });
 });

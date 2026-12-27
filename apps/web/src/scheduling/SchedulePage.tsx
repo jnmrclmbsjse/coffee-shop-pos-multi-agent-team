@@ -12,9 +12,12 @@ import { Icon, Notice } from '../catalog/components';
 import { Dialog } from '../ui/Dialog';
 import { shopDate } from '../reporting/format';
 import { listStaffMembers } from '../staff/api';
+import { useLeaveWarning } from '../ui/use-leave-warning';
 import { getScheduleWeek, saveScheduleWeek } from './api';
 
 const WEEK_COPY_KEY = 'week';
+const LEAVE_WARNING =
+  'Leave this week without saving? Your changes will be lost.';
 
 function addDays(value: string, amount: number) {
   const date = new Date(`${value}T00:00:00Z`);
@@ -65,6 +68,8 @@ export function SchedulePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [notice, setNotice] = useState('');
   const [dirty, setDirty] = useState(false);
   const [copiedDate, setCopiedDate] = useState('');
@@ -82,6 +87,8 @@ export function SchedulePage() {
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    setWeek(null);
+    setLoadFailed(false);
     setError('');
     setNotice('');
     setDirty(false);
@@ -90,7 +97,7 @@ export function SchedulePage() {
         if (alive) setWeek(result);
       })
       .catch(() => {
-        if (alive) setError('The schedule could not be loaded.');
+        if (alive) setLoadFailed(true);
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -98,24 +105,11 @@ export function SchedulePage() {
     return () => {
       alive = false;
     };
-  }, [weekStart]);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  }, [weekStart, attempt]);
+  useLeaveWarning(dirty, LEAVE_WARNING);
   function goToWeek(next: string) {
     if (next === weekStart) return;
-    if (
-      dirty &&
-      !window.confirm(
-        'Leave this week without saving? Your changes will be lost.',
-      )
-    )
-      return;
+    if (dirty && !window.confirm(LEAVE_WARNING)) return;
     setWeekStart(next);
   }
   const active = useMemo(
@@ -339,6 +333,18 @@ export function SchedulePage() {
         </p>
       )}
       {notice && <Notice tone="success" title={notice} />}
+      {loadFailed && (
+        <Notice tone="danger" title="Schedule unavailable">
+          <p>The schedule could not be loaded.</p>
+          <button
+            className="catalog-button"
+            type="button"
+            onClick={() => setAttempt((current) => current + 1)}
+          >
+            Try again
+          </button>
+        </Notice>
+      )}
       {error && (
         <Notice tone="danger" title="Schedule unavailable">
           <p>{error}</p>
