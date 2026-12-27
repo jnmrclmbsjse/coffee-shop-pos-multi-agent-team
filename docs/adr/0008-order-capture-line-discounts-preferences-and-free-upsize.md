@@ -421,6 +421,13 @@ cash-only in v1.
   existing `dayOrderNumber` and allocates no second number (ADR 0005 §3). A
   replayed completion against an already-`COMPLETED` row returns that row
   unchanged rather than erroring or double-recording.
+  - **Amended 2026-12-27.** "Replayed" means the same payment attempt: the same
+    `completionId` (one browser-generated id per attempt, stored on the `Sale`)
+    and the same tender. Any other completion of a `COMPLETED` row is a second
+    collection and is rejected with `409`. Returning the row as a success told
+    staff that a second payment had been recorded when it had not. A request
+    without a `completionId` is a replay only if the stored payment has none
+    either; those two are compared by tender alone.
 - Void remains a correcting `Sale` with `kind = VOID`, `correctsSaleId`, a
   required `voidReason`, its own `dayOrderNumber` and negative-signed payments
   (ADR 0005 §2). Only a `COMPLETED` order can be voided. A corrected purchase is

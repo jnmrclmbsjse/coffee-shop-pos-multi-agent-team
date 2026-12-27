@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   updateProductAvailability: vi.fn(),
   createOrder: vi.fn(),
   listParkedOrders: vi.fn(),
+  getOrder: vi.fn(),
   updateOrder: vi.fn(),
   addOrderLine: vi.fn(),
   updateOrderLine: vi.fn(),
@@ -68,6 +69,7 @@ vi.mock('./api', async () => {
     ...actual,
     createOrder: mocks.createOrder,
     listParkedOrders: mocks.listParkedOrders,
+    getOrder: mocks.getOrder,
     updateOrder: mocks.updateOrder,
     addOrderLine: mocks.addOrderLine,
     updateOrderLine: mocks.updateOrderLine,
@@ -482,6 +484,7 @@ describe('Take Order workspace', () => {
         payments: [{ method: PaymentMethod.ONLINE, amountCents: cents(15_000) }],
         cashTipCents: cents(2_000),
         changeOwedCents: cents(0),
+        completionId: expect.any(String),
       },
     );
     const dialog = await screen.findByRole('dialog');
@@ -611,5 +614,99 @@ describe('Take Order workspace', () => {
     expect(mocks.completeOrder).toHaveBeenCalledTimes(2);
     expect(mocks.completeOrder.mock.calls[0]![0]).toBe(order().clientGeneratedId);
     expect(mocks.completeOrder.mock.calls[1]![0]).toBe(order().clientGeneratedId);
+  });
+
+  describe('parked orders that are already paid', () => {
+    async function resumeParkedOrder() {
+      mocks.listParkedOrders.mockResolvedValue([order()]);
+      renderPage();
+      await userEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    }
+
+    it('drops a resumed order from the parked list once it is paid', async () => {
+      mocks.getOrder.mockResolvedValue(order());
+      mocks.completeOrder.mockResolvedValue(completedOrder());
+      await resumeParkedOrder();
+      await userEvent.click(await screen.findByRole('button', { name: 'Charge ₱150.00' }));
+      mocks.listParkedOrders.mockResolvedValue([]);
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Order #12 completed' });
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Start new order' }));
+
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument(),
+      );
+    });
+
+    it('refuses to resume an order another till has already paid', async () => {
+      mocks.getOrder.mockResolvedValue(completedOrder());
+      await resumeParkedOrder();
+
+      expect(
+        await screen.findByText('Order #12 was already charged. Do not collect payment for it again. Check Order history.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Charge/ })).toBeDisabled();
+    });
+
+    it('does not open a parked order it could not re-check', async () => {
+      mocks.getOrder.mockRejectedValue(new Error('offline'));
+      await resumeParkedOrder();
+
+      expect(
+        await screen.findByText('Order #12 could not be opened. Check the connection and try again.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled();
+    });
+
+    it('warns the cashier when the server says the order was already paid', async () => {
+      mocks.getOrder.mockResolvedValueOnce(order()).mockResolvedValueOnce(completedOrder());
+      mocks.completeOrder.mockRejectedValue(
+        new OrderCaptureApiError(409, [
+          'This order is already paid. Do not collect payment again.',
+        ]),
+      );
+      await resumeParkedOrder();
+      await userEvent.click(await screen.findByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+
+      expect(
+        await screen.findByText('Order #12 was already charged. Do not collect payment for it again. Check Order history.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText('Payment recorded')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Complete cash payment' })).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Start new order' }));
+      expect(screen.queryByText(/was already charged/)).not.toBeInTheDocument();
+    });
+
+    it('sends one payment id for retries and a new one for the next order', async () => {
+      await startOrder();
+      mocks.completeOrder
+        .mockRejectedValueOnce(new Error('connection lost'))
+        .mockResolvedValue(completedOrder());
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      const pay = screen.getByRole('button', { name: 'Complete cash payment' });
+      await userEvent.click(pay);
+      await screen.findByText('The order change could not be saved. Try again.');
+      await userEvent.click(pay);
+      const dialog = await screen.findByRole('dialog', { name: 'Order #12 completed' });
+      const [first, second] = mocks.completeOrder.mock.calls.map(
+        (call) => (call[1] as { completionId?: string }).completionId,
+      );
+      expect(first).toEqual(expect.any(String));
+      expect(second).toBe(first);
+
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Start new order' }));
+      mocks.createOrder.mockResolvedValueOnce(order());
+      const card = screen
+        .getByRole('heading', { name: 'Signature Latte' })
+        .closest('article')!;
+      await userEvent.click(within(card).getByRole('button', { name: /M.*₱150\.00/ }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      await waitFor(() => expect(mocks.completeOrder).toHaveBeenCalledTimes(3));
+      expect(mocks.completeOrder.mock.calls[2]![1].completionId).not.toBe(first);
+    });
   });
 });

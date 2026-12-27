@@ -785,6 +785,7 @@ model Sale {
   changeOwedCents      Int           @default(0) @map("change_owed_cents")
   changeSettledAt      DateTime?     @map("change_settled_at")
   completedAt          DateTime?     @map("completed_at")
+  completionId         String?       @map("completion_id") @db.Uuid
   voidReason           String?       @map("void_reason")
   recordedAt           DateTime      @default(now()) @map("recorded_at")
   location             Location?     @relation(fields: [locationId], references: [id], onDelete: Restrict)

@@ -20,6 +20,7 @@ import type {
 } from './orders.dto';
 import {
   NO_OPEN_DAY_MESSAGE,
+  ORDER_ALREADY_PAID_MESSAGE,
   ORDER_FROZEN_MESSAGE,
   OrdersService,
   STAFF_VOID_OPEN_DAY_ONLY_MESSAGE,
@@ -41,6 +42,8 @@ describeWithDatabase('Order capture against Postgres', () => {
   const replacementOrderClientGeneratedId = randomUUID();
   const decrementedOrderClientGeneratedId = randomUUID();
   const voidClientGeneratedId = randomUUID();
+  const secondTillOrderClientGeneratedId = randomUUID();
+  const simultaneousOrderClientGeneratedId = randomUUID();
   const earlierTradingDayId = randomUUID();
   const earlierOrderClientGeneratedId = randomUUID();
   const refusedStaffVoidClientGeneratedId = randomUUID();
@@ -124,6 +127,8 @@ describeWithDatabase('Order capture against Postgres', () => {
             replacementOrderClientGeneratedId,
             decrementedOrderClientGeneratedId,
             voidClientGeneratedId,
+            secondTillOrderClientGeneratedId,
+            simultaneousOrderClientGeneratedId,
             earlierOrderClientGeneratedId,
             refusedStaffVoidClientGeneratedId,
             adminVoidClientGeneratedId,
@@ -305,6 +310,75 @@ describeWithDatabase('Order capture against Postgres', () => {
     ).rejects.toThrow(ORDER_FROZEN_MESSAGE);
     await expect(
       prisma.saleLine.count({ where: { saleId: completed.id } }),
+    ).resolves.toBe(1);
+  });
+
+  it('refuses a second payment that differs from the recorded one', async () => {
+    await expect(
+      service.complete(clientGeneratedId, {
+        payments: [{ method: PaymentMethod.ONLINE, amountCents: 9_600 }],
+        cashTipCents: 0,
+        changeOwedCents: 0,
+      }),
+    ).rejects.toThrow(ORDER_ALREADY_PAID_MESSAGE);
+    await expect(
+      prisma.salePayment.findMany({
+        where: { sale: { clientGeneratedId } },
+        select: { method: true, amountCents: true },
+      }),
+    ).resolves.toEqual([{ method: PaymentMethod.CASH, amountCents: 9_600 }]);
+  });
+
+  it('refuses an identical payment from another till but replays the same attempt', async () => {
+    const completionId = randomUUID();
+    const orderId = secondTillOrderClientGeneratedId;
+    const created = await service.create({ ...createInput, clientGeneratedId: orderId });
+    const settlement: CompleteOrderDto = {
+      payments: [
+        { method: PaymentMethod.CASH, amountCents: created.totalCents },
+      ],
+      cashTipCents: 0,
+      changeOwedCents: 0,
+      completionId,
+    };
+    const completed = await service.complete(orderId, settlement);
+    const replay = await service.complete(orderId, settlement);
+    expect(replay.completedAt).toEqual(completed.completedAt);
+
+    await expect(
+      service.complete(orderId, { ...settlement, completionId: randomUUID() }),
+    ).rejects.toThrow(ORDER_ALREADY_PAID_MESSAGE);
+    // A page still open from before completion ids existed sends none.
+    await expect(
+      service.complete(orderId, { ...settlement, completionId: undefined }),
+    ).rejects.toThrow(ORDER_ALREADY_PAID_MESSAGE);
+    await expect(
+      service.complete(orderId, { ...settlement, cashTipCents: 500 }),
+    ).rejects.toThrow(ORDER_ALREADY_PAID_MESSAGE);
+    await expect(
+      prisma.salePayment.count({ where: { saleId: completed.id } }),
+    ).resolves.toBe(1);
+  });
+
+  it('records one payment when several tills charge an order at once', async () => {
+    const orderId = simultaneousOrderClientGeneratedId;
+    const created = await service.create({ ...createInput, clientGeneratedId: orderId });
+    const attempts = await Promise.allSettled(
+      Array.from({ length: 4 }, () =>
+        service.complete(orderId, {
+          payments: [
+            { method: PaymentMethod.CASH, amountCents: created.totalCents },
+          ],
+          cashTipCents: 0,
+          changeOwedCents: 0,
+          completionId: randomUUID(),
+        }),
+      ),
+    );
+
+    expect(attempts.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+    await expect(
+      prisma.salePayment.count({ where: { saleId: created.id } }),
     ).resolves.toBe(1);
   });
 
