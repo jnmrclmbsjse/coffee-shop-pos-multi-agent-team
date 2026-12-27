@@ -124,6 +124,15 @@ const ITEM_SPECS: Record<string, SeedItemSpec> = {
     critical: false,
     par: { parQty: 5, lowThreshold: 2, urgentThreshold: 1 },
   },
+  // Compared with sales, so it is counted at opening although not Critical.
+  lids: {
+    name: `QA Lids 12oz ${TAG}`,
+    unit: 'pcs',
+    countMethod: 'QUANTITY',
+    critical: false,
+    reconciled: true,
+    par: null,
+  },
   napkins: {
     name: `QA Napkins ${TAG}`,
     unit: 'pcs',
@@ -256,7 +265,7 @@ async function submitSeededClosingCount(
   await expect(page.getByText('Count submitted')).toBeVisible();
 }
 
-/** Fill and submit a complete opening count (Critical items only). */
+/** Fill and submit a complete opening count of the Critical items. */
 async function submitSeededOpeningCount(page: Page): Promise<void> {
   await gotoScreen(page, '/pos/opening');
   await page.getByLabel('Submitted by').selectOption({
@@ -357,26 +366,25 @@ test.describe('navigation and business-day context (#108)', () => {
 // ---------------------------------------------------------------------------
 
 test.describe('opening count sheet (#108)', () => {
-  test('lists only active Critical items — an active non-Critical item is absent', async ({
+  test('lists active Critical items and compared cups and lids — any other active item is absent', async ({
     page,
   }) => {
     await signInAsStaff(page);
     await gotoScreen(page, '/pos/opening');
 
-    for (const key of ['beans', 'cups', 'sanitizer', 'milk']) {
+    for (const key of ['beans', 'cups', 'sanitizer', 'milk', 'lids']) {
       await expect(countRow(page, items[key].name)).toHaveCount(1);
     }
     for (const key of ['almondMilk', 'sugar', 'syrup', 'napkins']) {
       await expect(countRow(page, items[key].name)).toHaveCount(0);
     }
 
-    // Every row on the opening sheet carries the Critical badge.
-    const rows = page.locator('.staff-count-row');
-    const rowCount = await rows.count();
-    expect(rowCount).toBeGreaterThan(0);
-    await expect(
-      page.locator('.staff-count-row .staff-count-item-name span'),
-    ).toHaveCount(rowCount);
+    // Critical rows carry the badge; a compared lid that is not Critical has none.
+    const badge = '.staff-count-item-name span';
+    for (const key of ['beans', 'cups', 'sanitizer', 'milk']) {
+      await expect(countRow(page, items[key].name).locator(badge)).toHaveCount(1);
+    }
+    await expect(countRow(page, items.lids.name).locator(badge)).toHaveCount(0);
   });
 
   test('Submitted by is required, Shift lead is optional, and an inactive staff member is in neither select', async ({
@@ -674,14 +682,93 @@ test.describe('submitted counts are immutable (#108)', () => {
       level: null,
     });
     expect(counts[1].submittedByNameSnapshot).toBe(staff.bruno.displayName);
-    expect(counts[1].lines).toEqual([
-      { itemName: items.beans.name, quantity: 9, level: null },
-    ]);
+    // Items left empty on the correction keep their earlier count.
+    const byName = (a: { itemName: string }, b: { itemName: string }) =>
+      a.itemName.localeCompare(b.itemName);
+    expect([...counts[1].lines].sort(byName)).toEqual(
+      counts[0].lines
+        .map((line) =>
+          line.itemName === items.beans.name ? { ...line, quantity: 9 } : line,
+        )
+        .sort(byName),
+    );
 
     // The corrected figure is the one that appears afterwards.
     await gotoScreen(page, '/pos/restock');
-    await expect(restockRows(page)).toHaveCount(1);
-    await expect(restockRows(page).locator('td').nth(1)).toHaveText('9');
+    await expect(restockRows(page)).toHaveCount(counts[0].lines.length);
+    await expect(
+      restockRows(page).filter({ hasText: items.beans.name }).locator('td').nth(1),
+    ).toHaveText('9');
+  });
+
+  test('a count whose reply is lost is saved once when staff submit it again', async ({
+    page,
+  }) => {
+    await signInAsStaff(page);
+    let dropped = false;
+    await page.route(
+      (url) => url.pathname === '/inventory/counts',
+      async (route) => {
+        if (route.request().method() !== 'POST' || dropped) {
+          await route.fallback();
+          return;
+        }
+        dropped = true;
+        await route.fetch();
+        await route.abort('connectionreset');
+      },
+    );
+    await gotoScreen(page, '/pos/closing');
+    await page.getByLabel('Submitted by').selectOption({
+      label: staff.ada.displayName,
+    });
+    await setQuantity(page, items.beans, '4');
+    await submitCountButton(page, 'closing').click();
+
+    await expect(
+      page.getByText('We could not confirm that the count was saved.', {
+        exact: false,
+      }),
+    ).toBeVisible();
+    expect(readStockCounts()).toHaveLength(1);
+    await expect(quantityInput(page, items.beans.name)).toHaveValue('4');
+
+    await submitCountButton(page, 'closing').click();
+    await expect(page.getByText('Count submitted')).toBeVisible();
+    expect(readStockCounts()).toHaveLength(1);
+  });
+
+  test('a delivery whose reply is lost is saved once when staff record it again', async ({
+    page,
+  }) => {
+    await signInAsStaff(page);
+    let dropped = false;
+    await page.route(
+      (url) => url.pathname === '/inventory/movements',
+      async (route) => {
+        if (route.request().method() !== 'POST' || dropped) {
+          await route.fallback();
+          return;
+        }
+        dropped = true;
+        await route.fetch();
+        await route.abort('connectionreset');
+      },
+    );
+    await gotoScreen(page, '/pos/movements');
+    await page.getByLabel('Item').selectOption(items.cups.id);
+    await page.getByLabel('Quantity').fill('50');
+    const record = page.getByRole('button', { name: 'Record movement' });
+    await record.click();
+    await expect(
+      page.getByText('We could not confirm that the movement was saved.', {
+        exact: false,
+      }),
+    ).toBeVisible();
+
+    await record.click();
+    await expect(page.getByText('Movement recorded.', { exact: false })).toBeVisible();
+    expect(readStockMovements()).toHaveLength(1);
   });
 
   test('the submit action is unavailable while a submission is in flight, so one action cannot submit twice', async ({
@@ -1036,7 +1123,7 @@ test.describe('restock status (#108)', () => {
     await expect(page.locator('.staff-restock-source')).toContainText(
       /^Using opening count submitted at /,
     );
-    // An opening count only ever holds Critical items, so restock lists those.
+    // Only the Critical items were counted, so restock lists those.
     await expect(restockRows(page)).toHaveCount(4);
     await expect(restockRows(page).locator('td:nth-child(1) strong')).toHaveText([
       items.beans.name,

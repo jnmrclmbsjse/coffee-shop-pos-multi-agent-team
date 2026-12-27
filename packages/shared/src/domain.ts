@@ -732,6 +732,8 @@ export interface SubmitStockCountLineInput {
 }
 
 export interface SubmitStockCountInput {
+  // One id per save. Sending the same id again returns the stored count.
+  clientGeneratedId?: string;
   phase: StockCountPhase;
   submittedByStaffMemberId: string;
   shiftLeadStaffMemberId?: string | null;
@@ -743,6 +745,8 @@ export interface SubmitStockCountInput {
 }
 
 export interface CreateStockMovementInput {
+  // One id per save. Sending the same id again returns the stored movement.
+  clientGeneratedId?: string;
   inventoryItemId: string;
   type: MovementType;
   quantity: number;

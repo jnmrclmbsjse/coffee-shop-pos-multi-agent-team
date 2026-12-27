@@ -135,7 +135,7 @@ describe('StockCountsService', () => {
     prisma.stockCount.create.mockResolvedValue(countRecord());
   }
 
-  it('returns only active critical items on the opening sheet', async () => {
+  it('returns active critical items and compared cups and lids on the opening sheet', async () => {
     const { prisma, service } = createService();
     prisma.inventoryItem.findMany.mockResolvedValue([]);
     prisma.stockCount.findFirst.mockResolvedValue(null);
@@ -144,7 +144,10 @@ describe('StockCountsService', () => {
 
     expect(prisma.inventoryItem.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { active: true, critical: true },
+        where: {
+          active: true,
+          OR: [{ critical: true }, { reconciled: true }],
+        },
         orderBy: [
           { category: { sortWeight: 'asc' } },
           { category: { name: 'asc' } },
@@ -614,6 +617,7 @@ describe('StockCountsService', () => {
         businessDate,
         locationId: null,
         phase: StockCountPhase.OPEN,
+        lines: [],
         ...overrides,
       };
     }

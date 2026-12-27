@@ -18,6 +18,7 @@ import {
   TradingDayService,
 } from '../trading-day/trading-day.service';
 import { CreateStockMovementDto } from './inventory.dto';
+import { saveOnce } from './stock-save-replay';
 
 const movementInclude = {
   inventoryItem: {
@@ -65,6 +66,28 @@ export class StockMovementsService {
   async create(
     input: CreateStockMovementDto,
   ): Promise<StockMovementListItem> {
+    const movement = await saveOnce(
+      input.clientGeneratedId,
+      (clientGeneratedId) =>
+        this.prisma.stockMovement.findUnique({
+          where: { clientGeneratedId },
+          include: movementInclude,
+        }),
+      (stored) =>
+        stored.inventoryItemId === input.inventoryItemId &&
+        stored.type === (input.type as MovementType) &&
+        stored.quantity === input.quantity &&
+        stored.recordedByStaffMemberId ===
+          (input.recordedByStaffMemberId ?? null) &&
+        stored.reason === (input.reason?.trim() || null),
+      () => this.save(input),
+    );
+    return this.toListItem(movement);
+  }
+
+  private async save(
+    input: CreateStockMovementDto,
+  ): Promise<StockMovementRecord> {
     const openDay = await this.requireOpenDay();
     if (!Number.isInteger(input.quantity) || input.quantity < 0) {
       throw new BadRequestException(
@@ -105,8 +128,9 @@ export class StockMovementsService {
         );
       }
 
-      const movement = await transaction.stockMovement.create({
+      return transaction.stockMovement.create({
         data: {
+          clientGeneratedId: input.clientGeneratedId ?? null,
           locationId: openDay.locationId,
           businessDate: openDay.businessDate,
           inventoryItemId: item.id,
@@ -118,8 +142,6 @@ export class StockMovementsService {
         },
         include: movementInclude,
       });
-
-      return this.toListItem(movement);
     });
   }
 

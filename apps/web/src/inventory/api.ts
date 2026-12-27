@@ -48,6 +48,7 @@ export class InventoryApiError extends Error {
     readonly messages: string[],
     readonly field?: string,
     readonly reason?: string,
+    readonly savedId?: string,
   ) {
     super(messages[0] ?? 'Inventory request failed');
   }
@@ -66,11 +67,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let messages = ['The inventory change could not be saved. Try again.'];
     let field: string | undefined;
     let reason: string | undefined;
+    let savedId: string | undefined;
     try {
       const body = (await response.json()) as {
         message?: unknown;
         field?: unknown;
         reason?: unknown;
+        savedId?: unknown;
       };
       if (Array.isArray(body.message)) {
         messages = body.message.filter(
@@ -81,10 +84,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       }
       field = typeof body.field === 'string' ? body.field : undefined;
       reason = typeof body.reason === 'string' ? body.reason : undefined;
+      savedId = typeof body.savedId === 'string' ? body.savedId : undefined;
     } catch {
       // Keep the generic message when the server does not return JSON.
     }
-    throw new InventoryApiError(response.status, messages, field, reason);
+    throw new InventoryApiError(
+      response.status,
+      messages,
+      field,
+      reason,
+      savedId,
+    );
   }
 
   if (response.status === 204) {
