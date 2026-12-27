@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { ConflictException } from '@nestjs/common';
-import { cents, Role } from '@coffee-shop/shared';
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import { cents, DayType as SharedDayType, Role } from '@coffee-shop/shared';
 import {
   CountMethod,
   DayType,
@@ -810,5 +810,78 @@ describeWithDatabase('Order money from payment to closing', () => {
     await openDay('2098-03-08');
     await paidOrder();
     expect((await close(FLOAT)).varianceCents).toBe(-PRICE);
+  });
+
+  describe('the date a day opens for', () => {
+    // Only the clock is fixed; the database driver still needs real timers.
+    const at = (now: string) =>
+      jest.useFakeTimers({
+        now: new Date(now),
+        doNotFake: [
+          'hrtime',
+          'nextTick',
+          'performance',
+          'queueMicrotask',
+          'setImmediate',
+          'clearImmediate',
+          'setInterval',
+          'clearInterval',
+          'setTimeout',
+          'clearTimeout',
+        ],
+      });
+    afterEach(() => jest.useRealTimers());
+
+    async function openThroughService(businessDate?: string): Promise<string> {
+      const opened = await days.open({
+        businessDate,
+        dayType: SharedDayType.NORMAL,
+        openingFloatCents: cents(FLOAT),
+        openedByStaffMemberId: staffId,
+      });
+      dayIds.push((await days.findCurrentOpenDay())!.id);
+      return opened.businessDate!;
+    }
+
+    it('is today in the shop time zone when none is given', async () => {
+      // 00:30 on 2 May in Manila is still 1 May in UTC.
+      at('2098-05-01T16:30:00.000Z');
+      expect(await openThroughService()).toBe('2098-05-02');
+    });
+
+    it('is never in the future', async () => {
+      at('2098-05-01T15:30:00.000Z'); // 23:30 on 1 May in Manila
+      for (const future of ['2098-05-02', '2100-05-01']) {
+        const refusal = await openThroughService(future).catch(
+          (error: unknown) => error,
+        );
+        expect(refusal).toBeInstanceOf(BadRequestException);
+        expect((refusal as BadRequestException).getResponse()).toEqual({
+          code: 'BUSINESS_DATE_OUT_OF_RANGE',
+          message:
+            'Choose a business date from 24 Apr 2098 to today, 1 May 2098.',
+          earliestDate: '2098-04-24',
+          latestDate: '2098-05-01',
+        });
+      }
+      expect(await days.findCurrentOpenDay()).toBeNull();
+    });
+
+    it('can be a day missed in the last week, and no earlier', async () => {
+      at('2098-05-10T02:00:00.000Z');
+      await expect(openThroughService('2098-05-02')).rejects.toThrow(
+        'Choose a business date from 3 May 2098',
+      );
+      expect(await openThroughService('2098-05-03')).toBe('2098-05-03');
+    });
+
+    it('does not stop a day that ran past midnight from closing', async () => {
+      at('2098-05-20T13:00:00.000Z');
+      await openThroughService('2098-05-20');
+      at('2098-05-20T18:00:00.000Z'); // 02:00 on 21 May in Manila
+      await paidOrder();
+      expect((await close(FLOAT + PRICE)).varianceCents).toBe(0);
+      expect(await openThroughService()).toBe('2098-05-21');
+    });
   });
 });

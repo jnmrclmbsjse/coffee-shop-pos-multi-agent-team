@@ -22,6 +22,12 @@ import type {
 import { TradingDayService } from './trading-day.service';
 
 describe('TradingDayService', () => {
+  beforeEach(() => {
+    // 9:00 in Manila on the date in openingInput.
+    jest.useFakeTimers({ now: new Date('2026-07-23T01:00:00.000Z') });
+  });
+  afterEach(() => jest.useRealTimers());
+
   const day = {
     id: '10000000-0000-4000-8000-000000000001',
     locationId: null,

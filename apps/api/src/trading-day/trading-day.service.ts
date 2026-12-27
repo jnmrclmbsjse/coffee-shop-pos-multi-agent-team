@@ -39,12 +39,20 @@ import {
   CreateCashMovementDto,
   OpenBusinessDayDto,
 } from './trading-day.dto';
+import {
+  MISSED_DAY_LIMIT,
+  readableDate,
+  shiftIsoDate,
+  shopDate,
+} from './shop-date';
 
 /** Tells the closing screen which refusal it received. */
 export const CloseRefusal = {
   PARKED_ORDERS: 'PARKED_ORDERS',
   EXPECTED_CASH_CHANGED: 'EXPECTED_CASH_CHANGED',
 } as const;
+
+export const BUSINESS_DATE_OUT_OF_RANGE = 'BUSINESS_DATE_OUT_OF_RANGE';
 
 export interface OpenTradingDay {
   id: string;
@@ -183,8 +191,11 @@ export class TradingDayService {
   }
 
   async open(input: OpenBusinessDayDto): Promise<CurrentOpenBusinessDay> {
-    this.validateOpenInput(input);
-    const businessDate = this.parseBusinessDate(input.businessDate);
+    const today = shopDate(new Date());
+    const requestedDate = input.businessDate ?? today;
+    this.validateOpenInput({ ...input, businessDate: requestedDate });
+    this.requireOpenableDate(requestedDate, today);
+    const businessDate = this.parseBusinessDate(requestedDate);
 
     try {
       const day = await this.prisma.$transaction(async (transaction) => {
@@ -799,7 +810,24 @@ export class TradingDayService {
     };
   }
 
-  private validateOpenInput(input: OpenBusinessDayDto): void {
+  /**
+   * A day that runs past midnight stays open on its own date, so only a day
+   * that was never opened needs an earlier one.
+   */
+  private requireOpenableDate(businessDate: string, today: string): void {
+    const earliestDate = shiftIsoDate(today, -MISSED_DAY_LIMIT);
+    if (businessDate >= earliestDate && businessDate <= today) return;
+    throw new BadRequestException({
+      code: BUSINESS_DATE_OUT_OF_RANGE,
+      message: `Choose a business date from ${readableDate(earliestDate)} to today, ${readableDate(today)}.`,
+      earliestDate,
+      latestDate: today,
+    });
+  }
+
+  private validateOpenInput(
+    input: OpenBusinessDayDto & { businessDate: string },
+  ): void {
     if (
       typeof input.businessDate !== 'string' ||
       !/^\d{4}-\d{2}-\d{2}$/.test(input.businessDate)

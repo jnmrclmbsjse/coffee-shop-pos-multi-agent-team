@@ -45,7 +45,10 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { PackagingReconciliationService } from '../inventory/packaging-reconciliation.service';
 import { RestockService } from '../inventory/restock.service';
+import { shiftIsoDate, shopDate } from '../trading-day/shop-date';
 import { TradingDayService } from '../trading-day/trading-day.service';
+
+export { shopDate };
 
 type DatabaseInteger = bigint | number;
 
@@ -147,7 +150,6 @@ interface DatabaseOrderHistoryLine {
 }
 
 const ISO_DATE_LENGTH = 10;
-const SHOP_TIME_ZONE = 'Asia/Manila';
 
 @Injectable()
 export class ReportingService {
@@ -1376,25 +1378,4 @@ function toIsoTimestamp(value: Date): string;
 function toIsoTimestamp(value: Date | null): string | null;
 function toIsoTimestamp(value: Date | null): string | null {
   return value?.toISOString() ?? null;
-}
-
-// The shop's own calendar date. Exported because any server-side "today" in
-// this codebase must be the Asia/Manila date, not the UTC one: between 00:00
-// and 08:00 Manila the two disagree by a day.
-export function shopDate(value: Date): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: SHOP_TIME_ZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(value);
-  const part = (type: Intl.DateTimeFormatPartTypes): string =>
-    parts.find((item) => item.type === type)?.value ?? '';
-  return `${part('year')}-${part('month')}-${part('day')}`;
-}
-
-function shiftIsoDate(value: string, days: number): string {
-  const date = new Date(`${value}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return toIsoDate(date);
 }

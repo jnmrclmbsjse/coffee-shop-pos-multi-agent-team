@@ -11,6 +11,7 @@ import {
   Matches,
   Min,
   registerDecorator,
+  ValidateIf,
   type ValidationArguments,
   type ValidationOptions,
 } from 'class-validator';
@@ -49,8 +50,12 @@ function IsExpenseOnlyCategory(
   };
 }
 
-export class OpenBusinessDayDto implements OpenBusinessDayInput {
-  @IsNotEmpty({ message: 'businessDate is required' })
+export class OpenBusinessDayDto
+  implements Omit<OpenBusinessDayInput, 'businessDate'>
+{
+  /** Left out, the day opens for today in the shop's time zone. */
+  @ValidateIf((input: OpenBusinessDayDto) => input.businessDate !== undefined)
+  @IsNotEmpty({ message: 'businessDate must not be empty' })
   @Matches(/^\d{4}-\d{2}-\d{2}$/, {
     message: 'businessDate must be a date in YYYY-MM-DD format',
   })
@@ -58,7 +63,7 @@ export class OpenBusinessDayDto implements OpenBusinessDayInput {
     { strict: true },
     { message: 'businessDate must be a valid date' },
   )
-  businessDate!: string;
+  businessDate?: string;
 
   @IsEnum(DayType, {
     message: 'dayType must be NORMAL or PEAK',

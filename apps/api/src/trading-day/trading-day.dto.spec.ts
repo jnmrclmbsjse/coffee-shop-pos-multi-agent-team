@@ -53,8 +53,15 @@ describe('trading day DTOs', () => {
     );
   });
 
+  it('accepts an open request without a date, which means today', async () => {
+    await expect(
+      messages(OpenBusinessDayDto, { ...validOpen, businessDate: undefined }),
+    ).resolves.toEqual([]);
+  });
+
   it.each([
-    [{ ...validOpen, businessDate: undefined }, 'businessDate'],
+    [{ ...validOpen, businessDate: '' }, 'businessDate'],
+    [{ ...validOpen, businessDate: null }, 'businessDate'],
     [{ ...validOpen, businessDate: '07/23/2026' }, 'businessDate'],
     [{ ...validOpen, businessDate: '2026-02-30' }, 'businessDate'],
     [{ ...validOpen, dayType: undefined }, 'dayType'],
