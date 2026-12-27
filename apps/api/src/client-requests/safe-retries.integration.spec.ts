@@ -978,12 +978,16 @@ describeWithDatabase('Repeating a save through the running API', () => {
         status: 409,
         body: expect.objectContaining({
           message: 'This order was removed. Start a new order.',
+          reason: 'SAVED_ENTRY_REMOVED',
         }),
       };
       expect(await post('/orders', request)).toEqual(refused);
       expect(await post(`${order}/lines`, line)).toEqual(refused);
       expect(
         await post('/orders', { ...request, requestId: newId() }),
+      ).toEqual(refused);
+      expect(
+        await post(`${order}/lines`, { ...line, requestId: newId() }),
       ).toEqual(refused);
     });
 
