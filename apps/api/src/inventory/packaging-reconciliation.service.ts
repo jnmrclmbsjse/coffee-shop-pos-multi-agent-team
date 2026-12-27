@@ -102,6 +102,7 @@ export class PackagingReconciliationService {
           type: {
             in: [MovementType.DELIVERY, MovementType.WASTAGE],
           },
+          correctedBy: { is: null },
         },
         select: {
           inventoryItemId: true,

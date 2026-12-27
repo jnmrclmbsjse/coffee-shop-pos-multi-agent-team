@@ -150,6 +150,7 @@ describe('staff inventory screens', () => {
   const fetchMock = vi.fn<typeof fetch>();
 
   beforeEach(() => {
+    window.localStorage.clear();
     fetchMock.mockReset();
     vi.stubGlobal('fetch', fetchMock);
   });
@@ -503,6 +504,7 @@ describe('staff inventory screens', () => {
       return call!;
     });
     expect(JSON.parse(String(post[1]!.body))).toEqual({
+      clientGeneratedId: expect.any(String),
       phase: 'open',
       submittedByStaffMemberId: activeStaff[0]!.id,
       shiftLeadStaffMemberId: null,
@@ -855,7 +857,7 @@ describe('staff inventory screens', () => {
     });
     expect(
       screen.getByText(
-        'This replaces the opening count you already submitted. Filling still uses the last closing count, not that opening count.',
+        'This corrects the latest opening count. The values you enter replace the saved ones. Items you leave empty keep their saved count.',
       ),
     ).toBeInTheDocument();
     await user.click(
@@ -884,6 +886,1204 @@ describe('staff inventory screens', () => {
     expect(JSON.parse(String(post[1]!.body)).correctsStockCountId).toBe(
       'count-id',
     );
+  });
+
+  describe('a save whose reply was lost', () => {
+    const savedDifferently = (savedId = 'saved-count-id') =>
+      response(409, {
+        message: 'This entry was already saved, with different values.',
+        reason: 'ALREADY_SAVED_DIFFERENTLY',
+        savedId,
+      });
+    const savedCount = (quantity: number) => ({
+      id: 'saved-count-id',
+      locationId: null,
+      businessDate: '2026-07-30',
+      phase: 'close' as const,
+      submittedByStaffMemberId: activeStaff[0]!.id,
+      submittedByNameSnapshot: 'Maya Santos',
+      shiftLeadStaffMemberId: null,
+      shiftLeadNameSnapshot: null,
+      notes: null,
+      recordedAt: '2026-07-30T18:00:00.000Z',
+      lines: [
+        {
+          inventoryItemId: quantityItem.id,
+          itemName: quantityItem.name,
+          quantity,
+          level: null,
+          notes: null,
+        },
+      ],
+    });
+    const savedDelivery = {
+      id: 'movement-id',
+      locationId: null,
+      businessDate: '2026-07-30',
+      inventoryItemId: quantityItem.id,
+      itemName: quantityItem.name,
+      type: MovementType.DELIVERY,
+      quantity: 2,
+      recordedByStaffMemberId: null,
+      recordedByNameSnapshot: null,
+      reason: null,
+      recordedAt: '2026-07-30T09:00:00.000Z',
+    };
+
+    /** Answers each POST in turn; a null reply never arrives. */
+    function installReplies(
+      path: string,
+      replies: (Response | null)[],
+      newest: CountSheet['submittedCount'] = savedCount(9),
+      laterDay: CurrentOpenBusinessDay = openDay,
+      failedReloads = 0,
+    ) {
+      const posts: Record<string, unknown>[] = [];
+      fetchMock.mockImplementation(async (url, init) => {
+        const requested = new URL(String(url)).pathname;
+        if (requested === path && init?.method === 'POST') {
+          posts.push(JSON.parse(String(init.body)));
+          const reply = replies.shift();
+          if (!reply) throw new TypeError('Failed to fetch');
+          return reply;
+        }
+        const isReload = posts.length > 0;
+        if (isReload && failedReloads > 0) {
+          failedReloads -= 1;
+          return response(503);
+        }
+        if (requested === '/inventory/movements') {
+          return response(200, {
+            businessDay: isReload ? laterDay : openDay,
+            movements:
+              isReload && laterDay === openDay ? [savedDelivery] : [],
+          });
+        }
+        if (requested === '/inventory/counts/staff') {
+          return response(200, activeStaff);
+        }
+        return response(
+          200,
+          sheet(
+            'close',
+            [quantityItem, levelItem],
+            posts.length > 0 ? laterDay : openDay,
+            posts.length > 0 ? newest : null,
+          ),
+        );
+      });
+      return posts;
+    }
+
+    async function countCups(user: ReturnType<typeof userEvent.setup>) {
+      await user.type(await screen.findByLabelText(/Quantity for Cup/), '9');
+      await user.selectOptions(
+        screen.getByLabelText(/Submitted by/),
+        activeStaff[0]!.id,
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+    }
+
+    it('keeps the count and sends the same save again', async () => {
+      const posts = installReplies('/inventory/counts', [
+        null,
+        response(201, savedCount(9)),
+      ]);
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+
+      expect(
+        await screen.findByText(/We could not confirm that the count was saved/),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(9);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      expect(await screen.findByText('Count submitted')).toBeInTheDocument();
+      expect(posts[0]!.clientGeneratedId).toEqual(expect.any(String));
+      expect(posts[1]!.clientGeneratedId).toBe(posts[0]!.clientGeneratedId);
+    });
+
+    it('turns a changed count into a correction of the saved one', async () => {
+      const posts = installReplies('/inventory/counts', [
+        null,
+        savedDifferently(),
+        response(201, savedCount(8)),
+      ]);
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      const cups = screen.getByLabelText(/Quantity for Cup/);
+      await waitFor(() => expect(cups).toBeEnabled());
+      await user.clear(cups);
+      await user.type(cups, '8');
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      expect(
+        await screen.findByText(/An earlier try was saved, without your latest changes/),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(8);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      await waitFor(() => expect(posts).toHaveLength(3));
+      expect(posts[2]!.correctsStockCountId).toBe('saved-count-id');
+      expect(posts[2]!.lines).toEqual([
+        { inventoryItemId: quantityItem.id, quantity: 8, notes: null },
+      ]);
+      expect(posts[2]!.clientGeneratedId).not.toBe(posts[0]!.clientGeneratedId);
+    });
+
+    async function changeCupsTo(
+      user: ReturnType<typeof userEvent.setup>,
+      value: string,
+    ) {
+      const cups = screen.getByLabelText(/Quantity for Cup/);
+      await waitFor(() => expect(cups).toBeEnabled());
+      await user.clear(cups);
+      await user.type(cups, value);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+    }
+
+    it('shows a newer count from someone else before replacing it', async () => {
+      const posts = installReplies(
+        '/inventory/counts',
+        [null, savedDifferently(), response(201, savedCount(8))],
+        {
+          ...savedCount(30),
+          id: 'newer-count-id',
+          submittedByNameSnapshot: 'Bruno Reyes',
+        },
+      );
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      await changeCupsTo(user, '8');
+
+      expect(
+        await screen.findByText(
+          /Bruno Reyes saved a newer count after it \(Cup · 16 oz: 30\)\. Submit again only if your values should replace those/,
+        ),
+      ).toBeInTheDocument();
+      expect(posts).toHaveLength(2);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+      await waitFor(() => expect(posts).toHaveLength(3));
+      expect(posts[2]!.correctsStockCountId).toBe('newer-count-id');
+    });
+
+    it('says what was saved when the day closed between the tries', async () => {
+      installReplies('/inventory/counts', [null, savedDifferently()], null, noOpenDay);
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      await changeCupsTo(user, '8');
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'An earlier try was saved, but the business day has closed since then. Your latest changes were not saved.',
+      );
+      expect(screen.getByText(/No business day is open/)).toBeInTheDocument();
+    });
+
+    it('can still save when an earlier try belongs to an earlier day', async () => {
+      const posts = installReplies(
+        '/inventory/counts',
+        [null, savedDifferently(), response(201, savedCount(8))],
+        null,
+      );
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      await changeCupsTo(user, '8');
+      expect(
+        await screen.findByText(/saved for an earlier business day/),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(8);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      expect(await screen.findByText('Count submitted')).toBeInTheDocument();
+      expect(posts[2]!.clientGeneratedId).not.toBe(posts[0]!.clientGeneratedId);
+      expect(posts[2]!.correctsStockCountId).toBeNull();
+    });
+
+    const nextDay = { ...openDay, businessDate: '2026-07-31' };
+
+    it('warns before correcting a count of the next day', async () => {
+      installReplies(
+        '/inventory/counts',
+        [null, savedDifferently()],
+        {
+          ...savedCount(30),
+          id: 'next-day-count-id',
+          businessDate: '2026-07-31',
+          submittedByNameSnapshot: 'Bruno Reyes',
+        },
+        nextDay,
+      );
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      await changeCupsTo(user, '8');
+
+      expect(
+        await screen.findByText(
+          /saved for an earlier business day.*only if these values are for the day that is open now: they will correct the count that Bruno Reyes already saved/,
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('knows its own count when the page was opened the day before', async () => {
+      installReplies(
+        '/inventory/counts',
+        [null, savedDifferently()],
+        { ...savedCount(9), businessDate: '2026-07-31' },
+        nextDay,
+      );
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      await changeCupsTo(user, '8');
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(/without your latest changes/);
+      expect(alert).not.toHaveTextContent(/earlier business day/);
+    });
+
+    it.each([500, 502, 504])(
+      'does not claim that a count was not saved after a %s',
+      async (status) => {
+        const posts = installReplies('/inventory/counts', [
+          response(status, { message: 'Internal server error' }),
+          response(201, savedCount(9)),
+        ]);
+        const user = userEvent.setup();
+        renderPage(<ClosingCountPage />);
+        await countCups(user);
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          'We could not confirm that the count was saved. Your entries are still here. Submit again: it will not be saved twice.',
+        );
+        await user.click(
+          screen.getByRole('button', { name: 'Submit closing count' }),
+        );
+        expect(await screen.findByText('Count submitted')).toBeInTheDocument();
+        expect(posts[1]!.clientGeneratedId).toBe(posts[0]!.clientGeneratedId);
+      },
+    );
+
+    it('keeps the save id of an unclear try after a refused count', async () => {
+      const posts = installReplies('/inventory/counts', [
+        null,
+        response(400, { message: 'Count level is invalid' }),
+        response(201, savedCount(9)),
+      ]);
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      await screen.findByText(/We could not confirm/);
+      const submit = screen.getByRole('button', {
+        name: 'Submit closing count',
+      });
+      await user.click(submit);
+      await screen.findByText('Count level is invalid');
+      await user.click(submit);
+
+      await waitFor(() => expect(posts).toHaveLength(3));
+      expect(new Set(posts.map((post) => post.clientGeneratedId)).size).toBe(1);
+    });
+
+    it('loads the saved count on the next submit when the first load fails', async () => {
+      const posts = installReplies(
+        '/inventory/counts',
+        [null, savedDifferently(), savedDifferently()],
+        savedCount(9),
+        openDay,
+        1,
+      );
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      await changeCupsTo(user, '8');
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'An earlier try was saved, but it could not be loaded. Your latest changes were not saved. Submit again to load it.',
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      expect(
+        await screen.findByText(/Submit again to correct it/),
+      ).toBeInTheDocument();
+      expect(posts[2]!.clientGeneratedId).toBe(posts[0]!.clientGeneratedId);
+    });
+
+    it('uses a new save id for the count after a saved one', async () => {
+      const posts = installReplies('/inventory/counts', [
+        response(201, savedCount(9)),
+        response(201, savedCount(9)),
+      ]);
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      await user.click(
+        await screen.findByRole('button', {
+          name: 'Record another closing count',
+        }),
+      );
+      await countCups(user);
+
+      await waitFor(() => expect(posts).toHaveLength(2));
+      expect(posts[1]!.clientGeneratedId).not.toBe(posts[0]!.clientGeneratedId);
+    });
+
+    it.each([
+      ['the saved count', savedCount(9)],
+      ['a newer count', { ...savedCount(9), id: 'newer-count-id' }],
+    ])('names an item that was cleared, for %s', async (_label, newest) => {
+      installReplies('/inventory/counts', [null, savedDifferently()], newest);
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await countCups(user);
+      const cups = screen.getByLabelText(/Quantity for Cup/);
+      await waitFor(() => expect(cups).toBeEnabled());
+      await user.clear(cups);
+      await user.click(
+        within(
+          screen.getByRole('group', { name: /Coffee beans/ }),
+        ).getByLabelText('Half'),
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      expect(
+        await screen.findByText(
+          /Enter the right count for Cup · 16 oz: an empty item keeps its saved value/,
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('sends the same delivery again, then a new id for the next one', async () => {
+      const posts = installReplies('/inventory/movements', [
+        null,
+        response(201, savedDelivery),
+        response(201, { ...savedDelivery, id: 'next-movement-id' }),
+      ]);
+      const user = userEvent.setup();
+      renderPage(<StockMovementsPage />);
+      const record = async () =>
+        user.click(screen.getByRole('button', { name: 'Record movement' }));
+      const fill = async () => {
+        await user.selectOptions(
+          await screen.findByLabelText(/^Item/),
+          quantityItem.id,
+        );
+        await user.type(screen.getByLabelText(/^Quantity/), '2');
+      };
+      await fill();
+      await record();
+      expect(
+        await screen.findByText(/We could not confirm that the movement was saved/),
+      ).toBeInTheDocument();
+      await record();
+      await screen.findByText(/Movement recorded/);
+      await fill();
+      await record();
+
+      await waitFor(() => expect(posts).toHaveLength(3));
+      const ids = posts.map((post) => post.clientGeneratedId);
+      expect(ids[1]).toBe(ids[0]);
+      expect(ids[2]).not.toBe(ids[0]);
+    });
+
+    it('shows the saved delivery when the entry was changed', async () => {
+      const posts = installReplies('/inventory/movements', [
+        null,
+        savedDifferently(savedDelivery.id),
+      ]);
+      const user = userEvent.setup();
+      renderPage(<StockMovementsPage />);
+      await user.selectOptions(
+        await screen.findByLabelText(/^Item/),
+        quantityItem.id,
+      );
+      const quantity = screen.getByLabelText(/^Quantity/);
+      await user.type(quantity, '2');
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+      await waitFor(() => expect(quantity).toBeEnabled());
+      await user.type(quantity, '0');
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+
+      expect(
+        await screen.findByText(/An earlier try was saved\. It is in the list below/),
+      ).toBeInTheDocument();
+      expect(quantity).toHaveValue(20);
+      expect(
+        within(screen.getByRole('table')).getByText('Cup · 16 oz'),
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+      await waitFor(() => expect(posts).toHaveLength(3));
+      expect(posts[2]!.clientGeneratedId).not.toBe(posts[1]!.clientGeneratedId);
+    });
+
+    async function recordChangedDelivery() {
+      const user = userEvent.setup();
+      renderPage(<StockMovementsPage />);
+      await user.selectOptions(
+        await screen.findByLabelText(/^Item/),
+        quantityItem.id,
+      );
+      const quantity = screen.getByLabelText(/^Quantity/);
+      await user.type(quantity, '2');
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+      await waitFor(() => expect(quantity).toBeEnabled());
+      await user.type(quantity, '0');
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+      return user;
+    }
+
+    it.each([
+      [
+        'the day has closed',
+        noOpenDay,
+        /An earlier try was saved, but the business day has closed since then\. Your latest changes were not saved/,
+      ],
+      [
+        'the next day is open',
+        nextDay,
+        /saved for an earlier business day, so it is not in the list below/,
+      ],
+    ])('says where the saved delivery is when %s', async (_label, day, text) => {
+      installReplies(
+        '/inventory/movements',
+        [null, savedDifferently(savedDelivery.id)],
+        null,
+        day,
+      );
+      await recordChangedDelivery();
+
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    });
+
+    it('loads the saved delivery on the next try when the first load fails', async () => {
+      const posts = installReplies(
+        '/inventory/movements',
+        [
+          null,
+          savedDifferently(savedDelivery.id),
+          savedDifferently(savedDelivery.id),
+        ],
+        null,
+        openDay,
+        1,
+      );
+      const user = await recordChangedDelivery();
+      expect(
+        await screen.findByText(/the list could not be loaded/),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+
+      expect(
+        await screen.findByText(/It is in the list below/),
+      ).toBeInTheDocument();
+      expect(posts[2]!.clientGeneratedId).toBe(posts[0]!.clientGeneratedId);
+    });
+
+    it('does not say that nothing was recorded when a field is empty', async () => {
+      installReplies('/inventory/movements', [response(504)]);
+      const user = userEvent.setup();
+      renderPage(<StockMovementsPage />);
+      await user.selectOptions(
+        await screen.findByLabelText(/^Item/),
+        quantityItem.id,
+      );
+      const quantity = screen.getByLabelText(/^Quantity/);
+      await user.type(quantity, '2');
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /We could not confirm that the movement was saved/,
+      );
+      await user.clear(quantity);
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /^Enter a quantity and try again\.$/,
+      );
+    });
+  });
+
+  describe('correcting an entry', () => {
+    const delivery = {
+      id: 'delivery-id',
+      locationId: null,
+      businessDate: '2026-07-30',
+      inventoryItemId: quantityItem.id,
+      itemName: quantityItem.name,
+      type: MovementType.DELIVERY,
+      quantity: 500,
+      recordedByStaffMemberId: null,
+      recordedByNameSnapshot: null,
+      reason: 'Supplier',
+      recordedAt: '2026-07-30T09:00:00.000Z',
+      correctsStockMovementId: null,
+      correctedByStockMovementId: null,
+    };
+    const corrected = [
+      {
+        ...delivery,
+        id: 'correction-id',
+        quantity: 50,
+        correctsStockMovementId: delivery.id,
+      },
+      { ...delivery, correctedByStockMovementId: 'correction-id' },
+    ];
+
+    /** Lists `after` once a correction was sent; a null reply never arrives. */
+    function installCorrection(
+      replies: (Response | null)[],
+      after: StockMovementList['movements'] = corrected,
+    ) {
+      const posts: { path: string; body: Record<string, unknown> }[] = [];
+      fetchMock.mockImplementation(async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (init?.method === 'POST') {
+          posts.push({ path, body: JSON.parse(String(init.body)) });
+          const reply = replies.shift();
+          if (!reply) throw new TypeError('Failed to fetch');
+          return reply;
+        }
+        if (path === '/inventory/movements') {
+          return response(200, {
+            businessDay: openDay,
+            movements: posts.length > 0 ? after : [delivery],
+          });
+        }
+        if (path === '/inventory/counts/staff') return response(200, activeStaff);
+        return response(200, sheet('close'));
+      });
+      return posts;
+    }
+
+    async function openCorrection(item = 'Cup · 16 oz') {
+      const user = userEvent.setup();
+      renderPage(<StockMovementsPage />, activeStaff[0]!.id);
+      await user.click(
+        await screen.findByRole('button', {
+          name: `Fix Delivery: ${item}, 500`,
+        }),
+      );
+      const dialog = within(screen.getByRole('dialog'));
+      const setQuantity = async (value: string) => {
+        const quantity = dialog.getByLabelText(/^Quantity/);
+        await user.clear(quantity);
+        if (value) await user.type(quantity, value);
+      };
+      const save = () =>
+        user.click(dialog.getByRole('button', { name: 'Save correction' }));
+      return { user, dialog, setQuantity, save };
+    }
+
+    it('saves the corrected values and shows both entries', async () => {
+      const posts = installCorrection([response(201, corrected[0])]);
+      const { dialog, setQuantity, save } = await openCorrection();
+      expect(dialog.getByLabelText(/^Item/)).toHaveValue(quantityItem.id);
+      expect(dialog.getByLabelText(/^Quantity/)).toHaveValue(500);
+      expect(dialog.getByLabelText(/^Corrected by/)).toHaveValue(
+        activeStaff[0]!.id,
+      );
+      await setQuantity('50');
+      await save();
+
+      expect(await screen.findByText(/Correction saved/)).toBeInTheDocument();
+      expect(posts).toEqual([
+        {
+          path: '/inventory/movements/delivery-id/corrections',
+          body: {
+            clientGeneratedId: expect.any(String),
+            inventoryItemId: quantityItem.id,
+            type: MovementType.DELIVERY,
+            quantity: 50,
+            recordedByStaffMemberId: activeStaff[0]!.id,
+            reason: 'Supplier',
+          },
+        },
+      ]);
+      const [newest, original] = screen.getAllByRole('row').slice(1);
+      expect(within(newest!).getByText(/Was: Delivery, Cup · 16 oz, 500/)).toBeVisible();
+      expect(within(newest!).getByRole('button')).toBeEnabled();
+      expect(
+        within(original!).getByText('Old entry, not used'),
+      ).toBeVisible();
+      expect(within(original!).queryByRole('button')).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: "Today's entries" }),
+      ).toHaveFocus();
+    });
+
+    it('sends nothing when nothing changed or the quantity is not valid', async () => {
+      const posts = installCorrection([]);
+      const { dialog, setQuantity, save } = await openCorrection();
+      await save();
+      expect(dialog.getByText(/Nothing is different yet/)).toBeInTheDocument();
+      await setQuantity('');
+      await save();
+      expect(
+        dialog.getByText('Enter a whole number, zero or more.'),
+      ).toBeInTheDocument();
+      expect(posts).toHaveLength(0);
+    });
+
+    it('returns to the button when it is cancelled before saving', async () => {
+      installCorrection([]);
+      const { user, dialog } = await openCorrection();
+      await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /^Fix Delivery/ }),
+      ).toHaveFocus();
+    });
+
+    it.each([
+      ['the reply is lost', null],
+      ['the server answers 502', response(502)],
+    ])('keeps the values and saves once when %s', async (_label, firstReply) => {
+      const posts = installCorrection([firstReply, response(201, corrected[0])]);
+      const { dialog, setQuantity, save } = await openCorrection();
+      await setQuantity('50');
+      await save();
+      expect(
+        await dialog.findByText(/We could not confirm that the correction was saved/),
+      ).toBeInTheDocument();
+      expect(dialog.getByLabelText(/^Quantity/)).toHaveValue(50);
+      await save();
+
+      expect(await screen.findByText(/Correction saved/)).toBeInTheDocument();
+      expect(posts[1]!.body.clientGeneratedId).toBe(
+        posts[0]!.body.clientGeneratedId,
+      );
+    });
+
+    it('loads the list again when staff leave after a lost reply', async () => {
+      installCorrection([null]);
+      const { user, dialog, setQuantity, save } = await openCorrection();
+      await setQuantity('50');
+      await save();
+      await dialog.findByText(/We could not confirm/);
+      await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+
+      expect(
+        await screen.findByText(/do not know if your correction was saved/),
+      ).toBeInTheDocument();
+      expect(screen.getByText('Old entry, not used')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['ALREADY_CORRECTED', /not saved. Someone already corrected this entry/],
+      ['ALREADY_SAVED_DIFFERENTLY', /first correction was saved. Your later changes were not/],
+      ['ENTRY_DAY_CLOSED', /business day of this entry is closed/],
+    ])('explains a refusal for %s and loads the list', async (reason, text) => {
+      installCorrection([response(409, { message: 'Refused', reason })]);
+      const { setQuantity, save } = await openCorrection();
+      await setQuantity('50');
+      await save();
+
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByText('Old entry, not used')).toBeInTheDocument();
+    });
+
+    it.each([
+      [
+        'refused',
+        response(409, { message: 'Closed', reason: 'ENTRY_DAY_CLOSED' }),
+        /^Your correction was not saved. The business day/,
+        'alert',
+      ],
+      [
+        'saved',
+        response(201, corrected[0]),
+        /^Correction saved. The business day of this entry is closed now/,
+        'status',
+      ],
+    ])('says that it was %s when the day is closed', async (_label, reply, text, role) => {
+      installCorrection([reply]);
+      const { setQuantity, save } = await openCorrection();
+      const load = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url, init) =>
+        String(url).endsWith('/inventory/movements')
+          ? response(200, { businessDay: noOpenDay, movements: [] })
+          : load(url, init),
+      );
+      await setQuantity('50');
+      await save();
+
+      expect(await screen.findByText(text)).toHaveAttribute('role', role);
+      expect(screen.getByText('No business day is open.')).toBeVisible();
+      expect(
+        screen.getByRole('region', { name: 'Deliveries & wastage' }),
+      ).toHaveFocus();
+    });
+
+    it('closes without a warning after a clear refusal', async () => {
+      installCorrection([
+        response(400, { message: 'inventoryItemId must reference an active inventory item' }),
+      ]);
+      const { user, dialog, setQuantity, save } = await openCorrection();
+      await setQuantity('50');
+      await save();
+      expect(await dialog.findByRole('alert')).toHaveTextContent(
+        /^These values were not saved/,
+      );
+      await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByText(/do not know/)).not.toBeInTheDocument();
+    });
+
+    it('still warns when an unclear try came before the refusal', async () => {
+      installCorrection([null, response(400, { message: 'Refused' })]);
+      const { user, dialog, setQuantity, save } = await openCorrection();
+      await setQuantity('50');
+      await save();
+      await dialog.findByText(/We could not confirm/);
+      await save();
+      await dialog.findByText(/These values were not saved/);
+      await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+
+      expect(
+        await screen.findByText(/do not know if your correction was saved/),
+      ).toBeInTheDocument();
+    });
+
+    it('lists an entry once when its first reply was lost', async () => {
+      const cup = { ...delivery, id: 'second-id', quantity: 7 };
+      installCorrection([null, response(201, corrected[0]), response(201, cup)], [
+        cup,
+        ...corrected,
+      ]);
+      const { user, dialog } = await openCorrection();
+      await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+      await user.selectOptions(screen.getByLabelText(/^Item/), quantityItem.id);
+      await user.type(screen.getByLabelText(/^Quantity/), '7');
+      const record = screen.getByRole('button', { name: 'Record movement' });
+      await user.click(record);
+      await screen.findByText(/We could not confirm/);
+      await user.click(screen.getByRole('button', { name: /^Fix Delivery/ }));
+      const second = within(screen.getByRole('dialog'));
+      await user.clear(second.getByLabelText(/^Quantity/));
+      await user.type(second.getByLabelText(/^Quantity/), '50');
+      await user.click(second.getByRole('button', { name: 'Save correction' }));
+      await screen.findByText(/^Correction saved/);
+      await user.click(record);
+
+      await screen.findByText(/^Movement recorded/);
+      expect(screen.getAllByRole('row').slice(1)).toHaveLength(3);
+      expect(screen.queryByText(/^Correction saved/)).not.toBeInTheDocument();
+    });
+
+    it('keeps an item that is no longer on the sheet', async () => {
+      installCorrection([]);
+      const original = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url, init) =>
+        String(url).includes('closing-sheet')
+          ? response(200, sheet('close', [levelItem]))
+          : original(url, init),
+      );
+      const { dialog } = await openCorrection('Cup');
+
+      expect(dialog.getByLabelText(/^Item/)).toHaveDisplayValue('Cup');
+    });
+  });
+
+  describe('an unfinished count', () => {
+    const savedBy = (
+      id: string,
+      name: string,
+      quantity: number,
+    ): NonNullable<CountSheet['submittedCount']> => ({
+      id,
+      locationId: null,
+      businessDate: '2026-07-30',
+      phase: 'close',
+      submittedByStaffMemberId: activeStaff[0]!.id,
+      submittedByNameSnapshot: name,
+      shiftLeadStaffMemberId: null,
+      shiftLeadNameSnapshot: null,
+      notes: null,
+      recordedAt: '2026-07-30T18:00:00.000Z',
+      lines: [
+        {
+          inventoryItemId: quantityItem.id,
+          itemName: quantityItem.name,
+          quantity,
+          level: null,
+          notes: null,
+        },
+      ],
+    });
+
+    async function startCount(user: ReturnType<typeof userEvent.setup>) {
+      installCountFetch(sheet('close'));
+      const page = renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+      await user.type(await screen.findByLabelText(/Quantity for Cup/), '9');
+      await user.type(screen.getByLabelText(/Note for Cup/), '2 cracked');
+      await user.click(
+        within(screen.getByRole('group', { name: /Coffee beans/ })).getByLabelText(
+          'Half',
+        ),
+      );
+      await user.type(screen.getByRole('textbox', { name: /^Notes/ }), 'Busy');
+      page.unmount();
+    }
+
+    it('comes back with every value after leaving the page', async () => {
+      const user = userEvent.setup();
+      await startCount(user);
+      renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+
+      expect(
+        await screen.findByText(/This device has an unfinished closing count/),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(9);
+      expect(screen.getByLabelText(/Note for Cup/)).toHaveValue('2 cracked');
+      expect(screen.getByLabelText('Half')).toBeChecked();
+      expect(screen.getByRole('textbox', { name: /^Notes/ })).toHaveValue('Busy');
+    });
+
+    it('does not appear on the other count', async () => {
+      const user = userEvent.setup();
+      await startCount(user);
+      installCountFetch(sheet('open'));
+      renderPage(<OpeningCountPage />);
+
+      expect(await screen.findByLabelText(/Quantity for Cup/)).toHaveValue(null);
+    });
+
+    it('is submitted by the person who is signed in now', async () => {
+      const user = userEvent.setup();
+      await startCount(user);
+      renderPage(<ClosingCountPage />, null);
+
+      await screen.findByText(/This device has an unfinished closing count/);
+      expect(screen.getByLabelText(/Submitted by/)).toHaveValue('');
+    });
+
+    it('asks before it starts again, then forgets the values', async () => {
+      const user = userEvent.setup();
+      await startCount(user);
+      const page = renderPage(<ClosingCountPage />);
+      await user.click(
+        await screen.findByRole('button', { name: 'Start again' }),
+      );
+      await user.click(screen.getByRole('button', { name: 'Keep it' }));
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(9);
+      await user.click(screen.getByRole('button', { name: 'Start again' }));
+      await user.click(
+        screen.getByRole('button', { name: 'Delete and start again' }),
+      );
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(null);
+      expect(screen.getByRole('region', { name: 'Closing count' })).toHaveFocus();
+      page.unmount();
+      renderPage(<ClosingCountPage />);
+
+      expect(await screen.findByLabelText(/Quantity for Cup/)).toHaveValue(null);
+    });
+
+    it('is gone once the count is submitted', async () => {
+      const user = userEvent.setup();
+      await startCount(user);
+      installCountFetch(sheet('close'));
+      const load = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url, init) =>
+        init?.method === 'POST'
+          ? response(201, savedBy('saved-id', 'Maya Santos', 9))
+          : load(url, init),
+      );
+      const page = renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+      await screen.findByText(/This device has an unfinished closing count/);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+      await screen.findByText('Count submitted');
+      page.unmount();
+      renderPage(<ClosingCountPage />);
+
+      expect(await screen.findByLabelText(/Quantity for Cup/)).toHaveValue(null);
+    });
+
+    it('retries with the same save id after a lost reply and a reload', async () => {
+      const user = userEvent.setup();
+      await startCount(user);
+      const ids: unknown[] = [];
+      const load = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url, init) => {
+        if (init?.method !== 'POST') return load(url, init);
+        ids.push(JSON.parse(String(init.body)).clientGeneratedId);
+        if (ids.length === 1) throw new TypeError('Failed to fetch');
+        return response(201, savedBy('saved-id', 'Maya Santos', 9));
+      });
+      const page = renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+      await screen.findByText(/This device has an unfinished closing count/);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+      await screen.findByText(/We could not confirm/);
+      page.unmount();
+      renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+      await screen.findByText(/This device has an unfinished closing count/);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      await screen.findByText('Count submitted');
+      expect(ids[0]).toEqual(expect.any(String));
+      expect(ids[1]).toBe(ids[0]);
+    });
+
+    it('asks what to do when someone saved a count in the meantime', async () => {
+      const user = userEvent.setup();
+      await startCount(user);
+      installCountFetch(
+        sheet(
+          'close',
+          undefined,
+          openDay,
+          savedBy('other-id', 'Bruno Reyes', 30),
+        ),
+      );
+      const posts: Record<string, unknown>[] = [];
+      const load = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url, init) => {
+        if (init?.method !== 'POST') return load(url, init);
+        posts.push(JSON.parse(String(init.body)));
+        return response(201, savedBy('mine-id', 'Maya Santos', 9));
+      });
+      renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+
+      expect(
+        await screen.findByText(/Bruno Reyes saved the closing count below/),
+      ).toBeInTheDocument();
+      expect(screen.getByText('30 pcs')).toBeInTheDocument();
+      expect(screen.getByText(/its values replace the saved/)).toBeVisible();
+      expect(screen.queryByText(/could not confirm it/)).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /Record another/ }),
+      ).not.toBeInTheDocument();
+      await user.click(
+        screen.getByRole('button', { name: 'Use unfinished count' }),
+      );
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(9);
+      expect(screen.getByText(/This corrects the latest closing count/)).toBeVisible();
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]!.correctsStockCountId).toBe('other-id');
+    });
+
+    it('does not choose a submitter for a login without a staff member', async () => {
+      const user = userEvent.setup();
+      installCountFetch(sheet('close'));
+      const page = renderPage(<ClosingCountPage />);
+      await user.type(await screen.findByLabelText(/Quantity for Cup/), '9');
+      await user.selectOptions(
+        screen.getByLabelText(/Submitted by/),
+        activeStaff[0]!.id,
+      );
+      page.unmount();
+      renderPage(<ClosingCountPage />);
+
+      await screen.findByText(/This device has an unfinished closing count/);
+      expect(screen.getByLabelText(/Submitted by/)).toHaveValue('');
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(9);
+    });
+
+    it('says that an unconfirmed submit may be saved already', async () => {
+      const user = userEvent.setup();
+      await startCount(user);
+      const page = renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+      await screen.findByText(/This device has an unfinished closing count/);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+      await screen.findByText(/We could not confirm/);
+      page.unmount();
+      installCountFetch(
+        sheet('close', undefined, openDay, savedBy('other-id', 'Bruno Reyes', 30)),
+      );
+      renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+
+      expect(await screen.findByText(/It may already be saved/)).toBeVisible();
+    });
+
+    it('does not say that a refused count may be saved', async () => {
+      const user = userEvent.setup();
+      await startCount(user);
+      const load = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url, init) =>
+        init?.method === 'POST'
+          ? response(400, { message: 'That count has already been corrected.' })
+          : load(url, init),
+      );
+      const page = renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+      await screen.findByText(/This device has an unfinished closing count/);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+      await screen.findByText(/has already been corrected/);
+      page.unmount();
+      installCountFetch(
+        sheet('close', undefined, openDay, savedBy('other-id', 'Bruno Reyes', 30)),
+      );
+      renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+
+      await screen.findByText(/Bruno Reyes saved the closing count below/);
+      expect(screen.queryByText(/It may already be saved/)).not.toBeInTheDocument();
+    });
+
+    it('shows a count that was saved after all when staff start again', async () => {
+      const user = userEvent.setup();
+      await startCount(user);
+      renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+      await screen.findByText(/This device has an unfinished closing count/);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+      await screen.findByText(/We could not confirm/);
+      installCountFetch(
+        sheet('close', undefined, openDay, savedBy('saved-id', 'Maya Santos', 9)),
+      );
+      await user.click(screen.getByRole('button', { name: 'Start again' }));
+      await user.click(
+        screen.getByRole('button', { name: 'Delete and start again' }),
+      );
+
+      expect(await screen.findByText('Count submitted')).toBeVisible();
+      expect(screen.getByText('9 pcs')).toBeVisible();
+    });
+
+    it('goes back to the saved count when the unfinished one is deleted', async () => {
+      const user = userEvent.setup();
+      installCountFetch(
+        sheet('close', undefined, openDay, savedBy('saved-id', 'Maya Santos', 30)),
+      );
+      const page = renderPage(<ClosingCountPage />);
+      await user.click(
+        await screen.findByRole('button', { name: /Record another/ }),
+      );
+      await user.type(screen.getByLabelText(/Quantity for Cup/), '3');
+      page.unmount();
+      renderPage(<ClosingCountPage />);
+      await user.click(
+        await screen.findByRole('button', { name: 'Delete unfinished count' }),
+      );
+      await user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', {
+          name: 'Delete unfinished count',
+        }),
+      );
+
+      expect(screen.getByText('Count submitted')).toBeVisible();
+      expect(screen.getByText('30 pcs')).toBeVisible();
+    });
+
+    it('does not carry values over when another person signs in', async () => {
+      const user = userEvent.setup();
+      const view = (id: string) => (
+        <SignedInAs staffMemberId={id}>
+          <MemoryRouter>
+            <ClosingCountPage />
+          </MemoryRouter>
+        </SignedInAs>
+      );
+      installCountFetch(sheet('close'));
+      const page = render(view(activeStaff[0]!.id));
+      await user.type(await screen.findByLabelText(/Quantity for Cup/), '9');
+      installCountFetch(
+        sheet('close', undefined, { ...openDay, businessDate: '2026-07-31' }),
+      );
+      page.rerender(view('another-staff-id'));
+
+      await screen.findByText(/unfinished closing count for 30 Jul 2026/);
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(null);
+      expect(window.localStorage).toHaveLength(0);
+    });
+
+    it('does not store values of a day that ended until staff change them', async () => {
+      const user = userEvent.setup();
+      await startCount(user);
+      const page = renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+      await screen.findByText(/This device has an unfinished closing count/);
+      installCountFetch(
+        sheet('close', undefined, { ...openDay, businessDate: '2026-07-31' }),
+      );
+      const load = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url, init) =>
+        init?.method === 'POST'
+          ? response(409, {
+              message: 'Saved',
+              reason: 'ALREADY_SAVED_DIFFERENTLY',
+              savedId: 'saved-id',
+            })
+          : load(url, init),
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+      await screen.findByText(/saved for an earlier business day/);
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(9);
+      expect(window.localStorage).toHaveLength(0);
+      await user.type(screen.getByRole('textbox', { name: /^Notes/ }), '!');
+      expect(window.localStorage).toHaveLength(1);
+      page.unmount();
+    });
+
+    it('says so when the day of the count is over', async () => {
+      const user = userEvent.setup();
+      await startCount(user);
+      installCountFetch(
+        sheet('close', undefined, { ...openDay, businessDate: '2026-07-31' }),
+      );
+      renderPage(<ClosingCountPage />);
+
+      expect(
+        await screen.findByText(/unfinished closing count for 30 Jul 2026/),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(null);
+    });
+
+    it('warns when the device cannot keep it', async () => {
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('Full', 'QuotaExceededError');
+      });
+      installCountFetch(sheet('close'));
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />);
+      await user.type(await screen.findByLabelText(/Quantity for Cup/), '9');
+
+      expect(
+        screen.getByText(/This device cannot keep an unfinished count/),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText('Submit this count before you leave this page.'),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(9);
+    });
   });
 
   it('defaults movement type to Delivery, switches to Wastage, and resets after save', async () => {
@@ -930,7 +2130,9 @@ describe('staff inventory screens', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Movement recorded.');
     expect(delivery).toBeChecked();
     expect(screen.getByLabelText(/^Item/)).toHaveValue('');
-    expect(screen.getByText('Cup')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('table')).getByText('Cup · 16 oz'),
+    ).toBeInTheDocument();
   });
 
   it('renders the movement and restock empty states', async () => {

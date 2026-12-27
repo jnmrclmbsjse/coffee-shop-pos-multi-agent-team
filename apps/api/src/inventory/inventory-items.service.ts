@@ -123,6 +123,12 @@ export class InventoryItemsService {
       (input.countMethod as CountMethod | undefined) ??
         existing.countMethod,
     );
+    if (
+      input.countMethod !== undefined &&
+      input.countMethod !== existing.countMethod
+    ) {
+      await this.requireNeverCounted(id);
+    }
 
     try {
       const item = await this.prisma.inventoryItem.update({
@@ -221,6 +227,23 @@ export class InventoryItemsService {
       },
     });
     return this.toParLevel(record);
+  }
+
+  // Saved counts hold a number or a level. Changing the method would leave them
+  // in a form the item no longer uses.
+  private async requireNeverCounted(id: string): Promise<void> {
+    const counted = await this.prisma.stockCountLine.findFirst({
+      where: { inventoryItemId: id },
+      select: { id: true },
+    });
+    if (counted !== null) {
+      throw new ConflictException({
+        message:
+          'This item already has counts, so how it is counted cannot change. Add a new stock item and make this one inactive.',
+        field: 'countMethod',
+        reason: 'COUNT_METHOD_IN_USE',
+      });
+    }
   }
 
   private async requireCategory(id: string): Promise<void> {

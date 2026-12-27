@@ -124,6 +124,15 @@ const ITEM_SPECS: Record<string, SeedItemSpec> = {
     critical: false,
     par: { parQty: 5, lowThreshold: 2, urgentThreshold: 1 },
   },
+  // Compared with sales, so it is counted at opening although not Critical.
+  lids: {
+    name: `QA Lids 12oz ${TAG}`,
+    unit: 'pcs',
+    countMethod: 'QUANTITY',
+    critical: false,
+    reconciled: true,
+    par: null,
+  },
   napkins: {
     name: `QA Napkins ${TAG}`,
     unit: 'pcs',
@@ -256,7 +265,7 @@ async function submitSeededClosingCount(
   await expect(page.getByText('Count submitted')).toBeVisible();
 }
 
-/** Fill and submit a complete opening count (Critical items only). */
+/** Fill and submit a complete opening count of the Critical items. */
 async function submitSeededOpeningCount(page: Page): Promise<void> {
   await gotoScreen(page, '/pos/opening');
   await page.getByLabel('Submitted by').selectOption({
@@ -357,26 +366,25 @@ test.describe('navigation and business-day context (#108)', () => {
 // ---------------------------------------------------------------------------
 
 test.describe('opening count sheet (#108)', () => {
-  test('lists only active Critical items — an active non-Critical item is absent', async ({
+  test('lists active Critical items and compared cups and lids — any other active item is absent', async ({
     page,
   }) => {
     await signInAsStaff(page);
     await gotoScreen(page, '/pos/opening');
 
-    for (const key of ['beans', 'cups', 'sanitizer', 'milk']) {
+    for (const key of ['beans', 'cups', 'sanitizer', 'milk', 'lids']) {
       await expect(countRow(page, items[key].name)).toHaveCount(1);
     }
     for (const key of ['almondMilk', 'sugar', 'syrup', 'napkins']) {
       await expect(countRow(page, items[key].name)).toHaveCount(0);
     }
 
-    // Every row on the opening sheet carries the Critical badge.
-    const rows = page.locator('.staff-count-row');
-    const rowCount = await rows.count();
-    expect(rowCount).toBeGreaterThan(0);
-    await expect(
-      page.locator('.staff-count-row .staff-count-item-name span'),
-    ).toHaveCount(rowCount);
+    // Critical rows carry the badge; a compared lid that is not Critical has none.
+    const badge = '.staff-count-item-name span';
+    for (const key of ['beans', 'cups', 'sanitizer', 'milk']) {
+      await expect(countRow(page, items[key].name).locator(badge)).toHaveCount(1);
+    }
+    await expect(countRow(page, items.lids.name).locator(badge)).toHaveCount(0);
   });
 
   test('Submitted by is required, Shift lead is optional, and an inactive staff member is in neither select', async ({
@@ -674,14 +682,116 @@ test.describe('submitted counts are immutable (#108)', () => {
       level: null,
     });
     expect(counts[1].submittedByNameSnapshot).toBe(staff.bruno.displayName);
-    expect(counts[1].lines).toEqual([
-      { itemName: items.beans.name, quantity: 9, level: null },
-    ]);
+    // Items left empty on the correction keep their saved count.
+    const byName = (a: { itemName: string }, b: { itemName: string }) =>
+      a.itemName.localeCompare(b.itemName);
+    expect([...counts[1].lines].sort(byName)).toEqual(
+      counts[0].lines
+        .map((line) =>
+          line.itemName === items.beans.name ? { ...line, quantity: 9 } : line,
+        )
+        .sort(byName),
+    );
 
     // The corrected figure is the one that appears afterwards.
     await gotoScreen(page, '/pos/restock');
-    await expect(restockRows(page)).toHaveCount(1);
-    await expect(restockRows(page).locator('td').nth(1)).toHaveText('9');
+    await expect(restockRows(page)).toHaveCount(counts[0].lines.length);
+    await expect(
+      restockRows(page).filter({ hasText: items.beans.name }).locator('td').nth(1),
+    ).toHaveText('9');
+  });
+
+  test('an unfinished count is still there after a reload and a visit to another page', async ({
+    page,
+  }) => {
+    await signInAsStaff(page);
+    await gotoScreen(page, '/pos/closing');
+    await page.getByLabel('Submitted by').selectOption({
+      label: staff.ada.displayName,
+    });
+    await setQuantity(page, items.beans, '4');
+    await page.reload();
+    await expect(page.getByText('This device has an unfinished closing count', { exact: false })).toBeVisible();
+    await gotoScreen(page, '/pos/restock');
+    await gotoScreen(page, '/pos/closing');
+
+    await expect(quantityInput(page, items.beans.name)).toHaveValue('4');
+    await expect(page.getByLabel('Submitted by')).toHaveValue(staff.ada.id);
+    await submitCountButton(page, 'closing').click();
+    await expect(page.getByText('Count submitted')).toBeVisible();
+    expect(readStockCounts()).toHaveLength(1);
+    await page.reload();
+    await expect(page.getByText('Count submitted')).toBeVisible();
+  });
+
+  test('a count whose reply is lost is saved once when staff submit it again', async ({
+    page,
+  }) => {
+    await signInAsStaff(page);
+    let dropped = false;
+    await page.route(
+      (url) => url.pathname === '/inventory/counts',
+      async (route) => {
+        if (route.request().method() !== 'POST' || dropped) {
+          await route.fallback();
+          return;
+        }
+        dropped = true;
+        await route.fetch();
+        await route.abort('connectionreset');
+      },
+    );
+    await gotoScreen(page, '/pos/closing');
+    await page.getByLabel('Submitted by').selectOption({
+      label: staff.ada.displayName,
+    });
+    await setQuantity(page, items.beans, '4');
+    await submitCountButton(page, 'closing').click();
+
+    await expect(
+      page.getByText('We could not confirm that the count was saved.', {
+        exact: false,
+      }),
+    ).toBeVisible();
+    expect(readStockCounts()).toHaveLength(1);
+    await expect(quantityInput(page, items.beans.name)).toHaveValue('4');
+
+    await submitCountButton(page, 'closing').click();
+    await expect(page.getByText('Count submitted')).toBeVisible();
+    expect(readStockCounts()).toHaveLength(1);
+  });
+
+  test('a delivery whose reply is lost is saved once when staff record it again', async ({
+    page,
+  }) => {
+    await signInAsStaff(page);
+    let dropped = false;
+    await page.route(
+      (url) => url.pathname === '/inventory/movements',
+      async (route) => {
+        if (route.request().method() !== 'POST' || dropped) {
+          await route.fallback();
+          return;
+        }
+        dropped = true;
+        await route.fetch();
+        await route.abort('connectionreset');
+      },
+    );
+    await gotoScreen(page, '/pos/movements');
+    await page.getByLabel('Item').selectOption(items.cups.id);
+    await page.getByLabel('Quantity').fill('50');
+    const record = page.getByRole('button', { name: 'Record movement' });
+    await record.click();
+    await expect(
+      page.getByText('We could not confirm that the movement was saved.', {
+        exact: false,
+      }),
+    ).toBeVisible();
+
+    await record.click();
+    await expect(page.getByText('Movement recorded.', { exact: false })).toBeVisible();
+    expect(readStockMovements()).toHaveLength(1);
   });
 
   test('the submit action is unavailable while a submission is in flight, so one action cannot submit twice', async ({
@@ -779,13 +889,58 @@ test.describe('deliveries and wastage (#108)', () => {
     await expect(movementRows(page)).toHaveCount(0);
   });
 
-  test('the screen states that each entry is permanent', async ({ page }) => {
+  test('the screen says until when an entry can be corrected', async ({ page }) => {
     await signInAsStaff(page);
     await gotoScreen(page, '/pos/movements');
 
     await expect(page.locator('.staff-permanence-warning')).toContainText(
-      'Each entry is permanent.',
+      'You can fix an entry until the business day closes.',
     );
+  });
+
+  test('a corrected delivery stays in the list and only the new values count', async ({
+    page,
+  }) => {
+    await signInAsStaff(page);
+    await gotoScreen(page, '/pos/movements');
+    await page.getByLabel('Item').selectOption({ label: items.beans.name });
+    await page.getByLabel('Quantity').fill('500');
+    await page.getByRole('button', { name: 'Record movement' }).click();
+    await expect(movementRows(page)).toHaveCount(1);
+
+    await movementRows(page).first().getByRole('button').click();
+    const dialog = page.getByRole('dialog', { name: 'Fix this entry' });
+    await dialog.getByLabel('Quantity').fill('50');
+    // The first reply is lost after the server saved the correction.
+    let dropped = false;
+    await page.route(
+      (url) => url.pathname.endsWith('/corrections'),
+      async (route) => {
+        if (route.request().method() !== 'POST' || dropped) {
+          await route.fallback();
+          return;
+        }
+        dropped = true;
+        await route.fetch();
+        await route.abort('connectionreset');
+      },
+    );
+    const save = dialog.getByRole('button', { name: 'Save correction' });
+    await save.click();
+    await expect(dialog.getByRole('alert')).toContainText(
+      'We could not confirm that the correction was saved.',
+    );
+    await expect(dialog.getByRole('alert')).toBeInViewport();
+    await save.click();
+
+    await expect(page.getByText('Correction saved.', { exact: false })).toBeVisible();
+    await expect(movementRows(page)).toHaveCount(2);
+    await expect(movementRows(page).nth(0)).toContainText('50');
+    await expect(movementRows(page).nth(0)).toContainText(
+      `Was: Delivery, ${items.beans.name}, 500`,
+    );
+    await expect(movementRows(page).nth(1)).toContainText('Old entry, not used');
+    expect(readStockMovements().map(({ quantity }) => quantity)).toEqual([500, 50]);
   });
 
   test('Delivery is selected by default and can be changed to Wastage before recording', async ({
@@ -814,7 +969,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await expect(page.getByLabel('Quantity')).toHaveValue('');
   });
 
-  test('an entry records item, type, quantity, optional recorder and optional reason, and is listed with no edit or delete action', async ({
+  test('an entry records item, type, quantity, optional recorder and optional reason, and can only be corrected', async ({
     page,
   }) => {
     await signInAsStaff(page);
@@ -837,7 +992,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await page.getByRole('button', { name: 'Record movement' }).click();
     await expect(movementRows(page)).toHaveCount(2);
 
-    // Item, Type, Quantity, Reason and Who — newest first.
+    // Newest first.
     const headers = page.locator('.staff-movement-table-section thead th');
     await expect(headers).toHaveText([
       'Item',
@@ -845,6 +1000,7 @@ test.describe('deliveries and wastage (#108)', () => {
       'Quantity',
       'Reason',
       'Who',
+      'Correction',
     ]);
     await expect(movementRows(page).nth(0).locator('td')).toHaveText([
       items.syrup.name,
@@ -852,6 +1008,7 @@ test.describe('deliveries and wastage (#108)', () => {
       '1',
       '—',
       '—',
+      'Fix',
     ]);
     await expect(movementRows(page).nth(1).locator('td')).toHaveText([
       items.beans.name,
@@ -859,12 +1016,13 @@ test.describe('deliveries and wastage (#108)', () => {
       '12',
       'AM delivery',
       staff.bruno.displayName,
+      'Fix',
     ]);
 
-    // No row offers an edit or delete action — the listing has no controls at all.
+    // Fix is the only action: nothing edits or deletes a row.
     await expect(
       page.locator('.staff-movement-table-section').getByRole('button'),
-    ).toHaveCount(0);
+    ).toHaveText(['Fix', 'Fix']);
     await expect(
       page.locator('.staff-movement-table-section').getByRole('link'),
     ).toHaveCount(0);
@@ -1036,7 +1194,7 @@ test.describe('restock status (#108)', () => {
     await expect(page.locator('.staff-restock-source')).toContainText(
       /^Using opening count submitted at /,
     );
-    // An opening count only ever holds Critical items, so restock lists those.
+    // Only the Critical items were counted, so restock lists those.
     await expect(restockRows(page)).toHaveCount(4);
     await expect(restockRows(page).locator('td:nth-child(1) strong')).toHaveText([
       items.beans.name,
