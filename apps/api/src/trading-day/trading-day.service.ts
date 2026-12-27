@@ -31,6 +31,7 @@ import {
   TradingDayStatus,
 } from '@prisma/client';
 import { PackagingReconciliationService } from '../inventory/packaging-reconciliation.service';
+import { unpaidOrderWhere } from '../orders/unpaid-orders';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AmendCashMovementDto,
@@ -38,6 +39,11 @@ import {
   CreateCashMovementDto,
   OpenBusinessDayDto,
 } from './trading-day.dto';
+
+/** Tells the closing screen which refusal it received. */
+export const CloseRefusal = {
+  PARKED_ORDERS: 'PARKED_ORDERS',
+} as const;
 
 export interface OpenTradingDay {
   id: string;
@@ -563,6 +569,8 @@ export class TradingDayService {
         throw new ConflictException('No business day is open');
       }
 
+      await this.requireNoUnpaidOrders(day.id, transaction);
+
       const [cash, packaging] = await Promise.all([
         this.calculateCash(
           day,
@@ -661,6 +669,39 @@ export class TradingDayService {
       openedByDisplayName: day.openedByStaffMember.displayName,
       openedAt: day.openedAt.toISOString(),
     };
+  }
+
+  /**
+   * Once a day is closed, an unpaid order on it can no longer be paid or
+   * removed. The caller holds the day's row lock, so no till can park an order
+   * between this check and the close.
+   */
+  private async requireNoUnpaidOrders(
+    tradingDayId: string,
+    transaction: Prisma.TransactionClient,
+  ): Promise<void> {
+    const parkedOrders = await transaction.sale.findMany({
+      where: { tradingDayId, ...unpaidOrderWhere },
+      orderBy: { dayOrderNumber: 'asc' },
+      select: {
+        clientGeneratedId: true,
+        dayOrderNumber: true,
+        customerName: true,
+        serviceType: true,
+        totalCents: true,
+        recordedAt: true,
+      },
+    });
+    if (parkedOrders.length === 0) return;
+
+    const names = parkedOrders.map(
+      (order) => `#${order.dayOrderNumber} (${order.customerName ?? 'Walk-in'})`,
+    );
+    throw new ConflictException({
+      code: CloseRefusal.PARKED_ORDERS,
+      message: `Pay or remove these unpaid orders before you close the day: ${names.join(', ')}.`,
+      parkedOrders,
+    });
   }
 
   private async calculateCash(

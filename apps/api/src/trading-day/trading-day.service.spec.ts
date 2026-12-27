@@ -175,7 +175,7 @@ describe('TradingDayService', () => {
       { method: 'CASH', amountCents: 10000 },
       { method: 'ONLINE', amountCents: 2000 },
     ]);
-    prisma.sale.findMany.mockResolvedValue([
+    const sales = [
       {
         cashTipCents: 500,
         changeOwedCents: 100,
@@ -188,7 +188,11 @@ describe('TradingDayService', () => {
         changeSettledAt: new Date(),
         corrections: [],
       },
-    ]);
+    ];
+    prisma.sale.findMany.mockImplementation(
+      async ({ where }: { where: { status?: string } }) =>
+        where.status === 'PARKED' ? [] : sales,
+    );
     prisma.cashMovement.findMany.mockResolvedValue([
       { kind: CashMovementKind.CASH_IN, amountCents: 1000 },
       { kind: CashMovementKind.CASH_OUT, amountCents: 200 },

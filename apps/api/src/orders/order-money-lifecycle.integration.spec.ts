@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { ConflictException } from '@nestjs/common';
 import { cents, Role } from '@coffee-shop/shared';
 import {
   CountMethod,
@@ -212,6 +213,17 @@ describeWithDatabase('Order money from payment to closing', () => {
       closedByStaffMemberId: staffId,
       varianceReason: null,
     });
+
+  /** The orders a refused closing asks staff to pay or remove. */
+  const parkedRefusal = async (refusal: unknown): Promise<number[]> => {
+    expect(refusal).toBeInstanceOf(ConflictException);
+    const body = (refusal as ConflictException).getResponse() as {
+      code: string;
+      parkedOrders: Array<{ dayOrderNumber: number }>;
+    };
+    expect(body.code).toBe('PARKED_ORDERS');
+    return body.parkedOrders.map(({ dayOrderNumber }) => dayOrderNumber);
+  };
 
   const reportDay = async (date: string) =>
     (await reports.getReport(date, date)).dailyReconciliation[0]!;
@@ -447,7 +459,11 @@ describeWithDatabase('Order money from payment to closing', () => {
     await openDay('2098-01-11');
     const id = await takeOrder();
     const lineId = (await orders.get(id)).lines[0]!.id;
-    await close(FLOAT);
+    // Closing now refuses this, but days closed before the rule can hold one.
+    await prisma.tradingDay.update({
+      where: { id: dayIds[0]! },
+      data: { status: TradingDayStatus.CLOSED, closedAt: new Date() },
+    });
 
     const attempts: Array<() => Promise<unknown>> = [
       () => orders.complete(id, payment()),
@@ -472,22 +488,21 @@ describeWithDatabase('Order money from payment to closing', () => {
     expect(stored.payments).toEqual([]);
   });
 
-  it('counts a payment in the closing record or refuses it, never neither', async () => {
+  it('closes only when every order is paid, however payments and closing overlap', async () => {
     for (let round = 0; round < 8; round += 1) {
       await openDay(`2098-02-${String(round + 1).padStart(2, '0')}`);
       const ids = [await takeOrder(), await takeOrder(), await takeOrder()];
-      const [closing, ...payments] = await Promise.all([
+      const [closing] = await Promise.allSettled([
         close(FLOAT),
-        ...ids.map((id) =>
-          orders.complete(id, payment()).then(
-            () => true,
-            () => false,
-          ),
-        ),
+        ...ids.map((id) => orders.complete(id, payment())),
       ]);
-      expect(closing.cashSalesCents).toBe(
-        payments.filter(Boolean).length * PRICE,
-      );
+      if (closing.status === 'rejected') {
+        expect(await parkedRefusal(closing.reason)).not.toEqual([]);
+        expect(await orders.listParked()).toEqual([]);
+        expect((await close(FLOAT)).cashSalesCents).toBe(3 * PRICE);
+      } else {
+        expect(closing.value.cashSalesCents).toBe(3 * PRICE);
+      }
     }
   });
 
@@ -676,5 +691,98 @@ describeWithDatabase('Order money from payment to closing', () => {
     }
     expect((await days.getClosingSummary()).cashSalesCents).toBe(paid * PRICE);
     expect(await orders.listParked()).toEqual([]);
+  });
+
+  it('refuses to close while orders are unpaid and says which ones', async () => {
+    await openDay('2098-03-05');
+    const paidLater = await takeOrder();
+    await paidOrder();
+    const removedLater = await takeOrder(2);
+    await orders.update(removedLater, { customerName: 'Ana' });
+
+    const refusal = await close(FLOAT + PRICE).catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(ConflictException);
+    expect((refusal as ConflictException).getResponse()).toEqual({
+      code: 'PARKED_ORDERS',
+      message:
+        'Pay or remove these unpaid orders before you close the day: #1 (Walk-in), #3 (Ana).',
+      parkedOrders: [
+        expect.objectContaining({
+          clientGeneratedId: paidLater,
+          dayOrderNumber: 1,
+          customerName: null,
+          totalCents: PRICE,
+        }),
+        expect.objectContaining({
+          clientGeneratedId: removedLater,
+          dayOrderNumber: 3,
+          customerName: 'Ana',
+          totalCents: 2 * PRICE,
+        }),
+      ],
+    });
+    expect((await days.getCurrentOpenDay()).isOpen).toBe(true);
+    expect(
+      await prisma.cashCount.count({ where: { tradingDayId: dayIds[0]! } }),
+    ).toBe(0);
+
+    await orders.complete(paidLater, payment());
+    await expect(close(FLOAT + 2 * PRICE)).rejects.toThrow('#3 (Ana)');
+    await removeOrder(removedLater);
+    expect((await close(FLOAT + 2 * PRICE)).varianceCents).toBe(0);
+  });
+
+  it('never closes a day around an order another till is parking', async () => {
+    for (let round = 0; round < 8; round += 1) {
+      await openDay(`2098-04-${String(round + 1).padStart(2, '0')}`);
+      const [closing, parking] = await Promise.allSettled([
+        close(FLOAT),
+        takeOrder(),
+      ]);
+      expect([closing.status, parking.status].sort()).toEqual([
+        'fulfilled',
+        'rejected',
+      ]);
+      if (closing.status === 'rejected') {
+        expect(await parkedRefusal(closing.reason)).toEqual([1]);
+        await removeOrder((parking as PromiseFulfilledResult<string>).value);
+        await close(FLOAT);
+      } else {
+        expect((parking as PromiseRejectedResult).reason.message).toBe(
+          NO_OPEN_DAY_MESSAGE,
+        );
+      }
+    }
+  });
+
+  it('waits for an order being parked before it decides', async () => {
+    await openDay('2098-03-06');
+    let closing: Promise<unknown> | undefined;
+
+    await prisma.$transaction(async (transaction) => {
+      // The other till holds the day and has not committed its order yet.
+      const inProgress = new OrdersService(
+        {
+          sale: transaction.sale,
+          $transaction: (work: (tx: typeof transaction) => unknown) =>
+            work(transaction),
+        } as unknown as PrismaService,
+        { activeCashier: async () => null } as unknown as SalesService,
+      );
+      await inProgress.create({
+        clientGeneratedId: randomUUID(),
+        deviceId,
+        productVariantId: variantId,
+        quantity: 1,
+        discountKind: LineDiscountKind.NONE,
+        preferences: [],
+        freeUpsizeCount: 0,
+        serviceType: ServiceType.DINE_IN,
+      });
+      closing = close(FLOAT).catch((error: unknown) => error);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+
+    expect(await parkedRefusal(await closing!)).toEqual([1]);
   });
 });
