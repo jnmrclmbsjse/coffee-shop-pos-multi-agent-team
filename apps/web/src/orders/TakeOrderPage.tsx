@@ -69,6 +69,16 @@ function orderErrorMessage(error: unknown): string {
     : 'The order change could not be saved. Try again.';
 }
 
+/** The payment can be stored even when its reply never came. */
+function gotNoReply(error: unknown): boolean {
+  return (
+    !(error instanceof OrderCaptureApiError) ||
+    [502, 503, 504].includes(error.status)
+  );
+}
+
+const PAYMENT_NO_REPLY_MESSAGE =
+  'No reply from the shop system. The payment may already be saved. Tap Complete again to check. It will not charge twice.';
 const DAY_CLOSED_MESSAGE =
   'The business day has been closed. You can finish with this customer, but you cannot change an order or take a payment.';
 
@@ -87,6 +97,7 @@ export function TakeOrderPage() {
   const orderHeadingRef = useRef<HTMLHeadingElement>(null);
   const completionInFlightRef = useRef(false);
   const completionIdRef = useRef<string | null>(null);
+  const paymentIsUnknownRef = useRef(false);
   const voidClientGeneratedIdRef = useRef<string | null>(null);
   // Queued changes read these, because they can run before the page renders.
   const draftRef = useRef<Draft | null>(null);
@@ -186,6 +197,7 @@ export function TakeOrderPage() {
     setVoidRecord(null);
     setSettlementError(null);
     completionIdRef.current = null;
+    paymentIsUnknownRef.current = false;
     voidClientGeneratedIdRef.current = null;
   };
 
@@ -393,6 +405,7 @@ export function TakeOrderPage() {
         return;
       }
       completionIdRef.current = null;
+      paymentIsUnknownRef.current = false;
       draftRef.current = { clientId: current.clientGeneratedId, order: current };
       setOrder(current);
       setCustomerName(current.customerName ?? '');
@@ -446,6 +459,7 @@ export function TakeOrderPage() {
         ...input,
         completionId: completionIdRef.current,
       });
+      paymentIsUnknownRef.current = false;
       removeFromParkedList(completed.id);
       setOrder(completed);
       setCustomerName(completed.customerName ?? '');
@@ -457,9 +471,45 @@ export function TakeOrderPage() {
         error instanceof OrderCaptureApiError &&
         error.status === 409 &&
         (await showIfAlreadyPaid(order.clientGeneratedId));
-      if (!alreadyPaid) setSettlementError(orderErrorMessage(error));
+      if (alreadyPaid) {
+        paymentIsUnknownRef.current = false;
+      } else if (gotNoReply(error)) {
+        paymentIsUnknownRef.current = true;
+        setSettlementError(PAYMENT_NO_REPLY_MESSAGE);
+      } else {
+        setSettlementError(orderErrorMessage(error));
+      }
     } finally {
       completionInFlightRef.current = false;
+      setPendingAction(null);
+    }
+  };
+
+  const closeChargeWindow = async () => {
+    if (!order || !paymentIsUnknownRef.current) {
+      setSettlementError(null);
+      setOpenWindow(null);
+      return;
+    }
+    setPendingAction('check-payment');
+    try {
+      const current = await getOrder(order.clientGeneratedId);
+      paymentIsUnknownRef.current = false;
+      setOrder(current);
+      if (current.status === OrderStatus.PARKED) {
+        setOpenWindow(null);
+      } else {
+        removeFromParkedList(current.id);
+        setOpenWindow('completed');
+        setMessage(`Order #${current.dayOrderNumber} completed.`);
+      }
+    } catch {
+      setOpenWindow(null);
+      setErrorMessage(
+        `Order #${order.dayOrderNumber} may already be paid, but this could not be checked. Check Order history before you collect payment again.`,
+      );
+    } finally {
+      setSettlementError(null);
       setPendingAction(null);
     }
   };
@@ -585,6 +635,7 @@ export function TakeOrderPage() {
         isVoid={voidRecord !== null}
         dayIsClosed={dayIsClosed}
         busy={isBusy}
+        isAdding={unsavedLines > 0 && !order?.lines.length}
         headingRef={orderHeadingRef}
         customerName={customerName}
         serviceType={serviceType}
@@ -651,11 +702,10 @@ export function TakeOrderPage() {
           order={order}
           fallbackFocusRef={orderHeadingRef}
           isSaving={pendingAction === 'complete-order'}
+          isChecking={pendingAction === 'check-payment'}
           serverError={settlementError}
-          onClose={() => {
-            setSettlementError(null);
-            setOpenWindow(null);
-          }}
+          onInputChange={() => setSettlementError(null)}
+          onClose={() => void closeChargeWindow()}
           onComplete={completeCurrentOrder}
         />
       )}

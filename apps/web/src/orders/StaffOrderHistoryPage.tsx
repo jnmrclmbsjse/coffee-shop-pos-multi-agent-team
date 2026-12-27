@@ -342,7 +342,6 @@ export function StaffOrderCard({
             {/* The name stays "Void order"; the description ties each button
                 to its card so a screen reader's button list can tell them apart. */}
             <Button
-              kind="danger"
               aria-describedby={`staff-order-${order.id}`}
               onClick={() => onVoid(order)}
             >

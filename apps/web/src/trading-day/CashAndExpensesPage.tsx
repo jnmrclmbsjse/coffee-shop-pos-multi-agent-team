@@ -121,7 +121,7 @@ function serverFieldErrors(messages: string[]): FieldErrors {
     if (message.includes('amountCents')) {
       errors.amount = 'Enter an amount from ₱0.01 to ₱21,474,836.47 with up to two decimal places.';
     } else if (message.includes('description')) {
-      errors.reason = 'Enter a reason containing at least one non-space character.';
+      errors.reason = 'Enter a reason.';
     } else if (message.includes('category')) {
       errors.category = message;
     } else if (message.toLowerCase().includes('staff')) {
@@ -148,7 +148,7 @@ function validateMovementFields(amount: string, reason: string): {
     errors.amount = 'Enter an amount from ₱0.01 to ₱21,474,836.47 with up to two decimal places.';
   }
   if (!reason.trim()) {
-    errors.reason = 'Enter a reason containing at least one non-space character.';
+    errors.reason = 'Enter a reason.';
   }
   return { amountCents, errors };
 }
@@ -1138,7 +1138,7 @@ export function CashAndExpensesPage() {
                   )}
                 </Field>
 
-                <p className="pos-note"><strong>Permanent record.</strong> Check the amount and reason before recording. Entries cannot be edited, deleted, or undone.</p>
+                <p className="pos-note"><strong>Permanent record.</strong> Check the amount and reason before recording. To fix a mistake, use Amend.</p>
                 {formMessage && <div className="pos-note is-danger" role="alert"><p>{formMessage}</p></div>}
                 {successMessage && <div className="pos-note is-success" role="status"><p>{successMessage}</p></div>}
                 <div className="pos-actions">

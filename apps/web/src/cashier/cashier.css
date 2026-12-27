@@ -114,6 +114,10 @@
   gap: var(--space-2);
 }
 
+.cashier-digit.is-zero {
+  grid-column: 2;
+}
+
 .ui-dialog .cashier-digit {
   font-size: 22px;
 }

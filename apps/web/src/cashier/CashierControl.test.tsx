@@ -130,7 +130,9 @@ describe('CashierControl', () => {
     await user.click(screen.getByRole('button', { name: '2' }));
     await user.click(screen.getByRole('button', { name: 'Confirm PIN' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(genericFailure);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That did not work. Check the PIN and try again.',
+    );
     expect(selectActiveCashier).toHaveBeenLastCalledWith(
       'register-1',
       pinGated.id,
@@ -144,7 +146,9 @@ describe('CashierControl', () => {
       await user.click(screen.getByRole('button', { name: digit }));
     }
     await user.click(screen.getByRole('button', { name: 'Confirm PIN' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(genericFailure);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That did not work. Check the PIN and try again.',
+    );
     expect(selectActiveCashier).toHaveBeenLastCalledWith(
       'register-1',
       pinGated.id,
@@ -153,7 +157,8 @@ describe('CashierControl', () => {
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(screen.getByRole('button', { name: /Alex Rivera/ }));
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
 
     expect(screen.getByRole('dialog', { name: 'Select cashier' }))
       .toBeInTheDocument();

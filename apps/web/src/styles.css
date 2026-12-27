@@ -5730,11 +5730,6 @@ textarea {
   background-color: var(--surface);
 }
 
-.order-history-filters input::placeholder {
-  color: var(--muted);
-  opacity: 1;
-}
-
 @media (hover: hover) {
   .order-history-filters input:hover,
   .order-history-filters select:hover {
@@ -7518,12 +7513,6 @@ textarea {
   padding-block: 11px;
   line-height: 1.45;
   resize: vertical;
-}
-
-.staff-inventory-field input::placeholder,
-.staff-inventory-field textarea::placeholder {
-  color: var(--muted);
-  opacity: 1;
 }
 
 @media (hover: hover) {

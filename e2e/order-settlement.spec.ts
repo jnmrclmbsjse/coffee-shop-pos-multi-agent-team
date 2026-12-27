@@ -243,7 +243,7 @@ test.describe('Cash payment', () => {
     await sheet.getByRole('button', { name: 'Complete cash payment' }).click();
 
     await expect(sheet.getByRole('alert')).toContainText(
-      'cashReceivedCents cannot be less than the cash payment',
+      'Enter the full amount, or use Split.',
     );
     await expect(completedDialog(page)).toHaveCount(0);
     expect(readOrders()[0].status).toBe('PARKED');

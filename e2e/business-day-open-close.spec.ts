@@ -563,6 +563,12 @@ test('refuses to open a day when required information is missing or the float is
   );
   await expect(page.locator('#openedBy')).not.toHaveValue('');
 
+  // So does the business date: the shop's today, until it is changed.
+  await expect(page.locator('#businessDate')).toHaveValue(
+    new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }),
+  );
+  await page.locator('#businessDate').fill('');
+
   // Nothing else entered: every field that IS missing is explained, "Opened by"
   // is not among them, and no day is opened.
   await openDayButton(page).click();

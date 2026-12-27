@@ -165,6 +165,12 @@
   font-size: var(--ui-control-text);
 }
 
+/* Safari's own colour is too pale to read. */
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 textarea.ui-control {
   padding: var(--space-3);
   line-height: 1.4;

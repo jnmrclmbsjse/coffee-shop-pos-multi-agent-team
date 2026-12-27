@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
   OrderStatus,
   ServiceType,
@@ -37,11 +37,26 @@ function useShowChangedLine(order: Order | null) {
   return linesRef;
 }
 
+/** Quick saves show nothing, so the text does not flash. */
+function useIsSlow(isWaiting: boolean): boolean {
+  const [isSlow, setIsSlow] = useState(false);
+  useEffect(() => {
+    if (!isWaiting) return;
+    const timer = window.setTimeout(() => setIsSlow(true), 1_000);
+    return () => {
+      window.clearTimeout(timer);
+      setIsSlow(false);
+    };
+  }, [isWaiting]);
+  return isSlow;
+}
+
 export function OrderPanel({
   order,
   isVoid,
   dayIsClosed,
   busy,
+  isAdding,
   headingRef,
   customerName,
   serviceType,
@@ -63,6 +78,8 @@ export function OrderPanel({
   /** The order can then be parked, but not changed or charged. */
   dayIsClosed: boolean;
   busy: boolean;
+  /** The first item is still being saved. */
+  isAdding: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   customerName: string;
   serviceType: ServiceType;
@@ -83,6 +100,7 @@ export function OrderPanel({
   const locked = completed || dayIsClosed;
   const lines = order?.lines ?? [];
   const linesRef = useShowChangedLine(order);
+  const addingIsSlow = useIsSlow(isAdding);
   const hasReduction =
     order !== null && (order.freeUpsizeCents > 0 || order.discountCents > 0);
 
@@ -145,9 +163,15 @@ export function OrderPanel({
 
       <div className="current-order-lines" ref={linesRef}>
         {lines.length === 0 ? (
-          <div className="take-order-empty">
-            <strong>Order is empty</strong>
-            <span>Choose a product size to begin.</span>
+          <div className="take-order-empty" role="status">
+            {addingIsSlow ? (
+              <strong>Adding…</strong>
+            ) : (
+              <>
+                <strong>Order is empty</strong>
+                <span>Choose a product size to begin.</span>
+              </>
+            )}
           </div>
         ) : (
           lines.map((line) => (

@@ -164,6 +164,7 @@ describe('staff business-day pages', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -177,9 +178,14 @@ describe('staff business-day pages', () => {
     });
     const user = userEvent.setup();
 
+    // 4:30 PM on 2 August in UTC is already 3 August in the shop.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-08-02T16:30:00Z') });
     renderOpenPage();
 
-    await user.click(await screen.findByRole('button', { name: 'Open day' }));
+    const date = await screen.findByLabelText('Business date *');
+    expect(date).toHaveValue('2026-08-03');
+    await user.clear(date);
+    await user.click(screen.getByRole('button', { name: 'Open day' }));
 
     expect(screen.getByText('Choose a business date.')).toBeInTheDocument();
     expect(
