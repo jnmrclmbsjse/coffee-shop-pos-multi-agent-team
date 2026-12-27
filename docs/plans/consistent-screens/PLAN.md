@@ -197,6 +197,7 @@ The three Take Order phases share one value score, 7. Journal and stock counts s
 | The schedule fits one page | none yet | [522](https://github.com/jnmrclmbsjse/coffee-shop-pos-multi-agent-team/pull/522) | no | Built and reviewed twice: approved on 28 Dec 2026. `pnpm check` passes. `e2e/schedule-week.spec.ts` passes. Not yet checked in Safari or on the iPad. [Before and after pictures](before-after/3-schedule.html). |
 | Products fit two across, and the order is short and clear | none yet | none yet | no | Built. The first code and UX reviews asked for changes, and those are made. They wait for a second review. `pnpm check` passes. Browser run: no new failures. The Charge window and Open Day were looked at in WebKit, the engine of Safari. Not yet checked on a real iPad. [Before and after pictures](before-after/4-take-order.html). |
 | The other POS screens match | none yet | none yet | no | Open Day, Close Day, Cash & Expenses and Order History are built, on the same branch and with the same evidence as the row above. Restock and Deliveries & Wastage are not in it. |
+| One Menu button on every POS screen | none yet | none yet | no | Built on top of the two rows above. The first code and UX reviews passed it, with small points that are now fixed and wait for a second look. `pnpm check` passes. Browser run: no new failures. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/5-pos-menu.html). |
 
 ### Proposed: a dark mode
 
