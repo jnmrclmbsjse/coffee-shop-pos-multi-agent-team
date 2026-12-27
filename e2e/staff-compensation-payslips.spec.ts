@@ -223,7 +223,8 @@ async function fillDraft(
   }
   // A new person or date brings new suggestions. Wait for them, or they land
   // on top of what is filled next.
-  if (await dialog.locator('#compensation-workDate').inputValue()) {
+  const workDate = dialog.locator('#compensation-workDate');
+  if ((await workDate.count()) && (await workDate.inputValue())) {
     await expect(
       dialog.locator('#compensation-personalCommission'),
     ).not.toHaveValue('');
