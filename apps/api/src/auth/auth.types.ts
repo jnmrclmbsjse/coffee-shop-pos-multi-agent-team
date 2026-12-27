@@ -7,7 +7,7 @@ export interface AuthTokenPayload {
   username: string;
   role: Role;
   displayName?: string;
-  /** Missing from tokens issued before 28 December 2026. */
+  /** Missing from tokens issued before ADR 0022. */
   credentials?: string;
   iat?: number;
 }
