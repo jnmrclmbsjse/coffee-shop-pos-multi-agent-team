@@ -342,13 +342,16 @@ export class TradingDayService {
     input: CreateCashMovementDto,
     amendsCashMovementId: string | null,
   ): boolean {
+    // The database returns UUIDs in lower case; a client may send either.
+    const sameId = (left: string | null, right: string | null | undefined) =>
+      left === (right?.toLowerCase() ?? null);
     return (
-      stored.amendsCashMovementId === amendsCashMovementId &&
+      sameId(stored.amendsCashMovementId, amendsCashMovementId) &&
       stored.kind === (input.kind as CashMovementKind) &&
       stored.amountCents === input.amountCents &&
       stored.description === input.description.trim() &&
       stored.category === (input.category?.trim() || null) &&
-      stored.recordedByStaffMemberId === (input.recordedByStaffMemberId ?? null)
+      sameId(stored.recordedByStaffMemberId, input.recordedByStaffMemberId)
     );
   }
 
