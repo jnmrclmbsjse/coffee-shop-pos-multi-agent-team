@@ -31,8 +31,8 @@ import { choosePosScreen } from './fixtures/pos-menu';
  * --------------
  * The active cashier is server-side state keyed on the client `deviceId`
  * (ADR 0007 §4), and the device id lives in localStorage. Each Playwright test
- * gets a fresh browser context, hence a fresh device — which is also what keeps
- * the PIN throttle (keyed device+user) from leaking between tests.
+ * gets a fresh browser context, hence a fresh device. A context that has signed
+ * in also has its own PIN attempt limit, so AC10 blocks only its own context.
  *
  * Deferred criteria
  * -----------------

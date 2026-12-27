@@ -346,15 +346,18 @@ test.describe('Staff POS sign-in (story #18)', () => {
     expect(wrongPinMessage).toBe(adminMessage);
   });
 
-  // Edge — After the throttle threshold (ADR 0002: 5 failures per identity per
-  // device), further attempts are paused with a generic, non-identifying
-  // message that says when another attempt may be made.
+  // Edge: after 5 failures for one account from one address (ADR 0016,
+  // amendment to §8), further attempts are paused with a generic,
+  // non-identifying message that says when another attempt may be made. An
+  // unknown username is limited in the same way, and using one here keeps the
+  // shared staff account usable for the files that run next.
   test('edge: repeated failures throttle with a non-identifying message', async ({
     page,
   }) => {
     await page.goto(STAFF_SIGN_IN_PATH);
     await openPasswordForm(page);
-    await usernameField(page).fill(STAFF_USERNAME);
+    const username = `nobody-${Date.now().toString(36)}`;
+    await usernameField(page).fill(username);
     await passwordField(page).fill(`${STAFF_PASSWORD}-wrong`);
 
     const submit = page.getByRole('button', { name: 'Sign in' });
@@ -372,9 +375,7 @@ test.describe('Staff POS sign-in (story #18)', () => {
     await expect(status(page)).toContainText(/Too many failed attempts/i);
     await expect(status(page)).toContainText(/try again in/i);
     const throttleMessage = (await status(page).textContent()) ?? '';
-    expect(throttleMessage.toLowerCase()).not.toContain(
-      STAFF_USERNAME.toLowerCase(),
-    );
+    expect(throttleMessage.toLowerCase()).not.toContain(username);
     await expect(page).not.toHaveURL(/\/pos(\/order)?$/);
   });
 });

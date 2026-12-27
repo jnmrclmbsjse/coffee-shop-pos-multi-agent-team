@@ -23,11 +23,13 @@ import {
   AUTH_COOKIE_MAX_AGE_MS,
   AUTH_COOKIE_NAME,
   DEVICE_ID_REQUIRED_MESSAGE,
+  KNOWN_DEVICE_COOKIE_NAME,
+  KNOWN_DEVICE_DAYS,
   PASSWORD_REQUIRED_MESSAGE,
   USERNAME_REQUIRED_MESSAGE,
 } from './auth.constants';
-import { AuthService } from './auth.service';
-import type { AuthenticatedRequest } from './auth.types';
+import { AuthService, type LoginResult } from './auth.service';
+import { clientOf, type AuthenticatedRequest } from './auth.types';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { Roles } from './roles.decorator';
 import { RolesGuard } from './roles.guard';
@@ -85,6 +87,7 @@ export class AuthController {
   @Post('login')
   async login(
     @Body() body: Partial<LoginRequest> | null | undefined,
+    @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
   ): Promise<LoginResponse> {
     if (typeof body?.username !== 'string' || body.username.trim().length === 0) {
@@ -94,8 +97,12 @@ export class AuthController {
       throw new BadRequestException(PASSWORD_REQUIRED_MESSAGE);
     }
 
-    const result = await this.authService.login(body.username, body.password);
-    this.setSessionCookie(response, result.token);
+    const result = await this.authService.login(
+      body.username,
+      body.password,
+      clientOf(request),
+    );
+    this.setCookies(response, result);
 
     return result.response;
   }
@@ -103,6 +110,7 @@ export class AuthController {
   @Post('staff/login')
   async staffPasswordLogin(
     @Body() body: Partial<StaffPasswordLoginRequest> | null | undefined,
+    @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
   ): Promise<StaffLoginResponse> {
     const deviceId = this.requireDeviceId(body?.deviceId);
@@ -110,14 +118,16 @@ export class AuthController {
       typeof body?.username === 'string' ? body.username : '',
       typeof body?.password === 'string' ? body.password : '',
       deviceId,
+      clientOf(request),
     );
-    this.setSessionCookie(response, result.token);
+    this.setCookies(response, result);
     return result.response;
   }
 
   @Post('staff/pin')
   async staffPinLogin(
     @Body() body: Partial<StaffPinLoginRequest> | null | undefined,
+    @Req() request: AuthenticatedRequest,
     @Res({ passthrough: true }) response: Response,
   ): Promise<StaffLoginResponse> {
     const deviceId = this.requireDeviceId(body?.deviceId);
@@ -125,8 +135,9 @@ export class AuthController {
       typeof body?.staffId === 'string' ? body.staffId : '',
       typeof body?.pin === 'string' ? body.pin : '',
       deviceId,
+      clientOf(request),
     );
-    this.setSessionCookie(response, result.token);
+    this.setCookies(response, result);
     return result.response;
   }
 
@@ -138,10 +149,18 @@ export class AuthController {
     return deviceId;
   }
 
-  private setSessionCookie(response: Response, token: string): void {
+  private setCookies(
+    response: Response,
+    { token, knownDeviceToken }: LoginResult<unknown>,
+  ): void {
     response.cookie(AUTH_COOKIE_NAME, token, {
       ...sessionCookieOptions(),
       maxAge: AUTH_COOKIE_MAX_AGE_MS,
+    });
+    // Signing out leaves this one, so the till keeps its own attempt limit.
+    response.cookie(KNOWN_DEVICE_COOKIE_NAME, knownDeviceToken, {
+      ...sessionCookieOptions(),
+      maxAge: KNOWN_DEVICE_DAYS * 24 * 60 * 60 * 1000,
     });
   }
 }

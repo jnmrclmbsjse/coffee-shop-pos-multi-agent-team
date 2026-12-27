@@ -37,10 +37,10 @@ import {
  *
  * Throttling
  * ----------
- * `AuthAttemptThrottleService` locks a `device + user` pair for 30 s after 5
- * failures (ADR 0016 quotes this explicitly as *not* cleared by rotation, §8).
- * Every deliberate failed sign-in below therefore uses a **fresh device id**,
- * so the suite never locks itself out and reads a cooldown as a product bug.
+ * `AuthAttemptThrottleService` blocks an account for one network address after 5
+ * failures, whatever device id is sent (ADR 0016, amendment to §8). Each test
+ * below has an account of its own and fails fewer than 5 times, so the suite
+ * never locks itself out and reads a cooldown as a product bug.
  *
  * Fixtures
  * --------
@@ -76,7 +76,7 @@ function newUsername(prefix = 'user'): string {
   return `qa387${prefix}${RUN}${(seq += 1)}`.toLowerCase();
 }
 
-/** A device that has never been seen, so no throttle counter follows it. */
+/** A device that has never been seen, so no cashier selection follows it. */
 function newDeviceId(): string {
   return `qa387-device-${RUN}-${(seq += 1)}`;
 }

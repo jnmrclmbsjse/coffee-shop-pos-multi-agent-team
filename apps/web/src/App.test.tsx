@@ -127,6 +127,49 @@ describe('administrator authentication routes', () => {
     ).toHaveAttribute('href', '/sign-in');
   });
 
+  it.each([
+    [
+      'offline',
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      'Could not reach the shop system. Check the internet connection, then try again.',
+    ],
+    [
+      'blocked after too many attempts',
+      () => Promise.resolve(response(429, { retryAfterSeconds: 30 })),
+      'Too many failed attempts. Try again in 30 seconds.',
+    ],
+    [
+      'blocked for several minutes',
+      () => Promise.resolve(response(429, { retryAfterSeconds: 840 })),
+      'Too many failed attempts. Try again in 14 minutes.',
+    ],
+    [
+      'refused before the password is checked',
+      () => Promise.resolve(response(403)),
+      'Sign-in is not working right now. Try again in a moment.',
+    ],
+    [
+      'refused by a server fault',
+      () => Promise.resolve(response(500)),
+      'Sign-in is not working right now. Try again in a moment.',
+    ],
+  ])('does not blame the password when sign-in is %s', async (_case, reply, message) => {
+    fetchMock
+      .mockResolvedValueOnce(response(401))
+      .mockImplementationOnce(reply);
+    const user = userEvent.setup();
+
+    renderAt('/sign-in');
+
+    await screen.findByRole('heading', { name: 'Sign in' });
+    await user.type(screen.getByLabelText('Username'), 'owner');
+    await user.type(screen.getByLabelText('Password'), 'right password');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.queryByText(/invalid username/i)).not.toBeInTheDocument();
+  });
+
   it('shows the generic error for refused credentials and preserves password spaces', async () => {
     fetchMock
       .mockResolvedValueOnce(response(401))
@@ -352,6 +395,35 @@ describe('staff authentication routes', () => {
     );
   });
 
+  it.each([
+    [
+      'offline',
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      'Could not reach the shop system. Check the internet connection, then try again.',
+    ],
+    [
+      'refused by a server fault',
+      () => Promise.resolve(response(500)),
+      'Sign-in is not working right now. Try again in a moment.',
+    ],
+  ])('does not blame the PIN when staff sign-in is %s', async (_case, reply, message) => {
+    rememberStaff(staffUser);
+    fetchMock
+      .mockResolvedValueOnce(response(401))
+      .mockImplementationOnce(reply);
+    const user = userEvent.setup();
+
+    renderAt('/staff/sign-in');
+
+    await user.click(await screen.findByRole('button', { name: /Maya Santos/ }));
+    for (const digit of ['1', '2', '3', '4']) {
+      await user.click(screen.getByRole('button', { name: digit }));
+    }
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  });
+
   it('shows one generic error and clears a refused PIN', async () => {
     rememberStaff(staffUser);
     fetchMock
@@ -374,6 +446,42 @@ describe('staff authentication routes', () => {
     );
     expect(screen.getByText('0 of 4 PIN digits entered.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
+  });
+
+  it('lets another person sign in while one person is blocked', async () => {
+    rememberStaff({ ...staffUser, id: 'other-staff', displayName: 'Ben Cruz' });
+    rememberStaff(staffUser);
+    fetchMock
+      .mockResolvedValueOnce(response(401))
+      .mockResolvedValueOnce(response(429, { retryAfterSeconds: 840 }))
+      .mockResolvedValueOnce(response(401));
+    const user = userEvent.setup();
+    const signInAs = async (name: RegExp) => {
+      await user.click(await screen.findByRole('button', { name }));
+      for (const digit of ['1', '2', '3', '4']) {
+        await user.click(screen.getByRole('button', { name: digit }));
+      }
+      await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    };
+
+    renderAt('/staff/sign-in');
+
+    await signInAs(/Maya Santos/);
+    expect(await screen.findByRole('alert')).toHaveTextContent('14 minutes');
+    await user.click(
+      screen.getByRole('button', { name: 'Choose another staff member' }),
+    );
+    await signInAs(/Ben Cruz/);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'We could not sign you in.',
+    );
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      expect.stringContaining('/auth/staff/pin'),
+      expect.objectContaining({
+        body: expect.stringContaining('other-staff') as string,
+      }),
+    );
   });
 
   it('shows the server retry time and locks further attempts while throttled', async () => {

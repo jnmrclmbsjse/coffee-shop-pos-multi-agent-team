@@ -414,7 +414,7 @@ export function CompletedOrderDialog({
         <div><dt>Cash tip (separate)</dt><dd>{formatMoney(order.cashTipCents)}</dd></div>
         {portions.cash > 0 && <div><dt>Change due</dt><dd>{formatMoney(changeDue)}</dd></div>}
         {order.changeOwedCents > 0 && (
-          <div className="is-owed"><dt>Change still owed</dt><dd>{formatMoney(order.changeOwedCents)}</dd></div>
+          <div className="is-owed"><dt>{voidReason ? CHANGE_RETURNED_LABEL : 'Change still owed'}</dt><dd>{formatMoney(order.changeOwedCents)}</dd></div>
         )}
         <div><dt>Cashier</dt><dd>{order.cashierNameSnapshot ?? 'No cashier attribution'}</dd></div>
       </dl>
@@ -429,6 +429,8 @@ export function CompletedOrderDialog({
   );
 }
 
+export const CHANGE_RETURNED_LABEL = 'Change returned';
+
 export function VoidOrderDialog({
   order,
   isSaving,
@@ -438,7 +440,10 @@ export function VoidOrderDialog({
   onConfirm,
   note,
 }: {
-  order: Pick<Order, 'dayOrderNumber'>;
+  order: Pick<
+    Order,
+    'dayOrderNumber' | 'changeOwedCents' | 'changeSettledAt'
+  >;
   isSaving: boolean;
   serverError: string | null;
   fallbackFocusRef?: RefObject<HTMLElement | null>;
@@ -479,6 +484,11 @@ export function VoidOrderDialog({
       <p className="order-window-error">
         The original order stays visible as void and will not count as revenue. A corrected purchase must be entered as a new order.
       </p>
+      {order.changeOwedCents > 0 && order.changeSettledAt === null && (
+        <p className="void-order-note">
+          This customer is still owed {formatMoney(order.changeOwedCents)} change. Hand it back together with the refund.
+        </p>
+      )}
       {note && <p className="void-order-note">{note}</p>}
       <Field
         label="Reason for void"

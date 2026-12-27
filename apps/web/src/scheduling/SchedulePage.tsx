@@ -5,83 +5,130 @@ import {
   weekStartFor,
   type ScheduleDayView,
   type ScheduleWeekView,
-  type StaffMember,
 } from '@coffee-shop/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Icon, Notice } from '../catalog/components';
-import { Dialog } from '../ui/Dialog';
+import { Link } from 'react-router-dom';
+import { Notice } from '../catalog/components';
 import { shopDate } from '../reporting/format';
-import { listStaffMembers } from '../staff/api';
-import { getScheduleWeek, saveScheduleWeek } from './api';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { Dialog } from '../ui/Dialog';
+import { formatDate, formatDay } from '../ui/format';
+import { useLeaveWarning } from '../ui/use-leave-warning';
+import { getScheduleWeek, saveScheduleWeek, ScheduleApiError } from './api';
+import {
+  EditShiftWindow,
+  type SchedulePerson,
+  type ShiftTimes,
+} from './EditShiftWindow';
+import { EventNoteWindow } from './EventNoteWindow';
+import './schedule.css';
 
 const WEEK_COPY_KEY = 'week';
+const LEAVE_WARNING =
+  'Leave this week without saving? Your changes will be lost.';
 
 function addDays(value: string, amount: number) {
   const date = new Date(`${value}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + amount);
   return date.toISOString().slice(0, 10);
 }
-function minuteToTime(value: number) {
-  const minute = value === 1440 ? 0 : value;
-  return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+
+/** From the week itself, so a read-only week keeps staff who have left. */
+function peopleIn(week: ScheduleWeekView | null): SchedulePerson[] {
+  const people = new Map<string, SchedulePerson>();
+  for (const day of week?.days ?? [])
+    for (const { staffMemberId, displayName } of [...day.shifts, ...day.dayOff])
+      people.set(staffMemberId, { staffMemberId, displayName });
+  return [...people.values()].sort((a, b) =>
+    a.displayName.localeCompare(b.displayName),
+  );
 }
-function timeToMinute(value: string, end = false) {
-  const [hours = 0, minutes = 0] = value.split(':').map(Number);
-  const result = hours * 60 + minutes;
-  return end && result === 0 ? 1440 : result;
+
+/** The server's own words only when it refused the week. */
+function saveFailure(error: unknown) {
+  if (!(error instanceof ScheduleApiError))
+    return 'Check the internet connection, then save again.';
+  if (error.status >= 500)
+    return 'The shop system has a problem. Wait a moment, then save again.';
+  return error.message;
 }
-function dayLabel(value: string) {
-  return new Intl.DateTimeFormat('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    timeZone: 'UTC',
-  }).format(new Date(`${value}T00:00:00Z`));
+
+/** `key` is a day's date, or WEEK_COPY_KEY for the whole week. */
+function messageFor(week: ScheduleWeekView, key: string) {
+  const day = week.days.find((item) => item.date === key);
+  return day ? formatScheduleDayMessage(day) : formatScheduleWeekMessage(week);
 }
-function weekLabel(value: string) {
-  return new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    timeZone: 'UTC',
-  }).format(new Date(`${value}T00:00:00Z`));
+
+/**
+ * Safari only allows a copy that starts in the tap itself. So the clipboard is
+ * opened at once, and the text follows when the save is done.
+ */
+async function writeClipboard(text: string | Promise<string>) {
+  if (
+    typeof text !== 'string' &&
+    typeof ClipboardItem !== 'undefined' &&
+    'write' in navigator.clipboard
+  ) {
+    const blob = text.then(
+      (value) => new Blob([value], { type: 'text/plain' }),
+    );
+    // A browser that refused the copy no longer listens for a failed save.
+    blob.catch(() => undefined);
+    await navigator.clipboard.write([
+      new ClipboardItem({ 'text/plain': blob }),
+    ]);
+  } else await navigator.clipboard.writeText(await text);
 }
-function weekHeading(value: string) {
-  const end = addDays(value, 6);
-  const format = (date: string, year: boolean) =>
-    new Intl.DateTimeFormat('en-GB', {
-      day: 'numeric',
-      month: 'short',
-      ...(year ? { year: 'numeric' } : {}),
-      timeZone: 'UTC',
-    }).format(new Date(`${date}T00:00:00Z`));
-  return `Week of ${format(value, false)} – ${format(end, true)}`;
+
+/** Why a week that cannot be edited looks the way it does. */
+function readOnlyReason(week: ScheduleWeekView, isPast: boolean) {
+  if (!isPast) return 'Only this week and next week can be edited.';
+  return week.source === 'SAVED'
+    ? 'Past weeks are read-only.'
+    : 'Past weeks are read-only. No schedule was saved for this week.';
 }
 
 export function SchedulePage() {
-  const currentWeek = weekStartFor(shopDate());
+  const today = shopDate();
+  const currentWeek = weekStartFor(today);
   const [weekStart, setWeekStart] = useState(currentWeek);
   const [week, setWeek] = useState<ScheduleWeekView | null>(null);
-  const [staff, setStaff] = useState<StaffMember[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [dirty, setDirty] = useState(false);
-  const [copiedDate, setCopiedDate] = useState('');
+  const [copiedKey, setCopiedKey] = useState('');
   const [fallback, setFallback] = useState('');
+  // What to copy once the week is saved.
+  const [askToSaveFor, setAskToSaveFor] = useState('');
+  const [editing, setEditing] = useState<{
+    date: string;
+    person: SchedulePerson;
+  } | null>(null);
+  const [noteDate, setNoteDate] = useState('');
+  // Below 1180px the page shows one day. The same weekday stays picked when the
+  // week changes.
+  const [pickedIndex, setPickedIndex] = useState(() =>
+    new Date(`${today}T00:00:00Z`).getUTCDay(),
+  );
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
-  const fallbackOpenerRef = useRef<HTMLElement | null>(null);
+  const loads = useRef(0);
+  const latestWeek = useRef(week);
+  latestWeek.current = week;
+
   useEffect(() => {
     document.title = 'Schedule · UCM Coffee Studio';
-    void listStaffMembers({
-      active: true,
-      sort: 'name',
-      direction: 'asc',
-    }).then(setStaff);
   }, []);
   useEffect(() => {
     let alive = true;
+    loads.current += 1;
     setLoading(true);
+    setWeek(null);
+    setLoadFailed(false);
     setError('');
     setNotice('');
     setDirty(false);
@@ -90,7 +137,7 @@ export function SchedulePage() {
         if (alive) setWeek(result);
       })
       .catch(() => {
-        if (alive) setError('The schedule could not be loaded.');
+        if (alive) setLoadFailed(true);
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -98,30 +145,15 @@ export function SchedulePage() {
     return () => {
       alive = false;
     };
-  }, [weekStart]);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  }, [weekStart, attempt]);
+  useLeaveWarning(dirty, LEAVE_WARNING);
+  const people = useMemo(() => peopleIn(week), [week]);
+
   function goToWeek(next: string) {
     if (next === weekStart) return;
-    if (
-      dirty &&
-      !window.confirm(
-        'Leave this week without saving? Your changes will be lost.',
-      )
-    )
-      return;
+    if (dirty && !window.confirm(LEAVE_WARNING)) return;
     setWeekStart(next);
   }
-  const active = useMemo(
-    () => staff.filter((member) => member.isActive),
-    [staff],
-  );
   function updateDay(
     date: string,
     update: (day: ScheduleDayView) => ScheduleDayView,
@@ -138,81 +170,61 @@ export function SchedulePage() {
     );
     setDirty(true);
     setNotice('');
+    setError('');
   }
-  function addShift(date: string) {
-    const day = week?.days.find((candidate) => candidate.date === date);
-    const available = active.find(
-      (member) =>
-        !day?.shifts.some((shift) => shift.staffMemberId === member.id),
-    );
-    if (!available) return;
-    updateDay(date, (current) => ({
-      ...current,
-      shifts: [
-        ...current.shifts,
-        {
-          staffMemberId: available.id,
-          displayName: available.displayName,
-          startMinute: 420,
-          endMinute: 900,
-        },
-      ],
-      dayOff: current.dayOff.filter(
-        (member) => member.staffMemberId !== available.id,
-      ),
-    }));
-  }
-  function updateShift(
+  function updateShifts(
     date: string,
-    index: number,
-    patch: Partial<ScheduleDayView['shifts'][number]>,
+    update: (shifts: ScheduleDayView['shifts']) => ScheduleDayView['shifts'],
   ) {
     updateDay(date, (day) => {
-      const shifts = day.shifts.map((shift, position) =>
-        position === index
-          ? {
-              ...shift,
-              ...patch,
-              ...(patch.staffMemberId
-                ? {
-                    displayName:
-                      active.find((member) => member.id === patch.staffMemberId)
-                        ?.displayName ?? '',
-                  }
-                : {}),
-            }
-          : shift,
-      );
-      const ids = new Set(shifts.map((shift) => shift.staffMemberId));
+      const shifts = update(day.shifts);
+      const working = new Set(shifts.map((shift) => shift.staffMemberId));
       return {
         ...day,
         shifts,
-        dayOff: active
-          .filter((member) => !ids.has(member.id))
-          .map((member) => ({
-            staffMemberId: member.id,
-            displayName: member.displayName,
-          })),
+        dayOff: people.filter((person) => !working.has(person.staffMemberId)),
       };
     });
   }
-  async function save() {
-    if (!week || saving) return;
-    for (const day of week.days) {
-      if (
-        new Set(day.shifts.map((shift) => shift.staffMemberId)).size !==
-        day.shifts.length
-      ) {
-        setError(
-          `Choose each staff member only once on ${dayLabel(day.date)}.`,
-        );
-        return;
-      }
-      if (day.shifts.some((shift) => shift.endMinute <= shift.startMinute)) {
-        setError(`End time must be after start time on ${dayLabel(day.date)}.`);
-        return;
-      }
-    }
+  function updateShift(worker: SchedulePerson, times: ShiftTimes) {
+    if (!editing) return;
+    const { date, person } = editing;
+    const next = { ...worker, ...times };
+    const current = findShift(date, person);
+    setEditing(null);
+    if (!current) updateShifts(date, (shifts) => [...shifts, next]);
+    else if (
+      worker.staffMemberId !== person.staffMemberId ||
+      times.startMinute !== current.startMinute ||
+      times.endMinute !== current.endMinute
+    )
+      updateShifts(date, (shifts) =>
+        shifts.map((shift) =>
+          shift.staffMemberId === person.staffMemberId ? next : shift,
+        ),
+      );
+  }
+  function setDayOff() {
+    if (!editing) return;
+    const { date, person } = editing;
+    setEditing(null);
+    updateShifts(date, (shifts) =>
+      shifts.filter((shift) => shift.staffMemberId !== person.staffMemberId),
+    );
+  }
+  function findDay(date: string) {
+    return week?.days.find((day) => day.date === date);
+  }
+  function findShift(date: string, person: SchedulePerson) {
+    return findDay(date)?.shifts.find(
+      (shift) => shift.staffMemberId === person.staffMemberId,
+    );
+  }
+
+  /** The saved week, or null when it was not saved. */
+  async function save(): Promise<ScheduleWeekView | null> {
+    if (!week || saving) return null;
+    const load = loads.current;
     setSaving(true);
     setError('');
     try {
@@ -229,297 +241,366 @@ export function SchedulePage() {
           ),
         })),
       });
+      // A newer edit, or another week, is on screen by now: leave it there.
+      if (latestWeek.current !== week) return null;
       setWeek(saved);
       setDirty(false);
       setNotice('Schedule saved.');
+      return saved;
     } catch (caught) {
+      // Once a week has been left, its edits are gone and "Save week" saves
+      // whatever is open now.
       setError(
-        caught instanceof Error
-          ? caught.message
-          : 'The schedule could not be saved.',
+        loads.current === load
+          ? `Your changes are still here. ${saveFailure(caught)}`
+          : `The week of ${formatDate(week.weekStartDate)} was not saved. Open that week and make the changes again.`,
       );
+      return null;
     } finally {
       setSaving(false);
     }
   }
-  // `key` is a day's date, or WEEK_COPY_KEY for the whole week.
-  // Safari does not focus a clicked button, so the opener is passed in.
-  async function copyText(text: string, key: string, opener: HTMLElement) {
+
+  function copy(key: string) {
+    if (!week || saving) return;
+    // Staff must not get a plan that is not kept.
+    if (week.editable && (dirty || week.source !== 'SAVED')) {
+      setError('');
+      setAskToSaveFor(key);
+    } else void copyText(messageFor(week, key), key);
+  }
+  async function saveAndCopy() {
+    const key = askToSaveFor;
+    await copyText(
+      save().then((saved) => {
+        // The window stays open and shows why.
+        if (!saved) throw new Error('The week was not saved.');
+        // Closed before a blocked copy opens the next window.
+        setAskToSaveFor('');
+        return messageFor(saved, key);
+      }),
+      key,
+    );
+  }
+  async function copyText(text: string | Promise<string>, key: string) {
     try {
-      if (!navigator.clipboard?.writeText) throw new Error();
-      await navigator.clipboard.writeText(text);
-      setCopiedDate(key);
+      await writeClipboard(text);
+      setCopiedKey(key);
       window.setTimeout(
-        () => setCopiedDate((current) => (current === key ? '' : current)),
+        () => setCopiedKey((current) => (current === key ? '' : current)),
         2000,
       );
     } catch {
-      fallbackOpenerRef.current = opener;
-      setFallback(text);
+      // Empty when the save failed: the window already says so.
+      setFallback(await Promise.resolve(text).catch(() => ''));
     }
   }
-  function copy(day: ScheduleDayView, opener: HTMLElement) {
-    return copyText(formatScheduleDayMessage(day), day.date, opener);
+
+  const editable = week?.editable ?? false;
+  const picked = week?.days[pickedIndex] ?? week?.days[0];
+  const dayProps = (day: ScheduleDayView) => ({
+    className: `schedule-day${day === picked ? ' is-picked' : ''}`,
+  });
+
+  function noteCell(day: ScheduleDayView) {
+    const note = day.eventNote?.trim();
+    if (!editable)
+      return (
+        <span className={`schedule-cell${note ? ' is-note' : ''}`}>
+          {note || 'None'}
+        </span>
+      );
+    return (
+      <button
+        type="button"
+        className={`schedule-cell${note ? ' is-note' : ''}`}
+        aria-label={`Event note for ${formatDay(day.date)}, ${note || 'Add'}`}
+        onClick={() => setNoteDate(day.date)}
+      >
+        <span className="schedule-note-text">{note || 'Add'}</span>
+      </button>
+    );
   }
-  function copyWeek(opener: HTMLElement) {
-    if (!week) return;
-    return copyText(formatScheduleWeekMessage(week), WEEK_COPY_KEY, opener);
+  function shiftCell(day: ScheduleDayView, person: SchedulePerson) {
+    const shift = findShift(day.date, person);
+    const className = `schedule-cell${shift ? ' is-working' : ''}`;
+    const start = shift && formatShiftTime(shift.startMinute);
+    const end = shift && formatShiftTime(shift.endMinute);
+    const text = shift ? (
+      <>
+        <span>{start}</span>
+        <span className="sr-only"> to </span>
+        <span>{end}</span>
+      </>
+    ) : (
+      'Off'
+    );
+    if (!editable) return <span className={className}>{text}</span>;
+    return (
+      <button
+        type="button"
+        className={className}
+        aria-label={`${person.displayName}, ${formatDay(day.date)}, ${
+          shift ? `${start} to ${end}` : 'Off'
+        }`}
+        onClick={() => setEditing({ date: day.date, person })}
+      >
+        {text}
+      </button>
+    );
   }
+
+  let copyStatus = '';
+  if (copiedKey === WEEK_COPY_KEY) copyStatus = 'Week schedule copied';
+  else if (copiedKey) copyStatus = `Message for ${formatDay(copiedKey)} copied`;
+
   return (
     <main className="catalog-page schedule-page">
       <header className="catalog-page-head">
         <div>
           <h1>Schedule</h1>
-          <p>Plan one shift per person, Sunday to Saturday.</p>
+          <p>
+            Plan one shift per person, Sunday to Saturday.
+            {editable && ' Tap a shift or Off to change it.'}
+          </p>
         </div>
         <div className="catalog-head-actions">
-          <button
-            className="catalog-button"
-            type="button"
-            onClick={(event) => void copyWeek(event.currentTarget)}
-            disabled={loading || !week}
+          <Button
+            busy={saving}
+            onClick={() => copy(WEEK_COPY_KEY)}
+            disabled={!week}
           >
-            {copiedDate === WEEK_COPY_KEY ? 'Copied' : 'Copy week'}
-          </button>
-          {week?.editable && (
-            <button
-              className="catalog-button primary"
-              type="button"
-              onClick={save}
-              disabled={saving}
-            >
+            {copiedKey === WEEK_COPY_KEY ? 'Copied' : 'Copy week'}
+          </Button>
+          {editable && (
+            <Button kind="primary" onClick={() => void save()} busy={saving}>
               {saving ? 'Saving…' : 'Save week'}
-            </button>
+            </Button>
           )}
         </div>
-        <span className="sr-only" aria-live="polite">
-          {copiedDate === WEEK_COPY_KEY ? 'Week schedule copied' : ''}
-        </span>
       </header>
-      <div className="schedule-toolbar">
-        <button
-          className="catalog-button small"
-          type="button"
+      <span className="sr-only" aria-live="polite">
+        {copyStatus}
+      </span>
+      <div className="schedule-week">
+        <Button
           aria-label="Previous week"
           onClick={() => goToWeek(addDays(weekStart, -7))}
         >
           ‹
-        </button>
-        <div className="schedule-tabs">
-          <button
-            type="button"
-            aria-current={weekStart === currentWeek ? 'page' : undefined}
-            onClick={() => goToWeek(currentWeek)}
-          >
-            This week
-          </button>
-          <button
-            type="button"
-            aria-current={
-              weekStart === addDays(currentWeek, 7) ? 'page' : undefined
-            }
-            onClick={() => goToWeek(addDays(currentWeek, 7))}
-          >
-            Next week
-          </button>
-        </div>
-        <button
-          className="catalog-button small"
-          type="button"
-          aria-label="Next week"
+        </Button>
+        <Button
+          aria-label="Following week"
           onClick={() => goToWeek(addDays(weekStart, 7))}
         >
           ›
-        </button>
+        </Button>
+        <h2>
+          {formatDate(weekStart)} – {formatDate(addDays(weekStart, 6))}
+        </h2>
+        <Button
+          aria-current={weekStart === currentWeek ? 'page' : undefined}
+          onClick={() => goToWeek(currentWeek)}
+        >
+          This week
+        </Button>
+        <Button
+          aria-current={
+            weekStart === addDays(currentWeek, 7) ? 'page' : undefined
+          }
+          onClick={() => goToWeek(addDays(currentWeek, 7))}
+        >
+          Next week
+        </Button>
+        <span className="schedule-unsaved" role="status">
+          {dirty && <Badge tone="warning">Unsaved changes</Badge>}
+        </span>
       </div>
-      <h2>{weekHeading(weekStart)}</h2>
-      {dirty && (
-        <p className="schedule-unsaved" role="status">
-          Unsaved changes
-        </p>
-      )}
       {notice && <Notice tone="success" title={notice} />}
-      {error && (
+      {loadFailed && (
         <Notice tone="danger" title="Schedule unavailable">
+          <p>The schedule could not be loaded.</p>
+          <Button onClick={() => setAttempt((current) => current + 1)}>
+            Try again
+          </Button>
+        </Notice>
+      )}
+      {error && !askToSaveFor && (
+        <Notice tone="danger" title="Schedule not saved">
           <p>{error}</p>
         </Notice>
       )}
       {week?.source === 'COPIED' && (
-        <p className="results-meta">
-          Copied from the week of {weekLabel(week.copiedFromWeekStartDate!)}.
-          Save to keep changes.
+        <p className="schedule-hint">
+          Copied from the week of {formatDate(week.copiedFromWeekStartDate!)}.
+          {editable && ' Save to keep changes.'}
         </p>
       )}
-      {week && !week.editable && (
-        <p className="results-meta">
-          {weekStart < currentWeek
-            ? 'Past weeks are read-only.'
-            : 'Only this week and next week can be edited.'}
+      {week && !editable && (
+        <p className="schedule-hint">
+          {readOnlyReason(week, weekStart < currentWeek)}
         </p>
       )}
-      {loading ? (
-        <p>Loading schedule…</p>
-      ) : (
-        <div className="schedule-grid">
-          {week?.days.map((day) => (
-            <section className="schedule-day-card" key={day.date}>
-              <header>
-                <h3>{dayLabel(day.date)}</h3>
-              </header>
-              {week.editable && (
-                <div className="catalog-field">
-                  <label htmlFor={`schedule-note-${day.date}`}>Event note</label>
-                  <input
-                    id={`schedule-note-${day.date}`}
-                    value={day.eventNote ?? ''}
-                    maxLength={200}
-                    onChange={(event) =>
-                      updateDay(day.date, (current) => ({
-                        ...current,
-                        eventNote: event.target.value || null,
-                      }))
-                    }
-                  />
-                </div>
-              )}
-              {!week.editable && day.eventNote && <p>🎉 {day.eventNote}</p>}
-              {day.shifts.length === 0 && (
-                <p className="staff-permanence-warning">Nobody is on duty</p>
-              )}
-              <div className="schedule-shifts">
-                {day.shifts.map((shift, index) => (
-                  <div
-                    className="schedule-shift"
-                    key={`${shift.staffMemberId}-${index}`}
-                  >
-                    {week.editable ? (
-                      <>
-                        <div className="catalog-field schedule-shift-staff">
-                          <select
-                            aria-label={`Staff for ${day.date}`}
-                            value={shift.staffMemberId}
-                            onChange={(event) =>
-                              updateShift(day.date, index, {
-                                staffMemberId: event.target.value,
-                              })
-                            }
-                          >
-                            {active
-                              .filter(
-                                (member) =>
-                                  member.id === shift.staffMemberId ||
-                                  !day.shifts.some(
-                                    (other) => other.staffMemberId === member.id,
-                                  ),
-                              )
-                              .map((member) => (
-                                <option key={member.id} value={member.id}>
-                                  {member.displayName}
-                                </option>
-                              ))}
-                          </select>
-                        </div>
-                        <div className="catalog-field">
-                          <input
-                            aria-label={`Start time for ${shift.displayName}`}
-                            type="time"
-                            value={minuteToTime(shift.startMinute)}
-                            onChange={(event) => {
-                              if (event.target.value)
-                                updateShift(day.date, index, {
-                                  startMinute: timeToMinute(event.target.value),
-                                });
-                            }}
-                          />
-                        </div>
-                        <div className="catalog-field">
-                          <input
-                            aria-label={`End time for ${shift.displayName}`}
-                            type="time"
-                            value={minuteToTime(shift.endMinute)}
-                            onChange={(event) => {
-                              if (event.target.value)
-                                updateShift(day.date, index, {
-                                  endMinute: timeToMinute(
-                                    event.target.value,
-                                    true,
-                                  ),
-                                });
-                            }}
-                          />
-                        </div>
-                        <button
-                          className="catalog-button small"
-                          type="button"
-                          onClick={() =>
-                            updateDay(day.date, (current) => {
-                              const shifts = current.shifts.filter(
-                                (_, position) => position !== index,
-                              );
-                              const ids = new Set(
-                                shifts.map((item) => item.staffMemberId),
-                              );
-                              return {
-                                ...current,
-                                shifts,
-                                dayOff: active
-                                  .filter((member) => !ids.has(member.id))
-                                  .map((member) => ({
-                                    staffMemberId: member.id,
-                                    displayName: member.displayName,
-                                  })),
-                              };
-                            })
-                          }
-                        >
-                          Remove
-                        </button>
-                      </>
-                    ) : (
-                      <p>
-                        <strong>{shift.displayName}</strong> ·{' '}
-                        {formatShiftTime(shift.startMinute)} –{' '}
-                        {formatShiftTime(shift.endMinute)}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-              {week.editable && day.shifts.length < active.length && (
-                <button
-                  className="catalog-button small"
-                  type="button"
-                  onClick={() => addShift(day.date)}
-                >
-                  <Icon name="plus" /> Add staff
-                </button>
-              )}
-              <p>
-                <strong>Day off:</strong>{' '}
-                {day.dayOff.length
-                  ? day.dayOff.map((person) => person.displayName).join(', ')
-                  : 'none'}
-              </p>
+      {editable && people.length === 0 && (
+        <p className="schedule-hint">
+          There are no active staff. Add people, or make them active again, on
+          the <Link to="/staff">Staff</Link> page.
+        </p>
+      )}
+      {loading && <p role="status">Loading schedule…</p>}
+      {week && (
+        <>
+          <div className="schedule-picker" role="group" aria-label="Day">
+            {week.days.map((day, index) => (
               <button
-                className="catalog-button small"
+                key={day.date}
                 type="button"
-                onClick={(event) => void copy(day, event.currentTarget)}
+                aria-label={`${formatDay(day.date)}${
+                  day.shifts.length === 0 ? ', nobody is on duty' : ''
+                }`}
+                aria-pressed={day === picked}
+                aria-current={day.date === today ? 'date' : undefined}
+                onClick={() => setPickedIndex(index)}
               >
-                Copy message
+                {formatDay(day.date)
+                  .split(' ')
+                  .slice(0, 2)
+                  .map((part) => (
+                    <span key={part}>{part}</span>
+                  ))}
+                {day.shifts.length === 0 && (
+                  <span className="schedule-picker-none">None</span>
+                )}
               </button>
-              <span aria-live="polite">
-                {copiedDate === day.date ? 'Copied' : ''}
-              </span>
-            </section>
-          ))}
-        </div>
+            ))}
+          </div>
+          <div className="schedule-grid">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Staff</th>
+                  {week.days.map((day) => (
+                    <th
+                      key={day.date}
+                      scope="col"
+                      {...dayProps(day)}
+                      aria-current={day.date === today ? 'date' : undefined}
+                    >
+                      {formatDay(day.date)}
+                      {day.shifts.length === 0 && (
+                        <span className="schedule-nobody">
+                          Nobody is on duty
+                        </span>
+                      )}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Event note</th>
+                  {week.days.map((day) => (
+                    <td key={day.date} {...dayProps(day)}>
+                      {noteCell(day)}
+                    </td>
+                  ))}
+                </tr>
+                {people.map((person) => (
+                  <tr key={person.staffMemberId}>
+                    <th scope="row">{person.displayName}</th>
+                    {week.days.map((day) => (
+                      <td key={day.date} {...dayProps(day)}>
+                        {shiftCell(day, person)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+                <tr>
+                  <th scope="row">Day message</th>
+                  {week.days.map((day) => {
+                    const copied = copiedKey === day.date;
+                    return (
+                      <td key={day.date} {...dayProps(day)}>
+                        <button
+                          type="button"
+                          className="schedule-cell is-copy"
+                          aria-label={`${copied ? 'Copied' : 'Copy'} message for ${formatDay(day.date)}`}
+                          aria-disabled={saving || undefined}
+                          onClick={() => copy(day.date)}
+                        >
+                          {copied ? 'Copied' : 'Copy'}
+                        </button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      {editing && (
+        <EditShiftWindow
+          person={editing.person}
+          date={editing.date}
+          shift={findShift(editing.date, editing.person) ?? null}
+          peopleOff={(findDay(editing.date)?.dayOff ?? []).filter(
+            (person) => person.staffMemberId !== editing.person.staffMemberId,
+          )}
+          onClose={() => setEditing(null)}
+          onSetDayOff={setDayOff}
+          onUpdate={updateShift}
+        />
+      )}
+      {noteDate && (
+        <EventNoteWindow
+          date={noteDate}
+          note={findDay(noteDate)?.eventNote ?? null}
+          onClose={() => setNoteDate('')}
+          onUpdate={(eventNote) => {
+            if (eventNote !== (findDay(noteDate)?.eventNote ?? null))
+              updateDay(noteDate, (day) => ({ ...day, eventNote }));
+            setNoteDate('');
+          }}
+        />
+      )}
+      {askToSaveFor && (
+        <Dialog
+          title="Save and copy?"
+          description={`${
+            dirty
+              ? 'This week has changes that are not saved.'
+              : 'This week is not saved yet.'
+          } Save the whole week now, so the message you send matches the schedule.`}
+          busy={saving}
+          onClose={() => setAskToSaveFor('')}
+          actions={
+            <>
+              <Button onClick={() => setAskToSaveFor('')} disabled={saving}>
+                Cancel
+              </Button>
+              <Button
+                kind="primary"
+                busy={saving}
+                onClick={() => void saveAndCopy()}
+              >
+                {saving ? 'Saving…' : 'Save and copy'}
+              </Button>
+            </>
+          }
+        >
+          {error && (
+            <p className="ui-field-error" role="alert">
+              Not saved or copied. {error}
+            </p>
+          )}
+        </Dialog>
       )}
       {fallback && (
         <Dialog
           title="Copy schedule message"
           description="This browser blocked the copy. Copy the selected text instead."
           initialFocusRef={fallbackRef}
-          returnFocusRef={fallbackOpenerRef}
           onClose={() => setFallback('')}
         >
           <textarea

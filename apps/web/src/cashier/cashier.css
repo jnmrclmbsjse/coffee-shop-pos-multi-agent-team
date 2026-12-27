@@ -108,11 +108,6 @@
   background: var(--fg);
 }
 
-.cashier-cooldown {
-  color: var(--warn-ink);
-  font-weight: 650;
-}
-
 .cashier-keypad {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

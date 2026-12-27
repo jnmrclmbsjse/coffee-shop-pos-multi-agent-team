@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ActiveCashier, SelectableStaffMember } from '@coffee-shop/shared';
 import { getDeviceId } from '../auth/device';
+import { throttleMessage } from '../auth/sign-in-error';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import {
@@ -164,14 +165,16 @@ export function CashierControl() {
       closeDialog();
     } catch (error) {
       setPin('');
-      const message = messageFor(error);
-      setFailureMessage(message);
-      setAnnouncement(message);
       if (
         error instanceof CashierApiError &&
         error.retryAfterSeconds !== null
       ) {
+        setAnnouncement(throttleMessage(error.retryAfterSeconds));
         setCooldownUntil(Date.now() + error.retryAfterSeconds * 1000);
+      } else {
+        const message = messageFor(error);
+        setFailureMessage(message);
+        setAnnouncement(message);
       }
       setIsSubmitting(false);
     }
@@ -390,8 +393,8 @@ export function CashierControl() {
               </p>
             )}
             {cooldownSeconds > 0 && (
-              <p className="cashier-cooldown" aria-live="polite">
-                Keypad unavailable for {cooldownSeconds} seconds.
+              <p className="cashier-failure cashier-cooldown" aria-live="polite">
+                {throttleMessage(cooldownSeconds)}
               </p>
             )}
           </div>

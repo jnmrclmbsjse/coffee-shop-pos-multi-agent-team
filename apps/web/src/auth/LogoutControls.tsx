@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
+import { confirmLeave } from '../ui/use-leave-warning';
 import { useAuth } from './AuthContext';
 import { logout } from './api';
 
@@ -48,7 +49,7 @@ export function AdminLogoutControl() {
   const [error, setError] = useState('');
 
   const signOut = async () => {
-    if (busy) return;
+    if (busy || !confirmLeave()) return;
     setBusy(true);
     setError('');
     try {

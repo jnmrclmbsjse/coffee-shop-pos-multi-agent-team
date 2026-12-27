@@ -1,0 +1,260 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from 'react';
+import {
+  MovementType,
+  type CountSheetItem,
+  type InventoryStaffOption,
+  type StockMovementListItem,
+} from '@coffee-shop/shared';
+import { Button } from '../ui/Button';
+import { Dialog } from '../ui/Dialog';
+import { Field } from '../ui/Field';
+import { InventoryApiError, correctStockMovement } from './api';
+import {
+  errorMessages,
+  isAlreadySaved,
+  isRefused,
+  useSaveId,
+} from './saving';
+
+export const MOVEMENT_LABELS: Record<MovementType, string> = {
+  [MovementType.DELIVERY]: 'Delivery',
+  [MovementType.WASTAGE]: 'Wastage',
+};
+
+/** Why the list behind the window must load again. */
+export type CorrectionOutcome =
+  | 'saved'
+  | 'alreadySaved'
+  | 'alreadyCorrected'
+  | 'dayClosed'
+  | 'unconfirmed';
+
+export function MovementCorrectionDialog({
+  movement,
+  items,
+  staff,
+  defaultCorrectedBy,
+  movementLabel,
+  itemLabel,
+  returnFocusRef,
+  onCancel,
+  onDone,
+}: {
+  movement: StockMovementListItem;
+  items: CountSheetItem[];
+  staff: InventoryStaffOption[];
+  defaultCorrectedBy: string;
+  /** The item of the entry, with its size. */
+  movementLabel: string;
+  itemLabel: (item: CountSheetItem) => string;
+  returnFocusRef: RefObject<HTMLElement | null>;
+  onCancel: () => void;
+  onDone: (outcome: CorrectionOutcome) => void;
+}) {
+  const [itemId, setItemId] = useState(movement.inventoryItemId);
+  const [type, setType] = useState(movement.type);
+  const [quantity, setQuantity] = useState(String(movement.quantity));
+  const [reason, setReason] = useState(movement.reason ?? '');
+  const [correctedBy, setCorrectedBy] = useState(defaultCorrectedBy);
+  const [quantityError, setQuantityError] = useState('');
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const saveId = useSaveId();
+  const formErrorRef = useRef<HTMLParagraphElement>(null);
+  const busy = saving || leaving;
+  const originalIsListed = items.some(
+    (item) => item.id === movement.inventoryItemId,
+  );
+
+  // The fields scroll, so the error can be out of sight.
+  useEffect(() => {
+    formErrorRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [formError]);
+
+  function leave() {
+    if (saveId.pending() === null) return onCancel();
+    // The list must load again before it can show what was saved.
+    setLeaving(true);
+    onDone('unconfirmed');
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setQuantityError('');
+    setFormError('');
+    const amount = Number(quantity);
+    if (quantity === '' || !Number.isInteger(amount) || amount < 0) {
+      setQuantityError('Enter a whole number, zero or more.');
+      return;
+    }
+    if (
+      itemId === movement.inventoryItemId &&
+      type === movement.type &&
+      amount === movement.quantity &&
+      reason.trim() === (movement.reason ?? '')
+    ) {
+      setFormError('Nothing is different yet. Change a value, or cancel.');
+      return;
+    }
+
+    const isRetry = saveId.pending() !== null;
+    setSaving(true);
+    try {
+      await correctStockMovement(movement.id, {
+        clientGeneratedId: saveId.current(),
+        inventoryItemId: itemId,
+        type,
+        quantity: amount,
+        recordedByStaffMemberId: correctedBy || null,
+        reason: reason.trim() || null,
+      });
+      onDone('saved');
+    } catch (error) {
+      if (isAlreadySaved(error)) return onDone('alreadySaved');
+      if (error instanceof InventoryApiError) {
+        if (error.reason === 'ALREADY_CORRECTED') {
+          return onDone('alreadyCorrected');
+        }
+        if (error.status === 409) return onDone('dayClosed');
+      }
+      if (isRefused(error) && !isRetry) saveId.renew();
+      setFormError(
+        error instanceof InventoryApiError && error.status === 400
+          ? 'These values were not saved. The item or the staff member may be switched off. Choose another one and save again.'
+          : errorMessages(
+              error,
+              'We could not confirm that the correction was saved. Your changes are still here. Save again: it will not be saved twice.',
+            ).join(' '),
+      );
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog
+      title="Fix this entry"
+      description={`You are fixing: ${MOVEMENT_LABELS[movement.type]}, ${movementLabel}, quantity ${movement.quantity}. The old entry stays in the list, but only the new one is used.`}
+      busy={busy}
+      returnFocusRef={returnFocusRef}
+      onClose={leave}
+      onSubmit={save}
+      actions={
+        <>
+          <Button disabled={saving} busy={leaving} onClick={leave}>
+            {leaving ? 'Checking the list…' : 'Cancel'}
+          </Button>
+          <Button
+            kind="primary"
+            type="submit"
+            disabled={leaving}
+            busy={saving}
+          >
+            {saving ? 'Saving…' : 'Save correction'}
+          </Button>
+        </>
+      }
+    >
+      {formError && (
+        <p
+          className="staff-inventory-message error"
+          role="alert"
+          ref={formErrorRef}
+        >
+          {formError}
+        </p>
+      )}
+      <Field label="Item" required>
+        {(control) => (
+          <select
+            {...control}
+            value={itemId}
+            disabled={busy}
+            onChange={(event) => setItemId(event.target.value)}
+          >
+            {!originalIsListed && (
+              <option value={movement.inventoryItemId}>
+                {movementLabel}
+              </option>
+            )}
+            {items.map((item) => (
+              <option key={item.id} value={item.id}>
+                {itemLabel(item)}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label="Type" required>
+        {(control) => (
+          <select
+            {...control}
+            value={type}
+            disabled={busy}
+            onChange={(event) => setType(event.target.value as MovementType)}
+          >
+            {Object.entries(MOVEMENT_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field
+        label="Quantity"
+        required
+        help="If this entry is a mistake, enter 0."
+        error={quantityError}
+      >
+        {(control) => (
+          <input
+            {...control}
+            type="number"
+            inputMode="numeric"
+            min="0"
+            step="1"
+            value={quantity}
+            disabled={busy}
+            onChange={(event) => setQuantity(event.target.value)}
+          />
+        )}
+      </Field>
+      <Field label="Reason (optional)">
+        {(control) => (
+          <input
+            {...control}
+            type="text"
+            maxLength={120}
+            value={reason}
+            disabled={busy}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        )}
+      </Field>
+      <Field label="Corrected by (optional)">
+        {(control) => (
+          <select
+            {...control}
+            value={correctedBy}
+            disabled={busy}
+            onChange={(event) => setCorrectedBy(event.target.value)}
+          >
+            <option value="">Not given</option>
+            {staff.map((person) => (
+              <option key={person.id} value={person.id}>
+                {person.displayName}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+    </Dialog>
+  );
+}

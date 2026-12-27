@@ -141,6 +141,9 @@ export class StaffService {
       where: { id: result.staffMember.id },
       include: staffMemberAccountInclude,
     });
+    if (staffMember.userId) {
+      this.authService.forgetFailedAttempts(staffMember.userId);
+    }
 
     return {
       staffMember: this.toStaffMember(staffMember),
