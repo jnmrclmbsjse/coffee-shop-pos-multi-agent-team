@@ -548,6 +548,54 @@ test.describe('Completion', () => {
   });
 });
 
+// ---- parked orders that are already paid -------------------------------------
+
+test.describe('Parked orders that are already paid', () => {
+  test('an order charged after Resume leaves the parked list', async ({
+    page,
+  }) => {
+    await orderReadyToCharge(page);
+    await currentOrder(page).getByRole('button', { name: 'Park order' }).click();
+    await page.getByRole('button', { name: 'Resume' }).click();
+    await expect(currentOrder(page)).toContainText('Order #1');
+
+    const sheet = await openChargeSheet(page);
+    await sheet.getByRole('button', { name: 'Complete cash payment' }).click();
+    await completedDialog(page).getByRole('button', { name: 'Close' }).click();
+
+    await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(0);
+  });
+
+  test('a till with an out-of-date list cannot charge the order again', async ({
+    page,
+    context,
+  }) => {
+    await orderReadyToCharge(page);
+    await currentOrder(page).getByRole('button', { name: 'Park order' }).click();
+    await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+
+    const otherTill = await context.newPage();
+    await openTakeOrder(otherTill);
+    await otherTill.getByRole('button', { name: 'Resume' }).click();
+    await expect(currentOrder(otherTill)).toContainText('Order #1');
+    const sheet = await openChargeSheet(otherTill);
+    await sheet.getByRole('button', { name: 'Complete cash payment' }).click();
+    await expect(completedDialog(otherTill)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Resume' }).click();
+    await expect(page.getByRole('alert')).toContainText(
+      'Order #1 was already charged. Do not collect payment for it again.',
+    );
+    await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(0);
+    await expect(
+      currentOrder(page).getByRole('button', { name: /^Charge/ }),
+    ).toBeDisabled();
+    expect(readOrders()[0].payments).toEqual([
+      { method: 'CASH', amountCents: 15000 },
+    ]);
+  });
+});
+
 // ---- void -------------------------------------------------------------------
 
 test.describe('Void', () => {

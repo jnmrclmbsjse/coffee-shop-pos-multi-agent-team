@@ -938,6 +938,8 @@ export interface UpdateOrderLineInput {
 }
 
 export interface CompleteOrderInput {
+  /** One id per payment attempt, reused only when that attempt is retried. */
+  completionId?: string;
   payments: Array<{
     method: PaymentMethod;
     amountCents: MoneyCents;

@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly coffee shop POS database backup
+
+[Timer]
+# 03:00 in Manila, when the shop is closed.
+OnCalendar=*-*-* 19:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

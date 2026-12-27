@@ -32,6 +32,7 @@ import {
   createOrder,
   decrementOrderLine,
   incrementOrderLine,
+  getOrder,
   listParkedOrders,
   OrderCaptureApiError,
   removeOrderLine,
@@ -68,6 +69,11 @@ function orderErrorMessage(error: unknown): string {
   return error instanceof OrderCaptureApiError
     ? error.message
     : 'The order change could not be saved. Try again.';
+}
+
+/** Worded to stay true for an order that was paid and then voided. */
+function alreadyPaidMessage(order: Order): string {
+  return `Order #${order.dayOrderNumber} was already charged. Do not collect payment for it again. Check Order history.`;
 }
 
 function deduction(cents: number): string {
@@ -308,6 +314,7 @@ export function TakeOrderPage() {
   } = useStaffWorkspaceBusinessDay();
   const deviceIdRef = useRef<string | null>(null);
   const completionInFlightRef = useRef(false);
+  const completionIdRef = useRef<string | null>(null);
   const voidClientGeneratedIdRef = useRef<string | null>(null);
   const [clientGeneratedId, setClientGeneratedId] = useState(
     newClientGeneratedId,
@@ -386,8 +393,15 @@ export function TakeOrderPage() {
     setSettlementDialog(null);
     setVoidRecord(null);
     setSettlementError(null);
+    completionIdRef.current = null;
     voidClientGeneratedIdRef.current = null;
     if (!reuseClientId) setClientGeneratedId(newClientGeneratedId());
+  };
+
+  const removeFromParkedList = (orderId: string) => {
+    setParkedOrders((current) =>
+      current.filter((candidate) => candidate.id !== orderId),
+    );
   };
 
   const runOrderMutation = async (
@@ -402,6 +416,7 @@ export function TakeOrderPage() {
     try {
       const result = await mutation();
       if (result === null) {
+        if (order) removeFromParkedList(order.id);
         clearDraft(true);
         setMessage('Empty order discarded.');
       } else {
@@ -516,13 +531,54 @@ export function TakeOrderPage() {
     }
   };
 
-  const resumeOrder = (parkedOrder: Order) => {
-    setClientGeneratedId(parkedOrder.clientGeneratedId);
-    setOrder(parkedOrder);
-    setCustomerName(parkedOrder.customerName ?? '');
-    setServiceType(parkedOrder.serviceType);
-    setMessage(`Order #${parkedOrder.dayOrderNumber} resumed.`);
+  // The list can be out of date: another till may have paid or changed the
+  // order since it loaded, so always open the server's current copy.
+  const resumeOrder = async (parkedOrder: Order) => {
+    if (pendingAction !== null) return;
+    const label = `Order #${parkedOrder.dayOrderNumber}`;
+    setPendingAction('resume-order');
     setErrorMessage(null);
+    setMessage(null);
+    try {
+      const current = await getOrder(parkedOrder.clientGeneratedId);
+      if (current.status !== OrderStatus.PARKED) {
+        removeFromParkedList(parkedOrder.id);
+        setErrorMessage(alreadyPaidMessage(current));
+        return;
+      }
+      completionIdRef.current = null;
+      setClientGeneratedId(current.clientGeneratedId);
+      setOrder(current);
+      setCustomerName(current.customerName ?? '');
+      setServiceType(current.serviceType);
+      setMessage(`${label} resumed.`);
+    } catch (error) {
+      if (error instanceof OrderCaptureApiError && error.status === 404) {
+        removeFromParkedList(parkedOrder.id);
+        setErrorMessage(`${label} was discarded and can no longer be opened.`);
+      } else {
+        setErrorMessage(
+          `${label} could not be opened. Check the connection and try again.`,
+        );
+      }
+    } finally {
+      setPendingAction(null);
+    }
+  };
+
+  /** Shows the stored order when the server refused a second payment. */
+  const showIfAlreadyPaid = async (clientId: string): Promise<boolean> => {
+    try {
+      const current = await getOrder(clientId);
+      if (current.status === OrderStatus.PARKED) return false;
+      setOrder(current);
+      removeFromParkedList(current.id);
+      setSettlementDialog(null);
+      setErrorMessage(alreadyPaidMessage(current));
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const completeCurrentOrder = async (input: CompleteOrderInput) => {
@@ -537,14 +593,23 @@ export function TakeOrderPage() {
     setPendingAction('complete-order');
     setSettlementError(null);
     try {
-      const completed = await completeOrder(order.clientGeneratedId, input);
+      completionIdRef.current ??= newClientGeneratedId();
+      const completed = await completeOrder(order.clientGeneratedId, {
+        ...input,
+        completionId: completionIdRef.current,
+      });
+      removeFromParkedList(completed.id);
       setOrder(completed);
       setCustomerName(completed.customerName ?? '');
       setServiceType(completed.serviceType);
       setSettlementDialog('completed');
       setMessage(`Order #${completed.dayOrderNumber} completed.`);
     } catch (error) {
-      setSettlementError(orderErrorMessage(error));
+      const alreadyPaid =
+        error instanceof OrderCaptureApiError &&
+        error.status === 409 &&
+        (await showIfAlreadyPaid(order.clientGeneratedId));
+      if (!alreadyPaid) setSettlementError(orderErrorMessage(error));
     } finally {
       completionInFlightRef.current = false;
       setPendingAction(null);
@@ -578,6 +643,7 @@ export function TakeOrderPage() {
 
   const startNewOrder = () => {
     clearDraft(false);
+    setErrorMessage(null);
     setMessage('New walk-in order ready.');
   };
 
@@ -998,7 +1064,7 @@ export function TakeOrderPage() {
                     type="button"
                     disabled={pendingAction !== null || order !== null}
                     title={order ? 'Park the current order before resuming another.' : undefined}
-                    onClick={() => resumeOrder(parkedOrder)}
+                    onClick={() => void resumeOrder(parkedOrder)}
                   >
                     Resume
                   </button>
