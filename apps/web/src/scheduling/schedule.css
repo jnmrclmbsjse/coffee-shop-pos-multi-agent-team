@@ -189,6 +189,14 @@ button.schedule-cell {
   background: var(--accent-hover);
 }
 
+.schedule-picker-none {
+  font-size: 13px;
+}
+
+.schedule-picker button:not([aria-pressed='true']) .schedule-picker-none {
+  color: var(--warn-ink);
+}
+
 .schedule-picker button:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;

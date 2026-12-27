@@ -38,6 +38,10 @@ async function signInAsAdmin(page: Page): Promise<void> {
 
 async function openNextWeek(page: Page): Promise<void> {
   await page.goto('/schedule');
+  await showNextWeek(page);
+}
+
+async function showNextWeek(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Next week', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Next week', exact: true }),
@@ -111,7 +115,12 @@ test('J3: the owner plans, saves, reopens and copies a week', async ({
 }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await signInAsAdmin(page);
-  await openNextWeek(page);
+  // Through the menu, so Back stays inside the app instead of leaving it.
+  await page
+    .locator('.admin-sidebar')
+    .getByRole('link', { name: 'Schedule' })
+    .click();
+  await showNextWeek(page);
 
   await setShift(page, cell(page, BEA, 0), '14:00', '00:00');
   await setShift(page, cell(page, MARIA, 1), '08:00', '16:00');
@@ -130,10 +139,10 @@ test('J3: the owner plans, saves, reopens and copies a week', async ({
   await page.getByLabel('Note', { exact: true }).fill(`Latte class ${TAG}`);
   await page.getByRole('button', { name: /^(Add|Update) note$/ }).click();
 
-  // A menu link and Back both ask first, and staying keeps the edits.
+  // A menu link, Back and Sign out all ask first, and staying keeps the edits.
   const warnings: string[] = [];
   const stay = (dialog: import('@playwright/test').Dialog) => {
-    warnings.push(dialog.message());
+    warnings.push(dialog.type());
     void dialog.dismiss();
   };
   page.on('dialog', stay);
@@ -143,7 +152,10 @@ test('J3: the owner plans, saves, reopens and copies a week', async ({
     .click();
   await expect(page).toHaveURL(/\/schedule$/);
   await page.evaluate(() => window.history.back());
-  await expect.poll(() => warnings.length).toBe(2);
+  await expect.poll(() => warnings).toEqual(['confirm', 'confirm']);
+  await expect(page).toHaveURL(/\/schedule$/);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  expect(warnings).toEqual(['confirm', 'confirm', 'confirm']);
   await expect(page).toHaveURL(/\/schedule$/);
   await expect(page.getByText('Unsaved changes')).toBeVisible();
   page.off('dialog', stay);

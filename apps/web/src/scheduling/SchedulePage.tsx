@@ -7,6 +7,7 @@ import {
   type ScheduleWeekView,
 } from '@coffee-shop/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Notice } from '../catalog/components';
 import { shopDate } from '../reporting/format';
 import { Badge } from '../ui/Badge';
@@ -14,7 +15,7 @@ import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { formatDate, formatDay } from '../ui/format';
 import { useLeaveWarning } from '../ui/use-leave-warning';
-import { getScheduleWeek, saveScheduleWeek } from './api';
+import { getScheduleWeek, saveScheduleWeek, ScheduleApiError } from './api';
 import {
   EditShiftWindow,
   type SchedulePerson,
@@ -44,6 +45,23 @@ function peopleIn(week: ScheduleWeekView | null): SchedulePerson[] {
   );
 }
 
+/** The server's own words only when it refused the week. */
+function saveFailure(error: unknown) {
+  if (!(error instanceof ScheduleApiError))
+    return 'Check the internet connection, then save again.';
+  if (error.status >= 500)
+    return 'The shop system has a problem. Wait a moment, then save again.';
+  return error.message;
+}
+
+/** Why a week that cannot be edited looks the way it does. */
+function readOnlyReason(week: ScheduleWeekView, isPast: boolean) {
+  if (!isPast) return 'Only this week and next week can be edited.';
+  return week.source === 'SAVED'
+    ? 'Past weeks are read-only.'
+    : 'Past weeks are read-only. No schedule was saved for this week.';
+}
+
 export function SchedulePage() {
   const today = shopDate();
   const currentWeek = weekStartFor(today);
@@ -69,6 +87,7 @@ export function SchedulePage() {
     new Date(`${today}T00:00:00Z`).getUTCDay(),
   );
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
+  const loads = useRef(0);
   const latestWeek = useRef(week);
   latestWeek.current = week;
 
@@ -77,6 +96,7 @@ export function SchedulePage() {
   }, []);
   useEffect(() => {
     let alive = true;
+    loads.current += 1;
     setLoading(true);
     setWeek(null);
     setLoadFailed(false);
@@ -121,6 +141,7 @@ export function SchedulePage() {
     );
     setDirty(true);
     setNotice('');
+    setError('');
   }
   function updateShifts(
     date: string,
@@ -173,6 +194,7 @@ export function SchedulePage() {
 
   async function save() {
     if (!week || saving) return;
+    const load = loads.current;
     setSaving(true);
     setError('');
     try {
@@ -195,11 +217,12 @@ export function SchedulePage() {
       setDirty(false);
       setNotice('Schedule saved.');
     } catch (caught) {
-      if (latestWeek.current?.weekStartDate !== week.weekStartDate) return;
+      // Once a week has been left, its edits are gone and "Save week" saves
+      // whatever is open now.
       setError(
-        caught instanceof Error
-          ? caught.message
-          : 'The schedule could not be saved.',
+        loads.current === load
+          ? `Your changes are still here. ${saveFailure(caught)}`
+          : `The week of ${formatDate(week.weekStartDate)} was not saved. Open that week and make the changes again.`,
       );
     } finally {
       setSaving(false);
@@ -284,7 +307,10 @@ export function SchedulePage() {
       <header className="catalog-page-head">
         <div>
           <h1>Schedule</h1>
-          <p>Plan one shift per person, Sunday to Saturday.</p>
+          <p>
+            Plan one shift per person, Sunday to Saturday.
+            {editable && ' Tap a shift or Off to change it.'}
+          </p>
         </div>
         <div className="catalog-head-actions">
           <Button
@@ -350,21 +376,25 @@ export function SchedulePage() {
         </Notice>
       )}
       {error && (
-        <Notice tone="danger" title="Schedule unavailable">
+        <Notice tone="danger" title="Schedule not saved">
           <p>{error}</p>
         </Notice>
       )}
       {week?.source === 'COPIED' && (
         <p className="schedule-hint">
           Copied from the week of {formatDate(week.copiedFromWeekStartDate!)}.
-          Save to keep changes.
+          {editable && ' Save to keep changes.'}
         </p>
       )}
       {week && !editable && (
         <p className="schedule-hint">
-          {weekStart < currentWeek
-            ? 'Past weeks are read-only.'
-            : 'Only this week and next week can be edited.'}
+          {readOnlyReason(week, weekStart < currentWeek)}
+        </p>
+      )}
+      {editable && people.length === 0 && (
+        <p className="schedule-hint">
+          There are no active staff. Add people, or make them active again, on
+          the <Link to="/staff">Staff</Link> page.
         </p>
       )}
       {loading && <p role="status">Loading schedule…</p>}
@@ -375,7 +405,9 @@ export function SchedulePage() {
               <button
                 key={day.date}
                 type="button"
-                aria-label={formatDay(day.date)}
+                aria-label={`${formatDay(day.date)}${
+                  day.shifts.length === 0 ? ', nobody is on duty' : ''
+                }`}
                 aria-pressed={day === picked}
                 aria-current={day.date === today ? 'date' : undefined}
                 onClick={() => setPickedIndex(index)}
@@ -386,6 +418,9 @@ export function SchedulePage() {
                   .map((part) => (
                     <span key={part}>{part}</span>
                   ))}
+                {day.shifts.length === 0 && (
+                  <span className="schedule-picker-none">None</span>
+                )}
               </button>
             ))}
           </div>

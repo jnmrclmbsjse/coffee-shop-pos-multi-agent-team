@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AdminLogoutControl } from '../auth/LogoutControls';
+import { ScheduleApiError } from './api';
 import { SchedulePage } from './SchedulePage';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn() }));
@@ -10,6 +12,15 @@ vi.mock('./api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api')>()),
   getScheduleWeek: api.get,
   saveScheduleWeek: api.save,
+}));
+
+const auth = vi.hoisted(() => ({ logout: vi.fn(), completeLogout: vi.fn() }));
+vi.mock('../auth/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../auth/api')>()),
+  logout: auth.logout,
+}));
+vi.mock('../auth/AuthContext', () => ({
+  useAuth: () => ({ completeLogout: auth.completeLogout }),
 }));
 
 const ANNA = '9e55c455-879c-4ea8-8365-433e0e2cf4a3';
@@ -476,18 +487,44 @@ describe('SchedulePage', () => {
     vi.unstubAllGlobals();
   });
 
-  it('SaveWeek_WhenRefused_KeepsTheEdits', async () => {
-    api.get.mockResolvedValue(fullWeek);
-    api.save.mockRejectedValue(new Error('Saved by someone else.'));
-    render(<SchedulePage />);
-    await moveBenToMidnight();
-    await press('Save week');
-    expect(await screen.findByText('Saved by someone else.')).toBeVisible();
-    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
-    expect(
-      await cell('Ben, Sun 27 Dec, 2:00 PM to 12:00 AM'),
-    ).toBeInTheDocument();
-  });
+  it.each([
+    [
+      'no connection',
+      new TypeError('Failed to fetch'),
+      'Check the internet connection, then save again.',
+    ],
+    [
+      'a server fault',
+      new ScheduleApiError(500, 'Internal server error'),
+      'The shop system has a problem. Wait a moment, then save again.',
+    ],
+    [
+      'a refused week',
+      new ScheduleApiError(400, 'Ben is no longer active.'),
+      'Ben is no longer active.',
+    ],
+  ])(
+    'SaveWeek_WhenItFails_SaysWhyAndKeepsTheEdits (%s)',
+    async (_, failure, reason) => {
+      api.get.mockResolvedValue(fullWeek);
+      api.save.mockRejectedValue(failure);
+      render(<SchedulePage />);
+      await moveBenToMidnight();
+      await press('Save week');
+      expect(
+        await screen.findByText(`Your changes are still here. ${reason}`),
+      ).toBeVisible();
+      expect(screen.getByText('Schedule not saved')).toBeInTheDocument();
+      expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+      expect(
+        await cell('Ben, Sun 27 Dec, 2:00 PM to 12:00 AM'),
+      ).toBeInTheDocument();
+
+      await openShift('Anna, Sun 27 Dec, 7:00 AM to 3:00 PM');
+      await press('Set day off');
+      expect(screen.queryByText('Schedule not saved')).not.toBeInTheDocument();
+    },
+  );
 
   it('SaveWeek_WhenEditedMeanwhile_KeepsTheNewerEdit', async () => {
     let finish!: (week: ScheduleWeekView) => void;
@@ -506,12 +543,103 @@ describe('SchedulePage', () => {
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
   });
 
+  describe('when a reply comes after another week is on screen', () => {
+    function deferred() {
+      let resolve!: (week: ScheduleWeekView) => void;
+      let reject!: (error: Error) => void;
+      const promise = new Promise<ScheduleWeekView>((done, fail) => {
+        resolve = done;
+        reject = fail;
+      });
+      return { promise, resolve, reject };
+    }
+    // The page opens on the shop's own week, so only the shown week matters.
+    const nextWeek: ScheduleWeekView = {
+      ...week,
+      weekStartDate: '2027-01-03',
+      days: [day('2027-01-03', null, [BEN, 600, 1080])],
+    };
+    const nextWeekShift = 'Ben, Sun 3 Jan, 10:00 AM to 6:00 PM';
+
+    it('SaveWeek_WhenAnotherWeekIsOpen_LeavesThatWeekOnScreen', async () => {
+      const save = deferred();
+      api.get.mockResolvedValueOnce(fullWeek).mockResolvedValue(nextWeek);
+      api.save.mockReturnValue(save.promise);
+      render(<SchedulePage />);
+      await screen.findByRole('table');
+      await press('Save week');
+      await press('Following week');
+      await cell(nextWeekShift);
+      await act(async () => save.resolve(fullWeek));
+      expect(await cell(nextWeekShift)).toBeInTheDocument();
+      expect(screen.queryByText('Schedule saved.')).not.toBeInTheDocument();
+    });
+
+    it('SaveWeek_WhenRefusedAfterAnotherWeekIsOpen_NamesTheWeek', async () => {
+      const save = deferred();
+      api.get.mockResolvedValueOnce(fullWeek).mockResolvedValue(nextWeek);
+      api.save.mockReturnValue(save.promise);
+      render(<SchedulePage />);
+      await screen.findByRole('table');
+      await press('Save week');
+      await press('Following week');
+      await cell(nextWeekShift);
+      await act(async () => save.reject(new TypeError('Failed to fetch')));
+      expect(
+        screen.getByText(
+          'The week of 27 Dec 2026 was not saved. Open that week and make the changes again.',
+        ),
+      ).toBeVisible();
+      expect(await cell(nextWeekShift)).toBeInTheDocument();
+    });
+
+    it('SaveWeek_WhenRefusedAfterLeavingAndComingBack_DoesNotClaimTheEdits', async () => {
+      const save = deferred();
+      api.get
+        .mockResolvedValueOnce(fullWeek)
+        .mockResolvedValueOnce(nextWeek)
+        .mockResolvedValue(fullWeek);
+      api.save.mockReturnValue(save.promise);
+      render(<SchedulePage />);
+      await screen.findByRole('table');
+      await press('Save week');
+      await press('Following week');
+      await cell(nextWeekShift);
+      await press('Previous week');
+      await cell('Anna, Sun 27 Dec, 7:00 AM to 3:00 PM');
+      await act(async () => save.reject(new TypeError('Failed to fetch')));
+      expect(screen.getByText(/was not saved/)).toBeVisible();
+      expect(screen.queryByText(/still here/)).not.toBeInTheDocument();
+    });
+
+    it('ChangeWeek_WhenRepliesArriveOutOfOrder_ShowsTheLastWeekAsked', async () => {
+      const slow = deferred();
+      api.get.mockReturnValueOnce(slow.promise).mockResolvedValue(nextWeek);
+      render(<SchedulePage />);
+      await press('Following week');
+      await cell(nextWeekShift);
+      await act(async () => slow.resolve(fullWeek));
+      expect(await cell(nextWeekShift)).toBeInTheDocument();
+    });
+  });
+
   it.each([
-    ['past', 'SAVED', null],
-    ['copied', 'COPIED', '2026-12-20'],
+    ['past', 'SAVED', null, 'Past weeks are read-only.'],
+    [
+      'past',
+      'EMPTY',
+      null,
+      'Past weeks are read-only. No schedule was saved for this week.',
+    ],
+    [
+      'copied',
+      'COPIED',
+      '2026-12-20',
+      'Only this week and next week can be edited.',
+    ],
   ] as const)(
-    'ReadOnlyWeek_WithInactivePerson_ShowsPlainRow (%s)',
-    async (_, source, copiedFromWeekStartDate) => {
+    'ReadOnlyWeek_WithInactivePerson_ShowsPlainRow (%s, %s)',
+    async (when, source, copiedFromWeekStartDate, reason) => {
       const [first, ...rest] = fullWeek.days;
       api.get.mockResolvedValue({
         ...fullWeek,
@@ -535,6 +663,7 @@ describe('SchedulePage', () => {
         ],
       });
       render(<SchedulePage />);
+      if (when === 'past') await press('Previous week');
       const table = await screen.findByRole('table');
       const row = within(table).getByRole('row', { name: /^Cora/ });
       expect(
@@ -548,10 +677,11 @@ describe('SchedulePage', () => {
           .every((button) => /^Copy message/.test(button.ariaLabel ?? '')),
       ).toBe(true);
       expect(screen.queryByRole('button', { name: 'Save week' })).toBeNull();
-      expect(screen.getByText(/read-only|can be edited/)).toBeInTheDocument();
-      expect(screen.queryAllByText(/Copied from the week of 20 Dec/)).toHaveLength(
-        source === 'COPIED' ? 1 : 0,
-      );
+      expect(screen.getByText(reason)).toBeInTheDocument();
+      expect(
+        screen.queryAllByText('Copied from the week of 20 Dec 2026.'),
+      ).toHaveLength(source === 'COPIED' ? 1 : 0);
+      expect(screen.queryByText(/Tap a shift/)).not.toBeInTheDocument();
     },
   );
 
@@ -569,6 +699,33 @@ describe('SchedulePage', () => {
     expect(
       screen.getByRole('columnheader', { name: 'Thu 31 Dec' }),
     ).toHaveClass('is-picked');
+  });
+
+  it('DayPicker_WhenNobodyWorksThatDay_SaysNone', async () => {
+    api.get.mockResolvedValue(fullWeek);
+    render(<SchedulePage />);
+    const picker = await screen.findByRole('group', { name: 'Day' });
+    expect(
+      within(picker)
+        .getAllByRole('button', { name: /nobody is on duty/ })
+        .map((button) => [button.ariaLabel, button.textContent]),
+    ).toEqual([['Wed 30 Dec, nobody is on duty', 'Wed30None']]);
+  });
+
+  it('OpenWeek_WithNoActiveStaff_PointsToTheStaffPage', async () => {
+    api.get.mockResolvedValue({
+      ...fullWeek,
+      days: fullWeek.days.map((item) => ({ ...item, shifts: [], dayOff: [] })),
+    });
+    render(
+      <BrowserRouter>
+        <SchedulePage />
+      </BrowserRouter>,
+    );
+    expect(await screen.findByRole('link', { name: 'Staff' })).toHaveAttribute(
+      'href',
+      '/staff',
+    );
   });
 
   it('ChangeWeek_WhenLoadFails_ClearsTheOldWeekAndTriesAgain', async () => {
@@ -617,6 +774,7 @@ describe('SchedulePage', () => {
     async function openSchedule() {
       render(
         <BrowserRouter>
+          <AdminLogoutControl />
           <Link to="/schedule">Schedule</Link>
           <Link to="/staff">Staff</Link>
           <Routes>
@@ -652,8 +810,27 @@ describe('SchedulePage', () => {
           await screen.findByRole('heading', { name: 'Another page' }),
         ).toBeInTheDocument();
         expect(confirm).toHaveBeenCalledTimes(2);
+
+        await press('Sign out');
+        expect(auth.completeLogout).toHaveBeenCalledTimes(1);
+        expect(confirm).toHaveBeenCalledTimes(2);
       },
     );
+
+    it('SignOut_WithUnsavedChanges_WarnsAndCanStay', async () => {
+      auth.logout.mockResolvedValue(undefined);
+      await openSchedule();
+      await moveBenToMidnight();
+      confirm.mockReturnValue(false);
+      await press('Sign out');
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(auth.logout).not.toHaveBeenCalled();
+      expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+
+      confirm.mockReturnValue(true);
+      await press('Sign out');
+      expect(auth.completeLogout).toHaveBeenCalledTimes(1);
+    });
 
     it('LeavePage_WithNothingToSave_DoesNotWarn', async () => {
       await openSchedule();

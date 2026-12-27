@@ -5,9 +5,39 @@ function historyIndex(): number | undefined {
   return (window.history.state as { idx?: number } | null)?.idx;
 }
 
+interface Guard {
+  message: string;
+  page: string;
+  index: number | undefined;
+}
+
+let guard: Guard | null = null;
+let returning = false;
+
+// Added when this file loads, so it runs before the router's own listener.
+// Chrome calls these in the order they were added, capture or not.
+window.addEventListener('popstate', (event) => {
+  if (returning) {
+    returning = false;
+    event.stopImmediatePropagation();
+    return;
+  }
+  if (!guard || window.location.pathname === guard.page || confirmLeave())
+    return;
+  event.stopImmediatePropagation();
+  returning = true;
+  // The address has already moved, so step back to the page.
+  window.history.go((guard.index ?? 1) - (historyIndex() ?? 0));
+});
+
+/** For a button that leaves the page, such as Sign out. */
+export function confirmLeave(): boolean {
+  return !guard || window.confirm(guard.message);
+}
+
 /**
  * Asks before unsaved work is lost: closing the tab, a link to another page,
- * or Back and Forward.
+ * or Back and Forward. One page at a time can use it.
  *
  * React Router's own `useBlocker` needs a data router, and the app uses
  * `BrowserRouter`. So this stops the click or the history step before the
@@ -17,8 +47,7 @@ export function useLeaveWarning(active: boolean, message: string) {
   useEffect(() => {
     if (!active) return;
     const page = window.location.pathname;
-    const index = historyIndex();
-    let returning = false;
+    guard = { message, page, index: historyIndex() };
 
     function onUnload(event: BeforeUnloadEvent) {
       event.preventDefault();
@@ -41,30 +70,17 @@ export function useLeaveWarning(active: boolean, message: string) {
         link.pathname === page
       )
         return;
-      if (window.confirm(message)) return;
+      if (confirmLeave()) return;
       event.preventDefault();
       event.stopPropagation();
-    }
-    function onHistoryStep(event: PopStateEvent) {
-      if (returning) {
-        returning = false;
-        event.stopImmediatePropagation();
-        return;
-      }
-      if (window.location.pathname === page || window.confirm(message)) return;
-      event.stopImmediatePropagation();
-      returning = true;
-      // The address has already moved, so step back to this page.
-      window.history.go((index ?? 1) - (historyIndex() ?? 0));
     }
 
     window.addEventListener('beforeunload', onUnload);
     document.addEventListener('click', onClick, true);
-    window.addEventListener('popstate', onHistoryStep, true);
     return () => {
+      guard = null;
       window.removeEventListener('beforeunload', onUnload);
       document.removeEventListener('click', onClick, true);
-      window.removeEventListener('popstate', onHistoryStep, true);
     };
   }, [active, message]);
 }
