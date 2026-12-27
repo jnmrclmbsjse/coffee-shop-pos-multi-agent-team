@@ -19,6 +19,7 @@ import { TradingDayService } from '../trading-day/trading-day.service';
 import type { CompleteOrderDto } from './orders.dto';
 import {
   CHANGE_NEEDS_OPEN_DAY_MESSAGE,
+  CHANGE_RETURNED_WITH_VOID_MESSAGE,
   NO_OPEN_DAY_MESSAGE,
   OrdersService,
 } from './orders.service';
@@ -295,6 +296,64 @@ describeWithDatabase('Order money from payment to closing', () => {
     expect((await reportDay('2098-01-05')).varianceCents).toBe(0);
   });
 
+  it('refuses to hand over change that a void already returned', async () => {
+    await openDay('2098-01-17');
+    const id = await paidOrder({ changeOwedCents: 5_000 });
+    await voidOrder(id);
+    await expect(orders.settleChange(id)).rejects.toThrow(
+      CHANGE_RETURNED_WITH_VOID_MESSAGE,
+    );
+
+    // Voided before voids settled the change, then tapped on a later day.
+    await prisma.sale.update({
+      where: { clientGeneratedId: id },
+      data: { changeSettledAt: null },
+    });
+    await close(FLOAT);
+    await openDay('2098-01-18');
+    await expect(orders.settleChange(id)).rejects.toThrow(
+      CHANGE_RETURNED_WITH_VOID_MESSAGE,
+    );
+    expect((await days.getClosingSummary()).expectedCashCents).toBe(FLOAT);
+  });
+
+  it('counts cups by the servings each line was sold with', async () => {
+    await openDay('2098-01-19');
+    await paidOrder();
+    const id = await takeOrder();
+    await prisma.product.update({
+      where: { id: productId },
+      data: { packagingServings: 1 },
+    });
+    try {
+      await orders.addLine(id, {
+        productVariantId: variantId,
+        quantity: 1,
+        discountKind: LineDiscountKind.SENIOR,
+        preferences: [],
+        freeUpsizeCount: 0,
+      });
+      await orders.complete(
+        id,
+        payment({
+          payments: [{ method: PaymentMethod.CASH, amountCents: 27_000 }],
+          cashReceivedCents: null,
+        }),
+      );
+      await voidOrder(id);
+    } finally {
+      await prisma.product.update({
+        where: { id: productId },
+        data: { packagingServings: 3 },
+      });
+    }
+
+    const { topProducts } = await reports.getReport('2098-01-19', '2098-01-19');
+    expect(topProducts.find((row) => row.productId === productId)?.cupsSold).toBe(
+      3,
+    );
+  });
+
   it('pays same-day change without recording cash out', async () => {
     await openDay('2098-01-06');
     const id = await paidOrder({ changeOwedCents: 5_000 });
@@ -350,6 +409,7 @@ describeWithDatabase('Order money from payment to closing', () => {
     await takeOrder(5); // parked, so it counts nowhere
     const voided = await paidOrder();
     const correction = await voidOrder(voided);
+    expect(correction.lines[0]!.packagingServingsSnapshot).toBe(3);
 
     const product = async () =>
       (await reports.getReport('2098-01-10', '2098-01-10')).topProducts.find(

@@ -821,10 +821,16 @@ export class ReportingService {
           CASE
             WHEN variant.cup_inventory_item_id IS NULL THEN 0
             -- Older void lines did not copy the servings of the sale they
-            -- reverse, so read them from that sale.
+            -- reverse. Read them from that sale when no line there matches.
             ELSE line.quantity * COALESCE(
               (
-                SELECT MAX(reversed.packaging_servings_snapshot)
+                SELECT CASE
+                  WHEN BOOL_OR(
+                    reversed.packaging_servings_snapshot
+                      = line.packaging_servings_snapshot
+                  ) THEN line.packaging_servings_snapshot
+                  ELSE MAX(reversed.packaging_servings_snapshot)
+                END
                 FROM sale_lines AS reversed
                 WHERE sale.kind = 'VOID'
                   AND reversed.sale_id = sale.corrects_sale_id

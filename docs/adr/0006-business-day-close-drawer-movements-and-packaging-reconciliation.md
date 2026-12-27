@@ -158,8 +158,11 @@ closed. It follows that:
 - Change handed over on a later day stays outstanding on the order's day, which
   closed holding it, and is recorded as a `CASH_OUT` movement on the day whose
   drawer paid it. With no day open, the handover is refused.
-- Voiding an order hands back everything the customer paid, so its unsettled
-  change is settled by the same rule in the same transaction.
+- The refund for a voided order includes its unsettled change, which is settled
+  by the same rule in the same transaction. Cash tips are not refunded.
+- Reports apply this to past days too. A day closed before this rule, with a
+  void of an order that was owed change, now shows an expected cash and variance
+  that differ from its closing record by that change. The record is not altered.
 
 ### 3. `varianceCents` is the stored name; "Discrepancy" is screen copy
 

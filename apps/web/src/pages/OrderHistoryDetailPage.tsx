@@ -125,6 +125,10 @@ export function OrderHistoryDetailPage() {
               ...current,
               status: 'Void',
               voidReason: correction.voidReason ?? reason,
+              changeSettledAt:
+                current.changeOwedCents > 0
+                  ? (current.changeSettledAt ?? correction.recordedAt)
+                  : null,
             }
           : current,
       );

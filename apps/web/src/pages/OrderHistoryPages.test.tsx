@@ -403,6 +403,57 @@ describe('Order History pages', () => {
     expect(completedTerm?.parentElement).toHaveTextContent('—');
   });
 
+  it('does not list change on a voided order as outstanding', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        ...orderList,
+        items: orderList.items
+          .filter((item) => item.status === 'Void')
+          .map((item) => ({ ...item, changeSettled: false })),
+      }),
+    );
+    renderList();
+
+    const table = await screen.findByRole('table', {
+      name: 'Read-only order history across business days',
+    });
+    expect(within(table).getByText('Settled')).toBeInTheDocument();
+    expect(within(table).queryByText('Outstanding')).not.toBeInTheDocument();
+  });
+
+  it('shows change still owed as settled once the order is voided', async () => {
+    const recordedAt = '2026-07-28T08:45:00.000Z';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (_url, init) =>
+        init?.method === 'POST'
+          ? jsonResponse({ voidReason: 'Charged twice', recordedAt }, 201)
+          : jsonResponse({ ...splitDetail, changeSettledAt: null }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderList(`/order-history/${completedId}`);
+
+    await user.click(await screen.findByRole('button', { name: 'Void order' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Void this order?' });
+    expect(
+      within(dialog).getByText(
+        'This customer is still owed ₱30.00 change. Hand it back together with the refund.',
+      ),
+    ).toBeInTheDocument();
+    const settled = screen.getByText('Change settled').parentElement;
+    expect(settled).toHaveTextContent('—');
+
+    await user.type(within(dialog).getByLabelText('Reason for void'), 'Charged twice');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Void completed order' }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(settled).not.toHaveTextContent('—');
+  });
+
   it('voids a completed order with a required reason and shows it as Void', async () => {
     const bodies: Record<string, unknown>[] = [];
     const fetchMock = vi.fn<typeof fetch>(async (url, init) => {

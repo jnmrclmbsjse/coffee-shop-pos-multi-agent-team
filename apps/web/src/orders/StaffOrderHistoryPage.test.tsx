@@ -707,6 +707,49 @@ describe('staff order history page', () => {
       ).toBeInTheDocument();
     });
 
+    it('includes change still owed in the refund and stops showing it as owed', async () => {
+      serveLedger([{ ...completed, changeOwedCents: cents(3_000) }], () =>
+        response(201, { ...completed, voidReason: 'Wrong drink' }),
+      );
+
+      renderPage();
+      const { card, dialog } = await openVoidDialog();
+      expect(within(card).getByText('Change still owed')).toBeInTheDocument();
+      expect(
+        within(dialog).getByText(
+          'This customer is still owed ₱30.00 change. Hand it back together with the refund.',
+        ),
+      ).toBeInTheDocument();
+
+      await userEvent.type(
+        within(dialog).getByLabelText('Reason for void'),
+        'Wrong drink',
+      );
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Void completed order' }),
+      );
+
+      expect(
+        await within(card).findByText('Change returned with the refund'),
+      ).toBeInTheDocument();
+      expect(within(card).queryByText(/still owed/i)).not.toBeInTheDocument();
+    });
+
+    it('does not mention change in the void window once it was handed over', async () => {
+      serveLedger([
+        {
+          ...completed,
+          changeOwedCents: cents(3_000),
+          changeSettled: true,
+          changeSettledAt: '2026-07-31T12:30:00.000Z',
+        },
+      ]);
+
+      renderPage();
+      const { dialog } = await openVoidDialog();
+      expect(within(dialog).queryByText(/still owed/i)).not.toBeInTheDocument();
+    });
+
     it('keeps the dialog open with the server error and reuses the void ID on retry', async () => {
       const bodies: Record<string, unknown>[] = [];
       serveLedger([completed], (body) => {

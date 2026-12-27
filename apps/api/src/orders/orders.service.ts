@@ -37,6 +37,8 @@ export const ORDER_ALREADY_PAID_MESSAGE =
   'This order is already paid. Do not collect payment again.';
 export const CHANGE_NEEDS_OPEN_DAY_MESSAGE =
   'Open a business day first, so the change comes out of that day\'s cash.';
+export const CHANGE_RETURNED_WITH_VOID_MESSAGE =
+  'This order was voided. Its change was returned with the refund.';
 export const ORDER_FROZEN_MESSAGE = 'Completed orders cannot be changed';
 export const STAFF_VOID_OPEN_DAY_ONLY_MESSAGE =
   'Staff can only void orders from the business day that is open now. Ask an administrator to void an order from an earlier day.';
@@ -610,14 +612,15 @@ export class OrdersService {
         this.salesService.activeCashier(input.deviceId, transaction),
       ]);
 
-      // A refund hands back everything the customer paid, withheld change
-      // included, so nothing stays owed on a voided order.
+      // The refund includes withheld change, so nothing stays owed on a voided
+      // order. A cash tip is not refunded and stays in the drawer.
       if (original.changeOwedCents > 0 && original.changeSettledAt === null) {
         await this.payOwedChange(
           transaction,
           original,
           day.id,
           'Owed change returned with voided order',
+          cashier,
         );
       }
 
@@ -686,6 +689,12 @@ export class OrdersService {
       if (order.changeOwedCents <= 0) {
         throw new ConflictException('Order has no change owed');
       }
+      const voided = await transaction.sale.count({
+        where: { kind: SaleKind.VOID, correctsSaleId: order.id },
+      });
+      if (voided > 0) {
+        throw new ConflictException(CHANGE_RETURNED_WITH_VOID_MESSAGE);
+      }
       if (order.changeSettledAt !== null) return order;
 
       const day = await transaction.tradingDay.findFirst({
@@ -725,6 +734,7 @@ export class OrdersService {
     order: OrderRecord,
     openDayId: string,
     reason: string,
+    cashier: { id: string; displayName: string } | null = null,
   ): Promise<void> {
     const settled = await transaction.sale.updateMany({
       where: {
@@ -748,6 +758,8 @@ export class OrdersService {
         kind: CashMovementKind.CASH_OUT,
         amountCents: order.changeOwedCents,
         description: `${reason} #${order.dayOrderNumber} from ${businessDate}`,
+        recordedByStaffMemberId: cashier?.id ?? null,
+        recordedByNameSnapshot: cashier?.displayName ?? null,
       },
     });
   }

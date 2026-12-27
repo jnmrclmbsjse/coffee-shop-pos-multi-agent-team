@@ -599,6 +599,38 @@ describe('Take Order workspace', () => {
     expect(screen.getByText(/original remains visible as void/i)).toBeInTheDocument();
   });
 
+  it('includes change still owed in the refund when the order is voided', async () => {
+    const completed = completedOrder({
+      cashReceivedCents: cents(20_000),
+      changeOwedCents: cents(3_000),
+      changeSettledAt: null,
+    });
+    await startOrder();
+    mocks.completeOrder.mockResolvedValueOnce(completed);
+    mocks.voidOrder.mockResolvedValueOnce(
+      completedOrder({
+        kind: 'VOID',
+        correctsSaleId: completed.id,
+        voidReason: 'Wrong drink',
+      }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
+
+    expect(
+      screen.getByText(
+        'This customer is still owed ₱30.00 change. Hand it back together with the refund.',
+      ),
+    ).toBeInTheDocument();
+
+    await userEvent.type(screen.getByRole('textbox', { name: 'Reason for void' }), 'Wrong drink');
+    await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
+    await screen.findByRole('heading', { name: 'Order #12 is void' });
+    expect(screen.getByText('Change returned with the refund')).toBeInTheDocument();
+    expect(screen.queryByText(/still owed/i)).not.toBeInTheDocument();
+  });
+
   it('reuses the same client-generated order id when completion is retried', async () => {
     await startOrder();
     mocks.completeOrder
