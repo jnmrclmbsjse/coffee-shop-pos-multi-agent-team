@@ -75,6 +75,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         field?: unknown;
         reason?: unknown;
         savedId?: unknown;
+        code?: unknown;
       };
       if (Array.isArray(body.message)) {
         messages = body.message.filter(
@@ -84,7 +85,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         messages = [body.message];
       }
       field = typeof body.field === 'string' ? body.field : undefined;
-      reason = typeof body.reason === 'string' ? body.reason : undefined;
+      // The refusals of a business day call it `code`.
+      const why = body.reason ?? body.code;
+      reason = typeof why === 'string' ? why : undefined;
       savedId = typeof body.savedId === 'string' ? body.savedId : undefined;
     } catch {
       // Keep the generic message when the server does not return JSON.

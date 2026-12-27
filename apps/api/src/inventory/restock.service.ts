@@ -5,6 +5,7 @@ import type {
   RestockStatusRow,
 } from '@coffee-shop/shared';
 import {
+  countedTotal,
   CountMethod as SharedCountMethod,
   StockLevel as SharedStockLevel,
 } from '@coffee-shop/shared';
@@ -155,7 +156,12 @@ export class RestockService {
       };
     }
 
-    const rows = count.lines.map((line) => {
+    // The status is about the counter. An item with only its storage counted
+    // has none, so it is left out like an item that was not counted.
+    const counterLines = count.lines.filter(
+      (line) => line.quantity !== null || line.level !== null,
+    );
+    const rows = counterLines.map((line) => {
       const par =
         line.inventoryItem.parLevels.find(
           (candidate) => candidate.dayType === day.dayType,
@@ -209,6 +215,8 @@ export class RestockService {
         countMethod: SharedCountMethod.LEVEL,
         quantity: null,
         level: level as SharedStockLevel,
+        storageQuarters: line.storageQuarters,
+        totalQuantity: null,
         par: null,
         parLevel: parLevel as SharedStockLevel | null,
         status: levelRestockStatus(level, parLevel),
@@ -232,6 +240,8 @@ export class RestockService {
       countMethod: SharedCountMethod.QUANTITY,
       quantity,
       level: null,
+      storageQuarters: line.storageQuarters,
+      totalQuantity: countedTotal(line),
       par: quantityBands?.parQty ?? null,
       parLevel: null,
       status: quantityRestockStatus(quantity, quantityBands),

@@ -244,6 +244,15 @@ function submitCountButton(page: Page, phase: 'opening' | 'closing'): Locator {
   return page.getByRole('button', { name: `Submit ${phase} count` });
 }
 
+/** These counts leave storage empty, so the page asks before it submits. */
+async function submitWithGaps(
+  page: Page,
+  phase: 'opening' | 'closing',
+): Promise<void> {
+  await submitCountButton(page, phase).click();
+  await page.getByRole('button', { name: 'Submit anyway' }).click();
+}
+
 /** Fill and submit a complete closing count of every seeded item but Napkins. */
 async function submitSeededClosingCount(
   page: Page,
@@ -261,7 +270,7 @@ async function submitSeededClosingCount(
   await setQuantity(page, items.sugar, overrides.sugar ?? '12');
   await setQuantity(page, items.syrup, overrides.syrup ?? '9');
   // QA Napkins is deliberately left blank — it must stay uncounted.
-  await submitCountButton(page, 'closing').click();
+  await submitWithGaps(page, 'closing');
   await expect(page.getByText('Count submitted')).toBeVisible();
 }
 
@@ -275,7 +284,7 @@ async function submitSeededOpeningCount(page: Page): Promise<void> {
   await setQuantity(page, items.cups, '30');
   await setLevel(page, items.sanitizer, 'One-third');
   await setQuantity(page, items.milk, '5');
-  await submitCountButton(page, 'opening').click();
+  await submitWithGaps(page, 'opening');
   await expect(page.getByText('Count submitted')).toBeVisible();
 }
 
@@ -669,7 +678,7 @@ test.describe('submitted counts are immutable (#108)', () => {
       label: staff.bruno.displayName,
     });
     await setQuantity(page, items.beans, '9');
-    await submitCountButton(page, 'closing').click();
+    await submitWithGaps(page, 'closing');
     await expect(page.getByText('Count submitted')).toBeVisible();
 
     // Two separate counts exist; the first one still holds its original values.
@@ -717,7 +726,7 @@ test.describe('submitted counts are immutable (#108)', () => {
 
     await expect(quantityInput(page, items.beans.name)).toHaveValue('4');
     await expect(page.getByLabel('Submitted by')).toHaveValue(staff.ada.id);
-    await submitCountButton(page, 'closing').click();
+    await submitWithGaps(page, 'closing');
     await expect(page.getByText('Count submitted')).toBeVisible();
     expect(readStockCounts()).toHaveLength(1);
     await page.reload();
@@ -746,7 +755,7 @@ test.describe('submitted counts are immutable (#108)', () => {
       label: staff.ada.displayName,
     });
     await setQuantity(page, items.beans, '4');
-    await submitCountButton(page, 'closing').click();
+    await submitWithGaps(page, 'closing');
 
     await expect(
       page.getByText('We could not confirm that the count was saved.', {
@@ -756,7 +765,7 @@ test.describe('submitted counts are immutable (#108)', () => {
     expect(readStockCounts()).toHaveLength(1);
     await expect(quantityInput(page, items.beans.name)).toHaveValue('4');
 
-    await submitCountButton(page, 'closing').click();
+    await submitWithGaps(page, 'closing');
     await expect(page.getByText('Count submitted')).toBeVisible();
     expect(readStockCounts()).toHaveLength(1);
   });
@@ -821,6 +830,7 @@ test.describe('submitted counts are immutable (#108)', () => {
 
     const submit = submitCountButton(page, 'opening');
     await submit.click();
+    await page.getByRole('button', { name: 'Submit anyway' }).click();
 
     // In flight: the action is gone from reach.
     await expect(

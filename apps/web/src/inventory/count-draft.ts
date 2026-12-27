@@ -1,22 +1,31 @@
 import {
   CountMethod,
   StockLevel,
+  STORAGE_QUARTERS_PER_UNIT,
   type CountSheet,
   type StockCountPhase,
 } from '@coffee-shop/shared';
 
 type ByItem = Record<string, string>;
+export type CountStep = 'counter' | 'storage';
 
 /** An unfinished count, kept on this device until it is submitted. */
 export interface StoredCountDraft {
+  /** The day it is for: the open day on the page. */
   businessDate: string;
+  /** The day that was on the page when it was typed, if another day opened since. */
+  typedFor: string | null;
   /** The count that was on screen, when this one corrects it. */
   correctsStockCountId: string | null;
   signedInStaffMemberId: string | null;
   submittedBy: string;
   shiftLead: string;
   notes: string;
+  /** At the counter. */
   values: ByItem;
+  /** In storage, in units: "100", or "2.75" packs. */
+  storage: ByItem;
+  step: CountStep;
   fillState: Record<string, 'filled' | 'touched'>;
   itemNotes: ByItem;
   /** Set once a save was sent, so a retry after a reload still saves once. */
@@ -59,14 +68,21 @@ export function readCountDraft(
     const stored: unknown = JSON.parse(
       window.localStorage.getItem(storageKey(phase)) ?? 'null',
     );
-    return isStoredCountDraft(stored) ? stored : null;
+    if (!isStoredCountDraft(stored)) return null;
+    // A draft from before storage was counted has none of these.
+    return {
+      ...stored,
+      typedFor: typeof stored.typedFor === 'string' ? stored.typedFor : null,
+      storage: isByItem(stored.storage) ? stored.storage : {},
+      step: stored.step === 'storage' ? 'storage' : 'counter',
+    };
   } catch {
     return null;
   }
 }
 
-const countedPart = ({ values, itemNotes, notes }: StoredCountDraft) =>
-  JSON.stringify([values, itemNotes, notes]);
+const countedPart = ({ values, storage, itemNotes, notes }: StoredCountDraft) =>
+  JSON.stringify([values, storage, itemNotes, notes]);
 
 /**
  * False when the device refuses to store it: full, or private browsing.
@@ -117,12 +133,23 @@ function keepSheetItems(
       })
       .map((item) => item.id),
   );
-  const pick = <Value>(entries: Record<string, Value>) =>
+  const pick = <Value>(entries: Record<string, Value>, ids = kept) =>
     Object.fromEntries(
-      Object.entries(entries).filter(([itemId]) => kept.has(itemId)),
+      Object.entries(entries).filter(([itemId]) => ids.has(itemId)),
     );
+  // Part of a pack makes no sense for an item that is now counted in pieces.
+  const keptStorage = new Set(
+    sheet.items
+      .filter(
+        (item) =>
+          item.countMethod === CountMethod.LEVEL ||
+          Number.isInteger(Number(draft.storage[item.id] ?? 0)),
+      )
+      .map((item) => item.id),
+  );
   return {
     ...draft,
+    storage: pick(draft.storage, keptStorage),
     values: pick(draft.values),
     fillState: pick(draft.fillState),
     itemNotes: pick(draft.itemNotes),
@@ -138,6 +165,14 @@ function isInSavedCount(draft: StoredCountDraft, sheet: CountSheet): boolean {
   const lines = new Map(
     saved.lines.map((line) => [line.inventoryItemId, line]),
   );
+  const isStorageSaved = Object.entries(draft.storage)
+    .filter(([, value]) => value !== '')
+    .every(
+      ([itemId, value]) =>
+        lines.get(itemId)?.storageQuarters ===
+        Number(value) * STORAGE_QUARTERS_PER_UNIT,
+    );
+  if (!isStorageSaved) return false;
   return Object.entries(draft.values)
     .filter(([, value]) => value !== '')
     .every(([itemId, value]) => {
