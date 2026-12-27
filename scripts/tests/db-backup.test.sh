@@ -17,6 +17,7 @@ echo "docker $*" >> "$CALLS"
 case "$*" in
   "compose exec -T "*) ;;           # without -T a terminal corrupts the dump
   "compose exec "*) exit 98 ;;
+  "login "*) cat >/dev/null; exit 0 ;;  # unread input breaks the sender's pipe
   *) exit 0 ;;
 esac
 case "$*" in
