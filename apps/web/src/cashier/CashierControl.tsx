@@ -177,7 +177,7 @@ export function CashierControl() {
     }
   };
 
-  const clearCashier = async (closeAfter: boolean) => {
+  const clearCashier = async () => {
     if (isSubmitting) return;
 
     setIsSubmitting(true);
@@ -187,8 +187,7 @@ export function CashierControl() {
       setActiveCashier(null);
       await refreshActiveCashier();
       setAnnouncement('Cashier selection cleared.');
-      if (closeAfter) closeDialog();
-      else setIsSubmitting(false);
+      closeDialog();
     } catch (error) {
       const message = messageFor(error);
       setFailureMessage(message);
@@ -237,36 +236,25 @@ export function CashierControl() {
   return (
     <>
       <div className="cashier-shell-control">
-        <button
+        <Button
           ref={indicatorRef}
           className="cashier-indicator"
-          type="button"
           aria-haspopup="dialog"
           aria-expanded={isOpen}
           onClick={openPicker}
         >
-          <span className="cashier-indicator-label">Active cashier</span>
-          <strong>{activeName}</strong>
-          <span className="cashier-indicator-action">Change</span>
-        </button>
-        {activeCashier !== null && (
-          <button
-            className="cashier-shell-clear"
-            type="button"
-            disabled={isSubmitting}
-            onClick={() => void clearCashier(false)}
-          >
-            Clear
-          </button>
-        )}
+          <span>
+            {activeCashier !== null && 'Cashier: '}
+            <strong>{activeName}</strong>
+          </span>
+        </Button>
         {activeLoadError && (
-          <button
+          <Button
             className="cashier-refresh"
-            type="button"
             onClick={() => void refreshActiveCashier()}
           >
             Refresh cashier
-          </button>
+          </Button>
         )}
       </div>
 
@@ -283,7 +271,7 @@ export function CashierControl() {
           fallbackFocusRef={indicatorRef}
           onClose={closeDialog}
           startAction={
-            <Button busy={isSubmitting} onClick={() => void clearCashier(true)}>
+            <Button busy={isSubmitting} onClick={() => void clearCashier()}>
               Clear selection
             </Button>
           }

@@ -37,7 +37,7 @@ test.beforeEach(async ({ page }) => {
   await username.fill(STAFF_USERNAME);
   await page.locator('#staff-password').fill(STAFF_PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Take order' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Take order', level: 1 })).toBeVisible();
   await page.getByRole('button', { name: shop.categoryName }).tap();
 });
 

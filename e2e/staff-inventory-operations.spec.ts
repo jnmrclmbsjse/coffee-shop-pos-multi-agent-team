@@ -13,6 +13,7 @@ import {
   type SeededStaff,
   deactivateStaleInventoryItems,
 } from './fixtures/inventory-operations';
+import { choosePosScreen, headerDay } from './fixtures/pos-menu';
 
 /**
  * End-to-end coverage for story #108 — "Record opening and closing stock counts,
@@ -300,16 +301,13 @@ test.describe('navigation and business-day context (#108)', () => {
   }) => {
     await signInAsStaff(page);
 
-    const nav = page.getByRole('navigation', { name: 'Staff workspace' });
-    await expect(nav).toBeVisible();
-
     for (const [linkName, expectedPath, heading] of [
       ['Opening', '/pos/opening', 'Opening count'],
       ['Closing', '/pos/closing', 'Closing count'],
       ['Restock', '/pos/restock', 'Restock status'],
       ['Deliveries & Wastage', '/pos/movements', 'Deliveries & wastage'],
     ] as const) {
-      await nav.getByRole('link', { name: linkName }).click();
+      await choosePosScreen(page, linkName);
       await expect(page).toHaveURL(new RegExp(`${expectedPath}$`));
       await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
     }
@@ -324,7 +322,7 @@ test.describe('navigation and business-day context (#108)', () => {
     for (const path of ['/pos/opening', '/pos/closing', '/pos/movements']) {
       await gotoScreen(page, path);
       const context = page.locator('[aria-label="Business day context"]');
-      await expect(context).toContainText(expectedDate);
+      await expect(context).toContainText(headerDay(businessDate));
       await expect(context).toContainText('Normal day');
     }
 
@@ -333,7 +331,7 @@ test.describe('navigation and business-day context (#108)', () => {
     await submitSeededClosingCount(page);
     await gotoScreen(page, '/pos/restock');
     const restockDayContext = page.locator('[aria-label="Business day context"]');
-    await expect(restockDayContext).toContainText(expectedDate);
+    await expect(restockDayContext).toContainText(headerDay(businessDate));
     await expect(restockDayContext).toContainText('Normal day');
     await expect(page.locator('.staff-restock-source')).toContainText(
       /^Using closing count submitted at /,

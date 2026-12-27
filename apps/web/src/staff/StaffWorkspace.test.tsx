@@ -1,8 +1,9 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SignedInAs } from '../auth/session-test-utils';
+import { StaffPageHeading } from './StaffPageHeading';
 import { StaffWorkspaceLayout } from './StaffWorkspace';
 
 function response(status: number, body?: unknown): Response {
@@ -33,7 +34,14 @@ function renderWorkspace(initialEntry = '/pos/order') {
             />
             <Route
               path="orders"
-              element={<main id="staff-main">Order History</main>}
+              element={
+                <main id="staff-main">
+                  <StaffPageHeading
+                    title="Order History"
+                    description="Every order of a day."
+                  />
+                </main>
+              }
             />
           </Route>
         </Routes>
@@ -42,148 +50,188 @@ function renderWorkspace(initialEntry = '/pos/order') {
   );
 }
 
-describe('staff workspace navigation toggle', () => {
+const openDay = {
+  isOpen: true,
+  businessDate: '2026-12-27',
+  dayType: 'PEAK',
+  openingFloatCents: 100_000,
+  openedByDisplayName: 'Mara',
+  openedAt: '2026-12-27T00:00:00.000Z',
+};
+
+describe('POS menu', () => {
   const fetchMock = vi.fn<typeof fetch>();
+  let day: () => Promise<Response>;
+  const menuButton = () => screen.getByRole('button', { name: 'Menu' });
+  const menu = () => screen.getByRole('dialog', { name: 'Menu' });
+  const context = () => screen.getByLabelText('Business day context');
 
   beforeEach(() => {
-    window.localStorage.clear();
     fetchMock.mockReset();
-    fetchMock.mockImplementation(async () => response(200, noOpenDay));
+    day = async () => response(200, openDay);
+    fetchMock.mockImplementation(async (url) =>
+      String(url).endsWith('/trading-day/current')
+        ? day()
+        : response(200, { cashier: null }),
+    );
     vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
-    window.localStorage.clear();
   });
 
-  it('hides the workspace chrome and keeps the toggle reachable', async () => {
+  it('PosMenu_WhenOpened_ShowsTheNineLinksInFourGroups', async () => {
     const user = userEvent.setup();
     renderWorkspace();
+    await screen.findByText('Peak day');
+    expect(menuButton()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('link', { name: 'Closing' })).not.toBeInTheDocument();
 
-    const toggle = screen.getByRole('button', { name: 'Hide menu' });
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await user.click(menuButton());
+
+    expect(menu()).toHaveAccessibleDescription('Sun 27 Dec · Peak day');
+    const navigation = within(menu()).getByRole('navigation', {
+      name: 'Staff workspace',
+    });
+    const groups = within(navigation)
+      .getAllByRole('group')
+      .map((group) => [
+        within(group).getByRole('heading').textContent,
+        within(group)
+          .getAllByRole('link')
+          .map((link) => `${link.textContent} ${link.getAttribute('href')}`),
+      ]);
+    expect(groups).toEqual([
+      ['Sell', ['Take Order /pos/order', 'Order History /pos/orders']],
+      [
+        'Stock',
+        [
+          'Opening /pos/opening',
+          'Closing /pos/closing',
+          'Restock /pos/restock',
+          'Deliveries & Wastage /pos/movements',
+        ],
+      ],
+      ['Cash', ['Cash & Expenses /pos/cash']],
+      ['Day', ['Open Day /pos/open', 'Close Day /pos/close']],
+    ]);
     expect(
-      screen.getByRole('navigation', { name: 'Staff workspace' }),
-    ).toBeInTheDocument();
-
-    await user.click(toggle);
-
-    const showToggle = screen.getByRole('button', { name: 'Show menu' });
-    expect(showToggle).toHaveAttribute('aria-expanded', 'false');
-    expect(
-      screen.queryByRole('navigation', { name: 'Staff workspace' }),
-    ).not.toBeInTheDocument();
-
-    await user.click(showToggle);
-
-    expect(
-      screen.getByRole('navigation', { name: 'Staff workspace' }),
-    ).toBeInTheDocument();
+      within(navigation).getByRole('link', { current: 'page' }),
+    ).toHaveTextContent('Take Order');
   });
 
-  it('collapses only the cashier row and the nav, never the top bar', () => {
-    renderWorkspace();
-
-    const chrome = document.getElementById('staff-workspace-chrome')!;
-    const toggle = screen.getByRole('button', { name: 'Hide menu' });
-    const contextRow = document.querySelector(
-      '.staff-workspace-context-row',
-    )!;
-    const cashier = document.querySelector('.cashier-shell-control')!;
-    const nav = screen.getByRole('navigation', { name: 'Staff workspace' });
-
-    // Persistent: the context row and the toggle survive a collapse.
-    expect(chrome.contains(contextRow)).toBe(false);
-    expect(chrome.contains(toggle)).toBe(false);
-    expect(contextRow.parentElement).toBe(toggle.parentElement);
-
-    // Collapsible: the cashier control and the nav are the only casualties.
-    expect(chrome.contains(cashier)).toBe(true);
-    expect(chrome.contains(nav)).toBe(true);
-
-    expect(toggle.getAttribute('aria-controls')).toBe('staff-workspace-chrome');
-    expect(document.querySelector('.staff-workspace-toggle-bar')).toBeNull();
-  });
-
-  it('keeps route content in the workspace remainder across menu states', async () => {
+  it('PosMenu_WhenNoDayIsOpen_LocksTheLinksThatNeedOne', async () => {
+    day = async () => response(200, noOpenDay);
     const user = userEvent.setup();
     renderWorkspace();
+    await screen.findByText('No business day open');
+    await user.click(menuButton());
 
-    const content = document.querySelector<HTMLElement>(
-      '.staff-workspace-content',
+    expect(menu()).toHaveAccessibleDescription(
+      'No business day open. Locked screens need an open day.',
     );
-    const main = document.getElementById('staff-main');
-
-    expect(content).toContainElement(main);
-    expect(content).toHaveClass('is-fitted');
-
-    await user.click(screen.getByRole('button', { name: 'Hide menu' }));
-
-    expect(content).toContainElement(main);
-    expect(document.querySelector('.staff-inventory-shell')).toContainElement(
-      content,
-    );
+    const locked = within(menu()).getAllByRole('link', {
+      name: /, unavailable until a business day is open$/,
+    });
+    expect(locked.map((link) => link.textContent)).toEqual([
+      'Opening',
+      'Closing',
+      'Restock',
+      'Deliveries & Wastage',
+      'Cash & Expenses',
+    ]);
+    for (const link of locked) {
+      expect(link).toHaveAttribute('aria-disabled', 'true');
+      expect(link).not.toHaveAttribute('href');
+    }
+    await user.click(locked[0]!);
+    expect(menu()).toBeInTheDocument();
   });
 
-  it('keeps flow-height route content intrinsic', () => {
+  it('PosMenu_WhenTheDayCannotBeChecked_SaysSo', async () => {
+    day = async () => Promise.reject(new Error('offline'));
+    const user = userEvent.setup();
+    renderWorkspace();
+    expect(await screen.findByText('Business day unavailable')).toBeVisible();
+    expect(context()).toHaveTextContent('Check the connection, then try again');
+    await user.click(menuButton());
+    expect(menu()).toHaveAccessibleDescription(
+      'Business day unavailable. Locked screens need an open day.',
+    );
+    await user.keyboard('{Escape}');
+
+    day = async () => response(200, openDay);
+    await user.click(within(context()).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Peak day')).toBeVisible();
+  });
+
+  it('PosMenu_WhenALinkIsChosen_OpensItAndCloses', async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await user.click(menuButton());
+    await user.click(within(menu()).getByRole('link', { name: 'Order History' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await screen.findByText('Every order of a day.')).toBeVisible();
+    expect(menuButton()).toHaveFocus();
+  });
+
+  it('PosMenu_WhenTheCurrentScreenIsChosen_Closes', async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await user.click(menuButton());
+    await user.click(within(menu()).getByRole('link', { name: 'Take Order' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('PosMenu_WhenSignOutIsCancelled_ReturnsToTheMenu', async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    await user.click(menuButton());
+    expect(within(menu()).getByText(/^Signed in as /)).toBeVisible();
+    const signOut = within(menu()).getByRole('button', { name: 'Sign out' });
+    await user.click(signOut);
+
+    const confirm = screen.getByRole('dialog', {
+      name: 'Sign out of this session?',
+    });
+    expect(within(confirm).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+
+    expect(confirm).not.toBeInTheDocument();
+    expect(menu()).toBeInTheDocument();
+    await waitFor(() => expect(signOut).toHaveFocus());
+  });
+
+  it('PosHeader_OnAnyScreen_HoldsThePageTitle', async () => {
     renderWorkspace('/pos/orders');
+    const title = await screen.findByRole('heading', {
+      name: 'Order History',
+      level: 1,
+    });
+    expect(document.querySelector('.staff-workspace-header')).toContainElement(
+      title,
+    );
+    expect(document.getElementById('staff-main')).not.toContainElement(title);
+  });
 
+  it('PosWorkspace_OnlyOnTakeOrder_FitsTheScreen', () => {
+    const order = renderWorkspace();
+    expect(document.querySelector('.staff-workspace-content')).toHaveClass(
+      'is-fitted',
+    );
+    order.unmount();
+    renderWorkspace('/pos/orders');
     expect(document.querySelector('.staff-workspace-content')).not.toHaveClass(
       'is-fitted',
     );
-  });
-
-  it('keeps the brand, day context and logout on screen while collapsed', async () => {
-    const user = userEvent.setup();
-    renderWorkspace();
-
-    await user.click(screen.getByRole('button', { name: 'Hide menu' }));
-
-    expect(screen.getByText('UCM Coffee Studio')).toBeVisible();
-    expect(screen.getByText(/Signed in as/)).toBeVisible();
-    expect(
-      screen.getByLabelText('Business day context'),
-    ).toBeVisible();
-    expect(
-      document.querySelector('.staff-workspace-context-row'),
-    ).toBeVisible();
-    // …while the two collapsible rows are gone from the accessibility tree.
-    expect(
-      screen.queryByRole('navigation', { name: 'Staff workspace' }),
-    ).not.toBeInTheDocument();
-    expect(document.getElementById('staff-workspace-chrome')).not.toBeVisible();
-  });
-
-  it('remembers a hidden navigation across a remount', async () => {
-    const user = userEvent.setup();
-    const first = renderWorkspace();
-
-    await user.click(screen.getByRole('button', { name: 'Hide menu' }));
-    first.unmount();
-
-    renderWorkspace();
-
-    expect(
-      screen.getByRole('button', { name: 'Show menu' }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('navigation', { name: 'Staff workspace' }),
-    ).not.toBeInTheDocument();
   });
 });
 
 describe('business day refresh', () => {
   const fetchMock = vi.fn<typeof fetch>();
-  const openDay = {
-    isOpen: true,
-    businessDate: '2026-12-27',
-    dayType: 'PEAK',
-    openingFloatCents: 100_000,
-    openedByDisplayName: 'Mara',
-    openedAt: '2026-12-27T00:00:00.000Z',
-  };
   let day: () => Promise<Response>;
   const dayRequests = () =>
     fetchMock.mock.calls.filter(([url]) =>

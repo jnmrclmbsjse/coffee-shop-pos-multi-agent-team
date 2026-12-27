@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type ReactNode,
 } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -20,6 +21,7 @@ import {
   listProducts,
   updateProductAvailability,
 } from '../catalog/api';
+import { StaffPageTitle } from '../staff/StaffPageTitle';
 import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
 import {
   addOrderLine,
@@ -72,6 +74,31 @@ function orderErrorMessage(error: unknown): string {
 /** Worded to stay true for an order that was paid and then voided. */
 function alreadyPaidMessage(order: Order): string {
   return `Order #${order.dayOrderNumber} was already charged. Do not collect payment for it again. Check Order history.`;
+}
+
+function TakeOrderState({
+  heading,
+  isWarning = false,
+  children,
+  ...rest
+}: {
+  heading: string;
+  isWarning?: boolean;
+  children: ReactNode;
+  'aria-live'?: 'polite';
+}) {
+  return (
+    <main id="staff-main" className="take-order-state" {...rest}>
+      <StaffPageTitle>Take order</StaffPageTitle>
+      <div>
+        {isWarning && (
+          <span className="take-order-state-icon" aria-hidden="true">!</span>
+        )}
+        <h2>{heading}</h2>
+        {children}
+      </div>
+    </main>
+  );
 }
 
 export function TakeOrderPage() {
@@ -471,53 +498,40 @@ export function TakeOrderPage() {
 
   if (businessDayLoadError) {
     return (
-      <main id="staff-main" className="take-order-state">
-        <div>
-          <h1>Business day could not be checked</h1>
-          <p>Check the connection before starting an order.</p>
-          <Button kind="primary" onClick={retryBusinessDay}>Try again</Button>
-        </div>
-      </main>
+      <TakeOrderState heading="Business day could not be checked">
+        <p>Check the connection before starting an order.</p>
+        <Button kind="primary" onClick={retryBusinessDay}>Try again</Button>
+      </TakeOrderState>
     );
   }
 
   if (businessDay === null || isLoading) {
     return (
-      <main id="staff-main" className="take-order-state" aria-live="polite">
-        <div>
-          <h1>Loading Take Order</h1>
-          <p>Checking the business day, catalog, and parked orders.</p>
-        </div>
-      </main>
+      <TakeOrderState heading="Loading Take Order" aria-live="polite">
+        <p>Checking the business day, catalog, and parked orders.</p>
+      </TakeOrderState>
     );
   }
 
   if (!businessDay.isOpen) {
     return (
-      <main id="staff-main" className="take-order-state">
-        <div>
-          <span className="take-order-state-icon" aria-hidden="true">!</span>
-          <h1>No business day is open</h1>
-          <p>
-            An order cannot be started until today’s business day is open.
-          </p>
-          <Link className={buttonClass('primary')} to="/pos/open">
-            Open business day
-          </Link>
-        </div>
-      </main>
+      <TakeOrderState heading="No business day is open" isWarning>
+        <p>
+          An order cannot be started until today’s business day is open.
+        </p>
+        <Link className={buttonClass('primary')} to="/pos/open">
+          Open business day
+        </Link>
+      </TakeOrderState>
     );
   }
 
   if (loadError) {
     return (
-      <main id="staff-main" className="take-order-state">
-        <div>
-          <h1>Take Order could not be loaded</h1>
-          <p>Check the connection, then reload the catalog and parked orders.</p>
-          <Button kind="primary" onClick={() => void loadWorkspace()}>Try again</Button>
-        </div>
-      </main>
+      <TakeOrderState heading="Take Order could not be loaded">
+        <p>Check the connection, then reload the catalog and parked orders.</p>
+        <Button kind="primary" onClick={() => void loadWorkspace()}>Try again</Button>
+      </TakeOrderState>
     );
   }
 

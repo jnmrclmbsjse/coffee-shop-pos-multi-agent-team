@@ -1,11 +1,6 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent,
-} from 'react';
-import { createPortal } from 'react-dom';
+import { useRef, useState } from 'react';
+import { Button } from '../ui/Button';
+import { Dialog } from '../ui/Dialog';
 import { useAuth } from './AuthContext';
 import { logout } from './api';
 
@@ -22,26 +17,17 @@ function SignOutIcon() {
 function SignOutButton({
   busy,
   onClick,
-  triggerRef,
-  opensDialog = false,
-  dialogOpen = false,
 }: {
   busy: boolean;
   onClick: () => void;
-  triggerRef?: React.RefObject<HTMLButtonElement | null>;
-  opensDialog?: boolean;
-  dialogOpen?: boolean;
 }) {
   return (
     <button
-      ref={triggerRef}
       className="sign-out-button"
       type="button"
       disabled={busy}
       aria-busy={busy}
       aria-label={busy ? 'Signing out' : 'Sign out'}
-      aria-haspopup={opensDialog ? 'dialog' : undefined}
-      aria-expanded={opensDialog ? dialogOpen : undefined}
       onClick={onClick}
     >
       <span className="sign-out-button-content">
@@ -82,46 +68,20 @@ export function AdminLogoutControl() {
   );
 }
 
-function focusableButtons(container: HTMLElement): HTMLButtonElement[] {
-  return [
-    ...container.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
-  ];
-}
-
+/** Lives in the POS menu, so its window opens above that one. */
 export function StaffLogoutControl() {
   const auth = useAuth();
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (!open) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    queueMicrotask(() => cancelRef.current?.focus());
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (open && busy) {
-      dialogRef.current?.focus();
-    }
-  }, [busy, open]);
-
   const close = () => {
-    if (busy) return;
     setOpen(false);
     setError('');
-    queueMicrotask(() => triggerRef.current?.focus());
   };
 
   const signOut = async () => {
-    if (busy) return;
     setBusy(true);
     setError('');
     try {
@@ -133,96 +93,40 @@ export function StaffLogoutControl() {
     }
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      close();
-      return;
-    }
-    if (event.key !== 'Tab' || !dialogRef.current) return;
-    const buttons = focusableButtons(dialogRef.current);
-    if (buttons.length === 0) {
-      event.preventDefault();
-      dialogRef.current.focus();
-      return;
-    }
-    const first = buttons[0]!;
-    const last = buttons.at(-1)!;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
-
-  const handleBackdrop = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.target === event.currentTarget) close();
-  };
-
   return (
     <>
-      <SignOutButton
-        busy={busy}
+      <Button
+        aria-haspopup="dialog"
+        aria-expanded={open}
         onClick={() => setOpen(true)}
-        triggerRef={triggerRef}
-        opensDialog
-        dialogOpen={open}
-      />
-      {open &&
-        createPortal(
-          <div className="logout-dialog-backdrop" onMouseDown={handleBackdrop}>
-            <div
-              ref={dialogRef}
-              className="logout-dialog"
-              role="dialog"
-              tabIndex={-1}
-              aria-modal="true"
-              aria-labelledby="logout-dialog-title"
-              aria-describedby="logout-dialog-description"
-              onKeyDown={handleKeyDown}
-            >
-              <h2 id="logout-dialog-title">Sign out of this session?</h2>
-              <p id="logout-dialog-description">
-                Signing out ends your session on this browser. The active
-                cashier on this till stays as it is.
-              </p>
-              {error && (
-                <p className="logout-dialog-error" role="alert">
-                  {error}
-                </p>
-              )}
-              <div className="logout-dialog-actions">
-                <button
-                  ref={cancelRef}
-                  type="button"
-                  disabled={busy}
-                  onClick={close}
-                >
-                  Cancel
-                </button>
-                <button
-                  className="is-primary"
-                  type="button"
-                  disabled={busy}
-                  aria-busy={busy}
-                  onClick={() => void signOut()}
-                >
-                  {busy ? (
-                    <span className="button-loading">
-                      <span className="spinner" aria-hidden="true" />
-                      Signing out…
-                    </span>
-                  ) : (
-                    'Sign out'
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body,
-        )}
+      >
+        Sign out
+      </Button>
+      {open && (
+        <Dialog
+          title="Sign out of this session?"
+          description="Signing out ends your session on this browser. The active cashier on this till stays as it is."
+          initialFocusRef={cancelRef}
+          busy={busy}
+          onClose={close}
+          actions={
+            <>
+              <Button ref={cancelRef} busy={busy} onClick={close}>
+                Cancel
+              </Button>
+              <Button kind="primary" busy={busy} onClick={() => void signOut()}>
+                {busy ? 'Signing out…' : 'Sign out'}
+              </Button>
+            </>
+          }
+        >
+          {error && (
+            <p className="ui-field-error" role="alert">
+              {error}
+            </p>
+          )}
+        </Dialog>
+      )}
     </>
   );
 }

@@ -15,6 +15,27 @@ table, and the consolidated `DESIGN.md`, interactive mockup, and
 `RECONCILIATION.md` from #176. The consolidated reference was inspected in its
 1024 x 768 and 390 x 844 modes with both an open day and no day open.
 
+## Reversed on 28 December 2026: one Menu button on the POS
+
+The owner accepted the Menu button of the
+[consistent screens plan](plans/consistent-screens/PLAN.md). It replaces these
+choices in this record:
+
+- **S2 and S3, the visible strip of nine links and its order.** The links are now
+  in a window that opens from one Menu button, in four groups: Sell, Stock, Cash
+  and Day. Names, addresses and open-day rules did not change.
+- **S6, the shape of the day context.** It keeps one place, in a single 64 px
+  header row with the logo, the page title, the cashier and Menu.
+- **The strip's responsive rows below.** Nothing scrolls sideways. At 760 px and
+  below, the day moves under the title, and connection errors add rows.
+- **Issue #349, "use the full POS workspace when the menu is hidden".** "Hide
+  menu" and its saved choice are gone, because the header row is always small.
+
+S4 and S5 still hold: a link that needs an open day stays visible, says why it is
+locked and cannot be used, and the current screen is marked without colour.
+
+The cost is one more tap to change screen, to sign out or to clear the cashier.
+
 ## Verdict rules
 
 A difference is material only when it affects destination presence, order, or

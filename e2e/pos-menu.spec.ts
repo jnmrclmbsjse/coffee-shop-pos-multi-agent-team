@@ -1,0 +1,188 @@
+import { expect, test, type Page } from '@playwright/test';
+import {
+  openBusinessDayDirect,
+  resetBusinessDayWorld,
+  seedStaffMembers,
+  type SeededStaff,
+} from './fixtures/business-day';
+import {
+  choosePosScreen,
+  headerDay,
+  openPosMenu,
+  posMenu,
+  posMenuButton,
+} from './fixtures/pos-menu';
+import { shopToday } from './fixtures/reporting-seed';
+
+const STAFF_USERNAME = process.env.E2E_STAFF_USERNAME ?? 'staff';
+const STAFF_PASSWORD = process.env.E2E_STAFF_PASSWORD ?? 'replace-before-seeding';
+
+/** Menu link, address, and the title of the screen it opens. */
+const SCREENS = [
+  ['Take Order', '/pos/order', 'Take order', false],
+  ['Order History', '/pos/orders', 'Order History', false],
+  ['Opening', '/pos/opening', 'Opening count', true],
+  ['Closing', '/pos/closing', 'Closing count', true],
+  ['Restock', '/pos/restock', 'Restock status', true],
+  ['Deliveries & Wastage', '/pos/movements', 'Deliveries & wastage', true],
+  ['Cash & Expenses', '/pos/cash', 'Cash & Expenses', true],
+  ['Open Day', '/pos/open', 'Open business day', false],
+  ['Close Day', '/pos/close', 'Close business day', false],
+] as const;
+
+const IPAD_SIZES = [
+  { width: 1180, height: 734 },
+  { width: 820, height: 1106 },
+];
+
+let staff: Record<string, SeededStaff>;
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(() => {
+  staff = seedStaffMembers({
+    lead: { displayName: `QA Menu Lead ${Date.now()}`, isActive: true },
+  });
+});
+
+test.beforeEach(async ({ page }) => {
+  resetBusinessDayWorld();
+  await page.goto('/staff/sign-in');
+  await page.getByRole('button', { name: 'Use Username and Password' }).click();
+  await expect(page.locator('#staff-username')).toBeFocused();
+  await page.locator('#staff-username').fill(STAFF_USERNAME);
+  await page.locator('#staff-password').fill(STAFF_PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(posMenuButton(page)).toBeVisible();
+});
+
+function openDay() {
+  openBusinessDayDirect({
+    businessDate: shopToday(),
+    dayType: 'NORMAL',
+    openingFloatCents: 100_000,
+    openedByStaffMemberId: staff.lead.id,
+  });
+}
+
+function dayContext(page: Page) {
+  return page.getByLabel('Business day context');
+}
+
+async function expectScreen(page: Page, path: string, title: string) {
+  expect(new URL(page.url()).pathname).toBe(path);
+  await expect(
+    page
+      .locator('header.staff-workspace-header')
+      .getByRole('heading', { name: title, level: 1, exact: true }),
+  ).toBeVisible();
+}
+
+test('J2: a shift lead reaches every screen from Menu, before and after the day opens', async ({
+  page,
+}) => {
+  await page.setViewportSize(IPAD_SIZES[0]!);
+  await expect(dayContext(page)).toContainText('No business day open');
+  for (const [label, path, title, needsDay] of SCREENS) {
+    if (needsDay) continue;
+    await choosePosScreen(page, label);
+    await expectScreen(page, path, title);
+  }
+
+  openDay();
+  await page.reload();
+  await expect(dayContext(page)).toContainText(headerDay(shopToday()));
+  for (const [label, path, title] of SCREENS) {
+    await choosePosScreen(page, label);
+    await expectScreen(page, path, title);
+    const menu = await openPosMenu(page);
+    await expect(menu.locator('[aria-current="page"]')).toHaveText(label);
+  }
+});
+
+test('PosMenu_WhenDayIsClosed_BlocksDayLinks', async ({ page }) => {
+  await expect(dayContext(page)).toContainText('No business day open');
+  const menu = await openPosMenu(page);
+  await expect(
+    menu.getByText('No business day open. Locked screens need an open day.'),
+  ).toBeVisible();
+
+  for (const [label, , , needsDay] of SCREENS) {
+    if (!needsDay) continue;
+    const link = menu.getByRole('link', {
+      name: `${label}, unavailable until a business day is open`,
+    });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute('aria-disabled', 'true');
+    await link.click({ force: true });
+    await expect(menu).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe('/pos/order');
+  }
+});
+
+test('PosMenu_WhenTheFilterInTheAddressChanges_StaysOpen', async ({ page }) => {
+  openDay();
+  await page.route('**/trading-day?*', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await route.continue();
+  });
+  await page.goto('/pos/orders');
+  await openPosMenu(page);
+  await expect(page).toHaveURL(/\?day=/);
+  await expect(posMenu(page)).toBeVisible();
+
+  await choosePosScreen(page, 'Take Order');
+  await openPosMenu(page);
+  await page.goBack();
+  await expect(posMenu(page)).toHaveCount(0);
+});
+
+test('PosHeader_InEveryState_IsOneRowOf64Pixels', async ({ page }) => {
+  const header = page.locator('header.staff-workspace-header');
+  const expectOneRow = async (what: string) => {
+    const parts = await header.evaluate((element) => ({
+      height: element.getBoundingClientRect().height,
+      outside: Array.from(element.querySelectorAll('h1, button, strong, img'))
+        .filter((part) => {
+          const box = part.getBoundingClientRect();
+          return box.top < 0 || box.bottom > 64 || box.right > innerWidth;
+        })
+        .map((part) => part.textContent),
+      sideways: document.documentElement.scrollWidth > innerWidth,
+    }));
+    expect(parts, what).toEqual({ height: 64, outside: [], sideways: false });
+  };
+
+  for (const size of IPAD_SIZES) {
+    await page.setViewportSize(size);
+    await page.goto('/pos/movements');
+    await expect(dayContext(page)).toContainText('No business day open');
+    await expectOneRow(`no open day at ${size.width}px`);
+  }
+
+  openDay();
+  for (const size of IPAD_SIZES) {
+    await page.setViewportSize(size);
+    for (const [, path, title] of SCREENS) {
+      await page.goto(path);
+      await expect(header.getByRole('heading', { name: title })).toBeVisible();
+      await expect(dayContext(page)).toContainText('Normal day');
+      await expectOneRow(`${path} at ${size.width}px`);
+    }
+  }
+
+  await page.route('**/trading-day/current', (route) => route.abort());
+  await page.route('**/active-cashier*', (route) => route.abort());
+  for (const size of IPAD_SIZES) {
+    await page.setViewportSize(size);
+    await page.goto('/pos/movements');
+    await expect(dayContext(page)).toContainText('Business day unavailable');
+    await expect(
+      header.getByRole('button', { name: 'Refresh cashier' }),
+    ).toBeVisible();
+    await expect(
+      dayContext(page).getByRole('button', { name: 'Try again' }),
+    ).toBeVisible();
+    await expectOneRow(`connection errors at ${size.width}px`);
+  }
+});

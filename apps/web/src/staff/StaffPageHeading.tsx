@@ -1,3 +1,5 @@
+import { StaffPageTitle } from './StaffPageTitle';
+
 export function StaffPageHeading({
   headingId,
   title,
@@ -12,7 +14,7 @@ export function StaffPageHeading({
   return (
     <header className="staff-inventory-page-heading">
       <div>
-        <h1 id={headingId}>{title}</h1>
+        <StaffPageTitle id={headingId}>{title}</StaffPageTitle>
         <p>{description}</p>
       </div>
       {badge && <span className="staff-page-heading-badge">{badge}</span>}

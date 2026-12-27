@@ -1,5 +1,6 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { CatalogCategorySummary, Product } from '@coffee-shop/shared';
+import { StaffPageTitle } from '../staff/StaffPageTitle';
 import { Button } from '../ui/Button';
 import { formatPrice } from '../ui/format';
 
@@ -107,9 +108,7 @@ export function ProductList({
       className={`take-order-catalog${editingSoldOut ? ' is-editing' : ''}`}
       aria-labelledby="take-order-title"
     >
-      <h1 id="take-order-title" className="sr-only">
-        Take order
-      </h1>
+      <StaffPageTitle id="take-order-title">Take order</StaffPageTitle>
 
       <div className="take-order-tools">
         <input
