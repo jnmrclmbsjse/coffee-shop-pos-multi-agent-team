@@ -351,6 +351,42 @@ describe('AttentionPanel', () => {
     expect(heading).toHaveAccessibleName('Needs your attention');
   });
 
+  it.each([
+    ['only a quiet line', [], 0],
+    ['an open gap beside it', [{ itemName: 'Lid', size: null, phase: 'close', state: 'COUNTED', gapQty: -1 }], 1],
+  ])('WarningMark_With_%s', async (_case, items, marks) => {
+    answerWith({
+      ...CLEAR,
+      cups: {
+        days: [
+          {
+            businessDate: '2026-12-26',
+            uncounted: null,
+            withoutNumber: 0,
+            items,
+            explained: [
+              {
+                itemName: 'Cup',
+                size: null,
+                phase: 'close',
+                atCount: { gapQty: -1, isEarlierCount: false },
+                change: null,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const panel = renderPanel();
+    expect(await panel.findByText(/^Cup: 1 short at the count/)).toBeVisible();
+    await waitFor(() =>
+      expect(panel.getByRole('status')).not.toBeEmptyDOMElement(),
+    );
+    expect(
+      panel.getByRole('heading', { level: 2 }).querySelectorAll('[data-icon="alert"]'),
+    ).toHaveLength(marks);
+  });
+
   it('checks only the failed row again, and keeps the button until it answers', async () => {
     const user = userEvent.setup();
     answerWith(CLEAR);
@@ -379,6 +415,38 @@ describe('AttentionPanel', () => {
     expect(panel.getByText('Rent: 3 days not recorded')).toBeVisible();
     expect(link).toHaveFocus();
     expect(panel.getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('shows a gap that a later change explains less strong than an open one', async () => {
+    answerWith({
+      ...CLEAR,
+      cups: {
+        days: [
+          {
+            businessDate: '2026-12-26',
+            uncounted: null,
+            withoutNumber: 0,
+            items: [
+              { itemName: 'Lid', size: null, phase: 'close', state: 'COUNTED', gapQty: -1 },
+            ],
+            explained: [
+              {
+                itemName: 'Cup',
+                size: null,
+                phase: 'close',
+                atCount: { gapQty: -1, isEarlierCount: false },
+                change: 'SALE_ENTERED',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const panel = renderPanel();
+    expect(
+      await panel.findByText(/No gap now: a sale was entered later/),
+    ).toHaveClass('attention-quiet');
+    expect(panel.getByText(/Lid: 1 short/)).not.toHaveClass('attention-quiet');
   });
 
   describe('an alert with many lines', () => {
@@ -997,6 +1065,92 @@ describe('the words of each alert', () => {
       to: '/reports/daily-inventory?date=2026-12-26#cup-gaps',
       action: 'Open 26\u00a0Dec',
     });
+  });
+
+  type Explained = NonNullable<CupsDay['explained']>[number];
+  const explained = (
+    itemName: string,
+    gapQty: number,
+    changes: Partial<Explained> = {},
+  ): Explained => ({
+    itemName,
+    size: null,
+    phase: 'close',
+    atCount: { gapQty, isEarlierCount: false },
+    change: null,
+    ...changes,
+  });
+
+  it('keeps a gap that a later change explains as a quiet line', () => {
+    expect(
+      cupsItem({
+        days: [
+          cupsOn('26', {
+            items: [gap('Lid', -1)],
+            explained: [
+              explained('Cup', -1, { size: '16oz', change: 'SALE_ENTERED' }),
+              explained('Cup', 2, { change: 'SALE_VOIDED' }),
+              explained('Hot cup', -3, { change: 'WASTAGE' }),
+            ],
+          }),
+          cupsOn('25', {
+            explained: [
+              explained('Cup', -4, { change: 'DELIVERY', phase: 'open' }),
+              explained('Cup', -5),
+              explained('Cup', -6, {
+                atCount: { gapQty: -6, isEarlierCount: true },
+              }),
+              explained('Cup', -7, {
+                atCount: { gapQty: -7, isEarlierCount: true },
+                newCountGapQty: -1,
+                change: 'SALE_ENTERED',
+              }),
+            ],
+          }),
+        ],
+      }),
+    ).toEqual({
+      lines: ['Lid: 1 short on 26\u00a0Dec'],
+      quietLines: [
+        'Cup: 7 short at an earlier count on 25\u00a0Dec, 1 short at the new count. No gap now: a sale was entered later. Check that it is right.',
+        'Cup: 6 short at an earlier count on 25\u00a0Dec. The new count has no gap.',
+        'Cup: 5 short at the count on 25\u00a0Dec. No gap now: something was changed later. Check that it is right.',
+        'Cup: 4 short at the opening count on 25\u00a0Dec. No gap now: a delivery was entered or changed later. Check that it is right.',
+        'Hot cup: 3 short at the count on 26\u00a0Dec. No gap now: wastage was entered or changed later. Check that it is right.',
+        'Cup: 2 over at the count on 26\u00a0Dec. No gap now: a sale was voided later. Check that it is right.',
+        'Cup 16oz: 1 short at the count on 26\u00a0Dec. No gap now: a sale was entered later. Check that it is right.',
+      ],
+      to: '/reports/daily-inventory?date=2026-12-26#cup-gaps',
+      action: 'Open 26\u00a0Dec',
+    });
+    expect(
+      cupsItem({ days: [cupsOn('25', { explained: [explained('Cup', -1)] })] }),
+    ).toMatchObject({
+      lines: [],
+      to: '/reports/daily-inventory?date=2026-12-25#cup-gaps',
+    });
+  });
+
+  it('also says how large a gap was that is only partly explained', () => {
+    const atCount = { gapQty: -3, isEarlierCount: false };
+    expect(
+      cupsItem({
+        days: [
+          cupsOn('26', {
+            items: [
+              gap('Cup', -1, { atCount }),
+              gap('Lid', null, {
+                state: 'NOT_COUNTED',
+                atCount: { ...atCount, isEarlierCount: true },
+              }),
+            ],
+          }),
+        ],
+      })?.lines,
+    ).toEqual([
+      'Cup: 1 short on 26\u00a0Dec, 3 short at the count',
+      'Lid: not counted on 26\u00a0Dec, 3 short at an earlier count',
+    ]);
   });
 
   it('says when cups were not counted, or cannot be compared', () => {

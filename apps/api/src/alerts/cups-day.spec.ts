@@ -62,6 +62,46 @@ describe('the cups and lids of one day', () => {
     });
   });
 
+  it('goes by the expected number of now when a later record moved it', () => {
+    const day = cupsDay(
+      report(
+        count(
+          'close',
+          row('Cup', { countedQty: 97, expectedQty: 98, gapQty: -1, laterExpectedQty: 97 }),
+          row('Lid', { countedQty: 98, expectedQty: 98, gapQty: 0, laterExpectedQty: 97 }),
+        ),
+      ),
+      COMPARED,
+      true,
+    );
+    expect(day?.items).toMatchObject([{ itemName: 'Lid', gapQty: 1 }]);
+    expect(day?.explained).toMatchObject([
+      { itemName: 'Cup', atCount: { gapQty: -1 }, change: null },
+    ]);
+  });
+
+  it.each([
+    ['has no number', skipped, 'NOT_COUNTED'],
+    ['compares with nothing', { expectedQty: null, gapQty: null }, 'COUNTED'],
+  ])('keeps the gap of an earlier count when the new one %s', (_, changes, state) => {
+    expect(
+      cupsDay(
+        report(count('close', row('Cup', { ...changes, earlierCountGapQty: -3 }))),
+        COMPARED,
+        true,
+      )?.items,
+    ).toEqual([
+      {
+        itemName: 'Cup',
+        size: null,
+        phase: 'close',
+        state,
+        gapQty: null,
+        atCount: { gapQty: -3, isEarlierCount: true },
+      },
+    ]);
+  });
+
   it('has nothing to say about a day without a gap', () => {
     expect(
       cupsDay(

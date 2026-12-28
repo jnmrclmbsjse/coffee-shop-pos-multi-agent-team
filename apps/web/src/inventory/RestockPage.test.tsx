@@ -586,7 +586,7 @@ describe('Restock', () => {
     const buyList = await list(/^Buy/);
 
     expect(rowsOf(buyList).map((parts) => parts[3])).toEqual([
-      'Storage is below the owner\'s limit. Counter Half · Storage 2 bags · Target Three-quarters',
+      'Storage is below the owner\'s limit · Counter Half · Storage 2 bags · Target Three-quarters',
       'Counter 10 · Storage 20 · Target 50',
     ]);
     expect(buyList).not.toHaveTextContent('together are not enough');
@@ -610,7 +610,7 @@ describe('Restock', () => {
 
     expect(row![2]).toBe('Buy 2 packs');
     expect(row![3]).toMatch(
-      /^Storage is below the owner's limit\. Ask the owner to enter its size in Inventory\./,
+      /^Storage is below the owner's limit\. Ask the owner to enter its size in Inventory · /,
     );
     expect(screen.queryByRole('region', { name: /^Cannot tell/ })).toBeNull();
   });

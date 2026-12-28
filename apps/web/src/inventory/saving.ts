@@ -30,6 +30,16 @@ export function isOtherDayOpen(error: unknown): error is InventoryApiError {
   );
 }
 
+/** Another device was first, or a new count is not possible any more. */
+export function isNewCountRefused(error: unknown): error is InventoryApiError {
+  return (
+    error instanceof InventoryApiError &&
+    ['NEWER_COUNT_SAVED', 'LATER_DAY_OPENED', 'DAY_OPENED_AGAIN'].includes(
+      error.reason ?? '',
+    )
+  );
+}
+
 /** This page is newer than the server, which does not know what it sent. */
 export function isServerOlder(error: unknown): boolean {
   return (
@@ -64,9 +74,9 @@ export function useTypedForDay(dayOnScreen: string | null) {
   return {
     /** Call with the whole form after each change. An empty form has no day. */
     typed: (draft: object) => {
-      // The type always has a value.
+      // These always have a value.
       const hasText = Object.entries(draft).some(
-        ([field, value]) => field !== 'type' && value !== '',
+        ([field, value]) => !['type', 'byPack'].includes(field) && value !== '',
       );
       ref.current = hasText ? (ref.current ?? dayOnScreen) : null;
     },

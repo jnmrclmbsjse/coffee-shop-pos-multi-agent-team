@@ -366,6 +366,9 @@ export class IngredientGuideService {
       businessDate: { upTo: day.businessDate },
       since: daysBefore(day.businessDate, OLDEST_START_DAYS),
       cutOffBefore: count?.cutOffAt,
+      // A new closing count replaces the earlier one, so the day still starts
+      // before both.
+      notClosingOf: day.businessDate,
       needs: 'ALL_ASKED',
     });
     return {

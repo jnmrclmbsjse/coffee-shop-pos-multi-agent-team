@@ -80,6 +80,12 @@ belongs, with a record of who opened it again and why.
 - The closing summary has `closingCountCutOffAt`, the time that the closing count
   goes up to. On a reopened day the page names that time, because a correction says
   what was there then.
+- `countAgain` in the closing summary says that the closing count is from before the
+  reopening, whether a new count is still possible (ADR 0030), and with
+  `correctedSince` if the count was corrected after the reopening. The page then
+  points to the closing count. It is null once the day was counted again. Then
+  `isCountedAgain` is true, and the page says to close the day now. Closing works in
+  every case.
 - A late retry of the first closing request returns that first closing. It does
   not close the day again.
 

@@ -1,10 +1,4 @@
-import {
-  expect,
-  test,
-  type Browser,
-  type Locator,
-  type Page,
-} from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   openBusinessDayDirect,
   readCashMovements,
@@ -12,7 +6,15 @@ import {
   readTradingDays,
   resetBusinessDayWorld,
 } from './fixtures/business-day';
-import { clearReopenedDays } from './fixtures/reopened-days';
+import {
+  API,
+  clearReopenedDays,
+  dayOn,
+  goBackToYesterday,
+  moveOnToToday,
+  signInAsAdmin,
+  signInAsStaff,
+} from './fixtures/reopened-days';
 import { isoShift, shopToday } from './fixtures/reporting-seed';
 import {
   readOrders,
@@ -27,7 +29,6 @@ import {
  */
 const RUN = `${Date.now().toString(36)}${Math.floor(Math.random() * 10_000)}`;
 const YESTERDAY = isoShift(shopToday(), -1);
-const API = process.env.E2E_API_URL ?? 'http://localhost:3000';
 
 let shop: ReturnType<typeof seedShopCategory>;
 let openerId: string;
@@ -51,29 +52,6 @@ test.beforeAll(() => {
 test.beforeEach(() => startYesterday());
 
 test.afterAll(() => startYesterday());
-
-async function signInAsStaff(page: Page): Promise<void> {
-  await page.goto('/staff/sign-in');
-  await page.getByRole('button', { name: 'Use Username and Password' }).click();
-  const username = page.locator('#staff-username');
-  await expect(username).toBeFocused();
-  await username.fill(process.env.E2E_STAFF_USERNAME ?? 'staff');
-  await page
-    .locator('#staff-password')
-    .fill(process.env.E2E_STAFF_PASSWORD ?? 'replace-before-seeding');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/pos(\/order)?$/);
-}
-
-async function signInAsAdmin(page: Page): Promise<void> {
-  await page.goto('/sign-in');
-  await page.locator('#username').fill(process.env.E2E_ADMIN_USERNAME ?? 'admin');
-  await page
-    .locator('#password')
-    .fill(process.env.E2E_ADMIN_PASSWORD ?? 'replace-before-seeding');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
-}
 
 /** The first size of the first product, ₱99.00. */
 async function startOrder(page: Page): Promise<void> {
@@ -133,51 +111,6 @@ function dayName(isoDate: string): string {
     new Date(`${isoDate}T00:00:00Z`).toLocaleDateString('en-AU', { ...options, timeZone: 'UTC' });
   return `${part({ weekday: 'short' })} ${part({ day: 'numeric' })} ${part({ month: 'short' })}`;
 }
-
-/** Yesterday is closed and today is open, as on an ordinary day. */
-async function moveOnToToday(page: Page): Promise<void> {
-  await closeOnAnotherTill(page);
-  const opened = await page.request.post(`${API}/trading-day/open`, {
-    data: {
-      dayType: 'NORMAL',
-      openingFloatCents: 50_000,
-      openedByStaffMemberId: openerId,
-    },
-  });
-  expect(opened.status()).toBe(201);
-}
-
-async function closeOnAnotherTill(page: Page): Promise<void> {
-  const closed = await page.request.post(`${API}/trading-day/close`, {
-    data: {
-      clientGeneratedId: crypto.randomUUID(),
-      actualCashCents: 50_000,
-      closedByStaffMemberId: openerId,
-    },
-  });
-  expect(closed.status()).toBe(201);
-}
-
-/** Another till closes today, and an admin opens yesterday again. */
-async function goBackToYesterday(page: Page, browser: Browser): Promise<void> {
-  await closeOnAnotherTill(page);
-  const context = await browser.newContext();
-  try {
-    const admin = await context.newPage();
-    await signInAsAdmin(admin);
-    const yesterday = dayOn(YESTERDAY);
-    const reopened = await admin.request.post(
-      `${API}/trading-day/${yesterday.id}/reopen`,
-      { data: { clientGeneratedId: crypto.randomUUID(), reason: 'Late expense' } },
-    );
-    expect(reopened.status()).toBe(201);
-  } finally {
-    await context.close();
-  }
-}
-
-const dayOn = (date: string) =>
-  readTradingDays().find(({ businessDate }) => businessDate === date)!;
 
 async function typeCashEntry(page: Page): Promise<void> {
   await page.goto('/pos/cash');
@@ -352,9 +285,9 @@ for (const [held, viewport] of [
       browser,
     }) => {
       await signInAsStaff(page);
-      await moveOnToToday(page);
+      await moveOnToToday(page, openerId);
       await typeCashEntry(page);
-      await goBackToYesterday(page, browser);
+      await goBackToYesterday(page, browser, openerId);
 
       const record = page.getByRole('button', { name: 'Record entry' });
       await record.tap();
@@ -380,9 +313,9 @@ for (const [held, viewport] of [
       browser,
     }) => {
       await signInAsStaff(page);
-      await moveOnToToday(page);
+      await moveOnToToday(page, openerId);
       await typeCashEntry(page);
-      await goBackToYesterday(page, browser);
+      await goBackToYesterday(page, browser, openerId);
 
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       await expect(
@@ -410,7 +343,7 @@ for (const [held, viewport] of [
         isOffline ? route.abort('connectionreset') : route.continue(),
       );
       await signInAsStaff(page);
-      await moveOnToToday(page);
+      await moveOnToToday(page, openerId);
       await typeCashEntry(page);
       const record = page.getByRole('button', { name: 'Record entry' });
       isOffline = true;
@@ -420,7 +353,7 @@ for (const [held, viewport] of [
       ).toBeVisible();
 
       isOffline = false;
-      await goBackToYesterday(page, browser);
+      await goBackToYesterday(page, browser, openerId);
       await record.tap();
       await expect(
         page.getByText(
@@ -547,7 +480,7 @@ for (const [held, viewport] of [
       await dialog.getByRole('button', { name: 'Start new order' }).tap();
       await expect(page.getByText(/tap Void order again\. Then tap Dismiss\.$/)).toBeVisible();
 
-      await moveOnToToday(page);
+      await moveOnToToday(page, openerId);
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       const yesterday = dayName(YESTERDAY);
       const text = page.getByText(

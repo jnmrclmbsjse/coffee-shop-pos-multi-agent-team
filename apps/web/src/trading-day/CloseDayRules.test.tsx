@@ -628,6 +628,9 @@ describe('closing rules', () => {
     const closingsRead = () =>
       fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/closings'));
 
+    const NOTE = 'Closing count of a reopened day';
+    const COUNTED_AT = '2026-12-27T13:30:00.000Z';
+
     beforeEach(() => {
       summaries = [summary({ reopeningId: 'again' })];
     });
@@ -639,18 +642,109 @@ describe('closing rules', () => {
     });
 
     it.each([
-      ['TheTimeOfTheCount', '2026-12-27T13:30:00.000Z', '27 Dec 2026, 9:30 PM'],
-      ['AnOlderServer', undefined, 'the time of that count'],
-    ])('Reopened_AsksToCheckTheCupsAndLids_%s', async (_case, closingCountCutOffAt, time) => {
+      [
+        'TheTimeOfTheCount',
+        '2026-12-27T13:30:00.000Z',
+        'The count from 27 Dec 2026, 9:30 PM is used again unless you correct it. Correct it only if a number in it is wrong: enter what was there at 27 Dec 2026, 9:30 PM.',
+      ],
+      [
+        'AnOlderServer',
+        undefined,
+        'The saved count is used again unless you correct it. Correct it only if a number in it is wrong: enter what was there at the time of that count.',
+      ],
+    ])('Reopened_AsksToCheckTheCupsAndLids_%s', async (_case, closingCountCutOffAt, text) => {
       summaries = [summary({ reopeningId: 'first', closingCountCutOffAt })];
       open();
       const note = await screen.findByRole('complementary', {
         name: 'Closing count of a reopened day',
       });
-      expect(note).toHaveTextContent(
-        `The count from the first closing is used again unless you correct it. Correct it only if that count was wrong. Enter what was there at ${time}, not what is left after later sales.`,
-      );
+      expect(note).toHaveTextContent(text);
       expect(within(note).getByRole('link')).toHaveAttribute('href', '/pos/closing');
+    });
+
+    it.each([
+      [
+        'TheDayCanBeCountedAgain',
+        null,
+        'Check the closing count of cups and lids. The count from 27 Dec 2026, 9:30 PM is used again unless you count again or correct it. Count again if somebody entered a sale, a delivery or wastage since: enter what is there now. Correct it only if a number in it is wrong: enter what was there at 27 Dec 2026, 9:30 PM. Check the closing count.',
+      ],
+      [
+        'ALaterDayWasOpened',
+        '2026-12-28',
+        'The count from 27 Dec 2026, 9:30 PM is used again unless you correct it. Correct it only if a number in it is wrong: enter what was there at 27 Dec 2026, 9:30 PM.',
+      ],
+    ])('Reopened_SaysWhatToDoWithTheCount_%s', async (_case, laterBusinessDate, text) => {
+      summaries = [
+        summary({
+          reopeningId: 'first',
+          closingCountCutOffAt: COUNTED_AT,
+          countAgain: { reopeningId: 'first', laterBusinessDate },
+        }),
+      ];
+      open();
+      expect(
+        await screen.findByRole('complementary', {
+          name: 'Closing count of a reopened day',
+        }),
+      ).toHaveTextContent(text);
+    });
+
+    it.each([
+      [
+        'ItCanBeCountedAgain',
+        null,
+        'The closing count was corrected. Count again only if somebody entered a sale, a delivery or wastage since 27 Dec 2026, 9:30 PM. Check the closing count.',
+      ],
+      [
+        'ALaterDayWasOpened',
+        '2026-12-28',
+        'The closing count was corrected. Check the closing count.',
+      ],
+    ])('Reopened_Corrected_SaysSo_%s', async (_case, laterBusinessDate, text) => {
+      summaries = [
+        summary({
+          reopeningId: 'first',
+          closingCountCutOffAt: COUNTED_AT,
+          countAgain: {
+            reopeningId: 'first',
+            laterBusinessDate,
+            correctedSince: true,
+          },
+        }),
+      ];
+      open();
+      const note = await screen.findByRole('complementary', { name: NOTE });
+      expect(note.textContent).toBe(text);
+    });
+
+    it('Reopened_CountedAgain_SaysToCloseTheDayNow', async () => {
+      summaries = [
+        summary({
+          reopeningId: 'first',
+          closingCountCutOffAt: COUNTED_AT,
+          countAgain: null,
+          isCountedAgain: true,
+        }),
+      ];
+      open();
+      const note = await screen.findByRole('complementary', { name: NOTE });
+      expect(note.textContent).toBe(
+        'Cups and lids were counted again at 27 Dec 2026, 9:30 PM. Close the day now. If somebody enters a sale, a delivery or wastage after this count, the numbers below can be wrong. Then close the day, ask the owner to open it again, and count again.',
+      );
+    });
+
+    it('Reopened_FirstClosingCountCameAfterIt_SaysNothing', async () => {
+      summaries = [
+        summary({
+          reopeningId: 'first',
+          closingCountCutOffAt: COUNTED_AT,
+          countAgain: null,
+          isCountedAgain: false,
+        }),
+      ];
+      open();
+      await cash();
+      expect(screen.queryByRole('complementary', { name: NOTE })).toBeNull();
     });
 
     it('OrdinaryDay_DoesNotAskToCheckTheCount', async () => {

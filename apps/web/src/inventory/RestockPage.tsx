@@ -1,4 +1,11 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { Link } from 'react-router-dom';
 import {
   STORAGE_QUARTERS_PER_UNIT,
@@ -8,6 +15,7 @@ import {
   type RestockStatusRow,
   type StockAmount,
 } from '@coffee-shop/shared';
+import { useCheckOnReturn } from '../dashboard/use-check-on-return';
 import { shopDate } from '../reporting/format';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { Badge } from '../ui/Badge';
@@ -16,6 +24,7 @@ import { EmptyState } from '../ui/DataTable';
 import { formatDateTime, formatDay, formatDayAndMonth } from '../ui/format';
 import { Loading, Notice } from '../ui/Notice';
 import { Panel } from '../ui/Panel';
+import { scrollUnderHeader } from '../ui/under-header';
 import { getBuyList, getRestockStatus } from './api';
 import { amountWords, packOf, packWords, type ItemPack } from './delivery-words';
 import {
@@ -214,10 +223,10 @@ function buyReasonWords(
   forOwner: boolean,
 ): string | null {
   if (row.buyReason !== 'STORAGE_LOW') return null;
-  if (forOwner) return 'Storage is below your limit.';
+  if (forOwner) return 'Storage is below your limit';
   return row.reason === 'SIZE_MISSING'
-    ? "Storage is below the owner's limit. Ask the owner to enter its size in Inventory."
-    : "Storage is below the owner's limit.";
+    ? "Storage is below the owner's limit. Ask the owner to enter its size in Inventory"
+    : "Storage is below the owner's limit";
 }
 
 function RestockItem({
@@ -255,10 +264,12 @@ function RestockItem({
       </div>
       <p className="restock-item-facts">
         <span className="restock-facts">
-          {why && <span className="restock-fact">{why} </span>}
+          {why && <span className="restock-fact">{why}</span>}
           {facts.map((fact, index) => (
             <span className="restock-fact" key={index}>
-              {index > 0 && <span className="restock-dot"> · </span>}
+              {(why || index > 0) && (
+                <span className="restock-dot"> · </span>
+              )}
               {fact}
             </span>
           ))}
@@ -275,6 +286,7 @@ function RestockSection({
   description,
   empty,
   rows,
+  isWide = false,
   children,
 }: {
   id: string;
@@ -282,15 +294,28 @@ function RestockSection({
   description: string;
   empty?: string;
   rows: RestockStatusRow[];
+  /** Nothing stands beside it. */
+  isWide?: boolean;
   children: ReactNode;
 }) {
+  const isEmpty = rows.length === 0;
+  const width = isEmpty ? 'is-empty' : isWide ? 'is-wide' : '';
   return (
-    <section className="restock-section" aria-labelledby={id}>
+    <section
+      className={`restock-section ${width}`.trim()}
+      aria-labelledby={id}
+    >
       <h2 id={id} tabIndex={-1}>
         {title} <span className="restock-section-number">{rows.length}</span>
       </h2>
-      <p className="restock-section-about">{description}</p>
-      {rows.length === 0 ? <p className="restock-empty">{empty}</p> : children}
+      {isEmpty ? (
+        <p className="restock-empty">{empty}</p>
+      ) : (
+        <>
+          <p className="restock-section-about">{description}</p>
+          {children}
+        </>
+      )}
     </section>
   );
 }
@@ -335,19 +360,12 @@ function UnknownItems({
   );
 }
 
-/** The POS header stays on screen, so a plain link would put the list under it. */
 function goToList(event: MouseEvent<HTMLAnchorElement>) {
   const heading = document.getElementById(event.currentTarget.hash.slice(1));
   if (!heading) return;
   event.preventDefault();
-  const header = document.querySelector('.staff-workspace-header');
   heading.focus({ preventScroll: true });
-  window.scrollBy({
-    top:
-      heading.getBoundingClientRect().top -
-      (header?.getBoundingClientRect().height ?? 0) -
-      16,
-  });
+  scrollUnderHeader(heading);
 }
 
 /** The owner buys and enters what is missing. Refilling is work for staff. */
@@ -369,7 +387,12 @@ function RestockLists({
       : `Nothing to ${what} among the items we can check.`;
   const nothingToBuy = old?.all ? old.words : nothing('buy');
   const oldRows = old && !old.all ? old.rows : [];
-  const link = (id: string, words: string, items: RestockStatusRow[]) => (
+  const hasOther = oldRows.length > 0 || unknown.length > 0;
+  const link = (
+    id: string,
+    words: string,
+    items: RestockStatusRow[],
+  ) => (
     <a href={`#${id}`} onClick={goToList}>
       {words} {items.length}
     </a>
@@ -387,7 +410,7 @@ function RestockLists({
       {old?.all && buy.length > 0 && (
         <p className="restock-old-count">{old.words}</p>
       )}
-      {(!forOwner || oldRows.length > 0 || unknown.length > 0) && (
+      {(!forOwner || hasOther) && (
         <nav
           className="restock-links"
           aria-label={forOwner ? 'Parts of the Buy list' : 'Restock lists'}
@@ -395,90 +418,101 @@ function RestockLists({
           {!forOwner && link('restock-refill', 'Refill', refill)}
           {link('restock-buy', 'Buy', buy)}
           {oldRows.length > 0 && link('restock-old', 'Count again', oldRows)}
-          {unknown.length > 0 && link('restock-unknown', 'Cannot tell', unknown)}
+          {unknown.length > 0 &&
+            link('restock-unknown', 'Cannot tell', unknown)}
         </nav>
       )}
-      {!forOwner && (
+      <div className="restock-parts">
+        {!forOwner && (
+          <RestockSection
+            id="restock-refill"
+            title="Refill the counter"
+            description="Storage has these. Bring them to the counter."
+            empty={nothing('refill')}
+            rows={refill}
+            isWide={buy.length === 0}
+          >
+            <ul className="restock-list">
+              {refill.map((row) => (
+                <RestockItem
+                  key={row.inventoryItemId}
+                  row={row}
+                  today={today}
+                  status={row.refill!.status}
+                  task={refillWords(row)}
+                />
+              ))}
+            </ul>
+          </RestockSection>
+        )}
         <RestockSection
-          id="restock-refill"
-          title="Refill the counter"
-          description="Storage has these. Bring them to the counter."
-          empty={nothing('refill')}
-          rows={refill}
+          id="restock-buy"
+          title="Buy"
+          description="The shop does not have enough of these."
+          empty={nothingToBuy}
+          rows={buy}
+          isWide={forOwner ? !hasOther : refill.length === 0}
         >
           <ul className="restock-list">
-            {refill.map((row) => (
+            {buy.map((row) => (
               <RestockItem
                 key={row.inventoryItemId}
                 row={row}
                 today={today}
-                status={row.refill!.status}
-                task={refillWords(row)}
-              />
+                status={row.buy!.status}
+                task={buyWords(row)}
+                why={buyReasonWords(row, forOwner)}
+                forOwner={forOwner}
+              >
+                {forOwner && needsSize(row) && (
+                  <p className="restock-item-link">
+                    <ItemLink row={row}>Enter the size of {itemName(row)}</ItemLink>
+                  </p>
+                )}
+              </RestockItem>
             ))}
           </ul>
         </RestockSection>
-      )}
-      <RestockSection
-        id="restock-buy"
-        title="Buy"
-        description="The shop does not have enough of these."
-        empty={nothingToBuy}
-        rows={buy}
-      >
-        <ul className="restock-list">
-          {buy.map((row) => (
-            <RestockItem
-              key={row.inventoryItemId}
-              row={row}
-              today={today}
-              status={row.buy!.status}
-              task={buyWords(row)}
-              why={buyReasonWords(row, forOwner)}
-              forOwner={forOwner}
-            >
-              {forOwner && needsSize(row) && (
-                <p className="restock-item-link">
-                  <ItemLink row={row}>Enter the size of {itemName(row)}</ItemLink>
-                </p>
-              )}
-            </RestockItem>
-          ))}
-        </ul>
-      </RestockSection>
-      {oldRows.length > 0 && (
-        <RestockSection
-          id="restock-old"
-          title="Count again"
-          description={`${oldRows.length === 1 ? 'This item was' : 'These items were'} ${OLD_COUNT_WORDS}.`}
-          rows={oldRows}
-        >
-          <ul className="restock-list">
-            <li className="restock-reason">
-              <strong>Old count ({oldRows.length}).</strong> Count{' '}
-              {oldRows.length === 1 ? 'this' : 'these'} again:{' '}
-              {oldRows.map((row, index) => (
-                <span key={row.inventoryItemId}>
-                  {itemName(row)} ({formatDayAndMonth(row.countedOn)})
-                  {index < oldRows.length - 1 && (
-                    <span className="restock-reason-comma">, </span>
-                  )}
-                </span>
-              ))}
-            </li>
-          </ul>
-        </RestockSection>
-      )}
-      {unknown.length > 0 && (
-        <RestockSection
-          id="restock-unknown"
-          title="Cannot tell yet"
-          description="These need one more step before the app can say what to buy."
-          rows={unknown}
-        >
-          <UnknownItems rows={unknown} forOwner={forOwner} />
-        </RestockSection>
-      )}
+        {hasOther && (
+          <div
+            className={`restock-other ${forOwner && buy.length > 0 ? '' : 'is-wide'}`.trim()}
+          >
+            {oldRows.length > 0 && (
+              <RestockSection
+                id="restock-old"
+                title="Count again"
+                description={`${oldRows.length === 1 ? 'This item was' : 'These items were'} ${OLD_COUNT_WORDS}.`}
+                rows={oldRows}
+              >
+                <ul className="restock-list">
+                  <li className="restock-reason">
+                    <strong>Old count ({oldRows.length}).</strong> Count{' '}
+                    {oldRows.length === 1 ? 'this' : 'these'} again:{' '}
+                    {oldRows.map((row, index) => (
+                      <span key={row.inventoryItemId}>
+                        {itemName(row)} ({formatDayAndMonth(row.countedOn)})
+                        {index < oldRows.length - 1 && (
+                          <span className="restock-reason-comma">, </span>
+                        )}
+                      </span>
+                    ))}
+                  </li>
+                </ul>
+              </RestockSection>
+            )}
+            {unknown.length > 0 && (
+              <RestockSection
+                id="restock-unknown"
+                title="Cannot tell yet"
+                description="These need one more step before the app can say what to buy."
+                rows={unknown}
+              >
+                <UnknownItems rows={unknown} forOwner={forOwner} />
+              </RestockSection>
+            )}
+          </div>
+        )}
+      </div>
       {!forOwner && enough.length > 0 && (
         <details className="restock-enough">
           <summary>
@@ -507,30 +541,43 @@ export function RestockLoader({
 }) {
   const [result, setResult] = useState<RestockStatusResult | null>(null);
   const [state, setState] = useState<'loading' | 'failed' | 'ready'>('loading');
-  const [loadVersion, setLoadVersion] = useState(0);
+  /** The last read failed, and the list before it is still here. */
+  const [isOld, setIsOld] = useState(false);
+  const isReady = useRef(false);
+  const latestLoad = useRef(0);
 
-  useEffect(() => {
-    let cancelled = false;
-    setState('loading');
-    (forOwner ? getBuyList() : getRestockStatus())
-      .then((next) => {
-        if (cancelled) return;
-        setResult(next);
-        setState(hasLists(next) ? 'ready' : 'failed');
-      })
-      .catch(() => {
-        if (!cancelled) setState('failed');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [forOwner, loadVersion]);
+  const load = useCallback(async () => {
+    const thisLoad = ++latestLoad.current;
+    if (!isReady.current) setState('loading');
+    try {
+      const next = await (forOwner ? getBuyList() : getRestockStatus());
+      if (thisLoad !== latestLoad.current) return;
+      isReady.current = hasLists(next);
+      setResult(next);
+      setState(isReady.current ? 'ready' : 'failed');
+      setIsOld(false);
+    } catch {
+      if (thisLoad !== latestLoad.current) return;
+      if (isReady.current) setIsOld(true);
+      else setState('failed');
+    }
+  }, [forOwner]);
+  useCheckOnReturn(load);
+
+  const old = isOld && (
+    <Notice
+      tone="danger"
+      title="The list could not be loaded again, so it may be out of date."
+    >
+      <Button onClick={() => void load()}>Try again</Button>
+    </Notice>
+  );
 
   if (forOwner && state === 'loading') return <Loading label="Loading stock…" />;
   if (forOwner && (state === 'failed' || !result)) {
     return (
       <Notice tone="danger" title={`${failed} Try again.`}>
-        <Button onClick={() => setLoadVersion((version) => version + 1)}>
+        <Button onClick={() => void load()}>
           Try again
         </Button>
       </Notice>
@@ -538,9 +585,12 @@ export function RestockLoader({
   }
   if (forOwner && !result?.hasCount) {
     return (
-      <Panel>
-        <EmptyState title="No stock count has been saved yet." />
-      </Panel>
+      <>
+        {old}
+        <Panel>
+          <EmptyState title="No stock count has been saved yet." />
+        </Panel>
+      </>
     );
   }
   if (state === 'loading') return <p role="status">Loading stock…</p>;
@@ -548,18 +598,23 @@ export function RestockLoader({
     return (
       <div className="staff-inventory-blocking" role="alert">
         <p>{failed} Try again.</p>
-        <Button onClick={() => setLoadVersion((version) => version + 1)}>
+        <Button onClick={() => void load()}>
           Try again
         </Button>
       </div>
     );
   }
-  return result.hasCount ? (
-    <RestockLists result={result} forOwner={forOwner} />
-  ) : (
-    <div className="staff-inventory-blocking" role="status">
-      <p>No stock count has been saved yet.</p>
-    </div>
+  return (
+    <>
+      {old}
+      {result.hasCount ? (
+        <RestockLists result={result} forOwner={forOwner} />
+      ) : (
+        <div className="staff-inventory-blocking" role="status">
+          <p>No stock count has been saved yet.</p>
+        </div>
+      )}
+    </>
   );
 }
 

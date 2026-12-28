@@ -11,6 +11,7 @@ import {
   type SeededStaff,
 } from './fixtures/inventory-operations';
 import { runPrisma } from './fixtures/reporting-seed';
+import { chooseItem } from './fixtures/item-search';
 
 /** Spare stock counts toward the target, in the words that staff use. */
 
@@ -199,7 +200,8 @@ test('a delivery by pack is saved exactly, from the POS and by the owner', async
   await page.goto('/pos/movements');
   for (const size of Object.values(SCREENS)) {
     await page.setViewportSize(size);
-    await page.locator('#movement-item').selectOption('');
+    const clear = page.getByRole('button', { name: 'Clear item' });
+    if (await clear.isVisible()) await clear.click();
     const places = async () => {
       const top = (selector: string) =>
         page
@@ -213,11 +215,11 @@ test('a delivery by pack is saved exactly, from the POS and by the owner', async
           );
       return [
         await top('#movement-quantity'),
-        await top('.staff-inventory-actions button[type="submit"]'),
+        await top('.delivery-form-end button[type="submit"]'),
       ];
     };
     const before = await places();
-    await page.locator('#movement-item').selectOption(items.milk.id);
+    await chooseItem(page, items.milk.name);
     await expect(page.getByRole('radio', { name: 'Cases' })).toBeChecked();
     expect(await places()).toEqual(before);
     await page.getByLabel('How many cases').fill('2');
@@ -230,14 +232,14 @@ test('a delivery by pack is saved exactly, from the POS and by the owner', async
   await page.getByRole('button', { name: 'Record movement' }).click();
   await expect(page.getByText('Movement recorded.', { exact: false })).toBeVisible();
   await expect(
-    page.locator('.staff-movement-table-section tbody tr'),
+    page.getByRole('list', { name: "Today's entries" }).getByRole('listitem'),
   ).toContainText('24 cartons');
 
   const owner = await (await browser.newContext()).newPage();
   await signInAsOwner(owner);
   await owner.goto('/deliveries');
   const openDay = owner.getByRole('region', { name: /^Open day/ });
-  await openDay.getByLabel('Item').selectOption(items.milk.id);
+  await chooseItem(openDay, items.milk.name);
   await expect(openDay.getByLabel('In one case (cartons)')).toHaveValue('12');
   await openDay.getByLabel('How many cases').fill('2');
   await look(owner, 'delivery-owner');
@@ -381,11 +383,9 @@ test('30 items are readable, and an empty one is never missing from Buy', async 
   const links = page.getByRole('navigation', { name: 'Restock lists' }).getByRole('link');
   // Below their target with some in storage, but nobody entered their size.
   const withoutSize = syrups.slice(2, 9);
-  await expect(links).toHaveText([
-    'Refill 11',
-    'Buy 8',
-    `Cannot tell ${withoutSize.length + neverCounted.length}`,
-  ]);
+  await expect(list(page, /^Cannot tell yet/)).toBeVisible();
+  // Refill and Buy are both at the top of an iPad.
+  await expect(links).toHaveCount(0);
   for (const [title, names] of [
     ['Size missing', withoutSize],
     ['Not counted yet', neverCounted],
@@ -396,16 +396,23 @@ test('30 items are readable, and an empty one is never missing from Buy', async 
     await expect(group).toHaveCount(1);
     for (const name of names) await expect(group).toContainText(name);
   }
-  for (const link of await links.all()) {
-    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  }
   const vanilla = list(page, /^Buy/).getByRole('listitem').filter({ hasText: 'Vanilla' });
   await expect(vanilla).toContainText('Urgent');
   await expect(vanilla).toContainText('Buy more. There is none left.');
-  expect((await vanilla.boundingBox())!.height).toBeLessThanOrEqual(72);
+  // The name, what to buy and the facts: three lines.
+  expect((await vanilla.boundingBox())!.height).toBeLessThanOrEqual(90);
 
   await expect(list(page, /^Buy/)).toContainText('Buy 2 sleeves of 50');
 
+  await page.setViewportSize(SCREENS.phone);
+  await expect(links).toHaveText([
+    'Refill 11',
+    'Buy 8',
+    `Cannot tell ${withoutSize.length + neverCounted.length}`,
+  ]);
+  for (const link of await links.all()) {
+    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
   await links.nth(1).click();
   const heading = page.getByRole('heading', { name: /^Buy/ });
   await expect(heading).toBeFocused();
@@ -414,7 +421,8 @@ test('30 items are readable, and an empty one is never missing from Buy', async 
   expect(top).toBeGreaterThanOrEqual(header.y + header.height);
   expect(top).toBeLessThan(header.y + header.height + 60);
   if (PICTURES) {
-    await page.screenshot({ path: `${PICTURES}/restock-30-items-buy-ipad.png` });
+    await page.screenshot({ path: `${PICTURES}/restock-30-items-buy-phone.png` });
   }
+  await page.setViewportSize(SCREENS.ipad);
   await look(page, 'restock-30-items');
 });

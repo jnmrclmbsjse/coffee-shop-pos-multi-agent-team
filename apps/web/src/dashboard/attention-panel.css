@@ -80,7 +80,8 @@ section.attention-panel h2 {
 }
 
 .attention-checking,
-.attention-old {
+.attention-old,
+.attention-quiet {
   color: var(--muted);
 }
 

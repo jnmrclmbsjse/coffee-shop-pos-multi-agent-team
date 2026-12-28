@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseItem } from '../test/choose-item';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -174,8 +175,10 @@ describe.each([
     screen.getByRole('button', {
       name: isOwner ? /^Save (delivery|wastage)$/ : 'Record movement',
     });
+  const itemField = () =>
+    within(saveButton().closest('form')!).getByRole('combobox', { name: 'Item' });
   async function fill(user: User, packs: string) {
-    await user.selectOptions(screen.getByLabelText(/^Item \*/), 'milk');
+    await chooseItem(user, itemField(), 'Milk');
     await user.click(
       screen.getByRole('radio', { name: isOwner ? 'Packs' : 'Cases' }),
     );
@@ -229,22 +232,22 @@ describe.each([
         name: isOwner ? 'Total amount' : 'Single units',
       }),
     );
-    await user.selectOptions(screen.getByLabelText(/^Item \*/), 'milk');
+    await chooseItem(user, itemField(), 'Milk');
     expect(packs()).toBeChecked();
     if (isOwner) {
       expect(screen.getByLabelText(/^In one case \(cartons\)/)).toHaveValue(12);
     } else {
-      await user.selectOptions(screen.getByLabelText(/^Item \*/), 'straws');
+      await chooseItem(user, itemField(), 'Straws');
       expect(packs()).toBeDisabled();
       expect(screen.getByRole('radio', { name: 'Pieces' })).toBeChecked();
 
       // A pack that is one bottle: the same choice twice would not help.
-      await user.selectOptions(screen.getByLabelText(/^Item \*/), 'syrup');
+      await chooseItem(user, itemField(), 'Syrup');
       const enterBy = within(screen.getByRole('group', { name: 'Enter by' }));
       expect(enterBy.getAllByRole('radio')).toHaveLength(1);
       expect(enterBy.getByRole('radio', { name: 'Bottles' })).toBeChecked();
 
-      await user.selectOptions(screen.getByLabelText(/^Item \*/), 'oat');
+      await chooseItem(user, itemField(), 'Oat milk');
       expect(enterBy.getAllByRole('radio')).toHaveLength(2);
       expect(enterBy.getByRole('radio', { name: 'Packs of 12' })).toBeChecked();
       await user.type(screen.getByLabelText(/^How many packs/), '2');
@@ -260,7 +263,7 @@ describe.each([
 
   it('says to enter 1 or more', async () => {
     const user = await open();
-    await user.selectOptions(screen.getByLabelText(/^Item \*/), 'milk');
+    await chooseItem(user, itemField(), 'Milk');
     await user.click(saveButton());
     expect(screen.getByText(/1 or more\.$/)).toBeInTheDocument();
 
@@ -272,7 +275,7 @@ describe.each([
 
   it('saves wastage by the single one without a pack unit', async () => {
     const user = await open();
-    await user.selectOptions(screen.getByLabelText(/^Item \*/), 'milk');
+    await chooseItem(user, itemField(), 'Milk');
     await user.click(screen.getByRole('radio', { name: 'Wastage' }));
     await user.click(
       screen.getByRole('radio', {
@@ -861,15 +864,19 @@ describe.each([
 
   it('counts the pack words in the length of the reason', async () => {
     today = [sleeve()];
-    const { dialog, type, save } = await openFix();
+    const { user, dialog, type, save } = await openFix();
     await type(dialog.getByLabelText(/^How many sleeves/), '3');
     const reason = dialog.getByLabelText(/^Reason/);
-    await type(reason, 'x'.repeat(104));
+    const paste = async (text: string) => {
+      await user.clear(reason);
+      await user.paste(text);
+    };
+    await paste('x'.repeat(104));
     await save();
     expect(reason).toHaveAccessibleDescription('Make this shorter.');
     expect(saves).toEqual([]);
 
-    await type(reason, 'x'.repeat(103));
+    await paste('x'.repeat(103));
     await save();
     expect(saves[0]!.reason).toHaveLength(120);
   });
@@ -915,7 +922,7 @@ describe.each([
     ).toBeInTheDocument();
   });
 
-  it('writes every amount of the POS table with its unit', async () => {
+  it('writes every amount of the POS list with its unit', async () => {
     if (isOwner) return;
     today = [
       entry({
@@ -928,16 +935,17 @@ describe.each([
       entry({ id: 'third', quantity: 3, baseUnit: null, reason: null }),
     ];
     await open();
-    const [fixed, , single] = screen.getAllByRole('row').slice(1);
-    expect(within(fixed!).getByText('36 cartons')).toBeInTheDocument();
+    const list = within(screen.getByRole('list', { name: 'Entries of 30 Jul 2026' }));
+    const [fixed, , single] = list.getAllByRole('listitem');
+    expect(within(fixed!).getByText('Added 36 cartons')).toBeInTheDocument();
     expect(
-      within(fixed!).getByText('Was: Delivery, Milk, 24 cartons'),
+      within(fixed!).getByText(/^Delivery, Milk, 24 cartons, 2 cases of 12 cartons\./),
     ).toBeInTheDocument();
     expect(
       within(fixed!).getByRole('button', {
-        name: 'Fix Delivery: Milk, 36 cartons',
+        name: /^Fix Delivery: Milk, 36 cartons, /,
       }),
     ).toBeInTheDocument();
-    expect(within(single!).getByText('3 cartons')).toBeInTheDocument();
+    expect(within(single!).getByText('Added 3 cartons')).toBeInTheDocument();
   });
 });

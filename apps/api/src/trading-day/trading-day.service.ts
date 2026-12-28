@@ -35,6 +35,10 @@ import {
   TradingDayStatus,
 } from '@prisma/client';
 import { withoutUncountedExpected } from '../inventory/closing-packaging';
+import {
+  countAgainNow,
+  reopeningCountedAfter,
+} from '../inventory/count-again';
 import { PackagingReconciliationService } from '../inventory/packaging-reconciliation.service';
 import { resolveExpenseDetails } from '../expenses/expense-details';
 import { saveOnce } from '../inventory/stock-save-replay';
@@ -311,6 +315,16 @@ export class TradingDayService {
       packaging,
       hasClosingStockCount: closingCount !== null,
       closingCountCutOffAt: closingCount?.cutOffAt.toISOString() ?? null,
+      countAgain:
+        reopenings.length === 0 ? null : await countAgainNow(this.prisma, day),
+      isCountedAgain:
+        reopenings.length > 0 &&
+        closingCount !== null &&
+        (await reopeningCountedAfter(
+          this.prisma,
+          day,
+          closingCount.cutOffAt,
+        )) !== null,
     };
   }
 
@@ -913,6 +927,7 @@ export class TradingDayService {
       packaging: [],
       hasClosingStockCount: false,
       closingCountCutOffAt: null,
+      countAgain: null,
     };
   }
 

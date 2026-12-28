@@ -726,7 +726,7 @@ describeWithDatabase('Reopening a closed day', () => {
       prisma.cashCount.delete({ where: { id: cashCountId } }),
       prisma.dayReopening.update({ where: { id }, data: { reason: 'Other' } }),
       prisma.dayReopening.delete({ where: { id } }),
-      prisma.$executeRaw`TRUNCATE "day_reopenings"`,
+      prisma.$executeRaw`TRUNCATE "day_reopenings" CASCADE`,
       prisma.dayClosing.update({
         where: { id: first.id },
         data: { actualCashCents: 1 },

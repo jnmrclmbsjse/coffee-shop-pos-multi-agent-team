@@ -41,6 +41,14 @@ another screen lost it.
   between correcting that count and deleting the unfinished one. A page that
   stays open does not notice another device's first count: its submit is then a
   second count, as before this change.
+  - **Amended 2026-12-29.** One case does notice: two devices that count again on
+    a day that was opened again (ADR 0030). The second submit is refused, its
+    numbers stay on the device, and staff choose as above. A normal second count
+    is still saved without a warning.
+  - An unfinished new count from before the day was closed and opened once more also
+    waits for staff. When they use it, it goes on as a new count and corrects nothing.
+  - "Use unfinished count" only opens the numbers. The page says that nothing is saved
+    until staff submit.
 - Values of a day that is over are not stored for the next day, unless staff
   change or submit them again.
 

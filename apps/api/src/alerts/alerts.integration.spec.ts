@@ -441,6 +441,38 @@ describeWithDatabase('Owner alerts against Postgres', () => {
       ).toBe(-4);
     });
 
+    it('says that a later change explains a gap at the count', async () => {
+      const { id } = await closeWithCup('2031-03-13');
+      await count(StockCountPhase.OPEN, '01:00', 20);
+      await count(StockCountPhase.CLOSE, '12:00', 19, 30);
+      await expect(ofCup()).resolves.toEqual([['2031-03-13', 'close', -1]]);
+
+      // What the closing after the sale saves.
+      await prisma.dayClosingLine.updateMany({
+        where: { dayClosingId: id },
+        data: { expectedQty: 29, actualQty: 29, varianceQty: 0 },
+      });
+      await expect(ofCup()).resolves.toEqual([]);
+      expect(
+        (await alerts.getCups()).days.flatMap(({ explained }) => explained),
+      ).toEqual([
+        {
+          itemName: `Cup ${tag}`,
+          size: null,
+          phase: 'close',
+          atCount: { gapQty: -1, isEarlierCount: false },
+          // No entry of the day gives 29.
+          change: null,
+        },
+      ]);
+      const report = await app.get(StockGapsService).getForDate('2031-03-13');
+      expect(
+        report.counts
+          .find(({ phase }) => phase === 'close')
+          ?.rows.find((row) => row.inventoryItemId === cupId),
+      ).toMatchObject({ gapQty: -1, laterExpectedQty: 29 });
+    });
+
     it('says when a closed day has no count of cups', async () => {
       await closeWithCup('2031-03-13');
 
