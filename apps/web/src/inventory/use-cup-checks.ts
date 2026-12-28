@@ -81,6 +81,7 @@ export function useCupChecks({
   values,
   storage,
   correctedLines,
+  reopeningId,
   enabled,
 }: {
   phase: StockCountPhase;
@@ -90,6 +91,8 @@ export function useCupChecks({
   storage: Record<string, string>;
   /** Of the count that this one corrects. An empty box keeps its answer. */
   correctedLines: Map<string, SubmittedStockCountLine>;
+  /** Set while staff count again. */
+  reopeningId: string | null;
   enabled: boolean;
 }) {
   const [checks, setChecks] = useState(NO_CUP_CHECKS);
@@ -207,6 +210,7 @@ export function useCupChecks({
     const request = getExpectedAmounts({
       businessDate: sheet?.businessDay.businessDate ?? undefined,
       phase,
+      reopeningId: reopeningId ?? undefined,
       lines: ready.map(({ item, counted }) => ({
         inventoryItemId: item.id,
         ...counted,

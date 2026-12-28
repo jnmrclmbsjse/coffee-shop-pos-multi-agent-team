@@ -1541,25 +1541,29 @@ export function CloseBusinessDayPage() {
             </aside>
           )}
 
-          {summary.reopeningId && summary.hasClosingStockCount && (
-            <aside
-              className="pos-note is-warning"
-              aria-label="Closing count of a reopened day"
-            >
-              <strong>Check the closing count of cups and lids.</strong>{' '}
-              <span>
-                The count from the first closing is used again unless you correct
-                it. Correct it only if that count was wrong. Enter what was there
-                at{' '}
-                {/* An older server does not send the time. */}
-                {summary.closingCountCutOffAt
-                  ? formatDateTime(summary.closingCountCutOffAt)
-                  : 'the time of that count'}
-                , not what is left after later sales.{' '}
-                <Link to="/pos/closing">Check the closing count.</Link>
-              </span>
-            </aside>
-          )}
+          {/* Null: the closing was counted again. An older server says nothing. */}
+          {summary.reopeningId &&
+            summary.hasClosingStockCount &&
+            summary.countAgain !== null && (
+              <aside
+                className="pos-note is-warning"
+                aria-label="Closing count of a reopened day"
+              >
+                <strong>Check the closing count of cups and lids.</strong>{' '}
+                <span>
+                  {summary.countAgain?.laterBusinessDate === null
+                    ? 'The count from the first closing is used again unless you count again or correct it. Count again if something was sold, delivered or thrown away since. '
+                    : 'The count from the first closing is used again unless you correct it. '}
+                  Correct it only if that count was wrong. Enter what was there at{' '}
+                  {/* An older server does not send the time. */}
+                  {summary.closingCountCutOffAt
+                    ? formatDateTime(summary.closingCountCutOffAt)
+                    : 'the time of that count'}
+                  , not what is left after later sales.{' '}
+                  <Link to="/pos/closing">Check the closing count.</Link>
+                </span>
+              </aside>
+            )}
 
           <div className="staff-close-layout">
             <PackagingSummary

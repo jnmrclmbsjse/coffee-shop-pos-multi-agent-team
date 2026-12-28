@@ -30,6 +30,14 @@ export function isOtherDayOpen(error: unknown): error is InventoryApiError {
   );
 }
 
+/** Another device was first, or a new count is not possible any more. */
+export function isNewCountRefused(error: unknown): error is InventoryApiError {
+  return (
+    error instanceof InventoryApiError &&
+    ['NEWER_COUNT_SAVED', 'LATER_DAY_OPENED'].includes(error.reason ?? '')
+  );
+}
+
 /** This page is newer than the server, which does not know what it sent. */
 export function isServerOlder(error: unknown): boolean {
   return (

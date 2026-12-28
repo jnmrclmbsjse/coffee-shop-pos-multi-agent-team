@@ -98,7 +98,10 @@ export function StockGapsPanel({
       ) : (
         <>
           {shown.report.seenWithoutCount.map((seen) => (
-            <SeenWithoutCount key={seen.phase} seen={seen} />
+            <SeenWithoutCount
+              key={`${seen.phase} ${seen.items[0]!.seenAt} ${seen.isCountAgain}`}
+              seen={seen}
+            />
           ))}
           {shown.report.counts.map((count) => (
             <GapsOfCount key={count.phase} count={count} />
@@ -113,12 +116,13 @@ export function StockGapsPanel({
 }
 
 function SeenWithoutCount({
-  seen: { phase, items: seen },
+  seen: { phase, isCountAgain, items: seen },
 }: {
   seen: StockGapSeen;
 }) {
-  const [name, count] =
+  let [name, count] =
     phase === 'open' ? ['Opening', 'opening'] : ['Closing', 'closing'];
+  if (isCountAgain) [name, count] = ['New closing', 'new closing'];
   return (
     <div className="stock-gaps-count">
       <h3>

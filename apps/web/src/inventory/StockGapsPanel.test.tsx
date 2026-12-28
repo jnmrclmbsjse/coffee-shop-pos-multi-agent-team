@@ -200,6 +200,31 @@ describe('StockGapsPanel', () => {
     ).toEqual(['D', 'E', 'C', 'B', 'A']);
   });
 
+  it('names a new closing count that nobody saved', async () => {
+    const seen = {
+      inventoryItemId: 'cup-id',
+      itemName: 'Cup',
+      size: '16 oz',
+      firstQty: 96,
+      expectedQty: 97,
+      seenAt: '2026-12-27T12:50:00.000Z',
+    };
+    await show({
+      businessDate: '2026-12-27',
+      counts: [],
+      seenWithoutCount: [
+        { phase: 'close', items: [seen] },
+        { phase: 'close', isCountAgain: true, items: [seen] },
+      ],
+    });
+    expect(
+      screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent),
+    ).toEqual([
+      'Closing number seen 8:50 PM, no closing count saved',
+      'New closing number seen 8:50 PM, no new closing count saved',
+    ]);
+  });
+
   it('shows a number that staff saw without saving a count', async () => {
     await show({
       businessDate: '2026-12-27',

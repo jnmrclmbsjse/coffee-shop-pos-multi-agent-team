@@ -518,6 +518,39 @@ describe('closing rules', () => {
       expect(within(note).getByRole('link')).toHaveAttribute('href', '/pos/closing');
     });
 
+    it.each([
+      [
+        'TheDayCanBeCountedAgain',
+        null,
+        'The count from the first closing is used again unless you count again or correct it. Count again if something was sold, delivered or thrown away since. Correct it only if that count was wrong.',
+      ],
+      [
+        'ALaterDayWasOpened',
+        '2026-12-28',
+        'The count from the first closing is used again unless you correct it. Correct it only if that count was wrong.',
+      ],
+    ])('Reopened_SaysWhatToDoWithTheCount_%s', async (_case, laterBusinessDate, text) => {
+      summaries = [
+        summary({
+          reopeningId: 'first',
+          countAgain: { reopeningId: 'first', laterBusinessDate },
+        }),
+      ];
+      open();
+      expect(
+        await screen.findByRole('complementary', {
+          name: 'Closing count of a reopened day',
+        }),
+      ).toHaveTextContent(text);
+    });
+
+    it('Reopened_CountedAgain_AsksForNothingMore', async () => {
+      summaries = [summary({ reopeningId: 'first', countAgain: null })];
+      open();
+      await cash();
+      expect(screen.queryByText(/Check the closing count/)).not.toBeInTheDocument();
+    });
+
     it('OrdinaryDay_DoesNotAskToCheckTheCount', async () => {
       summaries = [summary()];
       open();

@@ -61,6 +61,8 @@ export interface StoredCountDraft {
   typedFor: string | null;
   /** The count that was on screen, when this one corrects it. */
   correctsStockCountId: string | null;
+  /** Set for "Count again": the reopening after which everything is counted. */
+  reopeningId: string | null;
   signedInStaffMemberId: string | null;
   submittedBy: string;
   shiftLead: string;
@@ -125,6 +127,8 @@ export function readCountDraft(
     return {
       ...stored,
       typedFor: typeof stored.typedFor === 'string' ? stored.typedFor : null,
+      reopeningId:
+        typeof stored.reopeningId === 'string' ? stored.reopeningId : null,
       storage: isByItem(stored.storage) ? stored.storage : {},
       packItems: Array.isArray(stored.packItems) ? stored.packItems : [],
       filledStorage: Array.isArray(stored.filledStorage)
@@ -330,6 +334,15 @@ function isInSavedCount(draft: StoredCountDraft, sheet: CountSheet): boolean {
     });
 }
 
+/** Nobody saved a newer closing count since, and no later day was opened. */
+export const mayCountAgain = (
+  { countAgain }: CountSheet,
+  reopeningId: string | null,
+) =>
+  reopeningId !== null &&
+  countAgain?.reopeningId === reopeningId &&
+  countAgain.laterBusinessDate === null;
+
 export type DraftDecision =
   | { action: 'none' }
   /** The draft belongs to a day that is over, or is already saved. */
@@ -348,8 +361,11 @@ export function decideCountDraft(
   }
   const draft = keepSheetItems(stored, sheet);
   const saved = sheet.submittedCount;
-  if (saved === null || saved.id === draft.correctsStockCountId) {
+  if (mayCountAgain(sheet, draft.reopeningId)) {
     return { action: 'resume', draft };
+  }
+  if (saved === null || saved.id === draft.correctsStockCountId) {
+    return { action: 'resume', draft: { ...draft, reopeningId: null } };
   }
   return isInSavedCount(draft, sheet)
     ? { action: 'remove', expiredDate: null }

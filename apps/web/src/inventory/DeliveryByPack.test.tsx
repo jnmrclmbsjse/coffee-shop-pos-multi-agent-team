@@ -935,7 +935,7 @@ describe.each([
       entry({ id: 'third', quantity: 3, baseUnit: null, reason: null }),
     ];
     await open();
-    const list = within(screen.getByRole('list', { name: "Today's entries" }));
+    const list = within(screen.getByRole('list', { name: 'Entries of 30 Jul 2026' }));
     const [fixed, , single] = list.getAllByRole('listitem');
     expect(within(fixed!).getByText('Added 36 cartons')).toBeInTheDocument();
     expect(
