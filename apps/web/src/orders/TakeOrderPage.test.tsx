@@ -19,6 +19,7 @@ import { CatalogApiError } from '../catalog/api';
 import type { TillBusinessDay } from '../staff/StaffWorkspace';
 import { MaybePaidOrdersProvider } from './MaybePaidOrders';
 import { TakeOrderPage } from './TakeOrderPage';
+import { VoidOrderDialog } from './VoidOrderDialog';
 import { NoAnswerError } from '../connection/fetch-answer';
 import { OrderCaptureApiError } from './api';
 
@@ -974,11 +975,59 @@ describe('Take Order workspace', () => {
     await screen.findByText(/could not confirm that this order was voided/);
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     const notice =
-      'Order #12 may already be void. Open Order History and check it. If it says Void, hand back the amount shown there.';
+      'Order #12 may already be void. Open Order History and check it. If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.';
     const completedWindow = screen.getByRole('dialog', { name: 'Order #12 completed' });
     expect(within(completedWindow).getByRole('alert')).toHaveTextContent(notice);
     await userEvent.click(within(completedWindow).getByRole('button', { name: 'Start new order' }));
     expect(await screen.findByText(notice)).toBeInTheDocument();
+
+    // The next order starts as always, and the reminder stays beside it.
+    mocks.createOrder.mockResolvedValueOnce({ ...order(), id: 'next', clientGeneratedId: 'next', dayOrderNumber: 13 });
+    await userEvent.click(sizeButton());
+    await screen.findByRole('heading', { name: 'Order #13' });
+    const reminder = screen.getByText(notice);
+    // Not in the messages that lie over the products.
+    expect(reminder.closest('.take-order-notices')).toBeInTheDocument();
+    view.rerender(page(false));
+    view.rerender(page());
+    await screen.findByRole('heading', { name: 'Signature Latte' });
+    const kept = screen.getByText(notice);
+    await userEvent.click(
+      within(kept.closest<HTMLElement>('.take-order-error')!).getByRole('button', { name: 'Dismiss' }),
+    );
+    expect(screen.queryByText(notice)).not.toBeInTheDocument();
+  });
+
+  it('stops saying that an order may be void once Order History has the answer', async () => {
+    const completed = completedOrder({ clientGeneratedId: 'void-answered-elsewhere' });
+    await startOrder();
+    mocks.completeOrder.mockResolvedValueOnce(completed);
+    mocks.getOrder.mockResolvedValue(completed);
+    mocks.voidOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
+    await screen.findByText('This void will give back ₱150.00 in cash');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Reason for void' }), 'Wrong drink');
+    await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
+    await screen.findByText(/could not confirm that this order was voided/);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Start new order' }),
+    );
+    await screen.findByText(/^Order #12 may already be void/);
+    view.rerender(page(false));
+
+    mocks.voidOrder.mockRejectedValueOnce(new OrderCaptureApiError(409, ['Already void']));
+    const history = render(
+      <VoidOrderDialog order={completed} whereToCheck="" onClose={vi.fn()} onVoided={vi.fn()} />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
+    await screen.findByText('Already void');
+    history.unmount();
+    view.rerender(page());
+    await screen.findByRole('heading', { name: 'Signature Latte' });
+    expect(screen.queryByText(/may already be void/)).not.toBeInTheDocument();
   });
 
   it('Void_WithoutAnAnswer_SaysItIsNotConfirmed', async () => {

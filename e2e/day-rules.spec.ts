@@ -481,6 +481,49 @@ for (const [held, viewport] of [
       ).toBeInViewport();
     });
 
+    test('the reminder of a void leaves the next order alone', async ({ page }) => {
+      await signInAsStaff(page);
+      await startOrder(page);
+      await page.getByRole('button', { name: /^Charge/ }).tap();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: /^Complete/ }).tap();
+      await dialog.getByRole('button', { name: 'Void order' }).tap();
+      await expect(dialog.getByText(/^This void will give back/)).toBeVisible();
+      await dialog.getByRole('textbox').fill('Wrong order');
+      await page.route('**/orders/*/void', (route) => route.abort());
+      await dialog.getByRole('button', { name: 'Void completed order' }).tap();
+      await expect(dialog.getByText(/could not confirm/)).toBeVisible();
+      await dialog.getByRole('button', { name: 'Cancel' }).tap();
+      await dialog.getByRole('button', { name: 'Start new order' }).tap();
+
+      const reminder = page.locator('.take-order-error', { hasText: 'Order #1 may already be void.' });
+      await expect(reminder).toBeInViewport({ ratio: 1 });
+      const size = page
+        .locator('.take-order-product-scroll')
+        .getByRole('article')
+        .filter({ has: page.getByRole('heading', { name: shop.productNames[0]!, exact: true }) })
+        .getByRole('button', { name: /₱/ })
+        .first();
+      await page.getByRole('button', { name: shop.categoryName }).tap();
+      await expect(size).toBeInViewport({ ratio: 1 });
+      const charge = page.getByRole('button', { name: /^Charge/ });
+      const reminderBox = (await reminder.boundingBox())!;
+      const sizeBox = (await size.boundingBox())!;
+      expect(reminderBox.y + reminderBox.height).toBeLessThanOrEqual(sizeBox.y);
+      await size.tap();
+      await expect(page.getByRole('heading', { name: 'Order #2' })).toBeVisible();
+      await size.tap();
+      expect(await size.boundingBox()).toEqual(sizeBox);
+      expect(await reminder.boundingBox()).toEqual(reminderBox);
+      await expect(charge).toBeInViewport({ ratio: 1 });
+      await charge.tap();
+      await dialog.getByRole('button', { name: /^Complete/ }).tap();
+      await expect(page.getByRole('dialog', { name: 'Order #2 completed' })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Start new order' }).tap();
+      await reminder.getByRole('button', { name: 'Dismiss' }).tap();
+      await expect(reminder).toHaveCount(0);
+    });
+
     test('change paid out on another till is not handed back again with the void', async ({
       page,
       browser,
@@ -515,7 +558,7 @@ for (const [held, viewport] of [
       );
       await expect(page.getByText('₱169.00')).toHaveCount(0);
       const cashBack =
-        'Cash back for this void: ₱119.00 (₱99.00 payment, ₱20.00 tip). Hand it back once.';
+        'Cash back for this void: ₱119.00 (₱99.00 payment, ₱20.00 tip). Hand it back once, if this was not done yet.';
       await expect(page.getByText(cashBack)).toBeInViewport();
       await page.reload();
       await expect(page.getByText(cashBack)).toBeVisible();

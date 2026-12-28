@@ -254,7 +254,7 @@ describe('Void order window', () => {
       await screen.findByRole('alert');
       await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       expect(onClose).toHaveBeenCalledWith(
-        'Order #3 may already be void. Check its card below. If it says Void, hand back the amount shown there.',
+        'Order #3 may already be void. Check its card below. If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.',
       );
       unmount();
 

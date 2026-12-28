@@ -59,6 +59,8 @@ function changeSettledText(order: OrderHistoryDetailWithVoid): string | null {
   return order.changeSettledAt && formatDateTime(order.changeSettledAt);
 }
 
+const LOAD_FAILED = 'Order details could not be loaded.';
+
 export function OrderHistoryDetailPage() {
   const { id = '' } = useParams();
   const location = useLocation();
@@ -90,7 +92,7 @@ export function OrderHistoryDetailPage() {
           setPageError(
             error instanceof ReportingApiError && error.status === 404
               ? 'This sales order could not be found.'
-              : 'Order details could not be loaded. Try again.',
+              : LOAD_FAILED,
           );
         }
       })
@@ -133,7 +135,17 @@ export function OrderHistoryDetailPage() {
         Back to Order History
       </Link>
 
-      {pageError && <Notice tone="danger" title={pageError} />}
+      {pageError && (
+        <Notice tone="danger" title={pageError}>
+          {pageError === LOAD_FAILED && (
+            <div>
+              <Button onClick={() => setAttempt((current) => current + 1)}>
+                Try again
+              </Button>
+            </div>
+          )}
+        </Notice>
+      )}
       {voidNotice && <Notice tone="warning" title={voidNotice} />}
       {loading && !order && <Loading label="Loading order details…" />}
 

@@ -33,6 +33,15 @@ interface MaybePaidOrders {
   isCurrent: (order: Order) => boolean;
   labelFor: (order: Order) => string;
   messageFor: (order: Order) => string;
+  /** Orders that may be void, until the person dismisses the reminder. */
+  voidReminders: VoidReminder[];
+  remindOfVoid: (reminder: VoidReminder) => void;
+  dismissVoidReminder: (clientGeneratedId: string) => void;
+}
+
+interface VoidReminder {
+  clientGeneratedId: string;
+  text: string;
 }
 
 interface Entry {
@@ -63,6 +72,15 @@ export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
   entriesRef.current = entries;
   const [businessDates, setBusinessDates] = useState<Record<string, string>>({});
   const [attempt, setAttempt] = useState(0);
+  const [voidReminders, setVoidReminders] = useState<VoidReminder[]>([]);
+  const dismissVoidReminder = (clientGeneratedId: string) =>
+    setVoidReminders((current) =>
+      current.filter((one) => one.clientGeneratedId !== clientGeneratedId),
+    );
+  const remindOfVoid = (reminder: VoidReminder) => {
+    dismissVoidReminder(reminder.clientGeneratedId);
+    setVoidReminders((current) => [...current, reminder]);
+  };
 
   const clear = useCallback((clientGeneratedId: string) => {
     setEntries((current) =>
@@ -162,6 +180,9 @@ export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
         isCurrent,
         labelFor,
         messageFor,
+        voidReminders,
+        remindOfVoid,
+        dismissVoidReminder,
       }}
     >
       {children}

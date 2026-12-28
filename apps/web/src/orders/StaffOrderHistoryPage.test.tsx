@@ -884,7 +884,7 @@ describe('staff order history page', () => {
       // Beside the order, because the message is at the top of the page.
       expect(
         within(card).getAllByText(
-          'Cash back for this void: ₱150.00 (payment). Hand it back once.',
+          'Cash back for this void: ₱150.00 (payment). Hand it back once, if this was not done yet.',
         ),
       ).toHaveLength(1);
       // The button that opened the window is gone, so focus stays on its order.
@@ -921,16 +921,16 @@ describe('staff order history page', () => {
       );
       expect(await within(card).findByText(label)).toBeInTheDocument();
       expect(
-        within(card).getByText(`Cash back for this void: ${amount}. Hand it back once.`),
+        within(card).getByText(`Cash back for this void: ${amount}. Hand it back once, if this was not done yet.`),
       ).toBeInTheDocument();
       expect(within(card).queryByText('Change still owed')).not.toBeInTheDocument();
     });
 
     it.each([
-      ['the payment and the tip', cashBack(12_900, 3_500), 'Cash back for this void: ₱164.00 (₱129.00 payment, ₱35.00 tip). Hand it back once.'],
-      ['only the tip of an online order', cashBack(0, 3_500), 'Cash back for this void: ₱35.00 (tip). Hand it back once.'],
+      ['the payment and the tip', cashBack(12_900, 3_500), 'Cash back for this void: ₱164.00 (₱129.00 payment, ₱35.00 tip). Hand it back once, if this was not done yet.'],
+      ['only the tip of an online order', cashBack(0, 3_500), 'Cash back for this void: ₱35.00 (tip). Hand it back once, if this was not done yet.'],
       ['no cash', cashBack(0), 'No cash back for this void.'],
-      ['change nobody can tell about', cashBack(12_900, 0, null), 'Cash back for this void: ₱129.00 payment. Change of ₱30.00 was owed when the order was paid. This older record does not say if it was still owed at the void.'],
+      ['change nobody can tell about', cashBack(12_900, 0, null), 'Cash back for this void: ₱129.00 payment. Change of ₱30.00 was owed too. This older record does not say if the customer already got it.'],
     ])('a void order that is loaded names %s', async (_name, stored, text) => {
       serveLedger([
         order({
@@ -1037,7 +1037,7 @@ describe('staff order history page', () => {
         ),
       ).toBeInTheDocument();
       expect(
-        screen.getByText('Cash back for this void: ₱150.00 (payment). Hand it back once.'),
+        screen.getByText('Cash back for this void: ₱150.00 (payment). Hand it back once, if this was not done yet.'),
       ).toBeInTheDocument();
     });
 
@@ -1126,7 +1126,7 @@ describe('staff order history page', () => {
       const before = loads().length;
       await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       expect(await screen.findByText(
-        'Order #9 may already be void. Check its card below. If it says Void, hand back the amount shown there.',
+        'Order #9 may already be void. Check its card below. If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.',
       )).toBeInTheDocument();
       await waitFor(() => expect(loads()).toHaveLength(before + 1));
     });
@@ -1173,7 +1173,7 @@ describe('staff order history page', () => {
       await within(dialog).findByText(/could not confirm/);
       await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       const amount = await screen.findByText(
-        'Cash back for this void: ₱150.00 (payment). Hand it back once.',
+        'Cash back for this void: ₱150.00 (payment). Hand it back once, if this was not done yet.',
       );
       expect(amount.closest('.staff-order-hand-back')).toBeInTheDocument();
     });

@@ -48,7 +48,7 @@ import {
 } from './api';
 import { plainMessage } from './plain-message';
 import { ChargeSheet, CompletedOrderDialog } from './OrderSettlementDialogs';
-import { VoidOrderDialog } from './VoidOrderDialog';
+import { isVoidUnanswered, VoidOrderDialog } from './VoidOrderDialog';
 import { EditItemDialog } from './EditItemDialog';
 import { useMaybePaidOrders } from './MaybePaidOrders';
 import { OrderPanel } from './OrderPanel';
@@ -313,8 +313,6 @@ export function TakeOrderPage() {
   const [voidRecord, setVoidRecord] = useState<VoidedOrder | null>(null);
   /** The order that Close Day waits for. */
   const [closeDayOrderId, setCloseDayOrderId] = useState<string | null>(null);
-  /** Kept until the next order: the order may be void, nobody knows yet. */
-  const [voidNotice, setVoidNotice] = useState<string | null>(null);
   const [settlementError, setSettlementError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -337,6 +335,9 @@ export function TakeOrderPage() {
     isCurrent: isCurrentWarning,
     labelFor: maybePaidLabel,
     messageFor: maybePaidMessage,
+    voidReminders,
+    remindOfVoid,
+    dismissVoidReminder,
   } = useMaybePaidOrders();
   const [checkResults, setCheckResults] = useState<
     { id: string; label: string; text: string }[]
@@ -1316,8 +1317,7 @@ export function TakeOrderPage() {
 
   const startNewOrder = () => {
     clearDraft(false);
-    setErrorMessage(voidNotice);
-    setVoidNotice(null);
+    setErrorMessage(null);
     setMessage('New walk-in order ready.');
   };
 
@@ -1353,6 +1353,24 @@ export function TakeOrderPage() {
       </div>
     );
   });
+  // Order History can have got the answer by now. The windows say it themselves.
+  const openVoidReminders = voidReminders.filter(({ clientGeneratedId }) =>
+    isVoidUnanswered(clientGeneratedId),
+  );
+  const voidNotices = openVoidReminders
+    .filter(
+      ({ clientGeneratedId }) =>
+        (openWindow !== 'completed' && openWindow !== 'void') ||
+        clientGeneratedId !== order?.clientGeneratedId,
+    )
+    .map(({ clientGeneratedId, text }) => (
+      <div className="take-order-error" key={clientGeneratedId}>
+        <p role="alert">{text}</p>
+        <Button onClick={() => dismissVoidReminder(clientGeneratedId)}>
+          Dismiss
+        </Button>
+      </div>
+    ));
   const checkNotices = (
     <div className="take-order-results" aria-live="polite">
       {checkResults.map(({ id, label, text }) => (
@@ -1381,6 +1399,7 @@ export function TakeOrderPage() {
     <>
       {leftPaymentNotice}
       {paymentWarnings}
+      {voidNotices}
       {checkNotices}
       {message && (
         <p className="take-order-message" role="status">
@@ -1461,6 +1480,7 @@ export function TakeOrderPage() {
             )}
             {leftPaymentNotice}
             {paymentWarnings}
+            {voidNotices}
             {checkNotices}
           </>
         }
@@ -1606,7 +1626,11 @@ export function TakeOrderPage() {
           order={order}
           fallbackFocusRef={orderHeadingRef}
           voidRecord={voidRecord}
-          voidNotice={voidNotice}
+          voidNotice={
+            openVoidReminders.find(
+              (one) => one.clientGeneratedId === order.clientGeneratedId,
+            )?.text ?? null
+          }
           isFromCloseDay={order.clientGeneratedId === closeDayOrderId}
           onClose={() => setOpenWindow(null)}
           onStartNewOrder={startNewOrder}
@@ -1619,13 +1643,17 @@ export function TakeOrderPage() {
           order={order}
           fallbackFocusRef={orderHeadingRef}
           onClose={(notice) => {
-            setVoidNotice(notice ?? null);
+            if (notice) {
+              remindOfVoid({
+                clientGeneratedId: order.clientGeneratedId,
+                text: notice,
+              });
+            }
             setOpenWindow('completed');
           }}
           whereToCheck="Open Order History and check it."
           onVoided={(correction, voidedMessage) => {
             setVoidRecord(correction);
-            setVoidNotice(null);
             setMessage(voidedMessage);
             setOpenWindow('completed');
           }}

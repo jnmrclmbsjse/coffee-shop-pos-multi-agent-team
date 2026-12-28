@@ -42,6 +42,10 @@ interface UnansweredVoid {
 /** Voids that got no answer, by order. The window sends the same one again. */
 const unansweredVoids = new Map<string, UnansweredVoid>();
 
+export function isVoidUnanswered(clientGeneratedId: string): boolean {
+  return unansweredVoids.has(clientGeneratedId);
+}
+
 function paidBy(order: Pick<Order, 'payments'>, method: PaymentMethod): MoneyCents {
   return (
     order.payments.find((payment) => payment.method === method)?.amountCents ??
@@ -193,7 +197,7 @@ export function VoidOrderDialog({
   const close = () =>
     onClose(
       unanswered
-        ? `${label} may already be void. ${whereToCheck} If it says Void, hand back the amount shown there.`
+        ? `${label} may already be void. ${whereToCheck} If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.`
         : undefined,
     );
 

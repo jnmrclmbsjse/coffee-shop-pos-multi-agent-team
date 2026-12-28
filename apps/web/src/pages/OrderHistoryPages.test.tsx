@@ -469,12 +469,12 @@ describe('Order History pages', () => {
     await voidAndCancel();
     expect(
       await screen.findByText(
-        'Order #3 may already be void. Check its status on this page. If it says Void, hand back the amount shown there.',
+        'Order #3 may already be void. Check its status on this page. If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.',
       ),
     ).toBeInTheDocument();
     expect(
       await screen.findByText(
-        'Cash back for this void: ₱130.00 (₱120.00 payment, ₱10.00 tip). Hand it back once.',
+        'Cash back for this void: ₱130.00 (₱120.00 payment, ₱10.00 tip). Hand it back once, if this was not done yet.',
       ),
     ).toBeInTheDocument();
 
@@ -488,6 +488,20 @@ describe('Order History pages', () => {
     await voidAndCancel();
     expect(await screen.findByText(/^Order details could not be loaded/)).toBeInTheDocument();
     expect(screen.queryByText('Completed', { selector: '.ui-badge' })).not.toBeInTheDocument();
+
+    // Try again reads the order, and the advice stays.
+    readsFail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/^Cash back for this void/)).toBeInTheDocument();
+    expect(screen.getByText(/^Order #3 may already be void/)).toBeInTheDocument();
+    expect(screen.queryByText(/could not be loaded/)).not.toBeInTheDocument();
+  });
+
+  it('offers no other try for an order that is not there', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse({}, 404));
+    renderList(`/order-history/${completedId}`);
+    await screen.findByText('This sales order could not be found.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
   it('shows preferences in canonical order followed by the note', async () => {
@@ -618,7 +632,7 @@ describe('Order History pages', () => {
     );
     expect(
       screen.getByText(
-        'Cash back for this void: ₱120.00 payment, ₱10.00 tip. Change of ₱30.00 was owed when the order was paid. This older record does not say if it was still owed at the void.',
+        'Cash back for this void: ₱120.00 payment, ₱10.00 tip. Change of ₱30.00 was owed too. This older record does not say if the customer already got it.',
       ),
     ).toBeInTheDocument();
   });
@@ -667,7 +681,7 @@ describe('Order History pages', () => {
     expect(settled).toHaveTextContent('In the cash back');
     expect(
       screen.getByText(
-        'Cash back for this void: ₱160.00 (₱120.00 payment, ₱10.00 tip, ₱30.00 change still owed). Hand it back once.',
+        'Cash back for this void: ₱160.00 (₱120.00 payment, ₱10.00 tip, ₱30.00 change still owed). Hand it back once, if this was not done yet.',
       ),
     ).toBeInTheDocument();
   });
@@ -735,7 +749,7 @@ describe('Order History pages', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Cash back for this void: ₱130.00 (₱120.00 payment, ₱10.00 tip). Hand it back once.',
+        'Cash back for this void: ₱130.00 (₱120.00 payment, ₱10.00 tip). Hand it back once, if this was not done yet.',
       ),
     ).toBeInTheDocument();
   });

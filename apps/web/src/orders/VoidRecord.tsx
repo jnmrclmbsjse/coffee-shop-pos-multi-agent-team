@@ -51,9 +51,9 @@ export function CashBack({
       <p>
         <strong>
           {totalCents === null
-            ? `Cash back for this void: ${named}. Change of ${formatMoney(changeOwedCents)} was owed when the order was paid. This older record does not say if it was still owed at the void.`
+            ? `Cash back for this void: ${named}. Change of ${formatMoney(changeOwedCents)} was owed too. This older record does not say if the customer already got it.`
             : totalCents > 0
-              ? `Cash back for this void: ${formatMoney(totalCents)} (${named}). Hand it back once.`
+              ? `Cash back for this void: ${formatMoney(totalCents)} (${named}). Hand it back once, if this was not done yet.`
               : 'No cash back for this void.'}
         </strong>
       </p>
