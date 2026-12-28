@@ -166,7 +166,7 @@ async function signInAsStaff(page: Page): Promise<void> {
 
 async function openTakeOrder(page: Page): Promise<void> {
   await page.goto('/pos/order');
-  await expect(page.getByRole('heading', { name: 'Take order' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Take order', level: 1 })).toBeVisible();
 }
 
 async function signInAndOpenTakeOrder(page: Page): Promise<void> {
@@ -265,7 +265,7 @@ test.describe('Access and business day', () => {
     await signInAndOpenTakeOrder(page);
 
     await expect(
-      page.getByRole('heading', { name: 'Take order' }),
+      page.getByRole('heading', { name: 'Take order', level: 1 }),
     ).toBeVisible();
     await expect(currentOrder(page)).toContainText('New order');
     await expect(currentOrder(page).getByText('Order is empty')).toBeVisible();
@@ -548,7 +548,7 @@ test.describe('Catalog rendering and availability', () => {
         ).toBeVisible();
         // The product table is paged, so narrow it to this run's product first.
         await adminPage
-          .getByRole('searchbox', { name: 'Search product name' })
+          .getByPlaceholder('Search product name')
           .fill(catalog.products.tiny.name);
         await expect(
           adminPage
@@ -1445,7 +1445,7 @@ test.describe('Idempotency', () => {
     await sizeButton(page, catalog.products.espresso.name, 'Regular').click();
     await page.waitForTimeout(1_000);
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Take order' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Take order', level: 1 })).toBeVisible();
 
     // The in-flight save was recorded once, as order #1, and is resumable.
     await expect.poll(() => readOrders().length).toBe(1);

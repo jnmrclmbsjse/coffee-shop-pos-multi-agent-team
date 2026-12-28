@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cents,
@@ -128,6 +128,26 @@ describe('daily inventory report page', () => {
         expect.stringContaining(`/daily-inventory?date=${businessDate}`),
       ),
     );
+  });
+
+  it('CupsLink_ForADayWithoutCounts_LandsOnTheExplanation', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        dailyReport({
+          hasInventoryInformation: false,
+          hasSales: false,
+          reconciliation: [],
+        }),
+      ),
+    );
+    renderPage('?date=2026-07-26#cup-gaps');
+
+    const heading = await screen.findByRole('heading', {
+      name: 'Nothing was counted or sold on this day',
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.queryByText(/Gaps in cups/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('shows both phases of session notes, attributed, marking corrections', async () => {
@@ -322,26 +342,305 @@ describe('daily inventory report page', () => {
     renderPage();
 
     const table = await screen.findByRole('table', {
-      name: /Cup and lid counts for July 26, 2026/,
+      name: /Cup and lid counts for 26 Jul 2026/,
     });
     const rows = within(table).getAllByRole('row');
 
-    expect(within(rows[2]!).getAllByText('0')).toHaveLength(3);
-    expect(within(rows[2]!).getByText('Even')).toBeInTheDocument();
+    expect(within(rows[1]!).getAllByText('0')).toHaveLength(3);
+    expect(within(rows[1]!).getByText('Even')).toBeInTheDocument();
     expect(
-      within(rows[3]!).getByLabelText(/opening count not submitted/),
+      within(rows[2]!).getByLabelText(/opening count not submitted/),
     ).toHaveTextContent('Unavailable');
     expect(
-      within(rows[3]!).getByLabelText(/expected closing cannot be calculated/),
+      within(rows[2]!).getByLabelText(/expected closing cannot be calculated/),
     ).toHaveTextContent('Unavailable');
     expect(
-      within(rows[4]!).getByLabelText(/closing count not submitted/),
+      within(rows[3]!).getByLabelText(/closing count not submitted/),
     ).toHaveTextContent('Unavailable');
     expect(
-      within(rows[5]!).getAllByText('Unavailable'),
+      within(rows[4]!).getAllByText('Unavailable'),
     ).toHaveLength(4);
-    expect(within(rows[3]!).queryByText('0')).not.toBeInTheDocument();
+    expect(within(rows[2]!).queryByText('0')).not.toBeInTheDocument();
     expect(screen.getByText(/It is not the same as a count of zero/)).toBeInTheDocument();
+  });
+
+  it('ReportDay_IsInTheAddressAndFollowsIt', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(dailyReport()));
+    function Address() {
+      return <output>{useLocation().search}</output>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/reports/daily-inventory?date=2026-07-20']}>
+        <Link to="/reports/daily-inventory">Menu</Link>
+        <DailyInventoryReportPage />
+        <Address />
+      </MemoryRouter>,
+    );
+    const day = screen.getByLabelText('Business date');
+    expect(day).toHaveValue('2026-07-20');
+    fireEvent.change(day, { target: { value: '2026-07-21' } });
+    expect(document.querySelector('output')).toHaveTextContent('?date=2026-07-21');
+    fireEvent.click(screen.getByRole('link', { name: 'Menu' }));
+    expect(day).toHaveValue('2026-07-26');
+    await waitFor(() =>
+      expect(String(fetchMock.mock.calls.at(-1)![0])).toContain('2026-07-26'),
+    );
+  });
+
+  it.each([
+    ['nowhere', null, true],
+    ['for an item', 4, false],
+  ])(
+    'RestockCount_WithStorageCounted_SaysWhenItIsTheCounterOnly (%s)',
+    async (_where, storageQuarters, says) => {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse(
+          dailyReport({
+            restock: {
+              ...dailyReport().restock,
+              rows: [restockRow({ storageQuarters })],
+            },
+          }),
+        ),
+      );
+      renderPage();
+      await screen.findByRole('table', { name: /Items below their restock/ });
+      const note = screen.queryByText(
+        'Storage was not counted separately.', { exact: false },
+      );
+      expect(Boolean(note)).toBe(says);
+    },
+  );
+
+  describe('once cups and lids are counted in two places', () => {
+    const full = { counterQty: 40, storageQty: 100, totalQty: 140 };
+    const half = { counterQty: 30, storageQty: null, totalQty: null };
+    const both = (
+      overrides: Partial<DailyInventoryReport['reconciliation'][number]>,
+    ) =>
+      reconciliationRow({
+        basis: 'COUNTER_AND_STORAGE',
+        openingCount: full,
+        closingCount: { counterQty: 20, storageQty: 100, totalQty: 120 },
+        startingPoint: { qty: 140, phase: 'open', businessDate: '2026-07-26' },
+        openingQty: 140,
+        deliveriesQty: 0,
+        wastageQty: 0,
+        soldQty: 18,
+        expectedQty: 122,
+        actualQty: 120,
+        varianceQty: -2,
+        ...overrides,
+      });
+
+    async function cellsOf(
+      row: DailyInventoryReport['reconciliation'][number],
+    ) {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse(dailyReport({ reconciliation: [row] })),
+      );
+      renderPage();
+      const table = await screen.findByRole('table', {
+        name: /Cup and lid counts/,
+      });
+      const cell = (label: string) =>
+        table.querySelector(`tbody [data-label="${label}"]`)!;
+      return cell;
+    }
+
+    it('CupReport_WithFullCounts_ShowsBothPlacesAndTheTotal', async () => {
+      const cell = await cellsOf(both({}));
+      expect(cell('Opening')).toHaveTextContent(
+        /^140 ?Counter 40 · Storage 100$/,
+      );
+      expect(cell('Actual closing')).toHaveTextContent(
+        /^120 ?Counter 20 · Storage 100$/,
+      );
+      expect(cell('Expected closing')).toHaveTextContent(/^122$/);
+      expect(
+        screen.getByText(/Expected closing is the starting total plus deliveries/),
+      ).toBeInTheDocument();
+    });
+
+    it('CupReport_StartingFromAnEarlierCount_NamesIt', async () => {
+      const cell = await cellsOf(
+        both({
+          openingCount: half,
+          openingQty: null,
+          startingPoint: { qty: 150, phase: 'close', businessDate: '2026-07-24' },
+          expectedQty: 132,
+          varianceQty: -12,
+        }),
+      );
+      expect(cell('Opening')).toHaveTextContent(
+        /^Half counted ?Counter 30 · Storage not counted$/,
+      );
+      expect(cell('Expected closing')).toHaveTextContent(
+        /^132 ?From 150, closing count of 24 Jul 2026$/,
+      );
+    });
+
+    it('CupReport_WithoutAFullCount_SaysWhatIsMissing', async () => {
+      const cell = await cellsOf(
+        both({
+          openingCount: half,
+          openingQty: null,
+          startingPoint: null,
+          expectedQty: null,
+          closingCount: { counterQty: null, storageQty: 60, totalQty: null },
+          actualQty: null,
+          varianceQty: null,
+        }),
+      );
+      expect(cell('Expected closing')).toHaveTextContent(/^No full count yet$/);
+      expect(cell('Actual closing')).toHaveTextContent(
+        /^Half counted ?Counter not counted · Storage 60$/,
+      );
+      expect(cell('Variance')).toHaveTextContent(/^Needs counter and storage$/);
+    });
+
+    it('CupReport_WithOnlyTheStartMissing_AsksForAnEarlierFullCount', async () => {
+      const cell = await cellsOf(
+        both({
+          openingCount: half,
+          openingQty: null,
+          startingPoint: null,
+          expectedQty: null,
+          varianceQty: null,
+        }),
+      );
+      expect(cell('Actual closing')).toHaveTextContent(/^120/);
+      expect(cell('Variance')).toHaveTextContent(
+        /^Needs an earlier full count$/,
+      );
+    });
+
+    it('CupReport_OnAStorageDay_ExplainsTheWordsItShows', async () => {
+      const cell = await cellsOf(
+        both({
+          openingCount: null,
+          openingQty: null,
+          startingPoint: null,
+          expectedQty: null,
+          closingCount: null,
+          actualQty: null,
+          varianceQty: null,
+        }),
+      );
+      expect(cell('Opening')).toHaveTextContent(/^Not counted$/);
+      expect(cell('Expected closing')).toHaveTextContent(/^No full count yet$/);
+      expect(cell('Actual closing')).toHaveTextContent(/^Not counted$/);
+      expect(cell('Variance')).toHaveTextContent(/^Needs counter and storage$/);
+      const note = document.querySelector('.report-footnote')!;
+      for (const words of ['Not counted', 'Half counted', 'No full count yet']) {
+        expect(within(note as HTMLElement).getByText(words)).toBeVisible();
+      }
+      expect(note).not.toHaveTextContent('Unavailable');
+    });
+
+    it('CupReport_BeforeStorageWasCounted_KeepsTheOldWords', async () => {
+      const cell = await cellsOf(
+        reconciliationRow({
+          basis: 'COUNTER_ONLY',
+          openingCount: { counterQty: 12, storageQty: null, totalQty: null },
+          closingCount: { counterQty: 0, storageQty: null, totalQty: null },
+        }),
+      );
+      expect(cell('Opening')).toHaveTextContent(/^12$/);
+      expect(cell('Actual closing')).toHaveTextContent(/^0$/);
+      expect(
+        screen.getByText(/Expected closing is opening plus deliveries/),
+      ).toBeInTheDocument();
+    });
+
+    it('CupReport_WhenTheSavedClosingDiffers_ShowsNoPlaces', async () => {
+      // The day closed with 120. A count that says otherwise is not its parts.
+      const cell = await cellsOf(
+        both({ closingCount: { counterQty: 25, storageQty: 100, totalQty: 125 } }),
+      );
+      expect(cell('Actual closing')).toHaveTextContent(/^120$/);
+    });
+
+    it('CupReport_WhenTheDayClosedWithoutAFullCount_ExplainsUnavailable', async () => {
+      // Both places were counted only after the day had closed.
+      const cell = await cellsOf(both({ actualQty: null, varianceQty: null }));
+      expect(cell('Actual closing')).toHaveTextContent(/^Unavailable$/);
+      expect(cell('Variance')).toHaveTextContent(/^Unavailable$/);
+      expect(document.querySelector('.report-footnote')).toHaveTextContent(
+        'Unavailable means that the day was closed without a full count.',
+      );
+    });
+  });
+
+  it('RestockCount_WithStorage_ShowsTotalAndPlaces', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        dailyReport({
+          restock: {
+            ...dailyReport().restock,
+            rows: [
+              restockRow({
+                inventoryItemId: 'milk',
+                itemName: 'Milk',
+                quantity: 3,
+                storageQuarters: 8,
+                countedByPack: true,
+                packName: 'case',
+                totalQuantity: 27,
+              }),
+              restockRow({
+                inventoryItemId: 'straws',
+                itemName: 'Straws',
+                quantity: 5,
+                storageQuarters: 9,
+                countedByPack: true,
+                totalQuantity: null,
+              }),
+              restockRow({
+                inventoryItemId: 'napkins',
+                itemName: 'Napkins',
+                quantity: 7,
+                storageQuarters: null,
+                totalQuantity: null,
+              }),
+              restockRow({
+                inventoryItemId: 'syrup',
+                itemName: 'Syrup',
+                countMethod: CountMethod.LEVEL,
+                quantity: null,
+                level: StockLevel.HALF,
+                par: null,
+                parLevel: StockLevel.FULL,
+                storageQuarters: 5,
+                countedByPack: true,
+                packName: 'bottle',
+              }),
+            ],
+          },
+        }),
+      ),
+    );
+    renderPage();
+    const table = await screen.findByRole('table', {
+      name: /Items below their restock threshold/,
+    });
+    const counted = (name: RegExp) =>
+      within(table)
+        .getByRole('row', { name })
+        .querySelector('[data-label="Counted amount"]')!;
+    expect(counted(/Milk/)).toHaveTextContent(
+      /^27 ?Counter 3 · Storage 2 cases$/,
+    );
+    // Without a size there is no total, so no number stands alone.
+    expect(counted(/Straws/)).toHaveTextContent(
+      /^Counter 5 · Storage 2¼ packs$/,
+    );
+    expect(counted(/Napkins/)).toHaveTextContent(
+      /^Counter 7 · Storage not counted$/,
+    );
+    expect(counted(/Syrup/)).toHaveTextContent(
+      /^Half ?Storage 1¼ bottles$/,
+    );
   });
 
   it('shows quantity, level, par-less, urgency, and count provenance restock states', async () => {
@@ -383,12 +682,12 @@ describe('daily inventory report page', () => {
     renderPage();
 
     expect(
-      await screen.findByText(/uses the closing count submitted on July 26, 2026 at 9:42 PM/),
+      await screen.findByText(/uses the closing count submitted on 26 Jul 2026, 9:42 PM/),
     ).toBeInTheDocument();
     const table = screen.getByRole('table', { name: /Items below their restock threshold/ });
     const oatRow = within(table).getByRole('row', { name: /Oat milk/ });
     const levelRow = within(table).getByRole('row', { name: /Chocolate powder/ });
-    expect(oatRow).toHaveTextContent('Oat milkCritical2UnavailableUrgent');
+    expect(oatRow).toHaveTextContent('Oat milk Critical2UnavailableUrgent');
     expect(levelRow).toHaveTextContent('Chocolate powderHalfUnavailableBelow par');
     expect(within(levelRow).getByText('Half')).toHaveClass('restock-level');
     expect(within(table).getAllByText('Unavailable')).toHaveLength(2);
@@ -424,7 +723,7 @@ describe('daily inventory report page', () => {
       name: /Items below their restock threshold/,
     });
     const row = within(table).getByRole('row', { name: /Ceremonial matcha/ });
-    expect(row).toHaveTextContent('Ceremonial matchaCriticalQuarterFullLow');
+    expect(row).toHaveTextContent('Ceremonial matcha CriticalQuarterFullLow');
     expect(within(table).queryByText('Unavailable')).not.toBeInTheDocument();
   });
 
@@ -573,7 +872,7 @@ describe('daily inventory report page', () => {
 
     expect(await screen.findByText(title)).toBeInTheDocument();
     expect(screen.getByText(/was opened, but it has no counts/)).toHaveTextContent(
-      'The business day for July 26, 2026 at UCM Coffee Studio was opened',
+      'The business day for 26 Jul 2026 at UCM Coffee Studio was opened',
     );
     // The estimates, or that they could not be saved.
     expect(screen.getByText('Ingredients')).toBeInTheDocument();
@@ -609,7 +908,7 @@ describe('daily inventory report page', () => {
 
     expect(await screen.findByText('Business day not opened')).toBeInTheDocument();
     expect(screen.getByText(/No business day was opened/)).toHaveTextContent(
-      'No business day was opened for July 26, 2026 at UCM Coffee Studio',
+      'No business day was opened for 26 Jul 2026 at UCM Coffee Studio',
     );
     expect(screen.queryByText('Ingredients')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
@@ -630,14 +929,14 @@ describe('daily inventory report page', () => {
     await user.clear(input);
     await user.type(input, '2026-07-27');
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Loading July 27, 2026');
-    expect(screen.getByText('July 26, 2026 · UCM Coffee Studio')).toBeInTheDocument();
-    expect(screen.getByText('Nothing needs restocking').closest('.reporting-content'))
+    expect(await screen.findByText('Updating…')).toBeInTheDocument();
+    expect(screen.getByText('26 Jul 2026 · UCM Coffee Studio')).toBeInTheDocument();
+    expect(screen.getByText('Nothing needs restocking').closest('.report-content'))
       .toHaveAttribute('aria-busy', 'true');
 
     resolveNext?.(jsonResponse(dailyReport({ businessDate: '2026-07-27' })));
     await waitFor(() =>
-      expect(screen.getByText('July 27, 2026 · UCM Coffee Studio')).toBeInTheDocument(),
+      expect(screen.getByText('27 Jul 2026 · UCM Coffee Studio')).toBeInTheDocument(),
     );
   });
 });

@@ -22,6 +22,7 @@ import {
   seedOrderCatalog,
   type SeededOrderCatalog,
 } from './fixtures/take-order';
+import { expectSignedInAs } from './fixtures/pos-menu';
 import { shopToday } from './fixtures/reporting-seed';
 
 /**
@@ -239,10 +240,6 @@ function cashierCard(page: Page, displayName: string): Locator {
   return page.locator('.cashier-card').filter({ hasText: displayName });
 }
 
-function shellClear(page: Page): Locator {
-  return page.locator('.cashier-shell-clear');
-}
-
 function keypad(page: Page): Locator {
   return page.locator('.cashier-keypad');
 }
@@ -297,11 +294,6 @@ async function expectNoActiveCashier(page: Page): Promise<void> {
   expect(await serverActiveCashier(page)).toBeNull();
 }
 
-/** Who the POS shell says is signed in — the account, not the cashier. */
-function signedInAs(page: Page, displayName: string): Locator {
-  return page.getByText(`Signed in as ${displayName}`);
-}
-
 // ---- admin staff-page helpers ---------------------------------------------
 
 async function gotoStaffRow(page: Page, member: StaffMemberPayload): Promise<void> {
@@ -313,15 +305,26 @@ async function gotoStaffRow(page: Page, member: StaffMemberPayload): Promise<voi
   ).toHaveCount(1);
 }
 
+/** Open a row's "More" menu and return one of its actions. */
+async function rowAction(
+  page: Page,
+  member: StaffMemberPayload,
+  action: string,
+): Promise<Locator> {
+  await page
+    .getByRole('button', {
+      name: `More actions for ${member.displayName}`,
+      exact: true,
+    })
+    .click();
+  return page.getByRole('menuitem', { name: action });
+}
+
 async function openAccountDialog(
   page: Page,
   member: StaffMemberPayload,
 ): Promise<void> {
-  await page
-    .getByRole('button', {
-      name: `Create login account for ${member.displayName}`,
-    })
-    .click();
+  await (await rowAction(page, member, 'Create login account')).click();
   await expect(
     dialog(page).getByRole('heading', { name: 'Create login account' }),
   ).toBeVisible();
@@ -414,7 +417,7 @@ test('provisioning: an admin creates an account from the staff page and the new 
   const staffContext = await browser.newContext();
   const staffPage = await staffContext.newPage();
   await staffSignIn(staffPage, username, password);
-  await expect(signedInAs(staffPage, member.displayName)).toBeVisible();
+  await expectSignedInAs(staffPage, member.displayName);
   await staffContext.close();
 });
 
@@ -542,7 +545,7 @@ test('provisioning: a PIN that is not exactly 4 digits is refused and creates no
     dialog(page).getByRole('heading', { name: 'Login account created' }),
   ).toBeVisible();
   await expect(
-    dialog(page).locator('.staff-account-success dl > div').filter({
+    dialog(page).locator('.staff-window-result dl > div').filter({
       hasText: 'PIN set',
     }),
   ).toContainText('No');
@@ -613,7 +616,7 @@ test('provisioning: a username differing only by case is refused, and the one ac
   const staffContext = await browser.newContext();
   const staffPage = await staffContext.newPage();
   await staffSignIn(staffPage, username.toUpperCase(), password);
-  await expect(signedInAs(staffPage, jane.displayName)).toBeVisible();
+  await expectSignedInAs(staffPage, jane.displayName);
   await expectActiveCashier(staffPage, jane);
   await staffContext.close();
 });
@@ -628,18 +631,10 @@ test('provisioning: an inactive roster member cannot be given an account', async
   await signInAsAdmin(page);
   await gotoStaffRow(page, member);
 
-  // The affordance is replaced by an explanation rather than silently missing.
-  // Scoped to this member's row — the roster keeps every inactive member every
-  // run of this suite ever created, so the message is on the page many times.
-  const row = page
-    .locator('.staff-table tbody tr')
-    .filter({ hasText: member.displayName });
-  await expect(
-    row.getByRole('button', {
-      name: `Create login account for ${member.displayName}`,
-    }),
-  ).toHaveCount(0);
-  await expect(row.getByText('Activate staff to create an account')).toBeVisible();
+  // The action is there but off, and says why, rather than silently missing.
+  const create = await rowAction(page, member, 'Create login account');
+  await expect(create).toBeDisabled();
+  await expect(create).toContainText('Activate staff to create an account');
 
   // The rule is enforced by the server, not only by the hidden button.
   const response = await createAccountRequest(member.id, {
@@ -692,10 +687,10 @@ test('provisioning: a roster member with an account cannot be given a second one
   const row = page.locator('.staff-table tbody tr').filter({ hasText: member.displayName });
   await expect(row).toContainText(`Account: ${first}`);
   await expect(
-    row.getByRole('button', { name: `Replace password or PIN for ${member.displayName}` }),
+    await rowAction(page, member, 'Replace password or PIN'),
   ).toBeVisible();
   await expect(
-    row.getByRole('button', { name: `Create login account for ${member.displayName}` }),
+    page.getByRole('menuitem', { name: 'Create login account' }),
   ).toHaveCount(0);
   expect(readAccountsByUsername(second)).toHaveLength(0);
   expect(readStaffMemberLink(member.id).userId).toBe(firstAccount.id);
@@ -740,7 +735,7 @@ test('privilege separation: a created staff account cannot reach an admin-only a
   const session = await page.request.get(`${API_BASE_URL}/auth/session`);
   expect(session.ok()).toBe(true);
   expect((await session.json()).user.role).toBe('STAFF');
-  await expect(signedInAs(page, member.displayName)).toBeVisible();
+  await expectSignedInAs(page, member.displayName);
 });
 
 // ---------------------------------------------------------------------------
@@ -761,7 +756,7 @@ test('default cashier: a linked active member becomes the cashier at sign-in wit
 
   await staffSignIn(page, username, password);
 
-  await expect(signedInAs(page, member.displayName)).toBeVisible();
+  await expectSignedInAs(page, member.displayName);
   await expectActiveCashier(page, member);
   await expect(dialog(page)).toHaveCount(0);
   await expect(keypad(page)).toHaveCount(0);
@@ -882,7 +877,7 @@ test('switching: staff can switch from the default cashier without changing the 
   await expectActiveCashier(page, colleague);
   // The identity in the shell, not just the cashier chip: the switch must not
   // have changed who is signed in.
-  await expect(signedInAs(page, member.displayName)).toBeVisible();
+  await expectSignedInAs(page, member.displayName);
   const session = await page.request.get(`${API_BASE_URL}/auth/session`);
   expect((await session.json()).user.username).toBe(username);
 });
@@ -938,10 +933,11 @@ test('clearing: the cashier can be cleared without signing the account out', asy
   await staffSignIn(page, username, 'clear-pass');
   await expectActiveCashier(page, member);
 
-  await shellClear(page).click();
+  await openPicker(page);
+  await dialog(page).getByRole('button', { name: 'Clear selection' }).click();
   await expectNoActiveCashier(page);
 
-  await expect(signedInAs(page, member.displayName)).toBeVisible();
+  await expectSignedInAs(page, member.displayName);
   await expect(page).toHaveURL(/\/pos(\/order)?$/);
   // The picker remains available after clearing.
   await openPicker(page);

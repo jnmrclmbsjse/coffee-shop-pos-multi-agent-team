@@ -129,19 +129,25 @@ async function signInAsAdmin(page: Page): Promise<void> {
 
 async function goToCategories(page: Page): Promise<void> {
   await page.goto('/inventory');
-  await page.getByRole('tab', { name: 'Categories' }).click();
+  await page.getByRole('button', { name: 'Categories', exact: true }).click();
   await expect(page.locator('.inventory-categories-table')).toBeVisible();
 }
 
 /**
- * Reload the inventory page and return to the Categories tab. The tab selection
- * is component state, so a reload always lands back on the default Stock-items
- * tab — category assertions after a reload must re-open Categories first.
+ * Reload the inventory page. The tab is in the address, so Categories is still
+ * open afterwards.
  */
 async function reloadCategories(page: Page): Promise<void> {
   await page.reload();
-  await page.getByRole('tab', { name: 'Categories' }).click();
   await expect(page.locator('.inventory-categories-table')).toBeVisible();
+}
+
+/** Every permanent delete asks first, in a window over the page. */
+async function confirmDelete(page: Page, action: string): Promise<void> {
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: action })
+    .click();
 }
 
 /** The item-list filter controls are wrapped selects exposed as comboboxes. */
@@ -303,9 +309,9 @@ test.describe('Inventory management (story #55)', () => {
     await createCategory(page, name, { active: true });
 
     const row = categoryRow(page, name);
-    // Columns: name, sort weight (numeric), item count (0 for a new category),
+    // Columns: name, sort number, item count (0 for a new category),
     // and an Active status.
-    await expect(row.locator('td[data-label="Sort weight"]')).toHaveText(/\d+/);
+    await expect(row.locator('td[data-label="Sort number"]')).toHaveText(/\d+/);
     await expect(row.locator('td[data-label="Items"]')).toHaveText('0');
     await expect(row.getByText('Active', { exact: true })).toBeVisible();
 
@@ -352,16 +358,19 @@ test.describe('Inventory management (story #55)', () => {
     await goToCategories(page);
     await editCategory(page, empty);
     await page.getByRole('button', { name: 'Delete category' }).click();
+    await confirmDelete(page, 'Delete category');
     await expect(categoryRow(page, empty)).toHaveCount(0);
 
     // Non-empty category is blocked with a visible explanation in the dialog.
     await editCategory(page, nonEmpty);
     await page.getByRole('button', { name: 'Delete category' }).click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('alert')).toContainText(/contains stock items/i);
+    await confirmDelete(page, 'Delete category');
+    const confirm = page.getByRole('alertdialog');
+    await expect(confirm.getByRole('alert')).toContainText(/contains stock items/i);
 
     // Category and its item are unchanged.
-    await page.getByRole('button', { name: 'Close category editor' }).click();
+    await confirm.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await expect(categoryRow(page, nonEmpty)).toBeVisible();
     await expect(
       categoryRow(page, nonEmpty).locator('td[data-label="Items"]'),
@@ -473,6 +482,7 @@ test.describe('Inventory management (story #55)', () => {
     // Delete: removing the item returns `to` to 0.
     await openItemEditor(page, item);
     await page.getByRole('button', { name: 'Delete stock item' }).click();
+    await confirmDelete(page, 'Delete stock item');
     await expect(page).toHaveURL(/\/inventory$/);
     await goToCategories(page);
     await expect(
@@ -712,6 +722,7 @@ test.describe('Inventory management (story #55)', () => {
     await createItem(page, { category, name: disposable });
     await openItemEditor(page, disposable);
     await page.getByRole('button', { name: 'Delete stock item' }).click();
+    await confirmDelete(page, 'Delete stock item');
     await expect(page).toHaveURL(/\/inventory$/);
     await expect(itemRow(page, disposable)).toHaveCount(0);
 
@@ -720,6 +731,7 @@ test.describe('Inventory management (story #55)', () => {
     await page.goto(`/inventory/items/${referenced.id}/edit`);
     await expect(page.locator('#inventory-item-name')).toHaveValue(referenced.name);
     await page.getByRole('button', { name: 'Delete stock item' }).click();
+    await confirmDelete(page, 'Delete stock item');
 
     // A clear explanation is shown and the item is unchanged (still editable).
     await expect(page.getByRole('alert')).toContainText(

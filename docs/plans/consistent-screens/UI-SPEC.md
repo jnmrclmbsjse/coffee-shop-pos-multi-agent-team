@@ -1,11 +1,11 @@
 # UI-SPEC: consistent admin screens and an iPad-first POS
 
-Created: 27 Dec 2026 · Updated: 27 Dec 2026 · Verified against: `origin/master` at `797955d`
+Created: 27 Dec 2026 · Updated: 28 Dec 2026 · Verified against: `origin/master` at `fa78531`; Admin behaviour and Admin pages against `feat/admin-pages`
 Status: draft, for review with [PLAN.md](PLAN.md)
 
 - **Design source:** the design audit of 27 Dec 2026 ([report](../../design/audit-2026-12-27/design-audit.html)) and the two previews in [preview/](preview/). The previews are pictures with sample data, not app code. Every size below was read from the rendered previews or the running app.
 - **People:** the project has no recorded personas. This contract uses three roles: cashier, shift lead, owner.
-- **Screens it covers in detail:** Take Order, Schedule. Every other screen follows "Shared parts".
+- **Screens it covers in detail:** Take Order, Schedule. Every other screen follows "Shared parts" and "Admin behaviour".
 - **Tokens:** `apps/web/src/styles.css` is the shipped truth. Use the token, never the raw value.
 
 ## Shared parts
@@ -37,11 +37,120 @@ Short records (one screen or less) open in a window. Long ones (product, invento
 | Group | Links |
 | --- | --- |
 | Sales | Dashboard, Order History, Reports |
-| Menu and stock | Categories, Products, Inventory |
+| Menu and stock | Categories, Products, Inventory, Buy list, Deliveries |
 | Team | Staff, Schedule, Compensation |
 | Money | Journal |
 
 Link names do not change. Every link has its own icon.
+
+### Admin behaviour
+
+| Part | Rule |
+| --- | --- |
+| Table wider than its card | The line "Swipe the table left to see more." above the table, which becomes "End of the table. Swipe right to go back." at the end and keeps its place, a shadow on the cut edge until the end is reached, and the last column (row actions or Details) fixed at the right edge. It follows the real width, so it also changes after a resize. The page itself never scrolls sideways. |
+| Columns that fold | Columns marked `foldable` move into Details while the table is too wide, and come back when it fits. Order History folds Tip and Change owed. |
+| Rows as cards | A stacked table turns each row into a card with the heading beside each value: at 760px and below, or at 900px and below when it is `stacked="tablet"` (Staff). The parts keep their table roles for a screen reader. |
+| Amount in a table | Close to the start of the row, before long text, so it is seen without a swipe. |
+| Saving in a window | Fields cannot change while a save runs, and Esc, ✕ and a second send do nothing. After a refusal, focus goes to the refused field, or back to where it was. |
+| Saving on a page | The fields of a product and of an inventory item cannot change while the save runs. After a save or a delete on its own page, the list opens and says it once: "Spanish Latte was saved." A reload does not repeat it. Leaving during the save asks first, and its answer does not move a person who left. |
+| Leaving with changes | Product, inventory item, Schedule and Journal Bulk add ask before typed work is lost. A good save asks nothing. While a save or a delete runs, the question names which of the two is not finished. Back between two Journal addresses asks too. |
+| Address | Tabs, report dates, the day of the daily inventory report, Compensation dates, the Journal ledger, and the search and filters of Order History and Products are in the address. Save and Cancel on a product return to the same search. A new product returns to the full list, so it is always in view. When a link, Back or Forward opens the same page again, the page follows the address. |
+| Dates to choose | Always "From" and "To". Wrong order: "The To date must be on or after the From date." |
+| No result | A filter that matches nothing says so and offers to clear it. An empty list says what will fill it. |
+| Required field | A star on the label and `aria-required` on the control. The error says what to enter: "Enter a product name." |
+| Amount field | 44px touch target, the ₱ inside the box, one focus ring around both. |
+
+### Admin pages
+
+| Page | Contract |
+| --- | --- |
+| Dashboard | A page of widgets. See [Dashboard widgets](#dashboard-widgets). Two business days on one date are two bars and two rows. |
+| Order History | "No orders match" with "Clear filters" when filtered, "No sales orders" when there are none. Rows per page sits beside the page buttons. |
+| Products, Categories | The setting that shows a product or category on the POS is called "On the menu". Its values stay Active and Inactive. The place of a category in the order is its "Sort number", here and in Inventory. |
+| Inventory item | "Sizes and storage" sits between Item details and Item settings. It saves with the item. |
+| Recipe | Its own card under the product, with its own Save button. Leaving asks about the product, the recipe or both. "Save product" with an unsaved recipe asks in a window. |
+| Buy list | The page of the owner for what staff see under Buy on Restock. Loading, failed and empty use the shared parts. |
+| Deliveries | Own page and menu link, truck icon. Notices use the shared notice. |
+| Staff | Status is a switch with its word beside it. Username and Password are marked as required. |
+| Password and PIN | One Show button per field. Showing one hides the other. The button says "Save password or PIN". Before the save, the window says that a new password or PIN signs out the tills that use the account, at their next action. After the save, it says so again. No text says "credentials". |
+| Government ID | Shows the last characters only. Change then Save with nothing typed keeps the number. "Remove" clears it when the window is saved, says so first, and can be undone until then. |
+| Compensation | The three tabs share their dates. A link, Back or Forward to this page sets the dates again and clears the chosen person. On the same tab, a window that is open stays, with what was typed. When Back or Forward changes the tab, the window closes. A save or delete that was still running then reports its result above the tab that is open. Payslip dates look like every other date. The button is "Download payslip". |
+| Salary taken from the drawer | A card between the tabs and the filters, on all three tabs, with an amber border while something waits. The note on a payslip stays out of its picture. |
+| Journal | One ledger at a time, with Activity and Bulk add tabs. A suggestion is marked as suggested until it is saved. The balance changes only when a deposit or withdrawal is saved. "Refresh list" in Bulk add also reads the ledger again. A refresh that fails keeps the rows and the typed amounts. A row that was not typed over follows a new suggestion. |
+| GCash in the Journal | Bulk add shows the total to move at the top with what it leaves out, and only the total in the bar that stays on the screen. The reminder of a withdrawal stays above the ledgers until "Done". |
+| Gaps in cups and lids | A card after the cup report of the day. Gaps come first, then counts that were changed or half done. Items without a gap are only counted. |
+| Level pictures | On owner pages the drawing always stands beside its word. In the Inventory list a target sits under its label, so those rows are taller. |
+| Reports | The title is "Reports" on every tab. The dates stay in the address. |
+
+### Dashboard widgets
+
+The page answers three questions in this order: how is the day going, what needs the owner, and where to go next. The order is the same at every width, for the eye, the keyboard and a screen reader.
+
+| Widget | Shows | Goes to |
+| --- | --- | --- |
+| 1. Trading day | "Current trading day" or "Latest closed trading day", Open or Closed, the business date, then gross sales (largest), completed orders, cash sales, online sales, average order value and cash tips | "Open report": Reports from and to the business date, at Daily reconciliation |
+| 2. Needs your attention | One cell for each alert, most serious first: Cash, Cups and lids, Buy, Payday, Salary, Journal. No alert, no cell | The place that each alert names. Cash: Reports for the 7 days of the alert, at Daily reconciliation. Cups and lids: Daily inventory of the first gap's day, at "Gaps in cups and lids" |
+| 3. Sales trend | Cash and online bars for the trading days in the last 14 dates, and the same numbers as a table under "Read sales values" | "Open report": Reports for the last 14 dates, at Daily reconciliation |
+| 4. Top base products | Five products of the last 14 dates with quantity, revenue and a bar, variants combined | "Open report": Reports for the last 14 dates, at Product sales |
+
+For a screen reader, the four "Open report" links end in their own widget: "Open report: Cash", "Open report: Top base products".
+
+The widgets follow the room beside the menu, not the width of the browser, because the menu can be closed.
+
+| Room beside the menu | For example | Trading day | Attention | Trend and products |
+| --- | --- | --- | --- | --- |
+| More than 836 | Browser at 1440 or 1180, menu open or closed | Six figures in one row, gross sales wider | Three cells in a row | Side by side, same height; the chart fills it |
+| 761 to 836 | Browser at 1080, menu open | Two rows of three | Three cells in a row | Side by side, same height |
+| 760 or less | Browser at 820, menu open or closed | Two rows of three | Two cells in a row | One above the other |
+| Browser at 760 or less, menu at the bottom | 375 | Three rows of two | One cell in a row | One above the other |
+
+At 1180 × 820 and at 1080 × 810 the six figures, the attention heading and the first row of alerts are visible without scrolling. The owner never has to scroll to learn that something needs him. All amounts in one row line up, and two amounts such as ₱123,456.00 fit beside each other. A long product name goes on to a next line and is never cut off.
+
+Three to a row: four alerts are 2 + 2 and five are 3 + 2, so no row has a hole. A cell that is alone in its row has its action beside its words, not at the far edge.
+
+| State | Contract |
+| --- | --- |
+| Loading | Each widget keeps its title and says what it loads. A slow widget never holds back another. The alerts show one line, "Checking…", until all have answered or one second has passed. Then every cell is at its fixed place, and a slow one says "Checking…" there. |
+| Checked again | When the owner comes back to the page after a minute or more, the alerts and the sales figures are read again. The old ones stay until the new answer is in, unless they are of another day: see the next row. An open list stays open, and the keyboard stays where it is. |
+| After midnight | Nothing of yesterday stays on the page once a new read starts, and this rule wins over the others. The widgets go back to "Loading" and the alerts to "Checking…". If the keyboard was on a link that goes away, it moves to the title of that widget. |
+| New read failed | The last figures or alert stay, with one line: "These figures could not be updated. They are from 4:35 PM." and "Try again". An alert says "This could not be updated. It is from 4:35 PM." The time is when that read started. The three sales widgets each show the line, and a screen reader hears it once. Nothing stays when the server says that the account has no access: then the widget is as after a first failure. "Nothing to do" does not stay either, because something can have come up since. |
+| First read failed | The widget says what could not be loaded and has its own "Try again". The others stay. Widgets 1, 3 and 4 share one answer from the server, so they fail and recover together: "Try again" on one sets all three to loading, and a screen reader hears the failure once. After a good retry, the keyboard goes to the title of the widget where it was asked. |
+| Mark | A small warning mark stands beside "Needs your attention" only while there is an alert. A screen reader skips it, because the words say the same. |
+| Empty | One short line. All alerts clear: "Nothing needs your attention." and what was checked. |
+| Alert cell | Not a link. It holds its words, one action link and, when needed, one button. |
+| Long alert | The first three lines, then the button "Show 2 more", which opens the rest in place and becomes "Show less". The focus stays on it. The largest shortage of cups and the ₱ sum of the cash alert are always among the first three. |
+| Buy | "Urgent:" and "Not urgent:", five names in all. The others are "and 2 more on the Buy list", because the link shows them. |
+| Dates | `26 Dec` on this page, from `ui/format`. The day and the month never stand on two lines. The year shows only when the latest trading day is in another year. Under the bars stand day numbers, with the month at the first bar and where it changes. The reports keep the year. |
+| Sizes | No text under 14px. Links and buttons are at least 44px high. Colours come from tokens only. |
+
+A link to a part of a report scrolls to it once its data is there, and its heading takes the focus. This happens once: not after a reload, Back or a change of date, and not when the owner has already moved on. On a day without counts, the Cups link lands on the message that says so.
+
+**What moved**
+
+- The trading day is above the alerts, so alerts cannot push the sales figures down. Gross sales comes before completed orders.
+- Alerts are cells and no longer full-width rows. Only the action is a link.
+- The lines "and 2 more" for cups and "2 more days with no salary recorded" are gone, because the rest now opens in place.
+- The single error for the whole page is now one for each widget, with "Try again" in place of "Refresh the page".
+- Removed text: "Paid orders" under Completed orders and "Cash and online" under Gross sales.
+- Top base products without sales says "No sales in the last 14 dates." and no longer "No sales in this range."
+- No figure, alert or link was removed.
+
+### Counts in the daily inventory report
+
+A day counts either the counter only, or the counter and storage. The page never adds or guesses a missing count.
+
+| Case | Text |
+| --- | --- |
+| Counter only | The number, as before. |
+| Both counted | The total, then "Counter 40 · Storage 100". |
+| No full count to start from | Expected says "No full count yet". |
+| No count, on a day that counts both | "Not counted". |
+| One place counted | Actual says "Half counted". |
+| Closing counted in full, no full count before it | Variance says "Needs an earlier full count". |
+| No other difference can be given | Variance says "Needs counter and storage". |
+| Note under the table | Explains the words that the table uses on that day: "Not counted", "Half counted" and "No full count yet", or "Unavailable" when only the counter is counted. On a storage day, "Unavailable" and its explanation show only when the day was closed without a full count and one was saved later. Actual and Variance both say it. |
+| Start is an earlier count | "From 150, closing count of 24 Jul 2026". |
+| Restock needs | The total, then both places. An item with sizes shows its storage in packs. When no storage was counted, the text above the table says "Storage was not counted separately." |
 
 ## Take Order
 
@@ -51,7 +160,7 @@ Upright layout applies at 900px wide and below.
 
 | Area | Contract |
 | --- | --- |
-| Header row | 64px, one row at every width: logo, title, Cashier, business date with day type, Menu. No-open-day, checking and connection-error states keep their current words and "Try again". |
+| Header row | 64px, one row: logo, title, Cashier, business date with day type, Menu. At 900px and below, a connection error takes a second row, so the title and the cashier stay readable. On a phone the cashier button shows only the name, on two lines if needed. No-open-day, checking and connection-error states keep their current words and "Try again". |
 | Cashier button | Shows the active cashier, or "No cashier selected". A load failure keeps "Refresh cashier". "Clear cashier" moves inside its window. |
 | Products | Two columns in landscape, one upright. The name may use two lines. Sizes at 56px; four or more sizes wrap to a second row. No "Available" text. |
 | Categories | Buttons at 48px beside the search. They scroll to the section, as today. "Free upsize eligible" stays on the section heading. |

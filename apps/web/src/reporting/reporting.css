@@ -1,0 +1,357 @@
+/* Dashboard and the three reports. */
+
+.summary-metrics,
+.report-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  margin: 0;
+}
+
+.report-totals {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+/* The left and top lines of the outer cells fall outside the card. */
+.report-metric {
+  min-width: 0;
+  margin: -1px 0 0 -1px;
+  padding: var(--space-4) var(--space-2) var(--space-4) var(--space-5);
+  border-top: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+}
+
+.report-metric dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.report-metric dd {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.chart-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.cash-swatch,
+.sales-bar-cash {
+  background: var(--accent);
+}
+
+.online-swatch,
+.sales-bar-online {
+  background: var(--promotion-ink);
+}
+
+.sales-bars {
+  height: 260px;
+  display: flex;
+  align-items: stretch;
+  gap: clamp(4px, 1vw, 12px);
+  padding: var(--space-5) var(--space-5) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.sales-bar-day {
+  min-width: 20px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.sales-bar-column {
+  width: min(100%, 34px);
+  min-height: 1px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+  border-radius: 3px 3px 0 0;
+  background: var(--surface-subtle);
+}
+
+.sales-bar-column > span {
+  width: 100%;
+  min-height: 1px;
+}
+
+.chart-data summary {
+  min-height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-5);
+  color: var(--focus);
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.chart-data[open] summary {
+  border-bottom: 1px solid var(--border);
+}
+
+.product-bars {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-5);
+}
+
+.product-bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2) var(--space-4);
+}
+
+.product-bar-label {
+  min-width: 0;
+}
+
+.product-bar-label strong,
+.product-bar-label small {
+  display: block;
+}
+
+.product-bar-label strong {
+  overflow-wrap: anywhere;
+}
+
+.product-bar-label small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.product-bar-track {
+  height: 8px;
+  grid-column: 1 / -1;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-subtle);
+}
+
+.product-bar-track > span {
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.report-range-error {
+  margin: 0 0 var(--space-3);
+}
+
+.report-retry {
+  margin-top: var(--space-2);
+}
+
+.report-date,
+.expense-date {
+  white-space: nowrap;
+}
+
+.report-content.is-refreshing {
+  pointer-events: none;
+  opacity: 0.48;
+}
+
+.product-sales-scope,
+.restock-copy,
+.report-footnote {
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  color: var(--ink-soft);
+}
+
+.restock-copy + .restock-copy {
+  padding-top: 0;
+}
+
+.product-sales-scope {
+  border-bottom: 1px solid var(--border);
+}
+
+.product-sales-scope.is-all-time {
+  color: var(--promotion-ink);
+  background: var(--promotion-surface);
+}
+
+.report-footnote {
+  border-top: 1px solid var(--warn-border);
+  background: var(--warn-surface);
+}
+
+.report-scope-toggle {
+  padding: var(--space-1) var(--space-5);
+}
+
+.report-scope-toggle label {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.report-scope-toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent-hover);
+  cursor: pointer;
+}
+
+.report-scope-toggle + .ui-table-frame {
+  border-top: 1px solid var(--border);
+}
+
+.report-unavailable {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.ui-table .report-places,
+.ui-table .report-unavailable {
+  white-space: normal;
+}
+
+/* Breaks between the parts, never inside one. */
+.report-places > span {
+  white-space: nowrap;
+}
+
+.report-variance {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  font-weight: 650;
+}
+
+.ui-table .report-variance small {
+  display: inline;
+  color: inherit;
+}
+
+.report-variance.is-over {
+  color: var(--focus);
+}
+
+.report-variance.is-short {
+  color: var(--danger);
+}
+
+.report-variance.is-even {
+  color: var(--muted);
+}
+
+.restock-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.count-notes-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  list-style: none;
+}
+
+.count-note {
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+}
+
+.count-note-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.count-note-meta strong {
+  color: var(--fg);
+  font-size: 14px;
+}
+
+.count-note-body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.count-item-notes {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.count-item-notes-label {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.count-item-notes ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.count-item-notes li {
+  display: grid;
+  grid-template-columns: minmax(140px, 0.4fr) 1fr;
+  gap: var(--space-3);
+}
+
+.count-item-notes li span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .sales-bars {
+    height: 220px;
+    padding-inline: var(--space-4);
+  }
+
+  .count-item-notes li {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}

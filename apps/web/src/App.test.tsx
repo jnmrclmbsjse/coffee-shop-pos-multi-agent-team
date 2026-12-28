@@ -49,6 +49,10 @@ function renderAt(path: string) {
   };
 }
 
+async function openPosMenu() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Menu' }));
+}
+
 describe('administrator authentication routes', () => {
   const fetchMock = vi.fn<typeof fetch>();
 
@@ -242,36 +246,29 @@ describe('administrator authentication routes', () => {
     });
 
     expect(
-      within(navigation).getByRole('group', { name: 'Workspace' }),
-    ).toBeInTheDocument();
-    expect(
-      within(navigation).getByRole('group', { name: 'Catalog' }),
-    ).toBeInTheDocument();
-    expect(
-      within(navigation).getByRole('group', { name: 'Operations' }),
-    ).toBeInTheDocument();
-    expect(
-      within(navigation).getAllByRole('link').map((link) => link.textContent),
+      within(navigation)
+        .getAllByRole('group')
+        .map((group) => [
+          group.querySelector('.admin-nav-label')?.textContent,
+          ...within(group).getAllByRole('link').map((link) => link.textContent),
+        ]),
     ).toEqual([
-      'Dashboard',
-      'Categories',
-      'Products',
-      'Inventory',
-      'Buy list',
-      'Deliveries',
-      'Staff',
-      'Schedule',
-      'Reports',
-      'Compensation',
-      'Journal',
-      'Order History',
+      ['Sales', 'Dashboard', 'Order History', 'Reports'],
+      ['Menu and stock', 'Categories', 'Products', 'Inventory', 'Buy list', 'Deliveries'],
+      ['Team', 'Staff', 'Schedule', 'Compensation'],
+      ['Money', 'Journal'],
     ]);
+    expect(
+      within(navigation).getByRole('group', { name: 'Menu and stock' }),
+    ).toBeInTheDocument();
     expect(
       [...navigation.querySelectorAll<SVGElement>('svg[data-icon]')].map(
         (icon) => icon.dataset.icon,
       ),
     ).toEqual([
       'bars',
+      'receipt',
+      'document',
       'folder',
       'box',
       'clipboard',
@@ -279,11 +276,8 @@ describe('administrator authentication routes', () => {
       'truck',
       'users',
       'calendar',
-      'document',
-      // Journal intentionally follows the task's specified wallet glyph.
       'wallet',
-      'wallet',
-      'receipt',
+      'book',
     ]);
     expect(within(navigation).getByRole('link', { name: 'Reports' }))
       .toHaveAttribute('aria-current', 'page');
@@ -324,6 +318,7 @@ describe('staff authentication routes', () => {
     await user.type(screen.getByLabelText('Password'), 'correct password');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
+    await openPosMenu();
     expect(
       await screen.findByRole('link', { name: 'Take Order' }),
     ).toBeInTheDocument();
@@ -405,6 +400,7 @@ describe('staff authentication routes', () => {
     expect(submit).toBeEnabled();
     await user.click(submit);
 
+    await openPosMenu();
     expect(
       await screen.findByRole('link', { name: 'Take Order' }),
     ).toBeInTheDocument();
@@ -540,11 +536,12 @@ describe('staff authentication routes', () => {
 
     renderAt('/reports/daily-inventory');
 
+    await openPosMenu();
     expect(
       await screen.findByRole('link', { name: 'Take Order' }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole('heading', { name: 'Daily inventory report' }),
+      screen.queryByRole('heading', { name: 'Reports' }),
     ).not.toBeInTheDocument();
     expect(
       fetchMock.mock.calls.some(([url]) =>
@@ -595,6 +592,7 @@ describe('staff authentication routes', () => {
     expect(
       await screen.findByRole('heading', { name: 'Opening count' }),
     ).toBeInTheDocument();
+    await openPosMenu();
     expect(screen.getByRole('link', { name: 'Opening' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -623,8 +621,8 @@ describe('staff authentication routes', () => {
       '/pos/close',
     );
     expect(
-      screen.getByRole('button', { name: /Active cashier/ }),
-    ).toHaveTextContent('No cashier selected');
+      screen.getByRole('button', { name: 'No cashier selected' }),
+    ).toBeVisible();
 
     const navigation = screen.getByRole('navigation', {
       name: 'Staff workspace',
@@ -633,17 +631,17 @@ describe('staff authentication routes', () => {
       within(navigation).getAllByRole('link').map((item) => item.textContent),
     ).toEqual([
       'Take Order',
-      'Open Day',
+      'Order History',
       'Opening',
+      'Closing',
       'Restock',
       'Deliveries & Wastage',
-      'Order History',
       'Cash & Expenses',
-      'Closing',
+      'Open Day',
       'Close Day',
     ]);
     expect(screen.getByLabelText('Business day context')).toHaveTextContent(
-      'Jul 30, 2026Normal day',
+      'Thu 30 JulNormal day',
     );
   });
 
@@ -669,6 +667,7 @@ describe('staff authentication routes', () => {
     renderAt('/pos');
 
     await screen.findByRole('heading', { name: 'No business day is open' });
+    await openPosMenu();
     expect(screen.getByRole('link', { name: 'Take Order' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -719,6 +718,7 @@ describe('staff authentication routes', () => {
     expect(
       await screen.findByRole('heading', { name: 'Order History' }),
     ).toBeInTheDocument();
+    await openPosMenu();
     expect(screen.getByRole('link', { name: 'Order History' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -779,6 +779,7 @@ describe('staff authentication routes', () => {
     expect(
       await screen.findByRole('heading', { name: 'Cash & Expenses' }),
     ).toBeInTheDocument();
+    await openPosMenu();
     expect(
       await screen.findByRole('link', { name: 'Cash & Expenses' }),
     ).toHaveAttribute('aria-current', 'page');
@@ -838,6 +839,7 @@ describe('staff authentication routes', () => {
       expect(
         await screen.findByRole('heading', { name: heading }),
       ).toBeInTheDocument();
+      await openPosMenu();
       const currentDestination = await screen.findByRole('link', {
         name: new RegExp(`^${activeLink}`),
       });
@@ -963,6 +965,7 @@ describe('session logout', () => {
     const { navigateTo } = renderAt('/pos/opening');
 
     await screen.findByRole('heading', { name: 'Opening count' });
+    await openPosMenu();
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
     const dialog = screen.getByRole('dialog', {
       name: 'Sign out of this session?',
@@ -1033,17 +1036,22 @@ describe('session logout', () => {
     renderAt('/pos/opening');
 
     await screen.findByRole('heading', { name: 'Opening count' });
+    await openPosMenu();
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
     const dialog = screen.getByRole('dialog', {
       name: 'Sign out of this session?',
     });
     await user.click(within(dialog).getByRole('button', { name: 'Sign out' }));
 
-    await waitFor(() => expect(dialog).toHaveFocus());
+    expect(
+      await within(dialog).findByRole('button', { name: 'Signing out…' }),
+    ).toHaveFocus();
     await user.keyboard('{Tab}');
-    expect(dialog).toHaveFocus();
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
     await user.keyboard('{Shift>}{Tab}{/Shift}');
-    expect(dialog).toHaveFocus();
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    await user.keyboard('{Escape}');
+    expect(dialog).toBeInTheDocument();
 
     resolveLogout?.();
     expect(

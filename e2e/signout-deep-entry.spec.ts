@@ -10,6 +10,12 @@ import {
   seedLogoutProduct,
   type SeededLogoutProduct,
 } from './fixtures/logout';
+import {
+  closePosMenu,
+  expectSignedInAs,
+  openPosMenu,
+  posMenu,
+} from './fixtures/pos-menu';
 
 /**
  * End-to-end coverage for story #274 — "Keep sign-out available after
@@ -101,7 +107,7 @@ function adminSignOutButton(page: Page) {
 }
 
 function staffSignOutTrigger(page: Page) {
-  return page.locator('.staff-context-actions').getByRole('button', {
+  return posMenu(page).getByRole('button', {
     name: /Sign(ing)? out/,
   });
 }
@@ -119,7 +125,7 @@ const SIGN_OUT_SIGHTINGS_KEY = '__qa274SignOutEverSeen';
  * Record, from document start, two things:
  *
  *  - every moment at which a workspace shell is in the DOM WITHOUT its sign-out
- *    control (the positive criterion's intermediate-state guard), and
+ *    control, or on the POS the Menu button that holds it (the positive criterion's intermediate-state guard), and
  *  - every moment at which a sign-out control is in the DOM at all (the
  *    negative criterion's guard — "does not show a usable workspace or sign-out
  *    control" is a statement about the whole load, and a control that flashes
@@ -145,12 +151,12 @@ async function installShellIntegrityObserver(context: BrowserContext) {
       }
       const staffShell = document.querySelector('.staff-inventory-shell');
       const staffControl = document.querySelector(
-        '.staff-context-actions .sign-out-button',
+        '.staff-workspace-header .pos-menu-button',
       );
       if (staffShell && !staffControl) {
         violations.push(`staff shell without sign-out at ${location.pathname}`);
       }
-      if (document.querySelector('.sign-out-button')) {
+      if (document.querySelector('.sign-out-button, .pos-menu-button')) {
         sightings.push(`sign-out control at ${location.pathname}`);
       }
     };
@@ -237,9 +243,7 @@ async function signInAsStaff(page: Page) {
   await page.locator('#staff-password').fill(STAFF_PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/pos(\/order)?$/);
-  await expect(
-    page.getByText(`Signed in as ${STAFF_DISPLAY_NAME}`),
-  ).toBeVisible();
+  await expectSignedInAs(page, STAFF_DISPLAY_NAME);
 }
 
 /** Sign in for real, in a throwaway context, and keep only the cookie jar. */
@@ -282,6 +286,7 @@ async function openColdContext(
 
 /** Cold-enter `path` and assert the workspace came up with a usable sign-out. */
 async function expectWorkspaceWithSignOut(page: Page, role: Role) {
+  if (role === 'staff') await openPosMenu(page);
   const control = signOutButtonFor(page, role);
   await expect(control).toBeVisible();
   await expect(control).toBeEnabled();
@@ -298,6 +303,7 @@ async function expectWorkspaceWithSignOut(page: Page, role: Role) {
     await expect(
       page.getByText(`Signed in as ${STAFF_DISPLAY_NAME}`),
     ).toBeVisible();
+    await closePosMenu(page);
   }
 
   await expectNoControllessShell(page);
@@ -324,7 +330,9 @@ async function expectStaffSignInScreen(page: Page) {
 async function expectNoWorkspaceAnywhere(page: Page) {
   await expect(page.locator('.admin-shell')).toHaveCount(0);
   await expect(page.locator('.staff-inventory-shell')).toHaveCount(0);
-  await expect(page.locator('.sign-out-button')).toHaveCount(0);
+  await expect(
+    page.locator('.sign-out-button, .pos-menu-button'),
+  ).toHaveCount(0);
 }
 
 /** Ask the API, with this context's cookies, whether a session still exists. */
@@ -385,7 +393,7 @@ test.describe('Sign-out survives refresh and cold deep-link entry (story #274)',
 
     await page.goto(ADMIN_CATALOG_PATH);
     await expect(page.getByRole('heading', { name: 'Products' })).toBeVisible();
-    await page.getByLabel('Search product name').fill(seeded.productName);
+    await page.getByPlaceholder('Search product name').fill(seeded.productName);
     await expect(page.getByText(seeded.productName)).toBeVisible();
 
     await expectWorkspaceWithSignOut(page, 'admin');
@@ -514,6 +522,7 @@ test.describe('Sign-out survives refresh and cold deep-link entry (story #274)',
     await expectWorkspaceWithSignOut(page, 'staff');
 
     // The staff control confirms first, by design (#226).
+    await openPosMenu(page);
     await staffSignOutTrigger(page).click();
     const dialog = page.getByRole('dialog', {
       name: 'Sign out of this session?',

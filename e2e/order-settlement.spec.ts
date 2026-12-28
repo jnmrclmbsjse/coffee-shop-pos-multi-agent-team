@@ -103,7 +103,7 @@ async function signInAsStaff(page: Page): Promise<void> {
 
 async function openTakeOrder(page: Page): Promise<void> {
   await page.goto('/pos/order');
-  await expect(page.getByRole('heading', { name: 'Take order' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Take order', level: 1 })).toBeVisible();
 }
 
 async function searchFor(page: Page, productName: string): Promise<void> {

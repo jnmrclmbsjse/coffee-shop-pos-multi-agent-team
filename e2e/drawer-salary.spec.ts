@@ -147,6 +147,8 @@ const netPayable = (page: Page) =>
 /** The figure the owner reads on the payslip, not the one the API returns. */
 async function expectNetPay(page: Page, amount: string): Promise<void> {
   await page.getByRole('button', { name: 'Payslips', exact: true }).click();
+  // The last tab has a field with the same name.
+  await expect(page.getByRole('button', { name: 'Generate payslip' })).toBeVisible();
   await page.getByLabel('Staff member').selectOption(people.maya.id);
   await page.getByRole('button', { name: 'Generate payslip' }).click();
   await expect(netPayable(page)).toContainText(amount);
@@ -234,7 +236,8 @@ test('pay goes down only after Confirm, by that amount, and only once', async ({
 });
 
 test('a double tap on a phone only opens the question', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  // Low, so the row starts below the window's button and can scroll up to it.
+  await page.setViewportSize({ width: 390, height: 700 });
   await takeSalary(50_000);
   await page.goto('/compensation');
   const row = drawer(page).getByRole('button', { name: /^Confirm/ });

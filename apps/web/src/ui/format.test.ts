@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatDate,
+  formatDateRange,
   formatDateTime,
   formatDay,
+  formatDayNear,
   formatMoney,
   formatPrice,
   formatTime,
@@ -36,6 +38,19 @@ describe('formats', () => {
   ])('FormatDate_For%s_MatchesContract', (value, date, day) => {
     expect(formatDate(value)).toBe(date);
     expect(formatDay(value)).toBe(day);
+  });
+
+  it('FormatDayNear_InAnotherYear_ShowsTheYear', () => {
+    expect(formatDayNear('2026-12-27', '2026-12-28')).toBe('27\u00a0Dec');
+    expect(formatDayNear('2025-12-31', '2026-01-02')).toBe('31\u00a0Dec 2025');
+  });
+
+  it('FormatDateRange_ForOneMonthOrTwo_MatchesContract', () => {
+    expect(formatDateRange('2026-08-01', '2026-08-15')).toBe('1–15 Aug 2026');
+    expect(formatDateRange('2026-08-12', '2026-09-03')).toBe(
+      '12 Aug 2026 to 3 Sep 2026',
+    );
+    expect(formatDateRange('2026-08-12', '2026-08-12')).toBe('12 Aug 2026');
   });
 
   it('FormatDateTime_InShopTime_MatchesContract', () => {

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import css from './styles.css?raw';
+import journalCss from './journal/journal.css?raw';
+import reportingCss from './reporting/reporting.css?raw';
+import pageCss from './ui/page.css?raw';
 
 /**
  * jsdom does not compute colours or layout, so these read the stylesheet
@@ -42,17 +45,10 @@ function parse(source: string): Rule[] {
 const rules = parse(css);
 const describeRule = (rule: Rule) => `${rule.line}: ${rule.selector}`;
 
-function body(selector: string): string {
-  return rules
-    .filter((rule) => rule.selector === selector)
-    .map((rule) => rule.body)
-    .join('\n');
-}
-
 describe('styles.css', () => {
   it('Stylesheet_WhenParsed_YieldsEveryRule', () => {
     // Guards the guards: an empty import would make every check below pass.
-    expect(rules.length).toBeGreaterThan(1000);
+    expect(rules.length).toBeGreaterThan(400);
   });
 
   it('Tint_WhenMixed_NeverUsesOklch', () => {
@@ -92,16 +88,16 @@ describe('styles.css', () => {
   });
 
   it('ReportAmount_BesideItsLabel_HasNoBrowserIndent', () => {
-    expect(body('.report-metric dd')).toMatch(/margin:\s*0;/);
+    expect(reportingCss).toMatch(/\.report-metric dd \{[^}]*margin: 0;/);
   });
 
   it('DepositChoice_InsideAField_KeepsRadioSize', () => {
-    expect(body('.catalog-field .journal-radio-group input')).toMatch(
-      /width:\s*20px;[\s\S]*min-height:\s*20px;/,
+    expect(journalCss).toMatch(
+      /\.journal-amount-source input,[^{]*\{[^}]*width: 20px;[^}]*height: 20px;/,
     );
   });
 
-  it('OrderHistoryTable_OnGreyPage_HasWhiteBackground', () => {
-    expect(body('.order-table-region')).toMatch(/background:\s*var\(--surface\)/);
+  it('Panel_OnGreyPage_HasWhiteBackground', () => {
+    expect(pageCss).toMatch(/\.ui-panel \{[^}]*background: var\(--surface\)/);
   });
 });

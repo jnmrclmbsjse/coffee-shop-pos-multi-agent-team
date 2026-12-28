@@ -15,34 +15,32 @@ import {
   type FormEvent,
 } from 'react';
 import { DrawerSalaryNote } from '../drawer-salary/DrawerSalaryNote';
-import { ReportingNotice } from '../reporting/components';
+import { Button, buttonClass } from '../ui/Button';
+import { EmptyState } from '../ui/DataTable';
+import { Field } from '../ui/Field';
+import { formatDate, formatDateTime } from '../ui/format';
+import { Loading, Notice } from '../ui/Notice';
+import { Panel } from '../ui/Panel';
+import { formatMoney, rangeError } from '../reporting/format';
 import {
-  formatBusinessDate,
-  formatMoney,
-  formatSubmissionTime,
-  rangeError,
-} from '../reporting/format';
-import { CompensationApiError, getPayslip } from './api';
+  CompensationApiError,
+  getPayslip,
+  listCompensationAdjustments,
+  listCompensationEntries,
+} from './api';
 import { CutoffStepper } from './CutoffStepper';
 import { formatCommissionRate } from './money';
+import { activeFirst, StaffOptions } from './StaffOptions';
 
 type PayslipRequest = Parameters<typeof getPayslip>[0];
 
 interface PayslipViewProps {
   staff: StaffMember[];
-  staffMemberIdsWithEntries: ReadonlySet<string>;
   initialRange: { from: string; to: string };
-  /** A new number generates the open payslip again. */
+  onRangeChange: (range: { from: string; to: string }) => void;
+  /** Goes up when pay changed elsewhere. Generates the open payslip again. */
   version: number;
   drawerEntries: DrawerSalaryEntry[] | null;
-}
-
-function visibleRangeError(from: string, to: string): string {
-  const error = rangeError(from, to);
-  if (error && from && to) {
-    return 'End date must be on or after the start date. Dates were not changed.';
-  }
-  return error;
 }
 
 export function payslipFilename(
@@ -128,38 +126,22 @@ interface PreparedPayslipImage {
   file: File | null;
 }
 
-function generatedTimestamp(value: string): string {
-  return `Generated ${formatSubmissionTime(value)}`;
+function adjustmentGroupDates(group: PayslipAdjustmentGroup): string {
+  return group.effectiveDates.map(formatDate).join(', ');
 }
 
-function adjustmentGroupDates(
-  group: PayslipAdjustmentGroup,
-  crossesCalendarYear: boolean,
-): string {
-  const style = group.itemCount === 1 || crossesCalendarYear ? 'long' : 'short';
-  return group.effectiveDates
-    .map((effectiveDate) => formatBusinessDate(effectiveDate, style))
-    .join(', ');
-}
-
-function earningsGroupMetadata(
-  group: PayslipAdjustmentGroup,
-  crossesCalendarYear: boolean,
-): string {
+function earningsGroupMetadata(group: PayslipAdjustmentGroup): string {
   const kind = group.kind === CompensationAdjustmentKind.ALLOWANCE
     ? 'Allowance'
     : 'Bonus';
-  const dates = adjustmentGroupDates(group, crossesCalendarYear);
+  const dates = adjustmentGroupDates(group);
   return group.itemCount === 1
     ? `${kind}, ${dates}`
     : `${kind} · ${group.itemCount} items · ${dates}`;
 }
 
-function advanceGroupMetadata(
-  group: PayslipAdjustmentGroup,
-  crossesCalendarYear: boolean,
-): string {
-  const dates = adjustmentGroupDates(group, crossesCalendarYear);
+function advanceGroupMetadata(group: PayslipAdjustmentGroup): string {
+  const dates = adjustmentGroupDates(group);
   return group.itemCount === 1
     ? dates
     : `${group.itemCount} items · ${dates}`;
@@ -196,20 +178,27 @@ function personalCommissionRateMetadata(summary: PayslipSummary): string {
 
 export function PayslipView({
   staff,
-  staffMemberIdsWithEntries,
   initialRange,
+  onRangeChange,
   version,
   drawerEntries,
 }: PayslipViewProps) {
+  const [staffMemberId, setStaffMemberId] = useState('');
+  const [idsInPeriod, setIdsInPeriod] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const [listFailed, setListFailed] = useState(false);
+  const [listRequest, setListRequest] = useState(0);
   const selectableStaff = useMemo(
     () =>
-      staff.filter(
+      activeFirst(staff).filter(
         (member) =>
-          member.isActive || staffMemberIdsWithEntries.has(member.id),
+          member.isActive ||
+          idsInPeriod.has(member.id) ||
+          member.id === staffMemberId,
       ),
-    [staff, staffMemberIdsWithEntries],
+    [idsInPeriod, staff, staffMemberId],
   );
-  const [staffMemberId, setStaffMemberId] = useState('');
   const [from, setFrom] = useState(initialRange.from);
   const [to, setTo] = useState(initialRange.to);
   const [staffError, setStaffError] = useState('');
@@ -226,16 +215,13 @@ export function PayslipView({
   const captureRef = useRef<HTMLElement>(null);
   // The payslip that is open or loading. The form can show another one by now.
   const openPayslip = useRef<PayslipRequest | null>(null);
-  const clientRangeError = visibleRangeError(from, to);
+  const clientRangeError = rangeError(from, to);
   const dateError = serverRangeError || clientRangeError;
   const summaryStaff = summary
     ? staff.find((member) => member.id === summary.staffMember.id)
     : undefined;
   const hasPayslip = Boolean(
     summary && (summary.entries.length > 0 || summary.adjustments.length > 0),
-  );
-  const crossesCalendarYear = Boolean(
-    summary && summary.from.slice(0, 4) !== summary.to.slice(0, 4),
   );
   const earningsAdjustmentGroups = summary?.adjustmentGroups.filter(
     (group) => group.kind !== CompensationAdjustmentKind.ADVANCE,
@@ -249,6 +235,28 @@ export function PayslipView({
       setStaffMemberId(selectableStaff[0].id);
     }
   }, [selectableStaff, staffMemberId]);
+
+  useEffect(() => {
+    if (clientRangeError) return;
+    let current = true;
+    void Promise.all([
+      listCompensationEntries({ from, to }),
+      listCompensationAdjustments({ from, to }),
+    ])
+      .then(([entries, adjustments]) => {
+        if (!current) return;
+        setIdsInPeriod(
+          new Set([...entries, ...adjustments].map((row) => row.staffMemberId)),
+        );
+        setListFailed(false);
+      })
+      .catch(() => {
+        if (current) setListFailed(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [clientRangeError, from, listRequest, to, version]);
 
   useEffect(() => {
     if (openPayslip.current) void loadPayslip({ ...openPayslip.current });
@@ -292,7 +300,7 @@ export function PayslipView({
         (error.field === 'from' || error.field === 'to')
       ) {
         setServerRangeError(
-          'End date must be on or after the start date. Dates were not changed.',
+          'The To date must be on or after the From date.',
         );
       } else {
         setRequestError(
@@ -306,14 +314,11 @@ export function PayslipView({
     }
   }
 
-  function changeRange(field: 'from' | 'to', value: string) {
-    if (field === 'from') setFrom(value);
-    else setTo(value);
-    setServerRangeError('');
-    setRequestError('');
-    setDownloadError('');
-    setDownloadNotice('');
-    setPrepared(null);
+  function changeRange(range: { from: string; to: string }) {
+    setFrom(range.from);
+    setTo(range.to);
+    onRangeChange(range);
+    clearMessages();
   }
 
   async function downloadPayslip() {
@@ -377,19 +382,11 @@ export function PayslipView({
       const expectedWidth = Math.round(node.offsetWidth * PIXEL_RATIO);
       if (
         measured !== null &&
-        expectedHeight - measured.height > PNG_SIZE_TOLERANCE
+        (expectedHeight - measured.height > PNG_SIZE_TOLERANCE ||
+          expectedWidth - measured.width > PNG_SIZE_TOLERANCE)
       ) {
         setDownloadError(
-          `The PNG came out incomplete — ${measured.height} pixels tall instead of about ${expectedHeight} — so it was not downloaded. The on-screen payslip is unchanged. Try again, or narrow the date range to shorten the payslip.`,
-        );
-        return;
-      }
-      if (
-        measured !== null &&
-        expectedWidth - measured.width > PNG_SIZE_TOLERANCE
-      ) {
-        setDownloadError(
-          `The PNG came out incomplete — ${measured.width} pixels wide instead of about ${expectedWidth}, so part of the payslip was cut off — so it was not downloaded. The on-screen payslip is unchanged. Try again.`,
+          'The payslip image was incomplete, so it was not saved. Try again.',
         );
         return;
       }
@@ -436,113 +433,105 @@ export function PayslipView({
 
   return (
     <div className="payslip-view">
-      <section className="report-filter payslip-filter" aria-labelledby="payslip-range-title">
-        <div className="report-filter-copy">
-          <h2 id="payslip-range-title">Generate payslip</h2>
-          <p>
-            Review salary, commission, allowances, bonuses, advances, and net
-            payable for an inclusive date range.
-          </p>
-        </div>
-        <form noValidate onSubmit={generatePayslip}>
-          <label>
-            <span>Staff member</span>
-            <select
-              value={staffMemberId}
-              aria-invalid={Boolean(staffError)}
-              aria-describedby={
-                staffError ? 'payslip-staff-error' : 'payslip-staff-help'
-              }
-              onChange={(event) => {
-                setStaffMemberId(event.target.value);
-                setStaffError('');
-                setRequestError('');
-                setDownloadError('');
-                setDownloadNotice('');
-                setPrepared(null);
-              }}
+      <Panel
+        className="payslip-filter"
+        title="Generate payslip"
+        help="Review salary, commission, allowances, bonuses, advances, and net payable for an inclusive date range."
+      >
+        <form className="ui-panel-body" noValidate onSubmit={generatePayslip}>
+          {listFailed && (
+            <Notice
+              tone="danger"
+              title="People who are no longer active could not be listed."
             >
-              <option value="">Choose staff member</option>
-              {selectableStaff.map((member) => (
-                <option value={member.id} key={member.id}>
-                  {member.displayName}
-                  {member.isActive ? '' : ' (inactive)'}
-                </option>
-              ))}
-            </select>
-            <span className="report-field-help" id="payslip-staff-help">
-              Includes active staff and deactivated staff with records.
-            </span>
-            {staffError && (
-              <span className="report-field-error" id="payslip-staff-error">
-                {staffError}
-              </span>
-            )}
-          </label>
-          <label>
-            <span>Start date</span>
-            <input
-              type="date"
-              value={from}
-              aria-invalid={Boolean(!from)}
-              aria-describedby={dateError ? 'payslip-range-error' : undefined}
-              onChange={(event) => changeRange('from', event.target.value)}
-            />
-          </label>
-          <label>
-            <span>End date</span>
-            <input
-              type="date"
-              value={to}
-              aria-invalid={Boolean(!to || (from && to && from > to))}
-              aria-describedby={dateError ? 'payslip-range-error' : undefined}
-              onChange={(event) => changeRange('to', event.target.value)}
-            />
-          </label>
-          <CutoffStepper
-            range={{ from, to }}
-            onChange={(range) => { setFrom(range.from); setTo(range.to); }}
-          />
-          <button
-            className="report-button report-button-primary"
-            type="submit"
-            disabled={loading}
-          >
-            {loading ? 'Generating…' : 'Generate payslip'}
-          </button>
+              <Button onClick={() => setListRequest((request) => request + 1)}>
+                Try again
+              </Button>
+            </Notice>
+          )}
+          <div className="payslip-filter-fields">
+            <Field
+              id="payslip-staff"
+              label="Staff member"
+              help="Includes people who left, if they have records in these dates."
+              error={staffError}
+            >
+              {(control) => (
+                <select
+                  {...control}
+                  value={staffMemberId}
+                  onChange={(event) => {
+                    setStaffMemberId(event.target.value);
+                    setStaffError('');
+                    setRequestError('');
+                    setDownloadError('');
+                    setDownloadNotice('');
+                    setPrepared(null);
+                  }}
+                >
+                  <option value="">Choose staff member</option>
+                  <StaffOptions staff={selectableStaff} />
+                </select>
+              )}
+            </Field>
+            <Field label="From">
+              {(control) => (
+                <input
+                  {...control}
+                  type="date"
+                  value={from}
+                  aria-invalid={!from || undefined}
+                  aria-describedby={dateError ? 'payslip-range-error' : undefined}
+                  onChange={(event) =>
+                    changeRange({ from: event.target.value, to })
+                  }
+                />
+              )}
+            </Field>
+            <Field label="To">
+              {(control) => (
+                <input
+                  {...control}
+                  type="date"
+                  value={to}
+                  aria-invalid={!to || (from && from > to) ? true : undefined}
+                  aria-describedby={dateError ? 'payslip-range-error' : undefined}
+                  onChange={(event) =>
+                    changeRange({ from, to: event.target.value })
+                  }
+                />
+              )}
+            </Field>
+            <CutoffStepper range={{ from, to }} onChange={changeRange} />
+            <Button kind="primary" type="submit" busy={loading}>
+              Generate payslip
+            </Button>
+          </div>
+          {dateError && (
+            <p className="ui-field-error" id="payslip-range-error" role="alert">
+              {dateError}
+            </p>
+          )}
         </form>
-        {dateError && (
-          <p className="report-range-error" id="payslip-range-error" role="alert">
-            {dateError}
-          </p>
-        )}
-      </section>
+      </Panel>
 
-      {requestError && <ReportingNotice>{requestError}</ReportingNotice>}
+      {requestError && <Notice tone="danger" title={requestError} />}
 
-      {loading && (
-        <section
-          className="report-panel payslip-loading"
-          aria-busy="true"
-          aria-label="Generating payslip"
-        >
-          <strong>Generating payslip…</strong>
-          <span />
-          <span />
-          <span />
-        </section>
-      )}
+      {loading && <Loading label="Generating payslip…" />}
 
       {summary && !hasPayslip && (
-        <section className="report-panel payslip-empty" role="status">
-          <h2>No records in this range</h2>
-          <p>
-            {summary.staffMember.displayName} has no daily compensation records
-            or adjustments from {formatBusinessDate(summary.from)} through{' '}
-            {formatBusinessDate(summary.to)}. No payslip or totals were
-            generated, so there is nothing to download.
-          </p>
-        </section>
+        <Panel>
+          <div role="status">
+            <EmptyState title="No records in this range">
+              <p>
+                {summary.staffMember.displayName} has no daily compensation
+                records or adjustments from {formatDate(summary.from)} through{' '}
+                {formatDate(summary.to)}. No payslip or totals were generated, so
+                there is nothing to download.
+              </p>
+            </EmptyState>
+          </div>
+        </Panel>
       )}
 
       {summary && hasPayslip && generatedAt && (
@@ -572,19 +561,18 @@ export function PayslipView({
                   )}
                 </h2>
                 <p>
-                  Inclusive range: {formatBusinessDate(summary.from)} to{' '}
-                  {formatBusinessDate(summary.to)}
+                  Pay period: {formatDate(summary.from)} to{' '}
+                  {formatDate(summary.to)}
                 </p>
               </div>
-              <button
-                className="report-button report-button-primary"
-                type="button"
-                disabled={downloading}
+              <Button
+                kind="primary"
+                busy={downloading}
                 data-payslip-export-exclude="true"
                 onClick={downloadPayslip}
               >
-                {downloading ? 'Preparing image…' : 'Download PNG'}
-              </button>
+                {downloading ? 'Preparing image…' : 'Download payslip'}
+              </Button>
             </header>
 
             <section className="payslip-zone" aria-labelledby="payslip-earnings-title">
@@ -614,7 +602,7 @@ export function PayslipView({
                       {summary.entries.map((entry) => (
                         <tr key={entry.id}>
                           <th scope="row" data-label="Work date">
-                            {formatBusinessDate(entry.workDate)}
+                            {formatDate(entry.workDate)}
                           </th>
                           <td data-label="Salary">
                             {formatMoney(entry.salaryCents)}
@@ -650,13 +638,13 @@ export function PayslipView({
                   <tbody>
                     {summary.salaryTotalCents !== 0 && (
                       <tr>
-                        <td>Salary<span>Selected inclusive range</span></td>
+                        <td>Salary<span>For this pay period</span></td>
                         <td>{formatMoney(summary.salaryTotalCents)}</td>
                       </tr>
                     )}
                     {summary.commissionTotalCents !== 0 && (
                       <tr>
-                        <td>Commission<span>Selected inclusive range</span></td>
+                        <td>Commission<span>For this pay period</span></td>
                         <td>{formatMoney(summary.commissionTotalCents)}</td>
                       </tr>
                     )}
@@ -666,7 +654,7 @@ export function PayslipView({
                         <td>
                           {group.description}
                           <span>
-                            {earningsGroupMetadata(group, crossesCalendarYear)}
+                            {earningsGroupMetadata(group)}
                           </span>
                         </td>
                         <td>{formatMoney(group.totalCents)}</td>
@@ -708,7 +696,7 @@ export function PayslipView({
                         <td>
                           {group.description}
                           <span>
-                            {advanceGroupMetadata(group, crossesCalendarYear)}
+                            {advanceGroupMetadata(group)}
                           </span>
                         </td>
                         <td>−{formatMoney(group.totalCents)}</td>
@@ -734,12 +722,12 @@ export function PayslipView({
               <p className="payslip-net-value">{formatMoney(summary.netPayableCents)}</p>
             </div>
             <p className="payslip-generated-line">
-              {generatedTimestamp(generatedAt)}
+              Generated {formatDateTime(generatedAt)}
             </p>
           </article>
 
           {prepared && (
-            <div className="catalog-notice success payslip-download-status payslip-save" role="status">
+            <div className="ui-notice is-success payslip-download-status payslip-save" role="status">
               <strong>The payslip image is ready.</strong>
               <p>
                 Tap Save PNG to save it. If nothing happens, press and hold
@@ -747,20 +735,14 @@ export function PayslipView({
               </p>
               <div className="payslip-save-actions">
                 <a
-                  className="report-button report-button-primary"
+                  className={buttonClass('primary')}
                   href={prepared.dataUrl}
                   download={prepared.filename}
                 >
                   Save PNG
                 </a>
                 {prepared.file && (
-                  <button
-                    className="report-button"
-                    type="button"
-                    onClick={sharePrepared}
-                  >
-                    Share
-                  </button>
+                  <Button onClick={sharePrepared}>Share</Button>
                 )}
               </div>
               {shareError && <p className="payslip-save-error">{shareError}</p>}
@@ -772,17 +754,15 @@ export function PayslipView({
             </div>
           )}
           {downloadNotice && (
-            <div className="catalog-notice success payslip-download-status" role="status">
+            <div className="ui-notice is-success payslip-download-status" role="status">
               <strong>{downloadNotice}</strong>
             </div>
           )}
           {downloadError && (
-            <div className="catalog-notice danger payslip-download-status" role="alert">
+            <div className="ui-notice is-danger payslip-download-status" role="alert">
               <strong>Image could not be prepared.</strong>
               <p>{downloadError}</p>
-              <button className="catalog-button small" type="button" onClick={downloadPayslip}>
-                Try again
-              </button>
+              <Button onClick={downloadPayslip}>Try again</Button>
             </div>
           )}
         </div>

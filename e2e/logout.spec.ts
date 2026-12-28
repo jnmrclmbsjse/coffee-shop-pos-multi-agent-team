@@ -9,6 +9,12 @@ import {
   seedLogoutProduct,
   type SeededLogoutProduct,
 } from './fixtures/logout';
+import {
+  expectSignedInAs,
+  openPosMenu,
+  posMenu,
+  posMenuButton,
+} from './fixtures/pos-menu';
 
 /**
  * End-to-end coverage for story #226 — "Log out of administrator and staff
@@ -89,7 +95,7 @@ function adminSignOutButton(page: Page) {
 }
 
 function staffSignOutTrigger(page: Page) {
-  return page.locator('.staff-context-actions').getByRole('button', {
+  return posMenu(page).getByRole('button', {
     name: /Sign(ing)? out/,
   });
 }
@@ -126,9 +132,7 @@ async function signInAsStaff(page: Page) {
   await page.locator('#staff-password').fill(STAFF_PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/pos(\/order)?$/);
-  await expect(
-    page.getByText(`Signed in as ${STAFF_DISPLAY_NAME}`),
-  ).toBeVisible();
+  await expectSignedInAs(page, STAFF_DISPLAY_NAME);
 }
 
 /** Administrator sign-out: a single control, no confirmation (by design). */
@@ -139,6 +143,7 @@ async function signOutAsAdmin(page: Page) {
 
 /** Staff sign-out: the control opens a confirmation dialog first (by design). */
 async function signOutAsStaff(page: Page) {
+  await openPosMenu(page);
   await staffSignOutTrigger(page).click();
   const dialog = logoutDialog(page);
   await expect(dialog).toBeVisible();
@@ -182,7 +187,7 @@ async function readRememberedStaff(page: Page) {
 /** Filter the administrator product list down to this run's seeded row. */
 async function findSeededProduct(page: Page, seeded: SeededLogoutProduct) {
   await page.goto(ADMIN_PROTECTED_PATH);
-  await page.getByLabel('Search product name').fill(seeded.productName);
+  await page.getByPlaceholder('Search product name').fill(seeded.productName);
   await expect(page.getByText(seeded.productName)).toBeVisible();
 }
 
@@ -222,9 +227,7 @@ async function expectNoStaffContent(page: Page) {
   await expect(
     page.getByText(`Signed in as ${STAFF_DISPLAY_NAME}`),
   ).toHaveCount(0);
-  await expect(
-    page.getByRole('navigation', { name: 'Staff workspace' }),
-  ).toHaveCount(0);
+  await expect(posMenuButton(page)).toHaveCount(0);
   await expect(page.locator('.staff-inventory-shell')).toHaveCount(0);
 }
 
@@ -269,6 +272,7 @@ test.describe('Logout from the administrator and point-of-sale workspaces (story
   }) => {
     await signInAsStaff(page);
 
+    await openPosMenu(page);
     const trigger = staffSignOutTrigger(page);
     await expect(trigger).toBeVisible();
     await expect(trigger).toBeEnabled();
@@ -312,9 +316,7 @@ test.describe('Logout from the administrator and point-of-sale workspaces (story
     page,
   }) => {
     await signInAsStaff(page);
-    await expect(
-      page.getByRole('navigation', { name: 'Staff workspace' }),
-    ).toBeVisible();
+    await expect(posMenuButton(page)).toBeVisible();
 
     await signOutAsStaff(page);
 
@@ -348,13 +350,9 @@ test.describe('Logout from the administrator and point-of-sale workspaces (story
     // post-logout redirect replaces as well, so a single-page history would
     // step back past the app entirely and prove nothing.
     await page.goto('/pos/orders');
-    await expect(
-      page.getByRole('navigation', { name: 'Staff workspace' }),
-    ).toBeVisible();
+    await expect(posMenuButton(page)).toBeVisible();
     await page.goto(STAFF_PROTECTED_PATH);
-    await expect(
-      page.getByText(`Signed in as ${STAFF_DISPLAY_NAME}`),
-    ).toBeVisible();
+    await expectSignedInAs(page, STAFF_DISPLAY_NAME);
     await signOutAsStaff(page);
 
     await page.goBack();
@@ -428,9 +426,7 @@ test.describe('Logout from the administrator and point-of-sale workspaces (story
 
     const otherTab = await context.newPage();
     await otherTab.goto(STAFF_PROTECTED_PATH);
-    await expect(
-      otherTab.getByText(`Signed in as ${STAFF_DISPLAY_NAME}`),
-    ).toBeVisible();
+    await expectSignedInAs(otherTab, STAFF_DISPLAY_NAME);
 
     await signOutAsStaff(page);
 
@@ -526,9 +522,7 @@ test.describe('Logout from the administrator and point-of-sale workspaces (story
     }
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page).toHaveURL(/\/pos(\/order)?$/);
-    await expect(
-      page.getByText(`Signed in as ${STAFF_DISPLAY_NAME}`),
-    ).toBeVisible();
+    await expectSignedInAs(page, STAFF_DISPLAY_NAME);
 
     // A second logout still leaves the list untouched.
     await signOutAsStaff(page);
@@ -593,9 +587,7 @@ test.describe('Logout from the administrator and point-of-sale workspaces (story
 
     await signOutAsAdmin(page);
     await signInAsStaff(page);
-    await expect(
-      page.getByText(`Signed in as ${STAFF_DISPLAY_NAME}`),
-    ).toBeVisible();
+    await expectSignedInAs(page, STAFF_DISPLAY_NAME);
     await signOutAsStaff(page);
     expect(await sessionStatus(context)).toBe(401);
   });

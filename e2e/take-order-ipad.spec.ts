@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { contrast } from './fixtures/contrast';
+import { choosePosScreen, openPosMenu } from './fixtures/pos-menu';
 import { shopToday } from './fixtures/reporting-seed';
 import {
   openOrderDay,
@@ -36,7 +37,7 @@ async function signIn(page: Page): Promise<void> {
   await username.fill(STAFF_USERNAME);
   await page.locator('#staff-password').fill(STAFF_PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Take order' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Take order', level: 1 })).toBeVisible();
   await page.getByRole('button', { name: shop.categoryName }).tap();
 }
 
@@ -329,12 +330,13 @@ test('MaybePaid_AfterAnotherScreen_StaysUntilSignOut', async ({ page }) => {
   await expect(warning).toBeVisible();
   await allowReads();
 
-  await page.getByRole('link', { name: 'Order History', exact: true }).tap();
+  await choosePosScreen(page, 'Order History');
   await expect(page).toHaveURL(/\/pos\/orders/);
-  await page.getByRole('link', { name: 'Take Order', exact: true }).tap();
+  await choosePosScreen(page, 'Take Order');
   await expect(warning).toBeVisible();
 
-  await page.getByRole('button', { name: 'Sign out' }).tap();
+  const menu = await openPosMenu(page);
+  await menu.getByRole('button', { name: 'Sign out' }).tap();
   await page
     .getByRole('dialog', { name: 'Sign out of this session?' })
     .getByRole('button', { name: 'Sign out' })

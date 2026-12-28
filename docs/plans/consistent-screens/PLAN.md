@@ -197,6 +197,9 @@ The three Take Order phases share one value score, 7. Journal and stock counts s
 | The schedule fits one page | none yet | [522](https://github.com/jnmrclmbsjse/coffee-shop-pos-multi-agent-team/pull/522) | no | Built and reviewed twice: approved on 28 Dec 2026. `pnpm check` passes. `e2e/schedule-week.spec.ts` passes. Not yet checked in Safari or on the iPad. [Before and after pictures](before-after/3-schedule.html). |
 | Products fit two across, and the order is short and clear | none yet | none yet | no | Built. The first code and UX reviews asked for changes, and those are made. The second reviews asked for a safer change of business day and smaller points, and those are made. The full check and the browser tests must run again on these last changes. The Charge window and Open Day were looked at in WebKit, the engine of Safari. Not yet checked on a real iPad. [Before and after pictures](before-after/4-take-order.html). |
 | The other POS screens match | none yet | none yet | no | Open Day, Close Day, Cash & Expenses and Order History are built, on the same branch and with the same evidence as the row above. Restock and Deliveries & Wastage are not in it. |
+| One Menu button on every POS screen | none yet | none yet | no | Built on top of the two rows above. The second reviews are done, and it now has the last fixes of the Take Order row. The full check and the browser tests must run again on them. The Menu with an open day was looked at in WebKit, the engine of Safari. Not yet checked with no open day or no connection there, or on a real iPad. [Before and after pictures](before-after/5-pos-menu.html). |
+| The owner pages match: page parts, grouped menu, sales, menu and stock, Journal and team | none yet | none yet | no | Built. The code and UX reviews are done. It comes after the change that signs tills out when a password or PIN changes. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/6-admin-pages.html). |
+| The Dashboard is a page of widgets | none yet | none yet | no | Built on `feat/dashboard-widgets`. Design, test strategy and code reviewed on 28 Dec 2026, and every point is fixed. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/8-dashboard.html). |
 
 ### Proposed: a dark mode
 
@@ -207,6 +210,50 @@ The owner raised this on 27 Dec 2026. The owner said "do everything" on 27 Dec 2
 - **Why it is realistic:** almost every colour comes from one list. Only 17 places outside that list use a fixed colour, and most are shadows. In 19 places, white text uses the page colour, so it would turn dark. Those need their own colour first.
 - **Must be true:** text contrast is 4.5:1 or more on every screen in both modes. The mode is set before the page shows, so there is no white flash. Payslip pictures stay white, because they are sent to staff.
 - **Tests:** the contrast and tint tests run in both modes on every screen. A unit test covers the remembered choice.
+
+### The Dashboard is a page of widgets
+
+The owner asked for this on 28 Dec 2026: the space was wasted, and widgets could use it better. The size is **8 points, a first estimate that is not yet reviewed**.
+
+**Scope**
+
+- The [Dashboard widgets](UI-SPEC.md#dashboard-widgets) contract: four widgets, their order and size at four widths, and their states.
+- Links open Reports and Daily inventory at the right part.
+- Out of scope: API or database changes, new kinds of figures, a chart library, and moving or hiding widgets.
+
+**Acceptance criteria**
+
+- [x] D1: at 1180 × 820, all six sales figures, and the heading and the whole first row of the attention widget, are on the first screen, also with six alerts and ₱123,456.00. The same is true at 1080 × 810.
+- [x] D2: at 1440 × 900, 1180 × 820, 820 × 1180 and 375 wide, nothing scrolls sideways or is cut off, no text is under 14 pixels, and no link or button is under 44 pixels. The same is true with a closed menu.
+- [x] D3: no row of alerts has a hole. Four alerts are 2 + 2, five are 3 + 2, and a single one has its action beside its words.
+- [x] D4: an alert shows its first three lines and a button with the number of the others. No line is lost, and the ₱ sum and the largest shortage stay in sight.
+- [x] D5: the Cash link lands on Daily reconciliation, and the Cups link on "Gaps in cups and lids", or on the message of a day without counts.
+- [x] D6: one failed widget says so, can be tried again, and leaves the others working.
+- [x] D7: every date on the page looks like `26 Dec`, with the two exceptions in the contract.
+- [x] D8: every figure, alert, link and focus rule of the old Dashboard is still there.
+- [x] D9: when a new read fails, the last figures and alerts stay and say from when they are. They do not stay on another day, also not while the new read is running, or without access.
+
+**Test strategy**
+
+| Case | Level | Spec path |
+| --- | --- | --- |
+| `ShowMore_WhenPressed_OpensLinesWithoutLeaving` | unit | `apps/web/src/dashboard/AttentionPanel.test.tsx` |
+| `AlertLines_AtTheFoldLimit_LoseNothing` (data-driven: 3, 4, 7 lines, two equal lines, cups with uncounted days) | unit | the same |
+| `CashAlert_WithManyUncountedDays_KeepsTheShortageInSight` | unit | the same |
+| `OpenFold_WhenAlertsAreCheckedAgain_StaysOpen` | unit | the same |
+| `SalesWidgets_WhenTheRequestFails_RecoverTogether` (data-driven: retry from each widget) | unit | `apps/web/src/reporting/ReportingPages.test.tsx` |
+| `SlowSales_WhileAlertsAnswer_HoldNothingBack` | unit | the same |
+| `ReportLinks_OnTheDashboard_CarryTheDatesOfTheirWidget` | unit | the same |
+| `LatestClosedDay_InAnotherYear_ShowsTheYear`, `SalesTrend_AcrossTwoMonths_NamesEachMonthOnce`, `SalesFigures_WhenTheOwnerComesBack_AreReadAgain` | unit | the same |
+| `Arrival_…` (six cases: once, reload, first page of a tab with reload and Back, second link and Back, moved on, no part) | unit | `apps/web/src/ui/use-arrival.test.tsx` (new) |
+| `SalesFigures_WhenANewReadFails_StayAndSayFromWhen`, `SalesFigures_WhenTheyCannotStay_GoAway` (another day, no access, signed out), `SalesFigures_OfYesterday_GoAwayBeforeTheNewAnswer`, `SalesFigures_AfterASlowAnswer_AreFromTheStartOfTheRead` | unit | `apps/web/src/reporting/ReportingPages.test.tsx` |
+| `Alert_WhenANewCheckFails_KeepsTheLastAnswer`, `Alert_WhenTheLastAnswerCannotStay_SaysItCouldNotCheck` (another day, no access, signed out, nothing to keep), `Alerts_OfYesterday_GoAwayBeforeTheNewAnswer`, `Alert_AfterASlowAnswer_IsFromTheStartOfTheCheck`, `WarningMark_With_…` | unit | `apps/web/src/dashboard/AttentionPanel.test.tsx` |
+| `CupsLink_ForADayWithoutCounts_LandsOnTheExplanation` | unit | `apps/web/src/reporting/DailyInventoryReportPage.test.tsx` |
+| D1 and D2 at the four sizes and at 1080 × 810, with one list open, and with the menu closed | end-to-end | `e2e/dashboard-alerts.spec.ts` |
+| D3: 5, 4 and 1 alerts at 1440, 5 at 820 | end-to-end | the same |
+| D5: both links, with a held gaps answer | end-to-end | the same |
+
+Existing tests that change: `e2e/owner-reporting.spec.ts` (the date helper and how the Dashboard parts are found, no amount), `e2e/dashboard-alerts.spec.ts` (a cell is found by its heading), and the texts and addresses in `AttentionPanel.test.tsx` and `ReportingPages.test.tsx`.
 
 ### Every button and colour reads correctly
 

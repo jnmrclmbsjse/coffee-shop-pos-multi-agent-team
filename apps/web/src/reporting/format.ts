@@ -31,7 +31,8 @@ export function formatOptionalCount(quantity: number | null): string {
 }
 
 export function formatSignedCount(quantity: number): string {
-  return `${quantity > 0 ? '+' : ''}${formatCount(quantity)}`;
+  const sign = quantity > 0 ? '+' : quantity < 0 ? '−' : '';
+  return `${sign}${formatCount(Math.abs(quantity))}`;
 }
 
 export function formatStockLevel(level: StockLevel | null): string {
@@ -44,20 +45,6 @@ export function formatRestockStatus(status: RestockStatus): string {
 
 export function formatLocation(locationId: string | null): string {
   return locationId === null ? 'UCM Coffee Studio' : `Location ${locationId}`;
-}
-
-export function formatSubmissionTime(isoTimestamp: string): string {
-  const date = new Date(isoTimestamp);
-  if (Number.isNaN(date.getTime())) return isoTimestamp;
-
-  return new Intl.DateTimeFormat('en-PH', {
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: 'Asia/Manila',
-  }).format(date);
 }
 
 export function formatBusinessDate(
@@ -110,7 +97,7 @@ export function rangeError(from: string, to: string): string {
     return 'Choose both a From date and a To date.';
   }
   if (from > to) {
-    return 'From date must be on or before To date.';
+    return 'The To date must be on or after the From date.';
   }
   return '';
 }

@@ -1,0 +1,128 @@
+/* Windows */
+
+.staff-window-result {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.staff-window-result :is(h3, p, dl),
+.staff-window-heading,
+.employment-section > :is(h3, p, ul) {
+  margin: 0;
+}
+
+.staff-window-result h3,
+.staff-window-heading,
+.employment-section > h3 {
+  font-size: 16px;
+}
+
+.staff-window-result dl {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--success-surface);
+}
+
+.staff-window-result dl > div {
+  display: grid;
+  grid-template-columns: minmax(130px, 0.7fr) minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.staff-window-result dt {
+  color: var(--ink-soft);
+  font-weight: 650;
+}
+
+.staff-window-result dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.staff-window-note {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.staff-field-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.staff-field-row > .ui-button {
+  flex: none;
+}
+
+.staff-credential-state {
+  display: block;
+  color: var(--ink-soft);
+  font-weight: 650;
+}
+
+/* Employment */
+
+.employment-section {
+  display: grid;
+  gap: var(--space-3);
+}
+
+form + .employment-section,
+.employment-section + .employment-section {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.employment-section > ul {
+  padding-left: var(--space-5);
+}
+
+.employment-section .ui-table {
+  border-bottom: 1px solid var(--border);
+}
+
+.staff-field-list {
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--border);
+  list-style: none;
+}
+
+.staff-field-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border);
+}
+
+.staff-field-list small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* The button lines up with the controls, which sit under a label. */
+.employment-rate-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: start;
+  gap: var(--space-3);
+}
+
+.employment-rate-form > .ui-button {
+  margin-top: calc(var(--ui-label-text) * 1.5 + var(--space-1));
+}
+
+@media (max-width: 760px) {
+  .employment-rate-form {
+    grid-template-columns: 1fr;
+  }
+
+  .employment-rate-form > .ui-button {
+    margin-top: 0;
+  }
+}

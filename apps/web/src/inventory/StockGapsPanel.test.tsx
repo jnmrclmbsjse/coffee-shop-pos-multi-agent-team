@@ -146,7 +146,7 @@ describe('StockGapsPanel', () => {
       ]),
     );
     expect(rowOf('Cup')).toHaveTextContent(
-      'First count: 127 at 6:02 pm. Changed to 129 after the expected number was shown. A second count is often right.',
+      'First count: 127 at 6:02 PM. Changed to 129 after the expected number was shown. A second count is often right.',
     );
     expect(rowOf('Straw')).toHaveTextContent('First count: 127. Changed to 129');
     expect(rowOf('Sleeve')).toHaveTextContent(
@@ -222,11 +222,11 @@ describe('StockGapsPanel', () => {
     });
     expect(
       screen.getByRole('heading', {
-        name: 'Opening number seen 6:02 pm, no opening count saved',
+        name: 'Opening number seen 6:02 PM, no opening count saved',
       }),
     ).toBeInTheDocument();
     expect(screen.getByRole('listitem')).toHaveTextContent(
-      'Cup · 16 oz: 2 typed at 6:02 pm, then the expected number 1,154 was shown.',
+      'Cup · 16 oz: 2 typed at 6:02 PM, then the expected number 1,154 was shown.',
     );
   });
 

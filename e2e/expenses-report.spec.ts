@@ -64,7 +64,6 @@ test.describe('admin expenses report', () => {
 
     await page.getByRole('textbox', { name: 'From' }).fill(fixture.from);
     await page.getByRole('textbox', { name: 'To' }).fill(fixture.to);
-    await page.getByRole('button', { name: 'Apply range' }).click();
     await expect(page.getByRole('heading', { name: 'Expense entries' })).toBeVisible();
 
     await expect(page.getByText('₱130.00')).toBeVisible();
@@ -74,7 +73,7 @@ test.describe('admin expenses report', () => {
     await expect(categoryRows.nth(0)).toContainText('Supplies');
     await expect(categoryRows.nth(0)).toContainText('₱80.00');
     await expect(categories).toContainText('Utilities');
-    await expect(categories).toContainText('Uncategorized');
+    await expect(categories).toContainText('Uncategorised');
 
     const entries = page.getByRole('table', { name: 'Expense entries' });
     await expect(entries.locator('tbody tr')).toHaveCount(3);
@@ -206,7 +205,6 @@ test('the owner adds a button, staff use it, and a new name or hiding it keeps t
 
   await page.getByRole('textbox', { name: 'From' }).fill(businessDate);
   await page.getByRole('textbox', { name: 'To' }).fill(businessDate);
-  await page.getByRole('button', { name: 'Apply range' }).click();
   const categories = page.getByRole('table', { name: 'Expenses by category' });
   await expect(categories.locator('tbody tr')).toHaveCount(1);
   await expect(categories).toContainText(name);

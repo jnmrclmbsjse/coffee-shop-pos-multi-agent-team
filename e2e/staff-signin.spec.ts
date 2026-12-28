@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expectSignedInAs } from './fixtures/pos-menu';
 
 /**
  * End-to-end coverage for story #18 — "Staff POS sign-in with password or
@@ -129,11 +130,9 @@ test.describe('Staff POS sign-in (story #18)', () => {
     // Story #197 replaced the POS placeholder home with the Take Order
     // workspace, which is now the staff landing screen.
     await expect(
-      page.getByRole('heading', { name: 'Take order' }),
+      page.getByRole('heading', { name: 'Take order', level: 1 }),
     ).toBeVisible();
-    await expect(
-      page.getByText(`Signed in as ${STAFF_DISPLAY_NAME}`),
-    ).toBeVisible();
+    await expectSignedInAs(page, STAFF_DISPLAY_NAME);
   });
 
   // AC3 — Active staff signs in with a 4-digit PIN via the on-screen pad and
@@ -157,9 +156,7 @@ test.describe('Staff POS sign-in (story #18)', () => {
     await pinSubmit(page).click();
 
     await expect(page).toHaveURL(/\/pos(\/order)?$/);
-    await expect(
-      page.getByText(`Signed in as ${STAFF_DISPLAY_NAME}`),
-    ).toBeVisible();
+    await expectSignedInAs(page, STAFF_DISPLAY_NAME);
   });
 
   // AC4 — The picker only lists staff previously signed in on this device.

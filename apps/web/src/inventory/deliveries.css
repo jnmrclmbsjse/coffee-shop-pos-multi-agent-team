@@ -19,7 +19,7 @@
   outline: none;
 }
 
-.deliveries-page .catalog-notice .ui-button {
+.deliveries-page .ui-notice .ui-button {
   margin-top: var(--space-2);
 }
 
@@ -71,7 +71,7 @@
   margin-top: var(--space-4);
 }
 
-.delivery-form .catalog-notice {
+.delivery-form .ui-notice {
   margin: 0;
 }
 

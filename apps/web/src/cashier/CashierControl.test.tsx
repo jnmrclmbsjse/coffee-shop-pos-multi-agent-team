@@ -58,7 +58,7 @@ describe('CashierControl', () => {
     render(<CashierControl />);
 
     await screen.findByText(previous.displayName);
-    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    await user.click(screen.getByRole('button', { name: /^(Cashier: |No cashier selected)/ }));
     await user.click(
       await screen.findByRole('button', { name: /Mara Villanueva/ }),
     );
@@ -85,7 +85,7 @@ describe('CashierControl', () => {
     render(<CashierControl />);
 
     await screen.findByText(previous.displayName);
-    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    await user.click(screen.getByRole('button', { name: /^(Cashier: |No cashier selected)/ }));
     await user.click(
       await screen.findByRole('button', { name: /Alex Rivera/ }),
     );
@@ -122,7 +122,7 @@ describe('CashierControl', () => {
     render(<CashierControl />);
 
     await screen.findByText(previous.displayName);
-    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    await user.click(screen.getByRole('button', { name: /^(Cashier: |No cashier selected)/ }));
     await user.click(
       await screen.findByRole('button', { name: /Alex Rivera/ }),
     );
@@ -177,7 +177,7 @@ describe('CashierControl', () => {
     const user = userEvent.setup();
     render(<CashierControl />);
     await screen.findByText(previous.displayName);
-    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    await user.click(screen.getByRole('button', { name: /^(Cashier: |No cashier selected)/ }));
     await user.click(await screen.findByRole('button', { name: /Alex Rivera/ }));
 
     await user.keyboard('129{Backspace}3x45');
@@ -200,7 +200,7 @@ describe('CashierControl', () => {
     const user = userEvent.setup();
     render(<CashierControl />);
     await screen.findByText(previous.displayName);
-    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    await user.click(screen.getByRole('button', { name: /^(Cashier: |No cashier selected)/ }));
     await user.click(await screen.findByRole('button', { name: /Alex Rivera/ }));
     screen.getByRole('button', { name: 'Back' }).focus();
     await user.keyboard('{Enter}');
@@ -214,12 +214,12 @@ describe('CashierControl', () => {
     const user = userEvent.setup();
     render(<CashierControl />);
     await screen.findByText(previous.displayName);
-    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    await user.click(screen.getByRole('button', { name: /^(Cashier: |No cashier selected)/ }));
     expect(screen.getByRole('heading', { name: 'Select cashier' })).toHaveFocus();
     await user.click(await screen.findByRole('button', { name: /Alex Rivera/ }));
     expect(screen.getByRole('heading', { name: 'Cashier PIN' })).toHaveFocus();
     await user.keyboard('{Escape}');
-    expect(screen.getByRole('button', { name: /Active cashier/ })).toHaveFocus();
+    expect(screen.getByRole('button', { name: /^(Cashier: |No cashier selected)/ })).toHaveFocus();
   });
 
   it.each([
@@ -238,7 +238,7 @@ describe('CashierControl', () => {
     const user = userEvent.setup();
     render(<CashierControl />);
     await screen.findByText(previous.displayName);
-    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    await user.click(screen.getByRole('button', { name: /^Cashier: / }));
     await user.click(await screen.findByRole('button', { name: /Alex Rivera/ }));
     await user.keyboard('9999{Enter}');
 
@@ -253,15 +253,38 @@ describe('CashierControl', () => {
       .mockResolvedValueOnce(previous)
       .mockResolvedValueOnce(null);
     vi.mocked(clearActiveCashier).mockResolvedValue(null);
+    vi.mocked(listSelectableCashiers).mockResolvedValue([]);
     const user = userEvent.setup();
     render(<CashierControl />);
 
     await screen.findByText(previous.displayName);
-    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await user.click(screen.getByRole('button', { name: `Cashier: ${previous.displayName}` }));
+    await user.click(screen.getByRole('button', { name: 'Clear selection' }));
 
     expect(clearActiveCashier).toHaveBeenCalledWith('register-1');
     expect(await screen.findByText('No cashier selected')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('CashierHeader_WhenTheCashierCannotBeLoaded_OffersRefresh', async () => {
+    vi.mocked(getActiveCashier)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(previous);
+    const user = userEvent.setup();
+    render(<CashierControl />);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Refresh cashier' }),
+    );
+
+    expect(
+      await screen.findByRole('button', {
+        name: `Cashier: ${previous.displayName}`,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Refresh cashier' }),
+    ).not.toBeInTheDocument();
   });
 
   it('keeps loading, empty, and error picker states dismissible', async () => {
@@ -277,7 +300,7 @@ describe('CashierControl', () => {
     render(<CashierControl />);
 
     await screen.findByText('No cashier selected');
-    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    await user.click(screen.getByRole('button', { name: /^(Cashier: |No cashier selected)/ }));
     expect(screen.getByLabelText('Loading selectable cashiers'))
       .toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -285,13 +308,13 @@ describe('CashierControl', () => {
 
     rejectLoad?.(new Error('offline'));
     vi.mocked(listSelectableCashiers).mockRejectedValueOnce(new Error('offline'));
-    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    await user.click(screen.getByRole('button', { name: /^(Cashier: |No cashier selected)/ }));
     expect(await screen.findByText('Cashiers could not be loaded'))
       .toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
     vi.mocked(listSelectableCashiers).mockResolvedValueOnce([]);
-    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    await user.click(screen.getByRole('button', { name: /^(Cashier: |No cashier selected)/ }));
     expect(await screen.findByText('No selectable staff members'))
       .toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Clear selection' }))

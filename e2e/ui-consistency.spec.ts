@@ -6,6 +6,7 @@ import {
   type SeededOpenDay,
   type SeededStaff,
 } from './fixtures/business-day';
+import { headerDay, openPosMenu, posMenu, posMenuButton } from './fixtures/pos-menu';
 
 /**
  * End-to-end coverage for story #174 — "Related screens use a deliberate and
@@ -47,21 +48,16 @@ const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'replace-before-seeding
 
 const TAG = `qa174-${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
 
-/**
- * The binding destination order from story #174's acceptance criteria.
- *
- * The first destination was labelled `Sell` until story #197 delivered the Take
- * Order workspace and renamed it; the order and the count are unchanged.
- */
+/** The nine screens in menu order: Sell, Stock, Cash, Day. */
 const STAFF_DESTINATIONS = [
   'Take Order',
-  'Open Day',
+  'Order History',
   'Opening',
+  'Closing',
   'Restock',
   'Deliveries & Wastage',
-  'Order History',
   'Cash & Expenses',
-  'Closing',
+  'Open Day',
   'Close Day',
 ] as const;
 
@@ -110,6 +106,8 @@ const ADMIN_ROUTES = [
   '/order-history',
 ] as const;
 
+const ADMIN_GROUPS = ['Sales', 'Menu and stock', 'Team', 'Money'] as const;
+
 /** The two supported viewports named by the acceptance criteria. */
 const VIEWPORTS = [
   { name: 'landscape tablet 1024x768', width: 1024, height: 768 },
@@ -142,15 +140,6 @@ test.afterAll(() => {
 });
 
 // ---- helpers ----------------------------------------------------------------
-
-/** The app's own business-date formatting, so the assertion is not a re-render. */
-function formatBusinessDate(value: string): string {
-  const [year, month, day] = value.split('-').map(Number);
-  return new Intl.DateTimeFormat('en-PH', {
-    dateStyle: 'medium',
-    timeZone: 'Asia/Manila',
-  }).format(new Date(Date.UTC(year!, month! - 1, day!)));
-}
 
 function openDay(): SeededOpenDay {
   return openBusinessDayDirect({
@@ -198,15 +187,20 @@ function staffNavItem(page: Page, label: string): Locator {
 /**
  * Navigate to a staff route and wait for the shell to settle.
  *
- * The strip renders every prerequisite-bound destination as unavailable while
+ * The menu renders every prerequisite-bound destination as unavailable while
  * the business day is still loading, which is indistinguishable from "no day is
  * open". Waiting for the day context to stop saying "Checking business day…" is
  * what makes the unavailable assertions mean what they claim.
  */
 async function gotoStaff(page: Page, path: string): Promise<void> {
   await page.goto(path);
-  await expect(staffNav(page)).toBeVisible();
+  await expect(posMenuButton(page)).toBeVisible();
   await expect(dayContext(page)).not.toContainText('Checking business day');
+}
+
+async function gotoStaffMenu(page: Page, path: string): Promise<void> {
+  await gotoStaff(page, path);
+  await openPosMenu(page);
 }
 
 async function gotoAdmin(page: Page, path: string): Promise<void> {
@@ -214,46 +208,28 @@ async function gotoAdmin(page: Page, path: string): Promise<void> {
   await expect(page.locator('.admin-sidebar')).toBeVisible();
 }
 
-/** Labels of the strip, in DOM order — which is the visible order. */
-async function stripLabels(page: Page): Promise<string[]> {
+/** Labels of the menu, in DOM order — which is the visible order. */
+async function menuLabels(page: Page): Promise<string[]> {
   const raw = await staffNav(page).locator('.staff-nav-item').allTextContents();
   return raw.map((value) => value.trim());
 }
 
-/**
- * Tab from the top of the document and record what focus lands on inside the
- * staff strip, in the order it is reached.
- */
+/** Tab through the open menu and record the links that focus lands on. */
 async function tabbedStaffDestinations(page: Page): Promise<string[]> {
-  // Blurring is not enough: Chromium keeps a sequential-focus starting point,
-  // so after a destination was clicked, Tab would resume from inside the strip.
-  // Clicking the non-focusable brand text moves that starting point to the top
-  // of the shell, ahead of the strip, without focusing anything.
-  await page.locator('.staff-workspace-brand strong').click();
-  await page.evaluate(() => {
-    const active = document.activeElement as HTMLElement | null;
-    active?.blur();
-  });
+  await posMenu(page).getByRole('heading', { name: 'Menu' }).focus();
   const reached: string[] = [];
-  let entered = false;
 
   for (let step = 0; step < 40; step += 1) {
     await page.keyboard.press('Tab');
     const focused = await page.evaluate(() => {
-      const element = document.activeElement as HTMLElement | null;
-      if (!element) return null;
+      const element = document.activeElement as HTMLElement;
       return {
         inNav: Boolean(element.closest('nav[aria-label="Staff workspace"]')),
         text: (element.textContent ?? '').trim(),
       };
     });
-    if (!focused) break;
-    if (focused.inNav) {
-      entered = true;
-      reached.push(focused.text);
-    } else if (entered) {
-      break;
-    }
+    if (focused.inNav) reached.push(focused.text);
+    else if (reached.length > 0) break;
   }
 
   return reached;
@@ -274,6 +250,7 @@ async function tooSmall(area: Locator): Promise<string[]> {
   return area.evaluate((root) => {
     const found: string[] = [];
     const seen = (element: Element) => {
+      if (element.matches('.staff-skip-link')) return false;
       const box = element.getBoundingClientRect();
       // Screen-reader text is a 1px box.
       return box.width > 1 && box.height > 1 && element.checkVisibility();
@@ -358,46 +335,48 @@ test.describe('POS screens at the iPad size', () => {
           await page.waitForLoadState('networkidle');
           await expect(main.locator('.staff-inventory-loading')).toHaveCount(0);
           expect(
-            await tooSmall(main),
+            await tooSmall(page.locator('.staff-inventory-shell')),
             `${route} at ${size.width}px`,
           ).toEqual([]);
           expect(await hasPageOverflow(page), `${route} scrolls sideways`).toBe(
             false,
           );
         }
+        const menu = await openPosMenu(page);
+        expect(await tooSmall(menu), `menu at ${size.width}px`).toEqual([]);
       }
     });
   }
 });
 
-// ---- staff strip: destination set, order and reachability -------------------
+// ---- staff menu: destination set, order and reachability --------------------
 
-test.describe('staff POS strip — one coherent navigation experience', () => {
+test.describe('staff POS menu — one coherent navigation experience', () => {
   test.beforeEach(async ({ page }) => {
     resetBusinessDayWorld();
     openDay();
     await signInAsStaff(page);
   });
 
-  test('AC: the strip lists the nine destinations in the required order', async ({
+  test('AC: the menu lists the nine destinations in the required order', async ({
     page,
   }) => {
-    await gotoStaff(page, '/pos');
-    expect(await stripLabels(page)).toEqual([...STAFF_DESTINATIONS]);
+    await gotoStaffMenu(page, '/pos');
+    expect(await menuLabels(page)).toEqual([...STAFF_DESTINATIONS]);
   });
 
-  test('AC: every available destination is reachable from every staff route through the same strip', async ({
+  test('AC: every available destination is reachable from every staff route through the same menu', async ({
     page,
   }) => {
     for (const route of STAFF_ROUTES) {
-      await gotoStaff(page, route);
+      await gotoStaffMenu(page, route);
 
-      // One navigation pattern: exactly one staff strip, and no administrator
+      // One navigation pattern: exactly one staff menu, and no administrator
       // sidebar standing in for it on any route.
       await expect(staffNav(page)).toHaveCount(1);
       await expect(page.locator('.admin-sidebar')).toHaveCount(0);
 
-      expect(await stripLabels(page), `strip contents on ${route}`).toEqual([
+      expect(await menuLabels(page), `menu contents on ${route}`).toEqual([
         ...STAFF_DESTINATIONS,
       ]);
 
@@ -414,10 +393,10 @@ test.describe('staff POS strip — one coherent navigation experience', () => {
     }
   });
 
-  test('AC: a destination reached from the strip navigates and marks itself current', async ({
+  test('AC: a destination reached from the menu navigates and marks itself current', async ({
     page,
   }) => {
-    await gotoStaff(page, '/pos');
+    await gotoStaffMenu(page, '/pos');
 
     for (const [label, path] of [
       ['Order History', '/pos/orders'],
@@ -425,9 +404,12 @@ test.describe('staff POS strip — one coherent navigation experience', () => {
       ['Closing', '/pos/closing'],
       ['Take Order', '/pos/order'],
     ] as const) {
+      await openPosMenu(page);
       await staffNavItem(page, label).click();
       // Order History adds its business day to the address once it knows it.
       await expect(page).toHaveURL(new RegExp(`${path}(\\?day=[^&]+)?$`));
+      await expect(posMenu(page)).toHaveCount(0);
+      await openPosMenu(page);
       await expect(staffNavItem(page, label)).toHaveAttribute(
         'aria-current',
         'page',
@@ -442,7 +424,7 @@ test.describe('staff POS strip — one coherent navigation experience', () => {
   test('AC: the current destination is identifiable without colour', async ({
     page,
   }) => {
-    await gotoStaff(page, '/pos/orders');
+    await gotoStaffMenu(page, '/pos/orders');
 
     const current = staffNav(page).locator('[aria-current="page"]');
     await expect(current).toHaveText('Order History');
@@ -466,7 +448,7 @@ test.describe('staff POS strip — one coherent navigation experience', () => {
     );
   });
 
-  test('AC: signed-in and business-day context sit in the same shell position on every staff route', async ({
+  test('AC: the business-day context sits in the same shell position on every staff route', async ({
     page,
   }) => {
     let firstBox: { x: number; y: number } | null = null;
@@ -474,20 +456,15 @@ test.describe('staff POS strip — one coherent navigation experience', () => {
     for (const route of STAFF_ROUTES) {
       await gotoStaff(page, route);
 
-      await expect(
-        page.locator('.staff-workspace-brand small'),
-        `signed-in context on ${route}`,
-      ).toContainText('Signed in as');
-
       const context = dayContext(page);
       await expect(context, `day context on ${route}`).toHaveCount(1);
-      await expect(context).toContainText(formatBusinessDate(BUSINESS_DATE));
+      await expect(context).toContainText(headerDay(BUSINESS_DATE));
       await expect(context).toContainText('Normal day');
 
       // Same shell slot, not merely present somewhere on the page.
       await expect(
         page.locator(
-          'header.staff-workspace-header .staff-workspace-context-row [aria-label="Business day context"]',
+          'header.staff-workspace-header [aria-label="Business day context"]',
         ),
       ).toHaveCount(1);
 
@@ -505,7 +482,7 @@ test.describe('staff POS strip — one coherent navigation experience', () => {
   test('AC: every actionable destination has a 44x44 touch target', async ({
     page,
   }) => {
-    await gotoStaff(page, '/pos');
+    await gotoStaffMenu(page, '/pos');
 
     for (const label of STAFF_DESTINATIONS) {
       const box = await staffNavItem(page, label).boundingBox();
@@ -516,9 +493,9 @@ test.describe('staff POS strip — one coherent navigation experience', () => {
   });
 });
 
-// ---- staff strip: unavailable destinations ----------------------------------
+// ---- staff menu: unavailable destinations -----------------------------------
 
-test.describe('staff POS strip — destinations with an unmet prerequisite', () => {
+test.describe('staff POS menu — destinations with an unmet prerequisite', () => {
   test.beforeEach(async ({ page }) => {
     resetBusinessDayWorld();
     await signInAsStaff(page);
@@ -527,11 +504,11 @@ test.describe('staff POS strip — destinations with an unmet prerequisite', () 
   test('AC: with no business day open, prerequisite-bound destinations are visible but non-actionable', async ({
     page,
   }) => {
-    await gotoStaff(page, '/pos');
+    await gotoStaffMenu(page, '/pos');
 
     // Still visible, still in the same order — visibility is what keeps the
     // workspace learnable; only actionability changes.
-    expect(await stripLabels(page)).toEqual([...STAFF_DESTINATIONS]);
+    expect(await menuLabels(page)).toEqual([...STAFF_DESTINATIONS]);
 
     for (const label of REQUIRES_OPEN_DAY) {
       const item = staffNavItem(page, label);
@@ -564,7 +541,7 @@ test.describe('staff POS strip — destinations with an unmet prerequisite', () 
   test('AC: an unavailable destination is out of the keyboard tab order', async ({
     page,
   }) => {
-    await gotoStaff(page, '/pos');
+    await gotoStaffMenu(page, '/pos');
 
     const reached = await tabbedStaffDestinations(page);
     expect(reached).toEqual([...ALWAYS_AVAILABLE]);
@@ -573,7 +550,7 @@ test.describe('staff POS strip — destinations with an unmet prerequisite', () 
   test('AC: activating an unavailable destination does not navigate', async ({
     page,
   }) => {
-    await gotoStaff(page, '/pos');
+    await gotoStaffMenu(page, '/pos');
 
     for (const label of ['Opening', 'Cash & Expenses', 'Closing']) {
       await staffNavItem(page, label).click({ force: true });
@@ -594,14 +571,14 @@ test.describe('staff POS strip — destinations with an unmet prerequisite', () 
   test('AC: destinations become actionable once the prerequisite is met', async ({
     page,
   }) => {
-    await gotoStaff(page, '/pos');
+    await gotoStaffMenu(page, '/pos');
     await expect(staffNavItem(page, 'Opening')).toHaveAttribute(
       'aria-disabled',
       'true',
     );
 
     openDay();
-    await gotoStaff(page, '/pos');
+    await gotoStaffMenu(page, '/pos');
 
     for (const label of REQUIRES_OPEN_DAY) {
       const item = staffNavItem(page, label);
@@ -659,7 +636,7 @@ test.describe('staff POS shell — keyboard and assistive-technology access', ()
   test('AC: focus order follows the visible destination order and focus is visible', async ({
     page,
   }) => {
-    await gotoStaff(page, '/pos/restock');
+    await gotoStaffMenu(page, '/pos/restock');
 
     expect(await tabbedStaffDestinations(page)).toEqual([
       ...STAFF_DESTINATIONS,
@@ -682,14 +659,14 @@ test.describe('staff POS shell — keyboard and assistive-technology access', ()
   }) => {
     // Route-change focus behaviour is inherited, not introduced by #174. The
     // assertion is that it still holds after the shell was reconciled: the
-    // strip stays in the document and the new page's main landmark is present
-    // and reachable as the first stop after the skip link.
-    await gotoStaff(page, '/pos');
+    // menu closes and the new page's main landmark is present and reachable as
+    // the first stop after the skip link.
+    await gotoStaffMenu(page, '/pos');
     await staffNavItem(page, 'Order History').click();
     // The page adds its business day to the address as soon as it knows it.
     await expect(page).toHaveURL(/\/pos\/orders(\?day=[^&]+)?$/);
     await expect(page.locator('main#staff-main')).toBeVisible();
-    await expect(staffNav(page)).toHaveCount(1);
+    await expect(posMenu(page)).toHaveCount(0);
   });
 });
 
@@ -700,25 +677,25 @@ test.describe('administrator shell — distinct from the staff POS, internally c
     await signInAsAdmin(page);
   });
 
-  test('AC: administrator routes render the sidebar and never the staff strip', async ({
+  test('AC: administrator routes render the sidebar and never the staff menu', async ({
     page,
   }) => {
     for (const route of ADMIN_ROUTES) {
       await gotoAdmin(page, route);
       await expect(page.locator('.admin-sidebar'), route).toHaveCount(1);
-      await expect(staffNav(page), route).toHaveCount(0);
+      await expect(posMenuButton(page), route).toHaveCount(0);
       await expect(
         page.getByRole('navigation', { name: 'Administrator navigation' }),
       ).toHaveCount(1);
     }
   });
 
-  test('AC: the sidebar keeps the Workspace, Catalog and Operations groups', async ({
+  test('AC: the sidebar keeps the Sales, Menu and stock, Team and Money groups', async ({
     page,
   }) => {
     await gotoAdmin(page, '/dashboard');
 
-    for (const group of ['Workspace', 'Catalog', 'Operations']) {
+    for (const group of ADMIN_GROUPS) {
       await expect(
         page.locator('.admin-sidebar .admin-nav-label', { hasText: group }),
       ).toHaveCount(1);
@@ -804,7 +781,63 @@ test.describe('administrator shell — distinct from the staff POS, internally c
     // Admin into the staff workspace.
     await page.goto('/pos');
     await expect(page).toHaveURL(/\/dashboard$/);
-    await expect(staffNav(page)).toHaveCount(0);
+    await expect(posMenuButton(page)).toHaveCount(0);
+  });
+});
+
+test.describe('administrator pages share one layout', () => {
+  test.beforeEach(async ({ page }) => {
+    await signInAsAdmin(page);
+  });
+
+  /** The pages people compare side by side, editors included. */
+  const TITLED_PAGES = [
+    '/dashboard',
+    '/order-history',
+    '/reports',
+    '/catalog/categories',
+    '/catalog/products',
+    '/catalog/products/new',
+    '/inventory',
+    '/inventory/items/new',
+    '/staff',
+    '/compensation',
+    '/schedule',
+    '/journal',
+  ] as const;
+
+  test('AdminPages_WhenOpened_ShareHeaderPosition', async ({ page }) => {
+    for (const route of TITLED_PAGES) {
+      await gotoAdmin(page, route);
+      const title = page.locator('main h1');
+      await expect(title, route).toBeVisible();
+      const look = await title.evaluate((element) => ({
+        size: getComputedStyle(element).fontSize,
+        top: Math.round(element.getBoundingClientRect().top + window.scrollY),
+      }));
+      expect(look, route).toEqual({ size: '26px', top: 32 });
+    }
+  });
+
+  test('PageTab_WhenReloaded_StaysSelected', async ({ page }) => {
+    for (const [route, tab] of [
+      ['/inventory', 'Categories'],
+      ['/journal', 'Bulk add'],
+      ['/compensation', 'Payslips'],
+    ] as const) {
+      await gotoAdmin(page, route);
+      const chosen = page.locator('.ui-tabs').getByRole('button', { name: tab });
+      await chosen.click();
+      await expect(chosen, route).toHaveAttribute('aria-current', 'page');
+      await page.reload();
+      await expect(chosen, route).toHaveAttribute('aria-current', 'page');
+
+      // Another page and Back also returns to it.
+      await page.locator('.admin-sidebar').getByRole('link', { name: 'Dashboard' }).click();
+      await expect(page).toHaveURL(/\/dashboard$/);
+      await page.goBack();
+      await expect(chosen, route).toHaveAttribute('aria-current', 'page');
+    }
   });
 });
 
@@ -819,7 +852,7 @@ test.describe('workspace separation from the staff side', () => {
     await page.goto('/dashboard');
     await expect(page).toHaveURL(/\/pos(\/order)?$/);
     await expect(page.locator('.admin-sidebar')).toHaveCount(0);
-    await expect(staffNav(page)).toHaveCount(1);
+    await expect(posMenuButton(page)).toHaveCount(1);
   });
 });
 
@@ -842,25 +875,20 @@ for (const viewport of VIEWPORTS) {
       }
     });
 
-    test('AC: the staff strip scrolls within its own bounds without widening the page', async ({
-      page,
-    }) => {
+    test('AC: the staff menu fits the viewport width', async ({ page }) => {
       resetBusinessDayWorld();
       openDay();
       await signInAsStaff(page);
-      await gotoStaff(page, '/pos');
+      await gotoStaffMenu(page, '/pos');
 
-      const strip = await staffNav(page).evaluate((element) => ({
+      const menu = await posMenu(page).evaluate((element) => ({
         scrollWidth: element.scrollWidth,
         clientWidth: element.clientWidth,
       }));
-      // Inner horizontal scrolling is intended and must not be flagged; the
-      // page-level width is the thing under test.
-      expect(strip.clientWidth).toBeLessThanOrEqual(viewport.width);
+      expect(menu.scrollWidth).toBeLessThanOrEqual(menu.clientWidth);
+      expect(menu.clientWidth).toBeLessThanOrEqual(viewport.width);
       expect(await hasPageOverflow(page)).toBe(false);
-
-      // Every destination remains reachable inside that scroller.
-      expect(await stripLabels(page)).toEqual([...STAFF_DESTINATIONS]);
+      expect(await menuLabels(page)).toEqual([...STAFF_DESTINATIONS]);
     });
 
     test('AC: every administrator route fits the viewport width and keeps its groups', async ({
@@ -876,7 +904,7 @@ for (const viewport of VIEWPORTS) {
       }
 
       await gotoAdmin(page, '/dashboard');
-      for (const group of ['Workspace', 'Catalog', 'Operations']) {
+      for (const group of ADMIN_GROUPS) {
         await expect(
           page.locator('.admin-sidebar .admin-nav-label', { hasText: group }),
           `${group} label at ${viewport.name}`,
@@ -913,12 +941,30 @@ test.describe('mobile interaction resilience', () => {
     }
   });
 
+  test('OwnerPages_OnAPhone_HaveTheMenuBelowAndNoSidewaysScroll', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    for (const route of [
+      '/dashboard',
+      '/deliveries',
+      '/catalog/products',
+      '/compensation',
+    ]) {
+      await gotoAdmin(page, route);
+      await expect(page.locator('main h1'), route).toBeVisible();
+      expect(await hasPageOverflow(page), `page overflow on ${route}`).toBe(false);
+      const menu = (await page.locator('.admin-sidebar').boundingBox())!;
+      const main = (await page.locator('main').boundingBox())!;
+      expect(menu.y + menu.height, route).toBe(812);
+      expect([menu.x, menu.width, main.x, main.width], route).toEqual([0, 375, 0, 375]);
+    }
+  });
+
   test('compact roster and catalog controls retain 44px touch targets', async ({
     page,
   }) => {
     for (const route of ['/inventory', '/staff', '/catalog/products']) {
       await gotoAdmin(page, route);
-      const controls = page.locator('.catalog-button.small, .catalog-switch');
+      const controls = page.locator('main .ui-button, .ui-switch');
       const count = await controls.count();
 
       for (let index = 0; index < count; index += 1) {
@@ -978,7 +1024,7 @@ test.describe('reduced motion', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await signInAsStaff(page);
     await assertReducedMotion(page);
-    await gotoStaff(page, '/pos/cash');
+    await gotoStaffMenu(page, '/pos/cash');
 
     // The screen's entrance animation is suppressed…
     const screenAnimation = await page
@@ -1003,7 +1049,7 @@ test.describe('reduced motion', () => {
     expect(style.animationName).toBe('none');
 
     await expect(dayContext(page)).toContainText(
-      formatBusinessDate(BUSINESS_DATE),
+      headerDay(BUSINESS_DATE),
     );
   });
 
@@ -1014,7 +1060,7 @@ test.describe('reduced motion', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await signInAsStaff(page);
     await assertReducedMotion(page);
-    await gotoStaff(page, '/pos');
+    await gotoStaffMenu(page, '/pos');
 
     const closing = staffNavItem(page, 'Closing');
     await expect(closing).toHaveAttribute('aria-disabled', 'true');

@@ -32,6 +32,13 @@ export class JournalApiError extends Error {
   }
 }
 
+/** The server's own words, or `fallback` when it never answered. */
+export function journalErrorText(error: unknown, fallback: string): string {
+  return error instanceof JournalApiError
+    ? error.messages.join(' ')
+    : fallback;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await sessionFetch(path, {
     ...init,

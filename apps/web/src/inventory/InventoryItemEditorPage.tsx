@@ -11,7 +11,21 @@ import {
   type InventoryItem,
 } from '@coffee-shop/shared';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Icon, Notice, Switch } from '../catalog/components';
+import { Button, buttonClass } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { Field } from '../ui/Field';
+import { Icon } from '../ui/Icon';
+import { Loading, Notice } from '../ui/Notice';
+import { PageHeader } from '../ui/PageHeader';
+import { Panel } from '../ui/Panel';
+import { SwitchSetting } from '../ui/Switch';
+import { withArrivalNotice } from '../ui/use-arrival-notice';
+import {
+  DELETING_WARNING,
+  SAVING_WARNING,
+  useLeaveWarning,
+} from '../ui/use-leave-warning';
+import { useMounted } from '../ui/use-mounted';
 import {
   createInventoryItem,
   deleteInventoryItem,
@@ -26,6 +40,7 @@ import {
 import { ItemSizeFields } from './ItemSizeFields';
 import { LevelChoice } from './LevelChoice';
 import { useItemSizes } from './use-item-sizes';
+import './inventory.css';
 
 interface ParDraft {
   parQty: string;
@@ -192,10 +207,12 @@ export function InventoryItemEditorPage() {
   const [deleteError, setDeleteError] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [countMethodSwitched, setCountMethodSwitched] = useState(false);
   const sizes = useItemSizes();
   const validationRef = useRef<HTMLDivElement>(null);
+  const mounted = useMounted();
 
   useEffect(() => {
     let active = true;
@@ -234,11 +251,23 @@ export function InventoryItemEditorPage() {
     };
   }, [id]);
 
+  const saved = original ? draftFromItem(original) : EMPTY_ITEM;
+  useLeaveWarning(
+    saving ||
+      deleting ||
+      (!loading &&
+        (sizes.changed || JSON.stringify(draft) !== JSON.stringify(saved))),
+    deleting
+      ? DELETING_WARNING
+      : saving
+        ? SAVING_WARNING
+        : 'Leave this stock item without saving? Your changes will be lost.',
+  );
+
   function setField<K extends keyof ItemDraft>(key: K, value: ItemDraft[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: undefined, summary: undefined }));
     setPageError('');
-    setDeleteError('');
   }
 
   function setParField(
@@ -326,7 +355,6 @@ export function InventoryItemEditorPage() {
 
     setSaving(true);
     setPageError('');
-    setDeleteError('');
     try {
       const saved =
         id && original
@@ -364,7 +392,11 @@ export function InventoryItemEditorPage() {
         requestAnimationFrame(() => validationRef.current?.focus());
         return;
       }
-      navigate('/inventory', { replace: true });
+      if (!mounted.current) return;
+      navigate('/inventory', {
+        replace: true,
+        state: withArrivalNotice(`${saved.name} was saved.`),
+      });
     } catch (error) {
       const message =
         error instanceof InventoryApiError
@@ -384,7 +416,13 @@ export function InventoryItemEditorPage() {
     setPageError('');
     try {
       await deleteInventoryItem(id);
-      navigate('/inventory', { replace: true });
+      if (!mounted.current) return;
+      navigate('/inventory', {
+        replace: true,
+        state: withArrivalNotice(
+          `${original?.name ?? 'The stock item'} was deleted.`,
+        ),
+      });
     } catch (error) {
       setDeleteError(
         error instanceof InventoryApiError
@@ -398,122 +436,123 @@ export function InventoryItemEditorPage() {
 
   if (loading) {
     return (
-      <main className="catalog-page">
-        <div className="editor-loading" role="status">
-          <span className="catalog-spinner" aria-hidden="true" />
-          Loading stock item editor…
-        </div>
+      <main className="ui-page">
+        <Loading label="Loading stock item editor…" />
       </main>
     );
   }
 
   return (
-    <main className="catalog-page inventory-editor-page">
-      <div className="catalog-page-head">
-        <div>
-          <div className="breadcrumbs">
-            <Link to="/inventory">Inventory</Link>
-            <Icon name="chevron" />
-            <span>{isEditing ? 'Edit stock item' : 'Add stock item'}</span>
+    <main className="ui-page">
+      <PageHeader
+        title={
+          isEditing
+            ? `Edit ${original?.name ?? 'stock item'}`
+            : 'Add stock item'
+        }
+        help="Define how the item is counted and when it needs attention."
+        actions={
+          <div className="ui-actions">
+            <Link className={buttonClass()} to="/inventory">
+              Cancel
+            </Link>
+            <Button
+              kind="primary"
+              type="submit"
+              form="inventory-item-form"
+              busy={saving}
+              disabled={Boolean(pageError && !original && isEditing)}
+            >
+              Save stock item
+            </Button>
           </div>
-          <h1>
-            {isEditing
-              ? `Edit ${original?.name ?? 'stock item'}`
-              : 'Add stock item'}
-          </h1>
-          <p>Define how the item is counted and when it needs attention.</p>
-        </div>
-        <div className="catalog-head-actions">
-          <Link className="catalog-button" to="/inventory">Cancel</Link>
-          <button
-            className="catalog-button primary"
-            type="submit"
-            form="inventory-item-form"
-            disabled={saving || Boolean(pageError && !original && isEditing)}
-          >
-            {saving ? 'Saving…' : 'Save stock item'}
-          </button>
-        </div>
-      </div>
+        }
+      />
 
-      {pageError && (
+      {(pageError || errors.summary) && (
         <div ref={validationRef} tabIndex={-1}>
-          <Notice tone="danger" title={pageError} />
-        </div>
-      )}
-      {errors.summary && (
-        <div ref={validationRef} tabIndex={-1}>
-          <Notice tone="danger" title={errors.summary} />
+          {pageError && <Notice tone="danger" title={pageError} />}
+          {errors.summary && <Notice tone="danger" title={errors.summary} />}
         </div>
       )}
 
       <form
-        className="catalog-panel inventory-item-form"
+        className="ui-page-stack"
         id="inventory-item-form"
         noValidate
+        // What is typed during a save would be lost without a word.
+        inert={saving}
         onSubmit={submit}
       >
-        <section className="form-section" aria-labelledby="item-details-heading">
-          <div className="section-heading">
-            <h2 id="item-details-heading">Item details</h2>
-            <p>Category, name, and unit are required.</p>
-          </div>
-          <div className="inventory-detail-grid">
-            <div className="catalog-field">
-              <label htmlFor="inventory-item-category">
-                Category <span aria-hidden="true">*</span>
-              </label>
-              <select
+        <Panel
+          title="Item details"
+          help="Category, name, and unit are required."
+        >
+          <div className="ui-panel-body">
+            <div className="ui-form-grid">
+              <Field
                 id="inventory-item-category"
-                value={draft.categoryId}
-                aria-invalid={Boolean(errors.categoryId)}
-                onChange={(event) => setField('categoryId', event.target.value)}
+                label="Category"
+                required
+                error={errors.categoryId}
               >
-                <option value="">Choose a category</option>
-                {categories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}{category.active ? '' : ' (Inactive)'}
-                  </option>
-                ))}
-              </select>
-              {errors.categoryId && <p className="catalog-field-error">{errors.categoryId}</p>}
-            </div>
-            <div className="catalog-field inventory-name-field">
-              <label htmlFor="inventory-item-name">
-                Item name <span aria-hidden="true">*</span>
-              </label>
-              <input
+                {(control) => (
+                  <select
+                    {...control}
+                    value={draft.categoryId}
+                    onChange={(event) =>
+                      setField('categoryId', event.target.value)
+                    }
+                  >
+                    <option value="">Choose a category</option>
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                        {category.active ? '' : ' (Inactive)'}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+              <Field
                 id="inventory-item-name"
-                value={draft.name}
-                aria-invalid={Boolean(errors.name)}
-                onChange={(event) => setField('name', event.target.value)}
-              />
-              {errors.name && <p className="catalog-field-error">{errors.name}</p>}
-            </div>
-            <div className="catalog-field">
-              <label htmlFor="inventory-item-unit">
-                Unit <span aria-hidden="true">*</span>
-              </label>
-              <input
+                label="Item name"
+                required
+                error={errors.name}
+              >
+                {(control) => (
+                  <input
+                    {...control}
+                    value={draft.name}
+                    onChange={(event) => setField('name', event.target.value)}
+                  />
+                )}
+              </Field>
+              <Field
                 id="inventory-item-unit"
-                value={draft.unit}
-                aria-invalid={Boolean(errors.unit)}
-                onChange={(event) => setField('unit', event.target.value)}
-              />
-              {errors.unit ? (
-                <p className="catalog-field-error">{errors.unit}</p>
-              ) : (
-                <p className="catalog-field-help">Examples: pcs, ml, bottle, carton</p>
-              )}
-            </div>
-            <div className="catalog-field">
-              <label htmlFor="inventory-item-size">Size</label>
-              <input
-                id="inventory-item-size"
-                placeholder="For example, 16oz"
-                value={draft.size}
-                onChange={(event) => setField('size', event.target.value)}
-              />
+                label="Unit"
+                required
+                help="Examples: pcs, ml, bottle, carton"
+                error={errors.unit}
+              >
+                {(control) => (
+                  <input
+                    {...control}
+                    value={draft.unit}
+                    onChange={(event) => setField('unit', event.target.value)}
+                  />
+                )}
+              </Field>
+              <Field id="inventory-item-size" label="Size">
+                {(control) => (
+                  <input
+                    {...control}
+                    placeholder="For example, 16oz"
+                    value={draft.size}
+                    onChange={(event) => setField('size', event.target.value)}
+                  />
+                )}
+              </Field>
             </div>
             <fieldset className="inventory-count-method">
               <legend>Count method</legend>
@@ -524,7 +563,10 @@ export function InventoryItemEditorPage() {
                   checked={draft.countMethod === CountMethod.QUANTITY}
                   onChange={() => setCountMethod(CountMethod.QUANTITY)}
                 />
-                <span><strong>Quantity</strong><small>Count exact whole units.</small></span>
+                <span>
+                  <strong>Quantity</strong>
+                  <small>Count exact whole units.</small>
+                </span>
               </label>
               <label className={draft.reconciled ? 'is-disabled' : ''}>
                 <input
@@ -534,7 +576,10 @@ export function InventoryItemEditorPage() {
                   disabled={draft.reconciled}
                   onChange={() => setCountMethod(CountMethod.LEVEL)}
                 />
-                <span><strong>Level</strong><small>Record an estimated stock level.</small></span>
+                <span>
+                  <strong>Level</strong>
+                  <small>Record an estimated stock level.</small>
+                </span>
               </label>
               {draft.reconciled && (
                 <p>Reconciled items always use Quantity.</p>
@@ -549,28 +594,25 @@ export function InventoryItemEditorPage() {
               )}
             </fieldset>
           </div>
-        </section>
+        </Panel>
 
-        <section className="form-section" aria-labelledby="item-sizes-heading">
-          <div className="section-heading">
-            <h2 id="item-sizes-heading">Sizes and storage</h2>
-            <p>
-              So that spare stock counts toward the target. Without these,
-              Restock often cannot tell what to buy.
-            </p>
+        <Panel
+          title="Sizes and storage"
+          help="So that spare stock counts toward the target. Without these, Restock often cannot tell what to buy."
+        >
+          <div className="ui-panel-body">
+            <ItemSizeFields sizes={sizes} item={draft} />
           </div>
-          <ItemSizeFields sizes={sizes} item={draft} />
-        </section>
+        </Panel>
 
-        <section className="form-section" aria-labelledby="item-settings-heading">
-          <div className="section-heading">
-            <h2 id="item-settings-heading">Item settings</h2>
-            <p>These states are saved independently.</p>
-          </div>
-          <div className="inventory-settings">
-            <Setting
+        <Panel
+          title="Item settings"
+          help="These change when you save the stock item."
+        >
+          <div className="ui-panel-body ui-settings">
+            <SwitchSetting
               title="Reconciled"
-              description="Use for cup and lid reconciliation."
+              help="Use for cup and lid reconciliation."
               checked={draft.reconciled}
               onChange={(checked) => {
                 setDraft((current) => ({
@@ -586,30 +628,26 @@ export function InventoryItemEditorPage() {
                 setErrors((current) => ({ ...current, summary: undefined }));
               }}
             />
-            <Setting
+            <SwitchSetting
               title="Critical"
-              description="Include in critical-item filters."
+              help="Include in critical-item filters."
               checked={draft.critical}
               onChange={(checked) => setField('critical', checked)}
             />
-            <Setting
+            <SwitchSetting
               title="Active"
-              description="Available for current inventory setup."
+              help="Available for current inventory setup."
               checked={draft.active}
               onChange={(checked) => setField('active', checked)}
             />
           </div>
-        </section>
+        </Panel>
 
-        <section className="form-section" aria-labelledby="par-levels-heading">
-          <div className="section-heading">
-            <h2 id="par-levels-heading">Par levels</h2>
-            <p>
-              Set independent targets for normal and peak days.
-              {draft.countMethod === CountMethod.QUANTITY && ' Zero is valid.'}
-            </p>
-          </div>
-          <div className="par-level-grid">
+        <Panel
+          title="Par levels"
+          help={`Set independent targets for normal and peak days.${draft.countMethod === CountMethod.QUANTITY ? ' Zero is valid.' : ''}`}
+        >
+          <div className="ui-panel-body par-level-grid">
             {(['normal', 'peak'] as const).map((day) => {
               const title = day === 'normal' ? 'Normal day' : 'Peak day';
               return draft.countMethod === CountMethod.LEVEL ? (
@@ -633,31 +671,40 @@ export function InventoryItemEditorPage() {
               );
             })}
           </div>
-        </section>
+        </Panel>
 
         {isEditing && (
-          <section className="form-section inventory-danger-zone" aria-labelledby="delete-item-heading">
-            <div>
-              <h2 id="delete-item-heading">Delete stock item</h2>
-              <p>Referenced Cup or Lid items cannot be deleted.</p>
-            </div>
-            <button
-              className="catalog-button danger"
-              type="button"
-              disabled={deleting}
-              onClick={() => void removeItem()}
-            >
-              <Icon name="trash" />
-              {deleting ? 'Deleting…' : 'Delete stock item'}
-            </button>
-            {deleteError && (
-              <div className="inventory-delete-error">
-                <Notice tone="danger" title={deleteError} />
-              </div>
-            )}
-          </section>
+          <Panel
+            title="Delete stock item"
+            help="Items used as a Cup or Lid cannot be deleted."
+            actions={
+              <Button
+                kind="danger"
+                onClick={() => {
+                  setDeleteError('');
+                  setConfirmingDelete(true);
+                }}
+              >
+                <Icon name="trash" />
+                Delete stock item
+              </Button>
+            }
+          />
         )}
       </form>
+
+      {confirmingDelete && (
+        <ConfirmDialog
+          title={`Delete ${original?.name ?? 'this stock item'}?`}
+          action="Delete stock item"
+          busy={deleting}
+          error={deleteError}
+          onConfirm={() => void removeItem()}
+          onClose={() => setConfirmingDelete(false)}
+        >
+          <p>The item and its par levels are deleted. This cannot be undone.</p>
+        </ConfirmDialog>
+      )}
     </main>
   );
 }
@@ -694,36 +741,11 @@ function LevelParFields({
         onChange={onChange}
       />
       {error && (
-        <p className="catalog-field-error level-scale-error" id={errorId} role="alert">
+        <p className="ui-field-error" id={errorId} role="alert">
           {error}
         </p>
       )}
     </fieldset>
-  );
-}
-
-function Setting({
-  title,
-  description,
-  checked,
-  onChange,
-}: {
-  title: string;
-  description: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <div className="state-setting">
-      <div>
-        <strong>{title}</strong>
-        <p>{description}</p>
-      </div>
-      <div className="state-setting-control">
-        <span>{checked ? 'On' : 'Off'}</span>
-        <Switch checked={checked} label={title} onChange={onChange} />
-      </div>
-    </div>
   );
 }
 
@@ -740,44 +762,34 @@ function ParFields({
   errors?: Partial<Record<keyof ParDraft, string>>;
   onChange: (field: keyof ParDraft, value: string) => void;
 }) {
+  const field = (
+    name: 'parQty' | 'lowThreshold' | 'urgentThreshold',
+    id: string,
+    label: string,
+  ) => (
+    <Field
+      id={`${idPrefix}-${id}`}
+      label={label}
+      required={name === 'parQty'}
+      error={errors[name]}
+    >
+      {(control) => (
+        <input
+          {...control}
+          inputMode="numeric"
+          placeholder={name === 'parQty' ? undefined : 'Optional'}
+          value={draft[name]}
+          onChange={(event) => onChange(name, event.target.value)}
+        />
+      )}
+    </Field>
+  );
   return (
     <fieldset className="par-level-group">
       <legend>{title}</legend>
-      <div className="catalog-field">
-        <label htmlFor={`${idPrefix}-par`}>Par quantity <span aria-hidden="true">*</span></label>
-        <input
-          id={`${idPrefix}-par`}
-          inputMode="numeric"
-          value={draft.parQty}
-          aria-invalid={Boolean(errors.parQty)}
-          onChange={(event) => onChange('parQty', event.target.value)}
-        />
-        {errors.parQty && <p className="catalog-field-error">{errors.parQty}</p>}
-      </div>
-      <div className="catalog-field">
-        <label htmlFor={`${idPrefix}-low`}>Low threshold</label>
-        <input
-          id={`${idPrefix}-low`}
-          inputMode="numeric"
-          placeholder="Optional"
-          value={draft.lowThreshold}
-          aria-invalid={Boolean(errors.lowThreshold)}
-          onChange={(event) => onChange('lowThreshold', event.target.value)}
-        />
-        {errors.lowThreshold && <p className="catalog-field-error">{errors.lowThreshold}</p>}
-      </div>
-      <div className="catalog-field">
-        <label htmlFor={`${idPrefix}-urgent`}>Urgent threshold</label>
-        <input
-          id={`${idPrefix}-urgent`}
-          inputMode="numeric"
-          placeholder="Optional"
-          value={draft.urgentThreshold}
-          aria-invalid={Boolean(errors.urgentThreshold)}
-          onChange={(event) => onChange('urgentThreshold', event.target.value)}
-        />
-        {errors.urgentThreshold && <p className="catalog-field-error">{errors.urgentThreshold}</p>}
-      </div>
+      {field('parQty', 'par', 'Par quantity')}
+      {field('lowThreshold', 'low', 'Low threshold')}
+      {field('urgentThreshold', 'urgent', 'Urgent threshold')}
     </fieldset>
   );
 }

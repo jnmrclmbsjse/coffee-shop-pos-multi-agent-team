@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type Ref } from 'react';
 import type {
   StockGapCount,
   StockGapRow,
@@ -6,13 +6,15 @@ import type {
   StockGapsReport,
 } from '@coffee-shop/shared';
 import { Button } from '../ui/Button';
+import { formatTime } from '../ui/format';
+import { Loading, Notice } from '../ui/Notice';
+import { Panel } from '../ui/Panel';
 import { getStockGaps } from './api';
 import {
   countWords,
   gapWords,
   NUMBER_NOT_LOADED,
   reasonWords,
-  timeWords,
 } from './gap-words';
 import './stock-gaps-panel.css';
 
@@ -44,7 +46,16 @@ const itemName = ({
 }) => (size ? `${name} · ${size}` : name);
 
 /** The owner's table of gaps in cups and lids, for one business day. */
-export function StockGapsPanel({ businessDate }: { businessDate: string }) {
+export function StockGapsPanel({
+  businessDate,
+  headingRef,
+  onAnswered,
+}: {
+  businessDate: string;
+  headingRef?: Ref<HTMLHeadingElement>;
+  /** Runs when the gaps, or their error, are on screen. */
+  onAnswered?: (businessDate: string) => void;
+}) {
   const [loaded, setLoaded] = useState<{
     date: string;
     report: StockGapsReport | null;
@@ -63,23 +74,27 @@ export function StockGapsPanel({ businessDate }: { businessDate: string }) {
     };
   }, [businessDate, attempt]);
 
+  useEffect(() => {
+    if (loaded) onAnswered?.(loaded.date);
+  }, [loaded, onAnswered]);
+
   // The first render of another day still has the answer for the last one.
   const shown = loaded?.date === businessDate ? loaded : null;
   return (
-    <section className="stock-gaps" aria-labelledby="stock-gaps-title">
-      <header>
-        <h2 id="stock-gaps-title">Gaps in cups and lids</h2>
-        <p>Counter and storage together, compared with the expected number.</p>
-      </header>
+    <Panel
+      className="stock-gaps"
+      headingRef={headingRef}
+      title="Gaps in cups and lids"
+      help="Counter and storage together, compared with the expected number."
+    >
       {shown === null ? (
-        <p>Loading gaps…</p>
+        <Loading label="Loading gaps…" />
       ) : shown.report === null ? (
-        <div className="stock-gaps-error" role="alert">
-          <p>The gaps could not be loaded.</p>
+        <Notice tone="danger" title="The gaps could not be loaded.">
           <Button onClick={() => setAttempt((current) => current + 1)}>
             Try again
           </Button>
-        </div>
+        </Notice>
       ) : (
         <>
           {shown.report.seenWithoutCount.map((seen) => (
@@ -89,11 +104,11 @@ export function StockGapsPanel({ businessDate }: { businessDate: string }) {
             <GapsOfCount key={count.phase} count={count} />
           ))}
           {shown.report.counts.length === 0 && (
-            <p>No count to compare on this day.</p>
+            <p className="stock-gaps-none">No count to compare on this day.</p>
           )}
         </>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -107,13 +122,13 @@ function SeenWithoutCount({
   return (
     <div className="stock-gaps-count">
       <h3>
-        {name} number seen {timeWords(seen[0]!.seenAt)}, no {count} count saved
+        {name} number seen {formatTime(seen[0]!.seenAt)}, no {count} count saved
       </h3>
       <ul>
         {seen.map((item) => (
           <li key={item.inventoryItemId}>
             {itemName(item)}: {countWords(item.firstQty)} typed at{' '}
-            {timeWords(item.seenAt)}, then the expected number{' '}
+            {formatTime(item.seenAt)}, then the expected number{' '}
             {countWords(item.expectedQty)} was shown.
           </li>
         ))}
@@ -186,7 +201,7 @@ function GapsOfCount({ count }: { count: StockGapCount }) {
 }
 
 function firstCountWords(row: StockGapRow): string {
-  const first = `First count: ${countWords(row.firstQty!)}${row.firstSeenAt === null ? '' : ` at ${timeWords(row.firstSeenAt)}`}.`;
+  const first = `First count: ${countWords(row.firstQty!)}${row.firstSeenAt === null ? '' : ` at ${formatTime(row.firstSeenAt)}`}.`;
   return row.countedQty === null
     ? `${first} The expected number was shown, but this item was not saved.`
     : `${first} Changed to ${countWords(row.countedQty)} after the expected number was shown. A second count is often right.`;

@@ -5,9 +5,24 @@ import {
   type JournalLedgerBalance,
   type JournalMissingDay,
 } from '@coffee-shop/shared';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  BrowserRouter,
+  Link,
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+} from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { JournalPage } from './JournalPage';
 import { JournalApiError, type JournalLedgerDetail } from './api';
 
@@ -149,15 +164,26 @@ function renderPage(
     ledgers?: JournalLedgerBalance[];
     ledgerDetail?: JournalLedgerDetail;
     missingDays?: JournalMissingDay[];
+    address?: string;
   } = {},
 ) {
   api.listLedgers.mockResolvedValue(options.ledgers ?? [rent]);
   api.getLedger.mockResolvedValue(options.ledgerDetail ?? detail);
   api.listMissingDays.mockResolvedValue(options.missingDays ?? []);
-  return render(<JournalPage />);
+  return renderJournal(options.address);
+}
+
+function renderJournal(address = '/journal') {
+  return render(
+    <MemoryRouter initialEntries={[address]}>
+      <JournalPage />
+    </MemoryRouter>,
+  );
 }
 
 describe('JournalPage', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   beforeEach(() => {
     vi.useRealTimers();
     Object.values(api).forEach((mock) => mock.mockReset());
@@ -223,7 +249,7 @@ describe('JournalPage', () => {
 
     expect(
       await within(dialog).findByText(
-        'Rent already has a deposit for October 1, 2026. The existing deposit was not changed.',
+        'Rent already has a deposit for 1 Oct 2026. The existing deposit was not changed.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Record deposit' })).toBeInTheDocument();
@@ -259,7 +285,7 @@ describe('JournalPage', () => {
     );
     expect(
       await screen.findByText(
-        'Rent now starts October 6, 2026. Closed days before it are no longer outstanding.',
+        'Rent now starts 6 Oct 2026. Closed days before it are no longer outstanding.',
       ),
     ).toBeInTheDocument();
     await waitFor(() => expect(api.listMissingDays).toHaveBeenCalledTimes(2));
@@ -289,7 +315,7 @@ describe('JournalPage', () => {
 
     expect(
       await within(dialog).findByText(
-        'A deposit is already recorded for October 1, 2026. Choose that date or earlier, or delete that deposit first.',
+        'A deposit is already recorded for 1 Oct 2026. Choose that date or earlier, or delete that deposit first.',
       ),
     ).toBeInTheDocument();
   });
@@ -300,7 +326,7 @@ describe('JournalPage', () => {
       .mockRejectedValueOnce(new Error('network unavailable'))
       .mockResolvedValueOnce(detail);
     api.listMissingDays.mockResolvedValue([]);
-    render(<JournalPage />);
+    renderJournal();
 
     expect(await screen.findByText('Ledger could not be loaded')).toBeInTheDocument();
 
@@ -318,12 +344,12 @@ describe('JournalPage', () => {
 
     const user = userEvent.setup();
     await user.click(
-      screen.getByRole('button', { name: 'Delete deposit from October 1, 2026' }),
+      screen.getByRole('button', { name: 'Delete deposit from 1 Oct 2026' }),
     );
-    const dialog = screen.getByRole('dialog', { name: 'Delete deposit?' });
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete deposit?' });
     expect(
       within(dialog).getByText(
-        'Deleting this deposit makes October 1, 2026 un-recorded again.',
+        'Deleting this deposit makes 1 Oct 2026 un-recorded again.',
       ),
     ).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Delete deposit' }));
@@ -343,7 +369,7 @@ describe('JournalPage', () => {
     await screen.findByRole('heading', { name: 'Staff meals' });
 
     const manualRow = screen
-      .getByRole('cell', { name: 'October 4, 2026' })
+      .getByRole('cell', { name: '4 Oct 2026' })
       .closest('tr')!;
     expect(
       within(manualRow).getByText('No suggestion available'),
@@ -355,9 +381,9 @@ describe('JournalPage', () => {
     api.getLedger.mockResolvedValue({ ...rent, deposits: [], withdrawals: [] });
     api.listLedgers.mockResolvedValue([rent]);
     api.listMissingDays.mockResolvedValue([zeroSuggestionDay]);
-    render(<JournalPage />);
+    renderJournal();
 
-    const zeroRow = (await screen.findAllByRole('cell', { name: 'October 2, 2026' }))[0]!
+    const zeroRow = (await screen.findAllByRole('cell', { name: '2 Oct 2026' }))[0]!
       .closest('tr')!;
     expect(
       within(zeroRow).getByText('₱0.00 suggested, not saved'),
@@ -411,7 +437,7 @@ describe('JournalPage', () => {
 
     const user = userEvent.setup();
     await user.click(
-      screen.getByRole('button', { name: 'Record deposit for October 2, 2026' }),
+      screen.getByRole('button', { name: 'Record deposit for 2 Oct 2026' }),
     );
     const dialog = screen.getByRole('dialog', { name: 'Record deposit' });
     expect(within(dialog).getByLabelText(/Business day/)).toHaveValue('2026-10-02');
@@ -440,7 +466,7 @@ describe('JournalPage', () => {
 
     const user = userEvent.setup();
     await user.click(
-      screen.getByRole('button', { name: 'Record deposit for October 3, 2026' }),
+      screen.getByRole('button', { name: 'Record deposit for 3 Oct 2026' }),
     );
     const dialog = screen.getByRole('dialog', { name: 'Record deposit' });
     expect(
@@ -523,7 +549,7 @@ describe('JournalPage', () => {
 
     expect(await screen.findByText('2 of 2 selected')).toBeInTheDocument();
     await user.click(
-      screen.getByRole('checkbox', { name: /Include October 3, 2026/ }),
+      screen.getByRole('checkbox', { name: /Include 3 Oct 2026/ }),
     );
     expect(screen.getByText('1 of 2 selected')).toBeInTheDocument();
 
@@ -819,7 +845,10 @@ describe('JournalPage', () => {
       const row = (await screen.findByText('Outstanding day')).closest('tr')!;
       expect(row).toHaveTextContent('₱0.00 suggested, not saved');
       expect(row).toHaveTextContent(SOURCES);
-      expect(row).toHaveTextContent(SHORTFALL);
+      expect(within(row).getByText('Outstanding day').closest('td, th')).toHaveTextContent(
+        `${SHORTFALL} Record a withdrawal for it.`,
+      );
+      expect(within(row).getAllByText(/more GCash was sent/)).toHaveLength(1);
       expect(row).not.toHaveTextContent('Gross');
 
       await user.click(within(row).getByRole('button', { name: /^Record deposit/ }));
@@ -1000,7 +1029,7 @@ describe('JournalPage', () => {
         ? Promise.resolve([positiveSuggestionDay])
         : new Promise(() => undefined),
     );
-    render(<JournalPage />);
+    renderJournal();
     const user = userEvent.setup();
     expect(await screen.findByText('Outstanding day')).toBeInTheDocument();
 
@@ -1041,7 +1070,9 @@ describe('JournalPage', () => {
     );
     api.getLedger.mockResolvedValue({ ...detail, deposits: [] });
     await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: /^Delete/ }),
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: /^Delete/,
+      }),
     );
     expect(
       await screen.findByText(
@@ -1088,5 +1119,663 @@ describe('JournalPage', () => {
     expect(
       screen.queryByRole('button', { name: 'Save selected deposits' }),
     ).toBeNull();
+  });
+
+  it.each([
+    ['known', 'ledger-chair', 'Chair'],
+    ['unknown', 'ledger-gone', 'Rent'],
+    ['empty', '', 'Rent'],
+  ])(
+    'JournalLedger_FromTheAddress_OpensOrFallsBack (%s)',
+    async (_case, asked, opened) => {
+      const chair = { ...rent, id: 'ledger-chair', name: 'Chair' };
+      renderPage({
+        ledgers: [rent, chair],
+        address: `/journal?ledger=${asked}`,
+      });
+      const row = (name: string) =>
+        screen.findByRole('button', { name: new RegExp(`^${name}`) });
+      expect(await row(opened)).toHaveAttribute('aria-current', 'true');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      const other = opened === 'Chair' ? 'Rent' : 'Chair';
+      await userEvent.click(await row(other));
+      expect(await row(other)).toHaveAttribute('aria-current', 'true');
+    },
+  );
+
+  it('BulkAdd_WithTypedAmounts_AsksBeforeLeaving', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    const chair = { ...rent, id: 'ledger-chair', name: 'Chair' };
+    renderPage({
+      ledgers: [rent, chair],
+      missingDays: [positiveSuggestionDay],
+    });
+    const user = userEvent.setup();
+    await screen.findByRole('heading', { name: 'Rent' });
+    const press = (name: string | RegExp) =>
+      user.click(screen.getByRole('button', { name }));
+    await press('Bulk add');
+    const amount = await waitFor(() => {
+      const input = document.getElementById(
+        `journal-bulk-amount-${positiveSuggestionDay.businessDate}`,
+      );
+      expect(input).toHaveValue('800.00');
+      return input as HTMLInputElement;
+    });
+
+    await press('Activity');
+    expect(confirm).not.toHaveBeenCalled();
+    await press('Bulk add');
+    const typed = await waitFor(() => {
+      const input = document.getElementById(amount.id) as HTMLInputElement;
+      expect(input).toHaveValue('800.00');
+      return input;
+    });
+    await user.type(typed, '{Backspace}5');
+
+    for (const name of ['Activity', /^Chair/, 'Add ledger']) {
+      confirm.mockClear();
+      await press(name);
+      expect(confirm).toHaveBeenCalledWith(
+        'Leave Bulk add without saving? The amounts you typed will be lost.',
+      );
+      expect(typed).toHaveValue('800.05');
+    }
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // The row's own ledger and tab lose nothing.
+    confirm.mockClear();
+    await press(/^Rent/);
+    await press('Bulk add');
+    expect(confirm).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    await press('Activity');
+    expect(typed).not.toBeInTheDocument();
+  });
+
+  it('LedgerSwitch_WhenNextLedgerLoads_CarriesNoAmounts', async () => {
+    const day = positiveSuggestionDay.businessDate;
+    const chair = { ...rent, id: 'ledger-chair', name: 'Chair' };
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
+    renderPage({ ledgers: [rent, chair] });
+    api.getLedger.mockImplementation(async (id: string) =>
+      id === chair.id ? { ...detail, ...chair } : detail,
+    );
+    let sendChairDays: (days: JournalMissingDay[]) => void = () => undefined;
+    api.listMissingDays.mockImplementation((id: string) =>
+      id === chair.id
+        ? new Promise((resolve) => (sendChairDays = resolve))
+        : Promise.resolve([positiveSuggestionDay]),
+    );
+    const user = userEvent.setup();
+    await screen.findByRole('heading', { name: 'Rent' });
+    await user.click(screen.getByRole('button', { name: 'Bulk add' }));
+    const amount = () =>
+      document.getElementById(
+        `journal-bulk-amount-${day}`,
+      ) as HTMLInputElement | null;
+    await waitFor(() => expect(amount()).toHaveValue('800.00'));
+    await user.clear(amount()!);
+    await user.type(amount()!, '750');
+
+    await user.click(screen.getByRole('button', { name: /^Chair/ }));
+    await screen.findByRole('heading', { name: 'Chair' });
+    // Chair's own days are still on their way: Rent's must not stand in.
+    expect(amount()).toBeNull();
+
+    sendChairDays([
+      { ...positiveSuggestionDay, suggestedAmountCents: cents(10_000) },
+    ]);
+    await waitFor(() => expect(amount()).toHaveValue('100.00'));
+  });
+
+  it.each(['deposit', 'delete', 'start date', 'bulk'] as const)(
+    'EntrySave_WhenRefreshFails_StillReportsSaved (%s)',
+    async (kind) => {
+      renderPage({ missingDays: [positiveSuggestionDay] });
+      await screen.findByRole('heading', { name: 'Rent' });
+      const user = userEvent.setup();
+      const press = async (name: string | RegExp) =>
+        user.click(screen.getAllByRole('button', { name }).at(-1)!);
+      api.createDeposit.mockResolvedValue(zeroDeposit);
+      api.deleteDeposit.mockResolvedValue(undefined);
+      api.updateLedger.mockResolvedValue(rent);
+      api.saveBulk.mockResolvedValue([]);
+      // The save works, then the connection drops.
+      api.getLedger.mockRejectedValue(new Error('offline'));
+
+      let saved: string | RegExp;
+      if (kind === 'deposit') {
+        await press('Record deposit');
+        await press('Save deposit');
+        saved = 'Deposit ₱800.00 was recorded.';
+      } else if (kind === 'delete') {
+        await press(/^Delete deposit from/);
+        await press('Delete deposit');
+        saved = 'Deposit was deleted.';
+      } else if (kind === 'start date') {
+        await press('Change start date');
+        await press('Save changes');
+        saved = /^Rent now starts/;
+      } else {
+        await press('Bulk add');
+        await press('Save selected deposits');
+        saved = '1 deposit was recorded.';
+      }
+
+      expect(await screen.findByText(saved)).toBeInTheDocument();
+      expect(
+        await screen.findByText(
+          kind === 'delete'
+            ? 'Done, but this page could not be loaded again'
+            : 'Saved, but this page could not be loaded again',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/could not be (saved|deleted|updated)/)).toBeNull();
+
+      api.getLedger.mockResolvedValue(detail);
+      await press('Try again');
+      await waitFor(() =>
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument(),
+      );
+    },
+  );
+
+  it.each(['answer', 'failure'] as const)(
+    'LedgerRefresh_WhenAnOlderOneEndsLast_KeepsTheNewest (%s)',
+    async (late) => {
+      renderPage({ missingDays: [positiveSuggestionDay] });
+      await screen.findByRole('heading', { name: 'Rent' });
+      const waiting: {
+        resolve: (value: JournalLedgerDetail) => void;
+        reject: (reason: Error) => void;
+      }[] = [];
+      api.getLedger.mockImplementation(
+        () =>
+          new Promise((resolve, reject) => waiting.push({ resolve, reject })),
+      );
+      api.createDeposit.mockResolvedValue(zeroDeposit);
+      const user = userEvent.setup();
+      for (const count of [1, 2]) {
+        await user.click(screen.getByRole('button', { name: 'Record deposit' }));
+        await user.click(screen.getByRole('button', { name: 'Save deposit' }));
+        await waitFor(() => expect(waiting).toHaveLength(count));
+      }
+
+      await act(async () =>
+        waiting[1]!.resolve({ ...detail, balanceCents: cents(260_000) }),
+      );
+      expect(screen.getByText('₱2,600.00')).toBeInTheDocument();
+      await act(async () => {
+        if (late === 'answer') {
+          waiting[0]!.resolve({ ...detail, balanceCents: cents(180_000) });
+        } else waiting[0]!.reject(new Error('offline'));
+      });
+
+      expect(screen.getByText('₱2,600.00')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    },
+  );
+
+  it('BulkAdd_WhenTheMenuLinkToThisPageIsPressed_AsksFirst', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    window.history.pushState({}, '', '/journal?tab=bulk');
+    api.listLedgers.mockResolvedValue([rent]);
+    api.getLedger.mockResolvedValue(detail);
+    api.listMissingDays.mockResolvedValue([noSuggestionDay]);
+    render(
+      <BrowserRouter>
+        <Link to="/journal">Journal in the menu</Link>
+        <Link to="/journal?tab=bulk">This address</Link>
+        <JournalPage />
+      </BrowserRouter>,
+    );
+    const user = userEvent.setup();
+    const amount = await screen.findByLabelText(/^Deposit amount for/);
+    await user.type(amount, '5');
+
+    await user.click(screen.getByRole('link', { name: 'This address' }));
+    expect(confirm).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('link', { name: 'Journal in the menu' }));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(amount).toHaveValue('5');
+    window.history.pushState({}, '', '/');
+  });
+
+  it('BulkAdd_AfterAGoodSave_LeavesWithoutAsking', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    renderPage({
+      missingDays: [positiveSuggestionDay, noSuggestionDay],
+      address: '/journal?tab=bulk',
+    });
+    const user = userEvent.setup();
+    const amount = (day: JournalMissingDay) =>
+      document.getElementById(`journal-bulk-amount-${day.businessDate}`)!;
+    await waitFor(() => expect(amount(positiveSuggestionDay)).toHaveValue('800.00'));
+    await user.type(amount(positiveSuggestionDay), '{Backspace}5');
+    api.saveBulk.mockResolvedValue([]);
+    // The new list never arrives, so the page still holds the old days.
+    api.getLedger.mockReturnValue(new Promise(() => undefined));
+    await user.click(
+      screen.getByRole('button', { name: 'Save selected deposits' }),
+    );
+    await screen.findByText('1 deposit was recorded.');
+
+    expect(amount(positiveSuggestionDay)).toBeNull();
+    expect(amount(noSuggestionDay)).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: 'Activity' }));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('BulkAdd_WhenTheRefreshFails_KeepsTheTypedAmounts', async () => {
+    renderPage({
+      missingDays: [positiveSuggestionDay],
+      address: '/journal?tab=bulk',
+    });
+    const user = userEvent.setup();
+    const amount = await screen.findByLabelText(/^Deposit amount for/);
+    await user.clear(amount);
+    await user.type(amount, '123.45');
+    api.saveBulk.mockRejectedValueOnce(new JournalApiError(409, ['Taken']));
+    api.listMissingDays.mockRejectedValue(new Error('offline'));
+    await user.click(
+      screen.getByRole('button', { name: 'Save selected deposits' }),
+    );
+    expect(
+      await screen.findByText('Missing days could not be loaded'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/has been refreshed/)).toBeNull();
+    expect(screen.getByLabelText(/^Deposit amount for/)).toHaveValue('123.45');
+
+    api.listMissingDays.mockResolvedValue([{ ...positiveSuggestionDay }]);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(screen.queryByText('Missing days could not be loaded')).toBeNull(),
+    );
+    expect(screen.getByLabelText(/^Deposit amount for/)).toHaveValue('123.45');
+    api.saveBulk.mockResolvedValue([]);
+    await user.click(
+      screen.getByRole('button', { name: 'Save selected deposits' }),
+    );
+    expect(api.saveBulk).toHaveBeenLastCalledWith(rent.id, {
+      deposits: [
+        {
+          businessDate: positiveSuggestionDay.businessDate,
+          amountCents: cents(12_345),
+        },
+      ],
+    });
+  });
+
+  it('BulkAdd_SavedThenNotRefreshed_OffersTheDayNoMore', async () => {
+    renderPage({
+      missingDays: [positiveSuggestionDay],
+      address: '/journal?tab=bulk',
+    });
+    const user = userEvent.setup();
+    await screen.findByLabelText(/^Deposit amount for/);
+    api.saveBulk.mockResolvedValue([]);
+    api.getLedger.mockResolvedValue({
+      ...detail,
+      deposits: [
+        { ...zeroDeposit, businessDate: positiveSuggestionDay.businessDate },
+      ],
+    });
+    api.listMissingDays.mockRejectedValue(new Error('offline'));
+    await user.click(
+      screen.getByRole('button', { name: 'Save selected deposits' }),
+    );
+    await screen.findByText('Missing days could not be loaded');
+    await user.click(screen.getByRole('button', { name: 'Activity' }));
+    expect(screen.getAllByText('3 Oct 2026')).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Bulk add' }));
+    expect(screen.queryByLabelText(/^Deposit amount for/)).toBeNull();
+  });
+
+  it('BulkAdd_WhenASuggestionChanges_UntouchedRowsFollowIt', async () => {
+    const other = { ...positiveSuggestionDay, businessDate: '2026-10-05' };
+    renderPage({
+      missingDays: [positiveSuggestionDay, other],
+      address: '/journal?tab=bulk',
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByLabelText('Include 5 Oct 2026'));
+    const changed = (day: JournalMissingDay) => ({
+      ...day,
+      suggestedAmountCents: cents(90_000),
+    });
+    api.listMissingDays.mockResolvedValue([
+      changed(positiveSuggestionDay),
+      changed(other),
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Refresh list' }));
+    await waitFor(() =>
+      expect(screen.getAllByText('₱900.00 suggested, not saved')).toHaveLength(2),
+    );
+    expect(screen.getByLabelText('Include 5 Oct 2026')).not.toBeChecked();
+    api.saveBulk.mockResolvedValue([]);
+    await user.click(
+      screen.getByRole('button', { name: 'Save selected deposits' }),
+    );
+    expect(api.saveBulk).toHaveBeenCalledWith(rent.id, {
+      deposits: [
+        {
+          businessDate: positiveSuggestionDay.businessDate,
+          amountCents: cents(90_000),
+        },
+      ],
+    });
+  });
+
+  it('BulkAdd_WhenADepositWasDeletedElsewhere_RefreshBringsTheDayBack', async () => {
+    renderPage({
+      ledgerDetail: {
+        ...detail,
+        deposits: [
+          { ...zeroDeposit, businessDate: positiveSuggestionDay.businessDate },
+        ],
+      },
+      missingDays: [noSuggestionDay],
+      address: '/journal?tab=bulk',
+    });
+    const user = userEvent.setup();
+    const amount = await screen.findByLabelText('Deposit amount for 4 Oct 2026');
+    await user.type(amount, '55');
+    api.getLedger.mockResolvedValue({ ...detail, deposits: [] });
+    api.listMissingDays.mockResolvedValue([
+      positiveSuggestionDay,
+      noSuggestionDay,
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Refresh list' }));
+
+    expect(
+      await screen.findByLabelText('Deposit amount for 3 Oct 2026'),
+    ).toBeInTheDocument();
+    expect(amount).toBeInTheDocument();
+    expect(amount).toHaveValue('55');
+  });
+
+  it('BulkAdd_WhenTheLedgerCannotBeRefreshed_SaysSoInTheList', async () => {
+    renderPage({
+      missingDays: [positiveSuggestionDay],
+      address: '/journal?tab=bulk',
+    });
+    const user = userEvent.setup();
+    const refresh = await screen.findByRole('button', { name: 'Refresh list' });
+    await waitFor(() => expect(refresh).toBeEnabled());
+    api.getLedger.mockRejectedValue(new Error('offline'));
+    await user.click(refresh);
+
+    expect(
+      await screen.findByText('Missing days could not be loaded'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Saved, but/)).toBeNull();
+    expect(screen.getByLabelText(/^Deposit amount for/)).toBeInTheDocument();
+    expect(refresh).toBeEnabled();
+  });
+
+  it('BulkAdd_RefreshPressedAfterASaveThenOffline_StillSaysSaved', async () => {
+    renderPage({
+      missingDays: [positiveSuggestionDay, noSuggestionDay],
+      address: '/journal?tab=bulk',
+    });
+    const user = userEvent.setup();
+    const refresh = await screen.findByRole('button', { name: 'Refresh list' });
+    await screen.findByLabelText('Deposit amount for 3 Oct 2026');
+    api.saveBulk.mockResolvedValue([]);
+    api.getLedger.mockReturnValueOnce(new Promise(() => undefined));
+    await user.click(
+      screen.getByRole('button', { name: 'Save selected deposits' }),
+    );
+    await screen.findByText('1 deposit was recorded.');
+    api.getLedger.mockRejectedValueOnce(new Error('offline'));
+    await user.click(refresh);
+
+    expect(
+      await screen.findByText('Saved, but this page could not be loaded again'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Missing days could not be loaded'),
+    ).toBeInTheDocument();
+
+    // Nothing is owed any more once one refresh has worked.
+    await user.click(refresh);
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    await waitFor(() => expect(refresh).not.toHaveAttribute('aria-busy'));
+    api.getLedger.mockRejectedValueOnce(new Error('offline'));
+    await user.click(refresh);
+    await screen.findByText('Missing days could not be loaded');
+    expect(screen.queryByText(/^Saved, but/)).toBeNull();
+  });
+
+  it('BulkAdd_WhileTheListIsRefreshed_KeepsFocusAndIgnoresAnotherPress', async () => {
+    renderPage({
+      missingDays: [positiveSuggestionDay],
+      address: '/journal?tab=bulk',
+    });
+    const user = userEvent.setup();
+    const refresh = await screen.findByRole('button', { name: 'Refresh list' });
+    await screen.findByLabelText(/^Deposit amount for/);
+    let answer!: (value: JournalLedgerDetail) => void;
+    api.getLedger.mockReturnValue(
+      new Promise((resolve) => (answer = resolve)),
+    );
+    api.getLedger.mockClear();
+    await user.click(refresh);
+    expect(refresh).toHaveAttribute('aria-busy', 'true');
+    // A browser takes focus away from a disabled button.
+    expect(refresh).toBeEnabled();
+    await user.click(refresh);
+    expect(api.getLedger).toHaveBeenCalledTimes(1);
+
+    await act(async () => answer(detail));
+    await waitFor(() => expect(refresh).not.toHaveAttribute('aria-busy'));
+    expect(refresh).toHaveFocus();
+  });
+
+  it('Activity_WhenTryAgainIsPressed_ReadsTheLedgerToo', async () => {
+    api.listLedgers.mockResolvedValue([rent]);
+    api.getLedger.mockResolvedValue({
+      ...detail,
+      deposits: [
+        { ...zeroDeposit, businessDate: positiveSuggestionDay.businessDate },
+      ],
+    });
+    api.listMissingDays.mockRejectedValue(new Error('offline'));
+    renderJournal();
+    const user = userEvent.setup();
+    await screen.findByText('Missing days could not be loaded');
+    api.getLedger.mockResolvedValue({ ...detail, deposits: [] });
+    api.listMissingDays.mockResolvedValue([positiveSuggestionDay]);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(
+      await screen.findByText('₱800.00 suggested, not saved'),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('3 Oct 2026')).toHaveLength(1);
+  });
+
+  it('BulkAdd_LeftDuringASave_AsksFirst', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    renderPage({
+      missingDays: [positiveSuggestionDay],
+      address: '/journal?tab=bulk',
+    });
+    const user = userEvent.setup();
+    let refuse!: (error: Error) => void;
+    api.saveBulk.mockReturnValue(
+      new Promise((_, reject) => (refuse = reject)),
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Save selected deposits' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Activity' }));
+    expect(confirm).toHaveBeenCalledWith(
+      expect.stringContaining('This is still being saved.'),
+    );
+    await act(async () => refuse(new JournalApiError(400, ['Refused'])));
+    expect(await screen.findByText('Deposits not saved')).toBeInTheDocument();
+  });
+
+  it('BulkAdd_WhenBackOpensAnotherJournalAddress_AsksFirst', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    window.history.pushState({ idx: 0 }, '', '/journal');
+    window.history.pushState({ idx: 1 }, '', '/journal?tab=bulk');
+    api.listLedgers.mockResolvedValue([rent]);
+    api.getLedger.mockResolvedValue(detail);
+    api.listMissingDays.mockResolvedValue([noSuggestionDay]);
+    render(
+      <BrowserRouter>
+        <JournalPage />
+      </BrowserRouter>,
+    );
+    const amount = await screen.findByLabelText(/^Deposit amount for/);
+    await userEvent.type(amount, '5');
+    act(() => window.history.back());
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    await waitFor(() => expect(window.location.search).toBe('?tab=bulk'));
+    expect(amount).toBeInTheDocument();
+    expect(amount).toHaveValue('5');
+    window.history.pushState({}, '', '/');
+  });
+
+  async function addChair(user: ReturnType<typeof userEvent.setup>) {
+    const chair = { ...rent, id: 'ledger-chair', name: 'Chair' };
+    api.createLedger.mockResolvedValue(chair);
+    await user.click(screen.getByRole('button', { name: 'Add ledger' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/name/i), 'Chair');
+    return {
+      chair,
+      save: () =>
+        user.click(within(dialog).getByRole('button', { name: /^Add ledger$/ })),
+    };
+  }
+
+  it('LedgerAdded_AfterThePageWasLeft_DoesNotPullBack', async () => {
+    window.history.pushState({}, '', '/journal');
+    api.listLedgers.mockResolvedValue([rent]);
+    api.getLedger.mockResolvedValue(detail);
+    api.listMissingDays.mockResolvedValue([]);
+    render(
+      <BrowserRouter>
+        <Link to="/staff">Staff</Link>
+        <Routes>
+          <Route path="/journal" element={<JournalPage />} />
+          <Route path="/staff" element={<p>Staff page</p>} />
+        </Routes>
+      </BrowserRouter>,
+    );
+    const user = userEvent.setup();
+    await screen.findByRole('heading', { name: 'Rent' });
+    const { chair, save } = await addChair(user);
+    let answer!: (ledgers: JournalLedgerBalance[]) => void;
+    api.listLedgers.mockReturnValue(
+      new Promise((resolve) => (answer = resolve)),
+    );
+    await save();
+    await user.click(screen.getByRole('link', { name: 'Staff' }));
+    await screen.findByText('Staff page');
+    await act(async () => answer([rent, chair]));
+    expect(window.location.pathname).toBe('/staff');
+    window.history.pushState({}, '', '/');
+  });
+
+  it('LedgerAdded_WhenAnOlderListArrivesLate_Stays', async () => {
+    renderPage({ missingDays: [positiveSuggestionDay] });
+    await screen.findByRole('heading', { name: 'Rent' });
+    const user = userEvent.setup();
+    api.createDeposit.mockResolvedValue(zeroDeposit);
+    let answerOld!: (ledgers: JournalLedgerBalance[]) => void;
+    api.listLedgers.mockReturnValueOnce(
+      new Promise((resolve) => (answerOld = resolve)),
+    );
+    await user.click(screen.getByRole('button', { name: 'Record deposit' }));
+    await user.click(screen.getByRole('button', { name: 'Save deposit' }));
+
+    const { chair, save } = await addChair(user);
+    api.listLedgers.mockResolvedValue([rent, chair]);
+    await save();
+    await screen.findByRole('button', { name: /^Chair/ });
+    await act(async () => answerOld([rent]));
+    expect(screen.getByRole('button', { name: /^Chair/ })).toBeInTheDocument();
+  });
+
+  it('Activity_WhenMissingDaysFail_SaysSoAndTriesAgain', async () => {
+    renderPage();
+    api.listMissingDays.mockRejectedValue(new Error('offline'));
+    expect(
+      await screen.findByText('Missing days could not be loaded'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: /activity/i })).toBeVisible();
+
+    api.listMissingDays.mockResolvedValue([positiveSuggestionDay]);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('3 Oct 2026')).toBeInTheDocument();
+    expect(
+      screen.queryByText('Missing days could not be loaded'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('LedgerSwitch_WhenChosen_KeepsTheAddressCurrent', async () => {
+    const chair = { ...rent, id: 'ledger-chair', name: 'Chair' };
+    api.listLedgers.mockResolvedValue([rent, chair]);
+    api.getLedger.mockImplementation(async (id: string) =>
+      id === chair.id ? { ...detail, ...chair } : detail,
+    );
+    api.listMissingDays.mockResolvedValue([]);
+    function Address() {
+      return <output>{useLocation().search}</output>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/journal?ledger=ledger-rent&tab=bulk']}>
+        <JournalPage />
+        <Address />
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { name: 'Rent' });
+    await userEvent.click(screen.getByRole('button', { name: /^Chair/ }));
+    await screen.findByRole('heading', { name: 'Chair' });
+    expect(document.querySelector('output')).toHaveTextContent(
+      '?ledger=ledger-chair&tab=bulk',
+    );
+  });
+
+  it('EntryDialog_WhenAnotherAmountIsChosen_EmptiesAndFocusesTheField', async () => {
+    renderPage({ missingDays: [positiveSuggestionDay] });
+    await screen.findByRole('heading', { name: 'Rent' });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Record deposit' }));
+    const amount = screen.getByLabelText(/^Amount/);
+    expect(amount).toHaveValue('800.00');
+
+    await user.click(screen.getByLabelText('Enter another amount'));
+    expect(amount).toHaveValue('');
+    expect(amount).toHaveFocus();
+
+    await user.click(screen.getByLabelText('Use suggested amount'));
+    await user.type(amount, '{Backspace}5');
+    expect(amount).toHaveValue('800.05');
+  });
+
+  it('JournalHelp_WhenPageOpens_IsClosed', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'Rent' });
+    expect(screen.queryByText(/A saved ₱0.00 deposit/)).toBeNull();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Help' }));
+    expect(
+      within(screen.getByRole('dialog', { name: 'Recording status' })).getByText(
+        /A saved ₱0.00 deposit/,
+      ),
+    ).toBeInTheDocument();
   });
 });

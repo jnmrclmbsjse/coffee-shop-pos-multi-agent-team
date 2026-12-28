@@ -6,10 +6,8 @@ import {
   useRef,
   useState,
 } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { DayType, type CurrentOpenBusinessDay } from '@coffee-shop/shared';
-import { useAuth } from '../auth/AuthContext';
-import { StaffLogoutControl } from '../auth/LogoutControls';
 import { CashierControl } from '../cashier/CashierControl';
 import { UcmLogo } from '../Logo';
 import { MaybePaidOrdersProvider } from '../orders/MaybePaidOrders';
@@ -17,6 +15,11 @@ import {
   getCurrentBusinessDay,
   refreshCurrentBusinessDay,
 } from '../trading-day/api';
+import { Button } from '../ui/Button';
+import { formatDay } from '../ui/format';
+import { isCurrentDestination, PosMenu } from './PosMenu';
+import { StaffTitleSlotContext } from './StaffPageTitle';
+import './pos-header.css';
 
 const NO_OPEN_BUSINESS_DAY: CurrentOpenBusinessDay = {
   isOpen: false,
@@ -43,64 +46,25 @@ const ignoreBusinessDayChange = (businessDay: CurrentOpenBusinessDay) => {
   void businessDay;
 };
 
-interface StaffDestination {
-  label: string;
-  to: string;
-  requiresOpenDay: boolean;
-  separatorAfter?: boolean;
-}
-
-const STAFF_DESTINATIONS: readonly StaffDestination[] = [
-  {
-    label: 'Take Order',
-    to: '/pos/order',
-    requiresOpenDay: false,
-    separatorAfter: true,
-  },
-  {
-    label: 'Open Day',
-    to: '/pos/open',
-    requiresOpenDay: false,
-    separatorAfter: true,
-  },
-  { label: 'Opening', to: '/pos/opening', requiresOpenDay: true },
-  { label: 'Restock', to: '/pos/restock', requiresOpenDay: false },
-  {
-    label: 'Deliveries & Wastage',
-    to: '/pos/movements',
-    requiresOpenDay: true,
-  },
-  { label: 'Order History', to: '/pos/orders', requiresOpenDay: false },
-  { label: 'Cash & Expenses', to: '/pos/cash', requiresOpenDay: true },
-  {
-    label: 'Closing',
-    to: '/pos/closing',
-    requiresOpenDay: true,
-    separatorAfter: true,
-  },
-  { label: 'Close Day', to: '/pos/close', requiresOpenDay: false },
-] as const;
-
-function formatBusinessDate(value: string): string {
-  const [year, month, day] = value.split('-').map(Number);
-  return new Intl.DateTimeFormat('en-PH', {
-    dateStyle: 'medium',
-    timeZone: 'Asia/Manila',
-  }).format(new Date(Date.UTC(year!, month! - 1, day)));
-}
-
 function dayTypeLabel(dayType: DayType | null): string {
   if (dayType === DayType.PEAK) return 'Peak day';
   if (dayType === DayType.NORMAL) return 'Normal day';
   return '';
 }
 
-function LockIcon() {
-  return (
-    <svg className="staff-nav-lock" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10M7 10h10a1 1 0 0 1 1 1v8H6v-8a1 1 0 0 1 1-1Z" />
-    </svg>
-  );
+/** The day in one sentence, for the menu. */
+function dayStatus(
+  businessDay: CurrentOpenBusinessDay | null,
+  loadError: boolean,
+): string {
+  if (businessDay?.isOpen && businessDay.businessDate) {
+    return `${formatDay(businessDay.businessDate)} · ${dayTypeLabel(businessDay.dayType)}`;
+  }
+  if (loadError) {
+    return 'Could not check the business day. Check the connection, then try again.';
+  }
+  if (businessDay === null) return 'Checking business day…';
+  return 'No business day open.';
 }
 
 function BusinessDayContext({
@@ -123,9 +87,7 @@ function BusinessDayContext({
           <strong>Business day unavailable</strong>
           <span>Check the connection, then try again</span>
         </div>
-        <button type="button" onClick={onRetry}>
-          Try again
-        </button>
+        <Button onClick={onRetry}>Try again</Button>
       </div>
     );
   }
@@ -166,43 +128,11 @@ function BusinessDayContext({
       aria-live="polite"
     >
       <div>
-        <strong>{formatBusinessDate(businessDay.businessDate)}</strong>
+        <strong>{formatDay(businessDay.businessDate)}</strong>
         <span>{dayTypeLabel(businessDay.dayType)}</span>
       </div>
     </div>
   );
-}
-
-function isCurrentDestination(pathname: string, destination: string): boolean {
-  return pathname === destination || pathname.startsWith(`${destination}/`);
-}
-
-const NAV_VISIBILITY_KEY = 'ucm.pos.nav-visible.v1';
-
-/**
- * Remembers whether the workspace chrome is showing so a device set up for
- * service keeps the extra screen space across reloads. Storage is best-effort:
- * a device that refuses it simply starts with the chrome showing.
- */
-function useNavVisibility(): [boolean, (visible: boolean) => void] {
-  const [visible, setVisible] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(NAV_VISIBILITY_KEY) !== 'false';
-    } catch {
-      return true;
-    }
-  });
-
-  const update = (next: boolean) => {
-    setVisible(next);
-    try {
-      window.localStorage.setItem(NAV_VISIBILITY_KEY, String(next));
-    } catch {
-      // Preference persistence is optional; the toggle still works this session.
-    }
-  };
-
-  return [visible, update];
 }
 
 export function useStaffWorkspaceBusinessDay() {
@@ -217,20 +147,21 @@ export function useStaffWorkspaceBusinessDay() {
 }
 
 export function StaffWorkspaceLayout() {
-  const auth = useAuth();
   const location = useLocation();
   const isFittedWorkspace = isCurrentDestination(
     location.pathname,
     '/pos/order',
   );
-  const navigationRef = useRef<HTMLElement>(null);
   const [businessDay, setBusinessDayState] =
     useState<CurrentOpenBusinessDay | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [loadVersion, setLoadVersion] = useState(0);
   const dayChangesRef = useRef(0);
   const dayRequestsRef = useRef({ sent: 0, shown: 0 });
-  const [navVisible, setNavVisible] = useNavVisibility();
+  const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const navigationType = useNavigationType();
+  const menuPathRef = useRef(location.pathname);
 
   const setBusinessDay = useCallback((day: CurrentOpenBusinessDay) => {
     dayChangesRef.current += 1;
@@ -300,34 +231,22 @@ export function StaffWorkspaceLayout() {
     };
   }, [startDayRequest]);
 
+  // Back and Forward change the screen behind the menu. A filter in the address
+  // does not, and a redirect only finishes the move that came before it.
   useEffect(() => {
-    // A collapsed navigation has no layout to scroll; this reruns when it
-    // comes back so the current destination is still brought into view.
-    if (!navVisible) return;
-    const navigation = navigationRef.current;
-    const current = navigation?.querySelector<HTMLElement>(
-      '[aria-current="page"]',
-    );
-    if (!navigation || !current) return;
+    if (menuPathRef.current === location.pathname) return;
+    menuPathRef.current = location.pathname;
+    if (navigationType !== 'REPLACE') setMenuOpen(false);
+  }, [location.pathname, navigationType]);
 
-    const itemStart = current.offsetLeft;
-    const itemEnd = itemStart + current.offsetWidth;
-    const visibleStart = navigation.scrollLeft;
-    const visibleEnd = visibleStart + navigation.clientWidth;
-
-    if (itemStart < visibleStart) {
-      navigation.scrollLeft = itemStart;
-    } else if (itemEnd > visibleEnd) {
-      navigation.scrollLeft = itemEnd - navigation.clientWidth;
-    }
-  }, [location.pathname, navVisible]);
+  const retryBusinessDay = () => setLoadVersion((version) => version + 1);
 
   return (
     <StaffWorkspaceContext.Provider
       value={{
         businessDay,
         businessDayLoadError: loadError,
-        retryBusinessDay: () => setLoadVersion((version) => version + 1),
+        retryBusinessDay,
         setBusinessDay,
       }}
     >
@@ -337,102 +256,55 @@ export function StaffWorkspaceLayout() {
         </a>
         <header className="staff-workspace-header">
           <div className="staff-workspace-header-inner">
-            <div className="staff-workspace-top-bar">
-              <div className="staff-workspace-context-row">
-                <div className="staff-workspace-brand">
-                  <UcmLogo size="inline" />
-                  <div>
-                    <div className="staff-workspace-brand-title">
-                      <strong>UCM Coffee Studio</strong>
-                      <span className="staff-workspace-brand-role">Staff</span>
-                    </div>
-                    <small>
-                      Signed in as {auth.user?.displayName ?? auth.user?.username}
-                    </small>
-                  </div>
-                </div>
-                <div className="staff-context-actions">
-                  <BusinessDayContext
-                    businessDay={businessDay}
-                    loadError={loadError}
-                    onRetry={() => setLoadVersion((version) => version + 1)}
-                  />
-                  <StaffLogoutControl />
-                </div>
-              </div>
-              <button
-                className="staff-workspace-nav-toggle"
-                type="button"
-                aria-expanded={navVisible}
-                aria-controls="staff-workspace-chrome"
-                onClick={() => setNavVisible(!navVisible)}
-              >
-                {navVisible ? 'Hide menu' : 'Show menu'}
-              </button>
+            <div className="staff-workspace-brand">
+              <UcmLogo size="inline" />
+              <div className="staff-workspace-title" ref={setTitleSlot} />
             </div>
-            <div
-              className="staff-workspace-chrome"
-              id="staff-workspace-chrome"
-              hidden={!navVisible}
+            <CashierControl />
+            <BusinessDayContext
+              businessDay={businessDay}
+              loadError={loadError}
+              onRetry={retryBusinessDay}
+            />
+            <Button
+              className="pos-menu-button"
+              aria-haspopup="dialog"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen(true)}
             >
-              <CashierControl />
-              <nav
-                className="staff-inventory-nav"
-                aria-label="Staff workspace"
-                ref={navigationRef}
-              >
-                <ul>
-                  {STAFF_DESTINATIONS.map((destination) => {
-                    const isUnavailable =
-                      destination.requiresOpenDay && !businessDay?.isOpen;
-                    const isCurrent = isCurrentDestination(
-                      location.pathname,
-                      destination.to,
-                    );
-                    return (
-                      <li key={destination.to}>
-                        {isUnavailable ? (
-                          <span
-                            className="staff-nav-item is-unavailable"
-                            role="link"
-                            aria-disabled="true"
-                            aria-current={isCurrent ? 'page' : undefined}
-                            aria-label={`${destination.label}, unavailable until a business day is open`}
-                          >
-                            <LockIcon />
-                            <span>{destination.label}</span>
-                          </span>
-                        ) : (
-                          <NavLink
-                            className="staff-nav-item"
-                            to={destination.to}
-                            end={destination.to === '/pos'}
-                          >
-                            {destination.label}
-                          </NavLink>
-                        )}
-                        {destination.separatorAfter && (
-                          <span
-                            className="staff-nav-separator"
-                            role="separator"
-                            aria-hidden="true"
-                          />
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </nav>
-            </div>
+              Menu
+            </Button>
           </div>
         </header>
         <div
           className={`staff-workspace-content${isFittedWorkspace ? ' is-fitted' : ''}`}
         >
           <MaybePaidOrdersProvider>
-            <Outlet />
+            {/* Waits for its place in the header, so a title never moves. */}
+            {titleSlot && (
+              <StaffTitleSlotContext.Provider value={titleSlot}>
+                <Outlet />
+              </StaffTitleSlotContext.Provider>
+            )}
           </MaybePaidOrdersProvider>
         </div>
+        {menuOpen && (
+          <PosMenu
+            dayStatus={dayStatus(businessDay, loadError)}
+            dayIsOpen={businessDay?.isOpen ?? false}
+            dayCheck={
+              businessDay?.isOpen
+                ? 'done'
+                : loadError
+                  ? 'failed'
+                  : businessDay === null
+                    ? 'checking'
+                    : 'done'
+            }
+            onRetry={retryBusinessDay}
+            onClose={() => setMenuOpen(false)}
+          />
+        )}
       </div>
     </StaffWorkspaceContext.Provider>
   );

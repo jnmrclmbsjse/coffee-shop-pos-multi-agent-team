@@ -12,11 +12,6 @@
   scroll-margin-top: var(--space-4);
 }
 
-.recipe-section h2 {
-  margin: 0;
-  font-size: 20px;
-}
-
 .recipe-section p {
   margin: 0;
 }
@@ -205,7 +200,7 @@
   margin-left: auto;
 }
 
-.recipe-message .catalog-notice {
+.recipe-message .ui-notice {
   margin: 0;
 }
 
@@ -251,8 +246,7 @@
 /* Product list */
 
 .recipe-filters {
-  padding: var(--space-3) var(--space-5);
-  border-bottom: 1px solid var(--border);
+  margin-bottom: var(--space-4);
   font-size: 14px;
 }
 
@@ -315,10 +309,6 @@
 }
 
 @media (max-width: 760px) {
-  .recipe-section {
-    padding: var(--space-4);
-  }
-
   /* The menu covers the end of the screen. */
   .recipe-message {
     scroll-margin-bottom: 96px;
@@ -328,9 +318,5 @@
   .recipe-save,
   .recipe-save .ui-button {
     width: 100%;
-  }
-
-  .recipe-filters {
-    padding: var(--space-3) var(--space-4);
   }
 }
