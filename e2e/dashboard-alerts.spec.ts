@@ -68,9 +68,12 @@ async function answer(page: Page, path: string, json: unknown): Promise<void> {
 const answerPayday = (page: Page, payday: unknown) =>
   answer(page, '/alerts/payday', { payday });
 
+const answerCups = (page: Page, days: unknown[]) =>
+  answer(page, '/alerts/cups', { days });
+
 /** The stock of the shared database depends on the specs that ran before. */
 const answerStock = (page: Page, namesToBuy: string[]) =>
-  answer(page, '/inventory/restock', {
+  answer(page, '/inventory/buy-list', {
     businessDay: { isOpen: false, businessDate: null, dayType: null },
     hasCount: true,
     selectedPhase: 'close',
@@ -170,6 +173,7 @@ test('nothing is left to do only when every alert is clear', async ({ page }) =>
   await signInAsAdmin(page);
   await answerPayday(page, null);
   await answerStock(page, []);
+  await answerCups(page, []);
   balanceDrawers();
   recordEverything(world);
 
@@ -191,9 +195,30 @@ test('nothing is left to do only when every alert is clear', async ({ page }) =>
 
   release();
   await expect(panel(page).getByRole('status')).toHaveText(
-    /Nothing needs your attention\. ?Checked: cash, stock, payday, salary for the last 15 days, and the Journal\./,
+    /Nothing needs your attention\. ?Checked: cash, cups and lids, stock, payday, salary for the last 15 days, and the Journal\./,
   );
   await expect(panel(page).getByRole('listitem')).toHaveCount(0);
+});
+
+test('a cup gap opens the inventory report of its day', async ({ page }) => {
+  await signInAsAdmin(page);
+  await answerCups(page, [
+    {
+      businessDate: world.days[1],
+      uncounted: 'DAY',
+      withoutNumber: 0,
+      items: [],
+    },
+  ]);
+  await page.reload();
+
+  const cups = panel(page).getByRole('link', { name: /^Cups and lids/ });
+  await expect(cups).toContainText(
+    `${dayAndMonth(world.days[1])}: cups were not counted`,
+  );
+  await cups.click();
+  await expectAddress(page, `/reports/daily-inventory?date=${world.days[1]}`);
+  await expect(page.getByLabel('Business date')).toHaveValue(world.days[1]);
 });
 
 test('the owner opens the Buy list from the Dashboard', async ({ page }) => {
@@ -217,6 +242,22 @@ test('on a phone the words wrap and each row is easy to tap', async ({ page }) =
   await page.setViewportSize({ width: 390, height: 844 });
   await signInAsAdmin(page);
   await answerPayday(page, { date: '2026-12-31', daysAway: 3 });
+  await answerCups(page, [
+    {
+      businessDate: world.days[0],
+      uncounted: null,
+      withoutNumber: 0,
+      items: [
+        {
+          itemName: 'PET cup',
+          size: '16oz',
+          phase: 'close',
+          state: 'COUNTED',
+          gapQty: -4,
+        },
+      ],
+    },
+  ]);
   await answerStock(page, [
     'Chocolate powder',
     'Condensed milk',
@@ -228,7 +269,7 @@ test('on a phone the words wrap and each row is easy to tap', async ({ page }) =
   await page.reload();
 
   const rows = panel(page).getByRole('link');
-  await expect(rows).toHaveCount(5);
+  await expect(rows).toHaveCount(6);
   for (const row of await rows.all()) {
     expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
@@ -253,7 +294,9 @@ test('staff are refused every alert', async ({ request }) => {
     },
   });
   expect(signedIn.ok()).toBeTruthy();
-  for (const alert of ['cash', 'payday', 'salary', 'journal']) {
+  const buyList = await request.get(`${API_BASE_URL}/inventory/buy-list`);
+  expect(buyList.status()).toBe(403);
+  for (const alert of ['cash', 'cups', 'payday', 'salary', 'journal']) {
     const response = await request.get(`${API_BASE_URL}/alerts/${alert}`);
     expect(response.status(), alert).toBe(403);
   }

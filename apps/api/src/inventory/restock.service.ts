@@ -146,11 +146,25 @@ export class RestockService {
     private readonly tradingDayService: TradingDayService,
   ) {}
 
+  /** For the counter, which staff and the owner share. */
+  getStatus(): Promise<RestockStatusResult> {
+    return this.newestStatus({ hidesUncountedCups: true });
+  }
+
+  /** For the owner only: it has the numbers that Restock hides. */
+  getBuyList(): Promise<RestockStatusResult> {
+    return this.newestStatus({ hidesUncountedCups: false });
+  }
+
   /**
    * What to refill and buy now, also between two business days. An item that the
    * latest count left out comes from its own last count.
    */
-  async getStatus(): Promise<RestockStatusResult> {
+  private async newestStatus({
+    hidesUncountedCups,
+  }: {
+    hidesUncountedCups: boolean;
+  }): Promise<RestockStatusResult> {
     const openDay = await this.tradingDayService.findCurrentOpenDay();
     const day = openDay ?? (await this.lastDay());
     if (day === null) return this.emptyResult();
@@ -192,7 +206,9 @@ export class RestockService {
       ...this.toResult(
         newestCount,
         newestRows.map((row) =>
-          comparedIds.has(row.inventoryItemId) && row.countedOn !== today
+          hidesUncountedCups &&
+          comparedIds.has(row.inventoryItemId) &&
+          row.countedOn !== today
             ? withoutNumbers(row)
             : row,
         ),

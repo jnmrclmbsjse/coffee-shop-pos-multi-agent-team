@@ -101,6 +101,10 @@ describe('Buy list', () => {
     open();
 
     expect(await section(/^Buy/)).toHaveTextContent('Buy 2 packs');
+    // Restock hides the cups that staff did not count today. This does not.
+    expect(String(fetchMock.mock.calls[0]![0])).toMatch(
+      /\/inventory\/buy-list$/,
+    );
     expect(screen.queryByRole('region', { name: /^Refill/ })).toBeNull();
     expect(screen.queryByText(/enough$/)).toBeNull();
     expect(

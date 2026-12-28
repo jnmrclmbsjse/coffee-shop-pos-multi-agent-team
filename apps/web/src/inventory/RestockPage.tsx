@@ -13,7 +13,7 @@ import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { formatDateTime, formatDay } from '../ui/format';
-import { getRestockStatus } from './api';
+import { getBuyList, getRestockStatus } from './api';
 import { amountWords, packOf, packWords, type ItemPack } from './delivery-words';
 import {
   hasLists,
@@ -446,7 +446,7 @@ export function RestockLoader({
   useEffect(() => {
     let cancelled = false;
     setState('loading');
-    getRestockStatus()
+    (forOwner ? getBuyList() : getRestockStatus())
       .then((next) => {
         if (cancelled) return;
         setResult(next);
@@ -458,7 +458,7 @@ export function RestockLoader({
     return () => {
       cancelled = true;
     };
-  }, [loadVersion]);
+  }, [forOwner, loadVersion]);
 
   if (state === 'loading') return <p role="status">Loading stock…</p>;
   if (state === 'failed' || !result) {

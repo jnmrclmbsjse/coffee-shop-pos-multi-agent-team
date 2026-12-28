@@ -18,9 +18,9 @@ function jsonResponse(body: unknown): Response {
   });
 }
 
-function renderPage() {
+function renderPage(search = '') {
   return render(
-    <MemoryRouter initialEntries={['/reports/daily-inventory']}>
+    <MemoryRouter initialEntries={[`/reports/daily-inventory${search}`]}>
       <DailyInventoryReportPage />
     </MemoryRouter>,
   );
@@ -105,6 +105,26 @@ describe('daily inventory report page', () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['the day of the link', '?date=2026-07-20', '2026-07-20'],
+    ['today without a day', '', '2026-07-26'],
+    ['today for a day that does not exist', '?date=2026-02-30', '2026-07-26'],
+    ['today for other words', '?date=yesterday', '2026-07-26'],
+    ['today for a day that has not come yet', '?date=2026-07-27', '2026-07-26'],
+  ])('opens on %s', async (_, search, businessDate) => {
+    fetchMock.mockImplementation(async () =>
+      jsonResponse(dailyReport({ businessDate })),
+    );
+    renderPage(search);
+
+    expect(screen.getByLabelText('Business date')).toHaveValue(businessDate);
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.map(([url]) => String(url))).toContainEqual(
+        expect.stringContaining(`/daily-inventory?date=${businessDate}`),
+      ),
+    );
   });
 
   it('shows both phases of session notes, attributed, marking corrections', async () => {

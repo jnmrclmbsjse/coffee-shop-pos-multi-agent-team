@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   CASH_ALERT_DAYS,
   type CashAlert,
+  type CupsAlert,
   daysWithoutSalary,
   JOURNAL_ALERT_MINIMUM_DAYS,
   type JournalAlert,
@@ -13,12 +14,14 @@ import {
   sumShortAndOver,
   upcomingPayday,
 } from '@coffee-shop/shared';
-import { Prisma } from '@prisma/client';
+import { CountMethod, Prisma } from '@prisma/client';
 import { CompensationService } from '../compensation/compensation.service';
+import { StockGapsService } from '../inventory/stock-gaps.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { shopDate } from '../reporting/reporting.service';
 import { SchedulingService } from '../scheduling/scheduling.service';
 import { ClosedDays, dayIsClosedSql } from './closed-days';
+import { cupsDay } from './cups-day';
 
 @Injectable()
 export class AlertsService {
@@ -27,14 +30,14 @@ export class AlertsService {
     private readonly closedDays: ClosedDays,
     private readonly compensation: CompensationService,
     private readonly scheduling: SchedulingService,
+    private readonly stockGaps: StockGapsService,
   ) {}
 
   async getCash(): Promise<CashAlert> {
-    const to = await this.closedDays.latestDate();
-    if (!to) return { lastClosedDay: null, recentDays: null };
+    const recent = await this.recentClosedDays();
+    if (!recent) return { lastClosedDay: null, recentDays: null };
 
-    const from = shiftIsoDate(to, 1 - CASH_ALERT_DAYS);
-    const days = await this.closedDays.between(from, to);
+    const { from, to, days } = recent;
     const [lastClosedDay] = days;
     if (!lastClosedDay) {
       throw new Error(`The sales report has no closed day for ${to}`);
@@ -51,6 +54,20 @@ export class AlertsService {
           .map((day) => day.businessDate),
       },
     };
+  }
+
+  /** The gaps that the daily inventory report shows, for the days of `getCash`. */
+  async getCups(): Promise<CupsAlert> {
+    const recent = await this.recentClosedDays();
+    if (!recent) return { days: [] };
+
+    const comparedSince = await this.cupsComparedSince();
+    const days: CupsAlert['days'] = [];
+    for (const date of new Set(recent.days.map((day) => day.businessDate))) {
+      const day = cupsDay(await this.stockGaps.getForDate(date), comparedSince);
+      if (day) days.push(day);
+    }
+    return { days };
   }
 
   getPayday(now = new Date()): PaydayAlert {
@@ -113,5 +130,26 @@ export class AlertsService {
       ORDER BY ledger.is_built_in DESC, ledger.name ASC
     `);
     return { ledgers };
+  }
+
+  /** The last closed day and the days before it. Null before the first one. */
+  private async recentClosedDays() {
+    const to = await this.closedDays.latestDate();
+    if (!to) return null;
+    const from = shiftIsoDate(to, 1 - CASH_ALERT_DAYS);
+    return { from, to, days: await this.closedDays.between(from, to) };
+  }
+
+  private async cupsComparedSince(): Promise<string | null> {
+    const first = await this.prisma.inventoryItem.findFirst({
+      where: {
+        active: true,
+        reconciled: true,
+        countMethod: CountMethod.QUANTITY,
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { createdAt: true },
+    });
+    return first && shopDate(first.createdAt);
   }
 }

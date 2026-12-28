@@ -1,3 +1,4 @@
+import type { StockCountPhase, StockGapRow } from './domain.js';
 import { addMoney, cents, type MoneyCents } from './money.js';
 
 /** How long before payday the owner is reminded. */
@@ -54,20 +55,21 @@ export interface JournalAlert {
   ledgers: JournalAlertLedger[];
 }
 
-/** Cup and lid gaps, newest day first. A day without a gap can be left out. */
+/** Days with a gap in cups and lids, or without a count of them. */
 export interface CupsAlert {
-  days: {
-    businessDate: string;
-    /** Null when no cups were counted that day. */
-    items:
-      | {
-          itemName: string;
-          size: string | null;
-          /** Below zero is short. Null when this item was not counted. */
-          gapQty: number | null;
-        }[]
-      | null;
-  }[];
+  days: CupsAlertDay[];
+}
+
+export interface CupsAlertDay {
+  businessDate: string;
+  /** No cups were counted that day, or none at closing. */
+  uncounted: 'DAY' | 'CLOSING' | null;
+  /** Counted items with no earlier full count to compare with. */
+  withoutNumber: number;
+  /** Below zero is short. Null when the item was not fully counted. */
+  items: (Pick<StockGapRow, 'itemName' | 'size' | 'state' | 'gapQty'> & {
+    phase: StockCountPhase;
+  })[];
 }
 
 export function shiftIsoDate(isoDate: string, days: number): string {

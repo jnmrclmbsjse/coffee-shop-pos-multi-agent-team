@@ -1,14 +1,15 @@
 import {
   type CashAlert,
   type CupsAlert,
+  type CupsAlertDay,
   type JournalAlert,
   type PaydayAlert,
   type RestockStatusResult,
   SALARY_ALERT_DAYS,
   type SalaryAlert,
 } from '@coffee-shop/shared';
-import { getRestockStatus } from '../inventory/api';
-import { hasLists, itemName, restockLists } from '../inventory/restock-lists';
+import { getBuyList } from '../inventory/api';
+import { itemName, restockLists } from '../inventory/restock-lists';
 import { formatDate, formatMoney } from '../ui/format';
 import {
   getCashAlert,
@@ -80,33 +81,41 @@ export function cashItem({
     : null;
 }
 
+function cupLines(day: CupsAlertDay) {
+  const { businessDate, uncounted, withoutNumber } = day;
+  const date = dayAndMonth(businessDate);
+  const line = (order: number, words: string, difference = 0) => ({
+    businessDate,
+    order,
+    difference,
+    words,
+  });
+  const lines = day.items.map(({ itemName: name, size, phase, state, gapQty }) => {
+    const item = size ? `${name} ${size}` : name;
+    if (gapQty === null) {
+      const counted = state === 'HALF_COUNTED' ? 'half counted' : 'not counted';
+      return line(3, `${item}: ${counted} on ${date}`);
+    }
+    const difference = Math.abs(gapQty);
+    const [order, direction] = gapQty < 0 ? [1, 'short'] : [2, 'over'];
+    const when = phase === 'open' ? `at opening on ${date}` : `on ${date}`;
+    return line(order, `${item}: ${difference} ${direction} ${when}`, difference);
+  });
+  if (uncounted) {
+    const when = uncounted === 'CLOSING' ? ' at closing' : '';
+    lines.push(line(0, `${date}: cups were not counted${when}`));
+  }
+  if (withoutNumber > 0) {
+    const items = withoutNumber === 1 ? '1 item has' : `${withoutNumber} items have`;
+    lines.push(line(4, `${date}: ${items} no expected number yet`));
+  }
+  return lines;
+}
+
 /** Days without a count first, then the largest shortage. */
 export function cupsItem({ days }: CupsAlert): AttentionItem | null {
   const lines = days
-    .flatMap(({ businessDate, items }) => {
-      const day = dayAndMonth(businessDate);
-      if (items === null) {
-        const words = `${day}: cups were not counted`;
-        return [{ businessDate, order: 0, difference: 0, words }];
-      }
-      return items
-        .filter(({ gapQty }) => gapQty !== 0)
-        .map(({ itemName: name, size, gapQty }) => {
-          const item = size ? `${name} ${size}` : name;
-          if (gapQty === null) {
-            const words = `${item}: not counted on ${day}`;
-            return { businessDate, order: 3, difference: 0, words };
-          }
-          const isShort = gapQty < 0;
-          const difference = Math.abs(gapQty);
-          return {
-            businessDate,
-            order: isShort ? 1 : 2,
-            difference,
-            words: `${item}: ${difference} ${isShort ? 'short' : 'over'} on ${day}`,
-          };
-        });
-    })
+    .flatMap(cupLines)
     .sort(
       (left, right) =>
         left.order - right.order ||
@@ -197,15 +206,6 @@ export function journalItem({ ledgers }: JournalAlert): AttentionItem | null {
   };
 }
 
-/** Goes between cash and what to buy, once the API answers `/alerts/cups`. */
-export const CUPS_SOURCE: AttentionSource = {
-  id: 'cups',
-  label: 'Cups and lids',
-  subject: 'cups and lids',
-  checked: 'cups and lids',
-  check: async () => cupsItem(await getCupsAlert()),
-};
-
 /** Most serious first. A new alert is one more entry here. */
 export const ATTENTION_SOURCES: readonly AttentionSource[] = [
   {
@@ -216,15 +216,18 @@ export const ATTENTION_SOURCES: readonly AttentionSource[] = [
     check: async () => cashItem(await getCashAlert()),
   },
   {
+    id: 'cups',
+    label: 'Cups and lids',
+    subject: 'cups and lids',
+    checked: 'cups and lids',
+    check: async () => cupsItem(await getCupsAlert()),
+  },
+  {
     id: 'buy',
     label: 'Buy',
     subject: 'what to buy',
     checked: 'stock',
-    check: async () => {
-      const stock = await getRestockStatus();
-      if (!hasLists(stock)) throw new Error('This server has no Buy list');
-      return buyItem(stock);
-    },
+    check: async () => buyItem(await getBuyList()),
   },
   {
     id: 'payday',
@@ -249,12 +252,7 @@ export const ATTENTION_SOURCES: readonly AttentionSource[] = [
   },
 ];
 
-/** Goes away once cups and lids have a row of their own. */
-const NOT_CHECKED_YET = ' Cups and lids are not checked here yet.';
-
 export function checkedWords(sources: readonly AttentionSource[]): string {
   const names = sources.map((source) => source.checked);
-  const checksCups = sources.some((source) => source.id === CUPS_SOURCE.id);
-  const checked = `Checked: ${names.slice(0, -1).join(', ')}, and ${names.at(-1)}.`;
-  return checksCups ? checked : checked + NOT_CHECKED_YET;
+  return `Checked: ${names.slice(0, -1).join(', ')}, and ${names.at(-1)}.`;
 }

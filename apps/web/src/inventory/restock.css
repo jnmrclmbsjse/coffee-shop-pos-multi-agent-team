@@ -117,13 +117,26 @@
 }
 
 .restock-item > .restock-item-link {
+  margin: 0;
   font-size: 15px;
+}
+
+.restock-item-link a,
+.restock-reason a {
+  color: var(--focus);
+  font-weight: 650;
+  text-underline-offset: 3px;
 }
 
 .restock-item-link a {
   min-height: var(--touch-min);
   display: inline-flex;
   align-items: center;
+}
+
+/* Easier to tap, without more room between the lines. */
+.restock-reason a {
+  padding: var(--space-2) 0;
 }
 
 .restock-reason {

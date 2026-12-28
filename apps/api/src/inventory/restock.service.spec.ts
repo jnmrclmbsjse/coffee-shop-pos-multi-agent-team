@@ -126,9 +126,12 @@ describe('RestockService', () => {
       stockCount: {
         findMany: jest.fn(),
       },
+      stockCountLine: { findMany: jest.fn() },
+      inventoryItem: { findMany: jest.fn() },
       tradingDay: {
         findFirst: jest.fn(),
       },
+      $queryRaw: jest.fn(),
     };
   }
 
@@ -435,6 +438,62 @@ describe('RestockService', () => {
       rows: [],
     });
     expect(prisma.stockCount.findMany).not.toHaveBeenCalled();
+  });
+
+  it('gives last night\'s cups to the Buy list, and never to Restock', async () => {
+    const { prisma, service } = createService();
+    const line = quantityLine('cup', 'Cup', 3, true);
+    const lastNight = {
+      ...countRecord(StockCountPhase.CLOSE, []),
+      businessDate: new Date('2026-07-22T00:00:00.000Z'),
+      cutOffAt: new Date('2026-07-22T12:00:00.000Z'),
+    };
+    prisma.stockCount.findMany.mockResolvedValue([]);
+    prisma.inventoryItem.findMany.mockResolvedValue([
+      { id: 'cup', reconciled: true, countMethod: CountMethod.QUANTITY },
+    ]);
+    prisma.$queryRaw.mockResolvedValue([{ id: line.id }]);
+    prisma.stockCountLine.findMany.mockResolvedValue([
+      {
+        ...line,
+        storageQuarters: 8,
+        stockCount: lastNight,
+        inventoryItem: {
+          ...line.inventoryItem,
+          baseUnit: null,
+          fullSize: null,
+          packName: null,
+          packSize: null,
+          storageByPack: false,
+          openOneMeasured: false,
+          buyWhenStorageBelow: null,
+        },
+      },
+    ]);
+
+    const buyList = await service.getBuyList();
+    expect(buyList).toMatchObject({
+      hasCount: true,
+      rows: [
+        {
+          inventoryItemId: 'cup',
+          quantity: 3,
+          totalQuantity: 5,
+          countedOn: '2026-07-22',
+          buy: { quantity: 5, unit: 'ITEM' },
+        },
+      ],
+    });
+    expect((await service.getStatus()).rows).toEqual([
+      expect.objectContaining({
+        inventoryItemId: 'cup',
+        reason: 'COUNT_FIRST',
+        quantity: null,
+        storageQuarters: null,
+        totalQuantity: null,
+        buy: null,
+      }),
+    ]);
   });
 
   it('uses an out-of-order correction leaf for the restock count', async () => {

@@ -1,13 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
-import { cents, weekStartFor } from '@coffee-shop/shared';
+import {
+  cents,
+  type RestockStatusResult,
+  weekStartFor,
+} from '@coffee-shop/shared';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { Role, TradingDayStatus } from '@prisma/client';
+import {
+  CountMethod,
+  Role,
+  StockCountPhase,
+  TradingDayStatus,
+} from '@prisma/client';
 import * as argon2 from 'argon2';
 import { AppModule } from '../app.module';
 import { CompensationService } from '../compensation/compensation.service';
 import { configureApp } from '../configure-app';
+import { StockGapsService } from '../inventory/stock-gaps.service';
 import { JournalService } from '../journal/journal.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReportingService, shopDate } from '../reporting/reporting.service';
@@ -18,7 +28,7 @@ const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
 
 const PASSWORD = 'correct horse battery staple';
-const ROUTES = ['cash', 'payday', 'salary', 'journal'];
+const ROUTES = ['cash', 'cups', 'payday', 'salary', 'journal'];
 
 /**
  * The fixture days sit in March 2031, after every other row, so the last closed
@@ -332,6 +342,124 @@ describeWithDatabase('Owner alerts against Postgres', () => {
     });
   });
 
+  describe('cups', () => {
+    const cupId = randomUUID();
+    const categoryId = randomUUID();
+    const businessDate = date('2031-03-13');
+
+    beforeEach(async () => {
+      await prisma.stockCategory.create({
+        data: { id: categoryId, name: `Cups ${tag}`, sortWeight: 1 },
+      });
+      await prisma.inventoryItem.create({
+        data: {
+          id: cupId,
+          sku: `ALERT-${tag}`,
+          name: `Cup ${tag}`,
+          categoryId,
+          unit: 'pcs',
+          countMethod: CountMethod.QUANTITY,
+          reconciled: true,
+          createdAt: date('2031-03-01'),
+        },
+      });
+    });
+
+    afterEach(async () => {
+      await prisma.stockCountLine.deleteMany({
+        where: { inventoryItemId: cupId },
+      });
+      await prisma.stockCount.deleteMany({
+        where: { submittedByStaffMemberId: mayaId },
+      });
+      await prisma.inventoryItem.delete({ where: { id: cupId } });
+      await prisma.stockCategory.delete({ where: { id: categoryId } });
+    });
+
+    const count = (
+      phase: StockCountPhase,
+      time: string,
+      quantity: number,
+      expectedQuantity?: number,
+    ) =>
+      prisma.stockCount.create({
+        data: {
+          clientGeneratedId: randomUUID(),
+          businessDate,
+          phase,
+          submittedByStaffMemberId: mayaId,
+          submittedByNameSnapshot: 'Maya',
+          recordedAt: new Date(`2031-03-13T${time}:00.000Z`),
+          cutOffAt: new Date(`2031-03-13T${time}:00.000Z`),
+          lines: {
+            create: {
+              inventoryItemId: cupId,
+              quantity,
+              storageQuarters: 40,
+              expectedQuantity,
+            },
+          },
+        },
+      });
+    const ofCup = async () =>
+      (await alerts.getCups()).days.flatMap((day) =>
+        day.items
+          .filter(({ itemName }) => itemName === `Cup ${tag}`)
+          .map(({ phase, gapQty }) => [day.businessDate, phase, gapQty]),
+      );
+
+    it('shows the gap of the daily inventory report', async () => {
+      await closedDay('2031-03-13', 0);
+      await count(StockCountPhase.OPEN, '01:00', 20);
+      await count(StockCountPhase.CLOSE, '12:00', 16, 30);
+
+      await expect(ofCup()).resolves.toEqual([['2031-03-13', 'close', -4]]);
+      const report = await app.get(StockGapsService).getForDate('2031-03-13');
+      const closing = report.counts.find(({ phase }) => phase === 'close');
+      expect(
+        closing?.rows.find((row) => row.inventoryItemId === cupId)?.gapQty,
+      ).toBe(-4);
+    });
+
+    it('says when a closed day has no count of cups', async () => {
+      await closedDay('2031-03-13', 0);
+
+      await expect(alerts.getCups()).resolves.toEqual({
+        days: [
+          {
+            businessDate: '2031-03-13',
+            uncounted: 'DAY',
+            withoutNumber: 0,
+            items: [],
+          },
+        ],
+      });
+    });
+
+    it('gives last night\'s cups to the owner on the Buy list only', async () => {
+      await closedDay('2031-03-13', 0);
+      await count(StockCountPhase.CLOSE, '12:00', 16);
+      const owner = await signIn(`alerts_owner_${tag}`, '/auth/login');
+      const staff = await signIn(`alerts_staff_${tag}`, '/auth/staff/login');
+      const read = (cookie: string, path: string) =>
+        fetch(`${url}/inventory/${path}`, { headers: { cookie } });
+      const cupOn = async (cookie: string, path: string) =>
+        ((await (await read(cookie, path)).json()) as RestockStatusResult).rows
+          .find((row) => row.inventoryItemId === cupId);
+
+      await expect(cupOn(owner, 'buy-list')).resolves.toMatchObject({
+        totalQuantity: 26,
+      });
+      expect((await read(staff, 'buy-list')).status).toBe(403);
+      for (const cookie of [owner, staff]) {
+        await expect(cupOn(cookie, 'restock')).resolves.toMatchObject({
+          totalQuantity: null,
+          reason: 'COUNT_FIRST',
+        });
+      }
+    });
+  });
+
   describe('payday', () => {
     it.each([
       ['2031-03-11T15:59:59.000Z', null],
@@ -585,6 +713,7 @@ describeWithDatabase('Owner alerts against Postgres', () => {
 
     await expect(statuses(cookie)).resolves.toEqual({
       cash: 200,
+      cups: 200,
       payday: 200,
       salary: 500,
       journal: 200,
@@ -596,12 +725,14 @@ describeWithDatabase('Owner alerts against Postgres', () => {
 
     await expect(statuses(cookie)).resolves.toEqual({
       cash: 403,
+      cups: 403,
       payday: 403,
       salary: 403,
       journal: 403,
     });
     await expect(statuses('')).resolves.toEqual({
       cash: 401,
+      cups: 401,
       payday: 401,
       salary: 401,
       journal: 401,

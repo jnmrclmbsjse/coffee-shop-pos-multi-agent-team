@@ -1532,6 +1532,12 @@ describeWithDatabase('Cups are counted first, against Postgres', () => {
       await expectHidden();
       await startDay(1);
       await expectHidden();
+      // The owner needs the number to buy cups.
+      expect(
+        (await restock.getBuyList()).rows.find(
+          (row) => row.inventoryItemId === cupId,
+        ),
+      ).toMatchObject({ totalQuantity: 117, reason: null });
 
       await countAt(at(1, '08:00'), 'open', cups(30, 86));
       expect((await rowsNow()).get(cupId)).toMatchObject({ totalQuantity: 116 });
