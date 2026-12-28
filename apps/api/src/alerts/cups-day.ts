@@ -6,7 +6,11 @@ import type {
   StockGapsReport,
 } from '@coffee-shop/shared';
 
-type AlertRow = StockGapRow & { atCount?: GapAtCount };
+type AlertRow = StockGapRow & {
+  atCount?: GapAtCount;
+  /** Of the newest count, as it was when staff saved it. */
+  savedGapQty: number | null;
+};
 
 /**
  * The gap of now, beside the largest one that staff counted. That one is left out
@@ -24,12 +28,13 @@ function withGapOfNow(row: StockGapRow): AlertRow {
     Math.abs(other.gapQty) > Math.abs(one.gapQty) ? other : one,
   );
   const now = gapQty ?? 0;
+  const alertRow = { ...row, gapQty, savedGapQty: row.gapQty };
   const isInGapOfNow =
     Math.sign(atCount.gapQty) === Math.sign(now) &&
     Math.abs(atCount.gapQty) <= Math.abs(now);
   return atCount.gapQty === 0 || isInGapOfNow
-    ? { ...row, gapQty }
-    : { ...row, gapQty, atCount };
+    ? alertRow
+    : { ...alertRow, atCount };
 }
 
 /**
@@ -94,19 +99,21 @@ export function cupsDay(
   const explained = [
     ...opening.map((row) => ({ ...row, phase: 'open' as const })),
     ...closing.map((row) => ({ ...row, phase: 'close' as const })),
-  ].flatMap(({ itemName, size, phase, gapQty, atCount, laterChange }) =>
-    gapQty === 0 && atCount
-      ? [
-          {
-            itemName,
-            size,
-            phase,
-            atCount,
-            change: atCount.isEarlierCount ? null : (laterChange ?? null),
-          },
-        ]
-      : [],
-  );
+  ].flatMap((row) => {
+    const { itemName, size, phase, gapQty, savedGapQty, atCount } = row;
+    if (gapQty !== 0 || !atCount) return [];
+    return [
+      {
+        itemName,
+        size,
+        phase,
+        atCount,
+        ...(atCount.isEarlierCount &&
+          savedGapQty && { newCountGapQty: savedGapQty }),
+        change: row.laterChange ?? null,
+      },
+    ];
+  });
   const withoutNumber = closing.filter(
     ({ state, gapQty }) => state === 'COUNTED' && gapQty === null,
   ).length;

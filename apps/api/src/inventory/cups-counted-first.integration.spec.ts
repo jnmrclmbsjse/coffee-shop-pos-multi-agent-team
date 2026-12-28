@@ -1974,6 +1974,62 @@ describeWithDatabase('Cups are counted first, against Postgres', () => {
         await expect(alertOf(day)).resolves.toEqual(explained(-3, null, true));
       });
 
+      it('also gives the gap that the new count had before a later change', async () => {
+        const { day } = await reopenedDay(at(0, '23:00'), cups(35, 60));
+        await countAgainAt(at(0, '23:02'), cups(37, 60));
+        await saleAt(at(0, '23:05'), 1);
+        expect(await gapRow(day)).toMatchObject({
+          countedQty: 97,
+          expectedQty: 98,
+          laterExpectedQty: 97,
+          earlierCountGapQty: -3,
+        });
+        const { open: left, explained: gone } = await alertOf(day);
+        expect(left).toEqual([]);
+        expect(gone).toEqual([
+          {
+            itemName: 'Cup',
+            size: null,
+            phase: 'close',
+            atCount: { gapQty: -3, isEarlierCount: true },
+            newCountGapQty: -1,
+            change: 'SALE_ENTERED',
+          },
+        ]);
+      });
+
+      it('names no change when the opening count was corrected too', async () => {
+        // 98 were expected. Now 101 - 2 = 99 before the new sale, and 97 with it.
+        const { day } = await reopenedDay(at(0, '23:00'), cups(37, 60));
+        const opening = await prisma.stockCount.findFirstOrThrow({
+          where: { locationId, phase: 'OPEN' },
+        });
+        await counts.submit(countInput('open', cups(41, 60), opening.id));
+        await saleAt(at(0, '23:05'), 2);
+        expect(await gapRow(day)).toMatchObject({
+          countedQty: 97,
+          expectedQty: 98,
+          laterExpectedQty: 97,
+        });
+        await expect(alertOf(day)).resolves.toEqual(explained(-1, null));
+      });
+
+      it('names no change when the cup was taken off the drink too', async () => {
+        const { day } = await reopenedDay(at(0, '23:00'), cups(37, 60));
+        const setCup = (cupInventoryItemId: string | null) =>
+          prisma.productVariant.update({
+            where: { id: variantId },
+            data: { cupInventoryItemId },
+          });
+        await setCup(null);
+        try {
+          await moveAt(at(0, '23:05'), 3, undefined, MovementType.WASTAGE);
+          await expect(alertOf(day)).resolves.toEqual(explained(-1, null));
+        } finally {
+          await setCup(cupId);
+        }
+      });
+
       it('leaves the owner the gap that is left', async () => {
         const { day } = await reopenedDay(at(0, '23:00'), cups(35, 60));
         await saleAt(at(0, '23:05'), 1);

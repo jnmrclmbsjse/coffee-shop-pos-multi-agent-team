@@ -83,6 +83,11 @@ export interface CupsAlertDay {
   explained?: (Pick<StockGapRow, 'itemName' | 'size'> & {
     phase: StockCountPhase;
     atCount: GapAtCount;
+    /**
+     * Set when `atCount` is of an earlier count, and the new count had a gap too
+     * that is gone now.
+     */
+    newCountGapQty?: number;
     /** Null when more than one kind of entry changed, or when it is not certain. */
     change: LaterStockChange | null;
   })[];
