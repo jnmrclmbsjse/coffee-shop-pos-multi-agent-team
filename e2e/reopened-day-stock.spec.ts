@@ -168,6 +168,21 @@ async function submitCount(page: Page): Promise<void> {
   if (await anyway.isVisible()) await anyway.tap();
 }
 
+async function closeInPage(page: Page): Promise<void> {
+  await page.goto('/pos/close');
+  await page.locator('#actualCash').fill('500');
+  await page.locator('#closedBy').selectOption(staffId);
+  await page
+    .locator('.staff-close-day-form')
+    .getByRole('button', { name: 'Close day' })
+    .tap();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^Close day/ })
+    .tap();
+  await expect(page.getByText('Business day closed.')).toBeVisible();
+}
+
 async function expectFits(page: Page): Promise<void> {
   expect(
     await page.evaluate(
@@ -198,7 +213,7 @@ for (const [held, viewport] of [
         name: 'Closing count of a reopened day',
       });
       await expect(note).toContainText(
-        'Count again if something was sold, delivered or thrown away since.',
+        'Count again if somebody entered a sale, a delivery or wastage since: enter what is there now.',
       );
       await note.getByRole('link', { name: 'Check the closing count.' }).tap();
 
@@ -231,18 +246,10 @@ for (const [held, viewport] of [
 
       await page.goto('/pos/close');
       await expect(page.locator('#actualCash')).toBeVisible();
-      await expect(note).toHaveCount(0);
-      await page.locator('#actualCash').fill('500');
-      await page.locator('#closedBy').selectOption(staffId);
-      await page
-        .locator('.staff-close-day-form')
-        .getByRole('button', { name: 'Close day' })
-        .tap();
-      await page
-        .getByRole('dialog')
-        .getByRole('button', { name: /^Close day/ })
-        .tap();
-      await expect(page.getByText('Business day closed.')).toBeVisible();
+      await expect(note).toContainText('Cups and lids were counted again at');
+      await expect(note).toContainText('Close the day now.');
+      await expectFits(page);
+      await closeInPage(page);
 
       const context = await browser.newContext();
       const owner = await context.newPage();
@@ -298,6 +305,95 @@ for (const [held, viewport] of [
       await expect(page.getByText('Count submitted')).toBeVisible();
       const [, second, third] = closingCounts();
       expect(third).toMatchObject({ corrects: second!.id, cups: 95 });
+      await context.close();
+    });
+
+    test('a forgotten drink that staff follow the page for leaves no gap', async ({
+      page,
+      browser,
+    }) => {
+      // 100 cups and 3 drinks made, but only 2 were entered: 97 are there.
+      await signInAsStaff(page);
+      await count(page, 'open', 100);
+      sell(1, 2);
+      await count(page, 'close', 97);
+      await closeOnAnotherTill(page, staffId);
+      await reopen(browser, YESTERDAY);
+      sell(2, 1);
+
+      await page.goto('/pos/closing');
+      const offer = page.getByRole('region', { name: 'This day was opened again' });
+      await expect(offer).toContainText('also a forgotten one? Then count again');
+      await expect(offer).toContainText(
+        'Enter all sales, deliveries and wastage first. Count last, then close the day.',
+      );
+      await expectFits(page);
+      await offer.getByRole('button', { name: 'Count again' }).tap();
+      const back = page.getByRole('button', { name: 'Back to the saved count' });
+      expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await back.tap();
+      await expect(offer).toBeVisible();
+
+      await typeNewCount(page, 97);
+      await expect(
+        page.locator('.staff-count-row', { hasText: cup.name }),
+      ).toContainText('97 counted · 97 expected · No difference');
+      await submitCount(page);
+      await expect(page.getByText('Count submitted')).toBeVisible();
+
+      const context = await browser.newContext();
+      const owner = await context.newPage();
+      await signInAsAdmin(owner);
+      await owner.goto(`/reports/daily-inventory?date=${YESTERDAY}#cup-gaps`);
+      await expect(
+        owner.getByText('Counted again after the day was reopened.'),
+      ).toBeVisible();
+      // The first count was 1 short, and the owner still hears of it.
+      await closeInPage(page);
+      await owner.goto('/dashboard');
+      await expect(
+        owner.getByText(
+          new RegExp(`${cup.name}: 1 short at an earlier count on .* The new count has no gap\\.`),
+        ),
+      ).toBeVisible();
+      await context.close();
+    });
+
+    test('a count from before the day was opened once more waits for staff', async ({
+      page,
+      browser,
+    }) => {
+      await signInAsStaff(page);
+      await workYesterday(page);
+      await closeOnAnotherTill(page, staffId);
+      await reopen(browser, YESTERDAY);
+      await typeNewCount(page, 97);
+      const context = await browser.newContext({ viewport, hasTouch: true });
+      const other = await context.newPage();
+      await signInAsStaff(other);
+      await closeInPage(other);
+      await reopen(browser, YESTERDAY);
+      sell(2, 1);
+
+      await submitCount(page);
+      await expect(
+        page.getByText('The day was closed and opened again since.'),
+      ).toBeInViewport();
+      const use = page.getByRole('button', { name: 'Use unfinished count' });
+      await expect(use).toBeInViewport();
+      await expectFits(page);
+      expect(closingCounts()).toHaveLength(1);
+      await use.tap();
+      await expect(page.getByText(/^This is a new count\./)).toBeVisible();
+      await expect(
+        page.locator('.staff-count-row', { hasText: cup.name }),
+      ).toContainText('97 counted · 97 expected · No difference');
+      await submitCount(page);
+      await expect(page.getByText('Count submitted')).toBeVisible();
+      expect(closingCounts()).toMatchObject([
+        { corrects: null, cups: 98 },
+        { corrects: null, cups: 97 },
+      ]);
       await context.close();
     });
 
