@@ -236,27 +236,31 @@ export function StaffWorkspaceLayout() {
     setBusinessDayState(day);
   }, []);
 
-  /** Call before a request. What it returns says if the reply is still wanted. */
+  /** Call before a request. What it returns says if the result is still wanted. */
   const startDayRequest = useCallback(() => {
     const requests = dayRequestsRef.current;
     const request = ++requests.sent;
     const changes = dayChangesRef.current;
-    return () => {
-      // This tablet opened or closed the day, or a newer reply came first.
-      if (changes !== dayChangesRef.current || request < requests.shown) return false;
+    // This tablet opened or closed the day, or a newer reply came first.
+    const isWanted = () =>
+      changes === dayChangesRef.current && request >= requests.shown;
+    /** A failure does not count as shown, so an earlier reply can still come. */
+    const markShown = () => {
       requests.shown = request;
-      return true;
     };
+    return { isWanted, markShown };
   }, []);
 
   useEffect(() => {
     let active = true;
-    const isWanted = startDayRequest();
+    const { isWanted, markShown } = startDayRequest();
     setLoadError(false);
 
     void getCurrentBusinessDay()
       .then((day) => {
-        if (active && isWanted()) setBusinessDayState(day);
+        if (!active || !isWanted()) return;
+        markShown();
+        setBusinessDayState(day);
       })
       .catch(() => {
         if (active && isWanted()) setLoadError(true);
@@ -272,10 +276,11 @@ export function StaffWorkspaceLayout() {
     let active = true;
     const refresh = () => {
       if (document.hidden) return;
-      const isWanted = startDayRequest();
+      const { isWanted, markShown } = startDayRequest();
       void refreshCurrentBusinessDay()
         .then((day) => {
           if (!active || !isWanted()) return;
+          markShown();
           setBusinessDayState((current) =>
             JSON.stringify(current) === JSON.stringify(day) ? current : day,
           );

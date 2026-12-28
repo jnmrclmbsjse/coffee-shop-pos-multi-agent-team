@@ -283,6 +283,22 @@ describe('business day refresh', () => {
     expect(screen.queryByText('Business day unavailable')).not.toBeInTheDocument();
   });
 
+  it('BusinessDay_WhenANewerCheckFails_StillUsesAnEarlierReply', async () => {
+    const offline = async () => Promise.reject(new Error('offline'));
+    day = offline;
+    renderWorkspace();
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    let release!: (value: Response) => void;
+    day = () => new Promise((resolve) => (release = resolve));
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    day = offline;
+    await act(async () => retry.click());
+    expect(await screen.findByText('Business day unavailable')).toBeInTheDocument();
+
+    await act(async () => release(response(200, openDay)));
+    expect(context()).toHaveTextContent('Peak day');
+  });
+
   it('BusinessDay_WhenThisTabletOpensTheDay_IgnoresAnEarlierRequest', async () => {
     function OpenDay() {
       const { setBusinessDay } = useStaffWorkspaceBusinessDay();
