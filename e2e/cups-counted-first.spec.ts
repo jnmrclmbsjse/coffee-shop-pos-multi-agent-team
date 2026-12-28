@@ -257,6 +257,13 @@ for (const [width, height] of [
       await half.click();
       await expect(openOne.getByLabel('Half', { exact: true })).toBeChecked();
       expect(await afterOpenOne.boundingBox()).toEqual(beforeLevel);
+      // Also low on the screen, where the browser would scroll for the focus.
+      const full = openOne.getByText('Full', { exact: true });
+      await full.evaluate((label) => label.scrollIntoView({ block: 'end' }));
+      const beforeLow = (await afterOpenOne.boundingBox())!;
+      await full.click();
+      await expect(openOne.getByLabel('Full', { exact: true })).toBeChecked();
+      expect(await afterOpenOne.boundingBox()).toEqual(beforeLow);
       // Storage is not answered, so there is no line that says so.
       await expect(page.locator('.cup-gap')).toHaveCount(0);
       await page
@@ -298,7 +305,7 @@ for (const [width, height] of [
         );
       }
       await expect(page.locator('.cup-gap-reasons')).toHaveCount(0);
-      await expect(openOne.getByLabel('Half', { exact: true })).toBeChecked();
+      await expect(openOne.getByLabel('Full', { exact: true })).toBeChecked();
       setOpenOne({
         reconciled: true,
         baseUnit: null,

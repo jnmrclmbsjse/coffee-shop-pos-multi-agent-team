@@ -1527,6 +1527,19 @@ describe('staff inventory screens', () => {
       Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
     });
 
+    it('does not ask the browser to scroll when a level is tapped', async () => {
+      installSaves(sheet('close', [cup, levelItem]));
+      await openPage();
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+      const half = screen.getByRole<HTMLInputElement>('radio', { name: 'Half' });
+      fireEvent.click(half.labels![0]!);
+
+      expect(half).toBeChecked();
+      expect(half).toHaveFocus();
+      expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+      focus.mockRestore();
+    });
+
     it('keeps a typed amount that is not in quarters', async () => {
       installSaves(sheet('close', [beans]));
       renderPage(<ClosingCountPage />, activeStaff[0]!.id);

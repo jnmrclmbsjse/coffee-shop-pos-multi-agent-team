@@ -70,6 +70,7 @@ import { LevelViewSwitch, useLevelView } from './LevelViewSwitch';
 import { MovementAmountFields } from './MovementAmountFields';
 import {
   answerErrorId,
+  chooseWithoutScroll,
   CountAnswer,
   counterLabel,
   CountStepBar,
@@ -1400,6 +1401,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
               className="staff-count-groups"
               onMouseDownCapture={cups.ignoreQuickTap('list')}
               onClickCapture={cups.ignoreQuickTap('list')}
+              onClick={chooseWithoutScroll}
             >
               {countGroups.map((group) => (
                 <section
