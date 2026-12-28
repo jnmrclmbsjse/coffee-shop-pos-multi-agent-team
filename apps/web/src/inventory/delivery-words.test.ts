@@ -11,6 +11,7 @@ import {
   monthRange,
   packOf,
   packWords,
+  packsInReason,
   savedAmountWords,
   parseAmount,
   recordedTime,
@@ -27,6 +28,62 @@ describe('the words of a delivery', () => {
     [12, undefined, '12'],
   ])('writes %s %s as %s', (quantity, unit, words) => {
     expect(amountWords(quantity, unit)).toBe(words);
+  });
+
+  it.each([
+    ['1 sleeve of 50', '1 sleeve of 50', ''],
+    ['1 sleeve of 50, van', '1 sleeve of 50', 'van'],
+    ['van,1 sleeve of 50', '1 sleeve of 50', 'van'],
+    ['van 1 sleeve of 50 late', '1 sleeve of 50', 'van, late'],
+    ['van (1 sleeve of 50)', '1 sleeve of 50', 'van'],
+    ['1 sleeve of 500', '1 sleeve of 500', ''],
+    ['11 sleeves of 1,050', '11 sleeves of 1,050', ''],
+    ['9 of the 10 big boxes of 50', '10 big boxes of 50', '9 of the'],
+    ['1 2L crate of 50', '1 2L crate of 50', ''],
+    ['1 big blue plastic box of 50', '1 big blue plastic box of 50', ''],
+    ['2 PACKS of 25', '2 PACKS of 25', ''],
+    ['1 bottle of 750 ml, 1 sleeve of 50', '1 sleeve of 50', '1 bottle of 750 ml'],
+    ['5 pieces from the box of 50', undefined, undefined],
+    ['5 from the box of 50', undefined, undefined],
+    ['3 out of 50 cracked', undefined, undefined],
+    ['2 pieces of 50 broken', undefined, undefined],
+    ['2 broken out of 50', undefined, undefined],
+    ['1 bottle of 750 ml broke', undefined, undefined],
+    ['2 cartons of 1,000 ml', undefined, undefined],
+    ['2 cups of 16 oz dropped', undefined, undefined],
+    ['2 packs of 50g', undefined, undefined],
+    ['1 bag of 5 kilos', undefined, undefined],
+    ['1 Take-out tub of 50', '1 Take-out tub of 50', ''],
+    ['van', undefined, undefined],
+  ])('finds the pack words in “%s”', (reason, words, rest) => {
+    const found = packsInReason({ reason, quantity: 50 }, undefined);
+    expect(found?.words).toBe(words);
+    expect(found?.rest).toBe(rest);
+  });
+
+  it('does not read items as packs, when the item has the name of a pack', () => {
+    const boxes = { unit: 'box' };
+    const read = (quantity: number, reason: string) =>
+      packsInReason({ reason, quantity }, boxes);
+    expect(read(2, '2 boxes of 50 crushed')).toBeNull();
+    expect(read(2, '2 crates of 50')?.words).toBe('2 crates of 50');
+  });
+
+  it('reads the pack of an item with the same name only when the forms write it', () => {
+    const milk = {
+      unit: 'carton',
+      baseUnit: StockBaseUnit.ML,
+      fullSize: 1000,
+      packName: 'Carton',
+    };
+    const read = (packSize: number, reason: string) =>
+      packsInReason(
+        { reason, quantity: 2000, baseUnit: StockBaseUnit.ML },
+        { ...milk, packSize },
+      )?.words;
+    expect(read(12_000, '2 cartons of 12 leaked')).toBeUndefined();
+    expect(read(12_000, '3 packs of 12 cartons')).toBe('3 packs of 12 cartons');
+    expect(read(1000, '3 cartons of 1,000 ml')).toBe('3 cartons of 1,000 ml');
   });
 
   it('writes one pack and more packs', () => {

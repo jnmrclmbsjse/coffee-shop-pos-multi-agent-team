@@ -11,6 +11,7 @@ import {
   largestMovementAmount,
   MovementType,
   StockLevel,
+  STORAGE_QUARTERS_PER_UNIT,
   type CountSheet,
   type CountSheetItem,
   type InventoryStaffOption,
@@ -28,7 +29,11 @@ import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
-import { formatDate, formatDateTime } from '../ui/format';
+import {
+  formatDate,
+  formatDateTime,
+  formatDayAndMonth,
+} from '../ui/format';
 import {
   MOVEMENT_LABELS,
   MovementCorrectionDialog,
@@ -48,9 +53,11 @@ import {
   clearCountDraft,
   decideCountDraft,
   isStoredByPack,
-  keepSameStorageUnit,
+  lastStorageQuartersOf,
+  keepRightStorage,
   openKey,
   readCountDraft,
+  withoutFilledCups,
   writeCountDraft,
   type CountStep,
   type StoredCountDraft,
@@ -62,12 +69,12 @@ import {
   enteredWords,
   packOf,
   packWords,
-  savedAmountWords,
   unitWord,
 } from './delivery-words';
 import { LevelChoice } from './LevelChoice';
 import { LevelViewSwitch, useLevelView } from './LevelViewSwitch';
 import { MovementAmountFields } from './MovementAmountFields';
+import { entryAmount } from './MovementEntryList';
 import {
   answerErrorId,
   chooseWithoutScroll,
@@ -436,6 +443,76 @@ function CountItemIdentity({ item }: { item: CountSheetItem }) {
   );
 }
 
+const lastCounted = (item: CountSheetItem) =>
+  lastStorageQuartersOf(item) !== null && item.lastStorageDate
+    ? ` (last count ${formatDayAndMonth(item.lastStorageDate)})`
+    : ' (no last count)';
+
+function FillBanner({
+  title,
+  action,
+  status,
+  disabled,
+  onFill,
+  children,
+}: {
+  title: string;
+  action: string;
+  status: string;
+  disabled: boolean;
+  onFill: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="staff-fill-source">
+      <div className="staff-fill-source-banner">
+        <div className="staff-fill-source-copy">
+          <strong>{title}</strong>
+          {children}
+        </div>
+        <button
+          type="button"
+          className="staff-inventory-button secondary"
+          disabled={disabled}
+          onClick={onFill}
+        >
+          {action}
+        </button>
+      </div>
+      <p
+        className={`staff-fill-status${
+          status ? ' staff-inventory-message success' : ''
+        }`}
+        role="status"
+        aria-live="polite"
+      >
+        {status}
+      </p>
+    </div>
+  );
+}
+
+/** What to count by hand, then what the button does. */
+function FillRules({
+  countedByStaff,
+  children,
+}: {
+  countedByStaff: CountSheetItem[];
+  children?: ReactNode;
+}) {
+  return (
+    <>
+      {countedByStaff.length > 0 && (
+        <span>Count these yourself: {itemNames(countedByStaff)}.</span>
+      )}
+      {children}
+      <span className="staff-fill-rule">
+        Fills only untouched empty fields. Values you entered are kept.
+      </span>
+    </>
+  );
+}
+
 export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   const pageName = phase === 'open' ? 'Opening count' : 'Closing count';
   useDocumentTitle(pageName);
@@ -454,6 +531,8 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   });
   const { values, fillState, fillStatus } = countDraft;
   const [storage, setStorage] = useState<CountDraft>({});
+  const [filledStorage, setFilledStorage] = useState<string[]>([]);
+  const [storageFillStatus, setStorageFillStatus] = useState('');
   const { step, setStep, goTo, goToNext, goOnWithReturn, listTopRef } =
     useCountSteps(phase, sheet?.items ?? []);
   // Per-item notes, keyed by inventory item id — the same shape as `values`,
@@ -652,6 +731,48 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     });
   }
 
+  // Not older than the last closing count, and not from this day itself.
+  const isFreshStorage = (item: CountSheetItem) => {
+    const today = sheet?.businessDay.businessDate;
+    if (!lastClosingCount || !today || !item.lastStorageDate) return false;
+    return (
+      lastStorageQuartersOf(item) !== null &&
+      item.lastStorageDate >= lastClosingCount.businessDate &&
+      item.lastStorageDate < today
+    );
+  };
+  const notCompared = (sheet?.items ?? []).filter(
+    ({ reconciled }) => !reconciled,
+  );
+  // When staff correct a count, an empty box keeps the saved storage.
+  const withoutSavedStorage = notCompared.filter(
+    ({ id }) => (correctedLines.get(id)?.storageQuarters ?? null) === null,
+  );
+  const storageToFill = withoutSavedStorage.filter(isFreshStorage);
+  const storageToCount = withoutSavedStorage.filter(
+    (item) => !isFreshStorage(item),
+  );
+
+  function fillStorageFromLastCount() {
+    const filled: CountDraft = {};
+    for (const item of storageToFill) {
+      // An empty text is a box that a person cleared.
+      if (storage[item.id] !== undefined) continue;
+      filled[item.id] = String(
+        lastStorageQuartersOf(item)! / STORAGE_QUARTERS_PER_UNIT,
+      );
+    }
+    const ids = Object.keys(filled);
+    const count = ids.length;
+    setStorage((current) => ({ ...filled, ...current }));
+    setFilledStorage((current) => [...current, ...ids]);
+    setStorageFillStatus(
+      count === 0
+        ? 'Nothing more to fill.'
+        : `Filled ${count} ${count === 1 ? 'item from its' : 'items from their'} last count.`,
+    );
+  }
+
   function changeCountValue(itemId: string, value: string) {
     setCountDraft((current) => ({
       ...current,
@@ -694,6 +815,8 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       fillStatus: '',
     });
     setStorage(draft.storage);
+    setFilledStorage(draft.filledStorage);
+    setStorageFillStatus('');
     setStep(draft.step);
     setItemNotes(draft.itemNotes);
     cups.restore(draft.cups);
@@ -735,6 +858,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
         values,
         storage,
         packItems,
+        filledStorage,
         step,
         fillState,
         itemNotes,
@@ -758,6 +882,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     notes,
     values,
     storage,
+    filledStorage,
     step,
     fillState,
     itemNotes,
@@ -800,6 +925,8 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     setNotes('');
     setCountDraft({ values: {}, fillState: {}, fillStatus: '' });
     setStorage({});
+    setFilledStorage([]);
+    setStorageFillStatus('');
     setStep('counter');
     setItemNotes({});
     cups.clear();
@@ -809,12 +936,18 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   /** Shows a newly loaded sheet around the numbers that staff typed. */
   function showSheet(current: CountSheet, shownDate: string | null) {
     const typedDate = typedFor ?? shownDate;
-    if (current.businessDay.businessDate !== shownDate) cups.forgetExpected();
+    if (current.businessDay.businessDate !== shownDate) {
+      cups.forgetExpected();
+      setStorageFillStatus('');
+    }
     setTypedFor(
       typedDate === current.businessDay.businessDate ? null : typedDate,
     );
     setSheet(current);
-    setStorage((typed) => keepSameStorageUnit(typed, current.items, packItems));
+    setStorage((typed) =>
+      keepRightStorage(typed, current.items, packItems, filledStorage),
+    );
+    setCountDraft((typed) => withoutFilledCups(typed, current.items));
     setRecordingAnother(current.submittedCount !== null);
   }
 
@@ -1251,49 +1384,26 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
             {step === 'counter' &&
               phase === 'open' &&
               (lastClosingCount ? (
-                <div className="staff-fill-source">
-                  <div className="staff-fill-source-banner">
-                    <div className="staff-fill-source-copy">
-                      <strong>Fill from the last closing count</strong>
-                      <span>
-                        Closing count for{' '}
-                        {formatBusinessDate(lastClosingCount.businessDate)}, submitted
-                        by {lastClosingCount.submittedByNameSnapshot}.
-                      </span>
-                      {recordingAnother && (
-                        <span>
-                          Filling still uses the last closing count, not that
-                          opening count.
-                        </span>
-                      )}
-                      <span className="staff-fill-rule">
-                        Fills only untouched empty fields. Values you entered are kept.
-                      </span>
-                      {countedByStaff.length > 0 && (
-                        <span>
-                          Count these yourself: {itemNames(countedByStaff)}.
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      className="staff-inventory-button secondary"
-                      disabled={isSubmitting}
-                      onClick={fillAllFromLastClosing}
-                    >
-                      Fill all except cups and lids
-                    </button>
-                  </div>
-                  <p
-                    className={`staff-fill-status${
-                      fillStatus ? ' staff-inventory-message success' : ''
-                    }`}
-                    role="status"
-                    aria-live="polite"
-                  >
-                    {fillStatus}
-                  </p>
-                </div>
+                <FillBanner
+                  title="Fill from the last closing count"
+                  action="Fill counter except cups and lids"
+                  status={fillStatus}
+                  disabled={isSubmitting}
+                  onFill={fillAllFromLastClosing}
+                >
+                  <span>
+                    Closing count for{' '}
+                    {formatBusinessDate(lastClosingCount.businessDate)}, submitted
+                    by {lastClosingCount.submittedByNameSnapshot}.
+                  </span>
+                  {recordingAnother && (
+                    <span>
+                      Filling still uses the last closing count, not that
+                      opening count.
+                    </span>
+                  )}
+                  <FillRules countedByStaff={countedByStaff} />
+                </FillBanner>
               ) : (
                 <p className="staff-inventory-message staff-fill-no-source">
                   No previous closing count. There is nothing to fill from yet, so
@@ -1393,6 +1503,38 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   ? ' If an item has levels, choose how full the open one is.'
                   : ' For unopened packs, count every one, also those at the counter.')}
             </CountListTop>
+            {step === 'storage' &&
+              phase === 'open' &&
+              withoutSavedStorage.length > 0 &&
+              (storageToFill.length > 0 ? (
+                <FillBanner
+                  title="Fill from the last count"
+                  action="Fill storage except cups and lids"
+                  status={storageFillStatus}
+                  disabled={isSubmitting}
+                  onFill={fillStorageFromLastCount}
+                >
+                  <FillRules countedByStaff={countedByStaff}>
+                    {storageToCount.length > 0 && (
+                      <span>
+                        Count these too: {itemNames(storageToCount, lastCounted)}.
+                      </span>
+                    )}
+                    {withoutSavedStorage.length < notCompared.length && (
+                      <span>Items with a saved storage count keep it.</span>
+                    )}
+                  </FillRules>
+                  <span>
+                    Filled numbers are from{' '}
+                    {formatDayAndMonth(lastClosingCount!.businessDate)} or later.
+                    Change one if stock came in or went out since.
+                  </span>
+                </FillBanner>
+              ) : (
+                <p className="staff-inventory-message staff-fill-no-source">
+                  No recent count to fill from, so count the storage by hand.
+                </p>
+              ))}
             {/* Below the steps, so that they stay in place without it. */}
             {step === 'counter' && asksLevel && (
               <LevelViewSwitch value={levelView} onChange={setLevelView} />
@@ -1453,10 +1595,14 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                               phase={phase}
                               item={item}
                               value={storage[item.id] ?? ''}
+                              isFilled={filledStorage.includes(item.id)}
                               savedLine={savedLine}
                               error={answerError('storage', item.id)}
                               disabled={isSubmitting}
                               onChange={(value) => {
+                                setFilledStorage((current) =>
+                                  current.filter((id) => id !== item.id),
+                                );
                                 setStorage((current) => ({
                                   ...current,
                                   [item.id]: value,
@@ -1894,6 +2040,9 @@ function CorrectionMessage({ result }: { result: CorrectionResult | null }) {
   );
 }
 
+const MOVEMENTS_DESCRIPTION =
+  'Record what arrived or was thrown away. Restock shows what to bring to the counter or buy. It changes when an item is counted again, not after a delivery.';
+
 export function StockMovementsPage() {
   useDocumentTitle('Deliveries & wastage');
   const [data, setData] = useState<StockMovementList | null>(null);
@@ -2181,7 +2330,7 @@ export function StockMovementsPage() {
         <StaffPageHeading
           headingId="movements-title"
           title="Deliveries & wastage"
-          description="Record stock changes between physical counts."
+          description={MOVEMENTS_DESCRIPTION}
         />
         <LoadError
           message={loadError}
@@ -2202,7 +2351,7 @@ export function StockMovementsPage() {
         <StaffPageHeading
           headingId="movements-title"
           title="Deliveries & wastage"
-          description="Record stock changes between physical counts."
+          description={MOVEMENTS_DESCRIPTION}
         />
         {!data.businessDay.isOpen ? (
           <>
@@ -2388,16 +2537,7 @@ export function StockMovementsPage() {
                             </td>
                             <td>{MOVEMENT_LABELS[movement.type]}</td>
                             <td className="staff-number-cell">
-                              {movement.baseUnit
-                                ? savedAmountWords(
-                                    movement.quantity,
-                                    movement.baseUnit,
-                                    items.find(
-                                      ({ id }) =>
-                                        id === movement.inventoryItemId,
-                                    ),
-                                  )
-                                : movement.quantity}
+                              {entryAmount(movement, items)}
                             </td>
                             <td>{movement.reason || '—'}</td>
                             <td>{movement.recordedByNameSnapshot || '—'}</td>
@@ -2405,6 +2545,7 @@ export function StockMovementsPage() {
                               <MovementCorrectionCell
                                 movement={movement}
                                 itemLabel={entryItemLabel}
+                                amount={(entry) => entryAmount(entry, items)}
                                 busy={isSubmitting}
                                 corrects={data.movements.find(
                                   ({ id }) =>
@@ -2473,12 +2614,14 @@ function MovementCorrectionCell({
   movement,
   corrects,
   itemLabel,
+  amount,
   busy,
   onCorrect,
 }: {
   movement: StockMovementListItem;
   corrects: StockMovementListItem | undefined;
   itemLabel: (movement: StockMovementListItem) => string;
+  amount: (movement: StockMovementListItem) => string;
   busy: boolean;
   onCorrect: () => void;
 }) {
@@ -2487,12 +2630,12 @@ function MovementCorrectionCell({
       {corrects && (
         <span>
           Was: {MOVEMENT_LABELS[corrects.type]}, {itemLabel(corrects)},{' '}
-          {corrects.quantity}
+          {amount(corrects)}
         </span>
       )}
       {!movement.correctedByStockMovementId && (
         <Button
-          aria-label={`Fix ${MOVEMENT_LABELS[movement.type]}: ${itemLabel(movement)}, ${movement.quantity}`}
+          aria-label={`Fix ${MOVEMENT_LABELS[movement.type]}: ${itemLabel(movement)}, ${amount(movement)}`}
           busy={busy}
           onClick={onCorrect}
         >
