@@ -43,7 +43,9 @@ describe('InventoryItemsService', () => {
   }
 
   function createPrisma() {
-    return {
+    const prisma = {
+      $queryRaw: jest.fn(),
+      $transaction: jest.fn(),
       inventoryItem: {
         create: jest.fn(),
         delete: jest.fn(),
@@ -59,6 +61,10 @@ describe('InventoryItemsService', () => {
         upsert: jest.fn(),
       },
     };
+    prisma.$transaction.mockImplementation(
+      (work: (tx: unknown) => unknown) => work(prisma),
+    );
+    return prisma;
   }
 
   it('returns only active stock items for Cup/Lid selectors', async () => {

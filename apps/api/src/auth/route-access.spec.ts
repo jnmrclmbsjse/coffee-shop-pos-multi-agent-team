@@ -158,4 +158,25 @@ describe('Route access', () => {
       ['PUT /drawer-salaries/:id/answer', [Role.ADMIN]],
     ]);
   });
+
+  it('keeps the history of deliveries for the owner', () => {
+    const history = routes.find(
+      ({ route }) => route === 'GET /inventory/movements/history',
+    );
+
+    expect(history?.roles).toEqual([Role.ADMIN]);
+  });
+
+  it('keeps every owner alert for administrators', () => {
+    expect(
+      routes
+        .filter(({ route }) => route.includes(' /alerts'))
+        .map(({ route, roles }) => [route, roles]),
+    ).toEqual([
+      ['GET /alerts/cash', [Role.ADMIN]],
+      ['GET /alerts/payday', [Role.ADMIN]],
+      ['GET /alerts/salary', [Role.ADMIN]],
+      ['GET /alerts/journal', [Role.ADMIN]],
+    ]);
+  });
 });

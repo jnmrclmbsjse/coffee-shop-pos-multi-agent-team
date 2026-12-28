@@ -110,7 +110,8 @@ bounced to the Product Owner for scoping, not silently implemented.
   drivers. (Barcode scanners, if ever used, act as keyboard input and need no
   integration.) Browser-based UI only.
 - **No recipe/BOM depletion.** Selling a latte does not auto-deplete beans/milk
-  in v1. Inventory is manual open/close counting.
+  in v1. Inventory is manual open/close counting. (ADR 0030 lifts this limit for
+  the stock guide.)
 - **No inter-branch logistics.** No stock transfers between locations.
 - **No real-time stock ledger.** Stock is counted, not continuously decremented.
 

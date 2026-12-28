@@ -11,16 +11,15 @@ import {
   StockLevel,
   type CountSheet,
   type CurrentOpenBusinessDay,
-  type RestockStatus,
-  type RestockStatusResult,
   type StockMovementList,
+  type StockMovementListItem,
 } from '@coffee-shop/shared';
 import {
   ClosingCountPage,
   OpeningCountPage,
-  RestockStatusPage,
   StockMovementsPage,
 } from './StaffInventoryPages';
+import { readCountDraft } from './count-draft';
 
 const quantityItem = {
   id: '31d7904f-7d96-44e5-a87a-c6fe9191cc23',
@@ -29,8 +28,11 @@ const quantityItem = {
   unit: 'pcs',
   countMethod: CountMethod.QUANTITY,
   critical: true,
+  reconciled: false,
   categoryId: '5b7e2f4a-5f4f-4f1a-9f2b-2f9f7f3f1a01',
   categoryName: 'Packaging',
+  lastStorageQuarters: null,
+  lastStorageDate: null,
 };
 
 const levelItem = {
@@ -40,8 +42,11 @@ const levelItem = {
   unit: 'bag',
   countMethod: CountMethod.LEVEL,
   critical: true,
+  reconciled: false,
   categoryId: '5b7e2f4a-5f4f-4f1a-9f2b-2f9f7f3f1a02',
   categoryName: 'Beans',
+  lastStorageQuarters: null,
+  lastStorageDate: null,
 };
 
 const nonCriticalItem = {
@@ -51,8 +56,11 @@ const nonCriticalItem = {
   unit: 'pack',
   countMethod: CountMethod.QUANTITY,
   critical: false,
+  reconciled: false,
   categoryId: '5b7e2f4a-5f4f-4f1a-9f2b-2f9f7f3f1a01',
   categoryName: 'Packaging',
+  lastStorageQuarters: null,
+  lastStorageDate: null,
 };
 
 const openDay = {
@@ -89,7 +97,7 @@ function response(status: number, body?: unknown): Response {
 
 function sheet(
   phase: 'open' | 'close',
-  items = [quantityItem, levelItem],
+  items: CountSheet['items'] = [quantityItem, levelItem],
   businessDay: CurrentOpenBusinessDay = openDay,
   submittedCount: CountSheet['submittedCount'] = null,
 ): CountSheet {
@@ -119,6 +127,7 @@ function withLastClosing(
       shiftLeadNameSnapshot: null,
       notes: null,
       recordedAt: '2026-07-29T17:00:00.000Z',
+      cutOffAt: '2026-07-29T17:00:00.000Z',
       lines,
     },
   };
@@ -144,6 +153,15 @@ function renderPage(
       <MemoryRouter>{page}</MemoryRouter>
     </SignedInAs>,
   );
+}
+
+/** Submits, also when the page first asks about items that are still empty. */
+async function submitCount(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    screen.getByRole('button', { name: /^Submit (opening|closing) count$/ }),
+  );
+  const anyway = screen.queryByRole('button', { name: 'Submit anyway' });
+  if (anyway) await user.click(anyway);
 }
 
 describe('staff inventory screens', () => {
@@ -289,6 +307,8 @@ describe('staff inventory screens', () => {
           itemName: quantityItem.name,
           quantity: 0,
           level: null,
+          storageQuarters: null,
+          totalQuantity: null,
           notes: null,
         },
         {
@@ -296,6 +316,8 @@ describe('staff inventory screens', () => {
           itemName: levelItem.name,
           quantity: null,
           level: StockLevel.EMPTY,
+          storageQuarters: null,
+          totalQuantity: null,
           notes: null,
         },
       ]),
@@ -318,7 +340,7 @@ describe('staff inventory screens', () => {
     expect(fillStatus).toBeEmptyDOMElement();
 
     await user.click(
-      screen.getByRole('button', { name: 'Fill all from last closing count' }),
+      screen.getByRole('button', { name: 'Fill all except cups and lids' }),
     );
 
     const quantity = screen.getByLabelText(/Quantity for Cup/);
@@ -355,6 +377,8 @@ describe('staff inventory screens', () => {
           itemName: quantityItem.name,
           quantity: 12,
           level: null,
+          storageQuarters: null,
+          totalQuantity: null,
           notes: null,
         },
       ]),
@@ -365,7 +389,7 @@ describe('staff inventory screens', () => {
     const quantity = await screen.findByLabelText(/Quantity for Cup/);
     await user.type(quantity, '0');
     await user.click(
-      screen.getByRole('button', { name: 'Fill all from last closing count' }),
+      screen.getByRole('button', { name: 'Fill all except cups and lids' }),
     );
 
     expect(quantity).toHaveValue(0);
@@ -375,7 +399,7 @@ describe('staff inventory screens', () => {
         name: 'Fill Coffee beans from last closing count',
       }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText('No empty fields to fill.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing more to fill.')).toBeInTheDocument();
   });
 
   it('fills one item and never refills it after the staff member clears it', async () => {
@@ -386,6 +410,8 @@ describe('staff inventory screens', () => {
           itemName: quantityItem.name,
           quantity: 12,
           level: null,
+          storageQuarters: null,
+          totalQuantity: null,
           notes: null,
         },
         {
@@ -393,6 +419,8 @@ describe('staff inventory screens', () => {
           itemName: levelItem.name,
           quantity: null,
           level: StockLevel.HALF,
+          storageQuarters: null,
+          totalQuantity: null,
           notes: null,
         },
       ]),
@@ -403,7 +431,7 @@ describe('staff inventory screens', () => {
     const quantity = await screen.findByLabelText(/Quantity for Cup/);
     await user.click(
       screen.getByRole('button', {
-        name: 'Fill Cup from last closing count',
+        name: 'Fill Cup · 16 oz from last closing count',
       }),
     );
 
@@ -420,15 +448,52 @@ describe('staff inventory screens', () => {
     expect(quantity).not.toHaveAttribute('aria-describedby');
 
     await user.click(
-      screen.getByRole('button', { name: 'Fill all from last closing count' }),
+      screen.getByRole('button', { name: 'Fill all except cups and lids' }),
     );
     expect(quantity).toHaveValue(null);
     expect(screen.getByRole('radio', { name: 'Half' })).toBeChecked();
     expect(
       screen.queryByRole('button', {
-        name: 'Fill Cup from last closing count',
+        name: 'Fill Cup · 16 oz from last closing count',
       }),
     ).not.toBeInTheDocument();
+  });
+
+  it('never fills cups and lids, and says that staff count them', async () => {
+    const lid = { ...nonCriticalItem, name: 'Flat lid', reconciled: true };
+    const line = (item: typeof lid | typeof quantityItem) => ({
+      inventoryItemId: item.id,
+      itemName: item.name,
+      quantity: 12,
+      level: null,
+      storageQuarters: null,
+      totalQuantity: null,
+      notes: null,
+    });
+    installCountFetch(
+      withLastClosing(sheet('open', [quantityItem, lid]), [
+        line(quantityItem),
+        line(lid),
+      ]),
+    );
+    renderPage(<OpeningCountPage />);
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByText('Count these yourself: Flat lid.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^Fill Flat lid/ }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: 'Fill all except cups and lids' }),
+    );
+
+    expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(12);
+    expect(screen.getByLabelText(/Quantity for Flat lid/)).toHaveValue(null);
+    expect(
+      screen.getByText('Filled 1 item from the closing count of Jul 29, 2026.'),
+    ).toBeInTheDocument();
   });
 
   it('explains when no previous closing count is available', async () => {
@@ -452,6 +517,8 @@ describe('staff inventory screens', () => {
         itemName: quantityItem.name,
         quantity: 0,
         level: null,
+        storageQuarters: null,
+        totalQuantity: null,
         notes: null,
       },
       {
@@ -459,6 +526,8 @@ describe('staff inventory screens', () => {
         itemName: levelItem.name,
         quantity: null,
         level: StockLevel.EMPTY,
+        storageQuarters: null,
+        totalQuantity: null,
         notes: null,
       },
     ]);
@@ -483,16 +552,14 @@ describe('staff inventory screens', () => {
     const user = userEvent.setup();
     await user.click(
       await screen.findByRole('button', {
-        name: 'Fill all from last closing count',
+        name: 'Fill all except cups and lids',
       }),
     );
     await user.selectOptions(
       screen.getByLabelText(/Submitted by/),
       activeStaff[0]!.id,
     );
-    await user.click(
-      screen.getByRole('button', { name: 'Submit opening count' }),
-    );
+    await submitCount(user);
 
     const post = await waitFor(() => {
       const call = fetchMock.mock.calls.find(
@@ -505,6 +572,7 @@ describe('staff inventory screens', () => {
     });
     expect(JSON.parse(String(post[1]!.body))).toEqual({
       clientGeneratedId: expect.any(String),
+      businessDate: openDay.businessDate,
       phase: 'open',
       submittedByStaffMemberId: activeStaff[0]!.id,
       shiftLeadStaffMemberId: null,
@@ -557,10 +625,10 @@ describe('staff inventory screens', () => {
 
     await user.selectOptions(screen.getByLabelText(/Submitted by/), activeStaff[0]!.id);
     expect(submit).toBeEnabled();
-    await user.click(submit);
+    await submitCount(user);
     expect(
       screen.getByRole('button', { name: 'Submitting count…' }),
-    ).toBeDisabled();
+    ).toHaveAttribute('aria-disabled', 'true');
     expect(
       fetchMock.mock.calls.filter(
         ([url, init]) =>
@@ -581,6 +649,7 @@ describe('staff inventory screens', () => {
         shiftLeadNameSnapshot: null,
         notes: null,
         recordedAt: '2026-07-30T08:00:00.000Z',
+        cutOffAt: '2026-07-30T08:00:00.000Z',
         lines: [],
       }),
     );
@@ -593,7 +662,7 @@ describe('staff inventory screens', () => {
 
     const user = userEvent.setup();
     // Wait for the sheet to load before touching its fields.
-    const submit = await screen.findByRole('button', {
+    await screen.findByRole('button', {
       name: 'Submit opening count',
     });
     await user.type(screen.getByLabelText(/Quantity for Cup/), '4');
@@ -605,7 +674,7 @@ describe('staff inventory screens', () => {
       screen.getByLabelText(/Notes/),
       '  Chest freezer reading 4C.  ',
     );
-    await user.click(submit);
+    await submitCount(user);
 
     const post = fetchMock.mock.calls.find(
       ([url, init]) =>
@@ -624,7 +693,7 @@ describe('staff inventory screens', () => {
 
     const user = userEvent.setup();
     // Wait for the sheet to load before touching its fields.
-    const submit = await screen.findByRole('button', {
+    await screen.findByRole('button', {
       name: 'Submit opening count',
     });
     await user.type(screen.getByLabelText(/Quantity for Cup/), '4');
@@ -632,7 +701,7 @@ describe('staff inventory screens', () => {
       screen.getByLabelText(/Submitted by/),
       activeStaff[0]!.id,
     );
-    await user.click(submit);
+    await submitCount(user);
 
     const post = fetchMock.mock.calls.find(
       ([url, init]) =>
@@ -649,7 +718,7 @@ describe('staff inventory screens', () => {
     renderPage(<OpeningCountPage />);
 
     const user = userEvent.setup();
-    const submit = await screen.findByRole('button', {
+    await screen.findByRole('button', {
       name: 'Submit opening count',
     });
     await user.type(screen.getByLabelText(/Quantity for Cup/), '4');
@@ -658,7 +727,7 @@ describe('staff inventory screens', () => {
       activeStaff[0]!.id,
     );
     await user.type(screen.getByLabelText(/Note for Cup/), '3 lids cracked');
-    await user.click(submit);
+    await submitCount(user);
 
     const post = fetchMock.mock.calls.find(
       ([url, init]) =>
@@ -725,12 +794,15 @@ describe('staff inventory screens', () => {
         shiftLeadNameSnapshot: null,
         notes: null,
         recordedAt: '2026-07-30T08:00:00.000Z',
+        cutOffAt: '2026-07-30T08:00:00.000Z',
         lines: [
           {
             inventoryItemId: quantityItem.id,
             itemName: quantityItem.name,
             quantity: 12,
             level: null,
+            storageQuarters: null,
+            totalQuantity: null,
             notes: '3 lids cracked',
           },
         ],
@@ -767,6 +839,7 @@ describe('staff inventory screens', () => {
         shiftLeadNameSnapshot: null,
         notes: 'Chest freezer reading 4C, flagged to maintenance.',
         recordedAt: '2026-07-30T08:00:00.000Z',
+        cutOffAt: '2026-07-30T08:00:00.000Z',
         lines: [],
       }),
     );
@@ -795,12 +868,15 @@ describe('staff inventory screens', () => {
         shiftLeadNameSnapshot: null,
         notes: null,
         recordedAt: '2026-07-30T08:00:00.000Z',
+        cutOffAt: '2026-07-30T08:00:00.000Z',
         lines: [
           {
             inventoryItemId: quantityItem.id,
             itemName: quantityItem.name,
             quantity: 12,
             level: null,
+            storageQuarters: null,
+            totalQuantity: null,
             notes: null,
           },
         ],
@@ -810,8 +886,22 @@ describe('staff inventory screens', () => {
     renderPage(<OpeningCountPage />);
 
     expect(await screen.findByText('Count submitted')).toBeInTheDocument();
-    expect(screen.getByText('12 pcs')).toBeInTheDocument();
-    expect(screen.getByText('Not counted')).toBeInTheDocument();
+    const row = (name: string) =>
+      screen.getByText(name).closest<HTMLElement>('.staff-count-row')!;
+    const shown = (name: string) =>
+      [...row(name).querySelectorAll('dl > div')].map(({ children }) =>
+        [...children].map((part) => part.textContent).join(': '),
+      );
+    // One place counted is never a total.
+    expect(shown('Cup')).toEqual([
+      'Counter: 12 pcs',
+      'Storage: Not counted',
+      'Total: No total',
+    ]);
+    expect(shown('Coffee beans')).toEqual([
+      'Counter: Not counted',
+      'Unopened packs: Not counted',
+    ]);
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /edit|delete/i })).not.toBeInTheDocument();
     expect(
@@ -833,6 +923,7 @@ describe('staff inventory screens', () => {
           shiftLeadNameSnapshot: null,
           notes: null,
           recordedAt: '2026-07-30T08:00:00.000Z',
+          cutOffAt: '2026-07-30T08:00:00.000Z',
           lines: [],
         }),
         [
@@ -841,6 +932,8 @@ describe('staff inventory screens', () => {
             itemName: quantityItem.name,
             quantity: 4,
             level: null,
+            storageQuarters: null,
+            totalQuantity: null,
             notes: null,
           },
         ],
@@ -852,7 +945,7 @@ describe('staff inventory screens', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Record another opening count' }),
     );
-    const submit = await screen.findByRole('button', {
+    await screen.findByRole('button', {
       name: 'Submit opening count',
     });
     expect(
@@ -862,7 +955,7 @@ describe('staff inventory screens', () => {
     ).toBeInTheDocument();
     await user.click(
       screen.getByRole('button', {
-        name: 'Fill Cup from last closing count',
+        name: 'Fill Cup · 16 oz from last closing count',
       }),
     );
     expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(4);
@@ -870,7 +963,7 @@ describe('staff inventory screens', () => {
       screen.getByLabelText(/Submitted by/),
       activeStaff[0]!.id,
     );
-    await user.click(submit);
+    await submitCount(user);
 
     const post = await waitFor(() => {
       const call = fetchMock.mock.calls.find(
@@ -886,6 +979,640 @@ describe('staff inventory screens', () => {
     expect(JSON.parse(String(post[1]!.body)).correctsStockCountId).toBe(
       'count-id',
     );
+  });
+
+  describe('counting the counter and the storage', () => {
+    const cup = {
+      ...quantityItem,
+      lastStorageQuarters: 400,
+      lastStorageDate: '2026-07-27',
+    };
+    const beans = { ...levelItem, lastStorageQuarters: 11 };
+    const step = (name: '1. Counter' | '2. Storage') =>
+      screen.getByRole('button', { name });
+    const saved = (
+      lines: NonNullable<CountSheet['submittedCount']>['lines'],
+    ): NonNullable<CountSheet['submittedCount']> => ({
+      id: 'saved-id',
+      locationId: null,
+      businessDate: '2026-07-30',
+      phase: 'close',
+      submittedByStaffMemberId: activeStaff[0]!.id,
+      submittedByNameSnapshot: 'Maya Santos',
+      shiftLeadStaffMemberId: null,
+      shiftLeadNameSnapshot: null,
+      notes: null,
+      recordedAt: '2026-07-30T13:00:00.000Z',
+      cutOffAt: '2026-07-30T12:00:00.000Z',
+      lines,
+    });
+    const savedCup = {
+      inventoryItemId: cup.id,
+      itemName: 'Cup',
+      quantity: 35,
+      level: null,
+      storageQuarters: 200,
+      totalQuantity: 85,
+      notes: null,
+    };
+
+    /** Answers saves with `saved`, and returns what the page sent. */
+    function installSaves(
+      nextSheet: CountSheet,
+      answer = saved([savedCup]),
+    ) {
+      const posts: { lines: unknown[]; correctsStockCountId: string | null }[] =
+        [];
+      vi.mocked(fetch).mockImplementation(async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (path === '/inventory/counts/staff') {
+          return response(200, activeStaff);
+        }
+        if (init?.method === 'POST') {
+          posts.push(JSON.parse(String(init.body)));
+          return response(201, answer);
+        }
+        return response(200, nextSheet);
+      });
+      return posts;
+    }
+    const openPage = async () => {
+      const page = renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+      await screen.findByText('Cup');
+      return page;
+    };
+
+    it('shows the same items in the same order in both steps', async () => {
+      installSaves(sheet('close', [cup, nonCriticalItem, beans]));
+      await openPage();
+      const user = userEvent.setup();
+      const names = () =>
+        [...document.querySelectorAll('.staff-count-item-name')].map(
+          (name) => name.textContent,
+        );
+      const counterNames = names();
+
+      await user.click(step('2. Storage'));
+
+      expect(names()).toEqual(counterNames);
+      expect(step('2. Storage')).toHaveAttribute('aria-current', 'step');
+      expect(step('1. Counter')).not.toHaveAttribute('aria-current');
+    });
+
+    it('keeps the steps below the POS header, whatever its height', async () => {
+      let resize: () => void = () => undefined;
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: () => void) {
+            resize = callback;
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+      installSaves(sheet('close', [cup]));
+      const top = () =>
+        document
+          .querySelector('form')!
+          .style.getPropertyValue('--staff-count-steps-top');
+
+      // Without that header the steps stay at the top of the page.
+      const page = await openPage();
+      expect(step('2. Storage')).toBeEnabled();
+      expect(top()).toBe('');
+      page.unmount();
+
+      const header = document.createElement('header');
+      header.className = 'staff-workspace-header';
+      let height = 190;
+      header.getBoundingClientRect = () => ({ height }) as DOMRect;
+      document.body.append(header);
+      await openPage();
+      resize();
+      expect(top()).toBe('190px');
+      height = 64;
+      resize();
+      expect(top()).toBe('64px');
+      header.remove();
+    });
+
+    it('names the time of the count that a correction belongs to', async () => {
+      const first = {
+        ...saved([]),
+        cutOffAt: '2026-07-30T13:40:00.000Z',
+      };
+      installSaves(sheet('close', [cup, beans], openDay, first));
+      await openPage();
+      const user = userEvent.setup();
+      await user.click(
+        screen.getByRole('button', { name: 'Record another closing count' }),
+      );
+      await user.type(screen.getByLabelText(/Quantity for Cup/), '35');
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      expect(
+        screen.getByText(
+          'If you add a count later, enter what was there at 30 Jul 2026, 9:40 PM.',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('works with an older server that does not know storage', async () => {
+      const older = (item: typeof cup) => {
+        const copy: Partial<typeof cup> = { ...item };
+        delete copy.lastStorageQuarters;
+        delete copy.lastStorageDate;
+        return copy as typeof cup;
+      };
+      const saved = {
+        id: 'saved-count-id',
+        locationId: null,
+        businessDate: openDay.businessDate,
+        phase: 'close',
+        submittedByStaffMemberId: activeStaff[0]!.id,
+        submittedByNameSnapshot: 'Maya Santos',
+        shiftLeadStaffMemberId: null,
+        shiftLeadNameSnapshot: null,
+        notes: null,
+        recordedAt: '2026-07-30T18:00:00.000Z',
+        lines: [
+          {
+            inventoryItemId: cup.id,
+            itemName: cup.name,
+            quantity: 9,
+            level: null,
+            notes: null,
+          },
+        ],
+      } as unknown as NonNullable<CountSheet['submittedCount']>;
+      const olderSheet = sheet('close', [older(cup)], openDay, saved);
+      fetchMock.mockImplementation(async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (init?.method === 'POST') {
+          return response(400, {
+            message: [
+              'property businessDate should not exist',
+              'lines.0.property storageQuarters should not exist',
+            ],
+          });
+        }
+        if (path === '/inventory/counts/staff') {
+          return response(200, activeStaff);
+        }
+        return response(200, olderSheet);
+      });
+      await openPage();
+      const user = userEvent.setup();
+      await user.click(
+        screen.getByRole('button', { name: 'Record another closing count' }),
+      );
+
+      expect(
+        screen.getByText(
+          'Enter what was there at the time of that count: sales after that time are not part of this count.',
+        ),
+      ).toBeInTheDocument();
+      await user.click(step('2. Storage'));
+      expect(document.body).not.toHaveTextContent(/NaN|undefined|Last count/);
+      await user.type(screen.getByLabelText('Storage for Cup · 16 oz'), '50');
+      await submitCount(user);
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /^The system is being updated\. Your count is kept\. Try again soon\.$/,
+      );
+      expect(screen.getByLabelText('Storage for Cup · 16 oz')).toHaveValue(50);
+    });
+
+    it('keeps both answers when staff go back and forth, and sends them', async () => {
+      const posts = installSaves(sheet('close', [cup, beans]));
+      await openPage();
+      const user = userEvent.setup();
+
+      await user.type(screen.getByLabelText(/Quantity for Cup/), '35');
+      await user.click(screen.getByRole('radio', { name: 'Half' }));
+      await user.click(step('2. Storage'));
+      await user.type(screen.getByLabelText('Storage for Cup · 16 oz'), '50');
+      await user.type(
+        screen.getByLabelText('Unopened packs for Coffee beans'),
+        '2.75',
+      );
+      await user.click(step('1. Counter'));
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(35);
+      await user.click(step('2. Storage'));
+      expect(screen.getByLabelText('Storage for Cup · 16 oz')).toHaveValue(50);
+
+      expect(screen.getByText('All counted')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      // Nothing is missing, so no window asks.
+      expect(await screen.findByText('Count submitted')).toBeInTheDocument();
+      expect(posts[0]!.lines).toEqual([
+        {
+          inventoryItemId: cup.id,
+          quantity: 35,
+          notes: null,
+          storageQuarters: 200,
+        },
+        {
+          inventoryItemId: beans.id,
+          level: StockLevel.HALF,
+          notes: null,
+          storageQuarters: 11,
+        },
+      ]);
+      expect(screen.getByText('35 pcs')).toBeInTheDocument();
+      expect(screen.getByText('50 pcs')).toBeInTheDocument();
+      expect(screen.getByText('85 pcs')).toBeInTheDocument();
+    });
+
+    it('starts storage empty, and fills the last count with one tap', async () => {
+      installSaves(sheet('close', [cup, beans, nonCriticalItem]));
+      await openPage();
+      const user = userEvent.setup();
+      await user.click(step('2. Storage'));
+
+      expect(screen.getByLabelText('Storage for Cup · 16 oz')).toHaveValue(null);
+      expect(screen.getByText('Last count, 27 Jul: 100')).toBeInTheDocument();
+      expect(screen.getByText('3 left')).toBeInTheDocument();
+      // Never counted before, so there is nothing to repeat.
+      expect(
+        screen.queryByRole('button', { name: /Still .* for Napkins/ }),
+      ).not.toBeInTheDocument();
+
+      await user.click(
+        screen.getByRole('button', { name: 'Still 100 for Cup · 16 oz' }),
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Still 2¾ for Coffee beans' }),
+      );
+
+      expect(screen.getByLabelText('Storage for Cup · 16 oz')).toHaveValue(100);
+      expect(
+        screen.getByLabelText('Unopened packs for Coffee beans'),
+      ).toHaveValue(2.75);
+      expect(screen.getByText('1 left')).toBeInTheDocument();
+    });
+
+    it('changes unopened packs by a quarter, and not below zero', async () => {
+      installSaves(sheet('close', [beans]));
+      renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: '2. Storage' }));
+      const packs = screen.getByLabelText('Unopened packs for Coffee beans');
+      const more = screen.getByRole('button', {
+        name: 'A quarter pack more for Coffee beans',
+      });
+      const less = screen.getByRole('button', {
+        name: 'A quarter pack less for Coffee beans',
+      });
+
+      expect(less).toHaveAttribute('aria-disabled', 'true');
+      await user.click(more);
+      await user.click(more);
+      expect(packs).toHaveValue(0.5);
+      await user.click(less);
+      await user.click(less);
+      expect(packs).toHaveValue(0);
+      expect(less).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('jumps to the first empty item, then on to the storage', async () => {
+      installSaves(sheet('close', [cup, beans, nonCriticalItem]));
+      await openPage();
+      const user = userEvent.setup();
+      const next = screen.getByRole('button', { name: 'Next' });
+      expect(screen.getByText('3 left')).toBeInTheDocument();
+
+      await user.click(next);
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveFocus();
+      await user.keyboard('4');
+      await user.click(next);
+      expect(screen.getByRole('radio', { name: 'Empty' })).toHaveFocus();
+      // Left empty for now: the next press goes on, and later comes back.
+      await user.click(next);
+      expect(screen.getByLabelText(/Quantity for Napkins/)).toHaveFocus();
+      await user.keyboard('2');
+      await user.click(next);
+      expect(screen.getByRole('radio', { name: 'Empty' })).toHaveFocus();
+      await user.click(screen.getByRole('radio', { name: 'Full' }));
+
+      expect(
+        screen.getByText('Counter done. 3 left in storage'),
+      ).toBeInTheDocument();
+      await user.click(next);
+      expect(screen.getByLabelText('Storage for Cup · 16 oz')).toHaveFocus();
+      expect(screen.getByText('3 left')).toBeInTheDocument();
+    });
+
+    it('lists what is missing, and still lets staff submit', async () => {
+      const posts = installSaves(sheet('close', [cup, beans, nonCriticalItem]));
+      await openPage();
+      const user = userEvent.setup();
+      await user.type(screen.getByLabelText(/Quantity for Cup/), '35');
+      const submit = screen.getByRole('button', {
+        name: 'Submit closing count',
+      });
+      await user.click(submit);
+
+      const window = screen.getByRole('dialog', {
+        name: '2 not counted, 1 half counted',
+      });
+      expect(
+        screen.getByText(
+          'If you add a count later, enter what was there at the time of this count.',
+        ),
+      ).toBeInTheDocument();
+      expect(window).toHaveTextContent('Not counted (2): Coffee beans, Napkins');
+      expect(window).toHaveTextContent('Storage not counted (1): Cup 16 oz');
+      expect(window).toHaveTextContent(
+        'You can still submit. The owner sees these as not counted.',
+      );
+      await user.click(
+        within(window).getByRole('button', { name: 'Go back and count' }),
+      );
+      expect(posts).toHaveLength(0);
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(35);
+
+      await user.click(submit);
+      await user.click(screen.getByRole('button', { name: 'Submit anyway' }));
+      expect(await screen.findByText('Count submitted')).toBeInTheDocument();
+      // Blank is left out. It is never sent as zero.
+      expect(posts.map(({ lines }) => lines)).toEqual([
+        [{ inventoryItemId: cup.id, quantity: 35, notes: null }],
+      ]);
+    });
+
+    const submitButton = () =>
+      screen.getByRole('button', { name: 'Submit closing count' });
+    const isMain = (name: string) =>
+      screen.getByRole('button', { name }).classList.contains('is-primary');
+
+    it('leads staff to the storage when all of it is missing', async () => {
+      const posts = installSaves(sheet('close', [cup, nonCriticalItem]));
+      await openPage();
+      const user = userEvent.setup();
+      expect(isMain('Go to 2. Storage')).toBe(true);
+      await user.type(screen.getByLabelText(/Quantity for Cup/), '35');
+      await user.type(screen.getByLabelText(/Quantity for Napkins/), '4');
+      await user.click(submitButton());
+
+      expect(screen.getByRole('dialog')).toHaveTextContent(
+        'Storage not counted (2): Cup 16 oz, Napkins',
+      );
+      expect(isMain('Go back and count')).toBe(true);
+      expect(isMain('Submit anyway')).toBe(false);
+      await user.click(
+        screen.getByRole('button', { name: 'Go back and count' }),
+      );
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Storage for Cup · 16 oz')).toHaveFocus();
+      await user.keyboard('50');
+      await user.type(screen.getByLabelText('Storage for Napkins'), '6');
+      await user.click(step('1. Counter'));
+      expect(isMain('Go to 2. Storage')).toBe(false);
+      expect(posts).toHaveLength(0);
+    });
+
+    it('goes back to a missing item of the step on screen first', async () => {
+      installSaves(sheet('close', [cup, nonCriticalItem]));
+      await openPage();
+      const user = userEvent.setup();
+      await user.click(step('2. Storage'));
+      await user.type(screen.getByLabelText('Storage for Cup · 16 oz'), '50');
+      await user.click(submitButton());
+      expect(screen.getByRole('dialog')).toHaveTextContent(
+        /Not counted \(1\): Napkins.*Counter not counted \(1\): Cup 16 oz/,
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Go back and count' }),
+      );
+
+      expect(screen.getByLabelText('Storage for Napkins')).toHaveFocus();
+    });
+
+    it.each([
+      ['1. Counter', '2. Storage', /Quantity for Cup/, 'Counter'],
+      ['2. Storage', '1. Counter', 'Storage for Cup · 16 oz', 'Storage'],
+    ] as const)(
+      'finds a wrong number of step %s from step %s',
+      async (wrongStep, otherStep, label, place) => {
+        const posts = installSaves(sheet('close', [cup, nonCriticalItem]));
+        await openPage();
+        const user = userEvent.setup();
+        await user.click(step(wrongStep));
+        await user.type(screen.getByLabelText(label), '1.5');
+        await user.click(step(otherStep));
+        await user.click(submitButton());
+
+        const box = screen.getByLabelText(label);
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          `${place}: Cup · 16 oz must be a whole number.`,
+        );
+        expect(box).toHaveFocus();
+        expect(box).toHaveAttribute('aria-invalid', 'true');
+        expect(box).toHaveAccessibleDescription(/must be a whole number/);
+        await user.clear(box);
+        await user.type(box, '2');
+        expect(box).not.toHaveAttribute('aria-invalid', 'true');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(posts).toHaveLength(0);
+      },
+    );
+
+    it('says where to count, for each step and each number box', async () => {
+      installSaves(sheet('close', [cup, beans]));
+      await openPage();
+      const user = userEvent.setup();
+
+      expect(screen.getByText('at the counter')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Count what is at the counter. If an item has levels, choose how full the open one is.',
+        ),
+      ).toBeInTheDocument();
+      await user.click(step('2. Storage'));
+      expect(screen.getByText('in storage')).toBeInTheDocument();
+      expect(screen.getByText('unopened packs')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Count what is in storage. For unopened packs, count every one, also those at the counter.',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('shows the saved message at the top after a save', async () => {
+      const scrollTo = vi.fn();
+      vi.stubGlobal('scrollTo', scrollTo);
+      installSaves(sheet('close', [cup]));
+      await openPage();
+      const user = userEvent.setup();
+      await user.type(screen.getByLabelText(/Quantity for Cup/), '35');
+      await submitCount(user);
+
+      const message = await screen.findByText('Count submitted');
+      expect(message.parentElement).toHaveFocus();
+      expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    });
+
+    it('keeps the focus on Submit when a save fails', async () => {
+      installSaves(sheet('close', [cup]));
+      await openPage();
+      const user = userEvent.setup();
+      await user.type(screen.getByLabelText(/Quantity for Cup/), '35');
+      const load = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url, init) => {
+        if (init?.method === 'POST') throw new TypeError('Failed to fetch');
+        return load(url, init);
+      });
+      await submitCount(user);
+
+      await screen.findByText(/We could not confirm that the count was saved/);
+      expect(submitButton()).toHaveFocus();
+    });
+
+    it('goes on to the next item with Return, and does not submit', async () => {
+      const posts = installSaves(
+        sheet('close', [cup, nonCriticalItem, beans]),
+      );
+      await openPage();
+      const user = userEvent.setup();
+
+      await user.type(screen.getByLabelText(/Quantity for Napkins/), '4{Enter}');
+      expect(screen.getByRole('radio', { name: 'Empty' })).toHaveFocus();
+      await user.click(screen.getByRole('radio', { name: 'Half' }));
+      // Nothing is left after the last item, so it starts at the top again.
+      await user.click(screen.getByRole('button', { name: 'Next' }));
+      expect(screen.getByLabelText(/Quantity for Cup/)).toHaveFocus();
+      await user.keyboard('35{Enter}');
+      expect(screen.getByLabelText('Storage for Cup · 16 oz')).toHaveFocus();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(posts).toHaveLength(0);
+    });
+
+    it('continues after the last item it went to, also when that one is counted', async () => {
+      const third = { ...nonCriticalItem, id: 'third-id', name: 'Straw' };
+      installSaves(sheet('close', [cup, nonCriticalItem, third]));
+      await openPage();
+      const user = userEvent.setup();
+      const next = screen.getByRole('button', { name: 'Next' });
+      await user.click(next);
+      await user.click(next);
+      expect(screen.getByLabelText(/Quantity for Napkins/)).toHaveFocus();
+      await user.keyboard('4');
+      await user.click(next);
+
+      expect(screen.getByLabelText(/Quantity for Straw/)).toHaveFocus();
+    });
+
+    it('opens a step at the top of the list', async () => {
+      const scrolled: string[] = [];
+      Element.prototype.scrollIntoView = function (this: Element) {
+        scrolled.push(this.textContent ?? '');
+      };
+      installSaves(sheet('close', [cup]));
+      await openPage();
+      await userEvent.setup().click(step('2. Storage'));
+
+      expect(scrolled).toEqual(['Count what is in storage.']);
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+
+    it('keeps a typed amount that is not in quarters', async () => {
+      installSaves(sheet('close', [beans]));
+      renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: '2. Storage' }));
+      await user.type(
+        screen.getByLabelText('Unopened packs for Coffee beans'),
+        '2.3',
+      );
+
+      for (const name of [/A quarter pack more/, /A quarter pack less/]) {
+        expect(screen.getByRole('button', { name })).toBeDisabled();
+      }
+    });
+
+    it('can submit storage before the counter is counted', async () => {
+      const posts = installSaves(sheet('close', [cup]));
+      await openPage();
+      const user = userEvent.setup();
+      await user.click(step('2. Storage'));
+      await user.type(screen.getByLabelText('Storage for Cup · 16 oz'), '0');
+      await submitCount(user);
+
+      expect(await screen.findByText('Count submitted')).toBeInTheDocument();
+      expect(posts[0]!.lines).toEqual([
+        { inventoryItemId: cup.id, storageQuarters: 0 },
+      ]);
+    });
+
+    it.each([
+      ['Storage for Cup · 16 oz', '1.5', 'Storage: Cup · 16 oz must be a whole number.'],
+      [
+        'Unopened packs for Coffee beans',
+        '2.3',
+        'Storage: Coffee beans must be in quarter steps, such as 2.25 or 2.5.',
+      ],
+    ])('refuses a wrong amount: %s %s', async (label, value, message) => {
+      const posts = installSaves(sheet('close', [cup, beans]));
+      await openPage();
+      const user = userEvent.setup();
+      await user.click(step('2. Storage'));
+      await user.type(screen.getByLabelText(label), value);
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      expect(screen.getByRole('alert')).toHaveTextContent(message);
+      expect(posts).toHaveLength(0);
+    });
+
+    it('continues in the same step with the storage after a reload', async () => {
+      installSaves(sheet('close', [cup, beans]));
+      const first = await openPage();
+      const user = userEvent.setup();
+      await user.click(step('2. Storage'));
+      await user.type(screen.getByLabelText('Storage for Cup · 16 oz'), '50');
+      first.unmount();
+
+      await openPage();
+      expect(step('2. Storage')).toHaveAttribute('aria-current', 'step');
+      expect(screen.getByLabelText('Storage for Cup · 16 oz')).toHaveValue(50);
+    });
+
+    it('corrects the storage alone and keeps the saved counter', async () => {
+      const posts = installSaves(
+        sheet('close', [cup], openDay, saved([savedCup])),
+      );
+      await openPage();
+      const user = userEvent.setup();
+      await user.click(
+        screen.getByRole('button', { name: 'Record another closing count' }),
+      );
+
+      expect(screen.getByText(/Enter what was there at .*8:00/)).toBeInTheDocument();
+      expect(screen.getByText('Saved: 35')).toBeInTheDocument();
+      expect(screen.getByText('All counted')).toBeInTheDocument();
+      await user.click(step('2. Storage'));
+      expect(screen.getByText('Saved: 50')).toBeInTheDocument();
+      await user.type(screen.getByLabelText('Storage for Cup · 16 oz'), '45');
+      await user.click(
+        screen.getByRole('button', { name: 'Submit closing count' }),
+      );
+
+      expect(await screen.findByText('Count submitted')).toBeInTheDocument();
+      expect(posts[0]).toMatchObject({
+        correctsStockCountId: 'saved-id',
+        lines: [{ inventoryItemId: cup.id, storageQuarters: 180 }],
+      });
+    });
   });
 
   describe('a save whose reply was lost', () => {
@@ -906,12 +1633,15 @@ describe('staff inventory screens', () => {
       shiftLeadNameSnapshot: null,
       notes: null,
       recordedAt: '2026-07-30T18:00:00.000Z',
+      cutOffAt: '2026-07-30T18:00:00.000Z',
       lines: [
         {
           inventoryItemId: quantityItem.id,
           itemName: quantityItem.name,
           quantity,
           level: null,
+          storageQuarters: null,
+          totalQuantity: null,
           notes: null,
         },
       ],
@@ -981,9 +1711,7 @@ describe('staff inventory screens', () => {
         screen.getByLabelText(/Submitted by/),
         activeStaff[0]!.id,
       );
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
     }
 
     it('keeps the count and sends the same save again', async () => {
@@ -999,9 +1727,7 @@ describe('staff inventory screens', () => {
         await screen.findByText(/We could not confirm that the count was saved/),
       ).toBeInTheDocument();
       expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(9);
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
 
       expect(await screen.findByText('Count submitted')).toBeInTheDocument();
       expect(posts[0]!.clientGeneratedId).toEqual(expect.any(String));
@@ -1021,17 +1747,13 @@ describe('staff inventory screens', () => {
       await waitFor(() => expect(cups).toBeEnabled());
       await user.clear(cups);
       await user.type(cups, '8');
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
 
       expect(
         await screen.findByText(/An earlier try was saved, without your latest changes/),
       ).toBeInTheDocument();
       expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(8);
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
 
       await waitFor(() => expect(posts).toHaveLength(3));
       expect(posts[2]!.correctsStockCountId).toBe('saved-count-id');
@@ -1049,9 +1771,7 @@ describe('staff inventory screens', () => {
       await waitFor(() => expect(cups).toBeEnabled());
       await user.clear(cups);
       await user.type(cups, value);
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
     }
 
     it('shows a newer count from someone else before replacing it', async () => {
@@ -1075,9 +1795,7 @@ describe('staff inventory screens', () => {
         ),
       ).toBeInTheDocument();
       expect(posts).toHaveLength(2);
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
       await waitFor(() => expect(posts).toHaveLength(3));
       expect(posts[2]!.correctsStockCountId).toBe('newer-count-id');
     });
@@ -1109,9 +1827,7 @@ describe('staff inventory screens', () => {
         await screen.findByText(/saved for an earlier business day/),
       ).toBeInTheDocument();
       expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(8);
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
 
       expect(await screen.findByText('Count submitted')).toBeInTheDocument();
       expect(posts[2]!.clientGeneratedId).not.toBe(posts[0]!.clientGeneratedId);
@@ -1142,6 +1858,179 @@ describe('staff inventory screens', () => {
           /saved for an earlier business day.*only if these values are for the day that is open now: they will correct the count that Bruno Reyes already saved/,
         ),
       ).toBeInTheDocument();
+    });
+
+    describe('when another business day is open than the one on the page', () => {
+      const otherDayOpen = () =>
+        response(409, {
+          code: 'OTHER_DAY_OPEN',
+          message:
+            'The open day is now 31 Jul 2026. Check that your numbers are for that day before you save this count.',
+          openBusinessDate: '2026-07-31',
+        });
+
+      const typedTheDayBefore =
+        'These numbers were typed for 30 Jul 2026. Check that they are right for 31 Jul 2026 before you submit.';
+
+      it('keeps what was typed, names the new day, and saves only after staff submit again', async () => {
+        const posts = installReplies(
+          '/inventory/counts',
+          [otherDayOpen(), response(201, savedCount(9))],
+          null,
+          nextDay,
+        );
+        const user = userEvent.setup();
+        renderPage(<ClosingCountPage />);
+        await countCups(user);
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          'This was not saved. The open day is now 31 Jul 2026.',
+        );
+        expect(screen.getByText(typedTheDayBefore)).toBeInTheDocument();
+        expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(9);
+        expect(posts).toHaveLength(1);
+
+        await submitCount(user);
+        expect(await screen.findByText('Count submitted')).toBeInTheDocument();
+        expect(posts.map((post) => post.businessDate)).toEqual([
+          openDay.businessDate,
+          '2026-07-31',
+        ]);
+        expect(posts[1]!.clientGeneratedId).not.toBe(
+          posts[0]!.clientGeneratedId,
+        );
+      });
+
+      it('keeps the warning after an edit and a reload, until staff submit', async () => {
+        const posts = installReplies(
+          '/inventory/counts',
+          [otherDayOpen(), null, response(201, savedCount(9))],
+          null,
+          nextDay,
+        );
+        const user = userEvent.setup();
+        const page = renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+        await countCups(user);
+        await screen.findByText(typedTheDayBefore);
+        await user.type(screen.getByRole('textbox', { name: /^Notes/ }), 'Late');
+        expect(screen.getByText(typedTheDayBefore)).toBeInTheDocument();
+        page.unmount();
+
+        renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+        expect(await screen.findByText(typedTheDayBefore)).toBeInTheDocument();
+        expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(9);
+        // This try gets no answer, so nobody knows yet if it was saved.
+        await submitCount(user);
+        await screen.findByText(/We could not confirm that the count was saved/);
+        expect(screen.getByText(typedTheDayBefore)).toBeInTheDocument();
+        await submitCount(user);
+
+        expect(await screen.findByText('Count submitted')).toBeInTheDocument();
+        expect(posts.map((post) => post.businessDate)).toEqual([
+          openDay.businessDate,
+          '2026-07-31',
+          '2026-07-31',
+        ]);
+        expect(readCountDraft('close')).toBeNull();
+      });
+
+      it('keeps naming the first day when the day changes twice', async () => {
+        const open = { ...nextDay };
+        const posts = installReplies(
+          '/inventory/counts',
+          [otherDayOpen(), otherDayOpen()],
+          null,
+          open,
+        );
+        const user = userEvent.setup();
+        renderPage(<ClosingCountPage />);
+        await countCups(user);
+        await screen.findByText(typedTheDayBefore);
+
+        open.businessDate = '2026-08-01';
+        await submitCount(user);
+
+        expect(
+          await screen.findByText(
+            'These numbers were typed for 30 Jul 2026. Check that they are right for 1 Aug 2026 before you submit.',
+          ),
+        ).toBeInTheDocument();
+        expect(posts[1]!.businessDate).toBe('2026-07-31');
+        expect(readCountDraft('close')).toMatchObject({
+          businessDate: '2026-08-01',
+          typedFor: '2026-07-30',
+        });
+      });
+
+      it('forgets the earlier day when staff start again', async () => {
+        installReplies('/inventory/counts', [otherDayOpen()], null, nextDay);
+        const user = userEvent.setup();
+        renderPage(<ClosingCountPage />);
+        await countCups(user);
+        await screen.findByText(typedTheDayBefore);
+
+        await user.click(screen.getByRole('button', { name: 'Start again' }));
+        await user.click(
+          within(screen.getByRole('alertdialog')).getByRole('button', {
+            name: /^Delete|^Start/,
+          }),
+        );
+
+        expect(screen.queryByText(typedTheDayBefore)).not.toBeInTheDocument();
+        await user.type(await screen.findByLabelText(/Quantity for Cup/), '4');
+        expect(readCountDraft('close')).toMatchObject({
+          businessDate: '2026-07-31',
+          typedFor: null,
+        });
+      });
+
+      it('warns before correcting a count that the new day already has', async () => {
+        const posts = installReplies(
+          '/inventory/counts',
+          [otherDayOpen(), response(201, savedCount(9))],
+          {
+            ...savedCount(30),
+            id: 'next-day-count-id',
+            businessDate: '2026-07-31',
+            submittedByNameSnapshot: 'Bruno Reyes',
+          },
+          nextDay,
+        );
+        const user = userEvent.setup();
+        renderPage(<ClosingCountPage />);
+        await countCups(user);
+
+        expect(
+          await screen.findByText(
+            /typed for 30 Jul 2026.*They will correct the count that Bruno Reyes already saved\./,
+          ),
+        ).toBeInTheDocument();
+        await submitCount(user);
+        await waitFor(() => expect(posts).toHaveLength(2));
+        expect(posts[1]!.correctsStockCountId).toBe('next-day-count-id');
+      });
+
+      it('keeps the entries with their own day when the new day cannot be loaded', async () => {
+        installReplies(
+          '/inventory/counts',
+          [otherDayOpen()],
+          null,
+          nextDay,
+          1,
+        );
+        const user = userEvent.setup();
+        renderPage(<ClosingCountPage />);
+        await countCups(user);
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          /This was not saved\. The open day is now 31 Jul 2026.*That day could not be loaded/,
+        );
+        expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(9);
+        expect(readCountDraft('close')).toMatchObject({
+          businessDate: openDay.businessDate,
+          saveId: null,
+        });
+      });
     });
 
     it('knows its own count when the page was opened the day before', async () => {
@@ -1175,9 +2064,7 @@ describe('staff inventory screens', () => {
         expect(await screen.findByRole('alert')).toHaveTextContent(
           'We could not confirm that the count was saved. Your entries are still here. Submit again: it will not be saved twice.',
         );
-        await user.click(
-          screen.getByRole('button', { name: 'Submit closing count' }),
-        );
+        await submitCount(user);
         expect(await screen.findByText('Count submitted')).toBeInTheDocument();
         expect(posts[1]!.clientGeneratedId).toBe(posts[0]!.clientGeneratedId);
       },
@@ -1193,12 +2080,12 @@ describe('staff inventory screens', () => {
       renderPage(<ClosingCountPage />);
       await countCups(user);
       await screen.findByText(/We could not confirm/);
-      const submit = screen.getByRole('button', {
+      screen.getByRole('button', {
         name: 'Submit closing count',
       });
-      await user.click(submit);
+      await submitCount(user);
       await screen.findByText('Count level is invalid');
-      await user.click(submit);
+      await submitCount(user);
 
       await waitFor(() => expect(posts).toHaveLength(3));
       expect(new Set(posts.map((post) => post.clientGeneratedId)).size).toBe(1);
@@ -1219,9 +2106,7 @@ describe('staff inventory screens', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'An earlier try was saved, but it could not be loaded. Your latest changes were not saved. Submit again to load it.',
       );
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
 
       expect(
         await screen.findByText(/Submit again to correct it/),
@@ -1264,9 +2149,7 @@ describe('staff inventory screens', () => {
           screen.getByRole('group', { name: /Coffee beans/ }),
         ).getByLabelText('Half'),
       );
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
 
       expect(
         await screen.findByText(
@@ -1290,7 +2173,7 @@ describe('staff inventory screens', () => {
           await screen.findByLabelText(/^Item/),
           quantityItem.id,
         );
-        await user.type(screen.getByLabelText(/^Quantity/), '2');
+        await user.type(screen.getByLabelText(/^Total amount/), '2');
       };
       await fill();
       await record();
@@ -1319,7 +2202,7 @@ describe('staff inventory screens', () => {
         await screen.findByLabelText(/^Item/),
         quantityItem.id,
       );
-      const quantity = screen.getByLabelText(/^Quantity/);
+      const quantity = screen.getByLabelText(/^Total amount/);
       await user.type(quantity, '2');
       await user.click(screen.getByRole('button', { name: 'Record movement' }));
       await waitFor(() => expect(quantity).toBeEnabled());
@@ -1346,7 +2229,7 @@ describe('staff inventory screens', () => {
         await screen.findByLabelText(/^Item/),
         quantityItem.id,
       );
-      const quantity = screen.getByLabelText(/^Quantity/);
+      const quantity = screen.getByLabelText(/^Total amount/);
       await user.type(quantity, '2');
       await user.click(screen.getByRole('button', { name: 'Record movement' }));
       await waitFor(() => expect(quantity).toBeEnabled());
@@ -1410,7 +2293,7 @@ describe('staff inventory screens', () => {
         await screen.findByLabelText(/^Item/),
         quantityItem.id,
       );
-      const quantity = screen.getByLabelText(/^Quantity/);
+      const quantity = screen.getByLabelText(/^Total amount/);
       await user.type(quantity, '2');
       await user.click(screen.getByRole('button', { name: 'Record movement' }));
       expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -1420,8 +2303,338 @@ describe('staff inventory screens', () => {
       await user.click(screen.getByRole('button', { name: 'Record movement' }));
 
       expect(screen.getByRole('alert')).toHaveTextContent(
-        /^Enter a quantity and try again\.$/,
+        /^Enter the total amount and try again\.$/,
       );
+    });
+  });
+
+  describe('a delivery that is already there', () => {
+    const owners: StockMovementListItem = {
+      id: 'owner-delivery',
+      locationId: null,
+      businessDate: '2026-07-30',
+      inventoryItemId: quantityItem.id,
+      itemName: quantityItem.name,
+      type: MovementType.DELIVERY,
+      quantity: 200,
+      recordedByStaffMemberId: null,
+      recordedByNameSnapshot: 'Bruno',
+      reason: null,
+      recordedAt: '2026-07-30T02:45:00.000Z',
+      correctsStockMovementId: null,
+      correctedByStockMovementId: null,
+    };
+    const repeat = () =>
+      response(409, { message: 'Repeat', reason: 'LIKELY_REPEAT', repeats: [owners] });
+
+    async function record(replies: (Response | null)[], day: object = openDay) {
+      const posts: Record<string, unknown>[] = [];
+      fetchMock.mockImplementation(async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (init?.method === 'POST') {
+          posts.push(JSON.parse(String(init.body)));
+          const reply = replies.shift();
+          if (!reply) throw new TypeError('Failed to fetch');
+          return reply;
+        }
+        if (path === '/inventory/movements') {
+          return response(200, {
+            businessDay: posts.length > 0 ? day : openDay,
+            movements: posts.length > 0 ? [owners] : [],
+          });
+        }
+        if (path === '/inventory/counts/staff') return response(200, activeStaff);
+        return response(200, sheet('close'));
+      });
+      const user = userEvent.setup();
+      renderPage(<StockMovementsPage />);
+      await user.selectOptions(await screen.findByLabelText(/^Item/), quantityItem.id);
+      await user.type(screen.getByLabelText(/^Total amount/), '200');
+      await user.click(screen.getByRole('button', { name: 'Record movement' }));
+      return { user, posts };
+    }
+    const question = () =>
+      screen.findByRole('dialog', { name: 'Is this the same delivery?' });
+
+    it('asks staff, names the owner, and leaves one entry after "Do not save"', async () => {
+      const { user, posts } = await record([repeat()]);
+      const dialog = await question();
+      expect(dialog).toHaveTextContent(
+        'This item already has a delivery of 200 pieces at 10:45 AM by Bruno.',
+      );
+      expect(posts[0]).toMatchObject({
+        seenDeliveryIds: [],
+        businessDate: '2026-07-30',
+      });
+      await user.click(within(dialog).getByRole('button', { name: 'Do not save' }));
+
+      expect(
+        await screen.findByText('What you typed is still in the form.'),
+      ).toBeInTheDocument();
+      expect(screen.getByText('Not saved.')).toBeInTheDocument();
+      expect(posts).toHaveLength(1);
+      expect(screen.getByLabelText(/^Total amount/)).toHaveValue(200);
+      expect(within(screen.getByRole('table')).getByText('Bruno')).toBeInTheDocument();
+    });
+
+    it('saves another delivery after a second yes, with the same save id', async () => {
+      const { user, posts } = await record([
+        repeat(),
+        response(201, { ...owners, id: 'second' }),
+      ]);
+      await user.click(
+        within(await question()).getByRole('button', { name: 'Save as another delivery' }),
+      );
+
+      expect(await screen.findByText(/^Movement recorded/)).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(posts[1]).toEqual({ ...posts[0], seenDeliveryIds: ['owner-delivery'] });
+    });
+
+    it('stays open after a lost reply, and does not say that nothing was saved', async () => {
+      const { user } = await record([repeat(), null]);
+      const dialog = within(await question());
+      await user.click(dialog.getByRole('button', { name: 'Save as another delivery' }));
+      expect(await dialog.findByRole('alert')).toHaveTextContent(/^We could not confirm/);
+      await user.click(dialog.getByRole('button', { name: 'Do not save' }));
+
+      expect(
+        await screen.findByText(/^We do not know if this delivery was saved/),
+      ).toBeInTheDocument();
+    });
+
+    it('names the new day when another day is open, and keeps the values', async () => {
+      await record(
+        [
+          response(409, {
+            code: 'OTHER_DAY_OPEN',
+            message: 'The open day is now 31 Jul 2026. Check that it is the right day before you save this entry.',
+            openBusinessDate: '2026-07-31',
+          }),
+        ],
+        { ...openDay, businessDate: '2026-07-31' },
+      );
+
+      expect(
+        await screen.findByText(
+          'This was not saved. The open day is now 31 Jul 2026. Check that it is the right day before you save this entry.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/^Total amount/)).toHaveValue(200);
+    });
+  });
+
+  describe('a delivery on a busy till', () => {
+    const entryOf = (id: string, quantity: number): StockMovementListItem => ({
+      id,
+      locationId: null,
+      businessDate: '2026-07-30',
+      inventoryItemId: quantityItem.id,
+      itemName: quantityItem.name,
+      type: MovementType.DELIVERY,
+      quantity,
+      recordedByStaffMemberId: null,
+      recordedByNameSnapshot: null,
+      reason: null,
+      recordedAt: '2026-07-30T02:45:00.000Z',
+      correctsStockMovementId: null,
+      correctedByStockMovementId: null,
+    });
+    const repeat = () =>
+      response(409, {
+        message: 'Repeat',
+        reason: 'LIKELY_REPEAT',
+        repeats: [entryOf('first', 200)],
+      });
+
+    /** `list` answers every load after the first one. */
+    async function openForm(
+      replies: Response[],
+      list: () => Response | Promise<Response>,
+    ) {
+      const posts: Record<string, unknown>[] = [];
+      let loads = 0;
+      fetchMock.mockImplementation(async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (init?.method === 'POST') {
+          posts.push(JSON.parse(String(init.body)));
+          return replies.shift()!;
+        }
+        if (path === '/inventory/movements') {
+          loads += 1;
+          return loads > 1
+            ? list()
+            : response(200, { businessDay: openDay, movements: [] });
+        }
+        if (path === '/inventory/counts/staff') return response(200, activeStaff);
+        return response(200, sheet('close'));
+      });
+      const user = userEvent.setup();
+      renderPage(<StockMovementsPage />);
+      await user.selectOptions(await screen.findByLabelText(/^Item/), quantityItem.id);
+      const record = () =>
+        user.click(screen.getByRole('button', { name: 'Record movement' }));
+      const doNotSave = async () =>
+        user.click(await screen.findByRole('button', { name: 'Do not save' }));
+      return { user, posts, record, doNotSave };
+    }
+    const amount = () => document.querySelector<HTMLInputElement>('#movement-quantity')!;
+
+    it('sends the day that the entry was typed for, until staff are told of the new one', async () => {
+      const nextOpenDay = { ...openDay, businessDate: '2026-07-31' };
+      const { user, posts, record, doNotSave } = await openForm(
+        [
+          repeat(),
+          response(409, { code: 'OTHER_DAY_OPEN', message: 'The open day is now 31 Jul 2026.' }),
+          response(201, { ...entryOf('second', 200), businessDate: '2026-07-31' }),
+        ],
+        () => response(200, { businessDay: nextOpenDay, movements: [] }),
+      );
+      await user.type(amount(), '200');
+      await record();
+      await doNotSave();
+      await waitFor(() => expect(screen.getByText('No movements recorded today.')).toBeVisible());
+      await record();
+      expect(await screen.findByText(/^This was not saved\. The open day is now/)).toBeVisible();
+      await record();
+      await screen.findByText(/^Movement recorded/);
+
+      expect(posts.map(({ businessDate }) => businessDate)).toEqual([
+        '2026-07-30',
+        '2026-07-30',
+        '2026-07-31',
+      ]);
+    });
+
+    it('sends the day staff were told of, also after a question left overnight', async () => {
+      const days = ['2026-07-31', '2026-08-01', '2026-08-01'];
+      const { user, posts, record, doNotSave } = await openForm(
+        [
+          response(409, {
+            code: 'OTHER_DAY_OPEN',
+            message: 'The open day is now 31 Jul 2026.',
+            openBusinessDate: '2026-07-31',
+          }),
+          repeat(),
+          response(201, { ...entryOf('second', 200), businessDate: '2026-07-31' }),
+        ],
+        () =>
+          response(200, {
+            businessDay: { ...openDay, businessDate: days.shift()! },
+            movements: [],
+          }),
+      );
+      await user.type(amount(), '200');
+      await record();
+      await screen.findByText(/^This was not saved\. The open day is now/);
+      await record();
+      await doNotSave();
+      await waitFor(() => expect(days).toHaveLength(1));
+      await record();
+      await screen.findByText(/^Movement recorded/);
+
+      expect(posts.map(({ businessDate }) => businessDate)).toEqual([
+        '2026-07-30',
+        '2026-07-31',
+        '2026-07-31',
+      ]);
+    });
+
+    it('sends the day staff were told of, although the page could not load it', async () => {
+      const { user, posts, record } = await openForm(
+        [
+          response(409, {
+            code: 'OTHER_DAY_OPEN',
+            message: 'The open day is now 31 Jul 2026.',
+            openBusinessDate: '2026-07-31',
+          }),
+          response(201, { ...entryOf('second', 200), businessDate: '2026-07-31' }),
+        ],
+        () => response(500, {}),
+      );
+      await user.type(amount(), '200');
+      await record();
+      await screen.findByText(/^This was not saved\. The open day is now/);
+      await record();
+      await screen.findByText(/^Movement recorded/);
+
+      expect(posts[1]!.businessDate).toBe('2026-07-31');
+    });
+
+    it('keeps a quick new save when an older list arrives late', async () => {
+      const old = response(200, { businessDay: openDay, movements: [entryOf('first', 200)] });
+      let late = () => {};
+      const lists: (() => Response | Promise<Response>)[] = [
+        () => new Promise<Response>((resolve) => (late = () => resolve(old))),
+        () =>
+          response(200, {
+            businessDay: openDay,
+            movements: [entryOf('second', 77), entryOf('first', 200)],
+          }),
+      ];
+      const { user, record, doNotSave } = await openForm(
+        [repeat(), response(201, entryOf('second', 77))],
+        () => lists.shift()!(),
+      );
+      await user.type(amount(), '200');
+      await record();
+      await doNotSave();
+      await user.clear(amount());
+      await user.type(amount(), '77');
+      await record();
+      await screen.findByText(/^Movement recorded/);
+      late();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      const table = within(screen.getByRole('table'));
+      expect(table.getByText('77')).toBeInTheDocument();
+      expect(table.getByText('200')).toBeInTheDocument();
+    });
+
+    it('names the unit of the chosen item', async () => {
+      const { user } = await openForm([], () => response(500, {}));
+
+      expect(screen.getByLabelText(/^Total amount \(pieces\)/)).toBe(amount());
+      await user.selectOptions(screen.getByLabelText(/^Item/), '');
+      expect(screen.getByLabelText(/^Total amount( \*)?$/)).toBe(amount());
+    });
+
+    it('goes back to the Record button when Enter in the amount opened the question', async () => {
+      const { user, doNotSave } = await openForm([repeat()], () =>
+        response(200, { businessDay: openDay, movements: [entryOf('first', 200)] }),
+      );
+      await user.type(amount(), '200{Enter}');
+      await doNotSave();
+
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Record movement' })).toHaveFocus(),
+      );
+    });
+
+    it.each([
+      [
+        'inventoryItemId must reference an active inventory item',
+        'This was not saved. The item may be switched off. Choose another item and save again.',
+      ],
+      [
+        'recordedByStaffMemberId must reference an active staff member',
+        'This was not saved. The staff member may be switched off. Choose another name and save again.',
+      ],
+    ])('explains "%s" in plain words', async (message, text) => {
+      const { user, record } = await openForm([response(400, { message })], () => response(500, {}));
+      await user.type(amount(), '2');
+      await record();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    });
+
+    it('refuses an amount that is too large before it is sent', async () => {
+      const { user, posts, record } = await openForm([], () => response(500, {}));
+      await user.type(amount(), '1000001');
+      await record();
+
+      expect(screen.getByRole('alert')).toHaveTextContent('This is too large. Check the number.');
+      expect(posts).toHaveLength(0);
     });
   });
 
@@ -1487,7 +2700,7 @@ describe('staff inventory screens', () => {
       );
       const dialog = within(screen.getByRole('dialog'));
       const setQuantity = async (value: string) => {
-        const quantity = dialog.getByLabelText(/^Quantity/);
+        const quantity = dialog.getByLabelText(/^Total amount/);
         await user.clear(quantity);
         if (value) await user.type(quantity, value);
       };
@@ -1500,7 +2713,7 @@ describe('staff inventory screens', () => {
       const posts = installCorrection([response(201, corrected[0])]);
       const { dialog, setQuantity, save } = await openCorrection();
       expect(dialog.getByLabelText(/^Item/)).toHaveValue(quantityItem.id);
-      expect(dialog.getByLabelText(/^Quantity/)).toHaveValue(500);
+      expect(dialog.getByLabelText(/^Total amount/)).toHaveValue(500);
       expect(dialog.getByLabelText(/^Corrected by/)).toHaveValue(
         activeStaff[0]!.id,
       );
@@ -1568,7 +2781,7 @@ describe('staff inventory screens', () => {
       expect(
         await dialog.findByText(/We could not confirm that the correction was saved/),
       ).toBeInTheDocument();
-      expect(dialog.getByLabelText(/^Quantity/)).toHaveValue(50);
+      expect(dialog.getByLabelText(/^Total amount/)).toHaveValue(50);
       await save();
 
       expect(await screen.findByText(/Correction saved/)).toBeInTheDocument();
@@ -1678,14 +2891,14 @@ describe('staff inventory screens', () => {
       const { user, dialog } = await openCorrection();
       await user.click(dialog.getByRole('button', { name: 'Cancel' }));
       await user.selectOptions(screen.getByLabelText(/^Item/), quantityItem.id);
-      await user.type(screen.getByLabelText(/^Quantity/), '7');
+      await user.type(screen.getByLabelText(/^Total amount/), '7');
       const record = screen.getByRole('button', { name: 'Record movement' });
       await user.click(record);
       await screen.findByText(/We could not confirm/);
       await user.click(screen.getByRole('button', { name: /^Fix Delivery/ }));
       const second = within(screen.getByRole('dialog'));
-      await user.clear(second.getByLabelText(/^Quantity/));
-      await user.type(second.getByLabelText(/^Quantity/), '50');
+      await user.clear(second.getByLabelText(/^Total amount/));
+      await user.type(second.getByLabelText(/^Total amount/), '50');
       await user.click(second.getByRole('button', { name: 'Save correction' }));
       await screen.findByText(/^Correction saved/);
       await user.click(record);
@@ -1725,12 +2938,15 @@ describe('staff inventory screens', () => {
       shiftLeadNameSnapshot: null,
       notes: null,
       recordedAt: '2026-07-30T18:00:00.000Z',
+      cutOffAt: '2026-07-30T18:00:00.000Z',
       lines: [
         {
           inventoryItemId: quantityItem.id,
           itemName: quantityItem.name,
           quantity,
           level: null,
+          storageQuarters: null,
+          totalQuantity: null,
           notes: null,
         },
       ],
@@ -1815,9 +3031,7 @@ describe('staff inventory screens', () => {
       );
       const page = renderPage(<ClosingCountPage />, activeStaff[0]!.id);
       await screen.findByText(/This device has an unfinished closing count/);
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
       await screen.findByText('Count submitted');
       page.unmount();
       renderPage(<ClosingCountPage />);
@@ -1838,16 +3052,12 @@ describe('staff inventory screens', () => {
       });
       const page = renderPage(<ClosingCountPage />, activeStaff[0]!.id);
       await screen.findByText(/This device has an unfinished closing count/);
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
       await screen.findByText(/We could not confirm/);
       page.unmount();
       renderPage(<ClosingCountPage />, activeStaff[0]!.id);
       await screen.findByText(/This device has an unfinished closing count/);
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
 
       await screen.findByText('Count submitted');
       expect(ids[0]).toEqual(expect.any(String));
@@ -1888,9 +3098,7 @@ describe('staff inventory screens', () => {
       );
       expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(9);
       expect(screen.getByText(/This corrects the latest closing count/)).toBeVisible();
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
 
       await waitFor(() => expect(posts).toHaveLength(1));
       expect(posts[0]!.correctsStockCountId).toBe('other-id');
@@ -1918,9 +3126,7 @@ describe('staff inventory screens', () => {
       await startCount(user);
       const page = renderPage(<ClosingCountPage />, activeStaff[0]!.id);
       await screen.findByText(/This device has an unfinished closing count/);
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
       await screen.findByText(/We could not confirm/);
       page.unmount();
       installCountFetch(
@@ -1942,9 +3148,7 @@ describe('staff inventory screens', () => {
       );
       const page = renderPage(<ClosingCountPage />, activeStaff[0]!.id);
       await screen.findByText(/This device has an unfinished closing count/);
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
       await screen.findByText(/has already been corrected/);
       page.unmount();
       installCountFetch(
@@ -1961,9 +3165,7 @@ describe('staff inventory screens', () => {
       await startCount(user);
       renderPage(<ClosingCountPage />, activeStaff[0]!.id);
       await screen.findByText(/This device has an unfinished closing count/);
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
       await screen.findByText(/We could not confirm/);
       installCountFetch(
         sheet('close', undefined, openDay, savedBy('saved-id', 'Maya Santos', 9)),
@@ -2024,7 +3226,7 @@ describe('staff inventory screens', () => {
       expect(window.localStorage).toHaveLength(0);
     });
 
-    it('does not store values of a day that ended until staff change them', async () => {
+    it('stores values of a day that ended together with that day', async () => {
       const user = userEvent.setup();
       await startCount(user);
       const page = renderPage(<ClosingCountPage />, activeStaff[0]!.id);
@@ -2042,14 +3244,16 @@ describe('staff inventory screens', () => {
             })
           : load(url, init),
       );
-      await user.click(
-        screen.getByRole('button', { name: 'Submit closing count' }),
-      );
+      await submitCount(user);
       await screen.findByText(/saved for an earlier business day/);
       expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(9);
-      expect(window.localStorage).toHaveLength(0);
-      await user.type(screen.getByRole('textbox', { name: /^Notes/ }), '!');
-      expect(window.localStorage).toHaveLength(1);
+      expect(readCountDraft('close')).toMatchObject({
+        businessDate: '2026-07-31',
+        typedFor: '2026-07-30',
+      });
+      expect(
+        screen.getByText(/These numbers were typed for 30 Jul 2026/),
+      ).toBeInTheDocument();
       page.unmount();
     });
 
@@ -2094,7 +3298,7 @@ describe('staff inventory screens', () => {
     fetchMock.mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname;
       if (path === '/inventory/movements' && init?.method === 'POST') {
-        return response(201, {
+        const saved = {
           id: 'movement-id',
           locationId: null,
           businessDate: '2026-07-30',
@@ -2106,7 +3310,11 @@ describe('staff inventory screens', () => {
           recordedByNameSnapshot: null,
           reason: null,
           recordedAt: '2026-07-30T09:00:00.000Z',
-        });
+          correctsStockMovementId: null,
+          correctedByStockMovementId: null,
+        };
+        movements.movements = [saved];
+        return response(201, saved);
       }
       if (path === '/inventory/movements') return response(200, movements);
       if (path === '/inventory/counts/closing-sheet') {
@@ -2124,7 +3332,7 @@ describe('staff inventory screens', () => {
     await user.click(wastage);
     expect(wastage).toBeChecked();
     await user.selectOptions(screen.getByLabelText(/^Item/), quantityItem.id);
-    await user.type(screen.getByLabelText(/^Quantity/), '2');
+    await user.type(screen.getByLabelText(/^Total amount/), '2');
     await user.click(screen.getByRole('button', { name: 'Record movement' }));
 
     expect(await screen.findByRole('status')).toHaveTextContent('Movement recorded.');
@@ -2135,7 +3343,7 @@ describe('staff inventory screens', () => {
     ).toBeInTheDocument();
   });
 
-  it('renders the movement and restock empty states', async () => {
+  it('renders the movement empty state', async () => {
     const movements: StockMovementList = {
       businessDay: openDay,
       movements: [],
@@ -2149,217 +3357,10 @@ describe('staff inventory screens', () => {
       if (path === '/inventory/counts/staff') return response(200, activeStaff);
       return response(500);
     });
-    const movementView = renderPage(<StockMovementsPage />);
+    renderPage(<StockMovementsPage />);
     expect(
       await screen.findByText('No movements recorded today.'),
     ).toBeInTheDocument();
-    movementView.unmount();
-
-    const restock: RestockStatusResult = {
-      businessDay: openDay,
-      hasCount: false,
-      selectedPhase: null,
-      selectedCountId: null,
-      selectedCountRecordedAt: null,
-      rows: [],
-    };
-    fetchMock.mockResolvedValue(response(200, restock));
-    renderPage(<RestockStatusPage />);
-    expect(
-      await screen.findByText('No count has been submitted for this day yet.'),
-    ).toBeInTheDocument();
-  });
-
-  it.each([
-    ['open', 'Using opening count submitted at'],
-    ['close', 'Using closing count submitted at'],
-  ] as const)('names the %s count selected by the restock API', async (phase, label) => {
-    const restock: RestockStatusResult = {
-      businessDay: openDay,
-      hasCount: true,
-      selectedPhase: phase,
-      selectedCountId: 'count-id',
-      selectedCountRecordedAt: '2026-07-30T08:00:00.000Z',
-      rows: [
-        {
-          inventoryItemId: levelItem.id,
-          itemName: levelItem.name,
-          critical: true,
-          countMethod: CountMethod.LEVEL,
-          quantity: null,
-          level: StockLevel.HALF,
-          par: null,
-          parLevel: null,
-          status: 'BELOW_PAR',
-          notes: null,
-        },
-      ],
-    };
-    fetchMock.mockResolvedValue(response(200, restock));
-    renderPage(<RestockStatusPage />);
-
-    expect(await screen.findByText(new RegExp(label))).toBeInTheDocument();
-    const row = screen.getByText('Coffee beans').closest('tr')!;
-    expect(within(row).getByText('Half')).toBeInTheDocument();
-    expect(within(row).getByText('—')).toBeInTheDocument();
-  });
-
-  it('formats business dates and count timestamps in the shop timezone', async () => {
-    const nodeProcess = (
-      globalThis as typeof globalThis & {
-        process: { env: Record<string, string | undefined> };
-      }
-    ).process;
-    const previousTimezone = nodeProcess.env.TZ;
-    nodeProcess.env.TZ = 'America/Los_Angeles';
-    const recordedAt = '2026-07-30T23:30:00.000Z';
-    const restock: RestockStatusResult = {
-      businessDay: openDay,
-      hasCount: true,
-      selectedPhase: 'close',
-      selectedCountId: 'count-id',
-      selectedCountRecordedAt: recordedAt,
-      rows: [],
-    };
-    fetchMock.mockResolvedValue(response(200, restock));
-
-    try {
-      renderPage(<RestockStatusPage />);
-
-      const manilaTimestamp = new Intl.DateTimeFormat('en-PH', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone: 'Asia/Manila',
-      }).format(new Date(recordedAt));
-      expect(
-        await screen.findByText(`Using closing count submitted at ${manilaTimestamp}`),
-      ).toBeInTheDocument();
-      expect(screen.getByText('Restock status for Jul 30, 2026')).toBeInTheDocument();
-    } finally {
-      if (previousTimezone === undefined) delete nodeProcess.env.TZ;
-      else nodeProcess.env.TZ = previousTimezone;
-    }
-  });
-
-  function restockResult(
-    rows: RestockStatusResult['rows'],
-  ): RestockStatusResult {
-    return {
-      businessDay: openDay,
-      hasCount: true,
-      selectedPhase: 'close',
-      selectedCountId: 'count-id',
-      selectedCountRecordedAt: '2026-07-30T08:00:00.000Z',
-      rows,
-    };
-  }
-
-  function levelRow(
-    level: StockLevel,
-    parLevel: StockLevel | null,
-    status: RestockStatus,
-  ): RestockStatusResult['rows'][number] {
-    return {
-      inventoryItemId: levelItem.id,
-      itemName: levelItem.name,
-      critical: true,
-      countMethod: CountMethod.LEVEL,
-      quantity: null,
-      level,
-      par: null,
-      parLevel,
-      status,
-      notes: null,
-    };
-  }
-
-  async function restockCells(): Promise<string[]> {
-    await screen.findByText('Coffee beans');
-    const row = screen.getByText('Coffee beans').closest('tr')!;
-    return [...row.querySelectorAll('td')].map((cell) =>
-      cell.textContent!.replace('Critical', '').trim(),
-    );
-  }
-
-  it.each([
-    [
-      'below par',
-      StockLevel.QUARTER,
-      StockLevel.FULL,
-      'LOW' as const,
-      ['Coffee beans', 'QuarterLevel', 'Full', 'Low'],
-    ],
-    [
-      'at par',
-      StockLevel.HALF,
-      StockLevel.HALF,
-      'ENOUGH' as const,
-      ['Coffee beans', 'HalfLevel', 'Half', 'Enough'],
-    ],
-    [
-      'above par',
-      StockLevel.TWO_THIRDS,
-      StockLevel.HALF,
-      'ENOUGH' as const,
-      ['Coffee beans', 'Two-thirdsLevel', 'Half', 'Enough'],
-    ],
-  ])(
-    'shows the configured level par on the staff restock table when %s',
-    async (_case, level, parLevel, status, expected) => {
-      fetchMock.mockResolvedValue(
-        response(200, restockResult([levelRow(level, parLevel, status)])),
-      );
-
-      renderPage(<RestockStatusPage />);
-
-      expect(await restockCells()).toEqual(expected);
-    },
-  );
-
-  it('falls back to a dash when a level item has no configured par', async () => {
-    fetchMock.mockResolvedValue(
-      response(200, restockResult([levelRow(StockLevel.HALF, null, 'BELOW_PAR')])),
-    );
-
-    renderPage(<RestockStatusPage />);
-
-    expect(await restockCells()).toEqual([
-      'Coffee beans',
-      'HalfLevel',
-      '\u2014',
-      'Below par',
-    ]);
-  });
-
-  it('keeps the numeric par for a quantity-counted item', async () => {
-    fetchMock.mockResolvedValue(
-      response(
-        200,
-        restockResult([
-          {
-            inventoryItemId: levelItem.id,
-            itemName: levelItem.name,
-            critical: false,
-            countMethod: CountMethod.QUANTITY,
-            quantity: 4,
-            level: null,
-            par: 10,
-            parLevel: null,
-            status: 'BELOW_PAR',
-            notes: null,
-          },
-        ]),
-      ),
-    );
-
-    renderPage(<RestockStatusPage />);
-
-    expect(await restockCells()).toEqual([
-      'Coffee beans',
-      '4',
-      '10',
-      'Below par',
-    ]);
   });
 
   it('uses the shared no-open-day blocking state instead of a form', async () => {
