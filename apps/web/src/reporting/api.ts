@@ -5,8 +5,8 @@ import type {
   OrderHistoryListQuery,
   OrderHistoryListWithVoids,
   ProductSales,
-  ReportingDashboard,
-  SalesRangeReport,
+  ReportingDashboardWithReopenings,
+  SalesRangeReportWithReopenings,
 } from '@coffee-shop/shared';
 import { sessionFetch } from '../auth/session-fetch';
 
@@ -33,11 +33,14 @@ function rangeQuery(from: string, to: string): string {
   return params.toString();
 }
 
-export function getDashboard(): Promise<ReportingDashboard> {
+export function getDashboard(): Promise<ReportingDashboardWithReopenings> {
   return request('/reporting/dashboard');
 }
 
-export function getReport(from: string, to: string): Promise<SalesRangeReport> {
+export function getReport(
+  from: string,
+  to: string,
+): Promise<SalesRangeReportWithReopenings> {
   return request(`/reporting/report?${rangeQuery(from, to)}`);
 }
 

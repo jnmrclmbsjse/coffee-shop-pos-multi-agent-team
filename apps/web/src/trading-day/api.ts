@@ -6,9 +6,12 @@ import type {
   CreateCashMovementInput,
   CurrentOpenBusinessDay,
   DayClosing,
+  DayClosingHistory,
+  DayReopening,
   InventoryStaffOption,
   LatestDayClosing,
   OpenBusinessDayInput,
+  ReopenBusinessDayInput,
   TradingDayClosingSummaryWithReopening,
 } from '@coffee-shop/shared';
 import { sessionFetch } from '../auth/session-fetch';
@@ -136,6 +139,23 @@ export function closeBusinessDay(
   input: CloseBusinessDayInputWithScreen,
 ): Promise<DayClosing> {
   return request('/trading-day/close', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+/** For an admin only, as the next one. */
+export function getClosingHistory(
+  tradingDayId: string,
+): Promise<DayClosingHistory> {
+  return request(`/trading-day/${encodeURIComponent(tradingDayId)}/closings`);
+}
+
+export function reopenBusinessDay(
+  tradingDayId: string,
+  input: ReopenBusinessDayInput,
+): Promise<DayReopening> {
+  return request(`/trading-day/${encodeURIComponent(tradingDayId)}/reopen`, {
     method: 'POST',
     body: JSON.stringify(input),
   });

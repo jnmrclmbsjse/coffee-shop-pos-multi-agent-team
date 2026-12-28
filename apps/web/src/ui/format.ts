@@ -70,6 +70,14 @@ export function formatFullDate(isoDate: string): string {
   return `${part('weekday')}, ${part('day')} ${part('month')} ${part('year')}`;
 }
 
+/** `27 December`, for a second mention of the day in the same window. */
+export function formatDayAndMonth(isoDate: string): string {
+  const date = calendarDate(isoDate);
+  if (!date) return isoDate;
+  const part = parts(date, { day: 'numeric', month: 'long' });
+  return `${part('day')} ${part('month')}`;
+}
+
 /** `7:10 PM` in shop time, where the day is already on the screen. */
 export function formatTime(timestamp: string): string {
   const date = new Date(timestamp);

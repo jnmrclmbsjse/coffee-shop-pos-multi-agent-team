@@ -1,5 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { ProductSales, SalesRangeReport } from '@coffee-shop/shared';
+import type {
+  ProductSales,
+  SalesRangeReportWithReopenings,
+} from '@coffee-shop/shared';
 import {
   DateRangeLabel,
   ProductSalesTable,
@@ -16,7 +19,9 @@ export function ReportsPage() {
   const [initialRange] = useState(reportingDefaultRange);
   const [from, setFrom] = useState(initialRange.from);
   const [to, setTo] = useState(initialRange.to);
-  const [report, setReport] = useState<SalesRangeReport | null>(null);
+  const [report, setReport] = useState<SalesRangeReportWithReopenings | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
   const [exporting, setExporting] = useState(false);
@@ -41,6 +46,17 @@ export function ReportsPage() {
       setPageError('Report data could not be loaded. Try the range again.');
     } finally {
       setLoading(false);
+    }
+  }
+
+  /** The same dates and page, after a day was reopened. */
+  async function refreshReport(shown: SalesRangeReportWithReopenings) {
+    try {
+      setReport(await getReport(shown.from, shown.to));
+    } catch {
+      setPageError(
+        'The day has changed, but the report could not be loaded again. Refresh the page.',
+      );
     }
   }
 
@@ -103,7 +119,6 @@ export function ReportsPage() {
           <h1>Reports</h1>
           <p>Review a date range, reconcile trading days, and export the results.</p>
         </div>
-        <span className="read-only-label">Read-only</span>
       </header>
 
       <section className="report-filter" aria-labelledby="range-title">
@@ -170,6 +185,7 @@ export function ReportsPage() {
             rows={report.dailyReconciliation}
             page={reconciliationPage}
             onPageChange={setReconciliationPage}
+            onDayChanged={() => void refreshReport(report)}
           />
           <ProductSalesTable
             products={

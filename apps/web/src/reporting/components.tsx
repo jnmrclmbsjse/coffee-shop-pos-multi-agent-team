@@ -1,6 +1,6 @@
 import type {
   DailyInventoryReport,
-  DailyReconciliation,
+  DailyReconciliationWithReopenings,
   PackagingReconciliationRow,
   ProductSales,
   RestockStatusRow,
@@ -9,6 +9,7 @@ import type {
 import { useMemo, useRef, useState } from 'react';
 import { addMoney, CountMethod } from '@coffee-shop/shared';
 import { NavLink } from 'react-router-dom';
+import { DayRecord } from './DayRecord';
 import {
   formatBusinessDate,
   formatCount,
@@ -114,10 +115,12 @@ export function ReconciliationTable({
   rows,
   page,
   onPageChange,
+  onDayChanged,
 }: {
-  rows: DailyReconciliation[];
+  rows: DailyReconciliationWithReopenings[];
   page: number;
   onPageChange: (page: number) => void;
+  onDayChanged: () => void;
 }) {
   const pageSize = 15;
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
@@ -185,7 +188,10 @@ export function ReconciliationTable({
                 {visibleRows.map((row) => (
                   <tr key={row.tradingDayId}>
                     <td className="num">{row.date}</td>
-                    <td><StatusBadge status={row.status} /></td>
+                    <td>
+                      <StatusBadge status={row.status} />
+                      <DayRecord day={row} onChanged={onDayChanged} />
+                    </td>
                     <td className="num">{formatMoney(row.cashSalesCents)}</td>
                     <td className="num">{formatMoney(row.onlineSalesCents)}</td>
                     <td className="num">{formatMoney(row.grossSalesCents)}</td>

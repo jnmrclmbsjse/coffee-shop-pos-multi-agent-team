@@ -163,6 +163,20 @@ describe('reporting pages', () => {
     expect(within(values).getByText('₱13,420.00')).toBeInTheDocument();
   });
 
+  it('Dashboard_ForAReopenedDay_LinksToItsReport', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        ...dashboard,
+        summary: { ...dashboard.summary, status: 'closed', timesReopened: 2 },
+      }),
+    );
+    render(<MemoryRouter><DashboardPage /></MemoryRouter>);
+    expect(await screen.findByRole('link', { name: 'Reopened 2 times' })).toHaveAttribute(
+      'href',
+      '/reports?from=2026-07-25&to=2026-07-25',
+    );
+  });
+
   it('shows the explicit dashboard state when no trading day exists', async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({ summary: null, salesTrend: [], topProducts: [] }),
@@ -256,6 +270,46 @@ describe('reporting pages', () => {
     expect(await within(pagination).findByText(/Page 1 of 2/)).toHaveTextContent(
       'Trading days 1–15 of 16',
     );
+  });
+
+  it('Report_AfterADayWasReopened_LoadsAgainOnTheSamePage', async () => {
+    const closed = reportWithDayCount(20);
+    closed.dailyReconciliation = closed.dailyReconciliation.map((day) => ({
+      ...day,
+      status: 'closed' as const,
+    }));
+    const reopened = {
+      ...closed,
+      dailyReconciliation: closed.dailyReconciliation.map((day) => ({
+        ...day,
+        timesReopened: 1,
+      })),
+    };
+    let isReopened = false;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'POST') isReopened = true;
+      if (String(url).includes('/closings')) {
+        return jsonResponse({
+          tradingDayId: 'trading-day-16',
+          businessDate: '2026-07-10',
+          status: isReopened ? 'OPEN' : 'CLOSED',
+          closings: [{ id: 'closing', closingNumber: 1, lines: [], reopening: null, closedAt: '2026-07-10T13:00:00.000Z' }],
+          savedFromThisDay: { journalDeposits: 0, payEntries: 0 },
+        });
+      }
+      return jsonResponse(isReopened ? reopened : closed);
+    });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderReportsPage();
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    await user.click(screen.getAllByRole('button', { name: /^Closing record of/ })[0]!);
+    await user.click(await screen.findByRole('button', { name: 'Reopen this day' }));
+    await user.type(screen.getByRole('textbox', { name: /Why are you/ }), 'Late');
+    await user.click(screen.getByRole('button', { name: 'Reopen day' }));
+    await screen.findByText(/is open again/);
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(await screen.findAllByText('Reopened once')).toHaveLength(5);
+    expect(screen.getByText(/Page 2 of 2/)).toBeInTheDocument();
   });
 
   it('sorts product sales descending and caches the all-time result', async () => {

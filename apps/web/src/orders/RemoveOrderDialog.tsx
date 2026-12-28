@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type RefObject } from 'react';
 import type { Order } from '@coffee-shop/shared';
 import { getDeviceId } from '../auth/device';
-import { useSaveId } from '../saving/save-id';
+import { bringIntoView, useSaveId } from '../saving/save-id';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
@@ -119,7 +119,7 @@ export function RemoveOrderDialog({
         )}
       </Field>
       {error && (
-        <p className="order-window-error" role="alert">
+        <p className="order-window-error" role="alert" ref={bringIntoView}>
           {error}
         </p>
       )}

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type {
   DashboardSalesTrend,
   ProductSales,
-  ReportingDashboard,
+  ReportingDashboardWithReopenings,
 } from '@coffee-shop/shared';
 import {
   Metric,
@@ -10,6 +10,8 @@ import {
   ReportingNotice,
   StatusBadge,
 } from './components';
+import { Link } from 'react-router-dom';
+import { timesReopenedText } from './DayRecord';
 import { AttentionPanel } from '../dashboard/AttentionPanel';
 import { getDashboard } from './api';
 import { formatBusinessDate, formatMoney, formatQuantity } from './format';
@@ -129,7 +131,9 @@ function TopProducts({ products }: { products: ProductSales[] }) {
 }
 
 export function DashboardPage() {
-  const [dashboard, setDashboard] = useState<ReportingDashboard | null>(null);
+  const [dashboard, setDashboard] = useState<ReportingDashboardWithReopenings | null>(
+    null,
+  );
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -177,6 +181,14 @@ export function DashboardPage() {
                         : 'Latest closed trading day'}
                     </h2>
                     <StatusBadge status={dashboard.summary.status} />
+                    {dashboard.summary.timesReopened > 0 && (
+                      <Link
+                        className="dashboard-reopened"
+                        to={`/reports?from=${dashboard.summary.date}&to=${dashboard.summary.date}`}
+                      >
+                        {timesReopenedText(dashboard.summary.timesReopened)}
+                      </Link>
+                    )}
                   </div>
                   <p>
                     Business date{' '}

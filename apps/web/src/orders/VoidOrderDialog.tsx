@@ -15,7 +15,7 @@ import {
 } from '@coffee-shop/shared';
 import { getDeviceId } from '../auth/device';
 import { shopDate } from '../reporting/format';
-import { useSaveId } from '../saving/save-id';
+import { bringIntoView, useSaveId } from '../saving/save-id';
 import { getCurrentBusinessDay } from '../trading-day/api';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
@@ -245,7 +245,7 @@ export function VoidOrderDialog({
         )}
       </Field>
       {!isSaving && (refusal || unanswered) && (
-        <p className="order-window-error" role="alert">
+        <p className="order-window-error" role="alert" ref={bringIntoView}>
           {refusal ??
             'We could not confirm that this order was voided. Do not hand back cash yet. Tap Void completed order again: it will not be voided twice.'}
         </p>
