@@ -1,0 +1,1029 @@
+import { randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
+import { Logger } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Test } from '@nestjs/testing';
+import {
+  MovementType,
+  PARTS_PER_BASE_UNIT,
+  RecipeUse,
+  toStockParts,
+} from '@coffee-shop/shared';
+import type {
+  IngredientGuideReport,
+  IngredientGuideRow,
+  SubmitStockCountLineInput,
+} from '@coffee-shop/shared';
+import {
+  DayType,
+  LineDiscountKind,
+  OrderStatus,
+  type Prisma,
+  Role,
+  SaleKind,
+  ServiceType,
+  StockLevel,
+  TradingDayStatus,
+} from '@prisma/client';
+import { AppModule } from '../app.module';
+import { AUTH_COOKIE_NAME } from '../auth/auth.constants';
+import { configureApp } from '../configure-app';
+import { PrismaService } from '../prisma/prisma.service';
+import { RecipesService } from '../recipes/recipes.service';
+import {
+  type OpenTradingDay,
+  TradingDayService,
+} from '../trading-day/trading-day.service';
+import { ExpectedAmountsService } from './expected-amounts.service';
+import { IngredientGuideReportService } from './ingredient-guide-report.service';
+import { IngredientGuideService } from './ingredient-guide.service';
+import type {
+  CreateStockMovementDto,
+  SubmitStockCountDto,
+} from './inventory.dto';
+import { PackagingReconciliationService } from './packaging-reconciliation.service';
+import { StockCountsService } from './stock-counts.service';
+import { StockMovementsService } from './stock-movements.service';
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
+
+/** Before the shop traded, so no real day can be in the way. */
+const HTTP_DAY = '2018-03-05';
+
+type Recipe = Record<string, number | 'MISSING'>;
+
+describeWithDatabase('The guide for ingredients, against Postgres', () => {
+  const originalEnvironment = { ...process.env };
+  const staffId = randomUUID();
+  const stockCategoryId = randomUUID();
+  const categoryId = randomUUID();
+  const users = { [Role.ADMIN]: randomUUID(), [Role.STAFF]: randomUUID() };
+  const cookies: Partial<Record<Role, string>> = {};
+  const locationIds: string[] = [];
+  let app: NestExpressApplication;
+  let url: string;
+  let prisma: PrismaService;
+  let counts: StockCountsService;
+  let movements: StockMovementsService;
+  let guide: IngredientGuideService;
+  let reports: IngredientGuideReportService;
+  let locationId: string;
+  let openDay: OpenTradingDay | null;
+  let orderNumber = 0;
+
+  let bottleId: string;
+  let bagId: string;
+  let latte: { productId: string; regularId: string; largeId: string };
+
+  const at = (day: number, time: string) => {
+    const [hours, minutes] = time.split(':').map(Number);
+    return new Date(Date.UTC(2024, 5, 1 + day, hours, minutes));
+  };
+
+  const addItem = async (
+    data: Partial<Prisma.InventoryItemUncheckedCreateInput> = {},
+  ) => {
+    const { id } = await prisma.inventoryItem.create({
+      data: {
+        sku: `guide-${randomUUID()}`,
+        name: 'Condensed milk',
+        categoryId: stockCategoryId,
+        unit: 'bottle',
+        countMethod: 'LEVEL',
+        critical: true,
+        baseUnit: 'ML',
+        fullSize: 360,
+        packName: 'can',
+        packSize: 360,
+        createdAt: at(-60, '00:00'),
+        ...data,
+      },
+    });
+    return id;
+  };
+
+  const addProduct = async (name: string) => {
+    const { id, variants } = await prisma.product.create({
+      data: {
+        sku: `guide-${randomUUID()}`,
+        name,
+        categoryId,
+        variants: {
+          create: ['Regular', 'Large'].map((size, sortWeight) => ({
+            name: size,
+            priceCents: 10_000,
+            sortWeight,
+          })),
+        },
+      },
+      include: { variants: { orderBy: { sortWeight: 'asc' } } },
+    });
+    return {
+      productId: id,
+      regularId: variants[0]!.id,
+      largeId: variants[1]!.id,
+    };
+  };
+
+  const saveRecipe = async (
+    day: number,
+    regular: Recipe | null,
+    large: Recipe | null = regular,
+    product = latte,
+  ) => {
+    const items = await prisma.inventoryItem.findMany({
+      where: { categoryId: stockCategoryId },
+    });
+    const lines = (recipe: Recipe) =>
+      Object.entries(recipe).map(([inventoryItemId, amount]) => ({
+        inventoryItemId,
+        ...(amount === 'MISSING'
+          ? { use: RecipeUse.AMOUNT_MISSING }
+          : {
+              use: RecipeUse.AMOUNT,
+              amountParts: toStockParts(amount),
+              baseUnit: items.find(({ id }) => id === inventoryItemId)!.baseUnit,
+            }),
+      }));
+    await prisma.recipeSave.create({
+      data: {
+        clientGeneratedId: randomUUID(),
+        productId: product.productId,
+        number:
+          1 +
+          (await prisma.recipeSave.count({
+            where: { productId: product.productId },
+          })),
+        startsOn: at(day, '00:00'),
+        savedByUserId: users[Role.ADMIN],
+        versions: {
+          create: [
+            { productVariantId: product.regularId, recipe: regular },
+            { productVariantId: product.largeId, recipe: large },
+          ].flatMap(({ productVariantId, recipe }) =>
+            recipe === null
+              ? []
+              : [{ productVariantId, lines: { create: lines(recipe) } }],
+          ),
+        },
+      },
+    });
+  };
+
+  const startDay = async (day: number) => {
+    openDay = {
+      id: randomUUID(),
+      locationId,
+      businessDate: at(day, '00:00'),
+      dayType: DayType.NORMAL,
+      openingFloatCents: 0,
+      openedAt: at(day, '07:00'),
+      openedByStaffMember: { displayName: 'Maya' },
+    };
+    await prisma.tradingDay.create({
+      data: {
+        id: openDay.id,
+        locationId,
+        businessDate: openDay.businessDate,
+        status: TradingDayStatus.OPEN,
+        openingFloatCents: 0,
+        openedAt: openDay.openedAt,
+        openedByStaffMemberId: staffId,
+      },
+    });
+    return openDay;
+  };
+
+  /** How full the open one is, and whole packs in storage. */
+  const level = (
+    inventoryItemId: string,
+    answer?: StockLevel,
+    packs: number | undefined = 0,
+  ): SubmitStockCountLineInput =>
+    ({
+      inventoryItemId,
+      level: answer,
+      storageQuarters: packs * 4,
+    }) as SubmitStockCountLineInput;
+
+  const countAt = async (
+    time: Date,
+    phase: 'open' | 'close',
+    lines: SubmitStockCountLineInput[],
+    correctsStockCountId?: string,
+  ) => {
+    const saved = await counts.submit({
+      clientGeneratedId: randomUUID(),
+      phase,
+      submittedByStaffMemberId: staffId,
+      lines,
+      correctsStockCountId,
+    } as SubmitStockCountDto);
+    await prisma.stockCount.update({
+      where: { id: saved.id },
+      // A correction keeps the cut-off of the count that it corrects.
+      data: {
+        recordedAt: time,
+        ...(correctsStockCountId ? {} : { cutOffAt: time }),
+      },
+    });
+    return saved.id;
+  };
+
+  const saleAt = async (
+    time: Date,
+    quantity = 1,
+    {
+      sizeId = latte.regularId,
+      name = 'Latte',
+      voids,
+    }: { sizeId?: string; name?: string; voids?: string } = {},
+  ) => {
+    const lineTotalCents = quantity * 10_000;
+    const { id } = await prisma.sale.create({
+      data: {
+        clientGeneratedId: randomUUID(),
+        tradingDayId: openDay!.id,
+        locationId,
+        cashierStaffMemberId: staffId,
+        kind: voids ? SaleKind.VOID : SaleKind.PURCHASE,
+        status: OrderStatus.COMPLETED,
+        completedAt: time,
+        correctsSaleId: voids,
+        dayOrderNumber: (orderNumber += 1),
+        serviceType: ServiceType.DINE_IN,
+        taxCents: 0,
+        subtotalCents: lineTotalCents,
+        totalCents: lineTotalCents,
+        lines: {
+          create: {
+            productVariantId: sizeId,
+            productNameSnapshot: name,
+            variantNameSnapshot: 'Regular',
+            unitPriceCents: 10_000,
+            quantity,
+            lineGrossCents: lineTotalCents,
+            discountKind: LineDiscountKind.NONE,
+            freeUpsizeEligible: false,
+            lineTotalCents,
+          },
+        },
+      },
+    });
+    return id;
+  };
+
+  const moveAt = async (
+    time: Date,
+    type: MovementType,
+    quantity: number,
+    inventoryItemId = bottleId,
+  ) => {
+    const saved = await movements.create({
+      clientGeneratedId: randomUUID(),
+      inventoryItemId,
+      type,
+      quantity,
+      baseUnit: 'ML',
+      recordedByStaffMemberId: staffId,
+      reason: 'Supplier',
+    } as CreateStockMovementDto);
+    await prisma.stockMovement.update({
+      where: { id: saved.id },
+      data: { recordedAt: time },
+    });
+  };
+
+  /** Only the closing itself, without the figures of the guide. */
+  const closeOnly = async (day: OpenTradingDay, time: Date) => {
+    const cashCount = await prisma.cashCount.create({
+      data: {
+        tradingDayId: day.id,
+        countedByStaffMemberId: staffId,
+        countedAt: time,
+        countedCents: 0,
+      },
+    });
+    const { id } = await prisma.dayClosing.create({
+      data: {
+        tradingDayId: day.id,
+        cashCountId: cashCount.id,
+        openingFloatCents: 0,
+        cashSalesCents: 0,
+        onlineSalesCents: 0,
+        cashTipsCents: 0,
+        cashInCents: 0,
+        cashOutCents: 0,
+        cashExpensesCents: 0,
+        outstandingChangeCents: 0,
+        expectedCashCents: 0,
+        actualCashCents: 0,
+        varianceCents: 0,
+        closedByStaffMemberId: staffId,
+        closedByNameSnapshot: 'Maya',
+        closedAt: time,
+      },
+    });
+    await prisma.tradingDay.update({
+      where: { id: day.id },
+      data: { status: TradingDayStatus.CLOSED },
+    });
+    openDay = null;
+    return id;
+  };
+
+  const closeDay = async (day: OpenTradingDay, time: Date) => {
+    const id = await closeOnly(day, time);
+    await guide.saveForClosing(id);
+    return id;
+  };
+
+  /** The night before: everything full, nothing in storage. */
+  const fullNight = async (day = 0) => {
+    const night = await startDay(day);
+    await countAt(at(day, '20:00'), 'close', [
+      level(bottleId, 'FULL'),
+      level(bagId, 'FULL'),
+    ]);
+    await closeDay(night, at(day, '20:30'));
+  };
+
+  const rowOf = async (day: OpenTradingDay, itemId = bottleId) => {
+    const report = await reports.getForDay(day);
+    return report.rows.find(
+      ({ inventoryItemId }) => inventoryItemId === itemId,
+    )!;
+  };
+  const units = (parts: number | null | undefined) =>
+    parts == null ? null : parts / PARTS_PER_BASE_UNIT;
+  const expectedOf = (row: IngredientGuideRow) => units(row.expected?.parts);
+
+  beforeAll(async () => {
+    process.env.JWT_SECRET = 'test-jwt-secret-with-at-least-32-characters';
+    prisma = new PrismaService({
+      datasources: { db: { url: testDatabaseUrl } },
+    });
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(PrismaService)
+      .useValue(prisma)
+      .compile();
+    app = moduleRef.createNestApplication<NestExpressApplication>({
+      logger: false,
+    });
+    configureApp(app);
+    await app.listen(0, '127.0.0.1');
+    url = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
+
+    // The app finds the open day of the shop itself. These have their own place.
+    const tradingDay = {
+      findCurrentOpenDay: () => Promise.resolve(openDay),
+      toResponse: () => ({}),
+    } as unknown as TradingDayService;
+    const expected = new ExpectedAmountsService(
+      prisma,
+      tradingDay,
+      new PackagingReconciliationService(prisma),
+    );
+    counts = new StockCountsService(prisma, tradingDay, expected);
+    movements = new StockMovementsService(prisma, tradingDay);
+    guide = new IngredientGuideService(prisma, new RecipesService(prisma));
+    reports = new IngredientGuideReportService(prisma, tradingDay);
+
+    await prisma.staffMember.create({
+      data: { id: staffId, displayName: 'Maya', isActive: true },
+    });
+    await prisma.stockCategory.create({
+      data: { id: stockCategoryId, name: `Guide ${stockCategoryId}`, sortWeight: 1 },
+    });
+    await prisma.category.create({
+      data: { id: categoryId, name: `Guide ${categoryId}`, sortWeight: 999 },
+    });
+    for (const role of [Role.ADMIN, Role.STAFF]) {
+      const username = `guide_${role.toLowerCase()}_${users[role]}`;
+      await prisma.user.create({
+        data: {
+          id: users[role],
+          username,
+          displayName: 'Bruno',
+          passwordHash: 'not used',
+          role,
+          ...(role === Role.STAFF
+            ? { staffMember: { create: { displayName: 'Bruno' } } }
+            : {}),
+        },
+      });
+      const token = await app
+        .get(JwtService, { strict: false })
+        .signAsync({ sub: users[role], username, role });
+      cookies[role] = `${AUTH_COOKIE_NAME}=${token}`;
+    }
+  });
+
+  beforeEach(async () => {
+    locationId = randomUUID();
+    locationIds.push(locationId);
+    await prisma.location.create({
+      data: { id: locationId, name: `Guide ${locationId}` },
+    });
+    bottleId = await addItem();
+    bagId = await addItem({
+      name: 'Coffee beans',
+      unit: 'bag',
+      critical: false,
+      baseUnit: 'G',
+      fullSize: 1000,
+      packName: 'bag',
+      packSize: 1000,
+    });
+    latte = await addProduct('Latte');
+    await saveRecipe(-30, { [bottleId]: 35, [bagId]: 60 });
+  });
+
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    const here = {
+      OR: [{ locationId }, { openedByStaffMemberId: staffId }],
+    };
+    const inDays = { tradingDay: here };
+    await prisma.saleLine.deleteMany({ where: { sale: inDays } });
+    await prisma.sale.deleteMany({
+      where: { ...inDays, correctsSaleId: { not: null } },
+    });
+    await prisma.sale.deleteMany({ where: inDays });
+    await prisma.dayClosing.deleteMany({ where: inDays });
+    await prisma.cashCount.deleteMany({ where: inDays });
+    await prisma.stockMovement.deleteMany({ where: { locationId } });
+    await prisma.stockCountLine.deleteMany({
+      where: { stockCount: { locationId } },
+    });
+    for (;;) {
+      const { count } = await prisma.stockCount.deleteMany({
+        where: { locationId, corrections: { none: {} } },
+      });
+      if (count === 0) break;
+    }
+    await prisma.tradingDay.deleteMany({ where: here });
+    const ofProduct = { product: { categoryId } };
+    await prisma.recipeVersion.deleteMany({ where: { recipeSave: ofProduct } });
+    await prisma.recipeSave.deleteMany({ where: ofProduct });
+    await prisma.productVariant.deleteMany({ where: ofProduct });
+    await prisma.product.deleteMany({ where: { categoryId } });
+    await prisma.inventoryItem.deleteMany({
+      where: { categoryId: stockCategoryId },
+    });
+  });
+
+  afterAll(async () => {
+    const userIds = Object.values(users);
+    await prisma.location.deleteMany({ where: { id: { in: locationIds } } });
+    await prisma.category.deleteMany({ where: { id: categoryId } });
+    await prisma.stockCategory.deleteMany({ where: { id: stockCategoryId } });
+    await prisma.staffMember.deleteMany({
+      where: { OR: [{ id: staffId }, { userId: { in: userIds } }] },
+    });
+    await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+    await app.close();
+    process.env = originalEnvironment;
+  });
+
+  describe('where the expected amount starts', () => {
+    it('Anchor_CriticalItem_StartsFromThisMorningsOpening', async () => {
+      await fullNight();
+      const day = await startDay(1);
+      await countAt(at(1, '08:00'), 'open', [level(bottleId, 'HALF')]);
+      await saleAt(at(1, '12:00'), 1);
+      await countAt(at(1, '20:00'), 'close', [level(bottleId, 'HALF')]);
+      await closeDay(day, at(1, '20:30'));
+
+      const row = await rowOf(day);
+      expect(expectedOf(row)).toBe(145);
+      expect(row).toMatchObject({ startedOn: '2024-06-02', isGap: false });
+      // The night took half a bottle, and that is not lost.
+      expect(units(row.openingGapParts)).toBe(-180);
+      expect(row.openingIsGap).toBe(true);
+    });
+
+    it('Anchor_ItemNotOnOpening_StartsFromLastClosing', async () => {
+      await fullNight();
+      const day = await startDay(1);
+      await countAt(at(1, '08:00'), 'open', [level(bottleId, 'FULL')]);
+      await saleAt(at(1, '12:00'), 5);
+      await countAt(at(1, '20:00'), 'close', [level(bagId, 'HALF')]);
+      await closeDay(day, at(1, '20:30'));
+
+      const row = await rowOf(day, bagId);
+      expect(expectedOf(row)).toBe(700);
+      expect(row).toMatchObject({
+        startedOn: '2024-06-01',
+        counted: { level: 'HALF', storageQuarters: 0 },
+        state: 'COUNTED',
+        isGap: true,
+        openingGapParts: null,
+      });
+      expect(units(row.gapParts)).toBe(-200);
+    });
+
+    it('Anchor_SaleAfterClosingCount_CountsForNextDay', async () => {
+      const first = await startDay(0);
+      await countAt(at(0, '20:00'), 'close', [level(bagId, 'FULL')]);
+      await saleAt(at(0, '20:10'), 2);
+      await closeDay(first, at(0, '20:30'));
+      const day = await startDay(1);
+      await saleAt(at(1, '20:05'), 1);
+      await countAt(at(1, '20:00'), 'close', [level(bagId, 'FULL')]);
+      await closeDay(day, at(1, '20:30'));
+
+      expect(expectedOf(await rowOf(day, bagId))).toBe(880);
+    });
+
+    it('Anchor_ParkedOrderCompletedAfterCount_UsesCompletionTime', async () => {
+      await fullNight();
+      const day = await startDay(1);
+      const parked = await saleAt(at(1, '20:20'), 4);
+      await prisma.sale.update({
+        where: { id: parked },
+        data: { recordedAt: at(1, '19:00') },
+      });
+      await countAt(at(1, '20:00'), 'close', [level(bagId, 'FULL')]);
+      await closeDay(day, at(1, '20:30'));
+
+      expect(expectedOf(await rowOf(day, bagId))).toBe(1000);
+    });
+
+    it('Anchor_OpeningCorrectedAfterClosing_KeepsClosingAsNewest', async () => {
+      const first = await startDay(0);
+      const opening = await countAt(at(0, '08:00'), 'open', [
+        level(bottleId, 'HALF'),
+      ]);
+      await countAt(at(0, '20:00'), 'close', [level(bottleId, 'FULL')]);
+      await countAt(
+        at(0, '20:20'),
+        'open',
+        [level(bottleId, 'QUARTER')],
+        opening,
+      );
+      await closeDay(first, at(0, '20:30'));
+      const day = await startDay(1);
+      await countAt(at(1, '20:00'), 'close', [level(bottleId, 'FULL')]);
+      await closeDay(day, at(1, '20:30'));
+
+      expect(expectedOf(await rowOf(first))).toBe(90);
+      expect(expectedOf(await rowOf(day))).toBe(360);
+    });
+
+    it('Anchor_SkippedThreeDays_ContinuesFromLastRealCount', async () => {
+      await fullNight();
+      for (const day of [1, 2, 3]) {
+        const skipped = await startDay(day);
+        await saleAt(at(day, '12:00'), 2);
+        await closeDay(skipped, at(day, '20:30'));
+        const row = await rowOf(skipped, bagId);
+        expect(expectedOf(row)).toBe(1000 - 120 * day);
+        // Not counted is never zero.
+        expect(row).toMatchObject({
+          state: 'NOT_COUNTED',
+          counted: null,
+          gapParts: null,
+          isGap: null,
+          startedOn: '2024-06-01',
+        });
+      }
+      const day = await startDay(4);
+      await countAt(at(4, '20:00'), 'close', [level(bagId, 'TWO_THIRDS')]);
+      await closeDay(day, at(4, '20:30'));
+
+      expect(expectedOf(await rowOf(day, bagId))).toBe(640);
+    });
+
+    it('does not use a count that is older than a month', async () => {
+      await fullNight();
+      const last = await startDay(31);
+      await closeDay(last, at(31, '20:30'));
+      expect(expectedOf(await rowOf(last))).toBe(360);
+      const late = await startDay(32);
+      await closeDay(late, at(32, '20:30'));
+      expect(await rowOf(late)).toMatchObject({
+        expected: null,
+        reason: 'NO_STARTING_POINT',
+      });
+    });
+
+    it('Anchor_OldLineWithoutStorage_GivesNoExpectedNumber', async () => {
+      await fullNight();
+      await prisma.stockCountLine.updateMany({
+        where: { inventoryItemId: bottleId },
+        data: { storageQuarters: null },
+      });
+      const day = await startDay(1);
+      await countAt(at(1, '20:00'), 'close', [level(bottleId, 'HALF')]);
+      await closeDay(day, at(1, '20:30'));
+
+      const row = await rowOf(day);
+      expect(row).toMatchObject({
+        expected: null,
+        reason: 'NO_STARTING_POINT',
+        isGap: null,
+      });
+      expect(units(row.counted?.parts)).toBe(180);
+    });
+
+    it('goes on from the last full count after half a count', async () => {
+      await fullNight();
+      const half = await startDay(1);
+      await countAt(at(1, '20:00'), 'close', [
+        { inventoryItemId: bagId, level: 'QUARTER' } as never,
+      ]);
+      await closeDay(half, at(1, '20:30'));
+      expect(await rowOf(half, bagId)).toMatchObject({
+        state: 'HALF_COUNTED',
+        counted: null,
+        isGap: null,
+      });
+      const day = await startDay(2);
+      await saleAt(at(2, '12:00'), 1);
+      await countAt(at(2, '20:00'), 'close', [level(bagId, 'FULL')]);
+      await closeDay(day, at(2, '20:30'));
+
+      expect(expectedOf(await rowOf(day, bagId))).toBe(940);
+    });
+
+    it('uses the correction of the closing count', async () => {
+      await fullNight();
+      const day = await startDay(1);
+      const wrong = await countAt(at(1, '20:00'), 'close', [
+        level(bottleId, 'EMPTY'),
+      ]);
+      await countAt(
+        at(1, '20:10'),
+        'close',
+        [level(bottleId, 'FULL')],
+        wrong,
+      );
+      await closeDay(day, at(1, '20:30'));
+
+      expect(await rowOf(day)).toMatchObject({
+        counted: { level: 'FULL' },
+        isGap: false,
+      });
+    });
+  });
+
+  it('adds deliveries and takes off wastage', async () => {
+    await fullNight();
+    const day = await startDay(1);
+    await moveAt(at(1, '09:00'), MovementType.DELIVERY, 720);
+    await moveAt(at(1, '10:00'), MovementType.WASTAGE, 60);
+    await countAt(at(1, '20:00'), 'close', [level(bottleId, 'THREE_QUARTERS', 2)]);
+    await closeDay(day, at(1, '20:30'));
+
+    const row = await rowOf(day);
+    expect(expectedOf(row)).toBe(1020);
+    expect(units(row.gapParts)).toBe(-30);
+    expect(row.isGap).toBe(false);
+  });
+
+  it('Suggestion_SmallSalesAcceptedForTenDays_StillGoesDown', async () => {
+    await fullNight();
+    const levels: StockLevel[] = [
+      'FULL', 'FULL', 'THREE_QUARTERS', 'THREE_QUARTERS', 'TWO_THIRDS',
+      'TWO_THIRDS', 'HALF', 'HALF', 'HALF', 'ONE_THIRD',
+    ];
+    let day!: OpenTradingDay;
+    for (const [index, answer] of levels.entries()) {
+      day = await startDay(index + 1);
+      await saleAt(at(index + 1, '12:00'), 1);
+      await countAt(at(index + 1, '20:00'), 'close', [level(bagId, answer)]);
+      await closeDay(day, at(index + 1, '20:30'));
+    }
+
+    const row = await rowOf(day, bagId);
+    expect(expectedOf(row)).toBe(400);
+    expect(row.recent).toHaveLength(7);
+    expect(row.recent.map(({ isGap }) => isGap)).not.toContain(true);
+    expect(row.recent.at(-1)!.businessDate).toBe('2024-06-11');
+  });
+
+  it('carries the exact amount through the opening of a critical item', async () => {
+    await fullNight();
+    let day!: OpenTradingDay;
+    for (const index of [1, 2]) {
+      day = await startDay(index);
+      await countAt(at(index, '08:00'), 'open', [level(bottleId, 'FULL')]);
+      await saleAt(at(index, '12:00'), 1);
+      await countAt(at(index, '20:00'), 'close', [level(bottleId, 'FULL')]);
+      await closeDay(day, at(index, '20:30'));
+    }
+    expect(expectedOf(await rowOf(day))).toBe(290);
+  });
+
+  it('Size_ChangedAfterCount_DoesNotCreateGap', async () => {
+    await fullNight();
+    await prisma.inventoryItem.update({
+      where: { id: bottleId },
+      data: { fullSize: 400, packSize: 400 },
+    });
+    const day = await startDay(1);
+    await countAt(at(1, '20:00'), 'close', [level(bottleId, 'FULL')]);
+    await closeDay(day, at(1, '20:30'));
+
+    const row = await rowOf(day);
+    expect(expectedOf(row)).toBe(400);
+    expect(units(row.gapParts)).toBe(0);
+    expect(row.recent.map(({ fullSize }) => fullSize)).toEqual([360, 400]);
+  });
+
+  it('Void_SaleSinceCount_IsNotSubtracted', async () => {
+    await fullNight();
+    const day = await startDay(1);
+    const sale = await saleAt(at(1, '12:00'), 3);
+    await saleAt(at(1, '12:05'), 3, { voids: sale });
+    await countAt(at(1, '20:00'), 'close', [level(bagId, 'FULL')]);
+    await closeDay(day, at(1, '20:30'));
+
+    expect(expectedOf(await rowOf(day, bagId))).toBe(1000);
+  });
+
+  describe('a saved day', () => {
+    /** Five drinks from a full bag, and the bag is half full. */
+    const savedDay = async () => {
+      await fullNight();
+      const day = await startDay(1);
+      const sale = await saleAt(at(1, '12:00'), 5);
+      await countAt(at(1, '20:00'), 'close', [level(bagId, 'HALF')]);
+      await closeDay(day, at(1, '20:30'));
+      return { day, sale, before: await reports.getForDay(day) };
+    };
+
+    it('Void_AfterCountOfEarlierSale_KeepsSavedGap', async () => {
+      const { day, sale, before } = await savedDay();
+      await startDay(2);
+      await saleAt(at(2, '09:00'), 5, { voids: sale });
+
+      expect(await reports.getForDay(day)).toEqual(before);
+    });
+
+    it('Recipe_ChangedToday_KeepsEarlierDays', async () => {
+      const { day, before } = await savedDay();
+      await saveRecipe(1, { [bottleId]: 10, [bagId]: 90 });
+      await prisma.inventoryItem.update({
+        where: { id: bagId },
+        data: { name: 'New beans', unit: 'sack', fullSize: 500, packSize: 500 },
+      });
+      expect(await reports.getForDay(day)).toEqual(before);
+    });
+
+    it('is saved once, also when two requests arrive together', async () => {
+      await fullNight();
+      const day = await startDay(1);
+      await countAt(at(1, '20:00'), 'close', [level(bagId, 'HALF')]);
+      const closingId = await closeOnly(day, at(1, '20:30'));
+      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      await Promise.all([1, 2, 3].map(() => guide.saveForClosing(closingId)));
+      const saved = await prisma.ingredientGuide.findMany({
+        where: { dayClosingId: closingId },
+      });
+      await guide.saveForClosing(closingId);
+
+      expect(saved).toHaveLength(1);
+      expect(log).not.toHaveBeenCalled();
+      expect(
+        await prisma.ingredientGuide.findMany({
+          where: { dayClosingId: closingId },
+        }),
+      ).toEqual(saved);
+    });
+  });
+
+  it('Recipe_SaleAfterMidnight_UsesBusinessDate', async () => {
+    await fullNight();
+    await saveRecipe(2, { [bottleId]: 35, [bagId]: 100 });
+    const day = await startDay(1);
+    await saleAt(at(2, '00:20'), 1);
+    await countAt(at(2, '00:30'), 'close', [level(bagId, 'FULL')]);
+    await closeDay(day, at(2, '00:40'));
+
+    expect(expectedOf(await rowOf(day, bagId))).toBe(940);
+  });
+
+  it('asks for the amount of a size that is known from a size that is off', async () => {
+    const mocha = await addProduct('Mocha');
+    await saveRecipe(-20, { [bottleId]: 35 }, undefined, mocha);
+    await saveRecipe(-10, null, { [bottleId]: 35, [bagId]: 60 }, mocha);
+    await prisma.productVariant.update({
+      where: { id: mocha.largeId },
+      data: { active: false },
+    });
+    await fullNight();
+    const day = await startDay(1);
+    await saleAt(at(1, '12:00'), 1, { sizeId: mocha.regularId, name: 'Mocha' });
+    await closeDay(day, at(1, '20:30'));
+
+    expect(await rowOf(day, bagId)).toMatchObject({
+      expected: null,
+      reason: 'AMOUNT_MISSING',
+      drinks: ['Mocha'],
+    });
+    expect(expectedOf(await rowOf(day))).toBe(325);
+  });
+
+  it('Suggestion_SoldDrinkWithoutList_SaysMayBeTooHigh', async () => {
+    const croissant = await addProduct('Croissant');
+    await fullNight();
+    const day = await startDay(1);
+    await saleAt(at(1, '12:00'), 1, {
+      sizeId: croissant.regularId,
+      name: 'Croissant',
+    });
+    await countAt(at(1, '20:00'), 'close', [level(bagId, 'FULL')]);
+    await closeDay(day, at(1, '20:30'));
+    expect(await rowOf(day, bagId)).toMatchObject({ drinks: ['Croissant'] });
+
+    // The exact amount goes on, and so does the doubt.
+    const next = await startDay(2);
+    await countAt(at(2, '20:00'), 'close', [level(bagId, 'FULL')]);
+    await closeDay(next, at(2, '20:30'));
+    expect(await rowOf(next, bagId)).toMatchObject({
+      drinks: ['Croissant'],
+      recent: [
+        { mayBeTooHigh: false },
+        { mayBeTooHigh: true },
+        { mayBeTooHigh: true },
+      ],
+    });
+  });
+
+  it('leaves out cups, and names an item that no recipe uses', async () => {
+    const cupId = await addItem({
+      name: 'Cup',
+      unit: 'pcs',
+      countMethod: 'QUANTITY',
+      reconciled: true,
+      baseUnit: null,
+      fullSize: null,
+      packName: null,
+      packSize: null,
+    });
+    const syrupId = await addItem({ name: 'Syrup' });
+    await fullNight();
+    const day = await startDay(1);
+    await closeDay(day, at(1, '20:30'));
+
+    expect(await rowOf(day, cupId)).toBeUndefined();
+    expect(await rowOf(day, syrupId)).toMatchObject({ reason: 'NOT_IN_RECIPE' });
+  });
+
+  describe('when the figures are not there', () => {
+    it('does not throw, logs it, and tells the owner', async () => {
+      await fullNight();
+      const day = await startDay(1);
+      const closingId = await closeOnly(day, at(1, '20:30'));
+      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      const broken = new IngredientGuideService(prisma, {
+        versionsOf: () => Promise.reject(new Error('no recipes')),
+      } as unknown as RecipesService);
+
+      await expect(broken.saveForClosing(closingId)).resolves.toBeUndefined();
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining(closingId),
+        expect.stringContaining('no recipes'),
+      );
+      expect(await reports.getForDay(day)).toMatchObject({
+        state: 'NOT_SAVED',
+        rows: [],
+        days: [
+          { businessDate: '2024-06-01', state: 'SAVED' },
+          { businessDate: '2024-06-02', state: 'NOT_SAVED' },
+        ],
+      });
+    });
+
+    it('says so for an open day and for a day before the guide', async () => {
+      const day = await startDay(0);
+      expect(await reports.getForDay(day)).toMatchObject({ state: 'DAY_OPEN' });
+      const closingId = await closeOnly(day, at(0, '20:30'));
+      await prisma.dayClosing.update({
+        where: { id: closingId },
+        data: { keepsIngredientGuide: false },
+      });
+      await guide.saveForClosing(closingId);
+      expect(await reports.getForDay(day)).toMatchObject({
+        state: 'BEFORE_GUIDE',
+        rows: [],
+      });
+    });
+  });
+
+  it('Constraint_InvalidRow_IsRefusedByDatabase', async () => {
+    await fullNight();
+    const line = await prisma.ingredientGuideLine.findFirstOrThrow({
+      where: { inventoryItemId: bagId },
+    });
+    const day = await startDay(1);
+    await countAt(at(1, '20:00'), 'close', [level(bagId, 'FULL')]);
+    await closeDay(day, at(1, '20:30'));
+    const compared = await prisma.ingredientGuideLine.findFirstOrThrow({
+      where: { inventoryItemId: bagId, expectedParts: { not: null } },
+    });
+    const change = (id: string, data: Prisma.IngredientGuideLineUpdateInput) =>
+      prisma.ingredientGuideLine.update({ where: { id }, data });
+
+    for (const [id, data, name] of [
+      [line.id, { noNumberReason: null }, 'expected_check'],
+      [compared.id, { expectedParts: 1n }, 'expected_check'],
+      [compared.id, { noNumberReason: 'SIZE_MISSING' }, 'expected_check'],
+      [compared.id, { countedParts: -1n }, 'amounts_check'],
+      [compared.id, { isGap: null }, 'gap_check'],
+      [compared.id, { carriedCounterParts: null }, 'gap_check'],
+      [compared.id, { packName: null }, 'sizes_check'],
+      [compared.id, { fullSize: 0 }, 'sizes_check'],
+      [line.id, { phase: 'OPEN' }, 'opening_check'],
+    ] as const) {
+      await expect(change(id, data)).rejects.toThrow(
+        `ingredient_guide_lines_${name}`,
+      );
+    }
+    const { dayClosingId } = await prisma.ingredientGuide.findUniqueOrThrow({
+      where: { id: line.ingredientGuideId },
+    });
+    await expect(
+      prisma.ingredientGuide.create({ data: { dayClosingId } }),
+    ).rejects.toMatchObject({ code: 'P2002' });
+  });
+
+  describe('through the running API', () => {
+    const send = async <Body>(
+      method: string,
+      path: string,
+      role: Role | null,
+      body?: unknown,
+    ) => {
+      const response = await fetch(`${url}${path}`, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(role ? { Cookie: cookies[role] } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return { status: response.status, body: (await response.json()) as Body };
+    };
+    const path = `/inventory/ingredient-guide?businessDate=${HTTP_DAY}`;
+    const openRealDay = () =>
+      prisma.tradingDay.create({
+        data: {
+          businessDate: new Date(HTTP_DAY),
+          status: TradingDayStatus.OPEN,
+          // The newest open day is the current one.
+          openedAt: new Date('2096-01-01T00:00:00.000Z'),
+          openingFloatCents: 0,
+          openedByStaffMemberId: staffId,
+        },
+      });
+    const close = () =>
+      send<Record<string, unknown>>('POST', '/trading-day/close', Role.STAFF, {
+        clientGeneratedId: randomUUID(),
+        actualCashCents: 0,
+        closedByStaffMemberId: staffId,
+      });
+
+    it('Access_StaffRole_IsRefusedOnEveryOwnerRoute', async () => {
+      expect((await send('GET', path, null)).status).toBe(401);
+      expect((await send('GET', path, Role.STAFF)).status).toBe(403);
+      expect(await send('GET', path, Role.ADMIN)).toMatchObject({
+        status: 200,
+        body: { state: 'NO_DAY', rows: [], days: [] },
+      });
+      expect(
+        (await send('GET', '/inventory/ingredient-guide', Role.ADMIN)).status,
+      ).toBe(400);
+    });
+
+    it('saves the figures at Close Day, and tells staff nothing about them', async () => {
+      await openRealDay();
+      const closed = await close();
+
+      expect(closed.status).toBe(201);
+      expect(JSON.stringify(closed.body)).not.toMatch(/guide/i);
+      const { body } = await send<IngredientGuideReport>('GET', path, Role.ADMIN);
+      expect(body.state).toBe('SAVED');
+      expect(
+        body.rows.find(({ inventoryItemId }) => inventoryItemId === bagId),
+      ).toMatchObject({ itemName: 'Coffee beans', reason: 'NOT_IN_RECIPE' });
+    });
+
+    it('closes the day when the figures cannot be saved', async () => {
+      await openRealDay();
+      jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      jest
+        .spyOn(app.get(RecipesService, { strict: false }), 'versionsOf')
+        .mockRejectedValue(new Error('no recipes'));
+
+      expect((await close()).status).toBe(201);
+      expect((await send('GET', path, Role.ADMIN)).body).toMatchObject({
+        state: 'NOT_SAVED',
+      });
+    });
+  });
+});

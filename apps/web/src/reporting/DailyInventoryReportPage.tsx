@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { DailyInventoryReport } from '@coffee-shop/shared';
 import { Link, useSearchParams } from 'react-router-dom';
+import { IngredientGuidePanel } from '../inventory/IngredientGuidePanel';
 import { StockGapsPanel } from '../inventory/StockGapsPanel';
 import { getDailyInventoryReport } from './api';
 import {
@@ -124,33 +125,38 @@ export function DailyInventoryReportPage() {
           </p>
 
           {!report.hasInventoryInformation ? (
-            <section className="report-panel" aria-labelledby="no-inventory-title">
-              <div className="report-empty">
-                {report.restock.businessDay.openedAt === null ? (
-                  <>
-                    <strong id="no-inventory-title">Business day not opened</strong>
-                    <span>
-                      No business day was opened for {formatBusinessDate(report.businessDate)} at{' '}
-                      {location}. There is no daily inventory report for this date.
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <strong id="no-inventory-title">
-                      Nothing was counted{report.hasSales === false && ' or sold'} on this day
-                    </strong>
-                    <span>
-                      The business day for {formatBusinessDate(report.businessDate)} at {location}{' '}
-                      was opened, but it has no counts{report.hasSales === false && ' and no sales'}.
-                    </span>
-                  </>
-                )}
-              </div>
-              <div className="report-scope-footer">
-                This report is read-only. To manage item configuration, use{' '}
-                <Link to="/inventory">Inventory settings</Link>.
-              </div>
-            </section>
+            <>
+              <section className="report-panel" aria-labelledby="no-inventory-title">
+                <div className="report-empty">
+                  {report.restock.businessDay.openedAt === null ? (
+                    <>
+                      <strong id="no-inventory-title">Business day not opened</strong>
+                      <span>
+                        No business day was opened for {formatBusinessDate(report.businessDate)} at{' '}
+                        {location}. There is no daily inventory report for this date.
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <strong id="no-inventory-title">
+                        Nothing was counted{report.hasSales === false && ' or sold'} on this day
+                      </strong>
+                      <span>
+                        The business day for {formatBusinessDate(report.businessDate)} at {location}{' '}
+                        was opened, but it has no counts{report.hasSales === false && ' and no sales'}.
+                      </span>
+                    </>
+                  )}
+                </div>
+                <div className="report-scope-footer">
+                  This report is read-only. To manage item configuration, use{' '}
+                  <Link to="/inventory">Inventory settings</Link>.
+                </div>
+              </section>
+              {report.restock.businessDay.openedAt !== null && (
+                <IngredientGuidePanel businessDate={report.businessDate} />
+              )}
+            </>
           ) : (
             <>
               <PackagingReconciliationTable
@@ -159,6 +165,7 @@ export function DailyInventoryReportPage() {
                 location={location}
               />
               <StockGapsPanel businessDate={report.businessDate} />
+              <IngredientGuidePanel businessDate={report.businessDate} />
               <RestockNeedsPanel
                 restock={report.restock}
                 businessDate={report.businessDate}

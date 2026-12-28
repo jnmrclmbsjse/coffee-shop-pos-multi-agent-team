@@ -1,0 +1,165 @@
+/* The owner's table of ingredients, on the daily inventory report. */
+
+.ingredient-guide {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.ingredient-guide h2,
+.ingredient-guide p {
+  margin: 0;
+}
+
+.ingredient-guide h2 {
+  font-size: 20px;
+}
+
+.ingredient-guide p {
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.ingredient-guide .ingredient-guide-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--danger);
+}
+
+.ingredient-guide table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ingredient-guide th,
+.ingredient-guide td {
+  padding: var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.ingredient-guide thead th {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.ingredient-guide-answer,
+.ingredient-guide-notes > div {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.ingredient-guide-answer small,
+.ingredient-guide-notes {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.ingredient-guide-gap {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.ingredient-guide-days summary {
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.ingredient-guide-strip {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.ingredient-guide-days summary > :last-child {
+  display: block;
+}
+
+.ingredient-guide-strip span {
+  width: 16px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  text-align: center;
+}
+
+.ingredient-guide-strip [data-mark='short'],
+.ingredient-guide-strip [data-mark='over'] {
+  background: var(--danger);
+  color: var(--surface);
+  font-weight: 700;
+}
+
+.ingredient-guide-days ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  font-size: 13px;
+  list-style: none;
+}
+
+.ingredient-guide-days li {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+}
+
+@media (max-width: 760px) {
+  .ingredient-guide {
+    padding: var(--space-4);
+  }
+
+  .ingredient-guide table,
+  .ingredient-guide tbody,
+  .ingredient-guide tbody tr,
+  .ingredient-guide tbody th {
+    display: block;
+    width: auto;
+  }
+
+  .ingredient-guide thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .ingredient-guide tbody tr {
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .ingredient-guide tbody th,
+  .ingredient-guide tbody td {
+    padding: var(--space-1) 0;
+    border: 0;
+  }
+
+  .ingredient-guide tbody th {
+    font-size: 15px;
+  }
+
+  .ingredient-guide tbody td {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+  }
+
+  .ingredient-guide tbody td::before {
+    content: attr(data-label);
+    color: var(--ink-soft);
+  }
+
+  .ingredient-guide tbody .ingredient-guide-notes:has(> div:empty) {
+    display: none;
+  }
+}

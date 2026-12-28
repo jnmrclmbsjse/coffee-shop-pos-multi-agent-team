@@ -28,7 +28,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { shopDate } from '../reporting/reporting.service';
 import type { SaveRecipeDto, SaveRecipeLineDto } from './recipes.dto';
 
-const ingredientSelect = {
+export const ingredientSelect = {
   id: true,
   name: true,
   active: true,
@@ -61,7 +61,7 @@ type LineRow = Omit<
 
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 
-function toIngredient(
+export function toIngredient(
   row: Prisma.InventoryItemGetPayload<{ select: typeof ingredientSelect }>,
 ): RecipeIngredient {
   const { cupProductVariants, lidProductVariants } = row._count;
@@ -213,8 +213,9 @@ export class RecipesService {
   async versionsOf(
     sizeIds: string[],
     { newestOnly = false } = {},
+    client: Pick<Prisma.TransactionClient, 'productVariant'> = this.prisma,
   ): Promise<Map<string, RecipeVersion[]>> {
-    const sizes = await this.prisma.productVariant.findMany({
+    const sizes = await client.productVariant.findMany({
       where: { id: { in: sizeIds }, recipeVersions: { some: {} } },
       select: {
         id: true,
