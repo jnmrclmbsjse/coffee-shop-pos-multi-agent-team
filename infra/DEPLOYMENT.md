@@ -113,7 +113,7 @@ Nothing sensitive is committed to git or stored on any laptop.
 | `/coffee-shop-pos/prod/SEED_ADMIN_USERNAME` / `SEED_ADMIN_PASSWORD` | first admin account (seed-only provisioning per ADR 0002) | operator-chosen, strong password |
 | `/coffee-shop-pos/prod/SEED_STAFF_USERNAME` / `SEED_STAFF_PASSWORD` / `SEED_STAFF_PIN` | first staff account | operator-chosen; **do not use the default PIN `0000`** |
 | `/coffee-shop-pos/prod/WEB_ORIGIN` | CORS allowlist (same-origin makes this moot, but the API still enforces it) | the site address, first in the list if there are several |
-| `/coffee-shop-pos/prod/ORIGIN_VERIFY_SECRET` | optional: the secret header between CloudFront and nginx (§7), 32 to 128 letters and digits | `openssl rand -hex 32`, stored only in SSM |
+| `/coffee-shop-pos/prod/ORIGIN_VERIFY_SECRET` | optional: the secret header between CloudFront and nginx (§7), 32 to 128 letters and digits | `openssl rand -hex 32`, kept in SSM. While CloudFront sends it, it is also in the CloudFront settings and, encrypted, in the Pulumi state |
 | `/coffee-shop-pos/prod/ORIGIN_VERIFY_ENFORCE` | optional: `on` or `off` (§7) | operator |
 | `AUTH_COOKIE_SECURE` | must be unset/true in prod (defaults secure unless explicitly `false`) | compose env, not a secret |
 | `AUTH_COOKIE_SAME_SITE` | `lax` (same-origin deploy) | compose env, not a secret |
@@ -461,9 +461,8 @@ secrets it needs. Account details are secrets. When a name changes from a
 variable to a secret:
 
 1. Create the secret with the same name and value.
-2. Test it: run Backup check, and at the next release Deploy. Do not run Infra
-   from `master` until the pull request for `infra/` is merged. Then run it with
-   `preview`.
+2. Test it: run Backup check, then Infra with `preview`, and at the next release
+   Deploy.
 3. Delete the old variable.
 
 What it does:
@@ -593,7 +592,55 @@ Before a deploy uses `enforce`, it checks that CloudFront sends the secret. If i
 does not, or if the site stops answering, the deploy goes back to what worked
 before, and the run fails at its last step. The release itself is live then.
 
-If the site refuses everyone, set `ORIGIN_VERIFY_ENFORCE` to `off` and deploy.
+If the site refuses everyone, set `ORIGIN_VERIFY_ENFORCE` to `off` and deploy. To
+accept every request at once, as root on the server:
+
+```bash
+cd /opt/coffee-shop-pos
+printf '%s\n' 'map "" $origin_check_result { default ""; }' 'map "" $origin_check_refuse { default 0; }' > deploy/nginx/origin-check.conf
+docker compose exec -T nginx nginx -s reload
+```
+
+To set up the secret, or to change it, work after closing and in this order:
+
+1. Set `ORIGIN_VERIFY_ENFORCE` to `off` if it exists, and deploy.
+2. In the AWS console, in **Systems Manager → Parameter Store** in the Singapore
+   region, save the output of `openssl rand -hex 32` as the `SecureString`
+   `/coffee-shop-pos/prod/ORIGIN_VERIFY_SECRET`.
+3. Give the repository secret `ORIGIN_VERIFY` the value `allow-read`, and run the
+   Infra workflow with `preview`, then `up`. This only lets the workflow read the
+   parameter.
+4. Change `ORIGIN_VERIFY` to `send-header`, and run `preview`, then `up` again.
+   It takes two runs, because a run cannot read what it only then allows.
+   CloudFront needs a few minutes to use the header everywhere.
+5. Deploy. The log on the server must say `origin_check=report` and
+   `origin_secret=matches`.
+6. Only after `origin_secret=matches`: set `ORIGIN_VERIFY_ENFORCE` to `on` (a
+   `String`), and deploy. The log on the server must say `origin_check=enforce`.
+
+To change a secret that CloudFront already sends, skip step 3.
+
+Keep the repository secret as long as the check is on. Without it, the next `up`
+removes the header, and nginx then refuses everyone. To stop using the header,
+set `ORIGIN_VERIFY_ENFORCE` to `off` and deploy first.
+
+**Change the infrastructure (owner only; agent may prepare the pull request).**
+Merging a change in `infra/` applies nothing. The first time, run it once without
+the `ORIGIN_VERIFY` secret, and read that plan with extra care: `protect` only
+guards the server, its address and the buckets fully from the second `up`. After
+closing:
+
+1. Run the **Infra** workflow with `preview`, and read the plan. The run stops by
+   itself when the plan would delete or replace the server, its address or a
+   bucket.
+2. Stop if the plan changes `userData` or `instanceType` of the server and you
+   did not ask for that: both restart it.
+3. Run it again with `up`.
+4. Open the site, sign in, and run the Uptime check and Backup check workflows.
+   Then deploy once, to see that the server still reaches AWS.
+
+To undo a change, revert its pull request and repeat these steps. Do not remove
+`protect` in `infra/` to get a plan through: move the database first.
 
 **Backups (run by themselves):** `deploy/backup-db.sh` dumps the database, reads
 the dump back in full, and uploads it to the backups bucket. That proves that the

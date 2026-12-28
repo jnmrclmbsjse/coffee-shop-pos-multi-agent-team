@@ -10,6 +10,7 @@
 # And these repository secrets (a variable also works for the first):
 #   AWS_INFRA_ROLE_ARN  githubInfraRoleArn output
 #   PULUMI_ACCESS_TOKEN  a Pulumi Cloud access token (app.pulumi.com/account/tokens)
+#   ORIGIN_VERIFY        optional, see infra/DEPLOYMENT.md §7 (origin check)
 name: Infra
 
 on:
@@ -24,6 +25,10 @@ on:
 permissions:
   contents: read
   id-token: write
+
+concurrency:
+  group: infra-production
+  cancel-in-progress: false
 
 jobs:
   pulumi:
@@ -48,16 +53,34 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
+      - run: npm test
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ secrets.AWS_INFRA_ROLE_ARN || vars.AWS_INFRA_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
+      # Without a command this only installs the Pulumi CLI. Both steps name the
+      # same version.
       - uses: pulumi/actions@8582a9e8cc630786854029b4e09281acd6794b58 # v6.6.1
         with:
+          pulumi-version: 3.283.0
+      - name: Refuse a plan that replaces the server or its data
+        env:
+          PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
+          ORIGIN_VERIFY: ${{ secrets.ORIGIN_VERIFY }}
+        run: |
+          set -euo pipefail
+          # The check needs to see the resources that stay the same too.
+          pulumi preview --stack prod --non-interactive --show-sames --json > "$RUNNER_TEMP/plan.json" ||
+            { jq -r '.diagnostics[]?.message // empty' "$RUNNER_TEMP/plan.json" >&2; exit 1; }
+          bash ../scripts/ci/check-infra-plan.sh "$RUNNER_TEMP/plan.json"
+      - uses: pulumi/actions@8582a9e8cc630786854029b4e09281acd6794b58 # v6.6.1
+        with:
+          pulumi-version: 3.283.0
           command: ${{ inputs.action }}
           stack-name: prod
           work-dir: infra
           suppress-outputs: true
         env:
           PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
+          ORIGIN_VERIFY: ${{ secrets.ORIGIN_VERIFY }}

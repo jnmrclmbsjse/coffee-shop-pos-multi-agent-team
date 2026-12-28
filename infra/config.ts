@@ -38,6 +38,17 @@ export const githubOidcSubjectPrefix = infraConfig.require("githubOidcSubjectPre
 // scoped to read/write only under this path — never broader.
 export const ssmParamPath = infraConfig.get("ssmParamPath") ?? "/coffee-shop-pos/prod";
 
+// "allow-read" lets the Infra workflow read the ORIGIN_VERIFY_SECRET parameter.
+// "send-header" also lets CloudFront send it to the server. The workflow cannot
+// read the parameter in the same run that allows it (infra/DEPLOYMENT.md §7).
+const originVerifySetting = process.env.ORIGIN_VERIFY ?? "";
+if (!["", "allow-read", "send-header"].includes(originVerifySetting)) {
+  throw new Error("ORIGIN_VERIFY must be allow-read, send-header or empty.");
+}
+export const originVerifyReadable = originVerifySetting !== "";
+export const originVerify = originVerifySetting === "send-header";
+export const originVerifyParameter = `${ssmParamPath}/ORIGIN_VERIFY_SECRET`;
+
 // WAF rate-based rule threshold: requests per 5-minute window per IP before
 // that IP is blocked. Tune down if abuse is observed (infra/DEPLOYMENT.md §9).
 export const wafRateLimitPerFiveMin = infraConfig.getNumber("wafRateLimit") ?? 1000;
