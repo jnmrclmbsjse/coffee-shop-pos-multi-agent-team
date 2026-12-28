@@ -1125,6 +1125,9 @@ describe('Take Order workspace', () => {
     const plus = () => screen.getByRole('button', { name: /^Increase/ });
     const minus = () => screen.getByRole('button', { name: /^Decrease/ });
     const charge = () => screen.getByRole('button', { name: /^Charge/ });
+    /** The new total shows just before the page knows that nothing is saving. */
+    const everythingIsSaved = () =>
+      waitFor(() => expect(charge()).not.toHaveAttribute('aria-busy'));
     const requestIds = (save: ReturnType<typeof vi.fn>) =>
       save.mock.calls.map((call) => (call.at(-1) as { requestId?: string }).requestId);
     const refusal = (status: number, reason: string | null, savedId: string | null = null) =>
@@ -1455,6 +1458,7 @@ describe('Take Order workspace', () => {
       mocks.incrementOrderLine.mockResolvedValue(twoLattes());
       await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
       await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+      await everythingIsSaved();
       leave();
       expect(confirm).toHaveBeenCalledTimes(1);
       confirm.mockRestore();
@@ -1507,6 +1511,7 @@ describe('Take Order workspace', () => {
         mocks.incrementOrderLine.mockResolvedValue(twoLattes());
         await userEvent.click(plus());
         await screen.findByRole('button', { name: 'Charge ₱300.00' });
+        await everythingIsSaved();
       }],
     ])('ReopenedPage_%s_SaysNothing', async (_when, change) => {
       await startOrder();
@@ -1526,6 +1531,7 @@ describe('Take Order workspace', () => {
 
       tap.release(twoLattes());
       await screen.findByRole('button', { name: 'Charge ₱300.00' });
+      await everythingIsSaved();
       leave();
       const unload = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(unload);
