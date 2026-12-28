@@ -21,6 +21,7 @@ import {
   ServiceType,
   TradingDayStatus,
 } from '@prisma/client';
+import { cupsDay } from '../alerts/cups-day';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   TradingDayService,
@@ -316,6 +317,15 @@ describeWithDatabase('Cups are counted first, against Postgres', () => {
   };
 
   const gapsOf = (day: OpenTradingDay) => gaps.getForDay(day);
+  /** The cup lines that the owner sees on the Dashboard. */
+  const alertOf = async (day: OpenTradingDay) => {
+    const alert = cupsDay(
+      { businessDate: '2024-06-01', counts: await gapsOf(day) },
+      new Set([cupId]),
+      true,
+    );
+    return { open: alert?.items ?? [], explained: alert?.explained ?? [] };
+  };
   const gapRow = async (
     day: OpenTradingDay,
     phase: 'open' | 'close' = 'close',
@@ -1632,6 +1642,332 @@ describeWithDatabase('Cups are counted first, against Postgres', () => {
       // Its number is out. Asking again is for a correction.
       await expect(refusal(showAgain(37))).resolves.toMatchObject({
         code: 'NEWER_COUNT_SAVED',
+      });
+    });
+
+    describe('when the day was opened again twice', () => {
+      const seeNumber = async (quantity: number, storage = 60) =>
+        expected.show({
+          phase: 'close',
+          reopeningId: (await counts.closingSheet()).countAgain!.reopeningId,
+          lines: [
+            { inventoryItemId: cupId, quantity, storageQuarters: pieces(storage) },
+          ],
+        });
+      /** 98 counted, opened again, and 90 entered to see the number. */
+      const seenAfterFirst = async () => {
+        const { day } = await reopenedDay();
+        await seeNumber(30);
+        return day;
+      };
+      const openAgain = async (day: OpenTradingDay) => {
+        await closeDay(day, at(0, '12:55'));
+        await reopenDay(day, at(0, '13:10'));
+      };
+
+      it('new count only after the first: it keeps the answer from there', async () => {
+        const day = await seenAfterFirst();
+        await saleAt(at(0, '12:40'), 1);
+        await countAgainAt(at(0, '12:50'), cups(37, 60));
+        await openAgain(day);
+        expect(await gapRow(day)).toMatchObject({
+          countedQty: 97,
+          expectedQty: 97,
+          gapQty: 0,
+          firstQty: 90,
+        });
+        expect((await counts.closingSheet()).countAgain).not.toBeNull();
+      });
+
+      it('new count only after the second: it has no answer from the first', async () => {
+        const day = await seenAfterFirst();
+        await openAgain(day);
+        await saleAt(at(0, '13:15'), 1);
+        await expect(seeNumber(37)).resolves.toMatchObject({
+          lines: [{ expectedQuantity: 97 }],
+        });
+        await countAgainAt(at(0, '13:20'), cups(37, 60));
+        expect(await gapRow(day)).toMatchObject({
+          countedQty: 97,
+          expectedQty: 97,
+          gapQty: 0,
+          firstQty: 97,
+        });
+        // The owner still hears of the number that was seen the first time.
+        await expect(gaps.getSeenWithoutCount(day)).resolves.toMatchObject([
+          { isCountAgain: true, items: [{ firstQty: 90, expectedQty: 98 }] },
+        ]);
+      });
+
+      it('new counts after both: each has its own answer', async () => {
+        const day = await seenAfterFirst();
+        await saleAt(at(0, '12:40'), 1);
+        await countAgainAt(at(0, '12:50'), cups(37, 60));
+        expect(await gapRow(day)).toMatchObject({ firstQty: 90, gapQty: 0 });
+        await openAgain(day);
+        await saleAt(at(0, '13:15'), 2);
+        await seeNumber(34);
+        await countAgainAt(at(0, '13:20'), cups(35, 60));
+        expect(await gapRow(day)).toMatchObject({
+          countedQty: 95,
+          expectedQty: 95,
+          gapQty: 0,
+          firstQty: 94,
+        });
+        await expect(gaps.getSeenWithoutCount(day)).resolves.toEqual([]);
+      });
+
+      it('refuses a count that was begun after the first, and says why', async () => {
+        const { day } = await reopenedDay();
+        const begun = await againInput(cups(37, 60));
+        await openAgain(day);
+        await expect(refusal(counts.submit(begun))).resolves.toEqual({
+          code: 'DAY_OPENED_AGAIN',
+          message:
+            'The day was closed and opened again. This count was not saved.',
+        });
+        expect(await closingCounts()).toHaveLength(1);
+      });
+    });
+
+    it('tells the till if the closing count is a new one or was corrected', async () => {
+      const facts = async () => {
+        const days = new TradingDayService(prisma, reconciliation);
+        jest.spyOn(days, 'findCurrentOpenDay').mockResolvedValue(openDay);
+        const { isCountedAgain, countAgain } = await days.getClosingSummary();
+        return [isCountedAgain, countAgain?.correctedSince ?? null];
+      };
+      const { day, first } = await reopenedDay();
+      await expect(facts()).resolves.toEqual([false, false]);
+      await counts.submit(countInput('close', cups(37), first.id));
+      await expect(facts()).resolves.toEqual([false, true]);
+      const again = await againInput(cups(37, 60));
+      await counts.submit(again);
+      await expect(facts()).resolves.toEqual([true, null]);
+      expect((await gapsOf(day)).map(({ isCountAgain }) => isCountAgain)).toEqual([
+        false,
+        true,
+      ]);
+    });
+
+    it('does not call the first closing count of a reopened day a new one', async () => {
+      const day = await startDay(0);
+      await countAt(at(0, '01:00'), 'open', cups(40, 60));
+      await closeDay(day, at(0, '12:10'));
+      await reopenDay(day, at(0, '12:30'));
+      await countAt(at(0, '12:40'), 'close', cups(40, 60));
+      const days = new TradingDayService(prisma, reconciliation);
+      jest.spyOn(days, 'findCurrentOpenDay').mockResolvedValue(openDay);
+      await expect(days.getClosingSummary()).resolves.toMatchObject({
+        isCountedAgain: false,
+        countAgain: null,
+      });
+    });
+
+    it('still takes a second count of a missed day that was never opened again', async () => {
+      await closeDay(await startDay(1), at(1, '12:00'));
+      await startDay(0);
+      await counts.submit(countInput('close', cups(38, 60)));
+      await counts.submit(countInput('close', cups(37, 60)));
+      expect(await closingCounts()).toMatchObject([
+        { correctsStockCountId: null, lines: [{ quantity: 38 }] },
+        { correctsStockCountId: null, lines: [{ quantity: 37 }] },
+      ]);
+    });
+
+    describe('a gap at the count that a later change explains', () => {
+      const open = (gapQty: number, atCount?: object) => ({
+        open: [
+          {
+            itemName: 'Cup',
+            size: null,
+            phase: 'close',
+            state: 'COUNTED',
+            gapQty,
+            ...(atCount && { atCount }),
+          },
+        ],
+        explained: [],
+      });
+      const explained = (
+        gapQty: number,
+        change: string | null,
+        isEarlierCount = false,
+        phase = 'close',
+      ) => ({
+        open: [],
+        explained: [
+          {
+            itemName: 'Cup',
+            size: null,
+            phase,
+            atCount: { gapQty, isEarlierCount },
+            change,
+          },
+        ],
+      });
+
+      it('stays for the owner after a sale was entered, right or not', async () => {
+        const { day } = await reopenedDay(at(0, '23:00'), cups(37, 60));
+        await expect(alertOf(day)).resolves.toEqual(open(-1));
+        await saleAt(at(0, '23:05'), 1);
+        await expect(alertOf(day)).resolves.toEqual(explained(-1, 'SALE_ENTERED'));
+        await closeDay(day, at(0, '23:10'));
+        await expect(alertOf(day)).resolves.toEqual(explained(-1, 'SALE_ENTERED'));
+      });
+
+      it('stays after more wastage was entered', async () => {
+        const day = await startDay(0);
+        await countAt(at(0, '01:00'), 'open', cups(40, 60));
+        const wastage = await moveAt(
+          at(0, '06:00'),
+          1,
+          undefined,
+          MovementType.WASTAGE,
+        );
+        await countAt(at(0, '12:00'), 'close', cups(38, 60));
+        await closeDay(day, at(0, '12:10'));
+        await expect(alertOf(day)).resolves.toEqual(open(-1));
+        await reopenDay(day, at(0, '12:30'));
+        await moveAt(at(0, '12:40'), 2, wastage.id, MovementType.WASTAGE);
+        await expect(alertOf(day)).resolves.toEqual(explained(-1, 'WASTAGE'));
+      });
+
+      it.each([
+        ['opened again', true],
+        ['never opened again', false],
+      ])('stays after a delivery was changed on a day that was %s', async (_, again) => {
+        const day = await startDay(0);
+        await countAt(at(0, '01:00'), 'open', cups(40, 60));
+        const delivery = await moveAt(at(0, '06:00'), 50);
+        await countAt(at(0, '12:00'), 'close', cups(39, 110));
+        await expect(alertOf(day)).resolves.toEqual(open(-1));
+        if (again) {
+          await closeDay(day, at(0, '12:10'));
+          await reopenDay(day, at(0, '12:30'));
+        }
+        await moveAt(at(0, '12:40'), 49, delivery.id);
+        await expect(alertOf(day)).resolves.toEqual(explained(-1, 'DELIVERY'));
+        await closeDay(day, at(0, '12:50'));
+        await expect(alertOf(day)).resolves.toEqual(explained(-1, 'DELIVERY'));
+      });
+
+      it('names a sale that was voided, and nothing when two kinds changed', async () => {
+        const day = await startDay(0);
+        await countAt(at(0, '01:00'), 'open', cups(40, 60));
+        const delivery = await moveAt(at(0, '04:00'), 50);
+        const sale = await saleAt(at(0, '05:00'), 2);
+        // 100 + 50 - 2 = 148, and 150 were counted.
+        await countAt(at(0, '12:00'), 'close', cups(40, 110));
+        await expect(alertOf(day)).resolves.toEqual(open(2));
+        await saleAt(at(0, '12:10'), 2, sale);
+        await expect(alertOf(day)).resolves.toEqual(explained(2, 'SALE_VOIDED'));
+
+        await moveAt(at(0, '12:20'), 49, delivery.id);
+        await expect(alertOf(day)).resolves.toEqual(
+          open(1, { gapQty: 2, isEarlierCount: false }),
+        );
+      });
+
+      it('names no change when sales and wastage changed together', async () => {
+        const day = await startDay(0);
+        await countAt(at(0, '01:00'), 'open', cups(40, 60));
+        const wastage = await moveAt(
+          at(0, '06:00'),
+          1,
+          undefined,
+          MovementType.WASTAGE,
+        );
+        await countAt(at(0, '12:00'), 'close', cups(37, 60));
+        await closeDay(day, at(0, '12:10'));
+        await reopenDay(day, at(0, '23:00'));
+        await moveAt(at(0, '23:01'), 2, wastage.id, MovementType.WASTAGE);
+        await expect(alertOf(day)).resolves.toEqual(
+          open(-1, { gapQty: -2, isEarlierCount: false }),
+        );
+        await saleAt(at(0, '23:05'), 1);
+        await expect(alertOf(day)).resolves.toEqual(explained(-2, null));
+      });
+
+      it('names the change also after the count was corrected', async () => {
+        const { day, first } = await reopenedDay(at(0, '23:00'), cups(36, 60));
+        await saleAt(at(0, '23:05'), 1);
+        await counts.submit(countInput('close', cups(37), first.id));
+        expect(await gapRow(day)).toMatchObject({
+          countedQty: 97,
+          expectedQty: 98,
+          gapQty: -1,
+          laterExpectedQty: 97,
+        });
+        await expect(alertOf(day)).resolves.toEqual(explained(-1, 'SALE_ENTERED'));
+      });
+
+      it('stays when staff send the same number again as a correction', async () => {
+        const day = await startDay(0);
+        await countAt(at(0, '01:00'), 'open', cups(40, 60));
+        const delivery = await moveAt(at(0, '06:00'), 50);
+        const first = await countAt(
+          at(0, '12:00'),
+          'close',
+          cups(39, 110, { gapReason: StockGapReason.UNKNOWN }),
+        );
+        await moveAt(at(0, '12:40'), 49, delivery.id);
+        await counts.submit(countInput('close', cups(39, 110), first.id));
+        expect(await gapRow(day)).toMatchObject({
+          gapQty: -1,
+          reason: StockGapReason.UNKNOWN,
+        });
+        await expect(alertOf(day)).resolves.toEqual(explained(-1, 'DELIVERY'));
+      });
+
+      it('goes when staff correct a number that they counted wrong', async () => {
+        const { day, first } = await reopenedDay(undefined, cups(37, 60));
+        await counts.submit(countInput('close', cups(38), first.id));
+        await expect(alertOf(day)).resolves.toEqual({ open: [], explained: [] });
+      });
+
+      it('stays for an opening count', async () => {
+        const first = await startDay(0);
+        await countAt(at(0, '12:00'), 'close', cups(40, 60));
+        await closeDay(first, at(0, '12:10'));
+        const day = await startDay(1);
+        const delivery = await moveAt(at(1, '07:30'), 50);
+        await countAt(at(1, '08:00'), 'open', cups(48, 100));
+        await moveAt(at(1, '09:00'), 48, delivery.id);
+        await countAt(at(1, '12:00'), 'close', cups(48, 100));
+        await expect(alertOf(day)).resolves.toEqual(
+          explained(-2, 'DELIVERY', false, 'open'),
+        );
+      });
+
+      it('stays when a new count has no gap', async () => {
+        // 95 of 98, then 3 are entered as wastage before the new count.
+        const { day } = await reopenedDay(at(0, '12:30'), cups(35, 60));
+        await expect(alertOf(day)).resolves.toEqual(open(-3));
+        await moveAt(at(0, '12:35'), 3, undefined, MovementType.WASTAGE);
+        await countAgainAt(at(0, '12:50'), cups(35, 60));
+        expect(await gapRow(day)).toMatchObject({
+          countedQty: 95,
+          expectedQty: 95,
+          gapQty: 0,
+          earlierCountGapQty: -3,
+        });
+        await expect(alertOf(day)).resolves.toEqual(explained(-3, null, true));
+      });
+
+      it('leaves the owner the gap that is left', async () => {
+        const { day } = await reopenedDay(at(0, '23:00'), cups(35, 60));
+        await saleAt(at(0, '23:05'), 1);
+        await expect(alertOf(day)).resolves.toEqual(
+          open(-2, { gapQty: -3, isEarlierCount: false }),
+        );
+      });
+
+      it('keeps a gap that a later change made or left larger as it was', async () => {
+        const { day } = await reopenedDay(at(0, '23:00'));
+        await expect(alertOf(day)).resolves.toEqual({ open: [], explained: [] });
+        await saleAt(at(0, '23:05'), 1);
+        await expect(alertOf(day)).resolves.toEqual(open(1));
       });
     });
 

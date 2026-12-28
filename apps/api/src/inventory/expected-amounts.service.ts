@@ -48,13 +48,13 @@ export async function firstShown(
     storageQuarters: true,
     shownAt: true,
   } as const;
-  const dayReopeningId =
+  const reopening =
     phase === StockCountPhase.CLOSE
       ? await reopeningCountedAfter(client, day, cutOffAt)
       : null;
-  const shown = dayReopeningId
+  const shown = reopening
     ? await client.shownCountAgainAmount.findMany({
-        where: { dayReopeningId },
+        where: { dayReopeningId: reopening.id },
         select,
       })
     : await client.shownExpectedAmount.findMany({

@@ -858,6 +858,8 @@ export interface CountAgain {
   reopeningId: string;
   /** A later day was opened already, so a new count is refused. */
   laterBusinessDate: string | null;
+  /** The closing count was corrected after the day was opened again. */
+  correctedSince?: boolean;
 }
 
 export interface SubmitStockCountLineInput {
@@ -914,7 +916,8 @@ export interface SubmitStockCountInput {
   // Absent for a first count.
   correctsStockCountId?: string | null;
   // Set by "Count again": the reopening on the count sheet. When someone saved a
-  // newer closing count since, nothing is saved: 409 NEWER_COUNT_SAVED.
+  // newer closing count since, nothing is saved: 409 NEWER_COUNT_SAVED. When the
+  // day was closed and opened once more: 409 DAY_OPENED_AGAIN.
   reopeningId?: string;
   lines: SubmitStockCountLineInput[];
 }
@@ -1081,6 +1084,13 @@ export interface PackagingReconciliationRow {
   varianceQty: number | null;
 }
 
+/** What was entered, changed or voided after a count (ADR 0035). */
+export type LaterStockChange =
+  | 'SALE_ENTERED'
+  | 'SALE_VOIDED'
+  | 'DELIVERY'
+  | 'WASTAGE';
+
 /** One cup or lid in one count, for the owner (ADR 0035). */
 export interface StockGapRow {
   inventoryItemId: string;
@@ -1106,12 +1116,18 @@ export interface StockGapRow {
   firstSeenAt: string | null;
   // Set when a sale or a delivery of the day was corrected after the count.
   laterExpectedQty: number | null;
+  // Set when only this explains `laterExpectedQty`.
+  laterChange?: LaterStockChange | null;
+  // The largest gap of a count that a new count of the same day replaced.
+  earlierCountGapQty?: number | null;
 }
 
 export interface StockGapCount {
   phase: StockCountPhase;
   submittedByNameSnapshot: string;
   recordedAt: string;
+  // The day was opened again after an earlier closing count.
+  isCountAgain?: boolean;
   rows: StockGapRow[];
 }
 

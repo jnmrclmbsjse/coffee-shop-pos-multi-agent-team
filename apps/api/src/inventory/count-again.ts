@@ -20,7 +20,7 @@ const closingCounts = ({ locationId, businessDate }: Day) => ({
   phase: StockCountPhase.CLOSE,
 });
 
-const firstReopeningBetween = (
+const newestReopeningBetween = (
   client: Client,
   day: Day,
   after: Date | null,
@@ -31,34 +31,28 @@ const firstReopeningBetween = (
       tradingDayId: day.id,
       reopenedAt: { lt: before, ...(after && { gt: after }) },
     },
-    orderBy: { reopenedAt: 'asc' },
-    select: { id: true },
+    orderBy: { reopenedAt: 'desc' },
+    select: { id: true, reopenedAt: true },
   });
 
 /**
- * The reopening that makes a closing count of this time a new count (ADR 0030).
- * Null when no closing count was there before the day was opened again.
+ * The newest reopening before a closing count of this time, when it makes that
+ * count a new one (ADR 0030). Null when no closing count was there before it.
  */
 export async function reopeningCountedAfter(
   client: Client,
   day: Day,
   cutOffAt: Date,
-): Promise<string | null> {
+): Promise<{ id: string; reopenedAt: Date } | null> {
   // An ordinary day needs only this question.
-  if (!(await firstReopeningBetween(client, day, null, cutOffAt))) return null;
+  if (!(await newestReopeningBetween(client, day, null, cutOffAt))) return null;
   const earlier = await client.stockCount.findFirst({
     where: { ...closingCounts(day), cutOffAt: { lt: cutOffAt } },
     orderBy: { cutOffAt: 'desc' },
     select: { cutOffAt: true },
   });
   if (earlier === null) return null;
-  const reopening = await firstReopeningBetween(
-    client,
-    day,
-    earlier.cutOffAt,
-    cutOffAt,
-  );
-  return reopening?.id ?? null;
+  return newestReopeningBetween(client, day, earlier.cutOffAt, cutOffAt);
 }
 
 const nextDayOf = (client: Client, { locationId, businessDate }: Day) =>
@@ -73,12 +67,23 @@ export async function countAgainNow(
   client: Client,
   day: Day,
 ): Promise<CountAgain | null> {
-  const reopeningId = await reopeningCountedAfter(client, day, new Date());
-  if (reopeningId === null) return null;
-  const nextDay = await nextDayOf(client, day);
+  const reopening = await reopeningCountedAfter(client, day, new Date());
+  if (reopening === null) return null;
+  const [nextDay, correction] = await Promise.all([
+    nextDayOf(client, day),
+    client.stockCount.findFirst({
+      where: {
+        ...closingCounts(day),
+        correctsStockCountId: { not: null },
+        recordedAt: { gt: reopening.reopenedAt },
+      },
+      select: { id: true },
+    }),
+  ]);
   return {
-    reopeningId,
+    reopeningId: reopening.id,
     laterBusinessDate: nextDay?.businessDate.toISOString().slice(0, 10) ?? null,
+    correctedSince: correction !== null,
   };
 }
 
@@ -105,19 +110,34 @@ export async function requireCountAgain(
 ): Promise<void> {
   await refuseAfterLaterDay(client, day);
   const current = await reopeningCountedAfter(client, day, new Date());
-  if (current !== reopeningId) throw newerCountSaved();
+  if (current === null) throw newerCountSaved();
+  if (current.id !== reopeningId) {
+    throw new ConflictException({
+      code: 'DAY_OPENED_AGAIN',
+      message:
+        'The day was closed and opened again. This count was not saved.',
+    });
+  }
 }
 
-/** For a page that does not know that the day already has a closing count. */
+/**
+ * For a page that does not know that a reopened day already has a closing count.
+ * A missed day that is opened late can still be counted twice.
+ */
 export async function refuseSecondCountAfterLaterDay(
   client: Client,
   day: Day,
 ): Promise<void> {
-  const saved = await client.stockCount.findFirst({
-    where: closingCounts(day),
-    select: { id: true },
-  });
-  if (saved !== null) await refuseAfterLaterDay(client, day);
+  const [reopening, saved] = await Promise.all([
+    newestReopeningBetween(client, day, null, new Date()),
+    client.stockCount.findFirst({
+      where: closingCounts(day),
+      select: { id: true },
+    }),
+  ]);
+  if (reopening !== null && saved !== null) {
+    await refuseAfterLaterDay(client, day);
+  }
 }
 
 /** A correction of a count that a new count has replaced since. */
@@ -133,7 +153,7 @@ export async function refuseCorrectionOfReplaced(
   });
   if (
     newest !== null &&
-    (await firstReopeningBetween(client, day, cutOffAt, newest.cutOffAt))
+    (await newestReopeningBetween(client, day, cutOffAt, newest.cutOffAt))
   ) {
     throw newerCountSaved();
   }

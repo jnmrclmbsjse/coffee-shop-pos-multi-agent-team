@@ -55,6 +55,8 @@ export type TradingDayClosingSummaryWithReopening = TradingDayClosingSummary & {
   closingCountCutOffAt: string | null;
   /** As on the closing count sheet. Missing from a server older than the page. */
   countAgain?: CountAgain | null;
+  /** The closing count is a new one, from after a reopening. */
+  isCountedAgain?: boolean;
 };
 
 export type CloseBusinessDayInputWithScreen = CloseBusinessDayInput & {

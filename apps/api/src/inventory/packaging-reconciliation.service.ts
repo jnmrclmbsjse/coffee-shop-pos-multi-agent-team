@@ -6,6 +6,7 @@ import {
   toStockParts,
 } from '@coffee-shop/shared';
 import type {
+  LaterStockChange,
   PackagingReconciliationRow,
   StockPlacesCount,
 } from '@coffee-shop/shared';
@@ -120,6 +121,55 @@ export class PackagingReconciliationService {
     itemIds: string[],
     client: PackagingReconciliationClient = this.prisma,
   ): Promise<Map<string, number | null>> {
+    const figures = await this.figuresAt(tradingDay, count, itemIds, client);
+    return new Map(
+      itemIds.map((id) => [id, figures.get(id)?.expectedQty ?? null]),
+    );
+  }
+
+  /**
+   * What moved the expected number of a count after it was saved. An item is left
+   * out when that is not one kind of entry, or when the figures of then do not
+   * give the number that the count saved.
+   */
+  async getLaterChanges(
+    tradingDay: PackagingReconciliationTradingDay,
+    count: { phase: StockCountPhase; cutOffAt: Date; recordedAt: Date },
+    moved: Map<string, { savedQty: number; nowQty: number }>,
+  ): Promise<Map<string, LaterStockChange>> {
+    const itemIds = [...moved.keys()];
+    const [then, now] = await Promise.all(
+      [count.recordedAt, undefined].map((knownAt) =>
+        this.figuresAt(tradingDay, count, itemIds, this.prisma, knownAt),
+      ),
+    );
+    const changes = new Map<string, LaterStockChange>();
+    for (const [id, { savedQty, nowQty }] of moved) {
+      const before = then!.get(id);
+      const after = now!.get(id);
+      if (before?.expectedQty !== savedQty || after?.expectedQty !== nowQty) {
+        continue;
+      }
+      const sold = after.soldQty - before.soldQty;
+      const kinds = [
+        sold > 0 && 'SALE_ENTERED',
+        sold < 0 && 'SALE_VOIDED',
+        after.deliveriesQty !== before.deliveriesQty && 'DELIVERY',
+        after.wastageQty !== before.wastageQty && 'WASTAGE',
+      ].filter((kind) => kind !== false) as LaterStockChange[];
+      if (kinds.length === 1) changes.set(id, kinds[0]!);
+    }
+    return changes;
+  }
+
+  /** An item without a starting point is left out. */
+  private async figuresAt(
+    tradingDay: PackagingReconciliationTradingDay,
+    count: { phase: StockCountPhase; cutOffAt: Date },
+    itemIds: string[],
+    client: PackagingReconciliationClient,
+    knownAt?: Date,
+  ): Promise<Map<string, StockChanges & { expectedQty: number | null }>> {
     if (itemIds.length === 0) return new Map();
     const { locationId, businessDate } = tradingDay;
     const openings =
@@ -141,16 +191,12 @@ export class PackagingReconciliationService {
       starts,
       count.cutOffAt,
       client,
+      knownAt,
     );
     return new Map(
-      itemIds.map((id) => {
-        const start = starts.get(id);
-        return [
-          id,
-          start === undefined
-            ? null
-            : expectedPieces(start.qty, changes.get(id)!),
-        ];
+      [...starts].map(([id, { qty }]) => {
+        const change = changes.get(id)!;
+        return [id, { ...change, expectedQty: expectedPieces(qty, change) }];
       }),
     );
   }
@@ -408,6 +454,7 @@ export class PackagingReconciliationService {
     starts: Map<string, StartingPoint>,
     endsAt: Date | null,
     client: PackagingReconciliationClient,
+    knownAt?: Date,
   ): Promise<Map<string, StockChanges>> {
     // Items counted in the same count share one start.
     const groups = new Map<number, { start: StartingPoint; ids: string[] }>();
@@ -423,6 +470,7 @@ export class PackagingReconciliationService {
       const changesAfter = await readStockChanges(client, {
         tradingDay,
         starts: [start],
+        knownAt,
         saleLines: {
           OR: [
             { productVariant: { cupInventoryItemId: { in: ids } } },
