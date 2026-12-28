@@ -303,18 +303,31 @@ test('PaymentReplyLost_WithSplit_ShowsTheWholeWarning', async ({ page }) => {
   ]);
 });
 
+/**
+ * Loses the next payment and every read of an order, until the returned
+ * function is called. Both stops start before the payment: Playwright turns its
+ * request handling off in the background after the last one-time stop, and a
+ * stop that is added at that moment is lost.
+ */
+async function loseThePayment(page: Page): Promise<() => Promise<void>> {
+  const orderRead = /\/orders\/[0-9a-f-]{36}$/;
+  await page.route(orderRead, (route) => route.abort());
+  await page.route('**/complete', (route) => route.abort(), { times: 1 });
+  return () => page.unroute(orderRead);
+}
+
 test('MaybePaid_AfterAnotherScreen_StaysUntilSignOut', async ({ page }) => {
   await add(page, 0, '12oz');
   await order(page).getByRole('button', { name: /^Charge ₱[1-9]/ }).tap();
-  await page.route('**/complete', (route) => route.abort(), { times: 1 });
+  const allowReads = await loseThePayment(page);
   await page.getByRole('button', { name: 'Complete cash payment' }).tap();
   await expect(page.getByRole('alert')).toContainText('It will not charge twice.');
-  await page.route(/\/orders\/[0-9a-f-]{36}$/, (route) => route.abort(), { times: 1 });
   await page.getByRole('button', { name: 'Cancel' }).tap();
   const warning = page.getByText(
     /^Order #1 of \w{3} \d{1,2} \w{3} may already be paid/,
   );
   await expect(warning).toBeVisible();
+  await allowReads();
 
   await page.getByRole('link', { name: 'Order History', exact: true }).tap();
   await expect(page).toHaveURL(/\/pos\/orders/);
@@ -344,12 +357,12 @@ for (const [name, viewport] of [
     for (const count of [1, 2]) {
       await add(page, 0, '12oz');
       await order(page).getByRole('button', { name: /^Charge ₱[1-9]/ }).tap();
-      await page.route('**/complete', (route) => route.abort(), { times: 1 });
+      const allowReads = await loseThePayment(page);
       await page.getByRole('button', { name: 'Complete cash payment' }).tap();
       await expect(page.getByRole('dialog').getByRole('alert')).toContainText('It will not charge twice.');
-      await page.route(/\/orders\/[0-9a-f-]{36}$/, (route) => route.abort(), { times: 1 });
       await page.getByRole('button', { name: 'Cancel' }).tap();
       await expect(warnings).toHaveCount(count);
+      await allowReads();
 
       const amount = order(page).locator('.is-due');
       const before = await amount.textContent();
