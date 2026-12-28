@@ -7,7 +7,7 @@ import {
   type StaffMember,
   type StaffCommissionRate,
 } from '@coffee-shop/shared';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { shopDate } from '../reporting/format';
 import { currencyToCents, formatCommissionRate } from '../compensation/money';
 import {
@@ -197,16 +197,22 @@ export function EmploymentDetailsDialog({
     if (loaded) document.getElementById('employment-employmentType')?.focus();
   }, [loaded]);
 
+  /** Numbers the person has changed or removed by now, for a late Show. */
+  const touchedIds = useRef<(keyof StaffGovernmentIds)[]>([]);
+  touchedIds.current = [...changing, ...removingIds];
+
   async function reveal(key: keyof StaffGovernmentIds) {
+    const focused = document.activeElement;
     try {
       const value = await revealStaffGovernmentIds(member.id);
       // A number typed before Show stays as typed.
       setIds((typed) => ({
         ...value,
-        ...Object.fromEntries([...changing].map((id) => [id, typed[id]])),
+        ...Object.fromEntries(touchedIds.current.map((id) => [id, typed[id]])),
       }));
       setRevealed(true);
-      focusField(key);
+      // Someone who went on to another field keeps it.
+      if (document.activeElement === focused) focusField(key);
     } catch {
       setError('Government IDs could not be revealed.');
     }

@@ -169,6 +169,7 @@ function DialogWindow({
   const bodyRef = useRef<HTMLDivElement>(null);
   /** Where focus was in the body before a save locked it. */
   const lockedRef = useRef<HTMLElement | null>(null);
+  const wasBusyRef = useRef(false);
   const escapeRef = useRef(() => undefined as void);
 
   useEffect(() => {
@@ -191,6 +192,7 @@ function DialogWindow({
   useLayoutEffect(() => {
     const active = document.activeElement as HTMLElement | null;
     if (busy) {
+      wasBusyRef.current = true;
       if (!bodyRef.current?.contains(active)) return;
       lockedRef.current = active;
       windowRef.current?.focus({ preventScroll: true });
@@ -198,13 +200,16 @@ function DialogWindow({
     }
     const locked = lockedRef.current;
     lockedRef.current = null;
-    if (!locked || (active !== windowRef.current && active !== document.body))
-      return;
+    if (!wasBusyRef.current) return;
+    wasBusyRef.current = false;
+    if (active !== document.body && !windowRef.current?.contains(active)) return;
     // A field refused by the server could not take focus while it was locked.
     const refused = bodyRef.current?.querySelector<HTMLElement>(
       '[aria-invalid="true"]',
     );
-    (refused ?? locked).focus();
+    if (refused) refused.focus();
+    else if (active === windowRef.current || active === document.body)
+      locked?.focus();
   }, [busy]);
 
   useEffect(() => {

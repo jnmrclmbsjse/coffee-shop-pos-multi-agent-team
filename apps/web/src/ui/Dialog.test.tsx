@@ -223,6 +223,43 @@ describe('Dialog', () => {
     expect(input).toHaveFocus();
   });
 
+  it('Dialog_RefusedAfterTheSaveButton_FocusesTheRefusedField', async () => {
+    function Saving() {
+      const [step, setStep] = useState<'edit' | 'saving' | 'refused'>('edit');
+      return (
+        <>
+          <Dialog
+            title="Edit shift"
+            busy={step === 'saving'}
+            onClose={() => undefined}
+            onSubmit={(event) => {
+              event.preventDefault();
+              setStep('saving');
+            }}
+            actions={
+              <Button kind="primary" type="submit" busy={step === 'saving'}>
+                Save
+              </Button>
+            }
+          >
+            <Field label="Start">{(control) => <input {...control} />}</Field>
+            <Field
+              label="End"
+              error={step === 'refused' ? 'Choose a later time.' : undefined}
+            >
+              {(control) => <input {...control} />}
+            </Field>
+          </Dialog>
+          <output onClick={() => setStep('refused')}>server</output>
+        </>
+      );
+    }
+    render(<Saving />);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByText('server'));
+    expect(screen.getByLabelText('End')).toHaveFocus();
+  });
+
   it('Dialog_WhenEscIsHeld_ClosesOnlyTheTopWindow', async () => {
     function Two() {
       const [open, setOpen] = useState(2);

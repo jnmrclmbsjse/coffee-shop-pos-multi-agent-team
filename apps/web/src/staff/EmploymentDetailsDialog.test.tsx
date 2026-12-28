@@ -3,7 +3,7 @@ import {
   type StaffEmploymentDetails,
   type StaffMember,
 } from '@coffee-shop/shared';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EmploymentDetailsDialog } from './EmploymentDetailsDialog';
@@ -139,6 +139,33 @@ describe('EmploymentDetailsDialog', () => {
       await press('Show SSS number');
       await userEvent.clear(await screen.findByDisplayValue('1234567890'));
       expect(await save()).not.toHaveProperty('sssNumber');
+    });
+
+    it('GovernmentId_WhenShownLate_KeepsWhatWasDoneSince', async () => {
+      let answer!: (value: unknown) => void;
+      api.reveal.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const save = await openWindow();
+      await press('Show SSS number');
+      await press('Change SSS number');
+      const field = screen.getByLabelText('SSS number');
+      await userEvent.type(field, '0987654321');
+      const phone = screen.getByLabelText('Contact number');
+      await userEvent.click(phone);
+
+      await act(async () =>
+        answer({
+          sssNumber: '1234567890',
+          philhealthNumber: null,
+          pagibigNumber: null,
+          tinNumber: null,
+        }),
+      );
+      await act(
+        () => new Promise((resolve) => requestAnimationFrame(() => resolve())),
+      );
+      expect(field).toHaveValue('0987654321');
+      expect(phone).toHaveFocus();
+      expect(await save()).toHaveProperty('sssNumber', '0987654321');
     });
 
     it('GovernmentId_WhenTyped_IsSent', async () => {
