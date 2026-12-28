@@ -13,6 +13,7 @@ import { InventoryModule } from './inventory/inventory.module';
 import { JournalModule } from './journal/journal.module';
 import { OrdersModule } from './orders/orders.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { RecipesModule } from './recipes/recipes.module';
 import { ReportingModule } from './reporting/reporting.module';
 import { SalesModule } from './sales/sales.module';
 import { StaffModule } from './staff/staff.module';
@@ -35,6 +36,7 @@ import { SchedulingModule } from './scheduling/scheduling.module';
     InventoryModule,
     JournalModule,
     OrdersModule,
+    RecipesModule,
     ReportingModule,
     SalesModule,
     StaffModule,

@@ -167,6 +167,19 @@ describe('Route access', () => {
     expect(history?.roles).toEqual([Role.ADMIN]);
   });
 
+  it('keeps the recipes for administrators', () => {
+    expect(
+      routes
+        .filter(({ route }) => route.includes(' /recipes'))
+        .map(({ route, roles }) => [route, roles]),
+    ).toEqual([
+      ['GET /recipes/ingredients', [Role.ADMIN]],
+      ['GET /recipes/products', [Role.ADMIN]],
+      ['GET /recipes/products/:productId', [Role.ADMIN]],
+      ['POST /recipes/products/:productId', [Role.ADMIN]],
+    ]);
+  });
+
   it('keeps every owner alert for administrators', () => {
     expect(
       routes

@@ -1,0 +1,336 @@
+/* The recipe of a product, and the recipe filters of the product list. */
+
+.recipe-section {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  scroll-margin-top: var(--space-4);
+}
+
+.recipe-section h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.recipe-section p {
+  margin: 0;
+}
+
+.recipe-head,
+.recipe-actions,
+.recipe-save,
+.recipe-removed,
+.recipe-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.recipe-head {
+  justify-content: space-between;
+}
+
+.recipe-head p {
+  color: var(--ink-soft);
+  font-weight: 650;
+}
+
+.recipe-quiet,
+.recipe-section .recipe-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.recipe-quiet .ui-button {
+  margin-top: var(--space-2);
+}
+
+.recipe-empty {
+  padding: var(--space-4);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.recipe-empty p {
+  color: var(--muted);
+}
+
+/* One line for each ingredient, and a column for each size. */
+
+.recipe-columns,
+.recipe-row {
+  display: grid;
+  grid-template-columns:
+    minmax(100px, 1fr)
+    repeat(var(--recipe-sizes), minmax(196px, 240px))
+    96px;
+  align-items: start;
+  gap: var(--space-3);
+}
+
+.recipe-columns {
+  color: var(--ink-soft);
+  font-size: var(--ui-label-text);
+  font-weight: 650;
+}
+
+.recipe-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recipe-row {
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border);
+}
+
+.recipe-row-name {
+  min-width: 0;
+  min-height: var(--touch-min);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.recipe-cell {
+  min-width: 0;
+}
+
+.recipe-section:not(.is-stacked) .recipe-cell-size {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.recipe-section:not(.is-stacked) .recipe-cell {
+  position: relative;
+}
+
+.recipe-cell-size {
+  color: var(--ink-soft);
+  font-size: var(--ui-label-text);
+  font-weight: 650;
+}
+
+.recipe-cell-controls {
+  display: grid;
+  grid-template-columns: minmax(72px, 96px) 20px auto;
+  align-items: center;
+  justify-content: start;
+  gap: var(--space-2);
+}
+
+.recipe-cell-controls .ui-control {
+  text-align: right;
+}
+
+.recipe-cell-controls .is-missing:not([aria-invalid='true'], :disabled) {
+  border-color: var(--warn-border);
+  background: var(--warn-surface);
+}
+
+.recipe-cell-controls .is-missing::placeholder {
+  color: var(--warn-ink);
+  opacity: 1;
+}
+
+.recipe-not-used,
+.recipe-pick {
+  min-height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.recipe-not-used {
+  color: var(--ink-soft);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.recipe-not-used input,
+.recipe-pick input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.recipe-size-link {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  color: var(--focus);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.recipe-copied {
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+}
+
+.recipe-start {
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.recipe-missing {
+  padding: var(--space-3);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius-sm);
+  color: var(--warn-ink);
+  background: var(--warn-surface);
+  font-size: 14px;
+}
+
+.recipe-save {
+  margin-left: auto;
+}
+
+.recipe-message .catalog-notice {
+  margin: 0;
+}
+
+.recipe-message .ui-button {
+  margin-top: var(--space-2);
+  white-space: normal;
+}
+
+/* Windows */
+
+.recipe-pick-list {
+  max-height: 46dvh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recipe-pick-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.recipe-pick {
+  padding: 0 var(--space-2);
+}
+
+.recipe-pick > span {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.recipe-pick small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.recipe-pick.is-blocked {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* Product list */
+
+.recipe-filters {
+  padding: var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.recipe-filter[aria-pressed='true'] {
+  border-color: var(--accent-pressed);
+  color: var(--focus);
+  background: var(--success-surface);
+}
+
+/* The name on its own line: on a smaller screen, and for more than three
+   sizes. */
+
+.recipe-section.is-stacked .recipe-columns {
+  display: none;
+}
+
+.recipe-section.is-stacked .recipe-row {
+  position: relative;
+  grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
+}
+
+.recipe-section.is-stacked .recipe-row-name {
+  grid-column: 1 / -1;
+  margin-right: 104px;
+}
+
+.recipe-section.is-stacked .recipe-remove {
+  position: absolute;
+  top: var(--space-2);
+  right: 0;
+}
+
+@media (max-width: 1179px) {
+  .recipe-columns {
+    display: none;
+  }
+
+  .recipe-row {
+    position: relative;
+    grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
+  }
+
+  .recipe-row-name {
+    grid-column: 1 / -1;
+    margin-right: 104px;
+  }
+
+  .recipe-remove {
+    position: absolute;
+    top: var(--space-2);
+    right: 0;
+  }
+
+  .recipe-section:not(.is-stacked) .recipe-cell-size {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .recipe-section {
+    padding: var(--space-4);
+  }
+
+  /* The menu covers the end of the screen. */
+  .recipe-message {
+    scroll-margin-bottom: 96px;
+  }
+
+  .recipe-actions > .ui-button,
+  .recipe-save,
+  .recipe-save .ui-button {
+    width: 100%;
+  }
+
+  .recipe-filters {
+    padding: var(--space-3) var(--space-4);
+  }
+}
