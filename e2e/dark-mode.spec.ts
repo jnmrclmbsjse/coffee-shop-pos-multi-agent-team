@@ -192,7 +192,7 @@ async function expectItemListReadable(page: Page, where: string) {
   await expect(list.getByRole('option').first()).toBeVisible();
   await page.keyboard.press('ArrowDown');
   await expectReadable(page, 'dark', `${where}, item list`);
-  const [popup, box, shadow] = await list.evaluate((element) => {
+  const [popup, box, shadow, line] = await list.evaluate((element) => {
     const channel = (colour: string) => {
       const context = new OffscreenCanvas(1, 1).getContext('2d')!;
       context.fillStyle = colour;
@@ -204,10 +204,12 @@ async function expectItemListReadable(page: Page, where: string) {
       style.backgroundColor,
       getComputedStyle(element.closest('.ui-search')!).backgroundColor,
       style.boxShadow.replace(/( -?[\d.]+px)+.*$/, ''),
+      getComputedStyle(element.querySelector('li + li')!).borderTopColor,
     ].map(channel);
   });
   expect(popup, 'the list is lighter than the panel').toBeGreaterThan(box!);
   expect(shadow, 'the shadow is dark').toBeLessThan(60);
+  expect(line! - popup!, 'a line between the items').toBeGreaterThan(15);
   await field.fill('zz');
   await expectReadable(page, 'dark', `${where}, no item matches`);
   await page.keyboard.press('Escape');

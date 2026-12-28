@@ -333,7 +333,7 @@ Not checked, on a real iPad: whether the list fits above the on-screen keyboard,
 | Control | The shared choice buttons. POS: in the Menu, above Sign out. Owner pages: the Appearance button beside Sign out opens a small window. It shows its word in a window of 1000px or taller. Anywhere else there is no room, so it shows only its icon. |
 | First paint | `public/theme.js` sets the mode before anything shows. It is a file and not inline, so a stricter script policy also allows it. |
 | Browser parts | `color-scheme` and the `theme-color` tag follow the mode, so date fields, lists, scroll bars and the browser bar match. |
-| Surfaces | Page, then panel, then the chosen tab or an open item list: each step is lighter. Shadows are dark in both modes. No pure black. |
+| Surfaces | Page, then panel, then the chosen tab or an open item list: each step is lighter. Lines inside an open list use `--raised-border`. Shadows are dark in both modes. No pure black. |
 | White text | `--on-accent` on green or red buttons, `--on-inverse` on messages. Never `--surface` or `--bg`. |
 | Chosen tab | It has the green line under it that every chosen button has, in both modes. |
 | Empty tick boxes and radios | The colour of the panel with the edge of a control, so they do not look disabled. A ticked one is drawn by the browser. |
