@@ -38,6 +38,7 @@
   --disabled-ink: oklch(76% 0.012 240);
   --on-accent: oklch(100% 0 0);
   --accent-ink: oklch(46% 0.14 145);
+  --accent-border: oklch(46% 0.14 145);
   --danger-fill: oklch(48% 0.18 28);
   --danger-fill-pressed: color-mix(in oklab, oklch(48% 0.18 28) 86%, black);
   --switch-track: oklch(50% 0.018 240);
@@ -83,6 +84,7 @@
     --disabled-ink: oklch(73.5% 0.015 120);
     --on-accent: oklch(100% 0 0);
     --accent-ink: oklch(77% 0.14 148);
+    --accent-border: oklch(62% 0.145 148);
     --danger-fill: oklch(54% 0.17 27);
     --danger-fill-pressed: oklch(47% 0.155 27);
     --switch-track: oklch(55% 0.015 130);
