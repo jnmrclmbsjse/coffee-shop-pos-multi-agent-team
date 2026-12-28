@@ -30,7 +30,11 @@ import {
 import { getClosingCountSheet } from '../inventory/api';
 import { ClosedDayGaps } from '../inventory/ClosedDayGaps';
 import { readCountDraft } from '../inventory/count-draft';
-import { listParkedOrders } from '../orders/api';
+import {
+  getOrder,
+  listParkedOrders,
+  OrderCaptureApiError,
+} from '../orders/api';
 import type { RemoveOrderOutcome } from '../orders/RemoveOrderDialog';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import {
@@ -1060,10 +1064,20 @@ function CloseDayDialog({
   );
 }
 
+interface LoadedFigures {
+  next: TradingDayClosingSummaryWithReopening;
+  /** Null when the list did not load. */
+  parked: UnpaidOrder[] | null;
+}
+
 export function CloseBusinessDayPage() {
   useDocumentTitle('Close business day');
-  const { businessDay, clearBusinessDay, retryBusinessDay } =
-    useStaffWorkspaceBusinessDay();
+  const {
+    businessDay,
+    clearBusinessDay,
+    refreshBusinessDay,
+    retryBusinessDay,
+  } = useStaffWorkspaceBusinessDay();
   const dayKey = dayKeyOf(businessDay);
   const [summary, setSummary] =
     useState<TradingDayClosingSummaryWithReopening | null>(null);
@@ -1116,6 +1130,18 @@ export function CloseBusinessDayPage() {
   const latestIsAnswerRef = useRef(false);
   const signedInStaffMemberId = useSignedInStaffMemberId();
 
+  /** The day in the header of the till. It asks only once a minute. */
+  const headerRef = useRef({ businessDay, refreshBusinessDay });
+  headerRef.current = { businessDay, refreshBusinessDay };
+  const mayBeClosedRef = useRef(false);
+  mayBeClosedRef.current = isSubmitting || unconfirmed !== null;
+  useEffect(
+    () => () => {
+      if (mayBeClosedRef.current) headerRef.current.refreshBusinessDay();
+    },
+    [],
+  );
+
   const canClose = figures === 'current' && unpaidOrders.length === 0;
 
   const actualCashCents = useMemo(
@@ -1167,6 +1193,10 @@ export function CloseBusinessDayPage() {
           setClosedBy(
             defaultStaffSelection(activeStaff, signedInStaffMemberId),
           );
+          const header = headerRef.current.businessDay;
+          if (header && header.isOpen !== closingSummary.isOpen) {
+            headerRef.current.refreshBusinessDay();
+          }
         }
         if (closingSummary.isOpen) {
           // Closing the day must not wait for sizes, or fail without them.
@@ -1361,38 +1391,46 @@ export function CloseBusinessDayPage() {
    */
   async function loadFigures(
     sent: CloseBusinessDayInputWithScreen | null,
-  ): Promise<TradingDayClosingSummaryWithReopening | null> {
+  ): Promise<LoadedFigures | null> {
     setFigures('loading');
     try {
       const [next, parked] = await Promise.all([
         getClosingSummary(),
         listParkedOrders().catch(() => null),
       ]);
-      const dayIsOver =
-        !next.isOpen ||
-        (sent !== null &&
-          (next.businessDate !== sent.businessDate ||
-            (next.reopeningId ?? null) !== sent.reopeningId));
-      if (sent && dayIsOver) {
+      // A day that is open again is not over, whatever that close has saved.
+      const isOver =
+        !next.isOpen || next.businessDate !== sent?.businessDate;
+      if (sent && isOver) {
         try {
           showAnswer(await closeBusinessDay(sent), sent);
           setFigures('current');
-          return next;
+          return { next, parked };
         } catch (error) {
           if (gotNoAnswer(error)) throw error;
         }
         if (await showClosedElsewhere(sent)) {
           setFigures('current');
-          return next;
+          return { next, parked };
         }
       }
       showFigures(next, parked);
-      return next;
+      return { next, parked };
     } catch {
       setFigures('failed');
       focusSoon(figuresFailedRef);
       return null;
     }
+  }
+
+  /** For a person who waits to close: Close day comes into view when it is on. */
+  async function checkFigures(sent: CloseBusinessDayInputWithScreen | null) {
+    const next = (await loadFigures(sent))?.next;
+    const isSameDay =
+      next?.isOpen &&
+      next.businessDate === summary?.businessDate &&
+      (next.reopeningId ?? null) === (summary?.reopeningId ?? null);
+    if (isSameDay) focusSoon(closeButtonRef);
   }
 
   async function showWhyNotClosed(
@@ -1406,10 +1444,7 @@ export function CloseBusinessDayPage() {
         focusSoon(figuresFailedRef);
         return;
       }
-      const next = await loadFigures(sent);
-      if (next?.isOpen && next.businessDate === sent.businessDate) {
-        focusSoon(closeButtonRef);
-      }
+      await checkFigures(sent);
       return;
     }
     setUnconfirmed(null);
@@ -1477,7 +1512,33 @@ export function CloseBusinessDayPage() {
       );
     }
     setPageNotice({ text, tone: outcome === 'removed' ? 'success' : 'warning' });
-    void loadFigures(unconfirmed);
+    const reading = loadFigures(unconfirmed);
+    if (outcome === 'unknown') void nameOutcome(order, text, reading);
+  }
+
+  /** Once the list has loaded without the order, says what became of it. */
+  async function nameOutcome(
+    { clientGeneratedId: id, dayOrderNumber }: UnpaidOrder,
+    unsureText: string,
+    reading: Promise<LoadedFigures | null>,
+  ) {
+    const parked = (await reading)?.parked;
+    if (!parked || parked.some((order) => order.clientGeneratedId === id)) return;
+    const became = await getOrder(id).then(
+      () => 'was paid',
+      (error) =>
+        error instanceof OrderCaptureApiError && error.status === 404
+          ? 'is removed'
+          : 'is no longer on the list',
+    );
+    setPageNotice((current) =>
+      current?.text === unsureText
+        ? {
+            text: `Order #${dayOrderNumber} ${became}.`,
+            tone: became === 'is removed' ? 'success' : 'warning',
+          }
+        : current,
+    );
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -1736,7 +1797,7 @@ export function CloseBusinessDayPage() {
                     ? 'We could not confirm that the day was closed. Check again before you do anything else.'
                     : 'The new figures could not be loaded. Load them before you close the day.'}
                 </p>
-                <Button onClick={() => void loadFigures(unconfirmed)}>
+                <Button onClick={() => void checkFigures(unconfirmed)}>
                   {unconfirmed ? 'Check again' : 'Load the figures again'}
                 </Button>
               </div>

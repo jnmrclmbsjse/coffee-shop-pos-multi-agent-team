@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SignedInAs } from '../auth/session-test-utils';
 import { StaffWorkspaceLayout } from '../staff/StaffWorkspace';
@@ -37,6 +37,7 @@ const summary = (changes: Body = {}) => ({
   reopeningId: null,
   ...changes,
 });
+const lost = new TypeError('Failed to fetch');
 const NO_DAY = summary({ isOpen: false, businessDate: null });
 const closing = (id: unknown, changes: Body = {}) => ({
   id,
@@ -67,6 +68,8 @@ let summaries: Array<unknown>;
 let parked: Array<unknown>;
 let closes: Answer[];
 let latest: unknown;
+let removal: unknown;
+let orderNow: unknown;
 /** What the header knows about the day. */
 let currentDay: Body;
 const fetchMock = vi.fn<typeof fetch>();
@@ -92,13 +95,22 @@ function Address() {
   );
 }
 
-function open() {
+function open(start = '/pos/close') {
   render(
     <SignedInAs staffMemberId={staff.id}>
-      <MemoryRouter initialEntries={['/pos/close']}>
+      <MemoryRouter initialEntries={[start]}>
         <Routes>
           <Route element={<StaffWorkspaceLayout />}>
-            <Route path="/pos/close" element={<CloseBusinessDayPage />} />
+            <Route
+              path="/pos/close"
+              element={
+                <>
+                  <CloseBusinessDayPage />
+                  <Link to="/pos/orders">Go to orders</Link>
+                </>
+              }
+            />
+            <Route path="/pos/orders" element={<Link to="/pos/close">Go to close</Link>} />
           </Route>
           <Route path="*" element={<Address />} />
         </Routes>
@@ -131,6 +143,8 @@ describe('closing rules', () => {
     parked = [[]];
     closes = [saved];
     latest = { closing: null };
+    removal = reply(201, { cashierNameSnapshot: 'Ana' });
+    orderNow = reply(500, {});
     currentDay = { isOpen: true, id: 'day-1', businessDate: DAY, openedAt: 'then', dayType: 'NORMAL' };
     fetchMock.mockImplementation(async (url, init) => {
       const { pathname } = new URL(String(url));
@@ -146,7 +160,9 @@ describe('closing rules', () => {
         case '/trading-day/latest-closing':
           return answer(latest);
         case '/orders/order-3/remove':
-          return reply(201, { cashierNameSnapshot: 'Ana' });
+          return answer(removal);
+        case '/orders/order-3':
+          return answer(orderNow);
         case '/trading-day/close': {
           const result = next(closes);
           return typeof result === 'function'
@@ -186,6 +202,27 @@ describe('closing rules', () => {
       // The figures were loaded again, and the count was kept.
       expect(await screen.findByText('₱0.00 Balanced')).toBeInTheDocument();
       await waitFor(() => expect(closeButton()).toBeEnabled());
+    });
+
+    it.each([
+      ['removed', [], reply(404, { message: 'Gone' }), 'Order #3 is removed.', 'is-success'],
+      ['paid on another till', [], { status: 'COMPLETED' }, 'Order #3 was paid.', 'is-warning'],
+      ['not known', [], lost, 'Order #3 is no longer on the list.', 'is-warning'],
+      ['still there', [order], null, 'Order #3 may already be removed. Check the list.', 'is-warning'],
+      ['not loaded', lost, null, 'Order #3 may already be removed. Check the list.', 'is-warning'],
+    ])('Removal_WithoutAnAnswer_SaysThatTheOrderIs (%s)', async (_name, list, now, text, tone) => {
+      parked = [[order], list];
+      removal = lost;
+      orderNow = now;
+      open();
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove order #3' }));
+      const dialog = screen.getByRole('dialog');
+      await userEvent.type(within(dialog).getByLabelText(/^Reason/), 'Left');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Remove order' }));
+      await within(dialog).findByText(/could not confirm/);
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Keep order' }));
+      await waitFor(() => expect(closeButton()).toHaveTextContent('Close day'));
+      expect(await screen.findByText(text)).toHaveClass(tone);
     });
 
     it('TakePayment_ForAnUnpaidOrder_OpensItOnTakeOrder', async () => {
@@ -425,8 +462,6 @@ describe('closing rules', () => {
   });
 
   describe('a close that gets no answer', () => {
-    const lost = new TypeError('Failed to fetch');
-
     it('LostReply_WhenItWasSaved_ReadsTheClosingWithTheSameId', async () => {
       summaries = [summary(), NO_DAY];
       closes = [lost, saved];
@@ -475,6 +510,57 @@ describe('closing rules', () => {
       expect(closeButton()).toBeDisabled();
       await userEvent.click(check);
       expect(await screen.findByText('Business day closed.')).toBeInTheDocument();
+    });
+
+    it('LostReply_CheckedAgainWhileStillOpen_BringsCloseDayIntoView', async () => {
+      summaries = [summary(), lost, summary()];
+      closes = [lost];
+      open();
+      await countAndClose();
+      await userEvent.click(await screen.findByRole('button', { name: 'Check again' }));
+      await waitFor(() => expect(closeButton()).toBeEnabled());
+      expect(closeButton()).toHaveFocus();
+    });
+
+    it('LostReply_WhenTheDayWasReopenedSince_ShowsTheFiguresOfTheOpenDay', async () => {
+      summaries = [summary(), lost, summary({ reopeningId: 'again' })];
+      closes = [lost, saved];
+      open();
+      await countAndClose();
+      await userEvent.click(await screen.findByRole('button', { name: 'Check again' }));
+      const text = await screen.findByText(
+        '27 Dec 2026 was closed and opened again. These are its figures. Count the cash for this day.',
+      );
+      await waitFor(() => expect(text).toHaveFocus());
+      expect(screen.queryByText('Business day closed.')).not.toBeInTheDocument();
+      expect(await cash()).toHaveValue('');
+      expect(sentCloses()).toHaveLength(1);
+    });
+
+    describe('the day in the header', () => {
+      beforeEach(() => vi.stubGlobal('confirm', () => true));
+      const header = () => screen.getAllByRole('banner')[0];
+
+      it('Header_AfterLeavingAnUnconfirmedClose_IsReadAgain', async () => {
+        summaries = [summary(), lost];
+        closes = [lost];
+        open();
+        await countAndClose();
+        await screen.findByRole('button', { name: 'Check again' });
+        expect(header()).not.toHaveTextContent('No business day open');
+        currentDay = { isOpen: false, businessDate: null };
+        await userEvent.click(screen.getByRole('link', { name: 'Go to orders' }));
+        await waitFor(() => expect(header()).toHaveTextContent('No business day open'));
+      });
+
+      it('Header_WhenClosePageFindsNoOpenDay_IsReadAgain', async () => {
+        open('/pos/orders');
+        await waitFor(() => expect(header()).toHaveTextContent('27 Dec'));
+        summaries = [NO_DAY];
+        currentDay = { isOpen: false, businessDate: null };
+        await userEvent.click(screen.getByRole('link', { name: 'Go to close' }));
+        await waitFor(() => expect(header()).toHaveTextContent('No business day open'));
+      });
     });
 
     it('LostReply_WhenAnotherTillClosedFirst_SaysSo', async () => {
