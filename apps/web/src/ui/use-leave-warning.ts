@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 
 /** React Router keeps each entry's position in the history state. */
 function historyIndex(): number | undefined {
@@ -71,7 +71,8 @@ export function useUnloadWarning(active: boolean) {
  */
 export function useLeaveWarning(active: boolean, message: string) {
   useUnloadWarning(active);
-  useEffect(() => {
+  // A layout effect, so no tap can come between the drawing and the clean-up.
+  useLayoutEffect(() => {
     if (!active) return;
     const page = window.location.pathname;
     guard = { message, address: currentAddress(), index: historyIndex() };
