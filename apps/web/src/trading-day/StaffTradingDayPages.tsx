@@ -12,6 +12,7 @@ import {
   DayType,
   type DayClosing,
   type CurrentOpenBusinessDay,
+  type OpenBusinessDayInput,
   type InventoryStaffOption,
   type MoneyCents,
   type PackagingReconciliationRow,
@@ -184,6 +185,21 @@ function focusField(form: HTMLFormElement, name: string) {
   }
 }
 
+/** Without a date, the server chose its own. */
+function isDayAsSent(
+  day: CurrentOpenBusinessDay,
+  sent: Omit<OpenBusinessDayInput, 'businessDate'> & { businessDate?: string },
+  openedBy: string | undefined,
+): boolean {
+  return (
+    (sent.businessDate === undefined ||
+      day.businessDate === sent.businessDate) &&
+    day.dayType === sent.dayType &&
+    day.openingFloatCents === sent.openingFloatCents &&
+    day.openedByDisplayName === openedBy
+  );
+}
+
 function OpenDaySummary({ day }: { day: CurrentOpenBusinessDay }) {
   return (
     <section
@@ -244,6 +260,7 @@ export function OpenBusinessDayPage() {
   const [openedBy, setOpenedBy] = useState('');
   const [fieldErrors, setFieldErrors] = useState<OpenFieldErrors>({});
   const [formMessages, setFormMessages] = useState<string[]>([]);
+  const [hasOtherValues, setHasOtherValues] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const signedInStaffMemberId = useSignedInStaffMemberId();
 
@@ -319,22 +336,26 @@ export function OpenBusinessDayPage() {
     if (!dayType || parsedFloat === null) return;
 
     setIsSubmitting(true);
+    const sent = {
+      businessDate,
+      dayType,
+      openingFloatCents: parsedFloat,
+      openedByStaffMemberId: openedBy,
+    };
     try {
-      const openedDay = await openBusinessDay({
-        businessDate,
-        dayType,
-        openingFloatCents: parsedFloat,
-        openedByStaffMemberId: openedBy,
-      });
+      const openedDay = await openBusinessDay(sent);
       setDay(openedDay);
       setBusinessDay(openedDay);
     } catch (error) {
-      // An earlier try can have opened the day without a reply.
+      // An earlier try can have opened the day without a reply. So can another
+      // till, with other values.
       const current =
         !hasWaitedEnough(error) && (!isRefusal(error) || error.status === 409)
           ? await getCurrentBusinessDay().catch(() => null)
           : null;
       if (current?.isOpen) {
+        const opener = staff.find(({ id }) => id === openedBy)?.displayName;
+        setHasOtherValues(!isDayAsSent(current, sent, opener));
         setDay(current);
         setBusinessDay(current);
         return;
@@ -366,7 +387,15 @@ export function OpenBusinessDayPage() {
           onRetry={() => setLoadVersion((version) => version + 1)}
         />
       ) : day?.isOpen ? (
-        <OpenDaySummary day={day} />
+        <div className="pos-stack">
+          {hasOtherValues && (
+            <p className="pos-note is-warning" role="alert">
+              A day was already open with other values. Check the date and the
+              float.
+            </p>
+          )}
+          <OpenDaySummary day={day} />
+        </div>
       ) : (
         <form
           className="pos-panel pos-stack staff-open-day-form"
@@ -876,7 +905,7 @@ export function CloseBusinessDayPage() {
   const [formMessages, setFormMessages] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [didClose, setDidClose] = useState(false);
+  const [closedMessage, setClosedMessage] = useState<string | null>(null);
   const [latestClosing, setLatestClosing] = useState<
     (DayClosing & { businessDate: string }) | null
   >(null);
@@ -1007,11 +1036,24 @@ export function CloseBusinessDayPage() {
         varianceReason: varianceReason.trim() || null,
         closedByStaffMemberId: closedBy,
       });
-      setDidClose(true);
+      setClosedMessage('Business day closed.');
       setSummary(EMPTY_CLOSING_SUMMARY);
       clearBusinessDay();
       queueMicrotask(() => closeSuccessRef.current?.focus());
     } catch (error) {
+      if (isRefusal(error) && error.status === 409) {
+        // An earlier try without a reply, or another till, can have closed it.
+        const current = await getClosingSummary().catch(() => null);
+        if (current && !current.isOpen) {
+          setClosedMessage(
+            'This day was already closed. Check the cash amount below.',
+          );
+          setSummary(current);
+          clearBusinessDay();
+          queueMicrotask(() => closeSuccessRef.current?.focus());
+          return;
+        }
+      }
       setFormMessages(
         isRefusal(error)
           ? error.messages
@@ -1077,13 +1119,13 @@ export function CloseBusinessDayPage() {
         />
       ) : !summary?.isOpen ? (
         <div className="pos-stack">
-          {didClose && (
+          {closedMessage && (
             <strong
               ref={closeSuccessRef}
               className="staff-close-success"
               tabIndex={-1}
             >
-              Business day closed.
+              {closedMessage}
             </strong>
           )}
           {latestLoading ? (
