@@ -106,6 +106,9 @@ describe('Buy list', () => {
     open();
 
     expect(await section(/^Buy/)).toHaveTextContent('Buy 2 packs');
+    expect(document.querySelector('.restock-source')).toHaveTextContent(
+      /^From the closing count of .*[AP]M\. Sales, deliveries and refills change an item only when it is counted again\.$/,
+    );
     // Restock hides the cups that staff did not count today. This does not.
     expect(String(fetchMock.mock.calls[0]![0])).toMatch(
       /\/inventory\/buy-list$/,
@@ -121,6 +124,21 @@ describe('Buy list', () => {
     const unknown = await section(/^Cannot tell yet/);
     expect(unknown).toHaveTextContent('Set one for this kind of day: Tea');
     expect(unknown).toHaveTextContent('Count storage for these: Lids');
+  });
+
+  it('has no jump buttons when there is only one part', async () => {
+    reply(
+      answer([
+        row('Straws', {
+          buy: { quantity: 2, unit: 'PACK', status: 'LOW' },
+          buyReason: 'BELOW_TARGET',
+        }),
+      ]),
+    );
+    open();
+
+    expect(await section(/^Buy/)).toHaveTextContent('Buy 2 packs');
+    expect(screen.queryByRole('navigation')).toBeNull();
   });
 
   it('draws every level, also when this browser shows words to staff', async () => {

@@ -15,7 +15,7 @@ Status: draft, for review with [PLAN.md](PLAN.md)
 | Button | 44px high, 15px text | 48px; 56px for sizes, Park and Charge | Three kinds only: primary, secondary, danger. Danger is solid. |
 | Primary colour | `--accent-hover` background, white text (5.16:1) | same | Hover and press use `--accent-pressed`. `--accent` (3.99:1) never sits behind white text. |
 | Disabled button | `--surface-subtle` background, `--muted` text, `--border` | same | Never the primary colour. **While saving, block repeat taps but keep the normal look**, so the screen does not flash on every tap. |
-| Field | 44px, 14px text; 16px text on touch devices, so Safari does not zoom | 48px (`--field-h`), 16px text | 1px `--border-strong`, `--radius-sm`. Textareas use the page font. |
+| Field | 44px, 14px text; 16px text on touch devices, so Safari does not zoom | 48px (`--field-h`), 16px text | 1px `--control-border`, `--radius-sm`. Textareas use the page font. |
 | Label | 13px semi-bold, always visible, above the field | 14px semi-bold | Never a placeholder alone, except the POS search and customer name, which keep an accessible name. |
 | Page header | 26px title at 32px from the top, one line of help, actions on the right | 20px title in the 64px header row | No "Read-only" label. |
 | Tabs | `.workspace-tabs` pills directly under the header | same | The selected tab is in the address, so refresh and Back keep it. |
@@ -82,7 +82,7 @@ Above 760px only. The phone keeps its menu as it is.
 
 | Page | Contract |
 | --- | --- |
-| Dashboard | Alerts come directly after the page header. Two business days on one date are two bars and two rows. |
+| Dashboard | Alerts come directly after the page header. Their order is fixed, most serious first: Cash, Cups and lids, Buy, Payday, Salary, Journal. Cups and lids show 5 lines, Buy 5 names and Salary 5 days, then "and 2 more". Two business days on one date are two bars and two rows. |
 | Order History | "No orders match" with "Clear filters" when filtered, "No sales orders" when there are none. Rows per page sits beside the page buttons. |
 | Products, Categories | The setting that shows a product or category on the POS is called "On the menu". Its values stay Active and Inactive. The place of a category in the order is its "Sort number", here and in Inventory. |
 | Inventory item | "Sizes and storage" sits between Item details and Item settings. It saves with the item. |
@@ -95,6 +95,9 @@ Above 760px only. The phone keeps its menu as it is.
 | Compensation | The three tabs share their dates. A link, Back or Forward to this page sets the dates again and clears the chosen person. On the same tab, a window that is open stays, with what was typed. When Back or Forward changes the tab, the window closes. A save or delete that was still running then reports its result above the tab that is open. Payslip dates look like every other date. The button is "Download payslip". |
 | Salary taken from the drawer | A card between the tabs and the filters, on all three tabs, with an amber border while something waits. The note on a payslip stays out of its picture. |
 | Journal | One ledger at a time, with Activity and Bulk add tabs. A suggestion is marked as suggested until it is saved. The balance changes only when a deposit or withdrawal is saved. "Refresh list" in Bulk add also reads the ledger again. A refresh that fails keeps the rows and the typed amounts. A row that was not typed over follows a new suggestion. |
+| GCash in the Journal | Bulk add shows the total to move at the top with what it leaves out, and only the total in the bar that stays on the screen. The reminder of a withdrawal stays above the ledgers until "Done". |
+| Gaps in cups and lids | A card after the cup report of the day. Gaps come first, then counts that were changed or half done. Items without a gap are only counted. |
+| Level pictures | On owner pages the drawing always stands beside its word. In the Inventory list a target sits under its label, so those rows are taller. |
 | Reports | The title is "Reports" on every tab. The dates stay in the address. |
 
 ### Counts in the daily inventory report
@@ -181,9 +184,36 @@ Previews: [desktop](preview/schedule-desktop.png) · [iPad width](preview/schedu
 | Inactive staff | They appear in **saved, read-only weeks only**. The server leaves them out of a week that can be edited, by an earlier decision. |
 | Below 1180px | One day at a time with a seven-day picker, same cells as a list. A day with nobody on duty says "None" in the picker. Never a 2,000px strip. |
 
+## Dark mode
+
+| Part | Rule |
+| --- | --- |
+| Choice | Light, Dark or Automatic, kept on the device as `ucm.theme.v1`. A missing, unknown or blocked value means Light. An open tab follows a change made in another tab. |
+| Control | The shared choice buttons. POS: in the Menu, above Sign out. Owner pages: the Appearance button beside Sign out opens a small window. |
+| First paint | `public/theme.js` sets the mode before anything shows. It is a file and not inline, so a stricter script policy also allows it. |
+| Browser parts | `color-scheme` and the `theme-color` tag follow the mode, so date fields, lists, scroll bars and the browser bar match. |
+| Surfaces | Page, then panel, then the chosen tab: each step is lighter. No pure black. |
+| White text | `--on-accent` on green or red buttons, `--on-inverse` on messages. Never `--surface` or `--bg`. |
+| Paper | The payslip carries `data-theme="light"`, and print uses the light list. |
+
+Least contrast in dark mode, measured on the page, on panels and on tints:
+
+| What | Colour | Least contrast | Needed |
+| --- | --- | --- | --- |
+| Text | `#ebece6` | 12.6:1 | 4.5:1 |
+| Small text | `#a8aba0` | 5.9:1 | 4.5:1 |
+| Links and chosen items | `#83d890` | 8.7:1 | 4.5:1 |
+| Errors | `#f89a92` | 6.6:1 | 4.5:1 |
+| Warnings | `#edc885` | 9.5:1 | 4.5:1 |
+| White on the main button | `#1b8134` | 4.95:1 | 4.5:1 |
+| White on the danger button | `#bd3933` | 5.5:1 | 4.5:1 |
+| Edge of a control | `#7d8279` | 3.5:1 | 3:1 |
+
+**Known gap in light mode.** The edge of buttons and fields is 2.14:1 on a panel, 2.03:1 on the page and 1.94:1 on a tint. The standard is 3:1. Light mode keeps the look it had, so this was left. One token, `--control-border` in `ui/tokens.css`, changes them all.
+
 ## Documented defaults
 
 - On a phone, POS keeps its current stacked layout. There is no phone redesign.
-- Light theme only, until the owner says yes to the proposed dark mode in the plan. Until then, new styles use colour tokens only, so dark mode stays cheap.
+- Light is the first look on every device. See [Dark mode](#dark-mode).
 - Known limit: when no business day is open, the last closed day on Close Day shows cups and lids without their sizes, so two sizes of one cup have the same name. The server sends sizes to staff only while a day is open. The screen can show them when the closing record or a list for staff has the size.
 - No new animation. Existing reduced-motion rules stay.

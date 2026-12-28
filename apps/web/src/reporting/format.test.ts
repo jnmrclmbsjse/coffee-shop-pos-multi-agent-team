@@ -7,7 +7,6 @@ import {
   formatOptionalCount,
   formatSignedCount,
   formatStockLevel,
-  formatSubmissionTime,
   rangeError,
   reportingDefaultRange,
   shopDate,
@@ -48,7 +47,7 @@ describe('reporting format helpers', () => {
     expect(formatOptionalCount(0)).toBe('0');
     expect(formatOptionalCount(null)).toBe('Unavailable');
     expect(formatSignedCount(2)).toBe('+2');
-    expect(formatSignedCount(-2)).toBe('-2');
+    expect(formatSignedCount(-2)).toBe('−2');
   });
 
   it('formats location, stock levels, and count submission time', () => {
@@ -56,8 +55,5 @@ describe('reporting format helpers', () => {
     expect(formatLocation('branch-id')).toBe('Location branch-id');
     expect(formatStockLevel(StockLevel.ONE_THIRD)).toBe('One-third');
     expect(formatStockLevel(null)).toBe('Unavailable');
-    expect(formatSubmissionTime('2026-07-26T13:42:00.000Z')).toBe(
-      'July 26, 2026 at 9:42 PM',
-    );
   });
 });

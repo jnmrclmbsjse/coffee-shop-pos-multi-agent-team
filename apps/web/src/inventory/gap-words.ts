@@ -26,18 +26,6 @@ export const cupGapReasonsId = (phase: StockCountPhase, itemId: string) =>
 export const cupGapWordsId = (phase: StockCountPhase, itemId: string) =>
   `${cupGapId(phase, itemId)}-words`;
 
-const SHOP_TIME = new Intl.DateTimeFormat('en-AU', {
-  hour: 'numeric',
-  minute: '2-digit',
-  hour12: true,
-  timeZone: 'Asia/Manila',
-});
-
-/** `6:02 pm` in shop time. */
-export function timeWords(timestamp: string): string {
-  return SHOP_TIME.format(new Date(timestamp)).replace(/\s/g, ' ');
-}
-
 const WHOLE_NUMBER = new Intl.NumberFormat('en-PH');
 
 /** `1,250`, and `−3` with a true minus sign. */

@@ -1,0 +1,80 @@
+/* Packs or a total, in the owner's form and in the correction window. */
+
+.delivery-choice {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.delivery-choice legend {
+  margin-bottom: var(--space-1);
+  padding: 0;
+  color: var(--ink-soft);
+  font-size: var(--ui-label-text);
+  font-weight: 650;
+}
+
+.delivery-choice > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.delivery-choice label {
+  min-height: var(--ui-control-height);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+  font-size: var(--ui-control-text);
+}
+
+.delivery-choice label:has(:checked) {
+  border-color: var(--focus);
+  background: var(--success-surface);
+  font-weight: 650;
+}
+
+.delivery-choice label:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.delivery-choice input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  outline: none;
+  accent-color: var(--focus);
+}
+
+/* One under the other on a phone, where a label needs two lines. */
+.correction-packs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.correction-packs > p {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.correction-warning {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius-sm);
+  color: var(--warn-ink);
+  background: var(--warn-surface);
+  font-size: 14px;
+}

@@ -67,7 +67,7 @@
 }
 
 .ui-button.is-primary {
-  border-color: var(--accent-pressed);
+  border-color: var(--accent-border);
   color: var(--on-accent);
   background: var(--accent-hover);
 }
@@ -94,7 +94,7 @@
   }
 
   .ui-button.is-primary:hover {
-    border-color: var(--accent-pressed);
+    border-color: var(--accent-border);
     background: var(--accent-pressed);
   }
 

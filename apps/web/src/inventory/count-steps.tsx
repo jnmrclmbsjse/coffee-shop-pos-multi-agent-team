@@ -17,8 +17,13 @@ import {
 import { Button, buttonClass } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { formatStockLevel } from '../reporting/format';
-import { formatDate } from '../ui/format';
-import { isStoredByPack, openKey, type CountStep } from './count-draft';
+import { formatDayAndMonth } from '../ui/format';
+import {
+  isStoredByPack,
+  lastStorageQuartersOf,
+  openKey,
+  type CountStep,
+} from './count-draft';
 import { amountWords, LARGEST_AMOUNT } from './delivery-words';
 import { packAmount, packWord } from './stock-words';
 import { StaffLevelValue } from './StockLevelValue';
@@ -420,6 +425,7 @@ export function StorageControl({
   phase,
   item,
   value,
+  isFilled,
   savedLine,
   error,
   disabled,
@@ -428,6 +434,8 @@ export function StorageControl({
   phase: StockCountPhase;
   item: CountSheetItem;
   value: string;
+  /** By the button for all items, and not changed since. */
+  isFilled: boolean;
   /** From the count that this one corrects. An empty field keeps it. */
   savedLine: SavedLine | undefined;
   error: string | null;
@@ -441,9 +449,7 @@ export function StorageControl({
   const packName = byPack || isLevel ? item.packName : null;
   const pack = packWord(packName, 1).toLowerCase();
   const packs = packWord(packName, 2);
-  // An older server does not send it.
-  const lastStorageQuarters =
-    (byPack ? item.lastStoragePackQuarters : item.lastStorageQuarters) ?? null;
+  const lastStorageQuarters = lastStorageQuartersOf(item);
   const lastAmount =
     lastStorageQuarters === null
       ? ''
@@ -454,6 +460,14 @@ export function StorageControl({
   const quarters = isBlank(value) ? null : toStorageQuarters(value);
   const setQuarters = (next: number) =>
     onChange(String(next / STORAGE_QUARTERS_PER_UNIT));
+  // Another day has another last count.
+  const isFromLastCount = isFilled && quarters === lastStorageQuarters;
+  const filledId = `${inputId}-filled`;
+  const filledMark = isFromLastCount && (
+    <span className="staff-fill-indicator" id={filledId}>
+      From last count
+    </span>
+  );
   const isTypedWrong = !isBlank(value) && quarters === null;
   const isNoStep = (change: 1 | -1) => change < 0 && !quarters;
   const quarterButton = (change: 1 | -1, label: string, action: string) => (
@@ -500,9 +514,11 @@ export function StorageControl({
             disabled={disabled}
             aria-invalid={error !== null}
             aria-describedby={
-              error === null
-                ? undefined
-                : answerErrorId(phase, 'storage', item.id)
+              error !== null
+                ? answerErrorId(phase, 'storage', item.id)
+                : isFromLastCount
+                  ? filledId
+                  : undefined
             }
             onChange={(event) =>
               onChange(
@@ -527,23 +543,24 @@ export function StorageControl({
       </div>
       {savedLine && (savedLine.storageQuarters ?? null) !== null ? (
         <p className="staff-storage-last">
-          Saved: {storageAmount(savedLine, item)}
+          Saved: {storageAmount(savedLine, item)} {filledMark}
         </p>
       ) : (
         lastStorageQuarters !== null && (
           <p className="staff-storage-last">
             Last count
             {item.lastStorageDate &&
-              `, ${formatDate(item.lastStorageDate).replace(/ \d+$/, '')}`}
+              `, ${formatDayAndMonth(item.lastStorageDate)}`}
             : {lastAmount}
             <Button
-              aria-label={`Still ${lastAmount} for ${name}`}
+              aria-label={`Use ${lastAmount}, the last count, for ${name}`}
               aria-pressed={quarters === lastStorageQuarters}
               disabled={disabled}
               onClick={() => setQuarters(lastStorageQuarters)}
             >
-              Still {lastAmount}
+              Use {lastAmount}
             </Button>
+            {filledMark}
           </p>
         )
       )}
@@ -621,10 +638,16 @@ export function SavedPlaces({
 
 const NAMES_SHOWN = 5;
 
-export function itemNames(items: CountSheetItem[]): string {
+export function itemNames(
+  items: CountSheetItem[],
+  detail: (item: CountSheetItem) => string = () => '',
+): string {
   const names = items
     .slice(0, NAMES_SHOWN)
-    .map((item) => (item.size ? `${item.name} ${item.size}` : item.name));
+    .map(
+      (item) =>
+        `${item.size ? `${item.name} ${item.size}` : item.name}${detail(item)}`,
+    );
   const more = items.length - names.length;
   return `${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
 }

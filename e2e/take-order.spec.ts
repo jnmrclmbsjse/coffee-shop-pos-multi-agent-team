@@ -5,6 +5,7 @@ import {
   type Page,
 } from '@playwright/test';
 import { contrast } from './fixtures/contrast';
+import { THEMES, expectTheme, rememberTheme } from './fixtures/theme';
 import { shopToday } from './fixtures/reporting-seed';
 import {
   closeOrderDay,
@@ -413,10 +414,12 @@ test.describe('Touch layout at 1024×768', () => {
 // ---- catalog rendering and availability -------------------------------------
 
 test.describe('Charge button legibility', () => {
-  test('ChargeButton_WhenHoveredOrPressed_KeepsReadableText', async ({
+  for (const theme of THEMES) test(`ChargeButton_WhenHoveredOrPressed_KeepsReadableText, ${theme}`, async ({
     page,
   }) => {
+    await rememberTheme(page, theme);
     await signInAndOpenTakeOrder(page);
+    await expectTheme(page, theme);
     await searchFor(page, catalog.products.espresso.name);
     await addSize(page, catalog.products.espresso.name, 'Regular');
     const charge = currentOrder(page).getByRole('button', { name: /^Charge/ });
@@ -433,8 +436,10 @@ test.describe('Charge button legibility', () => {
     expect(await contrast(charge)).toBeGreaterThanOrEqual(4.5);
   });
 
-  test('ChargeButton_WhenOrderIsEmpty_LooksDisabled', async ({ page }) => {
+  for (const theme of THEMES) test(`ChargeButton_WhenOrderIsEmpty_LooksDisabled, ${theme}`, async ({ page }) => {
+    await rememberTheme(page, theme);
     await signInAndOpenTakeOrder(page);
+    await expectTheme(page, theme);
     const charge = currentOrder(page).getByRole('button', { name: /^Charge/ });
     await expect(charge).toBeDisabled();
     const fill = (target: Locator) =>

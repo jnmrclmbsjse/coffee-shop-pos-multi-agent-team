@@ -303,8 +303,4 @@
   .journal-balance {
     text-align: left;
   }
-
-  .journal-bulk-actions > .ui-button {
-    width: 100%;
-  }
 }

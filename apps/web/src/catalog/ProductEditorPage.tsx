@@ -767,23 +767,25 @@ export function ProductEditorPage() {
       </div>
 
       {id && original && (
-        <RecipeSection
-          key={id}
-          productId={id}
-          removedSizeIds={original.variants
-            .map((size) => size.id)
-            .filter((sizeId) => !draft.sizes.some((size) => size.id === sizeId))}
-          newSize={draft.sizes.some(
-            (size) =>
-              size.active &&
-              !original.variants.some(
-                (known) => known.id === size.id && known.active,
-              ),
-          )}
-          productChanged={productChanged}
-          listPath={listPath}
-          onChanged={setRecipeChanged}
-        />
+        <div inert={saving}>
+          <RecipeSection
+            key={id}
+            productId={id}
+            removedSizeIds={original.variants
+              .map((size) => size.id)
+              .filter((sizeId) => !draft.sizes.some((size) => size.id === sizeId))}
+            newSize={draft.sizes.some(
+              (size) =>
+                size.active &&
+                !original.variants.some(
+                  (known) => known.id === size.id && known.active,
+                ),
+            )}
+            productChanged={productChanged}
+            listPath={listPath}
+            onChanged={setRecipeChanged}
+          />
+        </div>
       )}
 
       {inputToSave && (

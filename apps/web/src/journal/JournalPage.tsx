@@ -743,6 +743,11 @@ function ActivityTable({
                       `Gross ${formatMoney(row.day.grossSalesCents)}`}
                   </span>
                 </small>
+                {shortfallText(row.day) && (
+                  <small className="gcash-shortfall">
+                    {shortfallText(row.day)} Record a withdrawal for it.
+                  </small>
+                )}
               </>
             ) : (
               <>
@@ -774,11 +779,6 @@ function ActivityTable({
                   <small className="journal-suggested">
                     {formatMoney(row.day.suggestedAmountCents)} suggested, not
                     saved
-                  </small>
-                )}
-                {shortfallText(row.day) && (
-                  <small className="gcash-shortfall">
-                    {shortfallText(row.day)}
                   </small>
                 )}
               </>

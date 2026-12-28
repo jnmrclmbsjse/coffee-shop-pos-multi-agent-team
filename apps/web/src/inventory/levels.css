@@ -40,7 +40,7 @@
 }
 
 /* Drawings in one column line up. */
-.report-table.restock-report-table .num {
+.ui-table.restock-report-table .num {
   text-align: left;
 }
 
@@ -63,6 +63,11 @@
 }
 
 @media (max-width: 760px) {
+  /* A label is right above the drawing here. */
+  .ui-table.restock-report-table .level-drawing {
+    margin-block: 0;
+  }
+
   .inventory-items-table .level-target {
     flex-direction: row;
     align-items: center;

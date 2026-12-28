@@ -379,21 +379,25 @@ function RestockLists({
     <>
       <p className="restock-source">
         From the {result.selectedPhase === 'close' ? 'closing' : 'opening'}{' '}
-        count of {formatDateTime(result.selectedCountRecordedAt!)}. Sales,
-        deliveries and refills after this count are not included.
+        count of {formatDateTime(result.selectedCountRecordedAt!)}.{' '}
+        {forOwner
+          ? 'Sales, deliveries and refills change an item only when it is counted again.'
+          : 'This list is only to read. Record deliveries in Deliveries & Wastage. An item changes here when it is counted again.'}
       </p>
       {old?.all && buy.length > 0 && (
         <p className="restock-old-count">{old.words}</p>
       )}
-      <nav
-        className="restock-links"
-        aria-label={forOwner ? 'Parts of the Buy list' : 'Restock lists'}
-      >
-        {!forOwner && link('restock-refill', 'Refill', refill)}
-        {link('restock-buy', 'Buy', buy)}
-        {oldRows.length > 0 && link('restock-old', 'Count again', oldRows)}
-        {unknown.length > 0 && link('restock-unknown', 'Cannot tell', unknown)}
-      </nav>
+      {(!forOwner || oldRows.length > 0 || unknown.length > 0) && (
+        <nav
+          className="restock-links"
+          aria-label={forOwner ? 'Parts of the Buy list' : 'Restock lists'}
+        >
+          {!forOwner && link('restock-refill', 'Refill', refill)}
+          {link('restock-buy', 'Buy', buy)}
+          {oldRows.length > 0 && link('restock-old', 'Count again', oldRows)}
+          {unknown.length > 0 && link('restock-unknown', 'Cannot tell', unknown)}
+        </nav>
+      )}
       {!forOwner && (
         <RestockSection
           id="restock-refill"
