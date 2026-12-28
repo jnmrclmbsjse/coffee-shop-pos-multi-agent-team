@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Role } from '@coffee-shop/shared';
 import { App, AppRoutes } from '../App';
+import { sessionFetch } from '../auth/session-fetch';
 import { createCategory } from '../catalog/api';
 import { getDashboard } from '../reporting/api';
 
@@ -167,6 +168,30 @@ describe('the notice about the connection', () => {
     await pass(20_000);
     expect(notice).toBeEmptyDOMElement();
     observer.disconnect();
+  });
+
+  it.each([
+    ['AnEarlierRequest', ['/reporting/dashboard', '/slow']],
+    ['ALaterRequest', ['/slow', '/reporting/dashboard']],
+  ])('Notice_When%sWasAnsweredBeforeTheConnectionWent_IsShown', async (_name, order) => {
+    await open('/admin-placeholder');
+    answers['/health'] = never;
+    answers['/slow'] = never;
+    answers['/reporting/dashboard'] = () =>
+      new Promise((resolve) => setTimeout(() => resolve(json({})), 100));
+    for (const path of order) sessionFetch(path).catch(() => undefined);
+    await pass(10_000);
+    expect(screen.getByRole('status')).toHaveTextContent('No connection');
+  });
+
+  it('Notice_WhileOtherRequestsAreAnswered_IsNotShown', async () => {
+    await open('/admin-placeholder');
+    answers['/slow'] = never;
+    sessionFetch('/slow').catch(() => undefined);
+    await pass(9_000);
+    await act(async () => void (await sessionFetch('/reporting/dashboard')));
+    await pass(1_000);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('Notice_WhenTheServerAnswersWithAnError_IsNotShown', async () => {

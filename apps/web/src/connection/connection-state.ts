@@ -4,7 +4,11 @@ export type ConnectionNotice = 'noConnection' | 'saveIsWaiting' | null;
 
 let noAnswer = false;
 let waitingSaves = 0;
-let answers = 0;
+let requests = 0;
+/** The answered request that started last. */
+let answered = { request: 0, at: 0 };
+/** How long an answer shows that there is a connection. */
+const ANSWER_COUNTS_MS = 5_000;
 const listeners = new Set<() => void>();
 
 function changed() {
@@ -19,15 +23,17 @@ function setNoAnswer(value: boolean) {
 
 /** Call when a request starts, and call what it returns when it ends. */
 export function noteRequest(): (isAnswered: boolean) => void {
-  const answersBefore = answers;
+  const request = ++requests;
   return (isAnswered) => {
     if (isAnswered) {
-      answers += 1;
+      if (request > answered.request) answered = { request, at: Date.now() };
       setNoAnswer(false);
-    } else if (answers === answersBefore) {
-      setNoAnswer(true);
+      return;
     }
-    // Else another request got its answer meanwhile, so there is a connection.
+    // One request can fail late, while the ones after it are answered.
+    const othersAreAnswered =
+      answered.request > request && Date.now() - answered.at < ANSWER_COUNTS_MS;
+    if (!othersAreAnswered) setNoAnswer(true);
   };
 }
 
