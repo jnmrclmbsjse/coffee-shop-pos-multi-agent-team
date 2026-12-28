@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Dialog } from './Dialog';
 import { Field } from './Field';
 import { SearchSelect, type SearchOption, type UnfinishedText } from './SearchSelect';
@@ -66,6 +66,7 @@ const rows = () => screen.queryAllByRole('option').map((row) => row.textContent)
 const chosen = () => screen.getByTestId('chosen').textContent;
 const text = () => screen.getByTestId('text').textContent;
 const spoken = () => document.querySelector('[aria-live]')!;
+const popup = () => document.querySelector('.ui-search-popup');
 const marked = () => {
   const id = box().getAttribute('aria-activedescendant');
   return id ? document.getElementById(id)!.textContent : null;
@@ -337,5 +338,61 @@ describe('SearchSelect', () => {
     expect(spoken()).toHaveTextContent('2 matches.');
     await user.keyboard(' 16');
     expect(spoken()).toHaveTextContent('1 match.');
+  });
+
+  it('shows how to choose when Enter cannot tell which one', async () => {
+    const user = userEvent.setup();
+    render(<Example />);
+    const hint = () => popup()?.querySelector('p');
+
+    await user.click(box());
+    await user.keyboard('cup');
+    expect(hint()).toBeNull();
+    await user.keyboard('{Enter}');
+    expect(hint()).toHaveTextContent('Use the arrow keys to choose one.');
+    await user.keyboard(' 16');
+    expect(hint()).toBeNull();
+  });
+
+  describe('with places', () => {
+    afterEach(() => vi.restoreAllMocks());
+    const at = (top: number) =>
+      vi
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockReturnValue(new DOMRect(0, top, 300, 44));
+
+    it('stays above the field while it closes', () => {
+      at(700);
+      render(<Example />);
+      fireEvent.click(box());
+      expect(popup()).toHaveClass('is-above');
+      fireEvent.click(screen.getByRole('option', { name: /Oat milk/ }));
+      expect(popup()).toHaveClass('is-above', 'is-closing');
+    });
+
+    it('is no higher than the room when there is little', () => {
+      vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(240);
+      at(90);
+      render(<Example />);
+      fireEvent.click(box());
+      expect(popup()).toHaveStyle({ maxHeight: '98px' });
+    });
+
+    it('shows the whole choice under a field that cuts it', async () => {
+      const width = vi
+        .spyOn(HTMLElement.prototype, 'scrollWidth', 'get')
+        .mockReturnValue(400);
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+      const user = userEvent.setup();
+      const { unmount } = render(<Example start="cup16" />);
+      expect(screen.getByText('Cup · 16oz')).toBeInTheDocument();
+      await user.type(box(), 'x');
+      expect(screen.queryByText('Cup · 16oz')).toBeNull();
+      unmount();
+
+      width.mockReturnValue(300);
+      render(<Example start="cup16" />);
+      expect(screen.queryByText('Cup · 16oz')).toBeNull();
+    });
   });
 });

@@ -428,6 +428,21 @@ textarea.ui-control {
   font-size: var(--ui-control-text);
 }
 
+.ui-search-popup > .ui-search-hint {
+  position: sticky;
+  top: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+/* The whole choice, when the field cuts it. */
+.ui-search-label {
+  margin: var(--space-1) 0 0;
+  color: var(--ink-soft);
+  font-size: var(--ui-label-text);
+  overflow-wrap: anywhere;
+}
+
 /* A peso amount */
 
 .ui-money {

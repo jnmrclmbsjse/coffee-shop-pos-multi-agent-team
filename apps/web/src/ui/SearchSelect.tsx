@@ -27,8 +27,9 @@ export interface SearchOption {
 export type UnfinishedText = 'typing' | 'left' | null;
 
 const ROW = 44;
-const LEAST_ROWS = 4;
+const ROOMY_ROWS = 4;
 const MOST_ROWS = 8;
+const USE_ARROWS = 'Use the arrow keys to choose one.';
 /** Longer than a double tap. */
 const CLOSING_MS = 400;
 
@@ -101,6 +102,9 @@ export function SearchSelect({
   const [typed, setTyped] = useState<string | null>(null);
   const [moved, setMoved] = useState<string | null>(null);
   const [needsArrows, setNeedsArrows] = useState(false);
+  const [isCut, setIsCut] = useState(false);
+  /** Kept while the list closes, for the second tap of a double tap. */
+  const [isAbove, setIsAbove] = useState(false);
   const open = state === 'open';
   const chosen = options.find(({ id }) => id === value);
   const text = typed ?? chosen?.label ?? '';
@@ -133,11 +137,11 @@ export function SearchSelect({
       const bottom = top + (view?.height ?? window.innerHeight);
       const below = bottom - field.bottom - 8;
       const above = field.top - Math.max(top, headerHeight()) - 8;
-      const goesUp = below < ROW * LEAST_ROWS && above > below;
-      popup!.classList.toggle('is-above', goesUp);
+      const goesUp = below < ROW * ROOMY_ROWS && above > below;
+      setIsAbove(goesUp);
       popup!.style.maxHeight = `${Math.min(
         ROW * MOST_ROWS,
-        Math.max(ROW * LEAST_ROWS, goesUp ? above : below),
+        Math.max(ROW, goesUp ? above : below),
       )}px`;
     }
 
@@ -155,6 +159,19 @@ export function SearchSelect({
       window.removeEventListener('resize', place);
     };
   }, [open]);
+
+  const label = typed === null ? chosen?.label : undefined;
+  useLayoutEffect(() => {
+    const input = ownRef.current;
+    if (!input) return;
+    const measure = () =>
+      setIsCut(Boolean(label) && input.scrollWidth > input.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(input);
+    return () => observer.disconnect();
+  }, [label]);
 
   useEffect(() => {
     if (!marked) return;
@@ -237,109 +254,127 @@ export function SearchSelect({
   if (open && found.length === 0) status = noMatch;
   else if (open && typed !== null) {
     status = `${found.length} ${found.length === 1 ? 'match' : 'matches'}.`;
-    if (needsArrows) status += ' Use the arrow keys to choose one.';
+    if (needsArrows) status += ` ${USE_ARROWS}`;
   }
 
   return (
-    <div className="ui-search" ref={boxRef}>
-      <input
-        {...control}
-        // The box around it owns the border and the focus ring.
-        className={undefined}
-        ref={(element) => {
-          ownRef.current = element;
-          if (typeof inputRef === 'function') inputRef(element);
-          else if (inputRef) inputRef.current = element;
-        }}
-        type="text"
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={open}
-        aria-controls={open ? listId : undefined}
-        aria-activedescendant={marked ? `${listId}-${marked.id}` : undefined}
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        placeholder={placeholder}
-        value={text}
-        disabled={disabled}
-        readOnly={readOnly}
-        onPointerDown={(event: PointerEvent) => {
-          byTouch.current = event.pointerType === 'touch';
-        }}
-        onClick={show}
-        onChange={type}
-        onKeyDown={press}
-        onBlur={leave}
-      />
-      <div className="ui-search-buttons">
-        {text && !locked && (
-          <button
-            type="button"
-            aria-label={clearLabel}
-            onMouseDown={keepFocus}
-            onClick={() => {
-              clear();
-              setState('closed');
-              ownRef.current?.focus();
-            }}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m6 6 12 12M18 6 6 18" />
-            </svg>
-          </button>
-        )}
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label="Show the list"
+    <>
+      <div className="ui-search" ref={boxRef}>
+        <input
+          {...control}
+          // The box around it owns the border and the focus ring.
+          className={undefined}
+          ref={(element) => {
+            ownRef.current = element;
+            if (typeof inputRef === 'function') inputRef(element);
+            else if (inputRef) inputRef.current = element;
+          }}
+          type="text"
+          role="combobox"
+          aria-autocomplete="list"
           aria-expanded={open}
-          disabled={locked}
-          onMouseDown={keepFocus}
-          onPointerDown={(event) => {
+          aria-controls={open ? listId : undefined}
+          aria-activedescendant={marked ? `${listId}-${marked.id}` : undefined}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          placeholder={placeholder}
+          value={text}
+          disabled={disabled}
+          readOnly={readOnly}
+          onPointerDown={(event: PointerEvent) => {
             byTouch.current = event.pointerType === 'touch';
           }}
-          onClick={() => {
-            if (open) return setState('closed');
-            ownRef.current?.focus();
-            show();
-          }}
-        >
-          <Icon name="chevron" />
-        </button>
-      </div>
-      {state !== 'closed' && (
-        <div
-          className={`ui-search-popup ${open ? '' : 'is-closing'}`.trim()}
-          ref={popupRef}
-          aria-hidden={!open || undefined}
-          onMouseDown={keepFocus}
-        >
-          <ul id={listId} role="listbox" aria-labelledby={`${control.id}-label`}>
-            {found.map((option, index) => (
-              <li
-                key={option.id}
-                id={`${listId}-${option.id}`}
-                role="option"
-                aria-selected={option.id === value}
-                className={open && index === markedAt ? 'is-marked' : undefined}
-                onClick={() => {
-                  if (open) take(option, 'closing');
-                }}
-              >
-                <span>{option.name}</span>
-                {option.detail && <small>{option.detail}</small>}
-                {option.id === value && <Icon name="check" />}
-              </li>
-            ))}
-          </ul>
-          {found.length === 0 && <p aria-hidden="true">{noMatch}</p>}
+          onClick={show}
+          onChange={type}
+          onKeyDown={press}
+          onBlur={leave}
+        />
+        <div className="ui-search-buttons">
+          {text && !locked && (
+            <button
+              type="button"
+              aria-label={clearLabel}
+              onMouseDown={keepFocus}
+              onClick={() => {
+                clear();
+                setState('closed');
+                ownRef.current?.focus();
+              }}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m6 6 12 12M18 6 6 18" />
+              </svg>
+            </button>
+          )}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Show the list"
+            aria-expanded={open}
+            disabled={locked}
+            onMouseDown={keepFocus}
+            onPointerDown={(event) => {
+              byTouch.current = event.pointerType === 'touch';
+            }}
+            onClick={() => {
+              if (open) return setState('closed');
+              ownRef.current?.focus();
+              show();
+            }}
+          >
+            <Icon name="chevron" />
+          </button>
         </div>
+        {state !== 'closed' && (
+          <div
+            className={[
+              'ui-search-popup',
+              isAbove && 'is-above',
+              !open && 'is-closing',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            ref={popupRef}
+            aria-hidden={!open || undefined}
+            onMouseDown={keepFocus}
+          >
+            {needsArrows && (
+              <p className="ui-search-hint" aria-hidden="true">
+                {USE_ARROWS}
+              </p>
+            )}
+            <ul id={listId} role="listbox" aria-labelledby={`${control.id}-label`}>
+              {found.map((option, index) => (
+                <li
+                  key={option.id}
+                  id={`${listId}-${option.id}`}
+                  role="option"
+                  aria-selected={option.id === value}
+                  className={open && index === markedAt ? 'is-marked' : undefined}
+                  onClick={() => {
+                    if (open) take(option, 'closing');
+                  }}
+                >
+                  <span>{option.name}</span>
+                  {option.detail && <small>{option.detail}</small>}
+                  {option.id === value && <Icon name="check" />}
+                </li>
+              ))}
+            </ul>
+            {found.length === 0 && <p aria-hidden="true">{noMatch}</p>}
+          </div>
+        )}
+        <span className="sr-only" aria-live="polite">
+          {status}
+        </span>
+      </div>
+      {isCut && (
+        <p className="ui-search-label" aria-hidden="true">
+          {label}
+        </p>
       )}
-      <span className="sr-only" aria-live="polite">
-        {status}
-      </span>
-    </div>
+    </>
   );
 }
