@@ -13,7 +13,8 @@
 
 > **Amended 2026-12-28.** `JwtAuthGuard` now reads the account on every request.
 > A session ends when its account, or the staff member linked to it, is made
-> inactive, or when the account's role changes. §2 otherwise stands: logging out
+> inactive, when the account's role changes, or when its password or PIN is
+> replaced (ADR 0022). §2 otherwise stands: logging out
 > does not revoke a copied token, and there is no denylist.
 
 ---

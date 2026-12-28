@@ -25,6 +25,7 @@ import type {
   CreateStockMovementDto,
   SubmitStockCountDto,
 } from './inventory.dto';
+import { ExpectedAmountsService } from './expected-amounts.service';
 import { PackagingReconciliationService } from './packaging-reconciliation.service';
 import { RestockService } from './restock.service';
 import { StockCountsService } from './stock-counts.service';
@@ -260,7 +261,15 @@ describeWithDatabase('Counter and storage against Postgres', () => {
       findCurrentOpenDay: () => Promise.resolve(openDay),
       toResponse: () => ({}),
     } as unknown as TradingDayService;
-    counts = new StockCountsService(prisma, tradingDay);
+    counts = new StockCountsService(
+      prisma,
+      tradingDay,
+      new ExpectedAmountsService(
+        prisma,
+        tradingDay,
+        new PackagingReconciliationService(prisma),
+      ),
+    );
     movements = new StockMovementsService(prisma, tradingDay);
     reconciliation = new PackagingReconciliationService(prisma);
 

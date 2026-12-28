@@ -11,7 +11,9 @@ import {
   listSelectableCashiers,
   selectActiveCashier,
 } from './api';
+import { useCashierRecheck } from './use-cashier-recheck';
 import './cashier.css';
+import './cashier-notice.css';
 
 type PickerStatus = 'loading' | 'ready' | 'error';
 type DialogView = 'picker' | 'pin';
@@ -69,6 +71,14 @@ export function CashierControl() {
       return undefined;
     }
   }, [deviceId]);
+
+  const { cashierNotice, dismissCashierNotice, recheckCashier } =
+    useCashierRecheck({
+      deviceId,
+      activeCashier,
+      setActiveCashier,
+      setActiveLoadError,
+    });
 
   const loadCashiers = useCallback(async () => {
     setPickerStatus('loading');
@@ -198,6 +208,7 @@ export function CashierControl() {
     try {
       await clearActiveCashier(deviceId);
       setActiveCashier(null);
+      dismissCashierNotice();
       await refreshActiveCashier();
       setAnnouncement('Cashier selection cleared.');
       if (closeAfter) closeDialog();
@@ -276,11 +287,14 @@ export function CashierControl() {
           <button
             className="cashier-refresh"
             type="button"
-            onClick={() => void refreshActiveCashier()}
+            onClick={() => void recheckCashier()}
           >
             Refresh cashier
           </button>
         )}
+        <span className="cashier-notice" aria-live="polite">
+          {cashierNotice}
+        </span>
       </div>
 
       <span className="sr-only" aria-live="polite">

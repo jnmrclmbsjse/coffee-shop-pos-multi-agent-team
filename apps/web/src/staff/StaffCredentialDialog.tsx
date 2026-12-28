@@ -278,9 +278,15 @@ export function StaffCredentialDialog({
             <h3>{successMessage.title}</h3>
             <p>{successMessage.message}</p>
             <p className="staff-account-privacy">
-              Sessions already signed in were not ended. They continue until
-              logout or the existing 8-hour session expiry.
+              Tills signed in with this account are signed out at their next
+              action.
             </p>
+            {success.pinChanged && (
+              <p className="staff-account-privacy">
+                If this person is the active cashier on another till, choose
+                them there again with the new PIN.
+              </p>
+            )}
             <div className="staff-modal-actions">
               <button
                 ref={doneButtonRef}

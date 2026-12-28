@@ -11,6 +11,7 @@ import type {
   VoidOrderInput,
 } from '@coffee-shop/shared';
 import { sessionFetch } from '../auth/session-fetch';
+import { noteCashierOf } from '../cashier/saved-without-cashier';
 
 export class StaffOrderLedgerApiError extends Error {
   constructor(
@@ -124,10 +125,10 @@ export function getStaffOrderLedger(
 }
 
 export function createOrder(input: CreateOrderInput): Promise<Order> {
-  return captureRequest('/orders', {
+  return captureRequest<Order>('/orders', {
     method: 'POST',
     body: JSON.stringify(input),
-  });
+  }).then(noteCashierOf);
 }
 
 export function listParkedOrders(): Promise<Order[]> {
@@ -218,10 +219,10 @@ export function voidOrder(
   clientGeneratedId: string,
   input: VoidOrderInput,
 ): Promise<Order> {
-  return captureRequest(
+  return captureRequest<Order>(
     `/orders/${encodeURIComponent(clientGeneratedId)}/void`,
     { method: 'POST', body: JSON.stringify(input) },
-  );
+  ).then(noteCashierOf);
 }
 
 export function settleOrderChange(

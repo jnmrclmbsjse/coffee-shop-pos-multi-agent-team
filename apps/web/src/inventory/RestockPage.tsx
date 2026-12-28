@@ -1,4 +1,5 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import {
   STORAGE_QUARTERS_PER_UNIT,
   type NoRestockReason,
@@ -7,35 +8,24 @@ import {
   type RestockStatusRow,
   type StockAmount,
 } from '@coffee-shop/shared';
-import { formatStockLevel, shopDate } from '../reporting/format';
+import { shopDate } from '../reporting/format';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
-import { formatDateTime, formatDay } from '../ui/format';
-import { getRestockStatus } from './api';
+import { formatDateTime, formatDay, formatDayAndMonth } from '../ui/format';
+import { getBuyList, getRestockStatus } from './api';
 import { amountWords, packOf, packWords, type ItemPack } from './delivery-words';
+import {
+  hasLists,
+  isUnknown,
+  itemName,
+  OLD_COUNT_WORDS,
+  oldCount,
+  restockLists,
+} from './restock-lists';
 import { packAmount } from './stock-words';
+import { StaffLevelValue, StockLevelValue } from './StockLevelValue';
 import './restock.css';
-
-const RANK: Record<RestockStatus, number> = {
-  URGENT: 0,
-  LOW: 1,
-  BELOW_PAR: 2,
-  ENOUGH: 3,
-};
-
-/** The most pressing first, then what the shop cannot go without. */
-function mostPressingFirst(
-  rows: RestockStatusRow[],
-  statusOf: (row: RestockStatusRow) => RestockStatus = (row) => row.status,
-) {
-  return rows.sort(
-    (left, right) =>
-      RANK[statusOf(left)] - RANK[statusOf(right)] ||
-      Number(right.critical) - Number(left.critical) ||
-      left.itemName.localeCompare(right.itemName),
-  );
-}
 
 /** Only for what cannot wait: every row is below its target. */
 function StatusBadge({ status }: { status: RestockStatus }) {
@@ -43,21 +33,18 @@ function StatusBadge({ status }: { status: RestockStatus }) {
   return status === 'LOW' ? <Badge tone="warning">Low</Badge> : null;
 }
 
-const itemName = (row: RestockStatusRow) =>
-  row.size ? `${row.itemName} ${row.size}` : row.itemName;
-
-const hasTarget = (row: RestockStatusRow) =>
-  row.par !== null || row.parLevel !== null;
-
 /** What is missing, and the one step that helps. */
 interface MissingStep {
   title: string;
   step: string;
+  /** The same step for the owner, who does it on the page of the item. */
+  ownerStep?: string;
 }
 
 const NO_TARGET: MissingStep = {
   title: 'No target',
   step: 'Ask the owner to set one for this kind of day:',
+  ownerStep: 'Set one for this kind of day:',
 };
 const COUNTER_NOT_COUNTED: MissingStep = {
   title: 'Counter not counted',
@@ -71,10 +58,22 @@ const OPEN_ONE_NOT_COUNTED: MissingStep = {
   title: 'Open one not counted',
   step: 'Count how full it is for these:',
 };
-const MISSING: Record<Exclude<NoRestockReason, 'HALF_COUNTED'>, MissingStep> = {
+const MISSING: Record<
+  Exclude<NoRestockReason, 'HALF_COUNTED'> | 'COUNT_FIRST' | 'NOT_COUNTED_YET',
+  MissingStep
+> = {
+  COUNT_FIRST: {
+    title: 'Not counted today',
+    step: 'Cups and lids show here after the next count:',
+  },
+  NOT_COUNTED_YET: {
+    title: 'Not counted yet',
+    step: 'Include these in the next count:',
+  },
   SIZE_MISSING: {
     title: 'Size missing',
     step: 'Ask the owner to enter these in Inventory:',
+    ownerStep: 'Enter the sizes of these:',
   },
   OPEN_ONE_NOT_ASKED: {
     title: 'Open one not asked yet',
@@ -83,11 +82,13 @@ const MISSING: Record<Exclude<NoRestockReason, 'HALF_COUNTED'>, MissingStep> = {
   AMOUNT_TOO_LARGE: {
     title: 'Numbers too large',
     step: 'Ask the owner to check the sizes of these:',
+    ownerStep: 'Check the sizes of these:',
   },
 };
 
-function missingStep(row: RestockStatusRow): MissingStep | null {
-  if (!row.reason) return hasTarget(row) ? null : NO_TARGET;
+/** Only for an item that `isUnknown`. */
+function missingStep(row: RestockStatusRow): MissingStep {
+  if (!row.reason) return NO_TARGET;
   if (row.reason !== 'HALF_COUNTED') return MISSING[row.reason];
   if (row.quantity === null && row.level === null) return COUNTER_NOT_COUNTED;
   return row.storageQuarters == null
@@ -95,13 +96,20 @@ function missingStep(row: RestockStatusRow): MissingStep | null {
     : OPEN_ONE_NOT_COUNTED;
 }
 
-function counterWords(row: RestockStatusRow): string {
-  if (row.level !== null) return formatStockLevel(row.level);
+/** Drawn for the owner. Staff choose words or pictures on the count. */
+type LevelValue = typeof StaffLevelValue | typeof StockLevelValue;
+
+function counterWords(row: RestockStatusRow, Level: LevelValue): ReactNode {
+  if (row.level !== null) return <Level level={row.level} />;
   if (row.quantity === null) return 'not counted';
   const amount = amountWords(row.quantity, undefined);
-  return row.openLevel
-    ? `${amount}, open one ${formatStockLevel(row.openLevel)}`
-    : amount;
+  return row.openLevel ? (
+    <>
+      {amount}, open one <Level level={row.openLevel} />
+    </>
+  ) : (
+    amount
+  );
 }
 
 /** The owner called the pack of 12 a carton too, so `packOf` gives it no name. */
@@ -123,11 +131,13 @@ function storageWords(row: RestockStatusRow): string {
     : amountWords(row.storageQuarters / STORAGE_QUARTERS_PER_UNIT, undefined);
 }
 
-function targetWords(row: RestockStatusRow): string {
-  if (!hasTarget(row)) return 'not set';
-  return row.par === null
-    ? formatStockLevel(row.parLevel)
-    : amountWords(row.par, undefined);
+function targetWords(row: RestockStatusRow, Level: LevelValue): ReactNode {
+  if (row.par !== null) return amountWords(row.par, undefined);
+  return row.parLevel === null ? (
+    'not set'
+  ) : (
+    <Level level={row.parLevel} />
+  );
 }
 
 function taskAmount(task: StockAmount, row: RestockStatusRow): string {
@@ -176,8 +186,32 @@ function buyWords(row: RestockStatusRow): string {
   return `Buy ${taskAmount({ quantity, unit }, row)}${size}`;
 }
 
-function buyReasonWords(row: RestockStatusRow): string | null {
+/** Without its size, the app cannot say how much, or if it is enough. */
+const needsSize = (row: RestockStatusRow) =>
+  row.reason === 'SIZE_MISSING' || row.buy?.quantity === null;
+
+function ItemLink({
+  row,
+  children,
+}: {
+  row: RestockStatusRow;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      to={`/inventory/items/${encodeURIComponent(row.inventoryItemId)}/edit`}
+    >
+      {children}
+    </Link>
+  );
+}
+
+function buyReasonWords(
+  row: RestockStatusRow,
+  forOwner: boolean,
+): string | null {
   if (row.buyReason !== 'STORAGE_LOW') return null;
+  if (forOwner) return 'Storage is below your limit.';
   return row.reason === 'SIZE_MISSING'
     ? "Storage is below the owner's limit. Ask the owner to enter its size in Inventory."
     : "Storage is below the owner's limit.";
@@ -189,23 +223,26 @@ function RestockItem({
   task,
   status = 'ENOUGH',
   why,
+  forOwner = false,
+  children,
 }: {
   row: RestockStatusRow;
   today: string;
   task?: string;
   status?: RestockStatus;
   why?: string | null;
+  forOwner?: boolean;
+  children?: ReactNode;
 }) {
+  const Level = forOwner ? StockLevelValue : StaffLevelValue;
   const facts = [
-    `Counter ${counterWords(row)}`,
+    <>Counter {counterWords(row, Level)}</>,
     `Storage ${storageWords(row)}`,
-    `Target ${targetWords(row)}`,
+    <>Target {targetWords(row, Level)}</>,
     row.countedOn !== undefined &&
       row.countedOn !== today &&
       `Last counted ${formatDay(row.countedOn)}`,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  ].filter(Boolean);
   return (
     <li className="restock-item">
       <div className="restock-item-head">
@@ -213,7 +250,18 @@ function RestockItem({
         <StatusBadge status={status} />
         {task && <p className="restock-item-task">{task}</p>}
       </div>
-      <p className="restock-item-facts">{why ? `${why} ${facts}` : facts}</p>
+      <p className="restock-item-facts">
+        <span className="restock-facts">
+          {why && <span className="restock-fact">{why} </span>}
+          {facts.map((fact, index) => (
+            <span className="restock-fact" key={index}>
+              {index > 0 && <span className="restock-dot"> · </span>}
+              {fact}
+            </span>
+          ))}
+        </span>
+      </p>
+      {children}
     </li>
   );
 }
@@ -244,26 +292,38 @@ function RestockSection({
   );
 }
 
-function UnknownItems({ rows }: { rows: RestockStatusRow[] }) {
+function UnknownItems({
+  rows,
+  forOwner,
+}: {
+  rows: RestockStatusRow[];
+  forOwner: boolean;
+}) {
   const groups = new Map<MissingStep, RestockStatusRow[]>();
   for (const row of rows) {
-    const missing = missingStep(row)!;
+    const missing = missingStep(row);
     groups.set(missing, [...(groups.get(missing) ?? []), row]);
   }
   return (
     <ul className="restock-list">
-      {[...groups].map(([{ title, step }, items]) => (
+      {[...groups].map(([{ title, step, ownerStep }, items]) => (
         <li key={title} className="restock-reason">
           <strong>
             {title} ({items.length}).
           </strong>{' '}
-          {step}{' '}
+          {forOwner && ownerStep ? ownerStep : step}{' '}
           {items.map((row, index) => (
             <span key={row.inventoryItemId}>
-              {itemName(row)}
-              {RANK[row.status] < RANK.BELOW_PAR && ' '}
+              {forOwner && ownerStep ? (
+                <ItemLink row={row}>{itemName(row)}</ItemLink>
+              ) : (
+                itemName(row)
+              )}
+              {(row.status === 'URGENT' || row.status === 'LOW') && ' '}
               <StatusBadge status={row.status} />
-              {index < items.length - 1 && ', '}
+              {index < items.length - 1 && (
+                <span className="restock-reason-comma">, </span>
+              )}
             </span>
           ))}
         </li>
@@ -287,26 +347,25 @@ function goToList(event: MouseEvent<HTMLAnchorElement>) {
   });
 }
 
-function RestockLists({ result }: { result: RestockStatusResult }) {
+/** The owner buys and enters what is missing. Refilling is work for staff. */
+function RestockLists({
+  result,
+  forOwner = false,
+}: {
+  result: RestockStatusResult;
+  forOwner?: boolean;
+}) {
   const today = result.businessDay.businessDate ?? shopDate();
   const { rows } = result;
-  const refill = mostPressingFirst(
-    rows.filter((row) => row.refill),
-    (row) => row.refill!.status,
-  );
-  const buy = mostPressingFirst(
-    rows.filter((row) => row.buy),
-    (row) => row.buy!.status,
-  );
-  const notToBuy = mostPressingFirst(rows.filter((row) => !row.buy));
-  // An item to refill can be here too: storage may not be enough.
-  const unknown = notToBuy.filter((row) => missingStep(row));
-  const enough = notToBuy.filter((row) => !row.refill && !missingStep(row));
-  const canCheckAll = !rows.some((row) => missingStep(row));
+  const { refill, buy, unknown, enough } = restockLists(rows);
+  const old = forOwner ? oldCount(result, shopDate()) : null;
+  const canCheckAll = !rows.some(isUnknown) && !old;
   const nothing = (what: string) =>
     canCheckAll
       ? `Nothing to ${what}.`
       : `Nothing to ${what} among the items we can check.`;
+  const nothingToBuy = old?.all ? old.words : nothing('buy');
+  const oldRows = old && !old.all ? old.rows : [];
   const link = (id: string, words: string, items: RestockStatusRow[]) => (
     <a href={`#${id}`} onClick={goToList}>
       {words} {items.length}
@@ -320,35 +379,44 @@ function RestockLists({ result }: { result: RestockStatusResult }) {
         count of {formatDateTime(result.selectedCountRecordedAt!)}. Sales,
         deliveries and refills after this count are not included.
       </p>
-      <nav className="restock-links" aria-label="Restock lists">
-        {link('restock-refill', 'Refill', refill)}
+      {old?.all && buy.length > 0 && (
+        <p className="restock-old-count">{old.words}</p>
+      )}
+      <nav
+        className="restock-links"
+        aria-label={forOwner ? 'Parts of the Buy list' : 'Restock lists'}
+      >
+        {!forOwner && link('restock-refill', 'Refill', refill)}
         {link('restock-buy', 'Buy', buy)}
+        {oldRows.length > 0 && link('restock-old', 'Count again', oldRows)}
         {unknown.length > 0 && link('restock-unknown', 'Cannot tell', unknown)}
       </nav>
-      <RestockSection
-        id="restock-refill"
-        title="Refill the counter"
-        description="Storage has these. Bring them to the counter."
-        empty={nothing('refill')}
-        rows={refill}
-      >
-        <ul className="restock-list">
-          {refill.map((row) => (
-            <RestockItem
-              key={row.inventoryItemId}
-              row={row}
-              today={today}
-              status={row.refill!.status}
-              task={refillWords(row)}
-            />
-          ))}
-        </ul>
-      </RestockSection>
+      {!forOwner && (
+        <RestockSection
+          id="restock-refill"
+          title="Refill the counter"
+          description="Storage has these. Bring them to the counter."
+          empty={nothing('refill')}
+          rows={refill}
+        >
+          <ul className="restock-list">
+            {refill.map((row) => (
+              <RestockItem
+                key={row.inventoryItemId}
+                row={row}
+                today={today}
+                status={row.refill!.status}
+                task={refillWords(row)}
+              />
+            ))}
+          </ul>
+        </RestockSection>
+      )}
       <RestockSection
         id="restock-buy"
         title="Buy"
         description="The shop does not have enough of these."
-        empty={nothing('buy')}
+        empty={nothingToBuy}
         rows={buy}
       >
         <ul className="restock-list">
@@ -359,11 +427,41 @@ function RestockLists({ result }: { result: RestockStatusResult }) {
               today={today}
               status={row.buy!.status}
               task={buyWords(row)}
-              why={buyReasonWords(row)}
-            />
+              why={buyReasonWords(row, forOwner)}
+              forOwner={forOwner}
+            >
+              {forOwner && needsSize(row) && (
+                <p className="restock-item-link">
+                  <ItemLink row={row}>Enter the size of {itemName(row)}</ItemLink>
+                </p>
+              )}
+            </RestockItem>
           ))}
         </ul>
       </RestockSection>
+      {oldRows.length > 0 && (
+        <RestockSection
+          id="restock-old"
+          title="Count again"
+          description={`${oldRows.length === 1 ? 'This item was' : 'These items were'} ${OLD_COUNT_WORDS}.`}
+          rows={oldRows}
+        >
+          <ul className="restock-list">
+            <li className="restock-reason">
+              <strong>Old count ({oldRows.length}).</strong> Count{' '}
+              {oldRows.length === 1 ? 'this' : 'these'} again:{' '}
+              {oldRows.map((row, index) => (
+                <span key={row.inventoryItemId}>
+                  {itemName(row)} ({formatDayAndMonth(row.countedOn)})
+                  {index < oldRows.length - 1 && (
+                    <span className="restock-reason-comma">, </span>
+                  )}
+                </span>
+              ))}
+            </li>
+          </ul>
+        </RestockSection>
+      )}
       {unknown.length > 0 && (
         <RestockSection
           id="restock-unknown"
@@ -371,10 +469,10 @@ function RestockLists({ result }: { result: RestockStatusResult }) {
           description="These need one more step before the app can say what to buy."
           rows={unknown}
         >
-          <UnknownItems rows={unknown} />
+          <UnknownItems rows={unknown} forOwner={forOwner} />
         </RestockSection>
       )}
-      {enough.length > 0 && (
+      {!forOwner && enough.length > 0 && (
         <details className="restock-enough">
           <summary>
             {enough.length === 1
@@ -392,23 +490,22 @@ function RestockLists({ result }: { result: RestockStatusResult }) {
   );
 }
 
-/** A server from before the two lists would make every item look enough. */
-const hasLists = ({ rows }: RestockStatusResult) =>
-  rows.every((row) => row.refill !== undefined && row.buy !== undefined);
-
-export function RestockStatusPage() {
+/** Loads the stock. An answer without the lists counts as failed. */
+export function RestockLoader({
+  failed,
+  forOwner,
+}: {
+  failed: string;
+  forOwner?: boolean;
+}) {
   const [result, setResult] = useState<RestockStatusResult | null>(null);
   const [state, setState] = useState<'loading' | 'failed' | 'ready'>('loading');
   const [loadVersion, setLoadVersion] = useState(0);
 
   useEffect(() => {
-    document.title = 'Restock · UCM Coffee Studio';
-  }, []);
-
-  useEffect(() => {
     let cancelled = false;
     setState('loading');
-    getRestockStatus()
+    (forOwner ? getBuyList() : getRestockStatus())
       .then((next) => {
         if (cancelled) return;
         setResult(next);
@@ -420,7 +517,32 @@ export function RestockStatusPage() {
     return () => {
       cancelled = true;
     };
-  }, [loadVersion]);
+  }, [forOwner, loadVersion]);
+
+  if (state === 'loading') return <p role="status">Loading stock…</p>;
+  if (state === 'failed' || !result) {
+    return (
+      <div className="staff-inventory-blocking" role="alert">
+        <p>{failed} Try again.</p>
+        <Button onClick={() => setLoadVersion((version) => version + 1)}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  return result.hasCount ? (
+    <RestockLists result={result} forOwner={forOwner} />
+  ) : (
+    <div className="staff-inventory-blocking" role="status">
+      <p>No stock count has been saved yet.</p>
+    </div>
+  );
+}
+
+export function RestockStatusPage() {
+  useEffect(() => {
+    document.title = 'Restock · UCM Coffee Studio';
+  }, []);
 
   return (
     <main id="staff-main" className="staff-inventory-workspace">
@@ -433,24 +555,7 @@ export function RestockStatusPage() {
           title="Restock"
           description="What to bring to the counter, and what to buy."
         />
-        {state === 'loading' && <p role="status">Loading stock…</p>}
-        {state === 'failed' && (
-          <div className="staff-inventory-blocking" role="alert">
-            <p>Restock status could not be loaded. Try again.</p>
-            <Button onClick={() => setLoadVersion((version) => version + 1)}>
-              Try again
-            </Button>
-          </div>
-        )}
-        {state === 'ready' &&
-          result &&
-          (result.hasCount ? (
-            <RestockLists result={result} />
-          ) : (
-            <div className="staff-inventory-blocking" role="status">
-              <p>No stock count has been saved yet.</p>
-            </div>
-          ))}
+        <RestockLoader failed="Restock status could not be loaded." />
       </section>
     </main>
   );

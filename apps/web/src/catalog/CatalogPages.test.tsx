@@ -6,6 +6,9 @@ import { CategoriesPage } from './CategoriesPage';
 import { ProductEditorPage } from './ProductEditorPage';
 import { ProductsPage } from './ProductsPage';
 
+// It has its own tests, and its requests would use up the answers below.
+vi.mock('../recipes/RecipeSection', () => ({ RecipeSection: () => null }));
+
 function response(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
     status,

@@ -1,13 +1,26 @@
 import {
   type CashAlert,
+  type CupsAlert,
+  type CupsAlertDay,
   type JournalAlert,
   type PaydayAlert,
+  type RestockStatusResult,
+  type RestockStatusRow,
   SALARY_ALERT_DAYS,
   type SalaryAlert,
 } from '@coffee-shop/shared';
-import { formatDate, formatMoney } from '../ui/format';
+import { getBuyList } from '../inventory/api';
+import {
+  itemName,
+  OLD_COUNT_WORDS,
+  oldCount,
+  restockLists,
+} from '../inventory/restock-lists';
+import { shopDate } from '../reporting/format';
+import { formatDayAndMonth, formatMoney } from '../ui/format';
 import {
   getCashAlert,
+  getCupsAlert,
   getJournalAlert,
   getPaydayAlert,
   getSalaryAlert,
@@ -32,11 +45,8 @@ export interface AttentionSource {
 }
 
 const MAX_SALARY_DAYS = 5;
-
-/** `26 Dec`. */
-function dayAndMonth(isoDate: string): string {
-  return formatDate(isoDate).replace(/ \d{4}$/, '');
-}
+const MAX_CUP_LINES = 5;
+const MAX_BUY_NAMES = 5;
 
 function differenceWords(shortCents: number, overCents: number): string {
   return [
@@ -61,16 +71,133 @@ export function cashItem({
   const { from, to } = recentDays;
   const allDays = differenceWords(recentDays.shortCents, recentDays.overCents);
   const lines = [
-    lastDay && `${dayAndMonth(lastClosedDay.businessDate)}: ${lastDay}`,
+    lastDay && `${formatDayAndMonth(lastClosedDay.businessDate)}: ${lastDay}`,
     ...recentDays.uncountedDates.map(
-      (date) => `${dayAndMonth(date)}: cash was not counted`,
+      (date) => `${formatDayAndMonth(date)}: cash was not counted`,
     ),
     allDays &&
-      `${daysBetween(from, to)} days to ${dayAndMonth(to)}: ${allDays}`,
+      `${daysBetween(from, to)} days to ${formatDayAndMonth(to)}: ${allDays}`,
   ].filter(Boolean);
   return lines.length > 0
     ? { lines, to: `/reports?from=${from}&to=${to}`, action: 'Open report' }
     : null;
+}
+
+const itemCount = (count: number) =>
+  count === 1 ? '1 item' : `${count} items`;
+
+function cupLines(day: CupsAlertDay) {
+  const { businessDate, withoutNumber } = day;
+  const date = formatDayAndMonth(businessDate);
+  const line = (order: number, words: string, difference = 0) => ({
+    businessDate,
+    order,
+    difference,
+    words,
+  });
+  const lines = day.items.map(({ itemName: name, size, phase, state, gapQty }) => {
+    const item = size ? `${name} ${size}` : name;
+    if (gapQty === null) {
+      const counted = state === 'HALF_COUNTED' ? 'half counted' : 'not counted';
+      return line(3, `${item}: ${counted} on ${date}`);
+    }
+    const difference = Math.abs(gapQty);
+    const [order, direction] = gapQty < 0 ? [1, 'short'] : [2, 'over'];
+    const when = phase === 'open' ? `at opening on ${date}` : `on ${date}`;
+    return line(order, `${item}: ${difference} ${direction} ${when}`, difference);
+  });
+  if (withoutNumber > 0) {
+    lines.push(
+      line(4, `${date}: ${itemCount(withoutNumber)} cannot be checked yet`),
+    );
+  }
+  return lines;
+}
+
+/** One line for all days without a count, so that they never hide a shortage. */
+function uncountedLines(days: CupsAlertDay[]) {
+  const uncounted = days
+    .filter((day) => day.uncounted)
+    .sort((left, right) => right.businessDate.localeCompare(left.businessDate));
+  const [last] = uncounted;
+  if (!last) return [];
+  const { businessDate } = last;
+  const date = formatDayAndMonth(businessDate);
+  // A day without any count has no closing count either.
+  const when = uncounted.some((day) => day.uncounted === 'CLOSING')
+    ? ' at closing'
+    : '';
+  const words =
+    uncounted.length === 1
+      ? `${date}: cups were not counted${when}`
+      : `Cups were not counted${when} on ${uncounted.length} days, last on ${date}`;
+  return [{ businessDate, order: 0, difference: 0, words }];
+}
+
+/**
+ * Days without a count first, then the largest shortage. The link opens the day
+ * of the first gap: the report of a day without a count has none to show. That
+ * gap is always one of the first two lines.
+ */
+export function cupsItem({ days }: CupsAlert): AttentionItem | null {
+  const lines = [...uncountedLines(days), ...days.flatMap(cupLines)].sort(
+    (left, right) =>
+      left.order - right.order ||
+      right.difference - left.difference ||
+      right.businessDate.localeCompare(left.businessDate),
+  );
+  const [first] = lines;
+  if (!first) return null;
+  const { businessDate } = lines.find(({ difference }) => difference) ?? first;
+  const more = lines.length - MAX_CUP_LINES;
+  return {
+    lines: [
+      ...lines.slice(0, MAX_CUP_LINES).map(({ words }) => words),
+      ...(more > 0 ? [`and ${more} more`] : []),
+    ],
+    to: `/reports/daily-inventory?date=${businessDate}`,
+    action: `Open ${formatDayAndMonth(businessDate)}`,
+  };
+}
+
+/** Up to five names in all, what ran out on its own line. */
+function buyLines(rows: RestockStatusRow[]): string[] {
+  const urgent = rows.filter(({ buy }) => buy?.status === 'URGENT');
+  const others = rows.filter((row) => !urgent.includes(row));
+  const named = (items: RestockStatusRow[], room: number) => {
+    const names = items.slice(0, room).map(itemName);
+    const more = items.length - names.length;
+    if (names.length === 0) return more > 0 ? `${more} more to buy, not urgent` : '';
+    return [...names, ...(more > 0 ? [`and ${more} more`] : [])].join(', ');
+  };
+  const urgentNames = named(urgent, MAX_BUY_NAMES);
+  return [
+    urgentNames && `Urgent: ${urgentNames}`,
+    named(others, Math.max(0, MAX_BUY_NAMES - urgent.length)),
+  ].filter(Boolean);
+}
+
+export function buyItem(
+  result: RestockStatusResult,
+  today = shopDate(),
+): AttentionItem | null {
+  const link = { to: '/buy-list', action: 'Buy list' };
+  if (!result.hasCount) {
+    return { lines: ['No stock count has been saved yet'], ...link };
+  }
+  const { buy, unknown } = restockLists(result.rows);
+  const old = oldCount(result, today);
+  const oldWords =
+    old &&
+    (old.all ? old.words : `${itemCount(old.rows.length)} ${OLD_COUNT_WORDS}`);
+  const lines = [
+    ...(oldWords ? [oldWords] : []),
+    ...buyLines(buy),
+    ...(unknown.length > 0
+      ? [`Cannot tell yet for ${itemCount(unknown.length)}`]
+      : []),
+  ];
+  return lines.length > 0 ? { lines, ...link } : null;
 }
 
 export function paydayItem({ payday }: PaydayAlert): AttentionItem | null {
@@ -82,7 +209,7 @@ export function paydayItem({ payday }: PaydayAlert): AttentionItem | null {
         ? 'tomorrow'
         : `in ${payday.daysAway} days`;
   return {
-    lines: [`${dayAndMonth(payday.date)}, ${when}`],
+    lines: [`${formatDayAndMonth(payday.date)}, ${when}`],
     to: `/compensation?day=${payday.date}`,
     action: 'Open Compensation',
   };
@@ -95,7 +222,7 @@ export function salaryItem({ days }: SalaryAlert): AttentionItem | null {
     const names = staff.map(({ displayName, isActive }) =>
       isActive ? displayName : `${displayName} (No longer active)`,
     );
-    return `${dayAndMonth(businessDate)}: no salary recorded${
+    return `${formatDayAndMonth(businessDate)}: no salary recorded${
       names.length > 0 ? ` for ${names.join(', ')}` : ''
     }`;
   });
@@ -134,6 +261,20 @@ export const ATTENTION_SOURCES: readonly AttentionSource[] = [
     check: async () => cashItem(await getCashAlert()),
   },
   {
+    id: 'cups',
+    label: 'Cups and lids',
+    subject: 'cups and lids',
+    checked: 'cups and lids',
+    check: async () => cupsItem(await getCupsAlert()),
+  },
+  {
+    id: 'buy',
+    label: 'Buy',
+    subject: 'what to buy',
+    checked: 'stock',
+    check: async () => buyItem(await getBuyList()),
+  },
+  {
     id: 'payday',
     label: 'Payday',
     subject: 'payday',
@@ -156,10 +297,7 @@ export const ATTENTION_SOURCES: readonly AttentionSource[] = [
   },
 ];
 
-/** Goes away once cups and stock have rows of their own. */
-const NOT_CHECKED_YET = 'Cups and stock are not checked here yet.';
-
 export function checkedWords(sources: readonly AttentionSource[]): string {
   const names = sources.map((source) => source.checked);
-  return `Checked: ${names.slice(0, -1).join(', ')}, and ${names.at(-1)}. ${NOT_CHECKED_YET}`;
+  return `Checked: ${names.slice(0, -1).join(', ')}, and ${names.at(-1)}.`;
 }

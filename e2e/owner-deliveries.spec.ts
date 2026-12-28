@@ -159,13 +159,15 @@ test('the owner is told about the delivery that Maya saved a minute ago', async 
   await expect(newest).toContainText(ownerName);
   await expect(newest).toContainText('4 packs of 50');
 
-  const summary = (await (
-    await page.request.get(`${API}/trading-day/current/closing-summary`)
+  const report = (await (
+    await page.request.get(
+      `${API}/reporting/daily-inventory?date=${businessDateToday()}`,
+    )
   ).json()) as {
-    packaging: { inventoryItemId: string; deliveriesQty: number }[];
+    reconciliation: { inventoryItemId: string; deliveriesQty: number }[];
   };
   expect(
-    summary.packaging.find(
+    report.reconciliation.find(
       ({ inventoryItemId }) => inventoryItemId === items.cups!.id,
     )?.deliveriesQty,
   ).toBe(400);

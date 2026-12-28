@@ -1,8 +1,8 @@
 import { UnauthorizedException } from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
 import type { JwtService } from '@nestjs/jwt';
-import { Role } from '@coffee-shop/shared';
-import type { UsersService } from '../users/users.service';
+import { CREDENTIALS_CHANGED, Role } from '@coffee-shop/shared';
+import type { SessionState, UsersService } from '../users/users.service';
 import { AUTH_COOKIE_NAME } from './auth.constants';
 import type { AuthenticatedRequest } from './auth.types';
 import { JwtAuthGuard } from './jwt-auth.guard';
@@ -15,9 +15,9 @@ function contextFor(request: AuthenticatedRequest): ExecutionContext {
   } as unknown as ExecutionContext;
 }
 
-function usersAllowing(allowed: boolean): UsersService {
+function usersSaying(state: SessionState): UsersService {
   return {
-    sessionIsAllowed: jest.fn().mockResolvedValue(allowed),
+    sessionState: jest.fn().mockResolvedValue(state),
   } as unknown as UsersService;
 }
 
@@ -30,7 +30,7 @@ describe('JwtAuthGuard', () => {
     });
     const guard = new JwtAuthGuard({
       verifyAsync,
-    } as unknown as JwtService, usersAllowing(true));
+    } as unknown as JwtService, usersSaying('allowed'));
     const request: AuthenticatedRequest = {
       headers: {
         cookie: `another=value; ${AUTH_COOKIE_NAME}=signed%2Etoken`,
@@ -55,7 +55,7 @@ describe('JwtAuthGuard', () => {
     });
     const guard = new JwtAuthGuard({
       verifyAsync,
-    } as unknown as JwtService, usersAllowing(true));
+    } as unknown as JwtService, usersSaying('allowed'));
     const request: AuthenticatedRequest = {
       headers: { cookie: `${AUTH_COOKIE_NAME}=staff-token` },
     };
@@ -86,7 +86,7 @@ describe('JwtAuthGuard', () => {
       : jest.fn();
     const guard = new JwtAuthGuard({
       verifyAsync,
-    } as unknown as JwtService, usersAllowing(true));
+    } as unknown as JwtService, usersSaying('allowed'));
 
     await expect(
       guard.canActivate(contextFor(request as AuthenticatedRequest)),
@@ -103,17 +103,28 @@ describe('JwtAuthGuard', () => {
   };
 
   it('ends a session whose account may no longer be used', async () => {
-    const guard = new JwtAuthGuard(signedIn, usersAllowing(false));
+    const guard = new JwtAuthGuard(signedIn, usersSaying('ended'));
 
     await expect(
       guard.canActivate(contextFor({ ...signedInRequest })),
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
+  it('says so when the session ended because the password or PIN changed', async () => {
+    const guard = new JwtAuthGuard(signedIn, usersSaying('credentialsChanged'));
+
+    await expect(
+      guard.canActivate(contextFor({ ...signedInRequest })),
+    ).rejects.toMatchObject({
+      status: 401,
+      response: { statusCode: 401, reason: CREDENTIALS_CHANGED },
+    });
+  });
+
   it('reports a database fault as a fault, not as being signed out', async () => {
     const fault = new Error('connection lost');
     const guard = new JwtAuthGuard(signedIn, {
-      sessionIsAllowed: jest.fn().mockRejectedValue(fault),
+      sessionState: jest.fn().mockRejectedValue(fault),
     } as unknown as UsersService);
 
     await expect(

@@ -1,6 +1,7 @@
-import { StockLevel, type StockCountPhase } from '@coffee-shop/shared';
-import { formatStockLevel } from '../reporting/format';
+import type { StockCountPhase, StockLevel } from '@coffee-shop/shared';
 import { unitWord } from './delivery-words';
+import { LevelChoice } from './LevelChoice';
+import { useLevelView } from './LevelViewSwitch';
 import './open-one.css';
 
 /** How full the open one is, for an item that is counted in full ones. */
@@ -21,6 +22,7 @@ export function OpenOneControl({
   disabled: boolean;
   onChange: (level: StockLevel) => void;
 }) {
+  const [view] = useLevelView();
   const helpId = `${phase}-${itemId}-open-help`;
   return (
     <fieldset
@@ -32,25 +34,13 @@ export function OpenOneControl({
         <span className="sr-only">({name})</span>
       </legend>
       <p id={helpId}>Choose Empty if none is open.</p>
-      <div className="staff-level-options">
-        {Object.values(StockLevel).map((level) => {
-          const id = `${phase}-${itemId}-open-${level}`;
-          return (
-            <div className="staff-radio-option" key={level}>
-              <input
-                id={id}
-                type="radio"
-                name={`${phase}-${itemId}-open`}
-                value={level}
-                checked={value === level}
-                disabled={disabled}
-                onChange={() => onChange(level)}
-              />
-              <label htmlFor={id}>{formatStockLevel(level)}</label>
-            </div>
-          );
-        })}
-      </div>
+      <LevelChoice
+        idPrefix={`${phase}-${itemId}-open`}
+        view={view}
+        value={value}
+        disabled={disabled}
+        onChange={onChange}
+      />
     </fieldset>
   );
 }

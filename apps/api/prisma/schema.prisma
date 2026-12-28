@@ -61,6 +61,12 @@ enum StockBaseUnit {
   G
 }
 
+enum RecipeUse {
+  AMOUNT
+  NOT_USED
+  AMOUNT_MISSING
+}
+
 enum CountMethod {
   QUANTITY
   LEVEL
@@ -87,16 +93,42 @@ enum MovementType {
   WASTAGE
 }
 
+// Why a cup or lid count differs from what should be there (ADR 0035).
+// packages/shared/src/stock-gaps.ts says which ones fit "short" and "over".
+enum StockGapReason {
+  DAMAGED
+  SPILLED_OR_REMADE
+  EXTRA_GIVEN
+  USED_BY_STAFF
+  ORDER_CHANGED
+  DELIVERY_NOT_RECORDED
+  DRINK_NOT_MADE
+  EARLIER_COUNT_WRONG
+  UNKNOWN
+  OTHER
+}
+
 enum CashMovementKind {
   CASH_IN
   CASH_OUT
   EXPENSE
 }
 
+enum CashMovementPurpose {
+  ORDINARY
+  GCASH_SENT
+  GCASH_RECEIVED
+}
+
 enum CompensationAdjustmentKind {
   ADVANCE
   ALLOWANCE
   BONUS
+}
+
+enum DrawerSalaryAnswer {
+  NOT_SALARY
+  KEEP_ADVANCE
 }
 
 enum EmploymentType {
@@ -122,6 +154,7 @@ enum JournalSuggestionKind {
   NONE
   RENT_PERCENT_OF_ROUNDED_GROSS
   CHAIR_FLAT_ABOVE_THRESHOLD
+  ONLINE_SALES
 }
 
 model User {
@@ -150,6 +183,8 @@ model User {
   employmentTypeChanges          StaffEmploymentTypeChange[]    @relation("StaffEmploymentTypeChangedBy")
   updatedStaffCustomFieldValues  StaffCustomFieldValue[]        @relation("StaffCustomFieldValueUpdatedBy")
   updatedScheduleWeeks           ScheduleWeek[]                  @relation("ScheduleWeekUpdatedBy")
+  recipeSaves                    RecipeSave[]
+  drawerSalaryAnswers DrawerSalaryAnswerRecord[]
 
   @@map("users")
 }
@@ -194,6 +229,7 @@ model StaffMember {
   ledStockCounts          StockCount[]                  @relation("StockCountShiftLead")
   recordedStockMovements  StockMovement[]               @relation("StockMovementRecordedBy")
   recordedCashMovements   CashMovement[]                @relation("CashMovementRecordedBy")
+  salaryCashMovements     CashMovement[]                @relation("CashMovementSalaryStaff")
   cashCounts              CashCount[]
   dayClosings             DayClosing[]                  @relation("DayClosingClosedBy")
   cashierSales            Sale[]                        @relation("SaleCashier")
@@ -385,9 +421,27 @@ model StaffCompensationAdjustment {
   location        Location?                  @relation(fields: [locationId], references: [id], onDelete: Restrict)
   createdByUser   User                       @relation("CompensationAdjustmentCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
   updatedByUser   User                       @relation("CompensationAdjustmentUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  // The first entry of the drawer money, never a correction of it (ADR 0034).
+  drawerEntryId          String?       @unique @map("drawer_entry_id") @db.Uuid
+  // The version of that entry that the owner confirmed.
+  drawerConfirmedEntryId String?       @map("drawer_confirmed_entry_id") @db.Uuid
+  drawerEntry            CashMovement? @relation("AdvanceDrawerEntry", fields: [drawerEntryId], references: [id], onDelete: Restrict)
+  drawerConfirmedEntry   CashMovement? @relation("AdvanceConfirmedEntry", fields: [drawerConfirmedEntryId], references: [id], onDelete: Restrict)
 
   @@index([staffMemberId, effectiveDate])
   @@map("staff_compensation_adjustments")
+}
+
+model DrawerSalaryAnswerRecord {
+  cashMovementId   String             @map("cash_movement_id") @db.Uuid
+  answer           DrawerSalaryAnswer
+  answeredByUserId String             @map("answered_by_user_id") @db.Uuid
+  answeredAt       DateTime           @default(now()) @map("answered_at")
+  cashMovement     CashMovement       @relation(fields: [cashMovementId], references: [id], onDelete: Restrict)
+  answeredByUser   User               @relation(fields: [answeredByUserId], references: [id], onDelete: Restrict)
+
+  @@id([cashMovementId, answer])
+  @@map("drawer_salary_answers")
 }
 
 model JournalLedger {
@@ -481,6 +535,7 @@ model Product {
   updatedAt         DateTime         @updatedAt @map("updated_at")
   category          Category         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   variants          ProductVariant[]
+  recipeSaves       RecipeSave[]
 
   @@index([categoryId])
   @@map("products")
@@ -526,6 +581,7 @@ model ProductVariant {
   cupInventoryItem   InventoryItem? @relation("VariantCupInventoryItem", fields: [cupInventoryItemId], references: [id], onDelete: Restrict)
   lidInventoryItem   InventoryItem? @relation("VariantLidInventoryItem", fields: [lidInventoryItemId], references: [id], onDelete: Restrict)
   saleLines          SaleLine[]
+  recipeVersions     RecipeVersion[]
 
   @@unique([productId, name])
   @@index([cupInventoryItemId])
@@ -561,11 +617,65 @@ model InventoryItem {
   stockCountLines    StockCountLine[]
   stockMovements     StockMovement[]
   dayClosingLines    DayClosingLine[]
+  shownExpected      ShownExpectedAmount[]
   cupProductVariants ProductVariant[] @relation("VariantCupInventoryItem")
   lidProductVariants ProductVariant[] @relation("VariantLidInventoryItem")
+  recipeLines        RecipeLine[]
 
   @@index([categoryId])
   @@map("inventory_items")
+}
+
+// Append-only: one save of a drink's recipe, for all its active sizes. An
+// earlier business day reads the newest save that had started by then
+// (ADR 0036).
+model RecipeSave {
+  id                String          @id @default(uuid()) @db.Uuid
+  clientGeneratedId String          @unique @map("client_generated_id") @db.Uuid
+  productId         String          @map("product_id") @db.Uuid
+  // 1 for the first save of the drink. Two owners cannot both save number 4.
+  number            Int
+  startsOn          DateTime        @map("starts_on") @db.Date
+  savedByUserId     String          @map("saved_by_user_id") @db.Uuid
+  savedAt           DateTime        @default(now()) @map("saved_at")
+  product           Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+  savedByUser       User            @relation(fields: [savedByUserId], references: [id], onDelete: Restrict)
+  versions          RecipeVersion[]
+
+  @@unique([productId, number])
+  @@map("recipe_saves")
+}
+
+// The recipe of one size. Only a size that was never sold can be deleted, and
+// its versions go with it.
+model RecipeVersion {
+  id               String         @id @default(uuid()) @db.Uuid
+  recipeSaveId     String         @map("recipe_save_id") @db.Uuid
+  productVariantId String         @map("product_variant_id") @db.Uuid
+  recipeSave       RecipeSave     @relation(fields: [recipeSaveId], references: [id], onDelete: Restrict)
+  productVariant   ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
+  lines            RecipeLine[]
+
+  @@unique([recipeSaveId, productVariantId])
+  @@index([productVariantId])
+  @@map("recipe_versions")
+}
+
+model RecipeLine {
+  id              String         @id @default(uuid()) @db.Uuid
+  recipeVersionId String         @map("recipe_version_id") @db.Uuid
+  inventoryItemId String         @map("inventory_item_id") @db.Uuid
+  use             RecipeUse
+  // Whole 240ths of a base unit, for one drink (ADR 0033).
+  amountParts     Int?           @map("amount_parts")
+  // The unit that the amount was entered in. The item can change later.
+  baseUnit        StockBaseUnit? @map("base_unit")
+  recipeVersion   RecipeVersion  @relation(fields: [recipeVersionId], references: [id], onDelete: Cascade)
+  inventoryItem   InventoryItem  @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+
+  @@unique([recipeVersionId, inventoryItemId])
+  @@index([inventoryItemId])
+  @@map("recipe_lines")
 }
 
 // Par quantities are non-monetary whole stock units. For quantity rows, the
@@ -645,11 +755,37 @@ model StockCountLine {
   // from StockCount.notes, which is about the session as a whole. Immutable for
   // the same reason: a correction is a new count, carrying its own notes.
   notes           String?       @db.Text
+  // What should have been there, worked out when the count was saved. Only for a
+  // cup or lid compared with sales, with both places counted (ADR 0035).
+  expectedQuantity   Int?            @map("expected_quantity")
+  // Counter plus storage as first entered, when the expected number was shown.
+  firstTotalQuantity Int?            @map("first_total_quantity")
+  gapReason          StockGapReason? @map("gap_reason")
+  gapReasonNotes     String?         @map("gap_reason_notes") @db.Text
   stockCount      StockCount    @relation(fields: [stockCountId], references: [id], onDelete: Restrict)
   inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
 
   @@unique([stockCountId, inventoryItemId])
   @@map("stock_count_lines")
+}
+
+// The first answers for which the expected number of an item was shown, one row
+// for each count of a day. Never updated, so a later answer cannot replace it.
+model ShownExpectedAmount {
+  id               String          @id @default(uuid()) @db.Uuid
+  tradingDayId     String          @map("trading_day_id") @db.Uuid
+  phase            StockCountPhase
+  inventoryItemId  String          @map("inventory_item_id") @db.Uuid
+  quantity         Int
+  storageQuarters  Int             @map("storage_quarters")
+  expectedQuantity Int             @map("expected_quantity")
+  shownAt          DateTime        @default(now()) @map("shown_at")
+  // It says nothing without its day and item, so it goes with them.
+  tradingDay       TradingDay      @relation(fields: [tradingDayId], references: [id], onDelete: Cascade)
+  inventoryItem    InventoryItem   @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
+
+  @@unique([tradingDayId, phase, inventoryItemId])
+  @@map("shown_expected_amounts")
 }
 
 // Append-only: a correction is a new row that replaces the row it names, so
@@ -699,6 +835,7 @@ model TradingDay {
   cashCounts            CashCount[]
   cashMovements         CashMovement[]
   dayClosing            DayClosing?
+  shownExpected         ShownExpectedAmount[]
   sales                 Sale[]
 
   @@index([locationId, businessDate])
@@ -727,19 +864,58 @@ model CashMovement {
   tradingDayId            String           @map("trading_day_id") @db.Uuid
   amendsCashMovementId    String?          @unique @map("amends_cash_movement_id") @db.Uuid
   kind                    CashMovementKind
+  purpose                 CashMovementPurpose @default(ORDINARY)
   amountCents             Int              @map("amount_cents")
   description             String
+  // Typed by staff before ADR 0032. Never written since, never changed.
   category                String?
+  expenseCategoryId       String?          @map("expense_category_id") @db.Uuid
+  expenseCategoryNameSnapshot String?      @map("expense_category_name_snapshot")
+  salaryStaffMemberId     String?          @map("salary_staff_member_id") @db.Uuid
+  salaryStaffNameSnapshot String?          @map("salary_staff_name_snapshot")
   recordedByStaffMemberId String?          @map("recorded_by_staff_member_id") @db.Uuid
   recordedByNameSnapshot  String?          @map("recorded_by_name_snapshot")
   recordedAt              DateTime         @default(now()) @map("recorded_at")
   tradingDay              TradingDay       @relation(fields: [tradingDayId], references: [id], onDelete: Restrict)
   recordedByStaffMember   StaffMember?     @relation("CashMovementRecordedBy", fields: [recordedByStaffMemberId], references: [id], onDelete: Restrict)
+  expenseCategory         ExpenseCategory? @relation(fields: [expenseCategoryId], references: [id], onDelete: Restrict)
+  salaryStaffMember       StaffMember?     @relation("CashMovementSalaryStaff", fields: [salaryStaffMemberId], references: [id], onDelete: Restrict)
   amendsCashMovement      CashMovement?    @relation("CashMovementAmendment", fields: [amendsCashMovementId], references: [id], onDelete: Restrict)
   amendedBy               CashMovement?    @relation("CashMovementAmendment")
+  advance                 StaffCompensationAdjustment?  @relation("AdvanceDrawerEntry")
+  confirmedAdvances       StaffCompensationAdjustment[] @relation("AdvanceConfirmedEntry")
+  drawerSalaryAnswers     DrawerSalaryAnswerRecord[]
 
   @@index([tradingDayId, recordedAt])
   @@map("cash_movements")
+}
+
+// One expense button. Hidden, never deleted, because entries point at it.
+model ExpenseCategory {
+  id               String               @id @default(uuid()) @db.Uuid
+  name             String
+  sortWeight       Int                  @map("sort_weight")
+  needsStaffName   Boolean              @default(false) @map("needs_staff_name")
+  needsDescription Boolean              @default(false) @map("needs_description")
+  isHidden         Boolean              @default(false) @map("is_hidden")
+  createdAt        DateTime             @default(now()) @map("created_at")
+  updatedAt        DateTime             @updatedAt @map("updated_at")
+  readyAmounts     ExpenseReadyAmount[]
+  cashMovements    CashMovement[]
+
+  @@map("expense_categories")
+}
+
+model ExpenseReadyAmount {
+  id                String          @id @default(uuid()) @db.Uuid
+  expenseCategoryId String          @map("expense_category_id") @db.Uuid
+  label             String?
+  amountCents       Int             @map("amount_cents")
+  sortWeight        Int             @map("sort_weight")
+  expenseCategory   ExpenseCategory @relation(fields: [expenseCategoryId], references: [id], onDelete: Restrict)
+
+  @@index([expenseCategoryId])
+  @@map("expense_ready_amounts")
 }
 
 // Immutable snapshot of the final cash reconciliation for one trading day.
@@ -794,6 +970,7 @@ model CashierSelection {
   staffMemberId    String?      @map("staff_member_id") @db.Uuid
   selectedByUserId String       @map("selected_by_user_id") @db.Uuid
   selectedAt       DateTime     @default(now()) @map("selected_at")
+  pinMark          String?      @map("pin_mark")
   location         Location?    @relation(fields: [locationId], references: [id], onDelete: Restrict)
   staffMember      StaffMember? @relation(fields: [staffMemberId], references: [id], onDelete: Restrict)
   selectedByUser   User         @relation("CashierSelectionSelectedBy", fields: [selectedByUserId], references: [id], onDelete: Restrict)

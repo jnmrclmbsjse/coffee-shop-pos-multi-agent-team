@@ -22,6 +22,7 @@ import {
   useSignedInStaffMemberId,
 } from '../auth/signed-in-staff';
 import { getClosingCountSheet } from '../inventory/api';
+import { ClosedDayGaps } from '../inventory/ClosedDayGaps';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
 import { Badge } from '../ui/Badge';
@@ -484,13 +485,24 @@ type PackagingFigure = Pick<
   | 'expectedQty'
   | 'actualQty'
   | 'varianceQty'
->;
+> & { expectedAfterCount?: boolean };
 
 function countsStorage(row: PackagingFigure): boolean {
   return row.basis === 'COUNTER_AND_STORAGE';
 }
 
+/** Counted, but no earlier full count gives an expected number. */
+function hasNothingToCompare(row: PackagingFigure): boolean {
+  return (
+    countsStorage(row) &&
+    !row.expectedAfterCount &&
+    row.expectedQty === null &&
+    row.actualQty !== null
+  );
+}
+
 function packagingExpected(row: PackagingFigure): string {
+  if (row.expectedAfterCount) return '— shown after the count';
   if (row.expectedQty !== null) return quantityText(row.expectedQty);
   return countsStorage(row) ? '— no full count yet' : '— no opening count';
 }
@@ -508,8 +520,9 @@ function packagingActual(
 
 function packagingVariance(row: PackagingFigure): string {
   if (row.varianceQty === null) {
+    if (row.expectedAfterCount) return '— needs closing count';
     if (countsStorage(row)) {
-      return row.expectedQty === null && row.actualQty !== null
+      return hasNothingToCompare(row)
         ? '— no full count to compare'
         : '— needs counter and storage';
     }
@@ -571,8 +584,8 @@ function CashSummary({
       className: 'excluded',
     },
     { label: 'Cash tips', value: summary.cashTipsCents, direction: 'plus' },
-    { label: 'Cash in', value: summary.cashInCents, direction: 'plus' },
-    { label: 'Cash out', value: summary.cashOutCents, direction: 'minus' },
+    { label: 'Cash added to drawer', value: summary.cashInCents, direction: 'plus' },
+    { label: 'Cash taken from drawer', value: summary.cashOutCents, direction: 'minus' },
     {
       label: 'Expenses (cash)',
       value: summary.cashExpensesCents,
@@ -612,17 +625,12 @@ function CashSummary({
   );
 }
 
-/** The stored record does not say how an item was counted, or what was missing. */
-const NOT_KNOWN = '— not known';
-
 function PackagingSummary({
   rows,
   hasClosingStockCount,
-  isStored = false,
 }: {
   rows: PackagingFigure[];
   hasClosingStockCount: boolean;
-  isStored?: boolean;
 }) {
   return (
     <section className="pos-panel" aria-labelledby="packaging-title">
@@ -659,14 +667,10 @@ function PackagingSummary({
                   <tr key={row.inventoryItemId}>
                     <th scope="row">{row.itemName}</th>
                     <td className={row.expectedQty === null ? 'num unknown' : 'num'}>
-                      {isStored && row.expectedQty === null
-                        ? NOT_KNOWN
-                        : packagingExpected(row)}
+                      {packagingExpected(row)}
                     </td>
                     <td className={row.actualQty === null ? 'num unknown' : 'num'}>
-                      {isStored && row.actualQty === null && hasClosingStockCount
-                        ? NOT_KNOWN
-                        : packagingActual(row, hasClosingStockCount)}
+                      {packagingActual(row, hasClosingStockCount)}
                     </td>
                     <td
                       className={`num ${
@@ -679,8 +683,8 @@ function PackagingSummary({
                               : 'variance-balanced'
                       }`}
                     >
-                      {isStored && row.varianceQty === null
-                        ? NOT_KNOWN
+                      {row.varianceQty === null && !hasNothingToCompare(row)
+                        ? '— needs count'
                         : packagingVariance(row)}
                     </td>
                   </tr>
@@ -700,17 +704,6 @@ function LatestClosingPanel({
   closing: DayClosing & { businessDate: string };
   sizes: ItemSizes;
 }) {
-  const packaging = closing.lines.map((line) => ({
-    inventoryItemId: line.inventoryItemId,
-    itemName: nameWithSize(line.inventoryItemId, line.itemNameSnapshot, sizes),
-    expectedQty: line.expectedQty,
-    actualQty: line.actualQty,
-    varianceQty: line.varianceQty,
-  }));
-  const hasClosingStockCount = closing.lines.some(
-    (line) => line.actualQty !== null,
-  );
-
   return (
     <section className="pos-stack" aria-labelledby="last-closing-title">
       <div className="pos-panel-head">
@@ -732,10 +725,15 @@ function LatestClosingPanel({
         </div>
       </dl>
       <div className="staff-close-layout">
-        <PackagingSummary
-          rows={packaging}
-          hasClosingStockCount={hasClosingStockCount}
-          isStored
+        <ClosedDayGaps
+          lines={closing.lines.map((line) => ({
+            ...line,
+            itemNameSnapshot: nameWithSize(
+              line.inventoryItemId,
+              line.itemNameSnapshot,
+              sizes,
+            ),
+          }))}
         />
         <CashSummary summary={closing} openingLabel="Opening float" />
       </div>

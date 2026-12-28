@@ -761,7 +761,7 @@ test('names the open business date and distinguishes unavailable expected, unava
   const uncounted = await packagingCells(page, items.uncounted.name);
   expect(uncounted.expected).toBe('— no opening count');
   expect(uncounted.actual).toBe('— not in count');
-  expect(uncounted.variance).toBe('— needs both counts');
+  expect(uncounted.variance).toBe('— needs count');
   expect(uncounted.expected).not.toBe('0');
   expect(uncounted.actual).not.toBe('0');
   expect(uncounted.expected).not.toBe(uncounted.actual);
@@ -795,9 +795,10 @@ test('warns that the closing count is missing, links to it, and still allows clo
   // A missing closing count is distinguishable from an item simply absent from
   // a count that was taken, and from a recorded zero.
   const cup = await packagingCells(page, items.cup.name);
-  expect(cup.expected).toBe('112');
+  // Staff see the expected number after they counted the item (ADR 0035).
+  expect(cup.expected).toBe('— shown after the count');
   expect(cup.actual).toBe('— no closing count');
-  expect(cup.variance).toBe('— needs closing count');
+  expect(cup.variance).toBe('— needs count');
 
   // And the warning does not block: the day closes straight through it.
   await page.locator('#actualCash').fill('1740');
@@ -851,8 +852,8 @@ test('shows every cash-summary term as a separate labelled row, as genuine zeros
     'Cash sales',
     'Online sales (excluded)',
     'Cash tips',
-    'Cash in',
-    'Cash out',
+    'Cash added to drawer',
+    'Cash taken from drawer',
     'Expenses (cash)',
     'Change owed (still in drawer)',
     'Expected cash',
@@ -863,8 +864,8 @@ test('shows every cash-summary term as a separate labelled row, as genuine zeros
   expect(await cashValue(page, 'Cash sales')).toBe(money(0));
   expect(await cashValue(page, 'Online sales (excluded)')).toBe(money(0));
   expect(await cashValue(page, 'Cash tips')).toBe(`+${money(0)}`);
-  expect(await cashValue(page, 'Cash in')).toBe(`+${money(0)}`);
-  expect(await cashValue(page, 'Cash out')).toBe(`−${money(0)}`);
+  expect(await cashValue(page, 'Cash added to drawer')).toBe(`+${money(0)}`);
+  expect(await cashValue(page, 'Cash taken from drawer')).toBe(`−${money(0)}`);
   expect(await cashValue(page, 'Expenses (cash)')).toBe(`−${money(0)}`);
   expect(await cashValue(page, 'Change owed (still in drawer)')).toBe(
     `+${money(0)}`,
@@ -889,8 +890,8 @@ test('excludes online sales from expected cash and matches the ADR 0006 §2 form
   expect(await cashValue(page, 'Cash tips')).toBe(
     `+${money(seeded.cashTipsCents)}`,
   );
-  expect(await cashValue(page, 'Cash in')).toBe(`+${money(seeded.cashInCents)}`);
-  expect(await cashValue(page, 'Cash out')).toBe(
+  expect(await cashValue(page, 'Cash added to drawer')).toBe(`+${money(seeded.cashInCents)}`);
+  expect(await cashValue(page, 'Cash taken from drawer')).toBe(
     `−${money(seeded.cashOutCents)}`,
   );
   expect(await cashValue(page, 'Expenses (cash)')).toBe(

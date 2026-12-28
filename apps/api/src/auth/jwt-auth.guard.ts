@@ -1,13 +1,17 @@
 import {
   CanActivate,
   ExecutionContext,
+  HttpStatus,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { Role } from '@coffee-shop/shared';
+import { CREDENTIALS_CHANGED, Role } from '@coffee-shop/shared';
 import { UsersService } from '../users/users.service';
-import { AUTH_COOKIE_NAME } from './auth.constants';
+import {
+  AUTH_COOKIE_NAME,
+  CREDENTIALS_CHANGED_MESSAGE,
+} from './auth.constants';
 import type { AuthenticatedRequest, AuthTokenPayload } from './auth.types';
 import { readCookie } from './cookies';
 
@@ -43,7 +47,16 @@ export class JwtAuthGuard implements CanActivate {
     }
     // A database error here must stay an error: answering "not signed in"
     // would throw every till back to the sign-in page.
-    if (!(await this.usersService.sessionIsAllowed(payload.sub, payload.role))) {
+    const state = await this.usersService.sessionState(payload);
+    if (state === 'credentialsChanged') {
+      throw new UnauthorizedException({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        message: CREDENTIALS_CHANGED_MESSAGE,
+        error: 'Unauthorized',
+        reason: CREDENTIALS_CHANGED,
+      });
+    }
+    if (state !== 'allowed') {
       throw new UnauthorizedException();
     }
 
