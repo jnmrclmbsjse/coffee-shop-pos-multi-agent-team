@@ -16,16 +16,26 @@ import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { InventoryApiError, correctStockMovement } from './api';
 import {
+  LONGEST_REASON,
   amountUnit,
   amountWords,
+  enteredWords,
+  packOf,
+  packWords,
+  packsInReason,
+  parseAmount,
   savedAmountWords,
+  sizeOfOne,
   unitWord,
+  type EntryPack,
   type MeasuredItem,
 } from './delivery-words';
+import { Choice, ENTER_BY_LABELS, PackFields, type EnterBy } from './PackFields';
 import {
   errorMessages,
   isAlreadySaved,
   isRefused,
+  outOfDateMessage,
   useSaveId,
 } from './saving';
 
@@ -34,12 +44,14 @@ export const MOVEMENT_LABELS: Record<MovementType, string> = {
   [MovementType.WASTAGE]: 'Wastage',
 };
 
-/**
- * `2 cases of 12 cartons`. Written by the forms, so it can be out of date after
- * a correction.
- */
-const PACK_WORDS =
-  /\b\d[\d,]* [^\s,][^,]{0,39}? of \d[\d,]*(?: (?:ml|g)\b| [^\s,\d]+(?=,|$))?/;
+/** A whole number of 0 or more, or null. 0 means that the entry is a mistake. */
+const parseCount = (text: string) =>
+  text.trim() !== '' && Number(text) === 0 ? 0 : parseAmount(text);
+
+const MISTAKE_HELP = 'If this entry is a mistake, enter 0.';
+
+const wholeText = (amount: number) =>
+  Number.isInteger(amount) ? String(amount) : '';
 
 /** Why the list behind the window must load again. */
 export type CorrectionOutcome =
@@ -75,12 +87,29 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
   onCancel: () => void;
   onDone: (outcome: CorrectionOutcome) => void;
 }) {
+  const oldItem = measuredItem(movement.inventoryItemId);
+  const [reasonPacks] = useState(() => packsInReason(movement, oldItem));
+  const entered = reasonPacks?.entered ?? null;
+  const oldPacks = {
+    packs: entered ? String(entered.packs) : '',
+    packSize: String((entered?.pack ?? packOf(oldItem))?.size ?? ''),
+  };
   const [itemId, setItemId] = useState(movement.inventoryItemId);
   const [type, setType] = useState(movement.type);
+  const [enterBy, setEnterBy] = useState<EnterBy>(entered ? 'packs' : 'total');
+  const [packDraft, setPackDraft] = useState(oldPacks);
   const [quantity, setQuantity] = useState(String(movement.quantity));
-  const [reason, setReason] = useState(movement.reason ?? '');
+  // Without the pack words, which are written again from the amount.
+  const [reason, setReason] = useState(
+    (entered ? reasonPacks?.ownWords : movement.reason) ?? '',
+  );
   const [correctedBy, setCorrectedBy] = useState(defaultCorrectedBy);
-  const [quantityError, setQuantityError] = useState('');
+  const [errors, setErrors] = useState<{
+    quantity?: string;
+    packs?: string;
+    packSize?: string;
+    reason?: string;
+  }>({});
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -88,20 +117,33 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
   const formErrorRef = useRef<HTMLParagraphElement>(null);
   const busy = saving || leaving;
   // The entry can be in ml while its item is counted in cartons.
-  const oldItem = measuredItem(movement.inventoryItemId);
   const oldUnit = amountUnit(movement.baseUnit, oldItem?.unit);
   const isSameItem = itemId === movement.inventoryItemId;
-  const baseUnit = isSameItem ? movement.baseUnit : null;
-  const unit = isSameItem ? oldUnit : measuredItem(itemId)?.unit;
+  const item = measuredItem(itemId);
+  const totalBaseUnit = isSameItem ? (movement.baseUnit ?? null) : null;
+  const unit = isSameItem ? oldUnit : item?.unit;
+  const pack: EntryPack | null =
+    isSameItem && entered ? entered.pack : packOf(item);
+  const byPack = enterBy === 'packs' && pack !== null;
+  const baseUnit = byPack ? pack.baseUnit : totalBaseUnit;
+  const packs = parseCount(packDraft.packs);
+  const packSize = parseAmount(packDraft.packSize);
+  const packTotal =
+    packs === 0
+      ? 0
+      : packs !== null && packSize !== null && pack
+        ? packs * packSize * pack.sizeOfUnit
+        : null;
+  const amount = byPack ? packTotal : parseCount(quantity);
   const inItems =
-    baseUnit && Number(quantity) > 0
-      ? savedAmountWords(Number(quantity), baseUnit, oldItem)
+    totalBaseUnit && Number(quantity) > 0
+      ? savedAmountWords(Number(quantity), totalBaseUnit, oldItem)
       : '';
-  const packWords = PACK_WORDS.exec(reason)?.[0];
-  const packWordsAreOld =
-    packWords !== undefined &&
+  const newReason = [wordsOfPacks(), reason.trim()].filter(Boolean).join(', ');
+  const oldWordsStay =
+    reasonPacks !== null &&
     reason === movement.reason &&
-    quantity !== String(movement.quantity);
+    (amount !== movement.quantity || reasonPacks.isFromForm);
   const originalIsListed = items.some(
     (item) => item.id === movement.inventoryItemId,
   );
@@ -111,14 +153,82 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
     formErrorRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [formError]);
 
+  /** The pack words that are true for the new amount. */
+  function wordsOfPacks(): string {
+    if (!byPack) {
+      return isSameItem && entered && amount === movement.quantity
+        ? reasonPacks!.words
+        : '';
+    }
+    if (!packs || packSize === null) return '';
+    return isSameItem &&
+      packs === entered?.packs &&
+      packSize === entered.size
+      ? reasonPacks!.words
+      : packWords(packs, packSize, pack);
+  }
+
   function changeItem(nextId: string) {
     setItemId(nextId);
-    // 24,000 ml must not turn into 24,000 pieces of the other item.
-    if (movement.baseUnit) {
-      setQuantity(
-        nextId === movement.inventoryItemId ? String(movement.quantity) : '',
-      );
+    if (nextId === movement.inventoryItemId) {
+      setPackDraft(oldPacks);
+      if (entered) setEnterBy('packs');
+      if (entered || byPack || movement.baseUnit) {
+        setQuantity(String(movement.quantity));
+      }
+      return;
     }
+    // 2 cases of one item are not 2 of the next.
+    const size = packOf(measuredItem(nextId))?.size;
+    setPackDraft({ packs: '', packSize: size ? String(size) : '' });
+    // 24,000 ml must not turn into 24,000 pieces of the other item.
+    if (movement.baseUnit || byPack) setQuantity('');
+  }
+
+  /** Keeps the amount, when it is a whole number in the other way too. */
+  function changeEnterBy(next: EnterBy) {
+    if (!pack || next === enterBy) return;
+    setEnterBy(next);
+    setErrors({});
+    const one =
+      pack.baseUnit === totalBaseUnit
+        ? 1
+        : totalBaseUnit === null
+          ? sizeOfOne(item)
+          : null;
+    if (next === 'total') {
+      setQuantity(
+        packTotal !== null && one !== null ? wholeText(packTotal / one) : '',
+      );
+      return;
+    }
+    const size = packSize ?? pack.size;
+    setPackDraft({
+      packs:
+        amount !== null && one !== null
+          ? wholeText((amount * one) / (size * pack.sizeOfUnit))
+          : '',
+      packSize: String(size),
+    });
+    // New pack words are written, so old ones that are not true must go.
+    if (reasonPacks?.isFromForm && reason === movement.reason) {
+      setReason(reasonPacks.ownWords);
+    }
+  }
+
+  function findErrors(): typeof errors {
+    const count = 'Enter a whole number, zero or more.';
+    const found: typeof errors = {};
+    if (byPack) {
+      if (packs === null) found.packs = count;
+      if (packSize === null && packs !== 0) found.packSize = 'Enter 1 or more.';
+    } else if (amount === null) found.quantity = count;
+    if (amount !== null && amount > largestMovementAmount(baseUnit)) {
+      found[byPack ? 'packs' : 'quantity'] =
+        'This is too large. Check the number.';
+    }
+    if (newReason.length > LONGEST_REASON) found.reason = 'Make this shorter.';
+    return found;
   }
 
   function leave() {
@@ -130,22 +240,15 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setQuantityError('');
     setFormError('');
-    const amount = Number(quantity);
-    if (quantity === '' || !Number.isInteger(amount) || amount < 0) {
-      setQuantityError('Enter a whole number, zero or more.');
-      return;
-    }
-    if (amount > largestMovementAmount(baseUnit)) {
-      setQuantityError('This is too large. Check the number.');
-      return;
-    }
+    const found = findErrors();
+    setErrors(found);
+    if (amount === null || Object.keys(found).length > 0) return;
     if (
       itemId === movement.inventoryItemId &&
       type === movement.type &&
       amount === movement.quantity &&
-      reason.trim() === (movement.reason ?? '')
+      newReason === (movement.reason ?? '')
     ) {
       setFormError('Nothing is different yet. Change a value, or cancel.');
       return;
@@ -161,7 +264,7 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
         quantity: amount,
         ...(baseUnit ? { baseUnit } : {}),
         recordedByStaffMemberId: correctedBy || null,
-        reason: reason.trim() || null,
+        reason: newReason || null,
       });
       onDone('saved');
     } catch (error) {
@@ -175,7 +278,8 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
       if (isRefused(error) && !isRetry) saveId.renew();
       setFormError(
         error instanceof InventoryApiError && error.status === 400
-          ? 'These values were not saved. The item or the staff member may be switched off. Choose another one and save again.'
+          ? (outOfDateMessage(error) ??
+            'These values were not saved. The item or the staff member may be switched off. Choose another one and save again.')
           : errorMessages(
               error,
               'We could not confirm that the correction was saved. Your changes are still here. Save again: it will not be saved twice.',
@@ -255,31 +359,70 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
           </select>
         )}
       </Field>
-      <Field
-        label={unit ? `Total amount (${unitWord(unit)})` : 'Total amount'}
-        required
-        help={`${inItems && inItems !== amountWords(Number(quantity), unit) ? `This is ${inItems}. ` : ''}If this entry is a mistake, enter 0.`}
-        error={quantityError}
-      >
-        {(control) => (
-          <input
-            {...control}
-            type="number"
-            inputMode="numeric"
-            min="0"
-            step="1"
-            value={quantity}
+      {pack && (
+        <Choice
+          legend="Enter by"
+          name="correction-enter-by"
+          options={ENTER_BY_LABELS}
+          value={enterBy}
+          disabled={busy}
+          onChange={changeEnterBy}
+        />
+      )}
+      {byPack ? (
+        <div className="correction-packs">
+          <PackFields
+            packName={pack.packName}
+            unit={pack.sizeUnit}
+            packs={packDraft.packs}
+            packSize={packDraft.packSize}
+            fewest={0}
+            packsHelp={MISTAKE_HELP}
+            errors={errors}
             disabled={busy}
-            onChange={(event) => setQuantity(event.target.value)}
+            onChange={(patch) => setPackDraft({ ...packDraft, ...patch })}
           />
-        )}
-      </Field>
+          <p aria-live="polite">
+            {amount !== null && (
+              <>
+                This saves{' '}
+                <strong>
+                  {packs && packSize
+                    ? enteredWords(packs, packSize, pack, item)
+                    : savedAmountWords(0, pack.baseUnit, item)}
+                </strong>
+              </>
+            )}
+          </p>
+        </div>
+      ) : (
+        <Field
+          label={unit ? `Total amount (${unitWord(unit)})` : 'Total amount'}
+          required
+          help={`${inItems && inItems !== amountWords(Number(quantity), unit) ? `This is ${inItems}. ` : ''}${MISTAKE_HELP}`}
+          error={errors.quantity}
+        >
+          {(control) => (
+            <input
+              {...control}
+              type="number"
+              inputMode="numeric"
+              min="0"
+              step="1"
+              value={quantity}
+              disabled={busy}
+              onChange={(event) => setQuantity(event.target.value)}
+            />
+          )}
+        </Field>
+      )}
       <Field
         label="Reason (optional)"
         help={
-          packWordsAreOld &&
-          `This still says “${packWords}”. Change it if that is not right.`
+          oldWordsStay &&
+          `This still says “${reasonPacks.words}”. Change it if that is not right.`
         }
+        error={errors.reason}
       >
         {(control) => (
           <input

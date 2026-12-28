@@ -21,6 +21,7 @@ import {
   unitWord,
 } from './delivery-words';
 import { MOVEMENT_LABELS } from './MovementCorrectionDialog';
+import { Choice, ENTER_BY_LABELS, PackFields, type EnterBy } from './PackFields';
 import { NotSavedMessage, RepeatDeliveryDialog } from './RepeatDeliveryDialog';
 import {
   errorMessages,
@@ -31,13 +32,6 @@ import {
   useSaveId,
   useTypedForDay,
 } from './saving';
-
-type EnterBy = 'packs' | 'total';
-
-const ENTER_BY_LABELS: Record<EnterBy, string> = {
-  packs: 'Packs',
-  total: 'Total amount',
-};
 
 const REASON_MAX_LENGTH = 80;
 const NOT_AN_AMOUNT = 'Enter 1 or more.';
@@ -58,40 +52,6 @@ const EMPTY_DRAFT = {
   packSize: '',
   reason: '',
 };
-
-function Choice<Value extends string>({
-  legend,
-  name,
-  options,
-  value,
-  onChange,
-}: {
-  legend: string;
-  name: string;
-  options: Record<Value, string>;
-  value: Value;
-  onChange: (value: Value) => void;
-}) {
-  return (
-    <fieldset className="delivery-choice">
-      <legend>{legend}</legend>
-      <div>
-        {(Object.entries(options) as [Value, string][]).map(([key, label]) => (
-          <label key={key}>
-            <input
-              type="radio"
-              name={name}
-              value={key}
-              checked={value === key}
-              onChange={() => onChange(key)}
-            />
-            {label}
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
 
 export function DeliveryForm({
   items,
@@ -349,42 +309,13 @@ export function DeliveryForm({
           </p>
         )}
         {enterBy === 'packs' ? (
-          <>
-            <Field label="How many packs" required error={errors.packs}>
-              {(control) => (
-                <input
-                  {...control}
-                  type="number"
-                  inputMode="numeric"
-                  min="1"
-                  step="1"
-                  value={draft.packs}
-                  onChange={(event) => change({ packs: event.target.value })}
-                />
-              )}
-            </Field>
-            <Field
-              label={
-                packUnit
-                  ? `In one pack (${unitWord(packUnit)})`
-                  : 'In one pack'
-              }
-              required
-              error={errors.packSize}
-            >
-              {(control) => (
-                <input
-                  {...control}
-                  type="number"
-                  inputMode="numeric"
-                  min="1"
-                  step="1"
-                  value={draft.packSize}
-                  onChange={(event) => change({ packSize: event.target.value })}
-                />
-              )}
-            </Field>
-          </>
+          <PackFields
+            unit={packUnit}
+            packs={draft.packs}
+            packSize={draft.packSize}
+            errors={errors}
+            onChange={change}
+          />
         ) : (
           <Field
             label={item ? `Amount (${unitWord(item.unit)})` : 'Amount'}

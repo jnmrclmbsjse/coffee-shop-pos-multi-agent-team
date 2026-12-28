@@ -64,8 +64,12 @@ with sales.
 
 ### Packs
 
-- Only the total is stored. The words "4 packs of 50" go in the reason, until
-  items have a pack size.
+- Only the total is stored. The words "4 packs of 50" go in the reason.
+- The correction window reads those words back and opens in packs, but only when
+  they give exactly the saved amount. Otherwise it opens in the total. It never
+  guesses.
+- A correction writes the pack words again for the new amount, and keeps what the
+  person typed after them. A new total, or 0, removes them.
 
 ### History
 
@@ -80,6 +84,6 @@ with sales.
 
 - No migration. With 20,000 entries the history query took 36 ms without a new
   index.
-- The pack words are text. A correction of the amount does not change them, so
-  the correction window points at them.
+- The pack words are text. When they do not match the saved amount, the
+  correction window points at them.
 - The history shows all locations. A second branch needs a location filter.

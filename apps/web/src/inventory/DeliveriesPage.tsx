@@ -125,8 +125,8 @@ export function DeliveriesPage() {
         <div>
           <h1>Deliveries and wastage</h1>
           <p>
-            Record new stock from the supplier&apos;s receipt. Staff see the
-            same entries on the POS.
+            Here you record what arrived or was thrown away. Restock changes at
+            the next count. Staff see the same entries on the POS.
           </p>
           <a
             className="delivery-to-history"

@@ -2086,7 +2086,7 @@ export function StockMovementsPage() {
         <StaffPageHeading
           headingId="movements-title"
           title="Deliveries & wastage"
-          description="Record stock changes between physical counts."
+          description="Here you record what arrived or was thrown away. Restock changes at the next count."
         />
         <LoadError
           message={loadError}
@@ -2107,7 +2107,7 @@ export function StockMovementsPage() {
         <StaffPageHeading
           headingId="movements-title"
           title="Deliveries & wastage"
-          description="Record stock changes between physical counts."
+          description="Here you record what arrived or was thrown away. Restock changes at the next count."
         />
         {!data.businessDay.isOpen ? (
           <>

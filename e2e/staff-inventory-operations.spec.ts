@@ -13,6 +13,7 @@ import {
   type SeededStaff,
   deactivateStaleInventoryItems,
 } from './fixtures/inventory-operations';
+import { runPrisma } from './fixtures/reporting-seed';
 
 /**
  * End-to-end coverage for story #108 — "Record opening and closing stock counts,
@@ -961,6 +962,44 @@ test.describe('deliveries and wastage (#108)', () => {
     );
     await expect(movementRows(page).nth(1)).toContainText('Old entry, not used');
     expect(readStockMovements().map(({ quantity }) => quantity)).toEqual([500, 50]);
+  });
+
+  test('a delivery in sleeves is fixed in sleeves', async ({ page }) => {
+    const setPack = (data: object) =>
+      runPrisma(`
+        await prisma.inventoryItem.update({
+          where: { id: ${JSON.stringify(items.cups.id)} },
+          data: ${JSON.stringify(data)},
+        });
+      `);
+    setPack({ baseUnit: 'PIECE', packName: 'sleeve', packSize: 50 });
+    try {
+      await signInAsStaff(page);
+      await gotoScreen(page, '/pos/movements');
+      await page.getByLabel('Item').selectOption({ label: items.cups.name });
+      await page.getByLabel('How many sleeves').fill('1');
+      await page.getByLabel('Reason').fill('Morning van');
+      await page.getByRole('button', { name: 'Record movement' }).click();
+      await expect(movementRows(page)).toHaveCount(1);
+
+      await movementRows(page).first().getByRole('button').click();
+      const dialog = page.getByRole('dialog', { name: 'Fix this entry' });
+      await dialog.getByLabel('How many sleeves').fill('3');
+      await expect(dialog).toContainText(
+        'This saves 3 sleeves of 50 = 150 pieces',
+      );
+      await dialog.getByRole('button', { name: 'Save correction' }).click();
+
+      await expect(movementRows(page)).toHaveCount(2);
+      await expect(movementRows(page).first()).toContainText(
+        '3 sleeves of 50, Morning van',
+      );
+      expect(readStockMovements().map(({ quantity }) => quantity)).toEqual([
+        50, 150,
+      ]);
+    } finally {
+      setPack({ baseUnit: null, packName: null, packSize: null });
+    }
   });
 
   test('staff are asked about a delivery that the owner already recorded', async ({
