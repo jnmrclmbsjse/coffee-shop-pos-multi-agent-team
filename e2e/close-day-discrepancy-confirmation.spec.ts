@@ -281,7 +281,7 @@ test('cash over opens the dialog, lists only the cash discrepancy, and does not 
   // panel on open rather than left behind on the Close day button.
   await expect(panel).toHaveAttribute('aria-modal', 'true');
   await expect(panel).toHaveAccessibleName(
-    'Close the day with these discrepancies?',
+    /^Close \w+day, \d{1,2} \w+ \d{4} with these discrepancies\?$/,
   );
   await expect(panel.getByRole('heading', { level: 2 })).toBeFocused();
 

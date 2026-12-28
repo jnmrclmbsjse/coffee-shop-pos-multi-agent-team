@@ -1,6 +1,13 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type Browser,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import {
   openBusinessDayDirect,
+  readCashMovements,
   readDayClosings,
   readTradingDays,
   resetBusinessDayWorld,
@@ -20,6 +27,7 @@ import {
  */
 const RUN = `${Date.now().toString(36)}${Math.floor(Math.random() * 10_000)}`;
 const YESTERDAY = isoShift(shopToday(), -1);
+const API = process.env.E2E_API_URL ?? 'http://localhost:3000';
 
 let shop: ReturnType<typeof seedShopCategory>;
 let openerId: string;
@@ -117,6 +125,58 @@ async function expectTouchable(buttons: Locator): Promise<void> {
   for (const button of await buttons.all()) {
     expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
+}
+
+/** Yesterday is closed and today is open, as on an ordinary day. */
+async function moveOnToToday(page: Page): Promise<void> {
+  await closeOnAnotherTill(page);
+  const opened = await page.request.post(`${API}/trading-day/open`, {
+    data: {
+      dayType: 'NORMAL',
+      openingFloatCents: 50_000,
+      openedByStaffMemberId: openerId,
+    },
+  });
+  expect(opened.status()).toBe(201);
+}
+
+async function closeOnAnotherTill(page: Page): Promise<void> {
+  const closed = await page.request.post(`${API}/trading-day/close`, {
+    data: {
+      clientGeneratedId: crypto.randomUUID(),
+      actualCashCents: 50_000,
+      closedByStaffMemberId: openerId,
+    },
+  });
+  expect(closed.status()).toBe(201);
+}
+
+/** Another till closes today, and an admin opens yesterday again. */
+async function goBackToYesterday(page: Page, browser: Browser): Promise<void> {
+  await closeOnAnotherTill(page);
+  const context = await browser.newContext();
+  try {
+    const admin = await context.newPage();
+    await signInAsAdmin(admin);
+    const yesterday = dayOn(YESTERDAY);
+    const reopened = await admin.request.post(
+      `${API}/trading-day/${yesterday.id}/reopen`,
+      { data: { clientGeneratedId: crypto.randomUUID(), reason: 'Late expense' } },
+    );
+    expect(reopened.status()).toBe(201);
+  } finally {
+    await context.close();
+  }
+}
+
+const dayOn = (date: string) =>
+  readTradingDays().find(({ businessDate }) => businessDate === date)!;
+
+async function typeCashEntry(page: Page): Promise<void> {
+  await page.goto('/pos/cash');
+  await page.getByRole('radio', { name: /^Add cash to drawer/ }).check();
+  await page.locator('#cash-amount').fill('222');
+  await page.getByLabel(/^Reason/).fill(`Coins ${RUN}`);
 }
 
 for (const [held, viewport] of [
@@ -265,11 +325,106 @@ for (const [held, viewport] of [
       }
     });
 
+    test('a typed cash entry goes into no day that was not on the screen', async ({
+      page,
+      browser,
+    }) => {
+      await signInAsStaff(page);
+      await moveOnToToday(page);
+      await typeCashEntry(page);
+      await goBackToYesterday(page, browser);
+
+      const record = page.getByRole('button', { name: 'Record entry' });
+      await record.tap();
+      const note = page.getByText(
+        /^This entry is not recorded yet\. The open day is now .*\. This entry goes into that day\./,
+      );
+      await expect(note).toBeInViewport();
+      await expect(page.locator('#cash-amount')).toHaveValue('222');
+      await expect(page.getByRole('heading', { name: /^Entries of / })).toBeVisible();
+      await expect(page.getByText(/may be saved|could not confirm/)).toHaveCount(0);
+      await expectNoSideScroll(page);
+      expect(readCashMovements()).toHaveLength(0);
+
+      await record.tap();
+      await expect(page.getByText(/^Entry recorded in /)).toBeVisible();
+      expect(readCashMovements()).toMatchObject([
+        { tradingDayId: dayOn(YESTERDAY).id, amountCents: 22_200 },
+      ]);
+    });
+
+    test('the cash page follows the open day while an amount is typed', async ({
+      page,
+      browser,
+    }) => {
+      await signInAsStaff(page);
+      await moveOnToToday(page);
+      await typeCashEntry(page);
+      await goBackToYesterday(page, browser);
+
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(
+        page.getByText(/^The open day is now .*\. This entry goes into that day\./),
+      ).toBeVisible();
+      await expect(page.locator('#cash-amount')).toHaveValue('222');
+      expect(readCashMovements()).toHaveLength(0);
+    });
+
+    test('a cash entry whose reply is lost is found after the open day changed', async ({
+      page,
+      browser,
+    }) => {
+      const ids: string[] = [];
+      await page.route('**/trading-day/cash-movements', async (route) => {
+        ids.push(route.request().postDataJSON().clientGeneratedId);
+        // The API saves the first one, but its answer never arrives.
+        const response = await route.fetch();
+        if (ids.length === 1) await route.abort('connectionreset');
+        else await route.fulfill({ response });
+      });
+      await signInAsStaff(page);
+      await moveOnToToday(page);
+      await typeCashEntry(page);
+      const record = page.getByRole('button', { name: 'Record entry' });
+      await record.tap();
+      await expect(
+        page.getByText(/^We could not confirm that this was saved/),
+      ).toBeVisible();
+
+      await goBackToYesterday(page, browser);
+      await record.tap();
+      await expect(
+        page.getByText('This was saved before the day closed. Ask the owner to check that day.'),
+      ).toBeVisible();
+      expect(new Set(ids).size).toBe(1);
+      expect(readCashMovements()).toMatchObject([
+        { id: ids[0], tradingDayId: dayOn(shopToday()).id, amountCents: 22_200 },
+      ]);
+    });
+
+    test('an order that blocks closing leads back once it is paid', async ({ page }) => {
+      await signInAsStaff(page);
+      await startOrder(page);
+      await page.getByRole('button', { name: 'Park', exact: true }).tap();
+      await expect(page.getByRole('heading', { name: 'New order' })).toBeVisible();
+
+      await page.goto('/pos/close');
+      await page.getByRole('link', { name: 'Take payment for order #1' }).tap();
+      await page.getByRole('button', { name: /^Charge/ }).tap();
+      await page.getByRole('dialog').getByRole('button', { name: /^Complete/ }).tap();
+      const completed = page.getByRole('dialog', { name: 'Order #1 completed' });
+      await expectOnScreen(page, completed);
+      const back = completed.getByRole('link', { name: 'Back to Close Day' });
+      await expectTouchable(back);
+      await back.tap();
+      await expect(closeButton(page)).toBeEnabled();
+    });
+
     test('staff cannot reopen a day', async ({ page }) => {
       await signInAsStaff(page);
       const [day] = readTradingDays();
       const answer = await page.request.post(
-        `${process.env.E2E_API_URL ?? 'http://localhost:3000'}/trading-day/${day!.id}/reopen`,
+        `${API}/trading-day/${day!.id}/reopen`,
         { data: { clientGeneratedId: crypto.randomUUID(), reason: 'Staff attempt' } },
       );
       expect(answer.status()).toBe(403);
@@ -297,6 +452,9 @@ for (const [held, viewport] of [
       await expect(
         page.getByText(`Order #1 marked void. Hand back ${total} in cash.`),
       ).toBeVisible();
+      await expect(
+        page.getByRole('article').getByText(`Hand back ${total} in cash.`),
+      ).toBeInViewport();
     });
   });
 }
