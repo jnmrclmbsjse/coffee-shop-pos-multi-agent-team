@@ -1,4 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from 'react';
 import {
   BrowserRouter,
   Link,
@@ -50,8 +59,11 @@ import { CashAndExpensesPage } from './trading-day/CashAndExpensesPage';
 import { StaffOrderHistoryPage } from './orders/StaffOrderHistoryPage';
 import { TakeOrderPage } from './orders/TakeOrderPage';
 import { SchedulePage } from './scheduling/SchedulePage';
+import { Button } from './ui/Button';
+import { deviceChoice } from './ui/device-choice';
 import { Icon } from './ui/Icon';
 import { AppearanceButton } from './ui/ThemeChoice';
+import { useMediaQuery } from './ui/useMediaQuery';
 
 const DEFAULT_ADMIN_PATH = '/dashboard';
 const INVALID_CREDENTIALS_MESSAGE = 'Invalid username or password.';
@@ -425,22 +437,89 @@ function SignInPage() {
   );
 }
 
+const adminMenu = deviceChoice('ucm.admin-menu.v1', ['open', 'closed']);
+
+/** Whether links lie out of sight above or below, for the shadows. */
+function useLinksOutOfSight(listRef: RefObject<HTMLElement | null>) {
+  const [outOfSight, setOutOfSight] = useState({ above: false, below: false });
+
+  const measure = useCallback(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const above = list.scrollTop > 1;
+    const below =
+      list.scrollTop + list.clientHeight < list.scrollHeight - 1;
+    setOutOfSight((current) =>
+      current.above === above && current.below === below
+        ? current
+        : { above, below },
+    );
+  }, [listRef]);
+
+  useLayoutEffect(measure);
+
+  useEffect(() => {
+    if (!listRef.current || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(listRef.current);
+    return () => observer.disconnect();
+  }, [listRef, measure]);
+
+  return { ...outOfSight, measure };
+}
+
 function AdminLayout() {
   const auth = useAuth();
   const location = useLocation();
   const navigationRef = useRef<HTMLElement>(null);
+  const identityId = useId();
+  const [menu, setMenu] = useState(adminMenu.read);
+  const isPhone = useMediaQuery('(max-width: 760px)');
+  const isClosed = menu === 'closed' && !isPhone;
+  const { above, below, measure } = useLinksOutOfSight(navigationRef);
+
+  function toggleMenu() {
+    const next = menu === 'open' ? 'closed' : 'open';
+    adminMenu.remember(next);
+    setMenu(next);
+  }
 
   useEffect(() => {
     navigationRef.current
       ?.querySelector<HTMLAnchorElement>('a.active')
       ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [location.pathname]);
+  }, [location.pathname, menu]);
 
   return (
-    <div className="admin-shell catalog-admin-shell">
-      <aside className="admin-sidebar">
+    <div
+      className={`admin-shell catalog-admin-shell${isClosed ? ' has-closed-menu' : ''}`}
+    >
+      <aside className={`admin-sidebar${isClosed ? ' is-closed' : ''}`}>
+        {!isPhone && (
+          <Button
+            className="admin-menu-button"
+            aria-label="Full menu"
+            aria-expanded={!isClosed}
+            onClick={toggleMenu}
+          >
+            <Icon name="menu" />
+            Menu
+          </Button>
+        )}
         <Brand logoSize="sidebar" />
-        <nav ref={navigationRef} aria-label="Administrator navigation">
+        <nav
+          ref={navigationRef}
+          className={
+            [
+              !isPhone && above && 'has-more-above',
+              !isPhone && below && 'has-more-below',
+            ]
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
+          aria-label="Administrator navigation"
+          onScroll={measure}
+        >
           {ADMIN_NAV_GROUPS.map((group, index) => {
             const labelId = `admin-nav-${index}`;
 
@@ -467,10 +546,13 @@ function AdminLayout() {
           })}
         </nav>
         <div className="admin-sidebar-user">
-          <p className="admin-identity">
+          <p className="admin-identity" id={identityId}>
             Signed in as {auth.user?.username}
           </p>
-          <AdminLogoutControl />
+          <AdminLogoutControl
+            isMenuClosed={isClosed}
+            describedBy={isClosed ? identityId : undefined}
+          />
           <AppearanceButton />
         </div>
       </aside>
