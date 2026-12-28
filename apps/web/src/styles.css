@@ -845,7 +845,7 @@ textarea {
     bottom: calc(100% + var(--space-2));
     width: min(320px, calc(100vw - (var(--space-4) * 2)));
     padding: var(--space-3);
-    border: 1px solid var(--danger-border);
+    border: 1px solid var(--danger);
     border-radius: var(--radius-sm);
     background: var(--danger-surface);
   }

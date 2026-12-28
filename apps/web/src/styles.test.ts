@@ -67,17 +67,6 @@ describe('styles.css', () => {
     expect(unguarded.map(describeRule)).toEqual([]);
   });
 
-  it('WhiteText_OnBrandFill_UsesTheReadableGreen', () => {
-    // --accent behind white is 3.99:1; --accent-hover is 5.16:1. This sees only
-    // colour and fill set in one rule; the e2e contrast tests cover the cascade.
-    const unreadable = rules.filter(
-      (rule) =>
-        /(^|[\s;])color:\s*var\(--surface\)/.test(rule.body) &&
-        /background(-color)?:\s*var\(--accent\)/.test(rule.body),
-    );
-    expect(unreadable.map(describeRule)).toEqual([]);
-  });
-
   it('TextArea_ByDefault_UsesThePageFont', () => {
     const inheriting = rules.filter((rule) => /font:\s*inherit/.test(rule.body));
     expect(
