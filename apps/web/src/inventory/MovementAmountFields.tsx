@@ -35,6 +35,18 @@ export function MovementAmountFields({
   const isByPack = pack !== null && byPack;
   const entered = isByPack ? parseAmount(value) : null;
   const units = item && capital(unitWord(item.unit));
+  const hasItemName =
+    pack !== null &&
+    units === capital(packWord(item?.packName, 2).toLowerCase());
+  const isSameThing = hasItemName && pack.isOneItem;
+  let packsChoice = capital(packs);
+  let singleChoice = !units || units === 'Packs' ? 'Single units' : units;
+  if (item && !pack) packsChoice = 'Packs (no size yet)';
+  if (hasItemName && !isSameThing) {
+    const unit = pack.sizeUnit === item?.unit ? undefined : pack.sizeUnit;
+    packsChoice = `Packs of ${amountWords(pack.size, unit)}`;
+    singleChoice = `Single ${unitWord(item!.unit)}`;
+  }
   let label = 'Total amount';
   if (isByPack) label = `How many ${packs}`;
   else if (item) label = `Total amount (${unitWord(item.unit)})`;
@@ -62,11 +74,8 @@ export function MovementAmountFields({
     <>
       <fieldset className="movement-enter-by">
         <legend>Enter by</legend>
-        {choice(true, item && !pack ? 'Packs (no size yet)' : capital(packs))}
-        {choice(
-          false,
-          !units || units === capital(packs) ? 'Single units' : units,
-        )}
+        {choice(true, packsChoice)}
+        {!isSameThing && choice(false, singleChoice)}
       </fieldset>
       <div className="staff-inventory-field movement-amount">
         <label htmlFor="movement-quantity">

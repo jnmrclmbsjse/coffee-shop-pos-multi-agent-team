@@ -43,6 +43,17 @@ const straws = {
   name: 'Straws',
   unit: 'pcs',
 };
+const syrup = {
+  ...milk,
+  id: 'syrup',
+  name: 'Syrup',
+  unit: 'bottle',
+  fullSize: 750,
+  packName: 'Bottle',
+  packSize: 750,
+};
+// The owner gave the pack the same name as the item.
+const oatMilk = { ...milk, id: 'oat', name: 'Oat milk', packName: 'Carton' };
 
 const entry = (
   changes: Partial<StockMovementListItem> = {},
@@ -126,13 +137,13 @@ describe.each([
         return json(200, {
           phase: 'close',
           businessDay,
-          items: [milk, straws],
+          items: [milk, straws, syrup, oatMilk],
           submittedCount: null,
           lastClosingCount: null,
         });
       }
       if (path.endsWith('/staff')) return json(200, []);
-      if (path.endsWith('/items')) return json(200, [milk, straws]);
+      if (path.endsWith('/items')) return json(200, [milk, straws, syrup, oatMilk]);
       return json(200, []);
     });
     render(
@@ -214,6 +225,24 @@ describe.each([
       await user.selectOptions(screen.getByLabelText(/^Item \*/), 'straws');
       expect(packs()).toBeDisabled();
       expect(screen.getByRole('radio', { name: 'Pieces' })).toBeChecked();
+
+      // A pack that is one bottle: the same choice twice would not help.
+      await user.selectOptions(screen.getByLabelText(/^Item \*/), 'syrup');
+      const enterBy = within(screen.getByRole('group', { name: 'Enter by' }));
+      expect(enterBy.getAllByRole('radio')).toHaveLength(1);
+      expect(enterBy.getByRole('radio', { name: 'Bottles' })).toBeChecked();
+
+      await user.selectOptions(screen.getByLabelText(/^Item \*/), 'oat');
+      expect(enterBy.getAllByRole('radio')).toHaveLength(2);
+      expect(enterBy.getByRole('radio', { name: 'Packs of 12' })).toBeChecked();
+      await user.type(screen.getByLabelText(/^How many packs/), '2');
+      expect(
+        screen.getByText('2 packs of 12 cartons = 24 cartons'),
+      ).toBeInTheDocument();
+      await user.click(enterBy.getByRole('radio', { name: 'Single cartons' }));
+      expect(
+        screen.getByLabelText(/^Total amount \(cartons\)/),
+      ).toBeEnabled();
     }
   });
 

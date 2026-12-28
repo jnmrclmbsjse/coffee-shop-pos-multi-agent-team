@@ -175,7 +175,7 @@ test('half a bag and two sealed bags are not below target', async ({ page }) => 
   );
   const milkToBuy = list(page, /^Buy/).getByRole('listitem');
   await expect(milkToBuy).toContainText(
-    'Buy 1 case (12 cartons), after using what is in storage.',
+    'Buy 1 case (12 cartons)',
   );
   await expect(list(page, /^Cannot tell yet/)).toContainText(
     `Ask the owner to enter these in Inventory: ${items.syrup.name}`,
@@ -353,7 +353,7 @@ test('30 items are readable, and an empty one is never missing from Buy', async 
   await page.goto('/pos/restock');
 
   const links = page.getByRole('navigation', { name: 'Restock lists' }).getByRole('link');
-  await expect(links).toHaveText(['Refill 11', 'Buy 8', 'Cannot tell 5']);
+  await expect(links).toHaveText(['Refill 11', 'Buy 8', 'Cannot tell 7']);
   for (const link of await links.all()) {
     expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
@@ -362,7 +362,7 @@ test('30 items are readable, and an empty one is never missing from Buy', async 
   await expect(vanilla).toContainText('Buy more. There is none left.');
   expect((await vanilla.boundingBox())!.height).toBeLessThanOrEqual(72);
 
-  await expect(list(page, /^Buy/)).toContainText('Buy 2 sleeves of 50, after');
+  await expect(list(page, /^Buy/)).toContainText('Buy 2 sleeves of 50');
 
   await links.nth(1).click();
   const heading = page.getByRole('heading', { name: /^Buy/ });

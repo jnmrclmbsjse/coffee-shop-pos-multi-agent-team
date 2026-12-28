@@ -1,6 +1,7 @@
 import { CountMethod, StockLevel } from './domain.js';
 import {
   missingSizes,
+  StockBaseUnit,
   type SizedItem,
   type StockItemSizes,
 } from './item-sizes.js';
@@ -482,6 +483,8 @@ export interface RestockNeed {
   totalParts: number;
   targetParts: number | null;
   belowTarget: boolean;
+  /** Why the storage limit cannot be checked, so there may be more to buy. */
+  reason: NoRestockReason | null;
   /**
    * What to take from storage: the counter is below the target and storage has
    * some. For a how-full item only when the open one is empty: nobody tops up a
@@ -508,6 +511,8 @@ export interface NoRestockNeed {
 export interface CounterAnswer {
   status: 'COUNTER_ONLY';
   counterEmpty: boolean;
+  /** Set when there may be more to buy than `buy` says. */
+  reason: NoRestockReason | null;
   refill: StockAmount | null;
   /** No quantity: nothing is left, and how much to buy is not known. */
   buy: BuyAmount | null;
@@ -520,10 +525,11 @@ export interface BuyAmount extends Omit<StockAmount, 'quantity'> {
 export type RestockAnswer = RestockNeed | CounterAnswer | NoRestockNeed;
 
 export function restockNeed(
-  item: SizedItem,
+  sizedItem: SizedItem,
   counted: SavedCount,
   target: StockTarget | null,
 ): RestockAnswer {
+  const item = inWholeItems(sizedItem, counted);
   const answer = forOneItem(() => knownRestockNeed(item, counted, target));
   if (answer.status === 'KNOWN') return answer;
   const shortage = forOneItem(() => ({
@@ -534,7 +540,7 @@ export function restockNeed(
   const { reason } = answer;
   return (
     (reason !== 'AMOUNT_TOO_LARGE' &&
-      counterAnswer(item, counted, target, buy)) || {
+      counterAnswer(item, counted, target, buy, reason)) || {
       status: 'NONE',
       reason,
       buy,
@@ -542,38 +548,59 @@ export function restockNeed(
   );
 }
 
+/**
+ * Counter, storage and target are all in cartons: what one holds is not needed.
+ * The parts are then parts of a carton. A pack in ml cannot be used with them.
+ */
+function inWholeItems(
+  item: SizedItem,
+  { storageByPack }: Pick<SavedCount, 'storageByPack'>,
+): SizedItem {
+  return item.countMethod === CountMethod.QUANTITY &&
+    !storageByPack &&
+    missingSizes(item).includes('FULL_SIZE')
+    ? { ...item, baseUnit: StockBaseUnit.PIECE, fullSize: 1, packSize: null }
+    : item;
+}
+
 /** Null when the counter is between empty and the target, or has no target. */
 function counterAnswer(
   item: SizedItem,
-  { quantity, level, storageQuarters, storageByPack }: SavedCount,
+  counted: SavedCount,
   target: StockTarget | null,
   shortage: StockAmount | null,
-): CounterAnswer | null {
+  reason: NoRestockReason,
+): RestockAnswer | null {
+  const { quantity, level, storageQuarters } = counted;
   const isLevel = item.countMethod === CountMethod.LEVEL;
   const goal = isLevel
     ? target?.parLevel && LEVEL_PARTS[target.parLevel]
     : target?.parQty;
   const atCounter = isLevel ? level && LEVEL_PARTS[level] : quantity;
   if (goal == null || atCounter == null) return null;
-  const answer = { status: 'COUNTER_ONLY' as const, refill: null };
+  const answer = { status: 'COUNTER_ONLY' as const, reason: null, refill: null };
   if (atCounter >= goal) {
-    return { ...answer, counterEmpty: false, buy: shortage };
+    const limitReason = limitNotChecked(item, counted);
+    return limitReason
+      ? { status: 'NONE', reason: limitReason, buy: null }
+      : { ...answer, counterEmpty: false, buy: shortage };
   }
 
   const mayHaveOpenOne =
     !isLevel && item.openOneMeasured && level !== StockLevel.EMPTY;
   if (atCounter > 0 || mayHaveOpenOne || storageQuarters === null) return null;
-  const inPacks = isLevel || storageByPack;
-  const unit = inPacks ? 'PACK' : 'ITEM';
-  const inStorage = storageQuarters / STORAGE_QUARTERS_PER_UNIT;
+  if (storageQuarters === 0) {
+    return shortage
+      ? { ...answer, counterEmpty: true, reason, buy: shortage }
+      : { ...answer, counterEmpty: true, buy: { quantity: null, unit: 'PACK' } };
+  }
+  const packs = storageQuarters / STORAGE_QUARTERS_PER_UNIT;
   return {
     ...answer,
     counterEmpty: true,
-    refill:
-      inStorage > 0
-        ? { quantity: Math.min(inPacks ? 1 : goal, inStorage), unit }
-        : null,
-    buy: shortage ?? (inStorage > 0 ? null : { quantity: null, unit }),
+    reason,
+    refill: { quantity: Math.min(1, packs), unit: 'PACK' },
+    buy: shortage,
   };
 }
 
@@ -647,6 +674,7 @@ function knownRestockNeed(
     totalParts,
     targetParts,
     belowTarget,
+    reason: limitNotChecked(item, counted),
     refill,
     buy,
   };
@@ -676,30 +704,41 @@ function refillAmount(
   return { quantity: Math.min(inStorage, units), unit };
 }
 
-/**
- * What is missing to reach the owner's "buy more" limit, in today's storage
- * unit. Needs sizes only when storage was counted in the other unit, and is null
- * without them.
- */
+/** Why the owner's "buy more" limit cannot be compared with this count. */
+function limitNotChecked(
+  item: SizedItem,
+  counted: Pick<SavedCount, 'storageQuarters' | 'storageByPack'>,
+): 'HALF_COUNTED' | 'SIZE_MISSING' | null {
+  if (item.buyWhenStorageBelow === null) return null;
+  if (counted.storageQuarters === null) return 'HALF_COUNTED';
+  // Sizes are needed only when storage was counted in the other unit.
+  const isSameUnit =
+    item.countMethod === CountMethod.LEVEL ||
+    item.storageByPack === counted.storageByPack;
+  return isSameUnit || (guideSizes(item) && sizesForCount(item, counted))
+    ? null
+    : 'SIZE_MISSING';
+}
+
+/** What is missing to reach the owner's limit, in today's storage unit. */
 function storageShortage(
   item: SizedItem,
   counted: Pick<SavedCount, 'storageQuarters' | 'storageByPack'>,
 ): StockAmount | null {
   const limit = item.buyWhenStorageBelow;
-  if (limit === null || counted.storageQuarters === null) return null;
+  if (limit === null || limitNotChecked(item, counted)) return null;
   const isLevel = item.countMethod === CountMethod.LEVEL;
   const unit = isLevel || item.storageByPack ? 'PACK' : 'ITEM';
   const need = (quantity: number): StockAmount | null =>
     quantity > 0 ? { quantity: Math.ceil(quantity), unit } : null;
+  const quarters = counted.storageQuarters!;
   if (isLevel || item.storageByPack === counted.storageByPack) {
-    return need(limit - counted.storageQuarters / STORAGE_QUARTERS_PER_UNIT);
+    return need(limit - quarters / STORAGE_QUARTERS_PER_UNIT);
   }
 
-  const today = guideSizes(item);
-  const then = sizesForCount(item, counted);
-  if (today === null || then === null) return null;
-  const stored = storageStockParts(then, counted.storageQuarters)!;
-  return need(limit - stored / (today.storageUnitSize * PARTS_PER_BASE_UNIT));
+  const stored = storageStockParts(sizesForCount(item, counted)!, quarters)!;
+  const { storageUnitSize } = guideSizes(item)!;
+  return need(limit - stored / (storageUnitSize * PARTS_PER_BASE_UNIT));
 }
 
 export function storageIsLow(

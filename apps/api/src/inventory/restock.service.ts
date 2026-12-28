@@ -301,6 +301,11 @@ export class RestockService {
     const refill = refillTask(answer, line, par);
     const buy = buyTask(answer, sizes, counted, par);
     const hasTarget = (isLevel ? par?.parLevel : par?.parQty) != null;
+    const mayHaveOpenOne =
+      line.openLevel === null &&
+      (item.openOneMeasured || counted.openOneMeasured);
+    const isOut =
+      counterIsEmpty(line) && line.storageQuarters === 0 && !mayHaveOpenOne;
 
     return {
       inventoryItemId: item.id,
@@ -325,15 +330,17 @@ export class RestockService {
       buyReason:
         buy &&
         (shortageStatus(answer, sizes, par) ? 'BELOW_TARGET' : 'STORAGE_LOW'),
-      reason: answer.status === 'NONE' ? answer.reason : null,
+      reason: answer.reason,
       par: isLevel ? null : (par?.parQty ?? null),
       parLevel: isLevel
         ? ((par?.parLevel ?? null) as SharedStockLevel | null)
         : null,
       status:
-        answer.status === 'NONE' || !hasTarget
-          ? worse(counterStatus(line, par), buy?.status ?? null)
-          : worse(refill?.status ?? null, buy?.status ?? null),
+        !hasTarget && isOut
+          ? 'URGENT'
+          : answer.status === 'NONE' || !hasTarget
+            ? worse(counterStatus(line, par), buy?.status ?? null)
+            : worse(refill?.status ?? null, buy?.status ?? null),
       notes: line.notes,
     };
   }
