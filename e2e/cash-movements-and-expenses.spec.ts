@@ -936,6 +936,24 @@ test('keeps a very long description readable without losing it', async ({
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
+test('CashEntries_IPadUpright_ShowTheWholeAmendButton', async ({ page }) => {
+  openDay(15);
+  await signInAsStaff(page);
+  await page.setViewportSize({ width: 820, height: 1100 });
+  await gotoCashScreen(page);
+  await recordEntry(page, {
+    type: 'Take cash from drawer',
+    amount: '12345.00',
+    reason: 'Taken to the bank in the afternoon',
+  });
+
+  const wrap = (await page.locator('.staff-cash-table-wrap').boundingBox())!;
+  const amend = (await ledgerRows(page)
+    .getByRole('button', { name: /^Amend/ })
+    .boundingBox())!;
+  expect(amend.x + amend.width).toBeLessThanOrEqual(wrap.x + wrap.width);
+});
+
 // ---------------------------------------------------------------------------
 // AC 9 — day scoping and the empty state
 // ---------------------------------------------------------------------------
