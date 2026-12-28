@@ -209,6 +209,51 @@ export class PackagingReconciliationService {
     return this.compare(tradingDay, client, []);
   }
 
+  /**
+   * What should be there at one moment, for a count that staff make then. Null
+   * without a starting point.
+   */
+  async getExpectedAt(
+    tradingDay: PackagingReconciliationTradingDay,
+    count: { phase: StockCountPhase; cutOffAt: Date },
+    itemIds: string[],
+    client: PackagingReconciliationClient = this.prisma,
+  ): Promise<Map<string, number | null>> {
+    if (itemIds.length === 0) return new Map();
+    const { locationId, businessDate } = tradingDay;
+    const openings =
+      count.phase === StockCountPhase.OPEN
+        ? []
+        : await client.stockCount.findMany({
+            where: { locationId, businessDate, phase: StockCountPhase.OPEN },
+            select: countSelect,
+          });
+    const starts = await this.startingPoints(
+      tradingDay,
+      itemIds,
+      latestStockCountCorrection(openings, StockCountPhase.OPEN),
+      count.cutOffAt,
+      client,
+    );
+    const changes = await this.changesSince(
+      tradingDay,
+      starts,
+      count.cutOffAt,
+      client,
+    );
+    return new Map(
+      itemIds.map((id) => {
+        const start = starts.get(id);
+        return [
+          id,
+          start === undefined
+            ? null
+            : expectedPieces(start.qty, changes.get(id)!),
+        ];
+      }),
+    );
+  }
+
   private async compare(
     tradingDay: PackagingReconciliationTradingDay,
     client: PackagingReconciliationClient,
@@ -312,7 +357,13 @@ export class PackagingReconciliationService {
     // it did before. After that a blank storage box means "half counted".
     const countsStorage = storageCount !== null;
     const starts = countsStorage
-      ? await this.startingPoints(tradingDay, itemIds, opening, closing, client)
+      ? await this.startingPoints(
+          tradingDay,
+          itemIds,
+          opening,
+          closing?.cutOffAt ?? null,
+          client,
+        )
       : new Map<string, StartingPoint>();
     const changesSinceStart = await this.changesSince(
       tradingDay,
@@ -417,20 +468,21 @@ export class PackagingReconciliationService {
   }
 
   /**
-   * The opening count, when both places were counted before the closing count.
+   * The opening count, when both places were counted before `endsAt`, the time
+   * of the count that is compared.
    * Otherwise the newest count of an earlier day with both.
    */
   private async startingPoints(
     tradingDay: PackagingReconciliationTradingDay,
     itemIds: string[],
     opening: CountRecord | null,
-    closing: CountRecord | null,
+    endsAt: Date | null,
     client: PackagingReconciliationClient,
   ): Promise<Map<string, StartingPoint>> {
     const starts = new Map<string, StartingPoint>();
     if (
       opening !== null &&
-      (closing === null || opening.cutOffAt < closing.cutOffAt)
+      (endsAt === null || opening.cutOffAt < endsAt)
     ) {
       for (const line of opening.lines) {
         const qty = linePieces(line).totalQty;
@@ -450,7 +502,7 @@ export class PackagingReconciliationService {
       locationId: tradingDay.locationId,
       itemIds: missingIds,
       businessDate: { before: tradingDay.businessDate },
-      cutOffBefore: closing?.cutOffAt,
+      cutOffBefore: endsAt ?? undefined,
       needs: 'COUNTER_AND_STORAGE',
     });
     for (const line of earlierLines) {

@@ -158,9 +158,17 @@ export class RestockService {
     const { count, rows } = await this.rowsForDay(day);
     const items = await this.prisma.inventoryItem.findMany({
       where: { active: true },
-      select: { id: true },
+      select: { id: true, reconciled: true, countMethod: true },
     });
     const activeIds = new Set(items.map(({ id }) => id));
+    const comparedIds = new Set(
+      items
+        .filter(
+          (item) =>
+            item.reconciled && item.countMethod === CountMethod.QUANTITY,
+        )
+        .map(({ id }) => id),
+    );
     const current = rows.filter((row) => activeIds.has(row.inventoryItemId));
     for (const row of current) activeIds.delete(row.inventoryItemId);
     const earlier = await this.earlierLines(day, [...activeIds]);
@@ -175,11 +183,20 @@ export class RestockService {
         )[0] ??
       null;
 
+    const newestRows = [
+      ...current,
+      ...earlier.map((line) => this.toRow(line, line.stockCount, day)),
+    ];
+    const today = openDay?.businessDate.toISOString().slice(0, 10);
     return {
-      ...this.toResult(newestCount, [
-        ...current,
-        ...earlier.map((line) => this.toRow(line, line.stockCount, day)),
-      ]),
+      ...this.toResult(
+        newestCount,
+        newestRows.map((row) =>
+          comparedIds.has(row.inventoryItemId) && row.countedOn !== today
+            ? withoutNumbers(row)
+            : row,
+        ),
+      ),
       businessDay: this.tradingDayService.toResponse(openDay),
     };
   }
@@ -345,6 +362,23 @@ export class RestockService {
     };
   }
 }
+
+/**
+ * Last night's cups are nearly the number that staff must not see before they
+ * count (ADR 0035). The amounts to refill and buy would give it away too.
+ */
+const withoutNumbers = (row: RestockStatusRow): RestockStatusRow => ({
+  ...row,
+  quantity: null,
+  storageQuarters: null,
+  totalQuantity: null,
+  refill: null,
+  buy: null,
+  buyReason: null,
+  reason: 'COUNT_FIRST',
+  status: 'ENOUGH',
+  notes: null,
+});
 
 const toPhase = (phase: StockCountPhase) =>
   phase === StockCountPhase.CLOSE ? ('close' as const) : ('open' as const);

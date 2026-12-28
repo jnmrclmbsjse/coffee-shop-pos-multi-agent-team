@@ -30,6 +30,7 @@ import {
   StockCountPhase,
   TradingDayStatus,
 } from '@prisma/client';
+import { differencesOnly, withoutUncountedExpected } from '../inventory/closing-packaging';
 import { PackagingReconciliationService } from '../inventory/packaging-reconciliation.service';
 import { resolveExpenseDetails } from '../expenses/expense-details';
 import { saveOnce } from '../inventory/stock-save-replay';
@@ -250,7 +251,7 @@ export class TradingDayService {
 
     const [cash, packaging, closingCount] = await Promise.all([
       this.calculateCash(day, this.prisma, 'OPEN', null),
-      this.packagingReconciliation.getForTradingDay(day),
+      this.packagingReconciliation.getForTradingDay(day).then(withoutUncountedExpected),
       this.prisma.stockCount.findFirst({
         where: {
           locationId: day.locationId,
@@ -893,15 +894,7 @@ export class TradingDayService {
       closedByStaffMemberId: record.closedByStaffMemberId,
       closedByNameSnapshot: record.closedByNameSnapshot,
       closedAt: record.closedAt.toISOString(),
-      lines: record.lines.map((line) => ({
-        id: line.id,
-        dayClosingId: line.dayClosingId,
-        inventoryItemId: line.inventoryItemId,
-        itemNameSnapshot: line.itemNameSnapshot,
-        expectedQty: line.expectedQty,
-        actualQty: line.actualQty,
-        varianceQty: line.varianceQty,
-      })),
+      lines: differencesOnly(record.lines),
     };
   }
 

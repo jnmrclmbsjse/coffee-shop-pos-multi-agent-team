@@ -386,6 +386,25 @@ describe('Restock', () => {
     expect(screen.getByText('Coffee beans')).toBeVisible();
   });
 
+  it('gives no number for a cup from an earlier day', async () => {
+    show(
+      result([
+        {
+          ...straws,
+          itemName: 'Paper cup',
+          quantity: null,
+          storageQuarters: null,
+          totalQuantity: null,
+          countedOn: '2026-07-29',
+          reason: 'COUNT_FIRST',
+        },
+      ]),
+    );
+    expect(groupsOf(await list(/^Cannot tell yet/))).toEqual([
+      'Not counted today (1). Cups and lids show here after the next count: Paper cup',
+    ]);
+  });
+
   it('says why an item has no answer', async () => {
     const row = (
       itemName: string,

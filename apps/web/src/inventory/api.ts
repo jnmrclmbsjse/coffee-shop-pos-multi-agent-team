@@ -4,6 +4,8 @@ import type {
   CorrectStockMovementInput,
   CreateStockMovementInput,
   DayType,
+  ExpectedAmounts,
+  ExpectedAmountsInput,
   InventoryItem,
   InventoryItemListFilters,
   InventoryStaffOption,
@@ -11,6 +13,7 @@ import type {
   RestockStatusResult,
   StockLevel,
   StockCategorySummary,
+  StockGapsReport,
   StockItemSizes,
   StockMovementHistory,
   StockMovementHistoryQuery,
@@ -241,6 +244,22 @@ export function submitStockCount(
     method: 'POST',
     body: JSON.stringify(input),
   });
+}
+
+/** The server keeps the answers it is asked with (ADR 0035). */
+export function getExpectedAmounts(
+  input: ExpectedAmountsInput,
+): Promise<ExpectedAmounts> {
+  return request('/inventory/counts/expected-amounts', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function getStockGaps(businessDate: string): Promise<StockGapsReport> {
+  return request(
+    `/inventory/gaps?businessDate=${encodeURIComponent(businessDate)}`,
+  );
 }
 
 export function listStockMovements(): Promise<StockMovementList> {
