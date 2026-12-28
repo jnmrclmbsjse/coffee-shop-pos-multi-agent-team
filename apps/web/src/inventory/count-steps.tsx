@@ -17,7 +17,6 @@ import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { formatDate } from '../ui/format';
 import type { CountStep } from './count-draft';
-import { cupGapId } from './gap-words';
 
 type SavedLine = SubmittedStockCount['lines'][number];
 
@@ -186,11 +185,11 @@ export function useCountSteps(phase: StockCountPhase, items: CountSheetItem[]) {
     }
     // The name of the item is at the top of its row.
     target?.closest('.staff-count-row')?.scrollIntoView?.();
-    target?.focus({ preventScroll: true });
+    target?.querySelector('input')?.focus({ preventScroll: true });
     // Only a new jump moves the focus, not a change of step.
   }, [jump]);
 
-  /** `targetId` is what gets the focus instead of the answer in this step. */
+  /** `targetId` is a box, or a group of choices, instead of the answer. */
   function goTo(nextStep: CountStep, itemId: string | null, targetId?: string) {
     setStep(nextStep);
     jumpRef.current = { itemId, targetId };
@@ -205,6 +204,7 @@ export function useCountSteps(phase: StockCountPhase, items: CountSheetItem[]) {
     missing: MissingAnswers,
     itemId = jumpRef.current?.itemId ?? null,
     gapsWithoutReason: CountSheetItem[] = [],
+    goToGap: (item: CountSheetItem) => void = () => {},
   ) {
     const other = step === 'counter' ? 'storage' : 'counter';
     const nextOf = (wanted: CountSheetItem[]) => {
@@ -212,15 +212,14 @@ export function useCountSteps(phase: StockCountPhase, items: CountSheetItem[]) {
       return (
         items.slice(position + 1).find((item) => wanted.includes(item)) ??
         wanted[0]!
-      ).id;
+      );
     };
     if (missing[step].length > 0) {
-      goTo(step, nextOf(missing[step]));
+      goTo(step, nextOf(missing[step]).id);
     } else if (missing[other].length > 0) {
       goTo(other, missing[other][0]!.id);
     } else if (gapsWithoutReason.length > 0) {
-      const id = nextOf(gapsWithoutReason);
-      goTo(step, id, cupGapId(phase, id));
+      goToGap(nextOf(gapsWithoutReason));
     }
   }
 

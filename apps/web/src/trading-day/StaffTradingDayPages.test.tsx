@@ -417,7 +417,7 @@ describe('staff business-day pages', () => {
     ).toEqual([
       '— shown after the count',
       '— not in count',
-      '— needs closing count',
+      '— needs count',
     ]);
   });
 

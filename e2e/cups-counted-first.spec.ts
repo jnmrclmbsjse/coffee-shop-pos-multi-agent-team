@@ -215,9 +215,27 @@ for (const [width, height] of [
       );
       await page.goto('/pos/closing');
       const names = [catalog.items.cup!.name, catalog.items.lid!.name];
-      for (const name of names) {
-        await page.getByLabel(`Quantity for ${name}`).fill('26');
-      }
+      const rows = page.locator('.staff-count-row');
+      const nextTo = async (name: string) => {
+        await expect(rows.filter({ hasText: name })).toBeVisible();
+        const texts = await rows.allInnerTexts();
+        return rows.nth(texts.findIndex((text) => text.includes(name)) + 1);
+      };
+      /** Types at the counter, and says that no row moved. */
+      const typeAtCounter = async (name: string, value: string, shown = '') => {
+        const row = rows.filter({ hasText: name });
+        const next = await nextTo(name);
+        const box = page.getByLabel(`Quantity for ${name}`);
+        await box.scrollIntoViewIfNeeded();
+        const before = (await next.boundingBox())!;
+        await box.fill(value);
+        await box.blur();
+        await expect(row).toContainText(shown);
+        expect(await next.boundingBox()).toEqual(before);
+      };
+      for (const name of names) await typeAtCounter(name, '26');
+      // Storage is not answered, so there is no line that says so.
+      await expect(page.locator('.cup-gap')).toHaveCount(0);
       await page
         .getByRole('button', { name: '2. Storage', exact: true })
         .click();
@@ -226,13 +244,9 @@ for (const [width, height] of [
         content: '* { overflow-anchor: none !important; }',
       });
 
-      const rows = page.locator('.staff-count-row');
       for (const name of names) {
         const row = rows.filter({ hasText: name });
-        const index = (await rows.allInnerTexts()).findIndex((text) =>
-          text.includes(name),
-        );
-        const next = rows.nth(index + 1);
+        const next = await nextTo(name);
         const still = row.getByRole('button', { name: /^Still 100/ });
         await still.scrollIntoViewIfNeeded();
         const before = (await next.boundingBox())!;
@@ -247,6 +261,20 @@ for (const [width, height] of [
         expect(await next.boundingBox()).toEqual(before);
         await expect(row.getByRole('radio')).toHaveCount(0);
       }
+
+      // Back at the counter, with a storage answer.
+      await page
+        .getByRole('button', { name: '1. Counter', exact: true })
+        .click();
+      await expect(page.locator('.cup-gap')).toHaveCount(2);
+      for (const name of names) {
+        await typeAtCounter(
+          name,
+          '25',
+          loading === 'never' ? 'not load' : '125 counted · 128 expected',
+        );
+      }
+      await expect(page.getByRole('radio')).toHaveCount(0);
     });
   }
 }
@@ -328,8 +356,20 @@ test('no answer for staff has the expected number before the count, Close Day in
   await expect(row.locator('td')).toHaveText([
     '— shown after the count',
     '— no closing count',
-    '— needs closing count',
+    '— needs count',
   ]);
+  for (const [width, height] of [
+    [1180, 734],
+    [820, 1094],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const tooWide = await page
+      .locator('html, .staff-packaging-table')
+      .evaluateAll((parts) =>
+        parts.map((part) => part.scrollWidth - part.clientWidth),
+      );
+    expect(tooWide, `${width} wide`).toEqual([0, 0]);
+  }
 
   const count = (lines: object[]) =>
     post(page, `${api}/inventory/counts`, {
@@ -346,7 +386,7 @@ test('no answer for staff has the expected number before the count, Close Day in
   await expect(row.locator('td')).toHaveText([
     '— shown after the count',
     '— not in count',
-    '— needs closing count',
+    '— needs count',
   ]);
   await count([
     { inventoryItemId: cup.id, quantity: 3027, storageQuarters: 400 },
@@ -381,7 +421,7 @@ test('no answer for staff has the expected number before the count, Close Day in
   await expectNowhere(/\b312[78]\b/, next.currentOpenBusinessDayId);
 });
 
-test('"Go back" shows the item name, and the words box, below the steps', async ({
+test('"Next" and "Go back" open the reasons below the steps, and a double tap chooses none', async ({
   page,
   baseURL,
 }) => {
@@ -399,7 +439,6 @@ test('"Go back" shows the item name, and the words box, below the steps', async 
     });
   });
   await page.goto('/pos/closing');
-  const cup = catalog.items.cup!;
   // Everything is counted, so only the reasons are left.
   await expect(page.locator('.staff-quantity-input').first()).toBeVisible();
   for (const box of await page.locator('.staff-quantity-input').all()) {
@@ -427,29 +466,56 @@ test('"Go back" shows the item name, and the words box, below the steps', async 
     }, selector);
   const submit = page.getByRole('button', { name: 'Submit closing count' });
 
+  const lists = page.locator('.cup-gap-reasons');
+  const openList = page.locator('.staff-count-row:has(.cup-gap-reasons)');
+  const afterQuickTaps = () => page.waitForTimeout(600);
+  const left = page.locator('.staff-count-steps');
+  await expect(lists).toHaveCount(0);
+
+  // The second tap lands on what is under the finger once the window closed.
   await submit.click();
   await page
     .getByRole('button', { name: 'Go back and choose a reason' })
-    .click();
-  await expect(page.locator(':focus')).toHaveText('Choose a reason');
+    .dblclick();
+  await expect(lists).toHaveCount(1);
+  await expect(page.locator(':focus')).toHaveAttribute('type', 'radio');
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect
+    .poll(() =>
+      isBelowSteps('.staff-count-row:has(:focus) .staff-count-item-name'),
+    )
+    .toBe(true);
+  const first = await openList.locator('.staff-count-item-name').innerText();
+  const before = Number(/(\d+) reasons? left/.exec(await left.innerText())![1]);
+  await afterQuickTaps();
+  await openList.getByText('I do not know', { exact: true }).click();
+  await expect(lists).toHaveCount(0);
+  await expect(left).toContainText(`${before - 1} reason`);
+
+  // At once, and twice: one gap further, not two, and no reason chosen.
+  await page.getByRole('button', { name: 'Next', exact: true }).dblclick();
+  await expect(lists).toHaveCount(1);
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(left).toContainText(`${before - 1} reason`);
+  const second = await openList.locator('.staff-count-item-name').innerText();
+  expect(second).not.toBe(first);
   await expect
     .poll(() =>
       isBelowSteps('.staff-count-row:has(:focus) .staff-count-item-name'),
     )
     .toBe(true);
 
-  // "Other" for the cup, a finished reason for the lid.
-  for (const [name, reason] of [
-    [catalog.items.lid!.name, 'I do not know'],
-    [cup.name, 'Other'],
-  ] as const) {
-    const row = page.locator('.staff-count-row').filter({ hasText: name });
-    await row.getByRole('button', { name: /^Choose a reason/ }).click();
-    if (reason === 'Other') {
-      await row.getByRole('button', { name: 'More…' }).click();
-    }
-    await row.getByText(reason, { exact: true }).click();
-    await row.getByRole('button', { name: /^Done/ }).click();
+  // "Other" needs words, so its list stays open.
+  await afterQuickTaps();
+  await openList.getByRole('button', { name: 'More…' }).click();
+  await openList.getByText('Other', { exact: true }).click();
+  await openList.getByRole('button', { name: /^Done/ }).click();
+  await expect(lists).toHaveCount(0);
+  // The rest has a reason, so only the words are missing.
+  for (let rest = before - 2; rest > 0; rest -= 1) {
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await afterQuickTaps();
+    await openList.getByText('I do not know', { exact: true }).click();
   }
   await submit.click();
   await page

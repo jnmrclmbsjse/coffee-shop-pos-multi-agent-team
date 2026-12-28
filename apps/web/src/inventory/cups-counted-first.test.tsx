@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -166,6 +172,9 @@ describe('cups and lids are counted first', () => {
     screen
       .getAllByRole('radio')
       .map((radio) => (radio as HTMLInputElement).labels![0]!.textContent);
+  /** After the moment in which the page ignores a second quick tap. */
+  let laterBy = 0;
+  const later = () => (laterBy += 600);
   /** What the screen reader is told. */
   const announced = () =>
     document.querySelector('.sr-only[aria-live="polite"]')!.textContent;
@@ -184,6 +193,9 @@ describe('cups and lids are counted first', () => {
 
   beforeEach(() => {
     window.localStorage.clear();
+    laterBy = 0;
+    const now = Date.now;
+    vi.spyOn(Date, 'now').mockImplementation(() => now() + laterBy);
     vi.stubGlobal('fetch', vi.fn());
     asked = [];
     posted = [];
@@ -203,7 +215,10 @@ describe('cups and lids are counted first', () => {
         ),
       );
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it('asks for the number only after both answers, and names them', async () => {
     await open(sheetWith([cup, lid]));
@@ -212,9 +227,6 @@ describe('cups and lids are counted first', () => {
     await press('2. Storage');
     expect(asked).toEqual([]);
     expect(document.body).not.toHaveTextContent('expected');
-    expect(
-      screen.getAllByText('Count both places to see the difference.'),
-    ).toHaveLength(2);
 
     // Not while the last number is still being typed.
     await user.type(storage(), '100');
@@ -372,6 +384,7 @@ describe('cups and lids are counted first', () => {
     expect(offered()).not.toContain('New stock was not recorded');
     expect(screen.getByLabelText('Extra given to a customer')).toHaveFocus();
     await userEvent.click(screen.getByLabelText('I do not know'));
+    later();
 
     await countCup('31', '100');
     expect(await screen.findByText('2 pieces over')).toBeInTheDocument();
@@ -398,55 +411,133 @@ describe('cups and lids are counted first', () => {
     await countCup('27', '100');
     await screen.findByText('2 pieces short');
     await chooseFor();
+    await press('Close for Cup · 16 oz');
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    await chooseFor();
     await userEvent.click(screen.getByLabelText('Cracked or damaged'));
-    await press('Done for Cup · 16 oz');
+    // A choice closes the list, and the focus has a place to go.
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
     expect(screen.getByText('Reason: Cracked or damaged')).toBeInTheDocument();
-    await press('Change reason for Cup · 16 oz');
+    const change = screen.getByRole('button', {
+      name: 'Change reason for Cup · 16 oz',
+    });
+    expect(change).toHaveFocus();
+    // The rows moved up: the second tap of a double tap does nothing.
+    await userEvent.click(change);
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    later();
+    await userEvent.click(change);
+    expect(
+      screen.getByRole('button', { name: 'Done for Cup · 16 oz' }),
+    ).toBeInTheDocument();
     await press('Remove reason');
     for (const radio of screen.getAllByRole('radio')) {
       expect(radio).not.toBeChecked();
     }
     expect(
-      screen.getByRole('button', { name: 'Done for Cup · 16 oz' }),
+      screen.getByRole('button', { name: 'Close for Cup · 16 oz' }),
     ).toHaveFocus();
     await submit();
-    await userEvent.click(screen.getByRole('button', { name: 'Submit anyway' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Submit anyway' }),
+    );
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]!.lines[0]).not.toHaveProperty('gapReason');
   });
 
-  it('counts the reasons that are left, and Next goes to each in turn', async () => {
+  describe('going through the gaps', () => {
+    const twoGaps = async () => {
+      await open(sheetWith([cup, lid]));
+      fireEvent.change(counter('Lid'), { target: { value: '5' } });
+      await press('2. Storage');
+      fireEvent.change(storage('Lid'), { target: { value: '5' } });
+      await countCup('27', '100');
+      await screen.findByText('All counted. 2 reasons left');
+    };
+    const isOpen = (name: string) =>
+      screen.queryByRole('button', { name: `Close for ${name}` }) !== null;
+    const [first, second] = ['Cup · 16 oz', 'Lid'];
+
+    it('takes two taps for each gap: Next, then a reason', async () => {
+      await twoGaps();
+      expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+      await press('Next');
+      expect([isOpen(first!), isOpen(second!)]).toEqual([true, false]);
+      expect(screen.getByLabelText('Cracked or damaged')).toHaveFocus();
+      expect(screen.getByLabelText('Cracked or damaged')).not.toBeChecked();
+      later();
+      await userEvent.click(screen.getByLabelText('I do not know'));
+      expect(
+        screen.getByText('All counted. 1 reason left'),
+      ).toBeInTheDocument();
+      // At once: the steps do not move when a list closes.
+      await press('Next');
+      expect([isOpen(first!), isOpen(second!)]).toEqual([false, true]);
+      later();
+      await userEvent.click(screen.getByLabelText('I do not know'));
+      expect(screen.getByText('All counted')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+      await submit();
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]!.lines.map((given) => given.gapReason)).toEqual([
+        StockGapReason.UNKNOWN,
+        StockGapReason.UNKNOWN,
+      ]);
+    });
+
+    it('ignores a second quick tap on Next', async () => {
+      await twoGaps();
+      await press('Next');
+      await press('Next');
+      expect([isOpen(first!), isOpen(second!)]).toEqual([true, false]);
+      await userEvent.click(screen.getByLabelText('I do not know'));
+      expect(screen.getByLabelText('I do not know')).not.toBeChecked();
+      expect(screen.getByLabelText('Cracked or damaged')).toHaveFocus();
+      later();
+      // Now it is meant: on to the other gap, with only that list open.
+      await press('Next');
+      expect([isOpen(first!), isOpen(second!)]).toEqual([false, true]);
+    });
+
+    it('opens the reasons after "Go back", and ignores a second quick tap', async () => {
+      await twoGaps();
+      await submit();
+      await press('Go back and choose a reason');
+      expect([isOpen(first!), isOpen(second!)]).toEqual([true, false]);
+      await userEvent.click(screen.getByLabelText('Cracked or damaged'));
+      await submit();
+      expect(screen.getByLabelText('Cracked or damaged')).not.toBeChecked();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(posted).toEqual([]);
+      later();
+      await userEvent.click(screen.getByLabelText('Cracked or damaged'));
+      expect(
+        screen.getByText('Reason: Cracked or damaged'),
+      ).toBeInTheDocument();
+    });
+
+    it('lets arrow keys go through the reasons without closing them', async () => {
+      await twoGaps();
+      await press('Next');
+      later();
+      await userEvent.keyboard('{ArrowDown}');
+      expect(screen.getByLabelText('Spilled or remade')).toBeChecked();
+      expect(screen.getByLabelText('Spilled or remade')).toHaveFocus();
+    });
+  });
+
+  it('shows the line at the counter only for items with a storage answer', async () => {
     await open(sheetWith([cup, lid]));
-    fireEvent.change(counter('Lid'), { target: { value: '5' } });
+    const hint = 'Count both places to see the difference.';
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+    await userEvent.type(counter(), '27');
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
     await press('2. Storage');
+    expect(screen.getAllByText(hint)).toHaveLength(2);
     fireEvent.change(storage('Lid'), { target: { value: '5' } });
-    await countCup('27', '100');
-    expect(
-      await screen.findByText('All counted. 2 reasons left'),
-    ).toBeInTheDocument();
-    const choose = (name: string) =>
-      screen.getByRole('button', { name: `Choose a reason for ${name}` });
-    await press('Next');
-    const [first, second] =
-      document.activeElement === choose('Cup · 16 oz')
-        ? ['Cup · 16 oz', 'Lid']
-        : ['Lid', 'Cup · 16 oz'];
-    expect(choose(first!)).toHaveFocus();
-    await press('Next');
-    expect(choose(second!)).toHaveFocus();
-    await chooseFor(second);
-    await userEvent.click(screen.getByLabelText('I do not know'));
-    expect(screen.getByText('All counted. 1 reason left')).toBeInTheDocument();
-    await press('Next');
-    await waitFor(() => expect(choose(first!)).toHaveFocus());
-    await chooseFor(first);
-    await userEvent.click(screen.getAllByLabelText('I do not know')[0]!);
-    if (screen.queryByText('All counted') === null) {
-      await userEvent.click(screen.getAllByLabelText('I do not know')[1]!);
-    }
-    expect(screen.getByText('All counted')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await press('1. Counter');
+    // The lid has storage: its number will need this room.
+    expect(screen.getAllByText(hint)).toHaveLength(1);
   });
 
   it('sends the reason, and the words of "Other"', async () => {
@@ -501,23 +592,6 @@ describe('cups and lids are counted first', () => {
     expect(await screen.findByText('No reason given')).toBeInTheDocument();
   });
 
-  it('goes back to the reasons when only a reason is missing', async () => {
-    await open(sheetWith([cup]));
-    await countCup('27', '100');
-    await screen.findByText('2 pieces short');
-    await submit();
-    await userEvent.click(
-      within(
-        screen.getByRole('dialog', { name: '1 difference without a reason' }),
-      ).getByRole('button', { name: 'Go back and choose a reason' }),
-    );
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Choose a reason for Cup · 16 oz' }),
-      ).toHaveFocus(),
-    );
-  });
-
   it('goes back to the words that "Other" needs', async () => {
     await open(sheetWith([cup]));
     await countCup('27', '100');
@@ -525,6 +599,7 @@ describe('cups and lids are counted first', () => {
     await chooseFor();
     await press('More…');
     await userEvent.click(screen.getByLabelText('Other'));
+    // It needs words, so the list stays open.
     await press('Done for Cup · 16 oz');
     await submit();
     const window = screen.getByRole('dialog', {
@@ -544,8 +619,7 @@ describe('cups and lids are counted first', () => {
 
   it('waits for the number when staff submit straight from the last box', async () => {
     let release!: () => void;
-    answerAsk = () =>
-      new Promise((resolve) => (release = () => resolve(null)));
+    answerAsk = () => new Promise((resolve) => (release = () => resolve(null)));
     await open(sheetWith([cup]));
     const user = userEvent.setup();
     await user.type(counter(), '27');
@@ -555,7 +629,9 @@ describe('cups and lids are counted first', () => {
     expect(posted).toEqual([]);
     release();
     expect(
-      await screen.findByRole('dialog', { name: '1 difference without a reason' }),
+      await screen.findByRole('dialog', {
+        name: '1 difference without a reason',
+      }),
     ).toBeInTheDocument();
     expect(asked).toHaveLength(1);
   });
@@ -762,7 +838,9 @@ describe('cups and lids are counted first', () => {
 
     it('shows the saved gap and reason, and asks only when the gap changes', async () => {
       await correct(explained);
-      expect(screen.getByText('127 counted · 129 expected')).toBeInTheDocument();
+      expect(
+        screen.getByText('127 counted · 129 expected'),
+      ).toBeInTheDocument();
       expect(
         screen.getByText('Reason: Cracked or damaged'),
       ).toBeInTheDocument();

@@ -727,7 +727,9 @@ function PackagingSummary({
                               : 'variance-balanced'
                       }
                     >
-                      {packagingVariance(row)}
+                      {row.varianceQty === null
+                        ? '— needs count'
+                        : packagingVariance(row)}
                     </td>
                   </tr>
                 ))}

@@ -451,7 +451,12 @@ describeWithDatabase('Cups are counted first, against Postgres', () => {
     });
 
     it('still answers for the others when one item is not compared', async () => {
-      await dayWith129Expected();
+      const day = await startDay(0);
+      await countAt(at(0, '08:00'), 'open', [
+        ...cups(54, 100),
+        line(napkinId, 7, 10),
+      ]);
+      await saleAt(at(0, '12:00'), 25);
       const ask = (inventoryItemId: string) => ({
         inventoryItemId,
         quantity: 1,
@@ -469,6 +474,8 @@ describeWithDatabase('Cups are counted first, against Postgres', () => {
           { inventoryItemId: milkId, expectedQuantity: null },
         ],
       });
+      const [seen] = await gaps.getSeenWithoutCount(day);
+      expect(seen!.items.map((item) => item.inventoryItemId)).toEqual([cupId]);
     });
 
     it('takes no first value after a count that already shows the number', async () => {
@@ -820,7 +827,8 @@ describeWithDatabase('Cups are counted first, against Postgres', () => {
       [
         'takes too long',
         async (...given: Parameters<typeof real>) => {
-          await new Promise((resolve) => setTimeout(resolve, 6000));
+          // It is still asleep when the tests end, and must not keep Jest open.
+          await new Promise((resolve) => setTimeout(resolve, 6000).unref());
           return real.apply(reconciliation, given);
         },
       ],

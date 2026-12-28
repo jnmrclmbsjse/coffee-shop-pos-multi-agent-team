@@ -72,7 +72,7 @@ import {
   useCountSteps,
   type WrongAnswer,
 } from './count-steps';
-import { cupGapId, cupGapWordsId } from './gap-words';
+import { cupGapReasonsId, cupGapWordsId } from './gap-words';
 import { useCupChecks } from './use-cup-checks';
 import {
   errorMessages,
@@ -1080,6 +1080,13 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       ? wrong.message
       : null;
   };
+  const goToGap = (item: CountSheetItem) => {
+    cups.openReasons(item);
+    const target = cups.otherWithoutWords.includes(item)
+      ? cupGapWordsId
+      : cupGapReasonsId;
+    goTo(step, item.id, target(phase, item.id));
+  };
   const otherStep: CountStep = step === 'counter' ? 'storage' : 'counter';
   const hasLevelItems = sheet.items.some(
     ({ countMethod }) => countMethod === CountMethod.LEVEL,
@@ -1174,6 +1181,8 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
             className="staff-inventory-panel"
             noValidate
             onSubmit={handleSubmit}
+            onMouseDownCapture={cups.ignoreQuickTap('form')}
+            onClickCapture={cups.ignoreQuickTap('form')}
           >
             {resumedAt && (
               <div className="staff-inventory-message staff-count-draft">
@@ -1330,7 +1339,9 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
               reasonsLeft={cups.gapsWithoutReason.length}
               disabled={isSubmitting}
               onStep={(value) => goTo(value, null)}
-              onNext={() => goToNext(missing, undefined, cups.gapsWithoutReason)}
+              onNext={() =>
+                goToNext(missing, undefined, cups.gapsWithoutReason, goToGap)
+              }
             />
             <CountListTop
               topRef={listTopRef}
@@ -1346,7 +1357,11 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   ? ' If an item has levels, choose how full the open one is.'
                   : ' For unopened packs, count every one, also those at the counter.')}
             </CountListTop>
-            <div className="staff-count-groups">
+            <div
+              className="staff-count-groups"
+              onMouseDownCapture={cups.ignoreQuickTap('list')}
+              onClickCapture={cups.ignoreQuickTap('list')}
+            >
               {countGroups.map((group) => (
                 <section
                   className="staff-count-group"
@@ -1365,7 +1380,12 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                       const fillable = isFillable(item.id);
                       const indicatorId = `${phase}-${item.id}-filled`;
                       const savedLine = correctedLines.get(item.id);
-                      const cupGap = cups.isCompared(item) && (
+                      // At the counter, storage cannot change. So the line is
+                      // either there from the start of the step or not at all.
+                      const hasLine =
+                        cups.isCompared(item) &&
+                        (step === 'storage' || !missing.storage.includes(item));
+                      const cupGap = hasLine && (
                         <CupGap
                           phase={phase}
                           item={item}
@@ -1374,6 +1394,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                           disabled={isSubmitting}
                           onAnswer={(answer) => cups.answer(item, answer)}
                           onShowReasons={(shows) => cups.showReasons(item, shows)}
+                          onChosen={() => cups.closeAfterChoice(item)}
                         />
                       );
                       if (step === 'storage') {
@@ -1687,13 +1708,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                 cups.gapsWithoutReason.find(
                   (gap) => !withoutWords.includes(gap),
                 ) ?? withoutWords[0]!;
-              const needsWords = withoutWords.includes(item);
-              if (needsWords) cups.showReasons(item, true);
-              goTo(
-                step,
-                item.id,
-                (needsWords ? cupGapWordsId : cupGapId)(phase, item.id),
-              );
+              goToGap(item);
               return;
             }
             const place = missing[step].length > 0 ? step : otherStep;

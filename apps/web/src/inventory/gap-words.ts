@@ -20,6 +20,9 @@ export const NUMBER_NOT_LOADED = 'Not asked. The number did not load.';
 export const cupGapId = (phase: StockCountPhase, itemId: string) =>
   `${phase}-${itemId}-gap`;
 
+export const cupGapReasonsId = (phase: StockCountPhase, itemId: string) =>
+  `${cupGapId(phase, itemId)}-reasons`;
+
 export const cupGapWordsId = (phase: StockCountPhase, itemId: string) =>
   `${cupGapId(phase, itemId)}-words`;
 

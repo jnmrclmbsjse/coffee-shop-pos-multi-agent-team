@@ -8,7 +8,7 @@ import type {
   ExpectedAmounts,
   ExpectedAmountsInput,
 } from '@coffee-shop/shared';
-import { Prisma, StockCountPhase } from '@prisma/client';
+import { CountMethod, Prisma, StockCountPhase } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   type OpenTradingDay,
@@ -93,12 +93,21 @@ export class ExpectedAmountsService {
     });
     const cutOffAt =
       savedCount?.cutOffAt ?? (await newCutOff(this.prisma, openDay));
-    // An item that is not compared any more is not in it. The page may still
-    // show it, and the other items need their answer.
+    // The page may still show an item that is not compared any more. The other
+    // items need their answer, so it gets none instead of a refusal.
+    const compared = await this.prisma.inventoryItem.findMany({
+      where: {
+        id: { in: itemIds },
+        active: true,
+        reconciled: true,
+        countMethod: CountMethod.QUANTITY,
+      },
+      select: { id: true },
+    });
     const expected = await this.reconciliation.getExpectedAt(
       openDay,
       { phase, cutOffAt },
-      itemIds,
+      compared.map((item) => item.id),
     );
     // The saved count shows these numbers, so its own total came first.
     const alreadyShown = new Set(

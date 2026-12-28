@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
 import {
   countedTotal,
   CountMethod,
@@ -56,6 +62,8 @@ export const NO_EXPECTED_YET =
   'No expected number yet. It starts after the first count with storage.';
 
 const LONGEST_WAIT_MS = 5000;
+/** The second tap of a double tap lands on whatever moved under the finger. */
+const QUICK_TAP_MS = 500;
 
 const NO_ANSWER: GapAnswer = { reason: null, words: '' };
 
@@ -99,6 +107,8 @@ export function useCupChecks({
   const expectedRef = useRef(checks.expected);
   const asked = useRef(new Set<string>());
   const pending = useRef<Promise<void>>(Promise.resolve());
+  // Until when taps are ignored, in the list or in the whole form.
+  const quietUntil = useRef({ list: 0, form: 0 });
   // An answer for a form that was cleared since then is dropped.
   const formVersion = useRef(0);
 
@@ -338,6 +348,25 @@ export function useCupChecks({
       setAnnouncement('');
       setFailedIds([]);
       ask(items);
+    },
+    /** For "Next" and "Go back": opens this list only, as the page moves. */
+    openReasons: (item: CountSheetItem) => {
+      quietUntil.current.form = Date.now() + QUICK_TAP_MS;
+      setOpened({ [item.id]: checkOf(item)!.gapQty! < 0 });
+    },
+    /** The rows below move up. The steps do not, so "Next" works at once. */
+    closeAfterChoice: (item: CountSheetItem) => {
+      quietUntil.current.list = Date.now() + QUICK_TAP_MS;
+      setOpened(({ ...current }) => {
+        delete current[item.id];
+        return current;
+      });
+    },
+    /** For the click, and for the mouse down, which would move the focus. */
+    ignoreQuickTap: (area: 'list' | 'form') => (event: MouseEvent) => {
+      if (Date.now() >= quietUntil.current[area]) return;
+      event.preventDefault();
+      event.stopPropagation();
     },
     showReasons: (item: CountSheetItem, shows: boolean) =>
       setOpened((current) => {

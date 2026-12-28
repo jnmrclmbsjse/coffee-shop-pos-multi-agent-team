@@ -42,6 +42,8 @@ count says nothing. So the number has to come after the count.
   after the count". This includes an item that a saved count skipped, or counted
   in one place only.
 - "No opening count" stays for an item that has no expected number at all.
+- The last column says only "needs count". The columns before it say which count
+  is missing, and the table fits an iPad without sideways scrolling.
 - On a day that still compares the counter only (ADR 0030), the counter is the
   whole count.
 - The last closed day (`GET /trading-day/latest-closing`, and the answer of `POST
@@ -65,11 +67,21 @@ count says nothing. So the number has to come after the count.
 
 ### The count screen does not move
 
-- Each cup or lid has one line of a fixed height from the start. It says what is
-  missing, then "Checking…", then the difference. When a number arrives late, the
-  next row stays under the finger of the person who counts.
-- The reasons open only after a tap on "Choose a reason". A chosen reason can be
-  removed.
+- In the storage step, each cup or lid has one line of a fixed height from the
+  start. It says what is missing, then "Checking…", then the difference. When a
+  number arrives late, the next row stays under the finger of the person who
+  counts.
+- In the counter step, only an item with a storage answer has the line. Storage
+  cannot change in that step, so the line never appears or goes away there.
+- The reasons never open because a number arrives. They open after a tap on
+  "Choose a reason", "Next" or "Go back". "Next" and "Go back" go to a gap without
+  a reason and open its list only.
+- A chosen reason closes the list, so each gap takes two taps: "Next" and the
+  reason. "Other" keeps the list open, because it needs words. A reason chosen
+  with the arrow keys keeps it open too. A chosen reason can be changed or removed.
+- For half a second after "Next" or "Go back" opened a list, the page ignores
+  taps in the form. For half a second after a choice, it ignores taps in the item
+  list. So a double tap does not choose a reason or skip a gap.
 - One message above the list says that numbers did not load, or that there are
   none yet. Its room is always there.
 
