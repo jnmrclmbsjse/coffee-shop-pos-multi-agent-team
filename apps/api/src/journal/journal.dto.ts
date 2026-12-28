@@ -26,6 +26,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { OptionalRequestId } from '../client-requests/request-id.decorator';
+import { OptionalNotNull } from '../request-fields';
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DATABASE_INTEGER = 2_147_483_647;
@@ -179,7 +180,7 @@ export class UpdateJournalWithdrawalDto
 export class UpdateJournalSuggestionRateDto
   implements UpdateJournalSuggestionRateInput
 {
-  @IsOptional()
+  @OptionalNotNull()
   @IsInt({
     message: 'rentPercentBasisPoints must be an integer number of basis points',
   })
@@ -189,7 +190,7 @@ export class UpdateJournalSuggestionRateDto
   })
   rentPercentBasisPoints?: number;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsInt({ message: 'chairAmountCents must be an integer number of cents' })
   @Min(0, { message: 'chairAmountCents must not be negative' })
   @Max(MAX_DATABASE_INTEGER, {
@@ -197,7 +198,7 @@ export class UpdateJournalSuggestionRateDto
   })
   chairAmountCents?: UpdateJournalSuggestionRateInput['chairAmountCents'];
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsInt({ message: 'chairThresholdCents must be an integer number of cents' })
   @Min(0, { message: 'chairThresholdCents must not be negative' })
   @Max(MAX_DATABASE_INTEGER, {

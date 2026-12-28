@@ -13,6 +13,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { OptionalNotNull } from '../request-fields';
 
 const trimString = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
@@ -40,21 +41,21 @@ export class CreateCategoryDto {
 }
 
 export class UpdateCategoryDto {
-  @IsOptional()
+  @OptionalNotNull()
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'name must not be blank' })
   name?: string;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsInt()
   sortWeight?: number;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   active?: boolean;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   freeUpsizeEligible?: boolean;
 }
@@ -136,21 +137,21 @@ export class CreateProductDto {
 }
 
 export class UpdateProductDto {
-  @IsOptional()
+  @OptionalNotNull()
   @IsUUID()
   categoryId?: string;
 
-  @IsOptional()
+  @OptionalNotNull()
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'name must not be blank' })
   name?: string;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   active?: boolean;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   available?: boolean;
 
@@ -163,7 +164,7 @@ export class UpdateProductDto {
   })
   packagingServings?: number;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsArray()
   @ArrayMinSize(1, { message: 'a product must have at least one size' })
   @ValidateNested({ each: true })
