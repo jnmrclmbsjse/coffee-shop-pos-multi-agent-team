@@ -13,6 +13,7 @@ import {
 import { downloadReportCsv, getAllTimeProductSales, getReport } from './api';
 import { DateRangeLabel, ReportFailure, ReportRange } from './ReportRange';
 import { useAddress } from '../ui/useAddress';
+import { useArrival } from '../ui/use-arrival';
 import { useReportRange } from './useReportRange';
 
 export function ReportsPage() {
@@ -21,6 +22,8 @@ export function ReportsPage() {
     getReport,
     'Report data could not be loaded.',
   );
+  const reconciliationRef = useArrival('daily-reconciliation', report !== null);
+  const productSalesRef = useArrival('product-sales', report !== null);
   const [exportError, setExportError] = useState('');
   const [exporting, setExporting] = useState(false);
   const [productSalesScope, setProductSalesScope] = useState<
@@ -105,8 +108,10 @@ export function ReportsPage() {
             <ReconciliationTable
               key={`${report.from}/${report.to}`}
               rows={report.dailyReconciliation}
+              headingRef={reconciliationRef}
             />
             <ProductSalesTable
+              headingRef={productSalesRef}
               products={
                 allTime ? (allTimeProducts ?? []) : report.topProducts
               }

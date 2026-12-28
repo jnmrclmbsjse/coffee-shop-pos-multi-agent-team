@@ -44,8 +44,8 @@ export interface AttentionSource {
   check: () => Promise<AttentionItem | null>;
 }
 
-const MAX_SALARY_DAYS = 5;
-const MAX_CUP_LINES = 5;
+/** The other lines of a longer alert are folded. */
+export const MAX_OPEN_LINES = 3;
 const MAX_BUY_NAMES = 5;
 
 function differenceWords(shortCents: number, overCents: number): string {
@@ -77,9 +77,13 @@ export function cashItem({
     ),
     allDays &&
       `${daysBetween(from, to)} days to ${formatDayAndMonth(to)}: ${allDays}`,
-  ].filter(Boolean);
+  ].filter((line) => line !== '');
+  // Many days without a count must not fold the money away.
+  if (allDays && lines.length > MAX_OPEN_LINES) {
+    lines.splice(MAX_OPEN_LINES - 1, 0, ...lines.splice(-1));
+  }
   return lines.length > 0
-    ? { lines, to: `/reports?from=${from}&to=${to}`, action: 'Open report' }
+    ? { lines, to: `/reports?from=${from}&to=${to}#daily-reconciliation`, action: 'Open report' }
     : null;
 }
 
@@ -137,7 +141,7 @@ function uncountedLines(days: CupsAlertDay[]) {
 /**
  * Days without a count first, then the largest shortage. The link opens the day
  * of the first gap: the report of a day without a count has none to show. That
- * gap is always one of the first two lines.
+ * gap is always one of the first two lines, so it is never folded.
  */
 export function cupsItem({ days }: CupsAlert): AttentionItem | null {
   const lines = [...uncountedLines(days), ...days.flatMap(cupLines)].sort(
@@ -149,13 +153,9 @@ export function cupsItem({ days }: CupsAlert): AttentionItem | null {
   const [first] = lines;
   if (!first) return null;
   const { businessDate } = lines.find(({ difference }) => difference) ?? first;
-  const more = lines.length - MAX_CUP_LINES;
   return {
-    lines: [
-      ...lines.slice(0, MAX_CUP_LINES).map(({ words }) => words),
-      ...(more > 0 ? [`and ${more} more`] : []),
-    ],
-    to: `/reports/daily-inventory?date=${businessDate}`,
+    lines: lines.map(({ words }) => words),
+    to: `/reports/daily-inventory?date=${businessDate}#cup-gaps`,
     action: `Open ${formatDayAndMonth(businessDate)}`,
   };
 }
@@ -168,12 +168,14 @@ function buyLines(rows: RestockStatusRow[]): string[] {
     const names = items.slice(0, room).map(itemName);
     const more = items.length - names.length;
     if (names.length === 0) return more > 0 ? `${more} more to buy, not urgent` : '';
-    return [...names, ...(more > 0 ? [`and ${more} more`] : [])].join(', ');
+    return [...names, ...(more > 0 ? [`and ${more} more on the Buy list`] : [])].join(', ');
   };
   const urgentNames = named(urgent, MAX_BUY_NAMES);
+  const room = Math.max(0, MAX_BUY_NAMES - urgent.length);
+  const otherNames = named(others, room);
   return [
     urgentNames && `Urgent: ${urgentNames}`,
-    named(others, Math.max(0, MAX_BUY_NAMES - urgent.length)),
+    otherNames && (room > 0 ? `Not urgent: ${otherNames}` : otherNames),
   ].filter(Boolean);
 }
 
@@ -218,7 +220,7 @@ export function paydayItem({ payday }: PaydayAlert): AttentionItem | null {
 export function salaryItem({ days }: SalaryAlert): AttentionItem | null {
   const [oldest] = days;
   if (!oldest) return null;
-  const lines = days.slice(0, MAX_SALARY_DAYS).map(({ businessDate, staff }) => {
+  const lines = days.map(({ businessDate, staff }) => {
     const names = staff.map(({ displayName, isActive }) =>
       isActive ? displayName : `${displayName} (No longer active)`,
     );
@@ -226,12 +228,6 @@ export function salaryItem({ days }: SalaryAlert): AttentionItem | null {
       names.length > 0 ? ` for ${names.join(', ')}` : ''
     }`;
   });
-  const more = days.length - lines.length;
-  if (more > 0) {
-    lines.push(
-      `${more} more ${more === 1 ? 'day' : 'days'} with no salary recorded`,
-    );
-  }
   return {
     lines,
     to: `/compensation?day=${oldest.businessDate}`,
