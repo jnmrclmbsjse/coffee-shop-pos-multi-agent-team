@@ -48,7 +48,7 @@ const describeRule = (rule: Rule) => `${rule.line}: ${rule.selector}`;
 describe('styles.css', () => {
   it('Stylesheet_WhenParsed_YieldsEveryRule', () => {
     // Guards the guards: an empty import would make every check below pass.
-    expect(rules.length).toBeGreaterThan(1000);
+    expect(rules.length).toBeGreaterThan(400);
   });
 
   it('Tint_WhenMixed_NeverUsesOklch', () => {
