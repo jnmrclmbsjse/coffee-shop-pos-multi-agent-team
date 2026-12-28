@@ -409,7 +409,6 @@ test.describe('Named controls stay reachable', () => {
       .locator('label')
       .filter({ hasText: 'Add cash to drawer' })
       .click();
-
     const amount = page.locator('#cash-amount');
     await amount.scrollIntoViewIfNeeded();
     await settle(page);

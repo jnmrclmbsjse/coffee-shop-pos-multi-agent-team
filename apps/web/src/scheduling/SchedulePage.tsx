@@ -6,7 +6,7 @@ import {
   type ScheduleDayView,
   type ScheduleWeekView,
 } from '@coffee-shop/shared';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { Notice } from '../catalog/components';
 import { shopDate } from '../reporting/format';
@@ -16,6 +16,14 @@ import { Dialog } from '../ui/Dialog';
 import { formatDate, formatDay } from '../ui/format';
 import { useLeaveWarning } from '../ui/use-leave-warning';
 import { getScheduleWeek, saveScheduleWeek, ScheduleApiError } from './api';
+import {
+  changesBetween,
+  changesMissingFrom,
+  changeText,
+  mergeChanges,
+  removedShifts,
+  type ScheduleChange,
+} from './changes';
 import {
   EditShiftWindow,
   type SchedulePerson,
@@ -27,6 +35,11 @@ import './schedule.css';
 const WEEK_COPY_KEY = 'week';
 const LEAVE_WARNING =
   'Leave this week without saving? Your changes will be lost.';
+const LOAD_SAVED_QUESTION =
+  'Load the saved schedule? Your changes stay listed on this page, so that you can make them again.';
+// The last case is a save whose answer did not reach this page.
+const SAVED_ELSEWHERE =
+  'This week was saved again after you opened it, by someone else, on another device or by your own last try.';
 
 function addDays(value: string, amount: number) {
   const date = new Date(`${value}T00:00:00Z`);
@@ -34,12 +47,15 @@ function addDays(value: string, amount: number) {
   return date.toISOString().slice(0, 10);
 }
 
-/** From the week itself, so a read-only week keeps staff who have left. */
+/** From the week itself, so worked days keep staff who have left. */
 function peopleIn(week: ScheduleWeekView | null): SchedulePerson[] {
   const people = new Map<string, SchedulePerson>();
-  for (const day of week?.days ?? [])
-    for (const { staffMemberId, displayName } of [...day.shifts, ...day.dayOff])
+  for (const day of week?.days ?? []) {
+    for (const { staffMemberId, displayName } of day.dayOff)
       people.set(staffMemberId, { staffMemberId, displayName });
+    for (const { staffMemberId, displayName, isActive } of day.shifts)
+      people.set(staffMemberId, { staffMemberId, displayName, isActive });
+  }
   return [...people.values()].sort((a, b) =>
     a.displayName.localeCompare(b.displayName),
   );
@@ -81,6 +97,18 @@ async function writeClipboard(text: string | Promise<string>) {
   } else await navigator.clipboard.writeText(await text);
 }
 
+function ChangeList({ changes }: { changes: ScheduleChange[] }) {
+  return (
+    <ul className="schedule-changes">
+      {changes.map((change) => (
+        <li key={`${change.date} ${change.staffMemberId}`}>
+          {changeText(change)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Why a week that cannot be edited looks the way it does. */
 function readOnlyReason(week: ScheduleWeekView, isPast: boolean) {
   if (!isPast) return 'Only this week and next week can be edited.';
@@ -99,6 +127,14 @@ export function SchedulePage() {
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  // The week as it was opened or last saved, to see what changed since.
+  const [opened, setOpened] = useState(week);
+  // Saving again cannot help until the saved schedule is loaded.
+  const [savedElsewhere, setSavedElsewhere] = useState(false);
+  const [loadingSaved, setLoadingSaved] = useState(false);
+  // After that load: the changes to make again.
+  const [toRedo, setToRedo] = useState<ScheduleChange[] | null>(null);
+  const [askToRemoveList, setAskToRemoveList] = useState(false);
   const [notice, setNotice] = useState('');
   const [dirty, setDirty] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
@@ -116,9 +152,25 @@ export function SchedulePage() {
     new Date(`${today}T00:00:00Z`).getUTCDay(),
   );
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
+  const redoRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Where focus goes once the page is drawn, when the pressed control is gone.
+  const focusNext = useRef<RefObject<HTMLElement | null> | null>(null);
   const loads = useRef(0);
   const latestWeek = useRef(week);
   latestWeek.current = week;
+  const changes = useMemo(
+    () => (opened && week ? changesBetween(opened, week) : []),
+    [opened, week],
+  );
+  const notRedone = useMemo(
+    () => (week && toRedo ? changesMissingFrom(week, toRedo) : []),
+    [week, toRedo],
+  );
+  const allChanges = mergeChanges(notRedone, changes);
+  const latestChanges = useRef(allChanges);
+  latestChanges.current = allChanges;
+  const hasUnsaved = dirty || notRedone.length > 0;
 
   useEffect(() => {
     document.title = 'Schedule · UCM Coffee Studio';
@@ -130,11 +182,15 @@ export function SchedulePage() {
     setWeek(null);
     setLoadFailed(false);
     setError('');
+    setSavedElsewhere(false);
+    setToRedo(null);
     setNotice('');
     setDirty(false);
     void getScheduleWeek(weekStart)
       .then((result) => {
-        if (alive) setWeek(result);
+        if (!alive) return;
+        setWeek(result);
+        setOpened(result);
       })
       .catch(() => {
         if (alive) setLoadFailed(true);
@@ -146,12 +202,18 @@ export function SchedulePage() {
       alive = false;
     };
   }, [weekStart, attempt]);
-  useLeaveWarning(dirty, LEAVE_WARNING);
+  useLeaveWarning(hasUnsaved, LEAVE_WARNING);
+  useEffect(() => {
+    const target = focusNext.current?.current;
+    if (!target) return;
+    focusNext.current = null;
+    target.focus();
+  });
   const people = useMemo(() => peopleIn(week), [week]);
 
   function goToWeek(next: string) {
     if (next === weekStart) return;
-    if (dirty && !window.confirm(LEAVE_WARNING)) return;
+    if (hasUnsaved && !window.confirm(LEAVE_WARNING)) return;
     setWeekStart(next);
   }
   function updateDay(
@@ -171,6 +233,8 @@ export function SchedulePage() {
     setDirty(true);
     setNotice('');
     setError('');
+    // Without a list it only said what was on screen then.
+    setToRedo((current) => (current?.length ? current : null));
   }
   function updateShifts(
     date: string,
@@ -182,7 +246,10 @@ export function SchedulePage() {
       return {
         ...day,
         shifts,
-        dayOff: people.filter((person) => !working.has(person.staffMemberId)),
+        dayOff: people.filter(
+          (person) =>
+            person.isActive !== false && !working.has(person.staffMemberId),
+        ),
       };
     });
   }
@@ -192,6 +259,7 @@ export function SchedulePage() {
     const next = { ...worker, ...times };
     const current = findShift(date, person);
     setEditing(null);
+    if (worker.staffMemberId !== person.staffMemberId) leaveCellOf(person);
     if (!current) updateShifts(date, (shifts) => [...shifts, next]);
     else if (
       worker.staffMemberId !== person.staffMemberId ||
@@ -208,9 +276,19 @@ export function SchedulePage() {
     if (!editing) return;
     const { date, person } = editing;
     setEditing(null);
+    leaveCellOf(person);
     updateShifts(date, (shifts) =>
       shifts.filter((shift) => shift.staffMemberId !== person.staffMemberId),
     );
+  }
+  /** Without its shift, the cell of an inactive person is no longer a button. */
+  function leaveCellOf(person: SchedulePerson) {
+    if (person.isActive === false) focusNext.current = headingRef;
+  }
+  function removeList() {
+    setAskToRemoveList(false);
+    setToRedo(null);
+    focusNext.current = headingRef;
   }
   function findDay(date: string) {
     return week?.days.find((day) => day.date === date);
@@ -223,12 +301,16 @@ export function SchedulePage() {
 
   /** The saved week, or null when it was not saved. */
   async function save(): Promise<ScheduleWeekView | null> {
-    if (!week || saving) return null;
+    if (!week || saving || loadingSaved) return null;
     const load = loads.current;
     setSaving(true);
     setError('');
+    setNotice('');
+    setSavedElsewhere(false);
+    const removed = removedShifts(changes);
     try {
       const saved = await saveScheduleWeek(week.weekStartDate, {
+        version: week.version,
         days: week.days.map((day) => ({
           date: day.date,
           eventNote: day.eventNote,
@@ -240,16 +322,40 @@ export function SchedulePage() {
             }),
           ),
         })),
+        // An older shop system sends no version and does not know this list.
+        ...(week.version !== undefined && removed.length > 0
+          ? { removedShifts: removed }
+          : {}),
       });
       // A newer edit, or another week, is on screen by now: leave it there.
-      if (latestWeek.current !== week) return null;
+      if (latestWeek.current !== week) {
+        // The newer edit now builds on the week that was just saved.
+        if (loads.current === load) {
+          setOpened(week);
+          keepListed(week);
+          setWeek(
+            (current) => current && { ...current, version: saved.version },
+          );
+        }
+        return null;
+      }
       setWeek(saved);
+      setOpened(saved);
+      keepListed(saved);
       setDirty(false);
       setNotice('Schedule saved.');
       return saved;
     } catch (caught) {
       // Once a week has been left, its edits are gone and "Save week" saves
       // whatever is open now.
+      if (
+        loads.current === load &&
+        caught instanceof ScheduleApiError &&
+        caught.reason === 'SCHEDULE_WEEK_CHANGED'
+      ) {
+        setSavedElsewhere(true);
+        return null;
+      }
       setError(
         loads.current === load
           ? `Your changes are still here. ${saveFailure(caught)}`
@@ -261,10 +367,47 @@ export function SchedulePage() {
     }
   }
 
+  /** After a save, only what the saved week does not have is left to do. */
+  function keepListed(saved: ScheduleWeekView) {
+    setToRedo((current) => {
+      const left = changesMissingFrom(saved, current ?? []);
+      return left.length > 0 ? left : null;
+    });
+  }
+
+  /** The page keeps the changes until the saved schedule is really here. */
+  async function loadSaved() {
+    if (allChanges.length > 0 && !window.confirm(LOAD_SAVED_QUESTION)) return;
+    const load = loads.current;
+    setLoadingSaved(true);
+    setError('');
+    try {
+      const saved = await getScheduleWeek(weekStart);
+      if (loads.current !== load) return;
+      setWeek(saved);
+      setOpened(saved);
+      setDirty(false);
+      setSavedElsewhere(false);
+      setAskToSaveFor('');
+      setToRedo(changesMissingFrom(saved, latestChanges.current));
+      focusNext.current = redoRef;
+    } catch {
+      if (loads.current === load)
+        setError(
+          'The saved schedule could not be loaded. Nothing on this page has changed. Wait a moment, then try again.',
+        );
+    } finally {
+      setLoadingSaved(false);
+    }
+  }
+
   function copy(key: string) {
-    if (!week || saving) return;
+    if (!week || saving || loadingSaved) return;
     // Staff must not get a plan that is not kept.
-    if (week.editable && (dirty || week.source !== 'SAVED')) {
+    if (
+      week.editable &&
+      (dirty || savedElsewhere || week.source !== 'SAVED')
+    ) {
       setError('');
       setAskToSaveFor(key);
     } else void copyText(messageFor(week, key), key);
@@ -297,6 +440,15 @@ export function SchedulePage() {
   }
 
   const editable = week?.editable ?? false;
+  const inactive = people.filter((person) => person.isActive === false);
+  const savedElsewhereText =
+    allChanges.length > 0
+      ? `${SAVED_ELSEWHERE} Your changes cannot be saved on top of it. Load the saved schedule, then make your changes again. They are listed here:`
+      : `${SAVED_ELSEWHERE} Load the saved schedule to see it.`;
+  // An empty list from the start still says which schedule this is.
+  const showRedo =
+    !savedElsewhere && (notRedone.length > 0 || toRedo?.length === 0);
+  const loadSavedLabel = loadingSaved ? 'Loading…' : 'Load saved schedule';
   const picked = week?.days[pickedIndex] ?? week?.days[0];
   const dayProps = (day: ScheduleDayView) => ({
     className: `schedule-day${day === picked ? ' is-picked' : ''}`,
@@ -335,7 +487,11 @@ export function SchedulePage() {
     ) : (
       'Off'
     );
-    if (!editable) return <span className={className}>{text}</span>;
+    // Today's shift can still go, for someone who left before working it.
+    const isFixed =
+      person.isActive === false && !(shift && day.date === today);
+    if (!editable || isFixed)
+      return <span className={className}>{text}</span>;
     return (
       <button
         type="button"
@@ -362,6 +518,13 @@ export function SchedulePage() {
           <p>
             Plan one shift per person, Sunday to Saturday.
             {editable && ' Tap a shift or Off to change it.'}
+            {editable &&
+              inactive.length > 0 &&
+              ` Rows marked Inactive cannot be changed${
+                inactive.some((person) => findShift(today, person))
+                  ? ', except today’s shift'
+                  : ''
+              }.`}
           </p>
         </div>
         <div className="catalog-head-actions">
@@ -395,7 +558,7 @@ export function SchedulePage() {
         >
           ›
         </Button>
-        <h2>
+        <h2 ref={headingRef} tabIndex={-1}>
           {formatDate(weekStart)} – {formatDate(addDays(weekStart, 6))}
         </h2>
         <Button
@@ -416,7 +579,9 @@ export function SchedulePage() {
           {dirty && <Badge tone="warning">Unsaved changes</Badge>}
         </span>
       </div>
-      {notice && <Notice tone="success" title={notice} />}
+      {notice && notRedone.length === 0 && (
+        <Notice tone="success" title={notice} />
+      )}
       {loadFailed && (
         <Notice tone="danger" title="Schedule unavailable">
           <p>The schedule could not be loaded.</p>
@@ -425,10 +590,49 @@ export function SchedulePage() {
           </Button>
         </Notice>
       )}
-      {error && !askToSaveFor && (
+      {(error || savedElsewhere) && !askToSaveFor && (
         <Notice tone="danger" title="Schedule not saved">
-          <p>{error}</p>
+          {savedElsewhere && (
+            <>
+              <p>{savedElsewhereText}</p>
+              <ChangeList changes={allChanges} />
+            </>
+          )}
+          {error && <p>{error}</p>}
+          {savedElsewhere && (
+            <Button busy={loadingSaved} onClick={() => void loadSaved()}>
+              {loadSavedLabel}
+            </Button>
+          )}
         </Notice>
+      )}
+      {showRedo && (
+        <div ref={redoRef} tabIndex={-1}>
+          <Notice
+            tone={notice ? 'success' : 'info'}
+            title={
+              notice
+                ? `${notice} These changes are not in it yet:`
+                : 'This is the saved schedule.'
+            }
+          >
+            {notRedone.length > 0 && (
+              <>
+                {!notice && (
+                  <p>Make your changes again, then press Save week.</p>
+                )}
+                <ChangeList changes={notRedone} />
+              </>
+            )}
+            <Button
+              onClick={() =>
+                notRedone.length > 0 ? setAskToRemoveList(true) : removeList()
+              }
+            >
+              Dismiss
+            </Button>
+          </Notice>
+        </div>
       )}
       {week?.source === 'COPIED' && (
         <p className="schedule-hint">
@@ -441,7 +645,7 @@ export function SchedulePage() {
           {readOnlyReason(week, weekStart < currentWeek)}
         </p>
       )}
-      {editable && people.length === 0 && (
+      {editable && people.length === inactive.length && (
         <p className="schedule-hint">
           There are no active staff. Add people, or make them active again, on
           the <Link to="/staff">Staff</Link> page.
@@ -507,7 +711,15 @@ export function SchedulePage() {
                 </tr>
                 {people.map((person) => (
                   <tr key={person.staffMemberId}>
-                    <th scope="row">{person.displayName}</th>
+                    <th scope="row">
+                      {person.displayName}
+                      {editable && person.isActive === false && (
+                        <>
+                          {' '}
+                          <Badge>Inactive</Badge>
+                        </>
+                      )}
+                    </th>
                     {week.days.map((day) => (
                       <td key={day.date} {...dayProps(day)}>
                         {shiftCell(day, person)}
@@ -564,34 +776,74 @@ export function SchedulePage() {
           }}
         />
       )}
-      {askToSaveFor && (
+      {askToRemoveList && (
         <Dialog
-          title="Save and copy?"
-          description={`${
-            dirty
-              ? 'This week has changes that are not saved.'
-              : 'This week is not saved yet.'
-          } Save the whole week now, so the message you send matches the schedule.`}
-          busy={saving}
-          onClose={() => setAskToSaveFor('')}
+          role="alertdialog"
+          title="Remove this list?"
+          description="You will not see these changes again."
+          onClose={() => setAskToRemoveList(false)}
           actions={
             <>
-              <Button onClick={() => setAskToSaveFor('')} disabled={saving}>
-                Cancel
-              </Button>
-              <Button
-                kind="primary"
-                busy={saving}
-                onClick={() => void saveAndCopy()}
-              >
-                {saving ? 'Saving…' : 'Save and copy'}
+              <Button onClick={() => setAskToRemoveList(false)}>Keep it</Button>
+              <Button kind="danger" onClick={removeList}>
+                Remove list
               </Button>
             </>
           }
+        />
+      )}
+      {askToSaveFor && (
+        <Dialog
+          title={savedElsewhere ? 'Schedule not saved' : 'Save and copy?'}
+          description={
+            savedElsewhere
+              ? undefined
+              : `${
+                  dirty
+                    ? 'This week has changes that are not saved.'
+                    : 'This week is not saved yet.'
+                } Save the whole week now, so the message you send matches the schedule.`
+          }
+          busy={saving || loadingSaved}
+          onClose={() => setAskToSaveFor('')}
+          actions={
+            <>
+              <Button
+                onClick={() => setAskToSaveFor('')}
+                disabled={saving || loadingSaved}
+              >
+                Cancel
+              </Button>
+              {savedElsewhere ? (
+                <Button
+                  kind="primary"
+                  busy={loadingSaved}
+                  onClick={() => void loadSaved()}
+                >
+                  {loadSavedLabel}
+                </Button>
+              ) : (
+                <Button
+                  kind="primary"
+                  busy={saving}
+                  onClick={() => void saveAndCopy()}
+                >
+                  {saving ? 'Saving…' : 'Save and copy'}
+                </Button>
+              )}
+            </>
+          }
         >
+          {savedElsewhere && (
+            <div role="alert">
+              <p>Not saved or copied. {savedElsewhereText}</p>
+              <ChangeList changes={allChanges} />
+            </div>
+          )}
           {error && (
             <p className="ui-field-error" role="alert">
-              Not saved or copied. {error}
+              {!savedElsewhere && 'Not saved or copied. '}
+              {error}
             </p>
           )}
         </Dialog>
