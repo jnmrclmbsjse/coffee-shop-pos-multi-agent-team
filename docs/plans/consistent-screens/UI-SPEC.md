@@ -49,16 +49,17 @@ Above 760px only. The phone keeps its menu as it is.
 
 | Part | Rule |
 | --- | --- |
-| Button | At the top of the menu, beside the logo when open and under it when closed. An icon button of 44px. Its name is "Close menu" or "Open menu", with `aria-expanded`. |
+| Button | Its own row at the top left of the menu, in the same place in both states, with the logo under it. At least 44px. Open, it shows an icon and the word "Menu". Closed, the icon with "Menu" under it. The accessible name is always "Full menu", with `aria-expanded`. |
 | Open | 228px, as today. This is the state on a new device. |
-| Closed | A strip of 68px: the logo without its name, one icon for each link, a thin line between the groups, then Sign out and Appearance as icons. |
-| Names when closed | The accessible names stay. A mouse or the keyboard shows the name beside the icon at once. It lies over the page, moves nothing, stays while the pointer is on it, and Escape hides it. A tap opens the page and shows no name first. |
-| Icons | Every link has its own icon. Two links never share one, because the icon is all that shows. |
-| Current page | Same green surface and bar at the left edge, in both states and in light and dark mode. |
-| Short screen | The links scroll inside the menu. The button, Sign out and Appearance stay in sight. |
-| Change of state | At once, with no movement. Focus stays on the button. The page keeps its place, its typed values and its open window. |
-| Memory | On this device only, for every owner account that uses it. `localStorage`, `ucm.admin-menu.v1`, "open" or "closed". Another open tab follows at its next load. |
-| Width of the page | The page follows the room it has, not the width of the browser: tables fold and unfold their columns, and the Dashboard widgets take the free space. |
+| Closed | A strip of 88px: the logo without its name, then each link with its icon above and its name below at 12px or more. "Order History" may take two lines. A thin line stands between the groups, and each group keeps its accessible name. |
+| Sign out | Always with its words, and with clear space between it and Appearance, because it acts at once. |
+| Signed in as | Shown when the menu is open. Closed, it is part of the accessible description of Sign out. |
+| Failed sign-out | Closed, the message lies beside the strip, over the page. It is whole, and it stays until the next try or until the owner closes it. |
+| Current page | The same green surface, bold name and bar at the left edge, in both states and in light and dark mode. The bar and the lines use tokens that show on dark. |
+| Short screen | The links scroll inside the menu, and a soft shadow shows that there are more. The button, Sign out and Appearance stay in sight. A change of state brings the current page into view. |
+| Change of state | At once, with no movement. Focus stays on the button. The page keeps its scroll place, its typed values and its open window. |
+| Memory | On this device only, for every owner account that uses it. `localStorage`, `ucm.admin-menu.v1`, "open" or "closed". It holds when the iPad turns, and comes back after a narrow split view. Another open tab follows at its next load. |
+| Width of the page | Wide tables follow the room they have, as today, and the Dashboard widgets do the same. The other pages keep their rules, which follow the width of the browser. |
 
 ### Admin behaviour
 

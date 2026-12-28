@@ -2,7 +2,7 @@
 
 > Authoring mode: `default`
 
-Created: 27 Dec 2026 · Updated: 27 Dec 2026 · Verified against: `origin/master` at `797955d`
+Created: 27 Dec 2026 · Updated: 28 Dec 2026 · Verified against: `origin/master` at `797955d`
 Status: in progress. The owner asked for the work to start on 27 Dec 2026.
 
 ## Overview
@@ -212,36 +212,48 @@ The owner raised this on 27 Dec 2026. The owner said "do everything" on 27 Dec 2
 
 ### The owner can close the side menu
 
-The owner asked for this on 28 Dec 2026: "make the sidebar of admin app toggleable". Authoring mode: default. Size: 3 points, a first estimate that no reviewer has checked. It waits for the owner pages and the dark mode, because both change this menu.
+The owner asked for this on 28 Dec 2026: "make the sidebar of admin app toggleable". Authoring mode: default. Size: 5 points, a first estimate that no reviewer has checked. It waits for the owner pages and the dark mode, because both change this menu. UX and QA reviewed the first draft on 28 Dec 2026, and this text holds their corrections.
 
 - **Why:** the menu takes 228px. On an iPad held upright (820px) that is more than a quarter of the screen.
-- **What:** one button at the top of the menu closes it to a narrow strip of icons, and opens it again. Every page stays one tap away. The contract is in [UI-SPEC](UI-SPEC.md), "Closing the side menu".
-- **Non-goals:** the POS Menu, the menu at the top on a phone (760px and below), a menu that closes by itself, and an order of links that the owner can change.
+- **What:** one button at the top of the menu makes it narrow, with a short name under each icon, and makes it wide again. Every page stays one tap away. The contract is in [UI-SPEC](UI-SPEC.md), "Closing the side menu".
+- **Open for the owner:** names under the icons (this plan, 88px) or icons alone (68px).
+- **Non-goals:** the POS Menu, the menu at the top on a phone (760px and below), a menu that closes by itself, an order of links that the owner can change, and new width rules for pages that follow the width of the browser today.
 - **Technology:** No new technology. Uses the existing coffee-shop-pos stack.
 - **Rollback:** revert the pull request. The remembered choice is then ignored.
 
 Must be true:
 
-- [ ] M1. One tap closes the menu and one tap opens it, on every owner page. Nothing typed on the page is lost, and the page does not load again.
+- [ ] M1. One tap closes the menu and one tap in the same place opens it, on every owner page. Nothing typed on the page is lost, and the page does not load again.
 - [ ] M2. The device remembers the choice after a reload and a new sign-in. With no choice, a damaged choice or blocked storage, the menu is open.
 - [ ] M3. A reload with a closed menu never shows the open menu first.
-- [ ] M4. Closed, every link, Sign out and Appearance keep their full names for a screen reader, and a mouse or the keyboard shows the name. Every target is 44px or more.
-- [ ] M5. The page uses the free space: no sideways scroll at 1440, 1180 and 820, with the menu open and closed.
+- [ ] M4. Closed, every link and Sign out show their name under the icon, and a screen reader finds the same names as before. Every target is 44px or more in both directions.
+- [ ] M5. No sideways scroll at 1440, 1180 and 820, with the menu open and closed. Wide tables unfold columns in the free space.
 - [ ] M6. At 760px and below nothing changes, and there is no such button.
+- [ ] M7. On a short screen the menu button, Sign out and Appearance stay in sight, and every link can be reached.
+- [ ] M8. When sign-out fails with the menu closed, the whole message is readable.
 
 | Case | Level | Asserts |
 | --- | --- | --- |
-| `MenuButton_WhenPressed_KeepsTheTypedAmount` | unit | A typed value and the address stay, the page is not built again, and focus stays on the button. |
-| `MenuButton_InBothStates_SaysWhatItDoes` | unit | One button, "Close menu" with `aria-expanded` true, "Open menu" with false. |
-| `MenuChoice_AfterAReload_IsRemembered` | unit | Closed stays closed on the first render, and open stays open. |
-| `MenuChoice_WithBadOrBlockedStorage_IsOpen` | unit, data-driven | Unknown text, empty, and storage that throws on read or write. The button still works. |
-| `ClosedMenu_ForAScreenReader_KeepsEveryName` | unit | The same links, groups and buttons by role and name as when open. |
-| `ClosedMenu_OnEveryOwnerPage_LeavesNoSidewaysScroll` | browser: 1440, 1180, 820, both states | Page width, 44px targets, the current page is marked and in view, and the content is wider than with the menu open. |
-| `ClosedMenu_AfterAReload_NeverShowsTheOpenOne` | browser | The menu is narrow at the first paint. |
-| `ClosedMenu_WithKeyboardFocus_ShowsTheName` | browser | The name shows beside the icon, is not cut off, and Escape hides it. |
-| `PhoneMenu_WithAClosedChoice_StaysTheSame` | browser: 390 | All names show at the bottom of the icons as today, and there is no menu button. |
+| `MenuButton_WhenPressed_KeepsTheTypedAmount` | unit | A typed value and the address stay, the page makes no new request, and focus stays on the button. |
+| `MenuButton_InBothStates_SaysWhatItDoes` | unit | One button with one fixed name, and `aria-expanded` true or false. |
+| `MenuChoice_AfterAReload_IsRemembered` | unit | Closed stays closed after a new mount, and after sign-out and sign-in. Open stays open. |
+| `MenuChoice_WithBadOrBlockedStorage_IsOpen` | unit, data-driven | Unknown text, empty, and storage that throws on read or write. The button still works, and the choice holds on the next page of that visit. |
+| `ClosedMenu_ForAScreenReader_KeepsEveryName` | browser | The same links, groups and buttons by role and name as when open. The unit tests load no styles, so they cannot prove this. |
+| `ClosedMenu_OnEveryOwnerPage_LeavesNoSidewaysScroll` | browser: 1440, 1180, 820, both states | Page width on every page. On one page also: 44px in both directions, and the bar of the current page, in light and dark. |
+| `ClosedMenu_WithMoreRoom_UnfoldsTheColumns` | browser, Order History | At a width where Tip and Change owed fold with the menu open: they are columns when it is closed, and fold again when it opens. |
+| `ClosedMenu_AfterAReload_NeverShowsTheOpenOne` | browser | Every width of the menu, recorded by an observer from before the page loads. None is the open width. |
+| `ClosedMenu_WhenALinkIsTapped_OpensThePageAtOnce` | browser, touch | One tap changes the page. |
+| `ClosedMenu_OnAShortScreen_KeepsItsButtons` | browser: 1180 by 600, both states | The menu button, Sign out and Appearance are fully in view, and the last link is reached by a scroll in the menu. |
+| `SignOut_FailsWithClosedMenu_ShowsTheWholeMessage` | browser: 820 | The message is inside the screen and not cut off, the owner is still signed in, and Sign out works again. |
+| `PhoneMenu_WithAClosedChoice_StaysTheSame` | browser: 760, 390 | The phone menu is as today with no menu button. Wide again, the menu is closed again. |
 
-Existing tests that run a second time with the menu closed: the owner parts of `ui-consistency`, `brand-logo` and `logout`. No existing assertion changes.
+Existing tests:
+
+- Run a second time with the menu closed: the owner menu part of `ui-consistency`, and the part of `brand-logo` above 760px. One successful sign-out is added to `logout`.
+- `ui-consistency`, "every administrator route fits the viewport": closed, it finds each group by role and name, because a line stands in place of the visible name.
+- `ui-consistency`, "distinct icons": takes Journal in too, because Journal has its own icon now.
+- `ui-consistency`, "44px touch targets": measures the width too when closed.
+- `ui-consistency`, "identifiable without colour": when closed, the bar at the left edge must prove it.
 
 ### Every button and colour reads correctly
 
