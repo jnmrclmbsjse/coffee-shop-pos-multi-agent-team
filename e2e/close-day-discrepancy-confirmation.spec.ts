@@ -786,7 +786,7 @@ test('the reason recorded at close is what the administrator sees on Reports and
     await admin.getByLabel('From', { exact: true }).fill(date);
     await admin.getByLabel('To', { exact: true }).fill(date);
     await expect(admin.locator('.ui-results strong')).toHaveText(
-      `${adminDate(date)} to ${adminDate(date)}`,
+      adminDate(date),
     );
 
     const rows = await reconciliationRows(admin);
