@@ -32,6 +32,11 @@
   --ui-badge-text: 14px;
 }
 
+/* The owner reads the Dashboard at a glance. */
+.dashboard {
+  --ui-badge-text: 14px;
+}
+
 /* Button */
 
 .ui-button {

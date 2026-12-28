@@ -231,6 +231,19 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* A link or a retry moves the focus here. */
+.ui-empty > h2:focus,
+.ui-panel-head h2:focus {
+  outline: none;
+}
+
+.ui-empty > h2:focus-visible,
+.ui-panel-head h2:focus-visible {
+  border-radius: 4px;
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .ui-panel-head:last-child {
   border-bottom: 0;
 }
