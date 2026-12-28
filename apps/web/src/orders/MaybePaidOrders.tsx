@@ -1,0 +1,96 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react';
+import type { Order } from '@coffee-shop/shared';
+import { formatDay } from '../ui/format';
+import { listBusinessDays } from './api';
+
+const DAY_RETRY_MS = 10_000;
+
+interface MaybePaidOrders {
+  orders: Order[];
+  warn: (order: Order) => void;
+  clear: (clientGeneratedId: string) => void;
+  messageFor: (order: Order) => string;
+}
+
+const MaybePaidOrdersContext = createContext<MaybePaidOrders | null>(null);
+
+export function useMaybePaidOrders(): MaybePaidOrders {
+  const value = useContext(MaybePaidOrdersContext);
+  if (!value) {
+    throw new Error('useMaybePaidOrders needs a MaybePaidOrdersProvider above it.');
+  }
+  return value;
+}
+
+/**
+ * The orders whose payment got no reply. It sits above the pages, so a warning
+ * outlives Take Order, and below the sign-in, so it ends at sign-out.
+ */
+export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [businessDates, setBusinessDates] = useState<Record<string, string>>({});
+  const [attempt, setAttempt] = useState(0);
+
+  const clear = useCallback((clientGeneratedId: string) => {
+    setOrders((current) =>
+      current.filter((order) => order.clientGeneratedId !== clientGeneratedId),
+    );
+  }, []);
+  const warn = useCallback((order: Order) => {
+    setOrders((current) => [
+      ...current.filter(
+        ({ clientGeneratedId }) => clientGeneratedId !== order.clientGeneratedId,
+      ),
+      order,
+    ]);
+  }, []);
+
+  // Numbers start again each day, so a warning names its day. The order has
+  // only the ID of the day, and the connection is often down at this moment.
+  const needsDate = orders.some(({ tradingDayId }) => !businessDates[tradingDayId]);
+  useEffect(() => {
+    if (!needsDate) return;
+    let active = true;
+    let timer: number | undefined;
+    void listBusinessDays()
+      .then(({ items }) => {
+        if (!active) return;
+        setBusinessDates(
+          Object.fromEntries(items.map((day) => [day.id, day.businessDate])),
+        );
+      })
+      .catch(() => {
+        // The warning shows without its day until the next try.
+      })
+      .finally(() => {
+        if (!active) return;
+        timer = window.setTimeout(
+          () => setAttempt((count) => count + 1),
+          DAY_RETRY_MS,
+        );
+      });
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [needsDate, attempt]);
+
+  const messageFor = (order: Order) => {
+    const date = businessDates[order.tradingDayId];
+    const label = `Order #${order.dayOrderNumber}${date ? ` of ${formatDay(date)}` : ''}`;
+    return `${label} may already be paid, but this could not be checked. Check Order history before you collect payment again.`;
+  };
+
+  return (
+    <MaybePaidOrdersContext.Provider value={{ orders, warn, clear, messageFor }}>
+      {children}
+    </MaybePaidOrdersContext.Provider>
+  );
+}

@@ -28,9 +28,7 @@ test.beforeAll(() => {
   openerId = seedOrderStaff(`QA iPad Opener ${RUN}`).id;
 });
 
-test.beforeEach(async ({ page }) => {
-  resetOrderWorld();
-  openOrderDay({ businessDate: shopToday(), openedByStaffMemberId: openerId });
+async function signIn(page: Page): Promise<void> {
   await page.goto('/staff/sign-in');
   await page.getByRole('button', { name: 'Use Username and Password' }).click();
   const username = page.locator('#staff-username');
@@ -40,6 +38,12 @@ test.beforeEach(async ({ page }) => {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Take order' })).toBeVisible();
   await page.getByRole('button', { name: shop.categoryName }).tap();
+}
+
+test.beforeEach(async ({ page }) => {
+  resetOrderWorld();
+  openOrderDay({ businessDate: shopToday(), openedByStaffMemberId: openerId });
+  await signIn(page);
 });
 
 const order = (page: Page) => page.getByRole('complementary');
@@ -297,6 +301,31 @@ test('PaymentReplyLost_WithSplit_ShowsTheWholeWarning', async ({ page }) => {
     { method: 'CASH', amountCents: 4_900 },
     { method: 'ONLINE', amountCents: 5_000 },
   ]);
+});
+
+test('MaybePaid_AfterAnotherScreen_StaysUntilSignOut', async ({ page }) => {
+  await add(page, 0, '12oz');
+  await order(page).getByRole('button', { name: /^Charge ₱[1-9]/ }).tap();
+  await page.route('**/complete', (route) => route.abort(), { times: 1 });
+  await page.getByRole('button', { name: 'Complete cash payment' }).tap();
+  await expect(page.getByRole('alert')).toContainText('It will not charge twice.');
+  await page.route(/\/orders\/[0-9a-f-]{36}$/, (route) => route.abort(), { times: 1 });
+  await page.getByRole('button', { name: 'Cancel' }).tap();
+  const warning = page.getByText(
+    /^Order #1 of \w{3} \d{1,2} \w{3} may already be paid/,
+  );
+  await expect(warning).toBeVisible();
+
+  await page.getByRole('link', { name: 'Order History', exact: true }).tap();
+  await expect(page).toHaveURL(/\/pos\/orders/);
+  await page.getByRole('link', { name: 'Take Order', exact: true }).tap();
+  await expect(warning).toBeVisible();
+
+  await page.getByRole('button', { name: 'Sign out' }).tap();
+  await expect(page).toHaveURL(/\/staff\/sign-in/);
+  await signIn(page);
+  await expect(product(page, 0)).toBeVisible();
+  await expect(warning).toHaveCount(0);
 });
 
 test('ChangeOwedBox_InEveryState_HasAClearEdge', async ({ page }) => {

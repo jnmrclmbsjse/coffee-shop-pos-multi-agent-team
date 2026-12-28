@@ -12,6 +12,7 @@ import { useAuth } from '../auth/AuthContext';
 import { StaffLogoutControl } from '../auth/LogoutControls';
 import { CashierControl } from '../cashier/CashierControl';
 import { UcmLogo } from '../Logo';
+import { MaybePaidOrdersProvider } from '../orders/MaybePaidOrders';
 import {
   getCurrentBusinessDay,
   refreshCurrentBusinessDay,
@@ -428,7 +429,9 @@ export function StaffWorkspaceLayout() {
         <div
           className={`staff-workspace-content${isFittedWorkspace ? ' is-fitted' : ''}`}
         >
-          <Outlet />
+          <MaybePaidOrdersProvider>
+            <Outlet />
+          </MaybePaidOrdersProvider>
         </div>
       </div>
     </StaffWorkspaceContext.Provider>
