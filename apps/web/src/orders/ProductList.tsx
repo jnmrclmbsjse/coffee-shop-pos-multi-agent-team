@@ -84,6 +84,7 @@ export function ProductList({
   canAdd,
   onAdd,
   onToggleAvailability,
+  notices,
   messages,
 }: {
   categories: CatalogCategorySummary[];
@@ -91,6 +92,8 @@ export function ProductList({
   canAdd: boolean;
   onAdd: (productVariantId: string) => void;
   onToggleAvailability: (product: Product) => void;
+  /** Can stay for a whole shift, so they sit above the list, never over it. */
+  notices: ReactNode;
   /** Sits over the bottom of the list, clear of the header and Charge. */
   messages: ReactNode;
 }) {
@@ -181,6 +184,8 @@ export function ProductList({
           </div>
         )}
       </div>
+
+      <div className="take-order-notices">{notices}</div>
 
       <div
         className="take-order-product-scroll"

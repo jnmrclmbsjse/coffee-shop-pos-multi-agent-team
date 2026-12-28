@@ -32,7 +32,11 @@ async function signInAsAdmin(page: Page): Promise<void> {
 async function signInAsStaff(page: Page): Promise<void> {
   await page.goto('/staff/sign-in');
   await page.getByRole('button', { name: 'Use Username and Password' }).click();
-  await page.getByLabel('Username', { exact: true }).fill(STAFF_USERNAME);
+  const username = page.getByLabel('Username', { exact: true });
+  // The page moves the cursor here a moment later. Typing before that can put
+  // the password in this field.
+  await expect(username).toBeFocused();
+  await username.fill(STAFF_USERNAME);
   await page.getByLabel('Password', { exact: true }).fill(STAFF_PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/pos(\/order)?$/);
@@ -165,7 +169,7 @@ test('the owner adds a button, staff use it, and a new name or hiding it keeps t
   const openExpense = async () => {
     await staffPage.goto('/pos/cash');
     await staffPage
-      .locator('.staff-cash-type-options label')
+      .locator('.gcash-choices label')
       .filter({ hasText: 'Expense' })
       .click();
     await expect(
@@ -173,7 +177,11 @@ test('the owner adds a button, staff use it, and a new name or hiding it keeps t
     ).toBeVisible();
   };
   await openExpense();
-  await staffButton.click();
+  // A form that just opened takes no choice for a moment.
+  await expect(async () => {
+    await staffButton.click();
+    await expect(staffButton.getByRole('radio')).toBeChecked({ timeout: 100 });
+  }).toPass();
   await staffPage.getByRole('button', { name: 'One tank ₱12.50' }).click();
   await staffPage.getByRole('button', { name: /^Save / }).click();
   await expect(

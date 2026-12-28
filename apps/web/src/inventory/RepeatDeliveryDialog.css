@@ -1,0 +1,35 @@
+.delivery-repeats {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.delivery-repeats li {
+  padding: var(--space-3);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius-sm);
+  color: var(--warn-ink);
+  background: var(--warn-surface);
+}
+
+.delivery-repeat-entered {
+  margin: 0;
+}
+
+.delivery-not-saved {
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.delivery-not-saved p {
+  margin: var(--space-1) 0 0;
+  color: var(--ink-soft);
+}
+
+.staff-inventory-panel > .delivery-not-saved {
+  margin-top: var(--space-4);
+}

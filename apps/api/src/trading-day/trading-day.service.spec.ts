@@ -225,11 +225,12 @@ describe('TradingDayService', () => {
         actualCashCents: 61_500,
         varianceCents: 400,
         varianceReason: 'Counted twice',
+        // Staff must not see last night's total before the next opening count.
         lines: [
           expect.objectContaining({
             itemNameSnapshot: '12 oz cup',
-            expectedQty: 18,
-            actualQty: 17,
+            expectedQty: null,
+            actualQty: null,
             varianceQty: -1,
           }),
         ],
@@ -686,6 +687,7 @@ describe('TradingDayService', () => {
         id: movementInput.clientGeneratedId,
         tradingDayId: day.id,
         kind,
+        purpose: 'ORDINARY',
         amountCents: 750,
         description: 'Cleaning supplies',
         expenseCategoryId: input.expenseCategoryId,
@@ -753,6 +755,7 @@ describe('TradingDayService', () => {
       tradingDayId: day.id,
       amendsCashMovementId: null,
       kind: CashMovementKind.EXPENSE,
+      purpose: 'ORDINARY',
       amountCents: 750,
       description: 'Cleaning supplies',
       category: null,
@@ -987,8 +990,8 @@ describe('TradingDayService', () => {
         lines: [
           expect.objectContaining({
             itemNameSnapshot: '12 oz cup',
-            expectedQty: 18,
-            actualQty: 17,
+            expectedQty: null,
+            actualQty: null,
             varianceQty: -1,
           }),
         ],

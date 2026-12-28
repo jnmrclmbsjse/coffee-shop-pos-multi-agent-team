@@ -2,27 +2,41 @@ name: Path Restriction Check
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    # edited: a new target branch changes what the pull request contains.
+    types: [opened, synchronize, reopened, edited]
 
+permissions:
+  contents: read
+
+# The rules and the checker come from the default branch, never from the pull
+# request, so a pull request is judged by the rules it asks to change.
+#
 # Job name MUST match the required_status_checks context set in
 # scripts/setup/02-branch-protection.sh (default: "path-restriction-check")
 jobs:
   path-restriction-check:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout with full history
-        uses: actions/checkout@v4
+      - name: Check out the default branch with full history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
       - name: Check changed paths against role allow-list
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          python3 scripts/ci/check_path_restrictions.py \
-            "${{ github.event.pull_request.user.login }}" \
-            "${{ github.event.pull_request.base.sha }}" \
-            "${{ github.event.pull_request.head.sha }}"
+          git fetch --quiet origin "refs/pull/${PULL_REQUEST}/head"
+          python3 scripts/ci/check_path_restrictions.py "$AUTHOR" "$BASE_SHA" "$HEAD_SHA"

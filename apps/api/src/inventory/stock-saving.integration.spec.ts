@@ -11,6 +11,7 @@ import type {
   SubmitStockCountDto,
 } from './inventory.dto';
 import { InventoryItemsService } from './inventory-items.service';
+import { ExpectedAmountsService } from './expected-amounts.service';
 import { PackagingReconciliationService } from './packaging-reconciliation.service';
 import { StockCountsService } from './stock-counts.service';
 import { StockMovementsService } from './stock-movements.service';
@@ -89,7 +90,15 @@ describeWithDatabase('Saving stock counts and movements against Postgres', () =>
       findCurrentOpenDay: () => Promise.resolve(openDay),
       toResponse: () => ({}),
     } as unknown as TradingDayService;
-    counts = new StockCountsService(prisma, tradingDay);
+    counts = new StockCountsService(
+      prisma,
+      tradingDay,
+      new ExpectedAmountsService(
+        prisma,
+        tradingDay,
+        new PackagingReconciliationService(prisma),
+      ),
+    );
     movements = new StockMovementsService(prisma, tradingDay);
     items = new InventoryItemsService(prisma);
 
@@ -133,7 +142,7 @@ describeWithDatabase('Saving stock counts and movements against Postgres', () =>
     });
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     dayNumber += 1;
     openDay = {
       id: randomUUID(),
@@ -144,6 +153,21 @@ describeWithDatabase('Saving stock counts and movements against Postgres', () =>
       openedAt: new Date(),
       openedByStaffMember: { displayName: 'Counter' },
     };
+    await prisma.tradingDay.updateMany({
+      where: { locationId, status: TradingDayStatus.OPEN },
+      data: { status: TradingDayStatus.CLOSED, closedAt: new Date() },
+    });
+    await prisma.tradingDay.create({
+      data: {
+        id: openDay!.id,
+        locationId,
+        businessDate: openDay!.businessDate,
+        status: TradingDayStatus.OPEN,
+        openedAt: openDay!.openedAt,
+        openingFloatCents: 0,
+        openedByStaffMemberId: staffId,
+      },
+    });
   });
 
   afterAll(async () => {
@@ -380,24 +404,6 @@ describeWithDatabase('Saving stock counts and movements against Postgres', () =>
   });
 
   describe('correcting a delivery or wastage entry', () => {
-    beforeEach(async () => {
-      await prisma.tradingDay.updateMany({
-        where: { locationId, status: TradingDayStatus.OPEN },
-        data: { status: TradingDayStatus.CLOSED, closedAt: new Date() },
-      });
-      await prisma.tradingDay.create({
-        data: {
-          id: openDay!.id,
-          locationId,
-          businessDate: openDay!.businessDate,
-          status: TradingDayStatus.OPEN,
-          openedAt: openDay!.openedAt,
-          openingFloatCents: 0,
-          openedByStaffMemberId: staffId,
-        },
-      });
-    });
-
     const compared = async (itemId: string) => {
       const rows = await new PackagingReconciliationService(
         prisma,

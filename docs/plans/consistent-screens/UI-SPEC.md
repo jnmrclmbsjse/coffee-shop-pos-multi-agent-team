@@ -63,7 +63,7 @@ Upright layout applies at 900px wide and below.
 | Totals | Subtotal, free upsize and discounts appear only when there is a reduction. Amount due always shows, at 22px. |
 | Actions | Park and Charge, 56px, always on screen. Empty order: Charge is disabled and looks disabled. With no order yet, Park reads "Discard empty order", as today. Completed order: "Review completed order" and "Start new order", as today. |
 | Parked orders | "Parked (n)" opens a window: number, customer, service type, items, Resume. Resume is unavailable while an order is open, with the reason in visible text. The button shows "Parked (0)" and is disabled when empty. |
-| Messages | Success messages sit at the bottom of the product area, let taps through, clear after 3 seconds, and never cover the header or Charge. Errors stay until dismissed or the next action, as today. |
+| Messages | Success messages sit at the bottom of the product area, let taps through, clear after 3 seconds, and never cover the header or Charge. Notices that stay (a closed business day, a payment warning) take their own row above the products and never cover one. Errors stay until dismissed or the next action, as today. The warning that an order may already be paid names the order's business day, because numbers start again each day. It stays, on the full-page states and after a visit to another screen too, until it is dismissed or the payment is known. "Check again" asks for that order and says the result in one line, which stays until it is dismissed. "Not paid" gives the time of the check. The warning ends at sign-out and at a page reload, because it is not stored. It also ends when a changed password or PIN signs the till out. |
 | Loading, empty, error | Same states and words as today. |
 
 **Must be true on the shop's iPad Air** (Safari, 1180 × 734 usable): 6 or more whole products, 4 or more whole order lines with one row of detail, no text under 14px, no target under 44px, no sideways scroll. The preview shows 8 products and 5 lines in Chrome; Safari is not measured yet.
@@ -114,4 +114,5 @@ Previews: [desktop](preview/schedule-desktop.png) · [iPad width](preview/schedu
 
 - On a phone, POS keeps its current stacked layout. There is no phone redesign.
 - Light theme only, until the owner says yes to the proposed dark mode in the plan. Until then, new styles use colour tokens only, so dark mode stays cheap.
+- Known limit: when no business day is open, the last closed day on Close Day shows cups and lids without their sizes, so two sizes of one cup have the same name. The server sends sizes to staff only while a day is open. The screen can show them when the closing record or a list for staff has the size.
 - No new animation. Existing reduced-motion rules stay.

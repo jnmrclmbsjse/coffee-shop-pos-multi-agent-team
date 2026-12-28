@@ -23,6 +23,9 @@ import {
   type InventoryItemInput,
   type ParLevelInput,
 } from './api';
+import { ItemSizeFields } from './ItemSizeFields';
+import { LevelChoice } from './LevelChoice';
+import { useItemSizes } from './use-item-sizes';
 
 interface ParDraft {
   parQty: string;
@@ -59,17 +62,6 @@ const EMPTY_PAR: ParDraft = {
   lowThreshold: '',
   urgentThreshold: '',
 };
-
-const LEVEL_OPTIONS = [
-  [StockLevel.EMPTY, 'Empty'],
-  [StockLevel.LOW, 'Low'],
-  [StockLevel.QUARTER, 'Quarter'],
-  [StockLevel.ONE_THIRD, 'One-third'],
-  [StockLevel.HALF, 'Half'],
-  [StockLevel.TWO_THIRDS, 'Two-thirds'],
-  [StockLevel.THREE_QUARTERS, 'Three-quarters'],
-  [StockLevel.FULL, 'Full'],
-] as const;
 
 const STOCK_LEVELS = new Set<string>(Object.values(StockLevel));
 
@@ -202,6 +194,7 @@ export function InventoryItemEditorPage() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [countMethodSwitched, setCountMethodSwitched] = useState(false);
+  const sizes = useItemSizes();
   const validationRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -214,6 +207,7 @@ export function InventoryItemEditorPage() {
       .then(([categoryResult, item]) => {
         if (!active) return;
         setCategories(categoryResult);
+        sizes.load(item);
         if (item) {
           setOriginal(item);
           setDraft(draftFromItem(item));
@@ -288,6 +282,7 @@ export function InventoryItemEditorPage() {
     const peak = validateParDraft(draft.peak, 'Peak day', draft.countMethod);
     if (Object.keys(normal.errors).length > 0) nextErrors.normal = normal.errors;
     if (Object.keys(peak.errors).length > 0) nextErrors.peak = peak.errors;
+    const sizeInput = sizes.validate(draft);
 
     if (
       nextErrors.categoryId ||
@@ -295,10 +290,11 @@ export function InventoryItemEditorPage() {
       nextErrors.unit ||
       nextErrors.summary ||
       nextErrors.normal ||
-      nextErrors.peak
+      nextErrors.peak ||
+      !sizeInput
     ) {
       nextErrors.summary ??=
-        'Review the highlighted item and par-level fields before saving.';
+        'Check the marked fields before saving.';
       setErrors(nextErrors);
       requestAnimationFrame(() => validationRef.current?.focus());
       return null;
@@ -315,6 +311,7 @@ export function InventoryItemEditorPage() {
         critical: draft.critical,
         reconciled: draft.reconciled,
         active: draft.active,
+        ...sizeInput,
       },
       normal: normal.input!,
       peak: peak.input!,
@@ -362,7 +359,7 @@ export function InventoryItemEditorPage() {
       if (parErrors.normal || parErrors.peak) {
         setErrors({
           ...parErrors,
-          summary: 'Review the highlighted item and par-level fields before saving.',
+          summary: 'Check the marked fields before saving.',
         });
         requestAnimationFrame(() => validationRef.current?.focus());
         return;
@@ -554,6 +551,17 @@ export function InventoryItemEditorPage() {
           </div>
         </section>
 
+        <section className="form-section" aria-labelledby="item-sizes-heading">
+          <div className="section-heading">
+            <h2 id="item-sizes-heading">Sizes and storage</h2>
+            <p>
+              So that spare stock counts toward the target. Without these,
+              Restock often cannot tell what to buy.
+            </p>
+          </div>
+          <ItemSizeFields sizes={sizes} item={draft} />
+        </section>
+
         <section className="form-section" aria-labelledby="item-settings-heading">
           <div className="section-heading">
             <h2 id="item-settings-heading">Item settings</h2>
@@ -679,24 +687,12 @@ function LevelParFields({
       <p className="level-scale-hint" id={hintId}>
         Choose one target from Empty to Full.
       </p>
-      <div className="level-scale-options">
-        {LEVEL_OPTIONS.map(([level, label]) => {
-          const id = `${idPrefix}-level-${level.toLowerCase()}`;
-          return (
-            <div className="level-radio-option" key={level}>
-              <input
-                id={id}
-                type="radio"
-                name={`${idPrefix}-par-level`}
-                value={level}
-                checked={value === level}
-                onChange={() => onChange(level)}
-              />
-              <label htmlFor={id}>{label}</label>
-            </div>
-          );
-        })}
-      </div>
+      <LevelChoice
+        idPrefix={`${idPrefix}-level`}
+        view="both"
+        value={value}
+        onChange={onChange}
+      />
       {error && (
         <p className="catalog-field-error level-scale-error" id={errorId} role="alert">
           {error}

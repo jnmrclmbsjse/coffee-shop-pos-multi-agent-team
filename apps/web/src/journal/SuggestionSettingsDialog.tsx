@@ -12,6 +12,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { Notice } from '../catalog/components';
+import { OnlineSalesSettingsDialog } from '../gcash/OnlineSalesSettingsDialog';
 import {
   JournalApiError,
   getJournalSuggestionRate,
@@ -55,21 +56,29 @@ function draftFromRate(rate: JournalSuggestionRate | null): RateDraft {
   };
 }
 
+type SettingsProps = {
+  ledger: JournalLedgerBalance;
+  onClose: () => void;
+  onSaved: (ledgerName: string) => void;
+};
+
+export function SuggestionSettingsDialog(props: SettingsProps) {
+  const kind = props.ledger.suggestionKind;
+  return kind === JournalSuggestionKind.NONE ||
+    kind === JournalSuggestionKind.ONLINE_SALES ? (
+    <OnlineSalesSettingsDialog {...props} />
+  ) : (
+    <RateSettingsDialog {...props} />
+  );
+}
+
 /**
- * Suggestion settings for one ledger. There is deliberately no effective-date
+ * The rate of a Rent or Chair ledger. There is deliberately no effective-date
  * field: the server stamps the current calendar date and backdating is not
  * available (ADR 0018 §4). The Rent rounding rule is fixed and is explained as
  * text, never rendered as a control.
  */
-export function SuggestionSettingsDialog({
-  ledger,
-  onClose,
-  onSaved,
-}: {
-  ledger: JournalLedgerBalance;
-  onClose: () => void;
-  onSaved: (ledgerName: string) => void;
-}) {
+function RateSettingsDialog({ ledger, onClose, onSaved }: SettingsProps) {
   const isRent =
     ledger.suggestionKind === JournalSuggestionKind.RENT_PERCENT_OF_ROUNDED_GROSS;
   const [draft, setDraft] = useState<RateDraft>(EMPTY_DRAFT);

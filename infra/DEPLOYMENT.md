@@ -1,77 +1,33 @@
 # Deployment — AWS Go-Live Runbook
 
-Status: **code complete, not yet applied to AWS**. This is the living reference
-for taking the Coffee Shop POS to production on AWS, and for the autonomous
-deploy lane that keeps it there. Update the checklists below as items land;
-don't let this file drift from reality.
+Status: **live**. The AWS resources exist since 3 August 2026, and releases go
+through the Deploy workflow (§7). This is the living reference for running and
+releasing the Coffee Shop POS on AWS. Update it in the same pull request as the
+change it describes.
+
+Reviewed against the code on 28 December 2026. The AWS console and
+`pulumi stack output` are the source for the values themselves.
+
+To release, go back a version, restore a backup or update the server, go
+straight to §7.
 
 Related: [ADR 0001](../docs/adr/0001-initial-stack.md) (hosting shape origin),
 [ADR 0009](../docs/adr/0009-deployment-architecture.md) (this decision — accepted).
 
 ---
 
-## 0. Implementation status
+## 0. Status
 
-What exists in the repo today vs. what still requires hands-on, real-AWS work.
+**Working**
+- The Pulumi program in `infra/` is applied. Changes go through
+  `.github/workflows/infra.yml` (§5).
+- `.github/workflows/deploy.yml` releases the website and the API (§7).
+- Nightly backups, and a backup before every migration (§7).
+- Three checks email the owner: Backup check, Uptime check, and any failed
+  Deploy run.
 
-**Done**
-- [x] This runbook (`infra/DEPLOYMENT.md`) and [ADR 0009](../docs/adr/0009-deployment-architecture.md).
-- [x] App-code prerequisites (issue **#235**: Dockerfile/`prisma/` +
-  `migrate deploy` blocker, `helmet`, `trust proxy`, guard audit) — **fixed and
-  shipped**; #235 is closed. Verified in code, see §4.
-- [x] Pulumi program in `infra/` (`network.ts`, `iam.ts`, `storage.ts`,
-  `compute.ts`, `edge.ts`, `oidc.ts`, `index.ts`) — typechecks clean against
-  real `@pulumi/aws` types, **never applied** (no AWS account attached yet).
-  Two OIDC roles: `deployRole` (narrow, app deploys) and `infraRole` (broader,
-  infra changes — see §5).
-- [x] `docker-compose.yml` + `deploy/nginx.conf` — validated with
-  `docker compose config`.
-- [x] `.github/workflows/deploy.yml` — the app deploy pipeline (OIDC, build,
-  migrate via SSM, health gate). Written, not yet run (needs the repo
-  variables listed in §7, which don't exist until `infra/` is applied once).
-- [x] `.github/workflows/infra.yml` — runs `pulumi preview`/`up` in CI via
-  OIDC for every infra change *after* the one-time bootstrap (§5a). Written,
-  not yet run.
-- [x] Agentic wiring: `agent:deploy` label/lane in `scripts/poll.sh`,
-  `scripts/deploy.sh`, `prompts/deploy.md`, the Release/Deploy role in
-  `charters/deploy.md`, and `prompts/qa-test.md`'s hand-off on QA pass — all
-  code complete, exercised only via syntax checks (`bash -n`), not a live run.
-
-  **Correction (2026-09-12):** this entry claimed the QA hand-off for months
-  while `prompts/qa-test.md` contained no reference to deploy at all. Nothing
-  applied `agent:deploy`, so the lane could never fire — poll.sh watched a label
-  no agent set. The hand-off is now actually present in the PASS branch. The
-  Release/Deploy role also moved out of `CLAUDE.md` into `charters/deploy.md`,
-  because the deploy lane runs on Codex and never read `CLAUDE.md`.
-- [x] `infra/Dockerfile.bootstrap` — the one-time bootstrap environment
-  (replaces an earlier AWS CloudShell attempt that hit that environment's
-  storage quota — see §5a). Built and smoke-tested locally: `pulumi version`,
-  `aws --version`, and `npm ci && npx tsc --noEmit` against the real
-  `infra/` project all pass inside the container.
-
-- [x] **Bootstrap apply (§5a) succeeded 2026-08-03**, via
-  `infra/Dockerfile.bootstrap` — real AWS resources now exist (EC2, S3,
-  CloudFront, WAF, both OIDC roles). Along the way this surfaced and fixed
-  three real bugs, all logged in §5a's troubleshooting notes: a dead
-  `config.require("region")` call reading the wrong config namespace, a
-  hand-transcribed GitHub OIDC thumbprint that was the wrong length (now
-  fetched live via `@pulumi/tls` instead of hardcoded), and a non-ASCII
-  em dash in a security group description (AWS's `GroupDescription` is
-  ASCII-only).
-
-**Not done — genuinely needs the operator, not an agent**
-- [ ] Delete the bootstrap access key (§5a step G) — it's no longer needed
-  now that the bootstrap apply succeeded.
-- [ ] Set the GitHub Actions repository variables/secret it unlocks (§5a/§7).
-- [ ] Generate and store real production secrets in SSM (§3).
-- [ ] Run the first deploy, seed admin/staff, verify sign-in end-to-end (§9).
-- [ ] Confirm that nightly backups arrive, then run a restore drill and a
-  rollback drill (§7).
-
-None of the "not done" items are things an agent should do unattended — they
-either cost real money, require an AWS account/credentials only the operator
-holds, or are the first real trial of a rollback/restore path that's worth
-watching happen rather than delegating.
+**Practise now and then:** the restore drill and the drill of going back to an
+earlier version (§7). Keep the results in your own notes.
 
 ---
 
@@ -86,9 +42,9 @@ if this ever needed to scale.
 
 | Decision | Choice | Trade-off accepted |
 |---|---|---|
-| Compute | Single EC2 `t4g.small` (Graviton), Docker Compose | No HA/managed backups; we own OS patching + backups. Single point of failure — acceptable for 3 internal users. |
+| Compute | Single EC2 `t4g.small` (Graviton), Docker Compose | No HA/managed backups; we own OS patching + backups (both in §7). Single point of failure: acceptable for 3 internal users. |
 | Region | `ap-southeast-1` (Singapore) | Chosen for a Philippines-based shop — lowest-latency mature AWS region for dynamic API calls from there. The WAF WebACL still pins to `us-east-1` regardless (a CloudFront-only AWS quirk), isolated behind its own provider alias in `infra/edge.ts` — unaffected by this choice. Set in `infra/Pulumi.prod.yaml`, not hardcoded in the Pulumi program. |
-| Edge / TLS | CloudFront default `*.cloudfront.net` + AWS WAF | ~$5–10/mo for WAF; no vanity URL yet. |
+| Edge / TLS | CloudFront + AWS WAF | ~$5–10/mo for WAF. |
 | IaC | Pulumi (TypeScript) | Less industry-ubiquitous than Terraform, but same language as the rest of the repo — least context-switch for this team. |
 | Deploy trigger | Agent triggers GitHub Actions (OIDC) | One pipeline to build up front; gains reproducibility, audit trail, no long-lived AWS keys anywhere. |
 | Domain | `ucm.junmarjose.dev` (`customDomain` in `infra/Pulumi.prod.yaml`) | ACM cert in `us-east-1`, attached as a CloudFront alias; DNS is hosted outside AWS, so records are added by hand. Replaced the expired `app.knostra.fun` — to change it again, follow the two-phase cutover documented on `attachCustomDomain` in `infra/config.ts`. |
@@ -107,7 +63,7 @@ security group instead of a private subnet.
 Browser
   │  HTTPS (CloudFront's cert satisfies the Secure cookie flag)
   ▼
-CloudFront (default *.cloudfront.net cert)
+CloudFront (ucm.junmarjose.dev, ACM certificate)
   + AWS WAF WebACL: AWS managed common ruleset + rate-based rule (e.g. 1000 req / 5 min / IP)
   │  cache: SPA static assets = cached;  /api/* = CachingDisabled, forward Cookie + all methods
   ▼
@@ -116,10 +72,10 @@ EC2 t4g.small  (public subnet, DEFAULT VPC — no NAT gateway, no SSH inbound)
   Managed exclusively via AWS SSM Session Manager (instance role) — port 22 closed
   ├─ nginx        → serves the SPA at  /   ;  proxies  /api/*  → api:3000  (strips /api prefix)
   ├─ API container (:3000, `node dist/main.js`)
-  └─ Postgres container (data on a persistent EBS volume)
+  └─ Postgres container (data in a Docker volume on the server's own disk)
 ```
 
-**Why same-origin:** the SPA and API share one origin — the CloudFront domain.
+**Why same-origin:** the SPA and API share one origin, the site's domain.
 The SPA is built with `VITE_API_URL=/api` (a **relative** path, not baked to any
 absolute host). This removes CORS entirely and lets the `ucm_admin_session`
 auth cookie stay `SameSite=Lax; Secure; HttpOnly` — the strongest posture
@@ -156,12 +112,14 @@ Nothing sensitive is committed to git or stored on any laptop.
 | `/coffee-shop-pos/prod/DATABASE_URL` | Postgres connection string | generated once (strong password — never `postgres:postgres`) |
 | `/coffee-shop-pos/prod/SEED_ADMIN_USERNAME` / `SEED_ADMIN_PASSWORD` | first admin account (seed-only provisioning per ADR 0002) | operator-chosen, strong password |
 | `/coffee-shop-pos/prod/SEED_STAFF_USERNAME` / `SEED_STAFF_PASSWORD` / `SEED_STAFF_PIN` | first staff account | operator-chosen; **do not use the default PIN `0000`** |
-| `/coffee-shop-pos/prod/WEB_ORIGIN` | CORS allowlist (defensive — same-origin makes this moot, but the API still enforces it) | the CloudFront domain |
+| `/coffee-shop-pos/prod/WEB_ORIGIN` | CORS allowlist (same-origin makes this moot, but the API still enforces it) | the site address, first in the list if there are several |
+| `/coffee-shop-pos/prod/ORIGIN_VERIFY_SECRET` | optional: the secret header between CloudFront and nginx (§7), 32 to 128 letters and digits | `openssl rand -hex 32`, kept in SSM. While CloudFront sends it, it is also in the CloudFront settings and, encrypted, in the Pulumi state |
+| `/coffee-shop-pos/prod/ORIGIN_VERIFY_ENFORCE` | optional: `on` or `off` (§7) | operator |
 | `AUTH_COOKIE_SECURE` | must be unset/true in prod (defaults secure unless explicitly `false`) | compose env, not a secret |
 | `AUTH_COOKIE_SAME_SITE` | `lax` (same-origin deploy) | compose env, not a secret |
 
 At deploy time, the EC2 instance renders these into the compose env file by
-reading SSM (see `deploy.yml` §5). The seed creates the first administrator and
+reading SSM (`deploy/remote-deploy.sh`). The seed creates the first administrator and
 the first staff account, and runs **once**, on an empty database. In production
 it refuses to run when any account exists, because it would reset those
 accounts' passwords and could open a business day. A run that fails changes
@@ -192,47 +150,28 @@ accurate — a stale entry here is a tripwire in an automated lane, not just a
 stale document.
 
 - [x] `apps/api/Dockerfile` copies `prisma/` into the runtime image
-  (`apps/api/Dockerfile:20`) and `apps/api/package.json` defines
-  `db:migrate:deploy` = `prisma migrate deploy` (`package.json:9`). Migrations
+  and `apps/api/package.json` defines
+  `db:migrate:deploy` = `prisma migrate deploy`. Migrations
   run in the container.
 - [x] `helmet()` applied in `apps/api/src/configure-app.ts`.
 - [x] `app.set('trust proxy', 2)` in `apps/api/src/configure-app.ts`: CloudFront
   and nginx each add an address to `X-Forwarded-For`. Sign-in limits use the
   visitor's own address, so change this number if a proxy is added or removed.
-- [x] Every sensitive controller declares `@UseGuards(...)` — verified across
-  all 16 (orders, sales, catalog, inventory, reporting, staff, trading-day and
-  the rest). Only `app.controller.ts` is unguarded, which is the health
-  endpoint. Note there is still **no global guard fallback**, so a newly added
-  controller is unauthenticated by default until it declares its own guards.
+- [x] Every sensitive controller declares `@UseGuards(...)`.
+  `apps/api/src/auth/route-access.spec.ts` lists who may use each route and
+  fails for a new route that is not in the list.
 - [x] The SPA build passes `VITE_API_URL=/api` explicitly
-  (`.github/workflows/deploy.yml:108`) — Vite does **not** read the repo-root
+  (`build-spa` in `.github/workflows/deploy.yml`): Vite does **not** read the repo-root
   `.env` (only `apps/web/.env*`), so this must never be assumed from the root.
 
-Open design question, **not** a go-live blocker: replace the per-controller
-guard model with a global guard plus explicit `@Public()` opt-outs, which would
-make an unguarded new controller fail closed rather than open.
+### Ops/config prerequisites (for a new server)
 
-### Ops/config prerequisites
-
-- [ ] Generate a strong `JWT_SECRET` (≥32 chars) → SSM SecureString.
-- [ ] Strong Postgres password (replace the dev default `postgres:postgres`) → SSM.
-- [ ] Strong `SEED_ADMIN_PASSWORD` and a real staff PIN (replace default `0000`).
-- [ ] Set prod cookie flags: do not set `AUTH_COOKIE_SECURE=false`; keep
-  `AUTH_COOKIE_SAME_SITE=lax`; `WEB_ORIGIN` = the CloudFront domain.
-- [ ] Confirm the committed root `.env` holds no real secret (it currently only
-  has dev placeholders) — `.dockerignore` already excludes `.env*` from images.
-- [ ] Run the first-boot seed once after migrations (`prisma/seed.ts`; it refuses a second run).
-- [x] Nightly `pg_dump` → S3 backup via a systemd timer, installed by every
-  deploy, and a backup before every migration (§7).
-- [ ] Run the restore drill against a production backup (§7).
-
-### Governance
-
-- [ ] Tech Lead writes **ADR 0009 — Deployment Architecture**, recording this
-  decision and its trade-offs (Tech Lead owns `docs/adr/`).
-- [ ] Note: ADRs 0003–0008 remain "Proposed" (never formally accepted) — flag to
-  PO/Tech Lead as a process gap; not a hard blocker for deploying the parts that
-  are already shipped and QA-accepted.
+- [ ] Strong `JWT_SECRET` (≥32 chars), Postgres password, `SEED_ADMIN_PASSWORD`
+  and staff PIN (not `0000`) in SSM (§3).
+- [ ] Do not set `AUTH_COOKIE_SECURE=false`; keep `AUTH_COOKIE_SAME_SITE=lax`;
+  `WEB_ORIGIN` = the site address.
+- [ ] Run the first-boot seed once after migrations (`prisma/seed.ts`; it
+  refuses a second run).
 
 ---
 
@@ -248,17 +187,16 @@ at this scale):
 - Security group: inbound `:80` only from the **AWS-managed CloudFront prefix
   list** (`com.amazonaws.global.cloudfront.origin-facing`); no inbound `:22`.
   All administration is via SSM Session Manager.
-- S3 buckets: one for the SPA static build (private, CloudFront-only read via
-  OAC), one for nightly Postgres backups.
-- CloudFront distribution: default cert, one origin (the EC2/nginx), cache
+- S3 buckets: one for the SPA static build and the deploy files (private; the
+  server copies them to its own disk), one for Postgres backups.
+- CloudFront distribution: one origin (the EC2/nginx), cache
   policy caching SPA assets and bypassing `/api/*` (forward `Cookie` header +
   all HTTP methods to preserve auth + writes).
 - AWS WAF WebACL attached to the CloudFront distribution: AWS Managed Common
   Rule Set + a rate-based rule (start at ~1000 req/5min/IP; tune down if abuse
   is observed — this is the primary defense against cost-ramp from an exploit
   or crawler).
-- SSM `SecureString` parameters (see §3) — created here or seeded once manually
-  and referenced by name, operator's call at execution time.
+- SSM `SecureString` parameters (see §3) are created by hand, not by Pulumi.
 - GitHub OIDC identity provider + **two** scoped IAM roles, both trusted only
   for this repo + the `master` branch, holding no long-lived AWS keys:
   - `deployRole` — narrow, used by `.github/workflows/deploy.yml` for every
@@ -363,13 +301,13 @@ accruing (~$15–25/mo, §1).
 pulumi stack output
 ```
 
-Set these as **GitHub repo variables** (Settings → Secrets and variables →
-Actions → Variables): `AWS_REGION`, `AWS_DEPLOY_ROLE_ARN` (=
-`githubDeployRoleArn`), `AWS_INFRA_ROLE_ARN` (= `githubInfraRoleArn`),
-`EC2_INSTANCE_ID` (= `ec2InstanceId`), `SPA_BUCKET` (= `spaBucketName`),
-`API_REPOSITORY_URL` (= `apiRepositoryUrl`), `SITE_URL` (= `siteUrl`),
-`CLOUDFRONT_DISTRIBUTION_ID` (= `cloudfrontDistributionId`). And one
-**secret**: `PULUMI_ACCESS_TOKEN` (the same token from step B).
+In **Settings → Secrets and variables → Actions**, set two **variables**:
+`AWS_REGION` and `SITE_URL` (= `siteUrl`). Set these as **secrets**:
+`AWS_DEPLOY_ROLE_ARN` (= `githubDeployRoleArn`), `AWS_INFRA_ROLE_ARN` (=
+`githubInfraRoleArn`), `EC2_INSTANCE_ID` (= `ec2InstanceId`), `SPA_BUCKET` (=
+`spaBucketName`), `API_REPOSITORY_URL` (= `apiRepositoryUrl`),
+`CLOUDFRONT_DISTRIBUTION_ID` (= `cloudfrontDistributionId`), `BACKUPS_BUCKET`
+(= `backupsBucketName`) and `PULUMI_ACCESS_TOKEN` (the same token from step B).
 
 **G. Tear down the bootstrap credential**
 
@@ -441,8 +379,8 @@ character inside a string literal (not just em dashes) — none found.
 | Pulumi Cloud account / token created | done | 2026-08-03 |
 | `pulumi up` applied successfully | done — via `infra/Dockerfile.bootstrap` | 2026-08-03 |
 | Existing GitHub repo variables set | done — `AWS_REGION`, `AWS_DEPLOY_ROLE_ARN`, `AWS_INFRA_ROLE_ARN`, `EC2_INSTANCE_ID`, `SPA_BUCKET`, `SITE_URL` | 2026-08-03 |
-| `API_REPOSITORY_URL` repo variable set | pending — set from `apiRepositoryUrl` after the ECR Pulumi update is applied | — |
-| `CLOUDFRONT_DISTRIBUTION_ID` repo variable set | pending — set from `cloudfrontDistributionId` after the CloudFront-invalidation Pulumi update is applied | — |
+| `API_REPOSITORY_URL` repo variable set | done (deploys need it) | before 2026-10-27 |
+| `CLOUDFRONT_DISTRIBUTION_ID` repo variable set | done (deploys need it) | before 2026-10-27 |
 | `PULUMI_ACCESS_TOKEN` secret set | done | 2026-08-03 |
 | Bootstrap access key deleted (step G) | done | 2026-08-03 |
 
@@ -488,62 +426,266 @@ gotchas before we hit a wall that motivated switching to Docker:
 Three services: `api` (the published image, reads env from the rendered file),
 `db` (Postgres, EBS-backed volume), and `nginx` (serves the SPA static files at
 `/`, reverse-proxies `/api/*` to `api:3000` stripping the `/api` prefix). Compose
-file lives at repo root; nginx config at `deploy/nginx.conf`.
+file lives at repo root; nginx config at `deploy/nginx.conf`, with the page
+headers in `deploy/nginx-security-headers.inc`.
+
+Each service has a memory limit and keeps at most 50 MB of logs. A deploy also
+creates 1 GB of swap once (`/swapfile`), when the disk has room.
+
+**Image versions are fixed** by version and digest, so a deploy never changes
+Postgres or nginx by itself. To update one (agent may prepare; the release is
+owner only): read its release notes, look up the new
+digest with `docker buildx imagetools inspect <image>:<version>`, change the
+line in `docker-compose.yml` in its own pull request, and release after closing.
+Stay on Postgres 16: a new main version needs a dump and restore. Check for
+updates with the monthly server update (§7).
 
 ---
 
 ## 7. GitHub Actions deploy pipeline (`.github/workflows/deploy.yml`)
 
-Triggered by the deploy agent via `gh workflow run deploy.yml --ref master`
-(also available as manual `workflow_dispatch`). Steps:
+Each step in this section and in §8 has one of two labels:
 
-1. Assume the AWS deployer IAM role via **GitHub OIDC** — no stored AWS keys.
-2. Authenticate to the private Amazon ECR registry and build the API image for
-   `linux/arm64`.
-3. Push the image to the private ECR repository using the immutable Git commit
-   SHA as its tag.
-4. Build the SPA with `VITE_API_URL=/api`; upload the static bundle to
-   `s3://<spa-bucket>/spa/`.
-5. Upload `docker-compose.yml`, `deploy/nginx.conf`, `deploy/remote-deploy.sh`,
-   and the backup script and its systemd units to `s3://<spa-bucket>/deploy-config/`.
-6. Run `deploy/remote-deploy.sh` on the EC2 instance using **AWS SSM Run
-   Command**. The script:
-   - downloads the deployment configuration from S3;
-   - renders Compose and API environment files from SSM SecureString
-     parameters;
-   - authenticates Docker to private ECR using the EC2 instance role;
-   - validates the Compose configuration;
-   - runs `docker compose pull`;
-   - backs up the database, and stops the deploy if the backup fails;
-   - schedules the nightly backup;
-   - runs `docker compose run --rm api npm run db:migrate:deploy`;
-   - starts the services with `docker compose up --wait`;
-   - syncs `s3://<spa-bucket>/spa/` to `/var/www/spa`; and
-   - verifies the local nginx `/health` endpoint.
-7. Fail the workflow unless the SSM command explicitly reaches `Success`, then
-   invalidate `/*` on CloudFront so entry documents cached under deep-link
-   paths by an older deployment cannot survive the release.
-8. Verify the live uncached endpoint at `<site-url>/api/health`.
+- **Owner only:** runs a workflow, uses the server or the AWS console, or
+  changes GitHub settings.
+- **Agent may prepare:** an agent may write the pull request, the text or the
+  exact commands. The owner still merges it or runs them.
 
-**Rollback:** every image is tagged by git sha. Rolling back is one SSM Run
-Command re-running compose with the previous sha's image tag, then re-syncing
-the previous SPA build from a retained S3 version (bucket versioning enabled).
-No infra change needed for a rollback — document the exact commands here once
-the pipeline exists.
+**Release (owner only):** **Actions → Deploy → Run workflow**.
 
-**Backups:** `deploy/backup-db.sh` dumps the database, reads the dump back in
-full, and uploads it to the backups bucket. It runs before every migration
-(`pre-deploy/`) and every night at 03:00 Manila time (`nightly/`). Backups are
-kept for 30 days, then a further 7 as deleted versions.
+**When:** after closing. A deploy restarts the API and sometimes the database,
+so the tills stop working for a short time. Reload every till afterwards.
+
+**Settings (owner only):** `deploy.yml` lists the repository variables and
+secrets it needs. Account details are secrets. When a name changes from a
+variable to a secret:
+
+1. Create the secret with the same name and value.
+2. Test it: run Backup check, then Infra with `preview`, and at the next release
+   Deploy.
+3. Delete the old variable.
+
+What it does:
+
+1. Stops if a setting is missing. Then it decides the version: the newest commit,
+   or the one in the `version` field.
+   It must be on `master`, and its CI run after the merge must have passed. If
+   CI is still running, the deploy waits.
+2. Builds the API image and the website from that version, in jobs that have no
+   access to AWS. An API image that already exists is used again.
+3. One job then signs in to AWS through **GitHub OIDC** (no stored keys), pushes
+   the image under its commit SHA, and uploads the website and the deploy files
+   to S3.
+4. Runs `deploy/remote-deploy.sh` on the server through **AWS SSM Run Command**.
+   Its steps, by the names in the log:
+
+   | Step | What happens |
+   |---|---|
+   | `prepare`, `download`, `render-settings`, `validate`, `pull-images` | Fetches everything, before anything changes for the tills. Stops if the website is not the version of this release |
+   | `test-web-server` | Tests the new nginx settings beside the running nginx |
+   | `swap` | Turns on swap. A problem here does not stop the release |
+   | `backup`, `schedule-backups` | Backs up the database, and stops the deploy if that fails. It restarts the database when its settings changed, so **the tills can stop from here on** |
+   | `migrate` | Applies new database migrations |
+   | `start-api`, `start-web-server` | Starts the new API and reloads nginx. If the new API does not start, the old one starts again |
+   | `publish-website`, `verify` | Switches the website and checks both |
+   | `finish` | Last settings. With `deploy_warning=read-server-log` the release is live, but the run fails at its last step: look for `WARNING` in the log on the server |
+
+5. Clears the CloudFront cache and checks `<site-url>/api/health`.
+
+Only one deploy can run at a time, in GitHub and on the server.
+
+**Open a shell on the server (owner only).** In the AWS console, in the Singapore
+region: **EC2 → Instances**, select the server, **Connect**, the **Session
+Manager** tab, **Connect**. Then type `sudo -i`. Every command below that says
+"on the server" or "as root" is for this shell.
+
+**When a deploy fails (owner only)**, the log of the run ends with
+`deploy_failed_step=<step>`. It is public, so the full output stays on the
+server for 90 days. Read it in a shell on the server:
+
+```bash
+cat "$(ls -1t /opt/coffee-shop-pos/logs/deploy-*.log | head -1)"
+```
+
+If the run says that the server is still deploying, repeat this command until the
+log says `remote_deployment=passed` or `deploy_failed_step=`. Only then start
+another deploy.
+
+What to do next depends on that step:
+
+- **Before `backup`:** nothing changed for the tills. Fix the problem and deploy
+  again.
+- **`backup` or `schedule-backups`:** the old version is still there. Check the
+  site and a sign-in. If the database does not answer, run
+  `cd /opt/coffee-shop-pos && docker compose ps` and read
+  `docker compose logs --tail 50 db`.
+- **`migrate`:** follow "After a failed migration" below first. Without it, every
+  later deploy stops at the same step, also one that goes back.
+- **`start-api`:** look at `running_version=` in the log.
+  - A version: that one runs again, with its own website and the settings and
+    secrets from before this deploy. Check the site and a sign-in, then fix the
+    problem and deploy again. A secret that you were replacing is not replaced
+    yet.
+  - `none`: **the shop is down now.** Go back to the last good version at once,
+    as described below.
+  - No such line: the run could not tell. Check the site and a sign-in yourself.
+    If they fail, do the same as for `none`.
+- **A later step:** go back to the last good version.
+
+**After a failed migration (owner only).** Prisma remembers the failure and
+refuses every migration run (`P3009`) until you mark it. The old API usually
+still works, because Postgres undoes a migration that fails halfway.
+
+1. Read the server log. It names the migration ("Migration name: ...") and the
+   database error.
+2. Open that `migration.sql`. If it contains `COMMIT` or `CONCURRENTLY`, a part
+   of it can have stayed: undo that part by hand, or use the restore steps below
+   with the `pre-deploy/` backup of this deploy.
+3. Mark it as undone, as root on the server:
+
+   ```bash
+   cd /opt/coffee-shop-pos
+   docker compose run --rm api npm exec -- prisma migrate resolve --rolled-back <migration-name>
+   ```
+
+4. Deploy the last good version, or a version with a corrected migration (agent
+   may prepare the correction).
+
+**Go back to an earlier version (owner only).** The website and the API go back
+together:
+
+1. Open **Actions → Deploy**. The title of each run names its version. Runs from
+   before this was added are only called "Deploy": open one to see its commit.
+   Choose the last good one and copy the full commit SHA.
+2. **Run workflow**, put the SHA in `version`, and run it. It takes about as long
+   as a normal release, and makes a backup first.
+3. Reload the tills, and check a sale and a sign-in.
+4. Fix or revert the problem on `master`. The next normal deploy releases the
+   newest commit again. The deploy lane (§8) does too, so keep it off until
+   then.
+
+The database keeps its newer structure, and `prisma migrate deploy` accepts
+that. If a migration changed or removed data, use the restore steps below as
+well. The server settings and deploy scripts come from the newest commit that
+passed CI, so a broken newest commit does not stop you.
+
+**Rule for migrations (agent may prepare):** a migration only adds: a table, an
+index, or a column that is optional or has a default. To rename or remove
+something, add the new one first, and remove the old one in a later release, when
+the version you would go back to no longer uses it. This keeps the version before
+the current one working with the newest database.
+
+**Drill (owner only).** Practise this once: release the version before the
+current one after closing, check it, then deploy again with `version` empty.
+
+**Origin check (owner only).** CloudFront can send a secret header with every
+request, and nginx can refuse requests without it. Two parameters control it
+(§3), and the log on the server names the mode of each deploy:
+
+| Parameters | Line in the server log | Requests without the secret |
+|---|---|---|
+| No `ORIGIN_VERIFY_SECRET` | `origin_check=off` | Accepted |
+| The secret only, or `ORIGIN_VERIFY_ENFORCE` = `off` | `origin_check=report` | Accepted. The next line, `origin_secret=matches` or `origin_secret=does-not-match`, says what CloudFront sends |
+| The secret, and `ORIGIN_VERIFY_ENFORCE` = `on` | `origin_check=enforce` | "403 Forbidden" |
+
+Before a deploy uses `enforce`, it checks that CloudFront sends the secret. If it
+does not, or if the site stops answering, the deploy goes back to what worked
+before, and the run fails at its last step. The release itself is live then.
+
+If the site refuses everyone, set `ORIGIN_VERIFY_ENFORCE` to `off` and deploy. To
+accept every request at once, as root on the server:
+
+```bash
+cd /opt/coffee-shop-pos
+printf '%s\n' 'map "" $origin_check_result { default ""; }' 'map "" $origin_check_refuse { default 0; }' > deploy/nginx/origin-check.conf
+docker compose exec -T nginx nginx -s reload
+```
+
+To set up the secret, or to change it, work after closing and in this order:
+
+1. Set `ORIGIN_VERIFY_ENFORCE` to `off` if it exists, and deploy.
+2. In the AWS console, in **Systems Manager → Parameter Store** in the Singapore
+   region, save the output of `openssl rand -hex 32` as the `SecureString`
+   `/coffee-shop-pos/prod/ORIGIN_VERIFY_SECRET`.
+3. Give the repository secret `ORIGIN_VERIFY` the value `allow-read`, and run the
+   Infra workflow with `preview`, then `up`. This only lets the workflow read the
+   parameter.
+4. Change `ORIGIN_VERIFY` to `send-header`, and run `preview`, then `up` again.
+   It takes two runs, because a run cannot read what it only then allows.
+   CloudFront needs a few minutes to use the header everywhere.
+5. Deploy. The log on the server must say `origin_check=report` and
+   `origin_secret=matches`.
+6. Only after `origin_secret=matches`: set `ORIGIN_VERIFY_ENFORCE` to `on` (a
+   `String`), and deploy. The log on the server must say `origin_check=enforce`.
+
+To change a secret that CloudFront already sends, skip step 3.
+
+Keep the repository secret at `send-header` as long as the check is on. With
+`no-header` or `allow-read`, or without it, the next `up` removes the header, and
+nginx then refuses everyone. To stop using the header, set `ORIGIN_VERIFY_ENFORCE` to `off`
+and deploy first.
+
+**Change the infrastructure (owner only; agent may prepare the pull request).**
+Merging a change in `infra/` applies nothing. Before the first run, create the
+repository secret `ORIGIN_VERIFY` with the value `no-header`, so that the run log
+does not show its value. Read the first plan with extra care: `protect` only guards the
+server, its address and the buckets fully from the second `up`. After closing:
+
+1. Run the **Infra** workflow with `preview`, and read the plan. The run stops by
+   itself when the plan would delete or replace the server, its address or a
+   bucket.
+2. Stop if the plan changes `userData` or `instanceType` of the server and you
+   did not ask for that: both restart it.
+3. Run it again with `up`.
+4. Open the site, sign in, and run the Uptime check and Backup check workflows.
+   Then deploy once, to see that the server still reaches AWS.
+
+To undo a change, revert its pull request and repeat these steps. Do not remove
+`protect` in `infra/` to get a plan through: move the database first.
+
+**Backups (run by themselves):** `deploy/backup-db.sh` dumps the database, reads
+the dump back in full, and uploads it to the backups bucket. That proves that the
+dump can be read, not that it can be restored: only the restore drill below
+proves that. It runs before
+every migration (`pre-deploy/`) and every night at 03:00 Manila time
+(`nightly/`). Backups are kept for 30 days, then a further 7 as deleted versions.
 `.github/workflows/backup-check.yml` fails each morning, and GitHub emails the
 owner, if no nightly backup arrived in the last 26 hours.
 
-To turn backups on for the first time, in this order: merge, run the Infra
-workflow with `up`, set the `BACKUPS_BUCKET` repository variable, deploy, start
-the backup service once as below, and run the Backup check workflow by hand.
+**Uptime check (runs by itself):** `.github/workflows/uptime-check.yml` asks for
+`<site-url>/api/health` every half hour, and fails, so GitHub emails the owner,
+when the site or its database does not answer for about two minutes, or when the
+server asks for the owner. GitHub can start a scheduled run late, so this is not a
+minute-by-minute alarm. When the server asks for you, look at `df -h /` and
+`docker system df` in a shell on the server (owner only). Never remove Docker
+volumes: the database is in one.
 
-To take a backup now, or to see why one failed, open a Session Manager shell as
-root:
+**Monthly server update (owner only):** once a month, after closing, as root on
+the server:
+
+```bash
+systemctl start coffee-shop-pos-backup.service   # a backup first; must not print an error
+dnf check-release-update
+dnf upgrade -y --releasever=latest
+reboot
+```
+
+The app starts again by itself. After about three minutes, open the site, sign
+in, and run the Uptime check workflow by hand. Then look for newer Postgres 16
+and nginx versions (§6; agent may prepare that pull request). Keep the date in
+your own notes, not in this file.
+
+**Turn backups on for the first time (owner only)**, in this order:
+
+1. Merge, and run the Infra workflow with `preview`. Read the plan. **Stop if it
+   would replace or delete the server**, its address or a bucket: the database is
+   on the server.
+2. Run it again with `up`.
+3. Set the `BACKUPS_BUCKET` repository secret, and deploy.
+4. Start the backup service once as below, and run the Backup check workflow by
+   hand.
+
+**Take a backup now (owner only).** To take one, or to see why one failed, run this as root on the server:
 
 ```bash
 systemctl reset-failed coffee-shop-pos-backup.service
@@ -552,9 +694,9 @@ journalctl -u coffee-shop-pos-backup.service -n 50
 systemctl list-timers coffee-shop-pos-backup.timer
 ```
 
-**Restore:** choose a backup from before the damage, which is not always the
-newest one. For lost or damaged data, use the last `nightly/` backup from before
-it happened. For a bad migration, use the `pre-deploy/` backup taken at the start
+**Restore (owner only):** choose a backup from before the damage, which is not
+always the newest one. For lost or damaged data, use the last `nightly/` backup
+from before it happened. For a bad migration, use the `pre-deploy/` backup taken at the start
 of the deploy that ran it. The backup goes into a new database beside the live
 one, so nothing is overwritten. Steps 1 and 2 on their own are the restore
 drill: they do not touch the live database. Run them as root on the box.
@@ -603,26 +745,12 @@ drill: they do not touch the live database. Run them as root on the box.
      docker compose up -d --wait
      ```
 
-   - **A bad migration:** do not migrate. Go back to the API version from before
-     that deploy. Its commit SHA is on the last successful Deploy run before the
-     bad one. A deploy removes old images and signs out of the registry, so sign
-     in and download the image again.
+   - **A bad migration:** do not migrate. Go back to the version from before
+     that deploy: run the Deploy workflow with that commit SHA as `version`
+     (see "Go back to an earlier version"). It starts the API again.
 
-     ```bash
-     sed -i "s/^\(API_IMAGE='.*\):[0-9a-f]\{40\}'/\1:<previous-sha>'/" .env
-     grep API_IMAGE .env
-     registry="$(sed -n "s/^API_IMAGE='\([^/]*\)\/.*/\1/p" .env)"
-     aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
-     docker compose pull api
-     docker compose up -d --wait
-     docker logout "$registry"
-     ```
-
-     The website stays on the newer version, so some screens can fail until the
-     next deploy.
-
-     Fix or revert the migration on `master` before the next deploy, which
-     would otherwise run it again.
+     Fix or revert the migration on `master` before the next normal deploy,
+     which would otherwise run it again.
 
 If the whole server is lost, run a deploy to a new one first, then follow the
 same steps.
@@ -641,11 +769,13 @@ Mirrors the existing `scripts/poll.sh` orchestration pattern (see
 `prompts/_conventions.md` for the shared completion-marker/self-report
 protocol every agent role already follows).
 
-**New role — Release/Deploy agent** (Claude-run, `as_human` GitHub identity).
-Charter lives in `CLAUDE.md`. Boundaries: may write to `infra/`,
-`.github/workflows/deploy.yml`, and this file; **read-only on application
-code** — any app-code prerequisite it finds missing gets filed/relabeled to
-Tech Lead rather than fixed directly.
+The lane only runs while the owner runs `poll.sh` with the `deploy` role. Leaving
+the role out turns the lane off; every release is then started by hand (§7).
+
+**New role: Release/Deploy agent.** Charter: `charters/deploy.md`.
+Boundaries: may prepare changes to `infra/`, `.github/workflows/deploy.yml`, and this
+file; **read-only on application code**: any app-code prerequisite it finds
+missing gets filed/relabeled to Tech Lead rather than fixed directly.
 
 **New `poll.sh` lane `deploy`**, modeled on the existing `poll_adr` lane (which
 already watches external state — a PR — to resume work; this lane watches a
@@ -662,17 +792,18 @@ GitHub Actions run instead):
   `$CLAUDE_EXEC "$(render deploy.md "$ISSUE")"`.
 - `prompts/deploy.md`, following `prompts/_conventions.md`'s marker/rule-B
   failure protocol:
-  1. Verify the go-live prerequisite checklist (§4) is green. If an app-code
+  1. **Agent may prepare.** Verify the go-live prerequisite checklist (§4) is green. If an app-code
      prerequisite is missing, **do not deploy** — relabel/comment to Tech Lead
      and stop (rule-B: no `:done` marker, post an error comment, exit non-zero).
-  2. Compute master's HEAD sha; if it matches the last recorded `Deployed` sha,
-     no-op ("already live") — avoids redundant deploys when multiple stories
+  2. **Agent may prepare.** Compute master's HEAD sha; if the newest successful Deploy run released
+     it, no-op ("already live"): avoids redundant deploys when multiple stories
      land QA in the same cycle.
-  3. `gh workflow run deploy.yml --ref master`, then poll the run to completion
+  3. **Owner only.** `gh workflow run deploy.yml --ref master`: the lane starts it
+     for the owner, who turned the lane on. Then poll the run to completion
      (same external-state-watch shape as `poll_adr`).
-  4. On a green run: `curl` the `/health` endpoint for 200, set the story to
+  4. **Agent may prepare.** On a green run: `curl` `<site-url>/api/health` for 200, set the story to
      `Deployed`, comment the deployed sha, self-report via `gh`.
-  5. On a red run: post the failing step's log tail; relabel `agent:dev` if the
+  5. **Agent may prepare.** On a red run: post the failing step's log tail; relabel `agent:tech-lead` if the
      failure is a migration/app error, or `agent:human` if it's infra — never
      loop past the existing `MAX_DISPATCHES` cap.
 
@@ -692,7 +823,7 @@ judged sufficient safety net without a separate staging environment.
 ## 9. Verification checklist (run once the pipeline exists)
 
 - [ ] `pulumi preview` / `pulumi up` completes clean.
-- [ ] CloudFront serves the SPA over HTTPS at its default domain.
+- [ ] CloudFront serves the SPA over HTTPS at the site address.
 - [ ] The EC2 instance is unreachable directly (security group lock confirmed
   — attempt a direct HTTP request to the instance's public IP and see it time out).
 - [ ] No port `22` is open; SSM Session Manager is the only working shell path.
@@ -700,7 +831,7 @@ judged sufficient safety net without a separate staging environment.
 - [ ] The auth cookie inspected in the browser reads
   `Secure; HttpOnly; SameSite=Lax`.
 - [ ] `gh workflow run deploy.yml` completes green; `prisma migrate deploy`
-  applied all existing migrations; the SPA is synced; `/health` returns 200.
+  applied all existing migrations; the SPA is synced; `/api/health` returns 200.
 - [ ] Existing Playwright specs (`e2e/admin-signin.spec.ts`,
   `e2e/staff-signin.spec.ts`) pass against the live CloudFront URL — admin
   login, staff password login, staff PIN login, session persistence across
@@ -708,8 +839,8 @@ judged sufficient safety net without a separate staging environment.
 - [ ] Move a test story to `QA Accepted` and confirm the `deploy` lane picks it
   up, triggers + watches the Action, and sets `Deployed` with the correct sha —
   and that a second pass with no new commits correctly no-ops.
-- [ ] Rollback drill: deploy sha `N+1`, roll back to `N` via the documented SSM
-  command, confirm `/health` and sign-in both work post-rollback.
+- [ ] Drill: go back one version as in §7, and confirm `/api/health` and sign-in
+  work.
 
 ---
 

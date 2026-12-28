@@ -8,13 +8,12 @@ import {
 } from 'react';
 import {
   CountMethod,
+  largestMovementAmount,
   MovementType,
   StockLevel,
   type CountSheet,
   type CountSheetItem,
   type InventoryStaffOption,
-  type RestockStatus,
-  type RestockStatusResult,
   type StockCountPhase,
   type StockMovementList,
   type StockMovementListItem,
@@ -35,11 +34,12 @@ import {
   MovementCorrectionDialog,
   type CorrectionOutcome,
 } from './MovementCorrectionDialog';
+import { NotSavedMessage, RepeatDeliveryDialog } from './RepeatDeliveryDialog';
 import {
+  InventoryApiError,
   createStockMovement,
   getClosingCountSheet,
   getOpeningCountSheet,
-  getRestockStatus,
   listActiveInventoryStaff,
   listStockMovements,
   submitStockCount,
@@ -47,39 +47,59 @@ import {
 import {
   clearCountDraft,
   decideCountDraft,
+  isStoredByPack,
+  keepSameStorageUnit,
+  openKey,
   readCountDraft,
   writeCountDraft,
+  type CountStep,
   type StoredCountDraft,
 } from './count-draft';
+import { CountListTop, CupGap, SavedCupGap } from './CupGap';
+import {
+  LONGEST_REASON,
+  amountWords,
+  enteredWords,
+  packOf,
+  packWords,
+  savedAmountWords,
+  unitWord,
+} from './delivery-words';
+import { LevelChoice } from './LevelChoice';
+import { LevelViewSwitch, useLevelView } from './LevelViewSwitch';
+import { MovementAmountFields } from './MovementAmountFields';
+import {
+  answerErrorId,
+  chooseWithoutScroll,
+  CountAnswer,
+  counterLabel,
+  CountStepBar,
+  findMissing,
+  findWrongAnswer,
+  itemNames,
+  itemSelectLabel,
+  MissingAnswersDialog,
+  SavedCounter,
+  SavedPlaces,
+  StorageControl,
+  storageLabel,
+  toStorageQuarters,
+  useCountSteps,
+  type WrongAnswer,
+} from './count-steps';
+import { cupGapReasonsId, cupGapWordsId } from './gap-words';
+import { useCupChecks } from './use-cup-checks';
+import { OpenOneControl } from './OpenOneControl';
 import {
   errorMessages,
   isAlreadySaved,
+  isOtherDayOpen,
   isRefused,
+  isServerOlder,
+  outOfDateMessage,
   useSaveId,
+  useTypedForDay,
 } from './saving';
-
-const LEVEL_OPTIONS = [
-  [StockLevel.EMPTY, 'Empty'],
-  [StockLevel.LOW, 'Low'],
-  [StockLevel.QUARTER, 'Quarter'],
-  [StockLevel.ONE_THIRD, 'One-third'],
-  [StockLevel.HALF, 'Half'],
-  [StockLevel.TWO_THIRDS, 'Two-thirds'],
-  [StockLevel.THREE_QUARTERS, 'Three-quarters'],
-  [StockLevel.FULL, 'Full'],
-] as const;
-
-const LEVEL_LABELS = Object.fromEntries(LEVEL_OPTIONS) as Record<
-  StockLevel,
-  string
->;
-
-const STATUS_LABELS: Record<RestockStatus, string> = {
-  URGENT: 'Urgent',
-  LOW: 'Low',
-  BELOW_PAR: 'Below par',
-  ENOUGH: 'Enough',
-};
 
 type CountDraft = Record<string, string>;
 type FillState = Record<string, 'filled' | 'touched'>;
@@ -95,6 +115,7 @@ interface CountFieldErrors {
   shiftLead?: string;
   notes?: string;
   lines?: string;
+  answer?: WrongAnswer;
 }
 
 // Mirrors the API's MaxLength(500) on SubmitStockCountDto.notes and the
@@ -123,18 +144,8 @@ function itemMeta(item: Pick<CountSheetItem, 'size' | 'unit'>): string {
   return [item.size, item.unit].filter(Boolean).join(' · ');
 }
 
-function itemSelectLabel(item: CountSheetItem): string {
-  return item.size ? `${item.name} · ${item.size}` : item.name;
-}
-
 function loadCountSheet(phase: StockCountPhase): Promise<CountSheet> {
   return phase === 'open' ? getOpeningCountSheet() : getClosingCountSheet();
-}
-
-function countValueLabel(line: SubmittedStockCount['lines'][number]): string {
-  return line.level === null
-    ? String(line.quantity ?? '')
-    : LEVEL_LABELS[line.level];
 }
 
 function useDocumentTitle(title: string) {
@@ -245,24 +256,55 @@ function toCountGroups(items: CountSheetItem[]): CountCategoryGroup[] {
 function toCountLines(
   items: CountSheetItem[],
   values: CountDraft,
+  storage: CountDraft,
   itemNotes: CountDraft,
 ): SubmitStockCountLineInput[] {
   const lines: SubmitStockCountLineInput[] = [];
   for (const item of items) {
-    const value = values[item.id];
-    // A note without a count has nowhere to live: lines are keyed to a counted
-    // item, and an uncounted item produces no line at all. The UI disables the
-    // note field until the item is counted so this cannot surprise anyone.
-    if (value === undefined || value === '') continue;
-    const note = (itemNotes[item.id] ?? '').trim();
-    lines.push({
-      ...(item.countMethod === CountMethod.QUANTITY
-        ? { inventoryItemId: item.id, quantity: Number(value) }
-        : { inventoryItemId: item.id, level: value as StockLevel }),
-      notes: note === '' ? null : note,
-    });
+    const value = values[item.id] ?? '';
+    const stored = storage[item.id] ?? '';
+    const openLevel = item.openOneMeasured
+      ? (values[openKey(item.id)] ?? '')
+      : '';
+    if (value === '' && stored === '' && openLevel === '') continue;
+    const line: SubmitStockCountLineInput = { inventoryItemId: item.id };
+    if (value !== '') {
+      if (item.countMethod === CountMethod.QUANTITY) {
+        line.quantity = Number(value);
+      } else {
+        line.level = value as StockLevel;
+      }
+      // The note belongs to the counter. The page disables the note field
+      // until the counter is counted, so this cannot surprise anyone.
+      line.notes = (itemNotes[item.id] ?? '').trim() || null;
+    }
+    if (openLevel !== '') {
+      line.openLevel = openLevel as StockLevel;
+    } else if (
+      line.quantity !== undefined &&
+      item.openOneMeasured &&
+      !item.reconciled
+    ) {
+      // Asked, but not answered.
+      line.openLevel = null;
+    }
+    if (stored !== '') {
+      line.storageQuarters = toStorageQuarters(stored)!;
+      if (isStoredByPack(item)) line.storageByPack = true;
+    }
+    lines.push(line);
   }
   return lines;
+}
+
+/** The answers in a line, named as in `sentItemIds`. */
+function answersOf(line: SubmitStockCountLineInput): string[] {
+  const id = line.inventoryItemId;
+  return [
+    ...(line.quantity !== undefined || line.level !== undefined ? [id] : []),
+    ...(line.openLevel ? [openKey(id)] : []),
+    ...(line.storageQuarters !== undefined ? [`${id}:storage`] : []),
+  ];
 }
 
 function countServerErrors(messages: string[]): CountFieldErrors {
@@ -284,21 +326,33 @@ function countServerErrors(messages: string[]): CountFieldErrors {
 function ReadOnlyCount({
   sheet,
   submitted,
+  justSaved,
+  savedMessage,
   onRecordAnother,
 }: {
   sheet: CountSheet;
   submitted: SubmittedStockCount;
+  /** Shows staff at once that it was saved: they were at the bottom. */
+  justSaved: boolean;
+  /** What is not as it was before saving, or an empty string. */
+  savedMessage: string;
   /** Left out while an unfinished count waits for a decision. */
   onRecordAnother?: () => void;
 }) {
   const lines = new Map(
     submitted.lines.map((line) => [line.inventoryItemId, line]),
   );
+  const messageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!justSaved) return;
+    window.scrollTo(0, 0);
+    messageRef.current?.focus({ preventScroll: true });
+  }, [justSaved]);
 
   return (
     <div className="staff-inventory-panel">
       <div className="staff-submitted-banner">
-        <div>
+        <div ref={messageRef} tabIndex={-1}>
           <strong>Count submitted</strong>
           <span>
             {formatRecordedAt(submitted.recordedAt)} by{' '}
@@ -316,6 +370,11 @@ function ReadOnlyCount({
           </button>
         )}
       </div>
+      {savedMessage && (
+        <p className="staff-inventory-message" role="status">
+          {savedMessage}
+        </p>
+      )}
       {submitted.notes !== null && (
         <section
           className="staff-submitted-notes"
@@ -341,20 +400,11 @@ function ReadOnlyCount({
             <div className="staff-count-list">
               {group.items.map((item) => {
                 const line = lines.get(item.id);
-                let value = 'Not counted';
-                if (line?.quantity !== null && line?.quantity !== undefined) {
-                  value = `${line.quantity} ${item.unit}`;
-                } else if (line?.level) {
-                  value = LEVEL_LABELS[line.level];
-                }
                 return (
                   <div className="staff-count-row" key={item.id}>
                     <CountItemIdentity item={item} />
-                    <div
-                      className={`staff-readonly-count${line ? '' : ' not-counted'}`}
-                    >
-                      {value}
-                    </div>
+                    <SavedPlaces item={item} line={line} />
+                    <SavedCupGap item={item} line={line} />
                     {line?.notes && (
                       <p className="staff-readonly-item-note">
                         <span className="sr-only">
@@ -403,12 +453,17 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     fillStatus: '',
   });
   const { values, fillState, fillStatus } = countDraft;
+  const [storage, setStorage] = useState<CountDraft>({});
+  const { step, setStep, goTo, goToNext, goOnWithReturn, listTopRef } =
+    useCountSteps(phase, sheet?.items ?? []);
   // Per-item notes, keyed by inventory item id — the same shape as `values`,
   // so one item's note travels with its count.
   const [itemNotes, setItemNotes] = useState<CountDraft>({});
   const [fieldErrors, setFieldErrors] = useState<CountFieldErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [recordingAnother, setRecordingAnother] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+  const [savedMessage, setSavedMessage] = useState('');
   // An unfinished count from this device, continued on this page.
   const [resumedAt, setResumedAt] = useState<string | null>(null);
   // One that waits, because another count was saved after it was started.
@@ -417,12 +472,14 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   );
   const [expiredDate, setExpiredDate] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmingMissing, setConfirmingMissing] = useState(false);
   const [canStoreDraft, setCanStoreDraft] = useState(true);
   const saveId = useSaveId();
+  // An item id for the counter, and `<id>:storage` for the storage.
   const sentItemIds = useRef(new Set<string>());
-  // Entries of a day that is over. They are kept on screen, but not stored,
-  // until staff change or submit them for the day that is open now.
-  const endedDayEntries = useRef<unknown[]>([]);
+  // The day on the page when the numbers were typed, once another day is open.
+  // It stays until staff submit them or start again.
+  const [typedFor, setTypedFor] = useState<string | null>(null);
   const screenRef = useRef<HTMLElement>(null);
   // Only after an action whose button is gone when the window closes.
   const returnFocusRef = useRef<HTMLElement>(null);
@@ -440,6 +497,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
         // The page can load again for another person: start from nothing.
         clearForm(nextStaff);
         setRecordingAnother(false);
+        setJustSaved(false);
         setExpiredDate(null);
         const decision = decideCountDraft(readCountDraft(phase), nextSheet);
         setWaitingDraft(decision.action === 'ask' ? decision.draft : null);
@@ -464,12 +522,41 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     };
   }, [phase, loadVersion, signedInStaffMemberId]);
 
-  const lines = useMemo(
-    () => (sheet ? toCountLines(sheet.items, values, itemNotes) : []),
+  const countLines = useMemo(
+    () =>
+      sheet ? toCountLines(sheet.items, values, storage, itemNotes) : [],
     // itemNotes belongs here: without it a note typed after the count is
     // entered never reaches the memoised lines, and the submit silently posts
     // notes: null.
-    [sheet, values, itemNotes],
+    [sheet, values, storage, itemNotes],
+  );
+  const isEditing =
+    !loading &&
+    loadError === '' &&
+    sheet !== null &&
+    sheet.businessDay.isOpen &&
+    waitingDraft === null &&
+    (sheet.submittedCount === null || recordingAnother);
+  const corrected = recordingAnother ? (sheet?.submittedCount ?? null) : null;
+  const correctedLines = useMemo(
+    () =>
+      new Map(corrected?.lines.map((line) => [line.inventoryItemId, line])),
+    [corrected],
+  );
+  const [levelView, setLevelView] = useLevelView();
+  const cups = useCupChecks({
+    phase,
+    sheet,
+    step,
+    values,
+    storage,
+    correctedLines,
+    enabled: isEditing,
+  });
+  const lines = cups.addReasons(countLines);
+  const missing = useMemo(
+    () => findMissing({ items: sheet?.items ?? [], values, storage, corrected }),
+    [sheet, values, storage, corrected],
   );
   const countGroups = useMemo(
     () => (sheet ? toCountGroups(sheet.items) : []),
@@ -491,6 +578,9 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
         line.quantity !== null
       ) {
         sources[item.id] = String(line.quantity);
+        if (item.openOneMeasured && line.openLevel) {
+          sources[openKey(item.id)] = line.openLevel;
+        }
       } else if (
         item.countMethod === CountMethod.LEVEL &&
         line.level !== null
@@ -500,15 +590,25 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     }
     return sources;
   }, [lastClosingCount, sheet]);
-  const canSubmit = Boolean(submittedBy) && lines.length > 0 && !isSubmitting;
+  const canSubmit = Boolean(submittedBy) && lines.length > 0;
 
   function isFillable(itemId: string, draft = countDraft): boolean {
     const value = draft.values[itemId];
     return (
+      sheet?.items.find(({ id }) => id === itemId)?.reconciled === false &&
       closingSourceValues[itemId] !== undefined &&
       (value === undefined || value === '') &&
       draft.fillState[itemId] !== 'touched'
     );
+  }
+
+  /** The full ones, and the open one unless staff already answered it. */
+  function closingValues(itemId: string, typed: CountDraft): CountDraft {
+    const open = closingSourceValues[openKey(itemId)];
+    return {
+      [itemId]: closingSourceValues[itemId]!,
+      ...(open && !typed[openKey(itemId)] ? { [openKey(itemId)]: open } : {}),
+    };
   }
 
   function fillAllFromLastClosing() {
@@ -520,7 +620,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
 
       for (const item of sheet?.items ?? []) {
         if (!isFillable(item.id, current)) continue;
-        nextValues[item.id] = closingSourceValues[item.id]!;
+        Object.assign(nextValues, closingValues(item.id, current.values));
         nextFillState[item.id] = 'filled';
         filledCount += 1;
       }
@@ -531,7 +631,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
         fillState: nextFillState,
         fillStatus:
           filledCount === 0
-            ? 'No empty fields to fill.'
+            ? 'Nothing more to fill.'
             : `Filled ${filledCount} ${filledCount === 1 ? 'item' : 'items'} from the closing count of ${sourceDate}.`,
       };
     });
@@ -544,7 +644,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       return {
         values: {
           ...current.values,
-          [item.id]: closingSourceValues[item.id]!,
+          ...closingValues(item.id, current.values),
         },
         fillState: { ...current.fillState, [item.id]: 'filled' },
         fillStatus: `Filled ${item.name} from the closing count of ${formatBusinessDate(lastClosingCount.businessDate)}.`,
@@ -557,6 +657,17 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       ...current,
       values: { ...current.values, [itemId]: value },
       fillState: { ...current.fillState, [itemId]: 'touched' },
+    }));
+  }
+
+  function changeOpenLevel(itemId: string, level: StockLevel) {
+    setCountDraft((current) => ({
+      ...current,
+      values: { ...current.values, [openKey(itemId)]: level },
+      fillState:
+        current.fillState[itemId] === 'filled'
+          ? { ...current.fillState, [itemId]: 'touched' }
+          : current.fillState,
     }));
   }
 
@@ -582,36 +693,38 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       fillState: draft.fillState,
       fillStatus: '',
     });
+    setStorage(draft.storage);
+    setStep(draft.step);
     setItemNotes(draft.itemNotes);
+    cups.restore(draft.cups);
+    setTypedFor(draft.typedFor);
     saveId.restore(draft.saveId);
     sentItemIds.current = new Set(draft.sentItemIds);
     setResumedAt(draft.changedAt);
   }
 
-  const isEditing =
-    !loading &&
-    loadError === '' &&
-    sheet !== null &&
-    sheet.businessDay.isOpen &&
-    waitingDraft === null &&
-    (sheet.submittedCount === null || recordingAnother);
+  const packItems = (sheet?.items ?? [])
+    .filter(isStoredByPack)
+    .map(({ id }) => id);
 
   function storeDraft() {
     if (!isEditing || sheet.businessDay.businessDate === null) return;
     const hasEntries =
       saveId.pending() !== null ||
       notes.trim() !== '' ||
-      Object.values(values).some((value) => value !== '');
-    const isUnchanged = [values, notes, itemNotes].every(
-      (entry, index) => entry === endedDayEntries.current[index],
-    );
-    if (!hasEntries || isUnchanged) {
+      cups.hasAnswers ||
+      [values, storage].some((entries) =>
+        Object.values(entries).some((value) => value !== ''),
+      );
+    if (!hasEntries) {
       clearCountDraft(phase);
+      setTypedFor(null);
       return;
     }
     setCanStoreDraft(
       writeCountDraft(phase, {
         businessDate: sheet.businessDay.businessDate,
+        typedFor,
         correctsStockCountId: recordingAnother
           ? (sheet.submittedCount?.id ?? null)
           : null,
@@ -620,8 +733,12 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
         shiftLead,
         notes,
         values,
+        storage,
+        packItems,
+        step,
         fillState,
         itemNotes,
+        cups: cups.checks,
         saveId: saveId.pending(),
         sentItemIds: [...sentItemIds.current],
         changedAt: new Date().toISOString(),
@@ -635,12 +752,16 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     isEditing,
     sheet,
     recordingAnother,
+    typedFor,
     submittedBy,
     shiftLead,
     notes,
     values,
+    storage,
+    step,
     fillState,
     itemNotes,
+    cups.checks,
   ]);
 
   function continueWaitingDraft(draft: StoredCountDraft) {
@@ -671,15 +792,30 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     setResumedAt(null);
     saveId.renew();
     sentItemIds.current = new Set();
-    endedDayEntries.current = [];
+    setTypedFor(null);
     setSubmittedBy(
       defaultStaffSelection(availableStaff, signedInStaffMemberId),
     );
     setShiftLead('');
     setNotes('');
     setCountDraft({ values: {}, fillState: {}, fillStatus: '' });
+    setStorage({});
+    setStep('counter');
     setItemNotes({});
+    cups.clear();
     setFieldErrors({});
+  }
+
+  /** Shows a newly loaded sheet around the numbers that staff typed. */
+  function showSheet(current: CountSheet, shownDate: string | null) {
+    const typedDate = typedFor ?? shownDate;
+    if (current.businessDay.businessDate !== shownDate) cups.forgetExpected();
+    setTypedFor(
+      typedDate === current.businessDay.businessDate ? null : typedDate,
+    );
+    setSheet(current);
+    setStorage((typed) => keepSameStorageUnit(typed, current.items, packItems));
+    setRecordingAnother(current.submittedCount !== null);
   }
 
   // Staff changed the sheet after a try that was in fact saved. Keep what they
@@ -699,12 +835,34 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       return;
     }
     saveId.renew();
-    if (current.businessDay.businessDate !== countedDate) {
-      endedDayEntries.current = [values, notes, itemNotes];
-    }
-    setSheet(current);
-    setRecordingAnother(current.submittedCount !== null);
+    showSheet(current, countedDate);
     setFieldErrors({ lines: savedTryMessage(current, savedId, countedDate) });
+  }
+
+  // Nothing was saved. Show the sheet of the day that is open now, with what
+  // staff typed, so that they decide whether it belongs to that day.
+  async function continueOnOtherDay(
+    refusal: string,
+    countedDate: string | null,
+  ) {
+    // The refused save stays with its day. The next submit is a new one.
+    saveId.renew();
+    let current: CountSheet;
+    try {
+      current = await loadCountSheet(phase);
+    } catch {
+      storeDraft();
+      setFieldErrors({
+        lines: `This was not saved. ${refusal} That day could not be loaded. Your entries are still here. Submit again to load it.`,
+      });
+      return;
+    }
+    showSheet(current, countedDate);
+    setFieldErrors({
+      lines: current.businessDay.isOpen
+        ? `This was not saved. The open day is now ${formatDate(current.businessDay.businessDate!)}.`
+        : 'This was not saved. The business day has closed.',
+    });
   }
 
   function savedTryMessage(
@@ -727,16 +885,28 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       const item = sheetItems.get(line.inventoryItemId);
       return item ? itemSelectLabel(item) : line.itemName;
     };
-    const typed = new Set(lines.map((line) => line.inventoryItemId));
+    const isLevelItem = (id: string) =>
+      sheetItems.get(id)?.countMethod === CountMethod.LEVEL;
+    const typed = new Set(lines.flatMap(answersOf));
     const message: string[] = [];
     if (newest.id === savedId) {
       message.push(
         'An earlier try was saved, without your latest changes. Submit again to correct it with the values shown here.',
       );
     } else {
-      const values = newest.lines
-        .filter((line) => typed.has(line.inventoryItemId))
-        .map((line) => `${itemLabel(line)}: ${countValueLabel(line)}`);
+      const values = newest.lines.flatMap((line) => {
+        const id = line.inventoryItemId;
+        const saved = [
+          (typed.has(id) || typed.has(openKey(id))) &&
+            counterLabel(line, sheetItems.get(id)),
+          typed.has(`${id}:storage`) &&
+            line.storageQuarters !== null &&
+            storageLabel(line, sheetItems.get(id)),
+        ].filter(Boolean);
+        return saved.length > 0
+          ? [`${itemLabel(line)}: ${saved.join(' and ')}`]
+          : [];
+      });
       message.push(
         `An earlier try was saved, without your latest changes. ${newest.submittedByNameSnapshot} saved a newer count after it${values.length > 0 ? ` (${values.join(', ')})` : ''}.`,
         'Submit again only if your values should replace those.',
@@ -744,14 +914,23 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     }
     // An item left empty keeps its saved value, so a value that staff took out
     // after an earlier try would come back without a word.
-    const cleared = newest.lines.filter(
-      (line) =>
-        sentItemIds.current.has(line.inventoryItemId) &&
-        !typed.has(line.inventoryItemId),
-    );
+    const cleared = newest.lines.flatMap((line) => {
+      const isCleared = (answer: string) =>
+        sentItemIds.current.has(answer) && !typed.has(answer);
+      const id = line.inventoryItemId;
+      return [
+        ...(isCleared(id) ? [itemLabel(line)] : []),
+        ...(isCleared(openKey(id)) ? [`${itemLabel(line)} (open one)`] : []),
+        ...(isCleared(`${id}:storage`)
+          ? [
+              `${itemLabel(line)} (${isLevelItem(id) ? 'unopened' : 'storage'})`,
+            ]
+          : []),
+      ];
+    });
     if (cleared.length > 0) {
       message.push(
-        `Enter the right count for ${cleared.map(itemLabel).join(', ')}: an empty item keeps its saved value.`,
+        `Enter the right count for ${cleared.join(', ')}: an empty item keeps its saved value.`,
       );
     }
     return message.join(' ');
@@ -767,14 +946,17 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     }
     if (lines.length === 0) {
       nextErrors.lines = 'Count at least one item before submitting.';
-    } else if (
-      lines.some(
-        (line) =>
-          line.quantity !== undefined &&
-          (!Number.isInteger(line.quantity) || line.quantity < 0),
-      )
-    ) {
-      nextErrors.lines = 'Quantities must be whole numbers at or above zero.';
+    } else {
+      const wrong = findWrongAnswer(
+        step === 'counter' ? ['counter', 'storage'] : ['storage', 'counter'],
+        sheet.items,
+        { counter: values, storage },
+        corrected,
+      );
+      if (wrong) {
+        nextErrors.answer = wrong;
+        goTo(wrong.step, wrong.itemId);
+      }
     }
     if (notes.trim().length > NOTES_MAX_LENGTH) {
       nextErrors.notes = `Notes must not exceed ${NOTES_MAX_LENGTH} characters.`;
@@ -788,32 +970,64 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     }
     setFieldErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
+    let gaps = cups.gapsWithoutReason;
+    if (cups.isWaiting()) {
+      setIsSubmitting(true);
+      gaps = await cups.settle();
+      setIsSubmitting(false);
+    }
+    if (
+      missing.counter.length > 0 ||
+      missing.storage.length > 0 ||
+      gaps.length > 0
+    ) {
+      setConfirmingMissing(true);
+      return;
+    }
+    void save();
+  }
 
+  async function save() {
+    if (!sheet) return;
+    setConfirmingMissing(false);
     const isRetry = saveId.pending() !== null;
     setIsSubmitting(true);
     try {
       // Any earlier try may be the one that was saved, so remember them all.
       if (saveId.pending() === null) sentItemIds.current = new Set();
-      for (const line of lines) sentItemIds.current.add(line.inventoryItemId);
+      for (const answer of lines.flatMap(answersOf)) {
+        sentItemIds.current.add(answer);
+      }
       const clientGeneratedId = saveId.current();
-      endedDayEntries.current = [];
       // Before it is sent: a page that reloads now can still retry it safely.
       storeDraft();
-      const submitted = await submitStockCount({
-        clientGeneratedId,
-        phase,
-        submittedByStaffMemberId: submittedBy,
-        shiftLeadStaffMemberId: shiftLead || null,
-        notes: notes.trim() || null,
-        // "Record another count" corrects the count that was on screen, so the
-        // back office can label it a correction rather than a second count.
-        correctsStockCountId: recordingAnother
-          ? (sheet.submittedCount?.id ?? null)
-          : null,
-        lines,
+      const send = (sent: SubmitStockCountLineInput[]) =>
+        submitStockCount({
+          clientGeneratedId,
+          businessDate: sheet.businessDay.businessDate ?? undefined,
+          phase,
+          submittedByStaffMemberId: submittedBy,
+          shiftLeadStaffMemberId: shiftLead || null,
+          notes: notes.trim() || null,
+          // "Record another count" corrects the count that was on screen, so the
+          // back office can label it a correction rather than a second count.
+          correctsStockCountId: recordingAnother
+            ? (sheet.submittedCount?.id ?? null)
+            : null,
+          lines: sent,
+        });
+      const submitted = await send(lines).catch((error: unknown) => {
+        const hasReasons = lines.some((line) => line.gapReason !== undefined);
+        if (!isServerOlder(error) || !hasReasons || countLines.length === 0) {
+          throw error;
+        }
+        // It does not know the reasons yet. The count matters more.
+        return send(countLines);
       });
+      setSavedMessage(cups.savedMessage(submitted, lines));
       setSheet({ ...sheet, submittedCount: submitted });
       setRecordingAnother(false);
+      setJustSaved(true);
       resetDraft();
     } catch (error) {
       if (isAlreadySaved(error)) {
@@ -823,9 +1037,23 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
         );
         return;
       }
+      if (isOtherDayOpen(error)) {
+        await continueOnOtherDay(
+          error.message,
+          sheet.businessDay.businessDate,
+        );
+        return;
+      }
       if (isRefused(error) && !isRetry) {
         saveId.renew();
         storeDraft();
+      }
+      if (isServerOlder(error)) {
+        setFieldErrors({
+          lines:
+            'The system is being updated. Your count is kept. Try again soon.',
+        });
+        return;
       }
       setFieldErrors(
         countServerErrors(
@@ -861,6 +1089,11 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
 
   const submitted = !recordingAnother ? sheet.submittedCount : null;
   const countName = phase === 'open' ? 'opening' : 'closing';
+  // An older server does not send the time.
+  const countTime = corrected?.cutOffAt
+    ? formatDateTime(corrected.cutOffAt)
+    : null;
+  const countedByStaff = sheet.items.filter(({ reconciled }) => reconciled);
   const isEmptyOpening = phase === 'open' && sheet.items.length === 0;
   // Without a saved count to go back to, deleting means an empty form.
   const startsAgain = sheet.submittedCount === null;
@@ -868,6 +1101,32 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     returnFocusRef.current = null;
     setConfirmingDelete(true);
   };
+  const startAgainButton = (
+    <div className="staff-count-draft-actions">
+      <Button disabled={isSubmitting} onClick={askToDelete}>
+        {startsAgain ? 'Start again' : 'Delete unfinished count'}
+      </Button>
+    </div>
+  );
+  const answerError = (answerStep: CountStep, itemId: string) => {
+    const wrong = fieldErrors.answer;
+    return wrong && wrong.step === answerStep && wrong.itemId === itemId
+      ? wrong.message
+      : null;
+  };
+  const goToGap = (item: CountSheetItem) => {
+    cups.openReasons(item);
+    const target = cups.otherWithoutWords.includes(item)
+      ? cupGapWordsId
+      : cupGapReasonsId;
+    goTo(step, item.id, target(phase, item.id));
+  };
+  const otherStep: CountStep = step === 'counter' ? 'storage' : 'counter';
+  const hasLevelItems = sheet.items.some(
+    ({ countMethod }) => countMethod === CountMethod.LEVEL,
+  );
+  const asksLevel =
+    hasLevelItems || sheet.items.some(({ openOneMeasured }) => openOneMeasured);
 
   return (
     <main id="staff-main" className="staff-inventory-workspace">
@@ -939,11 +1198,15 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
             <ReadOnlyCount
               sheet={sheet}
               submitted={submitted}
+              justSaved={justSaved}
+              savedMessage={savedMessage}
               onRecordAnother={
                 waitingDraft
                   ? undefined
                   : () => {
                       resetDraft();
+                      setJustSaved(false);
+                      setSavedMessage('');
                       setRecordingAnother(true);
                     }
               }
@@ -954,6 +1217,8 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
             className="staff-inventory-panel"
             noValidate
             onSubmit={handleSubmit}
+            onMouseDownCapture={cups.ignoreQuickTap('form')}
+            onClickCapture={cups.ignoreQuickTap('form')}
           >
             {resumedAt && (
               <div className="staff-inventory-message staff-count-draft">
@@ -962,14 +1227,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   {formatDateTime(resumedAt)}. Check the values before you
                   submit.
                 </p>
-                <div className="staff-count-draft-actions">
-                  <Button
-                    disabled={isSubmitting}
-                    onClick={askToDelete}
-                  >
-                    {startsAgain ? 'Start again' : 'Delete unfinished count'}
-                  </Button>
-                </div>
+                {typedFor === null && startAgainButton}
               </div>
             )}
             {!canStoreDraft && (
@@ -978,14 +1236,20 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                 you leave or reload this page.
               </p>
             )}
-            {recordingAnother && (
+            {corrected && (
               <p className="staff-inventory-message">
                 This corrects the latest {countName} count. The values you
                 enter replace the saved ones. Items you leave empty keep their
-                saved count.
+                saved count.{' '}
+                <span>
+                  Enter what was there at{' '}
+                  {countTime ?? 'the time of that count'}: sales after that
+                  time are not part of this count.
+                </span>
               </p>
             )}
-            {phase === 'open' &&
+            {step === 'counter' &&
+              phase === 'open' &&
               (lastClosingCount ? (
                 <div className="staff-fill-source">
                   <div className="staff-fill-source-banner">
@@ -1005,6 +1269,11 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                       <span className="staff-fill-rule">
                         Fills only untouched empty fields. Values you entered are kept.
                       </span>
+                      {countedByStaff.length > 0 && (
+                        <span>
+                          Count these yourself: {itemNames(countedByStaff)}.
+                        </span>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -1012,7 +1281,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                       disabled={isSubmitting}
                       onClick={fillAllFromLastClosing}
                     >
-                      Fill all from last closing count
+                      Fill all except cups and lids
                     </button>
                   </div>
                   <p
@@ -1097,7 +1366,43 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                 </select>
               </Field>
             </div>
-            <div className="staff-count-groups">
+            <p className="sr-only" aria-live="polite">
+              {cups.announcement}
+            </p>
+            <CountStepBar
+              step={step}
+              missing={missing}
+              reasonsLeft={cups.gapsWithoutReason.length}
+              disabled={isSubmitting}
+              onStep={(value) => goTo(value, null)}
+              onNext={() =>
+                goToNext(missing, undefined, cups.gapsWithoutReason, goToGap)
+              }
+            />
+            <CountListTop
+              topRef={listTopRef}
+              note={cups.listNote}
+              disabled={isSubmitting}
+              onAskAgain={cups.askAgain}
+            >
+              {step === 'counter'
+                ? 'Count what is at the counter.'
+                : 'Count what is in storage.'}
+              {hasLevelItems &&
+                (step === 'counter'
+                  ? ' If an item has levels, choose how full the open one is.'
+                  : ' For unopened packs, count every one, also those at the counter.')}
+            </CountListTop>
+            {/* Below the steps, so that they stay in place without it. */}
+            {step === 'counter' && asksLevel && (
+              <LevelViewSwitch value={levelView} onChange={setLevelView} />
+            )}
+            <div
+              className="staff-count-groups"
+              onMouseDownCapture={cups.ignoreQuickTap('list')}
+              onClickCapture={cups.ignoreQuickTap('list')}
+              onClick={chooseWithoutScroll}
+            >
               {countGroups.map((group) => (
                 <section
                   className="staff-count-group"
@@ -1115,84 +1420,177 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                       const filled = fillState[item.id] === 'filled';
                       const fillable = isFillable(item.id);
                       const indicatorId = `${phase}-${item.id}-filled`;
-                      return (
-                <div className="staff-count-row" key={item.id}>
-                  <CountItemIdentity item={item} />
-                  <div className="staff-count-control">
-                    {item.countMethod === CountMethod.QUANTITY ? (
-                      <Field
-                        label={`Quantity for ${item.name}`}
-                        htmlFor={`${phase}-${item.id}`}
-                      >
-                        <input
-                          className="staff-quantity-input"
-                          id={`${phase}-${item.id}`}
-                          type="number"
-                          inputMode="numeric"
-                          min="0"
-                          step="1"
-                          value={values[item.id] ?? ''}
+                      const savedLine = correctedLines.get(item.id);
+                      // At the counter, storage cannot change. So the line is
+                      // either there from the start of the step or not at all.
+                      const hasLine =
+                        cups.isCompared(item) &&
+                        (step === 'storage' || !missing.storage.includes(item));
+                      const cupGap = hasLine && (
+                        <CupGap
+                          phase={phase}
+                          item={item}
+                          check={cups.checkOf(item)}
+                          listNote={cups.listNote}
                           disabled={isSubmitting}
-                          aria-describedby={filled ? indicatorId : undefined}
-                          onChange={(event) => {
-                            const next =
-                              Number(event.target.value) < 0
-                                ? '0'
-                                : event.target.value;
-                            changeCountValue(item.id, next);
-                            // Clearing the count clears its note too. Otherwise
-                            // the note field disables while still showing text
-                            // that the submit would silently drop, because an
-                            // uncounted item produces no line to carry it.
-                            if (next === '') {
-                              setItemNotes((current) => {
-                                if (!(item.id in current)) return current;
-                                const rest = { ...current };
-                                delete rest[item.id];
-                                return rest;
-                              });
-                            }
-                            setFieldErrors((current) => ({
-                              ...current,
-                              lines: undefined,
-                            }));
-                          }}
+                          onAnswer={(answer) => cups.answer(item, answer)}
+                          onShowReasons={(shows) => cups.showReasons(item, shows)}
+                          onChosen={() => cups.closeAfterChoice(item)}
                         />
-                      </Field>
+                      );
+                      if (step === 'storage') {
+                        return (
+                          <div
+                            className="staff-count-row"
+                            key={item.id}
+                            onKeyDown={(event) =>
+                              goOnWithReturn(event, missing, item.id)
+                            }
+                            {...cups.rowEvents(item)}
+                          >
+                            <CountItemIdentity item={item} />
+                            <StorageControl
+                              phase={phase}
+                              item={item}
+                              value={storage[item.id] ?? ''}
+                              savedLine={savedLine}
+                              error={answerError('storage', item.id)}
+                              disabled={isSubmitting}
+                              onChange={(value) => {
+                                setStorage((current) => ({
+                                  ...current,
+                                  [item.id]: value,
+                                }));
+                                setFieldErrors((current) => ({
+                                  ...current,
+                                  lines: undefined,
+                                  answer: undefined,
+                                }));
+                              }}
+                            />
+                            {cupGap}
+                          </div>
+                        );
+                      }
+                      const wrongCounter = answerError('counter', item.id);
+                      return (
+                <div
+                  className="staff-count-row"
+                  key={item.id}
+                  onKeyDown={(event) =>
+                    goOnWithReturn(event, missing, item.id)
+                  }
+                  {...cups.rowEvents(item)}
+                >
+                  <CountItemIdentity item={item} />
+                  <CountAnswer
+                    phase={phase}
+                    step="counter"
+                    itemId={item.id}
+                    error={wrongCounter}
+                  >
+                    {item.countMethod === CountMethod.QUANTITY ? (
+                      <div className="staff-count-amount">
+                        <Field
+                          label={`Quantity for ${itemSelectLabel(item)}`}
+                          htmlFor={`${phase}-${item.id}`}
+                        >
+                          <input
+                            className="staff-quantity-input"
+                            id={`${phase}-${item.id}`}
+                            type="number"
+                            inputMode="numeric"
+                            min="0"
+                            step="1"
+                            value={values[item.id] ?? ''}
+                            disabled={isSubmitting}
+                            aria-invalid={wrongCounter !== null}
+                            aria-describedby={
+                              wrongCounter !== null
+                                ? answerErrorId(phase, 'counter', item.id)
+                                : filled
+                                  ? indicatorId
+                                  : undefined
+                            }
+                            onChange={(event) => {
+                              const next =
+                                Number(event.target.value) < 0
+                                  ? '0'
+                                  : event.target.value;
+                              changeCountValue(item.id, next);
+                              // Clearing the count clears its note too. Otherwise
+                              // the note field disables while still showing text
+                              // that the submit would silently drop, because an
+                              // uncounted item produces no line to carry it.
+                              if (next === '') {
+                                setItemNotes((current) => {
+                                  if (!(item.id in current)) return current;
+                                  const rest = { ...current };
+                                  delete rest[item.id];
+                                  return rest;
+                                });
+                              }
+                              setFieldErrors((current) => ({
+                                ...current,
+                                lines: undefined,
+                                answer: undefined,
+                              }));
+                            }}
+                          />
+                        </Field>
+                        <span>
+                          {item.openOneMeasured
+                            ? `full ${unitWord(item.unit)} at the counter`
+                            : 'at the counter'}
+                        </span>
+                      </div>
                     ) : (
                       <fieldset
                         className="staff-level-fieldset"
                         aria-describedby={filled ? indicatorId : undefined}
                       >
                         <legend className="sr-only">
-                          Level for {item.name}
+                          Level for {itemSelectLabel(item)}
                         </legend>
-                        <div className="staff-level-options">
-                          {LEVEL_OPTIONS.map(([level, label]) => {
-                            const id = `${phase}-${item.id}-${level}`;
-                            return (
-                              <div className="staff-radio-option" key={level}>
-                                <input
-                                  id={id}
-                                  type="radio"
-                                  name={`${phase}-${item.id}`}
-                                  value={level}
-                                  checked={values[item.id] === level}
-                                  disabled={isSubmitting}
-                                  onChange={() => {
-                                    changeCountValue(item.id, level);
-                                    setFieldErrors((current) => ({
-                                      ...current,
-                                      lines: undefined,
-                                    }));
-                                  }}
-                                />
-                                <label htmlFor={id}>{label}</label>
-                              </div>
-                            );
-                          })}
-                        </div>
+                        <LevelChoice
+                          idPrefix={`${phase}-${item.id}`}
+                          view={levelView}
+                          value={values[item.id]}
+                          disabled={isSubmitting}
+                          onChange={(level) => {
+                            changeCountValue(item.id, level);
+                            setFieldErrors((current) => ({
+                              ...current,
+                              lines: undefined,
+                              answer: undefined,
+                            }));
+                          }}
+                        />
                       </fieldset>
+                    )}
+                    {item.countMethod === CountMethod.QUANTITY &&
+                      item.openOneMeasured && (
+                        <OpenOneControl
+                          phase={phase}
+                          itemId={item.id}
+                          name={itemSelectLabel(item)}
+                          unit={item.unit}
+                          value={values[openKey(item.id)]}
+                          disabled={isSubmitting}
+                          onChange={(level) => {
+                            changeOpenLevel(item.id, level);
+                            setFieldErrors((current) => ({
+                              ...current,
+                              lines: undefined,
+                              answer: undefined,
+                            }));
+                          }}
+                        />
+                      )}
+                    {savedLine && counterLabel(savedLine, item) !== '' && (
+                      <p className="staff-storage-last">
+                        Saved: <SavedCounter line={savedLine} item={item} />
+                      </p>
                     )}
                     {(filled || fillable) && (
                       <p className="staff-count-fill-row">
@@ -1209,7 +1607,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                           <button
                             type="button"
                             className="staff-inventory-button secondary staff-count-fill"
-                            aria-label={`Fill ${item.name} from last closing count`}
+                            aria-label={`Fill ${itemSelectLabel(item)} from last closing count`}
                             disabled={isSubmitting}
                             onClick={() => fillItemFromLastClosing(item)}
                           >
@@ -1218,9 +1616,9 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                         )}
                       </p>
                     )}
-                  </div>
+                  </CountAnswer>
                   <Field
-                    label={`Note for ${item.name}`}
+                    label={`Note for ${itemSelectLabel(item)}`}
                     htmlFor={`${phase}-${item.id}-note`}
                     optional
                   >
@@ -1247,10 +1645,12 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                         setFieldErrors((current) => ({
                           ...current,
                           lines: undefined,
+                          answer: undefined,
                         }));
                       }}
                     />
                   </Field>
+                  {cupGap}
                 </div>
                       );
                     })}
@@ -1258,10 +1658,33 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                 </section>
               ))}
             </div>
+            {step === 'counter' && (
+              <Button
+                className="staff-count-next-step"
+                kind={missing.storage.length > 0 ? 'primary' : 'secondary'}
+                disabled={isSubmitting}
+                onClick={() => goTo('storage', missing.storage[0]?.id ?? null)}
+              >
+                Go to 2. Storage
+              </Button>
+            )}
             {fieldErrors.lines && (
               <p className="staff-inventory-message error" role="alert">
                 {fieldErrors.lines}
               </p>
+            )}
+            {typedFor && (
+              <div className="staff-inventory-message error staff-count-draft">
+                <p>
+                  These numbers were typed for {formatDate(typedFor)}. Check
+                  that they are right for{' '}
+                  {formatDate(sheet.businessDay.businessDate!)} before
+                  you submit.
+                  {corrected &&
+                    ` They will correct the count that ${corrected.submittedByNameSnapshot} already saved.`}
+                </p>
+                {startAgainButton}
+              </div>
             )}
             <Field
               label="Notes"
@@ -1296,20 +1719,20 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                 }}
               />
               <p className="staff-count-notes-hint" id={`${phase}-notes-hint`}>
-                {`${notes.trim().length} of ${NOTES_MAX_LENGTH} characters. A submitted note cannot be edited — record a new count to correct it.`}
+                {`${notes.trim().length} of ${NOTES_MAX_LENGTH} characters. A submitted note cannot be edited. Record a new count to correct it.`}
               </p>
             </Field>
             <div className="staff-inventory-actions">
-              <button
-                className="staff-inventory-button primary"
+              <Button
+                kind="primary"
                 type="submit"
                 disabled={!canSubmit}
-                aria-busy={isSubmitting}
+                busy={isSubmitting}
               >
                 {isSubmitting
                   ? 'Submitting count…'
                   : `Submit ${phase === 'open' ? 'opening' : 'closing'} count`}
-              </button>
+              </Button>
               {!submittedBy && (
                 <span>Choose Submitted by to enable submission.</span>
               )}
@@ -1323,6 +1746,30 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
           </form>
         )}
       </section>
+      {confirmingMissing && (
+        <MissingAnswersDialog
+          missing={missing}
+          gapsWithoutReason={cups.gapsWithoutReason}
+          otherWithoutWords={cups.otherWithoutWords}
+          countedAt={countTime}
+          onGoBack={() => {
+            setConfirmingMissing(false);
+            if (missing.counter.length === 0 && missing.storage.length === 0) {
+              const withoutWords = cups.otherWithoutWords;
+              const item =
+                cups.gapsWithoutReason.find(
+                  (gap) => !withoutWords.includes(gap),
+                ) ?? withoutWords[0]!;
+              goToGap(item);
+              return;
+            }
+            const place = missing[step].length > 0 ? step : otherStep;
+            goTo(place, missing[place][0]!.id);
+          }}
+          onClose={() => setConfirmingMissing(false)}
+          onSubmit={() => void save()}
+        />
+      )}
       {confirmingDelete && (
         <Dialog
           role="alertdialog"
@@ -1360,141 +1807,15 @@ export function ClosingCountPage() {
   return <CountSheetPage phase="close" />;
 }
 
-export function RestockStatusPage() {
-  useDocumentTitle('Restock status');
-  const [result, setResult] = useState<RestockStatusResult | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadVersion, setLoadVersion] = useState(0);
-  const [loadError, setLoadError] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setLoadError('');
-    getRestockStatus()
-      .then((next) => {
-        if (!cancelled) setResult(next);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setLoadError('Restock status could not be loaded. Try again.');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [loadVersion]);
-
-  if (loading) {
-    return (
-      <main id="staff-main" className="staff-inventory-workspace">
-        <LoadingState />
-      </main>
-    );
-  }
-
-  if (loadError || !result) {
-    return (
-      <main id="staff-main" className="staff-inventory-workspace">
-        <StaffPageHeading title="Restock status" description="Review the most urgent items first." />
-        <LoadError
-          message={loadError}
-          retry={() => setLoadVersion((version) => version + 1)}
-        />
-      </main>
-    );
-  }
-
-  return (
-    <main id="staff-main" className="staff-inventory-workspace">
-      <section className="staff-inventory-screen" aria-labelledby="restock-title">
-        <StaffPageHeading
-          headingId="restock-title"
-          title="Restock status"
-          description="Review stock status from the latest count for this business day."
-        />
-        {!result.businessDay.isOpen ? (
-          <NoOpenDay />
-        ) : !result.hasCount ? (
-          <div className="staff-inventory-blocking" role="status">
-            <p>No count has been submitted for this day yet.</p>
-          </div>
-        ) : (
-          <>
-            <p className="staff-restock-source">
-              Using {result.selectedPhase === 'close' ? 'closing' : 'opening'}{' '}
-              count submitted at{' '}
-              {formatRecordedAt(result.selectedCountRecordedAt!)}
-            </p>
-            <div className="staff-inventory-table-wrap">
-              <table>
-                <caption>
-                  Restock status for{' '}
-                  {formatBusinessDate(result.businessDay.businessDate)}
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Item</th>
-                    <th scope="col">Counted</th>
-                    <th scope="col">Par</th>
-                    <th scope="col">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {result.rows.map((row) => (
-                    <tr key={row.inventoryItemId}>
-                      <td>
-                        <strong>{row.itemName}</strong>
-                        {row.critical && <small>Critical</small>}
-                      </td>
-                      <td className="staff-number-cell">
-                        {row.countMethod === CountMethod.LEVEL ? (
-                          <span className="staff-counted-level">
-                            <strong>{LEVEL_LABELS[row.level!]}</strong>
-                            <small>Level</small>
-                          </span>
-                        ) : (
-                          row.quantity
-                        )}
-                      </td>
-                      <td className="staff-number-cell">
-                        {row.countMethod === CountMethod.LEVEL
-                          ? row.parLevel === null
-                            ? '—'
-                            : LEVEL_LABELS[row.parLevel]
-                          : (row.par ?? '—')}
-                      </td>
-                      <td>
-                        <span
-                          className={`staff-restock-status ${row.status
-                            .toLowerCase()
-                            .replace('_', '-')}`}
-                        >
-                          {STATUS_LABELS[row.status]}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="staff-table-scroll-hint">
-              Swipe table sideways to compare all columns.
-            </p>
-          </>
-        )}
-      </section>
-    </main>
-  );
-}
+// App.tsx loads all staff inventory pages from this file.
+export { RestockStatusPage } from './RestockPage';
 
 interface MovementDraft {
   itemId: string;
   type: MovementType;
+  /** Packs when `byPack`, else one by one. */
   quantity: string;
+  byPack: boolean;
   recordedBy: string;
   reason: string;
 }
@@ -1503,6 +1824,7 @@ const EMPTY_MOVEMENT_DRAFT: MovementDraft = {
   itemId: '',
   type: MovementType.DELIVERY,
   quantity: '',
+  byPack: false,
   recordedBy: '',
   reason: '',
 };
@@ -1579,12 +1901,19 @@ export function StockMovementsPage() {
   const [staff, setStaff] = useState<InventoryStaffOption[]>([]);
   const [draft, setDraft] = useState<MovementDraft>(EMPTY_MOVEMENT_DRAFT);
   const saveId = useSaveId();
+  const typedFor = useTypedForDay(data?.businessDay.businessDate ?? null);
+  /** An answer is used only when no later one was asked for. */
+  const latestLoad = useRef(0);
   const [loading, setLoading] = useState(true);
   const [loadVersion, setLoadVersion] = useState(0);
   const [loadError, setLoadError] = useState('');
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
+  const [notSaved, setNotSaved] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [repeats, setRepeats] = useState<StockMovementListItem[] | null>(null);
+  // Set while an earlier try may have been saved without an answer.
+  const unconfirmed = useRef(false);
   const [correcting, setCorrecting] = useState<StockMovementListItem | null>(
     null,
   );
@@ -1593,6 +1922,7 @@ export function StockMovementsPage() {
   const listHeadingRef = useRef<HTMLHeadingElement>(null);
   // Only after a save: the button that opened the window is then gone.
   const returnFocusRef = useRef<HTMLElement>(null);
+  const recordButtonRef = useRef<HTMLButtonElement>(null);
   const signedInStaffMemberId = useSignedInStaffMemberId();
 
   useEffect(() => {
@@ -1625,23 +1955,44 @@ export function StockMovementsPage() {
     };
   }, [loadVersion]);
 
+  const draftItem = items.find(({ id }) => id === draft.itemId);
+  const pack = draft.byPack ? packOf(draftItem) : null;
+  const movementQuantity = Number(draft.quantity) * (pack?.packSize ?? 1);
+  const packText =
+    pack && packWords(Number(draft.quantity), pack.size, pack);
+  const movementReason = [packText, draft.reason.trim()]
+    .filter(Boolean)
+    .join(', ');
+  const enteredAmount = pack
+    ? enteredWords(Number(draft.quantity), pack.size, pack, draftItem)
+    : amountWords(movementQuantity, draftItem?.unit);
+
   function updateDraft(patch: Partial<MovementDraft>) {
-    setDraft((current) => ({ ...current, ...patch }));
+    const next = { ...draft, ...patch };
+    typedFor.typed(next);
+    setDraft(next);
     setFormError('');
     setNotice('');
+    setNotSaved(false);
+  }
+
+  /** Null when the list could not be loaded. */
+  async function reloadList(): Promise<StockMovementList | null> {
+    const load = ++latestLoad.current;
+    try {
+      const current = await listStockMovements();
+      if (load === latestLoad.current) setData(current);
+      return current;
+    } catch {
+      return null;
+    }
   }
 
   async function finishCorrection(
     outcome: CorrectionOutcome,
     movementId: string,
   ) {
-    let current: StockMovementList | null = null;
-    try {
-      current = await listStockMovements();
-      setData(current);
-    } catch {
-      // The message says that the list may be out of date.
-    }
+    const current = await reloadList();
     setCorrection(correctionResult(outcome, current, movementId));
     // A closed day has no list, so its heading is about to go.
     returnFocusRef.current =
@@ -1658,17 +2009,14 @@ export function StockMovementsPage() {
   }
 
   async function showSavedMovement(savedId: string | undefined) {
-    let current: StockMovementList;
-    try {
-      current = await listStockMovements();
-    } catch {
+    const current = await reloadList();
+    if (current === null) {
       setFormError(
         'An earlier try was saved, but the list could not be loaded. Your latest changes were not saved. Record again to load the list.',
       );
       return;
     }
     saveId.renew();
-    setData(current);
     setFormError(savedMovementMessage(current, savedId));
   }
 
@@ -1693,39 +2041,101 @@ export function StockMovementsPage() {
       return;
     }
     if (draft.quantity === '') {
-      setFormError('Enter a quantity and try again.');
+      setFormError(
+        pack ? 'Enter 1 or more.' : 'Enter the total amount and try again.',
+      );
       return;
     }
     const quantity = Number(draft.quantity);
     if (!Number.isInteger(quantity) || quantity < 0) {
-      setFormError('Quantity must be a whole number at or above zero.');
+      setFormError('The total amount must be a whole number, zero or more.');
       return;
     }
 
+    if (pack && quantity === 0) {
+      setFormError('Enter 1 or more.');
+      return;
+    }
+    if (movementQuantity > largestMovementAmount(pack?.baseUnit)) {
+      setFormError('This is too large. Check the number.');
+      return;
+    }
+    if (movementReason.length > LONGEST_REASON) {
+      setFormError('Make the reason shorter.');
+      return;
+    }
+
+    await recordMovement([]);
+  }
+
+  async function recordMovement(seenDeliveryIds: string[]) {
     setCorrection(null);
+    setFormError('');
+    setNotSaved(false);
     setIsSubmitting(true);
     try {
       const movement = await createStockMovement({
         clientGeneratedId: saveId.current(),
         inventoryItemId: draft.itemId,
         type: draft.type,
-        quantity,
+        quantity: movementQuantity,
+        ...(pack ? { baseUnit: pack.baseUnit } : {}),
         recordedByStaffMemberId: draft.recordedBy || null,
-        reason: draft.reason.trim() || null,
+        reason: movementReason || null,
+        seenDeliveryIds,
+        businessDate: typedFor.current(),
       });
       // After a lost reply, the list can already show this entry.
       setData((current) =>
         current === null ||
+        // A retry can return an entry of an earlier day.
+        current.businessDay.businessDate !== movement.businessDate ||
         current.movements.some(({ id }) => id === movement.id)
           ? current
           : { ...current, movements: [movement, ...current.movements] },
       );
       saveId.renew();
+      typedFor.forget();
+      unconfirmed.current = false;
+      setRepeats(null);
       setDraft(EMPTY_MOVEMENT_DRAFT);
       setNotice('Movement recorded. The form is ready for another entry.');
+      // An older list can still be on its way, without this entry.
+      void reloadList();
     } catch (error) {
       if (isAlreadySaved(error)) {
+        unconfirmed.current = false;
         await showSavedMovement(error.savedId);
+        setRepeats(null);
+        return;
+      }
+      if (error instanceof InventoryApiError && error.repeats) {
+        unconfirmed.current = false;
+        if (repeats) {
+          setFormError(
+            'Another delivery was just recorded. Check the list again.',
+          );
+        }
+        setRepeats(error.repeats);
+        return;
+      }
+      if (isOtherDayOpen(error)) {
+        typedFor.remember(error.openBusinessDate);
+        unconfirmed.current = false;
+        await reloadList();
+        setRepeats(null);
+        setFormError(`This was not saved. ${error.message}`);
+        return;
+      }
+      if (isRefused(error)) setRepeats(null);
+      else unconfirmed.current = true;
+      if (error instanceof InventoryApiError && error.status === 400) {
+        setFormError(
+          outOfDateMessage(error) ??
+            (error.message.startsWith('recordedByStaffMemberId')
+              ? 'This was not saved. The staff member may be switched off. Choose another name and save again.'
+              : 'This was not saved. The item may be switched off. Choose another item and save again.'),
+        );
         return;
       }
       setFormError(
@@ -1736,6 +2146,24 @@ export function StockMovementsPage() {
       );
     } finally {
       setIsSubmitting(false);
+    }
+  }
+
+  async function doNotSave() {
+    const mayBeSaved = unconfirmed.current;
+    setRepeats(null);
+    setFormError(
+      mayBeSaved
+        ? 'We do not know if this delivery was saved. Look for it in the list below before you record it again.'
+        : '',
+    );
+    setNotSaved(!mayBeSaved);
+    const loading = reloadList();
+    const load = latestLoad.current;
+    if ((await loading) === null && load === latestLoad.current) {
+      setFormError(
+        'The list could not be loaded again, so it may be out of date. Reload this page before you record this delivery again.',
+      );
     }
   }
 
@@ -1794,7 +2222,7 @@ export function StockMovementsPage() {
               onSubmit={handleSubmit}
             >
               <p className="staff-permanence-warning">
-                Check the item, type and quantity before recording. You can
+                Check the item, type and amount before recording. You can
                 fix an entry until the business day closes.
               </p>
               <div className="staff-movement-form">
@@ -1804,7 +2232,17 @@ export function StockMovementsPage() {
                     required
                     value={draft.itemId}
                     disabled={isSubmitting}
-                    onChange={(event) => updateDraft({ itemId: event.target.value })}
+                    onChange={(event) => {
+                      const nextItem = items.find(
+                        ({ id }) => id === event.target.value,
+                      );
+                      updateDraft({
+                        itemId: event.target.value,
+                        byPack: packOf(nextItem) !== null,
+                        // 2 cases of one item are not 2 of the next.
+                        ...(pack || packOf(nextItem) ? { quantity: '' } : {}),
+                      });
+                    }}
                   >
                     <option value="">Select item</option>
                     {items.map((item) => (
@@ -1841,22 +2279,14 @@ export function StockMovementsPage() {
                     })}
                   </div>
                 </fieldset>
-                <Field label="Quantity" htmlFor="movement-quantity">
-                  <input
-                    id="movement-quantity"
-                    type="number"
-                    inputMode="numeric"
-                    min="0"
-                    step="1"
-                    required
-                    placeholder="Whole units"
-                    value={draft.quantity}
-                    disabled={isSubmitting}
-                    onChange={(event) =>
-                      updateDraft({ quantity: event.target.value })
-                    }
-                  />
-                </Field>
+                <MovementAmountFields
+                  item={draftItem}
+                  byPack={draft.byPack}
+                  value={draft.quantity}
+                  disabled={isSubmitting}
+                  onByPack={(byPack) => updateDraft({ byPack, quantity: '' })}
+                  onChange={(quantity) => updateDraft({ quantity })}
+                />
                 <Field label="Recorded by" htmlFor="movement-recorded-by" optional>
                   <select
                     id="movement-recorded-by"
@@ -1890,13 +2320,14 @@ export function StockMovementsPage() {
                 <button
                   className="staff-inventory-button primary"
                   type="submit"
+                  ref={recordButtonRef}
                   disabled={isSubmitting}
                   aria-busy={isSubmitting}
                 >
                   {isSubmitting ? 'Recording movement…' : 'Record movement'}
                 </button>
               </div>
-              {formError && (
+              {formError && repeats === null && (
                 <p className="staff-inventory-message error" role="alert">
                   {formError}
                 </p>
@@ -1906,6 +2337,7 @@ export function StockMovementsPage() {
                   {notice}
                 </p>
               )}
+              {notSaved && <NotSavedMessage />}
             </form>
             <section
               className="staff-movement-table-section"
@@ -1956,7 +2388,16 @@ export function StockMovementsPage() {
                             </td>
                             <td>{MOVEMENT_LABELS[movement.type]}</td>
                             <td className="staff-number-cell">
-                              {movement.quantity}
+                              {movement.baseUnit
+                                ? savedAmountWords(
+                                    movement.quantity,
+                                    movement.baseUnit,
+                                    items.find(
+                                      ({ id }) =>
+                                        id === movement.inventoryItemId,
+                                    ),
+                                  )
+                                : movement.quantity}
                             </td>
                             <td>{movement.reason || '—'}</td>
                             <td>{movement.recordedByNameSnapshot || '—'}</td>
@@ -1991,6 +2432,22 @@ export function StockMovementsPage() {
           </>
         )}
       </section>
+      {repeats && draftItem && (
+        <RepeatDeliveryDialog
+          itemLabel={itemSelectLabel(draftItem)}
+          item={draftItem}
+          entered={enteredAmount}
+          repeats={repeats}
+          error={formError}
+          saving={isSubmitting}
+          // Fields are off during a save, so the one that sent it lost focus.
+          returnFocusRef={recordButtonRef}
+          onCancel={() => void doNotSave()}
+          onSave={() =>
+            void recordMovement(repeats.map(({ id }) => id))
+          }
+        />
+      )}
       {correcting && (
         <MovementCorrectionDialog
           movement={correcting}
@@ -2002,6 +2459,7 @@ export function StockMovementsPage() {
           )}
           movementLabel={entryItemLabel(correcting)}
           itemLabel={itemSelectLabel}
+          measuredItem={(itemId) => items.find(({ id }) => id === itemId)}
           returnFocusRef={returnFocusRef}
           onCancel={() => setCorrecting(null)}
           onDone={(outcome) => finishCorrection(outcome, correcting.id)}

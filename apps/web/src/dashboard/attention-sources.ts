@@ -1,0 +1,303 @@
+import {
+  type CashAlert,
+  type CupsAlert,
+  type CupsAlertDay,
+  type JournalAlert,
+  type PaydayAlert,
+  type RestockStatusResult,
+  type RestockStatusRow,
+  SALARY_ALERT_DAYS,
+  type SalaryAlert,
+} from '@coffee-shop/shared';
+import { getBuyList } from '../inventory/api';
+import {
+  itemName,
+  OLD_COUNT_WORDS,
+  oldCount,
+  restockLists,
+} from '../inventory/restock-lists';
+import { shopDate } from '../reporting/format';
+import { formatDayAndMonth, formatMoney } from '../ui/format';
+import {
+  getCashAlert,
+  getCupsAlert,
+  getJournalAlert,
+  getPaydayAlert,
+  getSalaryAlert,
+} from './api';
+
+export interface AttentionItem {
+  lines: string[];
+  to: string;
+  /** What the link opens, in a few words. */
+  action: string;
+}
+
+export interface AttentionSource {
+  id: string;
+  label: string;
+  /** Completes "Could not check …". */
+  subject: string;
+  /** Names it in the list of what was checked. */
+  checked: string;
+  /** Resolves to null when there is nothing to report. */
+  check: () => Promise<AttentionItem | null>;
+}
+
+const MAX_SALARY_DAYS = 5;
+const MAX_CUP_LINES = 5;
+const MAX_BUY_NAMES = 5;
+
+function differenceWords(shortCents: number, overCents: number): string {
+  return [
+    shortCents > 0 && `${formatMoney(shortCents)} short`,
+    overCents > 0 && `${formatMoney(overCents)} over`,
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+function daysBetween(from: string, to: string): number {
+  return (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
+}
+
+export function cashItem({
+  lastClosedDay,
+  recentDays,
+}: CashAlert): AttentionItem | null {
+  if (!lastClosedDay || !recentDays) return null;
+  const variance = lastClosedDay.varianceCents ?? 0;
+  const lastDay = differenceWords(-variance, variance);
+  const { from, to } = recentDays;
+  const allDays = differenceWords(recentDays.shortCents, recentDays.overCents);
+  const lines = [
+    lastDay && `${formatDayAndMonth(lastClosedDay.businessDate)}: ${lastDay}`,
+    ...recentDays.uncountedDates.map(
+      (date) => `${formatDayAndMonth(date)}: cash was not counted`,
+    ),
+    allDays &&
+      `${daysBetween(from, to)} days to ${formatDayAndMonth(to)}: ${allDays}`,
+  ].filter(Boolean);
+  return lines.length > 0
+    ? { lines, to: `/reports?from=${from}&to=${to}`, action: 'Open report' }
+    : null;
+}
+
+const itemCount = (count: number) =>
+  count === 1 ? '1 item' : `${count} items`;
+
+function cupLines(day: CupsAlertDay) {
+  const { businessDate, withoutNumber } = day;
+  const date = formatDayAndMonth(businessDate);
+  const line = (order: number, words: string, difference = 0) => ({
+    businessDate,
+    order,
+    difference,
+    words,
+  });
+  const lines = day.items.map(({ itemName: name, size, phase, state, gapQty }) => {
+    const item = size ? `${name} ${size}` : name;
+    if (gapQty === null) {
+      const counted = state === 'HALF_COUNTED' ? 'half counted' : 'not counted';
+      return line(3, `${item}: ${counted} on ${date}`);
+    }
+    const difference = Math.abs(gapQty);
+    const [order, direction] = gapQty < 0 ? [1, 'short'] : [2, 'over'];
+    const when = phase === 'open' ? `at opening on ${date}` : `on ${date}`;
+    return line(order, `${item}: ${difference} ${direction} ${when}`, difference);
+  });
+  if (withoutNumber > 0) {
+    lines.push(
+      line(4, `${date}: ${itemCount(withoutNumber)} cannot be checked yet`),
+    );
+  }
+  return lines;
+}
+
+/** One line for all days without a count, so that they never hide a shortage. */
+function uncountedLines(days: CupsAlertDay[]) {
+  const uncounted = days
+    .filter((day) => day.uncounted)
+    .sort((left, right) => right.businessDate.localeCompare(left.businessDate));
+  const [last] = uncounted;
+  if (!last) return [];
+  const { businessDate } = last;
+  const date = formatDayAndMonth(businessDate);
+  // A day without any count has no closing count either.
+  const when = uncounted.some((day) => day.uncounted === 'CLOSING')
+    ? ' at closing'
+    : '';
+  const words =
+    uncounted.length === 1
+      ? `${date}: cups were not counted${when}`
+      : `Cups were not counted${when} on ${uncounted.length} days, last on ${date}`;
+  return [{ businessDate, order: 0, difference: 0, words }];
+}
+
+/**
+ * Days without a count first, then the largest shortage. The link opens the day
+ * of the first gap: the report of a day without a count has none to show. That
+ * gap is always one of the first two lines.
+ */
+export function cupsItem({ days }: CupsAlert): AttentionItem | null {
+  const lines = [...uncountedLines(days), ...days.flatMap(cupLines)].sort(
+    (left, right) =>
+      left.order - right.order ||
+      right.difference - left.difference ||
+      right.businessDate.localeCompare(left.businessDate),
+  );
+  const [first] = lines;
+  if (!first) return null;
+  const { businessDate } = lines.find(({ difference }) => difference) ?? first;
+  const more = lines.length - MAX_CUP_LINES;
+  return {
+    lines: [
+      ...lines.slice(0, MAX_CUP_LINES).map(({ words }) => words),
+      ...(more > 0 ? [`and ${more} more`] : []),
+    ],
+    to: `/reports/daily-inventory?date=${businessDate}`,
+    action: `Open ${formatDayAndMonth(businessDate)}`,
+  };
+}
+
+/** Up to five names in all, what ran out on its own line. */
+function buyLines(rows: RestockStatusRow[]): string[] {
+  const urgent = rows.filter(({ buy }) => buy?.status === 'URGENT');
+  const others = rows.filter((row) => !urgent.includes(row));
+  const named = (items: RestockStatusRow[], room: number) => {
+    const names = items.slice(0, room).map(itemName);
+    const more = items.length - names.length;
+    if (names.length === 0) return more > 0 ? `${more} more to buy, not urgent` : '';
+    return [...names, ...(more > 0 ? [`and ${more} more`] : [])].join(', ');
+  };
+  const urgentNames = named(urgent, MAX_BUY_NAMES);
+  return [
+    urgentNames && `Urgent: ${urgentNames}`,
+    named(others, Math.max(0, MAX_BUY_NAMES - urgent.length)),
+  ].filter(Boolean);
+}
+
+export function buyItem(
+  result: RestockStatusResult,
+  today = shopDate(),
+): AttentionItem | null {
+  const link = { to: '/buy-list', action: 'Buy list' };
+  if (!result.hasCount) {
+    return { lines: ['No stock count has been saved yet'], ...link };
+  }
+  const { buy, unknown } = restockLists(result.rows);
+  const old = oldCount(result, today);
+  const oldWords =
+    old &&
+    (old.all ? old.words : `${itemCount(old.rows.length)} ${OLD_COUNT_WORDS}`);
+  const lines = [
+    ...(oldWords ? [oldWords] : []),
+    ...buyLines(buy),
+    ...(unknown.length > 0
+      ? [`Cannot tell yet for ${itemCount(unknown.length)}`]
+      : []),
+  ];
+  return lines.length > 0 ? { lines, ...link } : null;
+}
+
+export function paydayItem({ payday }: PaydayAlert): AttentionItem | null {
+  if (!payday) return null;
+  const when =
+    payday.daysAway === 0
+      ? 'today'
+      : payday.daysAway === 1
+        ? 'tomorrow'
+        : `in ${payday.daysAway} days`;
+  return {
+    lines: [`${formatDayAndMonth(payday.date)}, ${when}`],
+    to: `/compensation?day=${payday.date}`,
+    action: 'Open Compensation',
+  };
+}
+
+export function salaryItem({ days }: SalaryAlert): AttentionItem | null {
+  const [oldest] = days;
+  if (!oldest) return null;
+  const lines = days.slice(0, MAX_SALARY_DAYS).map(({ businessDate, staff }) => {
+    const names = staff.map(({ displayName, isActive }) =>
+      isActive ? displayName : `${displayName} (No longer active)`,
+    );
+    return `${formatDayAndMonth(businessDate)}: no salary recorded${
+      names.length > 0 ? ` for ${names.join(', ')}` : ''
+    }`;
+  });
+  const more = days.length - lines.length;
+  if (more > 0) {
+    lines.push(
+      `${more} more ${more === 1 ? 'day' : 'days'} with no salary recorded`,
+    );
+  }
+  return {
+    lines,
+    to: `/compensation?day=${oldest.businessDate}`,
+    action: 'Record salary',
+  };
+}
+
+export function journalItem({ ledgers }: JournalAlert): AttentionItem | null {
+  const [first] = ledgers;
+  if (!first) return null;
+  return {
+    lines: ledgers.map(
+      (ledger) => `${ledger.name}: ${ledger.daysNotRecorded} days not recorded`,
+    ),
+    to: `/journal?ledger=${first.ledgerId}`,
+    action: 'Record deposits',
+  };
+}
+
+/** Most serious first. A new alert is one more entry here. */
+export const ATTENTION_SOURCES: readonly AttentionSource[] = [
+  {
+    id: 'cash',
+    label: 'Cash',
+    subject: 'cash',
+    checked: 'cash',
+    check: async () => cashItem(await getCashAlert()),
+  },
+  {
+    id: 'cups',
+    label: 'Cups and lids',
+    subject: 'cups and lids',
+    checked: 'cups and lids',
+    check: async () => cupsItem(await getCupsAlert()),
+  },
+  {
+    id: 'buy',
+    label: 'Buy',
+    subject: 'what to buy',
+    checked: 'stock',
+    check: async () => buyItem(await getBuyList()),
+  },
+  {
+    id: 'payday',
+    label: 'Payday',
+    subject: 'payday',
+    checked: 'payday',
+    check: async () => paydayItem(await getPaydayAlert()),
+  },
+  {
+    id: 'salary',
+    label: 'Salary',
+    subject: 'salary',
+    checked: `salary for the last ${SALARY_ALERT_DAYS} days`,
+    check: async () => salaryItem(await getSalaryAlert()),
+  },
+  {
+    id: 'journal',
+    label: 'Journal',
+    subject: 'the Journal',
+    checked: 'the Journal',
+    check: async () => journalItem(await getJournalAlert()),
+  },
+];
+
+export function checkedWords(sources: readonly AttentionSource[]): string {
+  const names = sources.map((source) => source.checked);
+  return `Checked: ${names.slice(0, -1).join(', ')}, and ${names.at(-1)}.`;
+}

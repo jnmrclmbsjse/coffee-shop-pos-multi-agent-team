@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { contrast } from './fixtures/contrast';
+import { choosePosScreen, openPosMenu } from './fixtures/pos-menu';
 import { shopToday } from './fixtures/reporting-seed';
 import {
   openOrderDay,
@@ -28,9 +29,7 @@ test.beforeAll(() => {
   openerId = seedOrderStaff(`QA iPad Opener ${RUN}`).id;
 });
 
-test.beforeEach(async ({ page }) => {
-  resetOrderWorld();
-  openOrderDay({ businessDate: shopToday(), openedByStaffMemberId: openerId });
+async function signIn(page: Page): Promise<void> {
   await page.goto('/staff/sign-in');
   await page.getByRole('button', { name: 'Use Username and Password' }).click();
   const username = page.locator('#staff-username');
@@ -40,6 +39,12 @@ test.beforeEach(async ({ page }) => {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Take order', level: 1 })).toBeVisible();
   await page.getByRole('button', { name: shop.categoryName }).tap();
+}
+
+test.beforeEach(async ({ page }) => {
+  resetOrderWorld();
+  openOrderDay({ businessDate: shopToday(), openedByStaffMemberId: openerId });
+  await signIn(page);
 });
 
 const order = (page: Page) => page.getByRole('complementary');
@@ -266,6 +271,119 @@ test('PaymentReplyLost_ThenCancel_ShowsTheOrderAsCompleted', async ({ page }) =>
   await expect(page.getByRole('alert')).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).tap();
   await expect(page.getByRole('dialog', { name: 'Order #1 completed' })).toBeVisible();
+});
+
+test('PaymentReplyLost_WithSplit_ShowsTheWholeWarning', async ({ page }) => {
+  await add(page, 0, '12oz');
+  await order(page).getByRole('button', { name: /^Charge ₱[1-9]/ }).tap();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('tab', { name: 'Split' }).tap();
+  await dialog.getByLabel('Cash portion').fill('49');
+  await expect(dialog.getByLabel('Online portion')).toHaveValue('50.00');
+  await page.route(
+    '**/complete',
+    async (route) => {
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  // Split is the tallest window, and this is its last field.
+  await dialog.getByLabel('Tip amount').scrollIntoViewIfNeeded();
+  await dialog.getByRole('button', { name: 'Complete split payment' }).tap();
+  const warning = dialog.getByRole('alert');
+  await expect(warning).toContainText('It will not charge twice.');
+  await expect(warning).toBeInViewport({ ratio: 1 });
+  await expectApart(warning, dialog.locator('.ui-dialog-actions'));
+
+  await dialog.getByRole('button', { name: 'Complete split payment' }).tap();
+  await expect(page.getByRole('dialog', { name: 'Order #1 completed' })).toBeVisible();
+  expect(readOrders()[0].payments).toEqual([
+    { method: 'CASH', amountCents: 4_900 },
+    { method: 'ONLINE', amountCents: 5_000 },
+  ]);
+});
+
+test('MaybePaid_AfterAnotherScreen_StaysUntilSignOut', async ({ page }) => {
+  await add(page, 0, '12oz');
+  await order(page).getByRole('button', { name: /^Charge ₱[1-9]/ }).tap();
+  await page.route('**/complete', (route) => route.abort(), { times: 1 });
+  await page.getByRole('button', { name: 'Complete cash payment' }).tap();
+  await expect(page.getByRole('alert')).toContainText('It will not charge twice.');
+  await page.route(/\/orders\/[0-9a-f-]{36}$/, (route) => route.abort(), { times: 1 });
+  await page.getByRole('button', { name: 'Cancel' }).tap();
+  const warning = page.getByText(
+    /^Order #1 of \w{3} \d{1,2} \w{3} may already be paid/,
+  );
+  await expect(warning).toBeVisible();
+
+  await choosePosScreen(page, 'Order History');
+  await expect(page).toHaveURL(/\/pos\/orders/);
+  await choosePosScreen(page, 'Take Order');
+  await expect(warning).toBeVisible();
+
+  const menu = await openPosMenu(page);
+  await menu.getByRole('button', { name: 'Sign out' }).tap();
+  await page
+    .getByRole('dialog', { name: 'Sign out of this session?' })
+    .getByRole('button', { name: 'Sign out' })
+    .tap();
+  await expect(page).toHaveURL(/\/staff\/sign-in/);
+  await signIn(page);
+  await expect(product(page, 0)).toBeVisible();
+  await expect(warning).toHaveCount(0);
+});
+
+for (const [name, viewport] of [
+  ['Sideways', { width: 1180, height: 734 }],
+  ['Upright', { width: 820, height: 1100 }],
+] as const) {
+  test(`MaybePaid_${name}_CoversNoProduct`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const warnings = page.locator('.take-order-error').filter({ hasText: 'may already be paid' });
+    const lastSize = page.locator('.take-order-product').last().getByRole('button').last();
+
+    for (const count of [1, 2]) {
+      await add(page, 0, '12oz');
+      await order(page).getByRole('button', { name: /^Charge ₱[1-9]/ }).tap();
+      await page.route('**/complete', (route) => route.abort(), { times: 1 });
+      await page.getByRole('button', { name: 'Complete cash payment' }).tap();
+      await expect(page.getByRole('dialog').getByRole('alert')).toContainText('It will not charge twice.');
+      await page.route(/\/orders\/[0-9a-f-]{36}$/, (route) => route.abort(), { times: 1 });
+      await page.getByRole('button', { name: 'Cancel' }).tap();
+      await expect(warnings).toHaveCount(count);
+
+      const amount = order(page).locator('.is-due');
+      const before = await amount.textContent();
+      for (const warning of await warnings.all()) {
+        await expect(warning).toBeInViewport({ ratio: 1 });
+        await warning.locator('p').tap();
+      }
+      await lastSize.scrollIntoViewIfNeeded();
+      await expect(lastSize).toBeInViewport({ ratio: 1 });
+      for (const warning of await warnings.all()) await expectApart(warning, lastSize);
+      // Long enough for a drink to be added.
+      await page.waitForTimeout(500);
+      expect(await amount.textContent()).toBe(before);
+      expect(readOrders()).toHaveLength(count);
+
+      await order(page).getByRole('button', { name: 'Park', exact: true }).tap();
+      await expect(page.getByRole('heading', { name: 'New order' })).toBeVisible();
+      await expect(warnings).toHaveCount(count);
+      await page.getByRole('button', { name: shop.categoryName }).tap();
+    }
+  });
+}
+
+test('ChangeOwedBox_InEveryState_HasAClearEdge', async ({ page }) => {
+  await add(page, 0, '12oz');
+  await order(page).getByRole('button', { name: /^Charge ₱[1-9]/ }).tap();
+  await page.getByLabel('Cash received (optional)').fill('200');
+  const box = page.getByRole('checkbox', { name: /Record change still owed/ });
+  expect(await contrast(box, 'edge')).toBeGreaterThanOrEqual(3);
+  await page.getByText('Record change still owed').tap();
+  await expect(box).toBeChecked();
+  expect(await contrast(box, 'edge')).toBeGreaterThanOrEqual(3);
 });
 
 test('Placeholders_CanBeRead', async ({ page }) => {

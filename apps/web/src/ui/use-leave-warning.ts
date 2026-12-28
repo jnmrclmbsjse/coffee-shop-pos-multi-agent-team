@@ -39,6 +39,18 @@ export function confirmLeave(otherwise: string | null = null): boolean {
   return question === null || window.confirm(question);
 }
 
+/** Asks before the tab is closed or reloaded, and not before another page. */
+export function useUnloadWarning(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    function onUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+    }
+    window.addEventListener('beforeunload', onUnload);
+    return () => window.removeEventListener('beforeunload', onUnload);
+  }, [active]);
+}
+
 /**
  * Asks before unsaved work is lost: closing the tab, a link to another page,
  * or Back and Forward. One page at a time can use it.
@@ -48,14 +60,12 @@ export function confirmLeave(otherwise: string | null = null): boolean {
  * router sees it.
  */
 export function useLeaveWarning(active: boolean, message: string) {
+  useUnloadWarning(active);
   useEffect(() => {
     if (!active) return;
     const page = window.location.pathname;
     guard = { message, page, index: historyIndex() };
 
-    function onUnload(event: BeforeUnloadEvent) {
-      event.preventDefault();
-    }
     function onClick(event: MouseEvent) {
       if (
         event.button !== 0 ||
@@ -79,11 +89,9 @@ export function useLeaveWarning(active: boolean, message: string) {
       event.stopPropagation();
     }
 
-    window.addEventListener('beforeunload', onUnload);
     document.addEventListener('click', onClick, true);
     return () => {
       guard = null;
-      window.removeEventListener('beforeunload', onUnload);
       document.removeEventListener('click', onClick, true);
     };
   }, [active, message]);

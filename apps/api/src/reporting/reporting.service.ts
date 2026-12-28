@@ -36,8 +36,10 @@ import type {
   StaffOrderLedgerQuery,
 } from '@coffee-shop/shared';
 import {
+  CashMovementPurpose,
   OrderStatus as StoredOrderStatus,
   Prisma,
+  SaleKind,
   ServiceType,
   StockCountPhase as PrismaStockCountPhase,
   TradingDayStatus,
@@ -48,6 +50,14 @@ import { RestockService } from '../inventory/restock.service';
 import { TradingDayService } from '../trading-day/trading-day.service';
 
 type DatabaseInteger = bigint | number;
+
+export interface ClosedGcashDay {
+  businessDate: string;
+  grossSalesCents: MoneyCents;
+  onlineSalesCents: MoneyCents;
+  receivedCents: MoneyCents;
+  sentCents: MoneyCents;
+}
 
 interface DailyAggregateRow {
   id: string;
@@ -188,10 +198,18 @@ export class ReportingService {
       };
     }
 
-    const [reconciliation, restock, countNotes] = await Promise.all([
-      this.packagingReconciliation.getForTradingDay(day),
+    const [reconciliation, restock, countNotes, sale] = await Promise.all([
+      this.packagingReconciliation.getReportForTradingDay(day),
       this.restockService.getStatusForDay(day),
       this.loadCountNotes(day.businessDate, day.locationId),
+      this.prisma.sale.findFirst({
+        where: {
+          tradingDayId: day.id,
+          kind: SaleKind.PURCHASE,
+          status: StoredOrderStatus.COMPLETED,
+        },
+        select: { id: true },
+      }),
     ]);
     const hasInventoryInformation =
       restock.hasCount ||
@@ -209,6 +227,7 @@ export class ReportingService {
       businessDate,
       locationId: day.locationId,
       hasInventoryInformation,
+      hasSales: sale !== null,
       reconciliation: hasInventoryInformation ? reconciliation : [],
       // Notes are never filtered by hasInventoryInformation: they are the
       // record of what the counter said, and a note on an otherwise empty day
@@ -427,6 +446,65 @@ export class ReportingService {
     );
   }
 
+  /**
+   * Online sales and GCash swaps of each closed business date (ADR 0037). A
+   * corrected swap counts once, as its last correction.
+   */
+  async getClosedDailyGcash(
+    from: string,
+    to: string,
+  ): Promise<readonly ClosedGcashDay[]> {
+    assertValidRange(from, to);
+    const [days, swaps] = await Promise.all([
+      this.loadDailyReadModel(from, to),
+      this.prisma.cashMovement.groupBy({
+        by: ['tradingDayId', 'purpose'],
+        where: {
+          purpose: { not: CashMovementPurpose.ORDINARY },
+          amendedBy: { is: null },
+          tradingDay: {
+            businessDate: { gte: new Date(from), lte: new Date(to) },
+          },
+        },
+        _sum: { amountCents: true },
+      }),
+    ]);
+    const swapTotal = (tradingDayId: string, purpose: CashMovementPurpose) =>
+      cents(
+        swaps.find(
+          (swap) =>
+            swap.tradingDayId === tradingDayId && swap.purpose === purpose,
+        )?._sum.amountCents ?? 0,
+      );
+    const byBusinessDate = new Map<string, ClosedGcashDay>();
+
+    for (const day of days) {
+      if (day.storedStatus !== TradingDayStatus.CLOSED) continue;
+      const total = byBusinessDate.get(day.date);
+      byBusinessDate.set(day.date, {
+        businessDate: day.date,
+        grossSalesCents: addMoney(
+          total?.grossSalesCents ?? cents(0),
+          day.grossSalesCents,
+        ),
+        onlineSalesCents: addMoney(
+          total?.onlineSalesCents ?? cents(0),
+          day.onlineSalesCents,
+        ),
+        receivedCents: addMoney(
+          total?.receivedCents ?? cents(0),
+          swapTotal(day.tradingDayId, CashMovementPurpose.GCASH_RECEIVED),
+        ),
+        sentCents: addMoney(
+          total?.sentCents ?? cents(0),
+          swapTotal(day.tradingDayId, CashMovementPurpose.GCASH_SENT),
+        ),
+      });
+    }
+
+    return [...byBusinessDate.values()];
+  }
+
   async getAllTimeProductSales(): Promise<ProductSales[]> {
     return this.loadProductSales();
   }
@@ -615,8 +693,8 @@ export class ReportingService {
       'Online sales',
       'Gross',
       'Tips',
-      'Cash in',
-      'Cash out',
+      'Cash added to drawer',
+      'Cash taken from drawer',
       'Cash expenses',
       'Outstanding change',
       'Expected cash',

@@ -69,7 +69,6 @@ const STAFF_DESTINATIONS = [
  */
 const REQUIRES_OPEN_DAY = new Set<string>([
   'Opening',
-  'Restock',
   'Deliveries & Wastage',
   'Cash & Expenses',
   'Closing',
@@ -96,9 +95,13 @@ const ADMIN_ROUTES = [
   '/catalog/categories',
   '/catalog/products',
   '/inventory',
+  '/buy-list',
+  '/deliveries',
   '/staff',
+  '/schedule',
   '/reports',
   '/compensation',
+  '/journal',
   '/order-history',
 ] as const;
 
@@ -734,13 +737,14 @@ test.describe('administrator shell — distinct from the staff POS, internally c
   }) => {
     await gotoAdmin(page, '/dashboard');
 
+    // Journal has the wallet of Compensation on purpose.
     const glyphs = await page
-      .locator('.admin-sidebar nav a svg')
+      .locator('.admin-sidebar nav a:not([href="/journal"]) svg')
       .evaluateAll((elements) =>
         elements.map((element) => element.innerHTML.trim()),
       );
 
-    expect(glyphs.length).toBe(ADMIN_ROUTES.length);
+    expect(glyphs.length).toBe(ADMIN_ROUTES.length - 1);
     expect(new Set(glyphs).size, 'distinct icon shapes').toBe(glyphs.length);
   });
 

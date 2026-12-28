@@ -4,6 +4,8 @@ import type {
   CorrectStockMovementInput,
   CreateStockMovementInput,
   DayType,
+  ExpectedAmounts,
+  ExpectedAmountsInput,
   InventoryItem,
   InventoryItemListFilters,
   InventoryStaffOption,
@@ -11,6 +13,10 @@ import type {
   RestockStatusResult,
   StockLevel,
   StockCategorySummary,
+  StockGapsReport,
+  StockItemSizes,
+  StockMovementHistory,
+  StockMovementHistoryQuery,
   StockMovementList,
   StockMovementListItem,
   SubmitStockCountInput,
@@ -24,7 +30,7 @@ export interface StockCategoryInput {
   active: boolean;
 }
 
-export interface InventoryItemInput {
+export interface InventoryItemInput extends Partial<StockItemSizes> {
   categoryId: string;
   name: string;
   unit: string;
@@ -50,6 +56,10 @@ export class InventoryApiError extends Error {
     readonly field?: string,
     readonly reason?: string,
     readonly savedId?: string,
+    /** With LIKELY_REPEAT: the deliveries that are already there. */
+    readonly repeats?: StockMovementListItem[],
+    /** With OTHER_DAY_OPEN: the day that is open now. */
+    readonly openBusinessDate?: string,
   ) {
     super(messages[0] ?? 'Inventory request failed');
   }
@@ -69,12 +79,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let field: string | undefined;
     let reason: string | undefined;
     let savedId: string | undefined;
+    let repeats: StockMovementListItem[] | undefined;
+    let openBusinessDate: string | undefined;
     try {
       const body = (await response.json()) as {
         message?: unknown;
         field?: unknown;
         reason?: unknown;
+        code?: unknown;
         savedId?: unknown;
+        repeats?: unknown;
+        openBusinessDate?: unknown;
       };
       if (Array.isArray(body.message)) {
         messages = body.message.filter(
@@ -84,8 +99,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         messages = [body.message];
       }
       field = typeof body.field === 'string' ? body.field : undefined;
-      reason = typeof body.reason === 'string' ? body.reason : undefined;
+      // The refusals of a business day call it `code`.
+      const why = body.reason ?? body.code;
+      reason = typeof why === 'string' ? why : undefined;
       savedId = typeof body.savedId === 'string' ? body.savedId : undefined;
+      repeats = Array.isArray(body.repeats)
+        ? (body.repeats as StockMovementListItem[])
+        : undefined;
+      openBusinessDate =
+        typeof body.openBusinessDate === 'string'
+          ? body.openBusinessDate
+          : undefined;
     } catch {
       // Keep the generic message when the server does not return JSON.
     }
@@ -95,6 +119,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       field,
       reason,
       savedId,
+      repeats,
+      openBusinessDate,
     );
   }
 
@@ -220,8 +246,35 @@ export function submitStockCount(
   });
 }
 
+/** The server keeps the answers it is asked with (ADR 0035). */
+export function getExpectedAmounts(
+  input: ExpectedAmountsInput,
+): Promise<ExpectedAmounts> {
+  return request('/inventory/counts/expected-amounts', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function getStockGaps(businessDate: string): Promise<StockGapsReport> {
+  return request(
+    `/inventory/gaps?businessDate=${encodeURIComponent(businessDate)}`,
+  );
+}
+
 export function listStockMovements(): Promise<StockMovementList> {
   return request('/inventory/movements');
+}
+
+export function getStockMovementHistory(
+  query: StockMovementHistoryQuery,
+): Promise<StockMovementHistory> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined) params.set(key, String(value));
+  }
+  const search = params.size > 0 ? `?${params.toString()}` : '';
+  return request(`/inventory/movements/history${search}`);
 }
 
 export function createStockMovement(
@@ -241,6 +294,11 @@ export function correctStockMovement(
     `/inventory/movements/${encodeURIComponent(movementId)}/corrections`,
     { method: 'POST', body: JSON.stringify(input) },
   );
+}
+
+/** Like Restock, with the cups and lids that staff did not count today. */
+export function getBuyList(): Promise<RestockStatusResult> {
+  return request('/inventory/buy-list');
 }
 
 export function getRestockStatus(): Promise<RestockStatusResult> {

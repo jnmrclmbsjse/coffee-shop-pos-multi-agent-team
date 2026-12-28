@@ -261,6 +261,8 @@ describe('administrator authentication routes', () => {
       'Categories',
       'Products',
       'Inventory',
+      'Buy list',
+      'Deliveries',
       'Staff',
       'Schedule',
       'Reports',
@@ -277,6 +279,8 @@ describe('administrator authentication routes', () => {
       'folder',
       'box',
       'clipboard',
+      'basket',
+      'truck',
       'users',
       'calendar',
       'document',
@@ -352,6 +356,29 @@ describe('staff authentication routes', () => {
       username: ' maya.santos ',
       password: 'correct password',
     });
+  });
+
+  it('puts the cursor in Username at once and never moves it out of Password', async () => {
+    fetchMock.mockResolvedValueOnce(response(401));
+    const waitingFrames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) =>
+      waitingFrames.push(callback),
+    );
+    const user = userEvent.setup();
+
+    renderAt('/staff/sign-in');
+    await user.click(
+      await screen.findByRole('button', { name: 'Use Username and Password' }),
+    );
+
+    expect.soft(screen.getByLabelText('Username')).toHaveFocus();
+
+    await user.click(screen.getByLabelText('Password'));
+    act(() => waitingFrames.forEach((callback) => callback(0)));
+    await user.keyboard('typed-early');
+
+    expect(screen.getByLabelText('Password')).toHaveValue('typed-early');
+    expect(screen.getByLabelText('Username')).toHaveValue('');
   });
 
   it('supports correction and clear controls before a four-digit PIN submit', async () => {

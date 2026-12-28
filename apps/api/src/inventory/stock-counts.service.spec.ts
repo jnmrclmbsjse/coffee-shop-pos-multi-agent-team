@@ -13,6 +13,7 @@ import type {
   OpenTradingDay,
   TradingDayService,
 } from '../trading-day/trading-day.service';
+import type { ExpectedAmountsService } from './expected-amounts.service';
 import { StockCountsService } from './stock-counts.service';
 
 describe('StockCountsService', () => {
@@ -28,6 +29,13 @@ describe('StockCountsService', () => {
     openedByStaffMember: { displayName: 'Staff Member' },
   };
 
+  // cups-counted-first.integration.spec.ts covers the expected numbers.
+  const expectedAmounts = {
+    forCount: jest
+      .fn()
+      .mockResolvedValue({ expected: new Map(), firstTotals: new Map() }),
+  };
+
   function createPrisma() {
     const prisma = {
       inventoryItem: {
@@ -41,6 +49,11 @@ describe('StockCountsService', () => {
         findFirst: jest.fn(),
         create: jest.fn(),
       },
+      tradingDay: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      // Saving locks the open day first.
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'day-id' }]),
       $transaction: jest.fn(),
     };
     prisma.$transaction.mockImplementation(
@@ -76,6 +89,7 @@ describe('StockCountsService', () => {
       businessDate,
       phase: StockCountPhase.OPEN,
       recordedAt,
+      cutOffAt: recordedAt,
       submittedByStaffMemberId: 'staff-id',
       submittedByNameSnapshot: 'Alex',
       shiftLeadStaffMemberId: null,
@@ -89,6 +103,7 @@ describe('StockCountsService', () => {
           inventoryItemId: 'item-id',
           quantity: 4,
           level: null,
+          storageQuarters: null,
           notes: null,
           inventoryItem: { name: 'Beans' },
         },
@@ -107,6 +122,7 @@ describe('StockCountsService', () => {
       service: new StockCountsService(
         prisma as unknown as PrismaService,
         tradingDay as unknown as TradingDayService,
+        expectedAmounts as unknown as ExpectedAmountsService,
       ),
     };
   }
@@ -366,6 +382,7 @@ describe('StockCountsService', () => {
               inventoryItemId: 'quantity-item',
               quantity: 4,
               level: null,
+              storageQuarters: null,
               notes: null,
               inventoryItem: { name: 'Beans' },
             },
@@ -375,6 +392,7 @@ describe('StockCountsService', () => {
               inventoryItemId: 'level-item',
               quantity: null,
               level: StockLevel.EMPTY,
+              storageQuarters: null,
               notes: null,
               inventoryItem: { name: 'Milk' },
             },
@@ -455,12 +473,13 @@ describe('StockCountsService', () => {
         data: expect.objectContaining({
           lines: {
             create: [
-              {
+              expect.objectContaining({
                 inventoryItemId: 'item-id',
                 quantity: 4,
                 level: null,
+                storageQuarters: null,
                 notes: null,
-              },
+              }),
             ],
           },
         }),
@@ -553,6 +572,7 @@ describe('StockCountsService', () => {
             inventoryItemId: 'item-id',
             quantity: 4,
             level: null,
+            storageQuarters: null,
             notes: 'Bag split, repacked',
             inventoryItem: { name: 'Beans' },
           },

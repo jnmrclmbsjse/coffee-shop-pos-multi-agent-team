@@ -115,6 +115,23 @@ export function suggestChairDepositCents(
 }
 
 /**
+ * What to move into the GCash ledger for one day (ADR 0037). A day can take more
+ * GCash than it brought in. A deposit cannot be below zero, so the rest is
+ * returned separately and never dropped.
+ */
+export function suggestGcashDeposit(
+  onlineSalesCents: MoneyCents,
+  receivedCents: MoneyCents,
+  sentCents: MoneyCents,
+): { suggestedCents: MoneyCents; shortfallCents: MoneyCents } {
+  const net = addMoney(onlineSalesCents, receivedCents, cents(-sentCents));
+  return {
+    suggestedCents: cents(Math.max(0, net)),
+    shortfallCents: cents(Math.max(0, -net)),
+  };
+}
+
+/**
  * Apply ADR 0005's binding per-line Senior discount arithmetic.
  *
  * Twenty percent reduces to division by five. The quotient/remainder form

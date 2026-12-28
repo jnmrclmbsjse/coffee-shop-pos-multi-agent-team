@@ -6,7 +6,7 @@ import {
   useState,
   type ChangeEvent,
 } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import {
   LineDiscountKind,
   type BusinessDayList,
@@ -29,6 +29,7 @@ import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
 import { formatDate, formatDateTime, formatMoney } from '../ui/format';
+import { useAddress } from '../ui/useAddress';
 import {
   getStaffOrderLedger,
   listBusinessDays,
@@ -374,7 +375,11 @@ function LoadError({ retry }: { retry: () => void }) {
 }
 
 export function StaffOrderHistoryPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, updateParams] = useAddress();
+  const location = useLocation();
+  // The address arrives a moment after a key is pressed. Until it does, the box
+  // shows this text, or a fast typist would lose letters.
+  const [typedSearch, setTypedSearch] = useState<string | null>(null);
   const [days, setDays] = useState<BusinessDayList | null>(null);
   const [ledger, setLedger] = useState<StaffOrderLedger | null>(null);
   const [loadedLedgerKey, setLoadedLedgerKey] = useState('');
@@ -414,6 +419,12 @@ export function StaffOrderHistoryPage() {
   );
 
   useEffect(() => {
+    // Only when an address arrives, or a letter that was typed and deleted would
+    // come back. The function form, because a newer letter can come before this.
+    setTypedSearch((typed) => (typed === filters.search ? null : typed));
+  }, [location]);
+
+  useEffect(() => {
     document.title = 'Order History · UCM Coffee Studio';
   }, []);
 
@@ -430,10 +441,7 @@ export function StaffOrderHistoryPage() {
             ? requestedDayId
             : defaultBusinessDay(result);
         if (nextDayId !== requestedDayId) {
-          const next = new URLSearchParams(searchParams);
-          if (nextDayId) next.set('day', nextDayId);
-          else next.delete('day');
-          setSearchParams(next, { replace: true });
+          updateParams({ day: nextDayId });
         }
       })
       .catch(() => {
@@ -484,15 +492,6 @@ export function StaffOrderHistoryPage() {
     };
   }, [ledgerRequestKey]);
 
-  function updateParams(changes: Record<string, string | undefined>) {
-    const next = new URLSearchParams(searchParams);
-    Object.entries(changes).forEach(([key, value]) => {
-      if (value) next.set(key, value);
-      else next.delete(key);
-    });
-    setSearchParams(next, { replace: true });
-  }
-
   function updateSelect(
     key: 'day' | 'status' | 'payment',
     event: ChangeEvent<HTMLSelectElement>,
@@ -501,6 +500,7 @@ export function StaffOrderHistoryPage() {
   }
 
   function clearFilters() {
+    setTypedSearch(null);
     updateParams({ status: undefined, payment: undefined, search: undefined });
   }
 
@@ -684,10 +684,12 @@ export function StaffOrderHistoryPage() {
                 type="search"
                 autoComplete="off"
                 placeholder="Search name or Walk-in"
-                value={filters.search}
-                onChange={(event) =>
-                  updateParams({ search: event.target.value || undefined })
-                }
+                value={typedSearch ?? filters.search}
+                onChange={(event) => {
+                  setTypedSearch(event.target.value);
+                  updateParams({ search: event.target.value });
+                }}
+                onBlur={() => setTypedSearch(null)}
               />
             )}
           </Field>

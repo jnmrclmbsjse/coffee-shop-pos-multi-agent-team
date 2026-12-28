@@ -103,6 +103,7 @@ const STAFF = [
   'PATCH /orders/:clientGeneratedId',
   'PATCH /orders/:clientGeneratedId/lines/:lineId',
   'POST /inventory/counts',
+  'POST /inventory/counts/expected-amounts',
   'POST /inventory/movements',
   'POST /inventory/movements/:id/corrections',
   'POST /orders',
@@ -145,5 +146,50 @@ describe('Route access', () => {
       .map(({ route }) => route);
 
     expect(staff.sort()).toEqual(STAFF);
+  });
+
+  it('keeps salary from the drawer for administrators only', () => {
+    expect(
+      routes
+        .filter(({ route }) => route.includes('/drawer-salaries'))
+        .map(({ route, roles }) => [route, roles]),
+    ).toEqual([
+      ['GET /drawer-salaries', [Role.ADMIN]],
+      ['POST /drawer-salaries/:id/confirm', [Role.ADMIN]],
+      ['PUT /drawer-salaries/:id/answer', [Role.ADMIN]],
+    ]);
+  });
+
+  it('keeps the history of deliveries for the owner', () => {
+    const history = routes.find(
+      ({ route }) => route === 'GET /inventory/movements/history',
+    );
+
+    expect(history?.roles).toEqual([Role.ADMIN]);
+  });
+
+  it('keeps the numbers of cups and lids for the owner', () => {
+    const owner = ['GET /inventory/buy-list', 'GET /inventory/gaps'];
+
+    expect(
+      routes
+        .filter(({ route }) => owner.includes(route))
+        .map(({ route, roles }) => [route, roles])
+        .sort(),
+    ).toEqual(owner.map((route) => [route, [Role.ADMIN]]));
+  });
+
+  it('keeps every owner alert for administrators', () => {
+    expect(
+      routes
+        .filter(({ route }) => route.includes(' /alerts'))
+        .map(({ route, roles }) => [route, roles]),
+    ).toEqual([
+      ['GET /alerts/cash', [Role.ADMIN]],
+      ['GET /alerts/cups', [Role.ADMIN]],
+      ['GET /alerts/payday', [Role.ADMIN]],
+      ['GET /alerts/salary', [Role.ADMIN]],
+      ['GET /alerts/journal', [Role.ADMIN]],
+    ]);
   });
 });

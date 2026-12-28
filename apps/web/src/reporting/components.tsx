@@ -9,6 +9,7 @@ import type {
 import { useMemo, useRef, useState } from 'react';
 import { addMoney, CountMethod } from '@coffee-shop/shared';
 import { NavLink } from 'react-router-dom';
+import { StockLevelValue } from '../inventory/StockLevelValue';
 import {
   formatBusinessDate,
   formatCount,
@@ -17,7 +18,6 @@ import {
   formatQuantity,
   formatRestockStatus,
   formatSignedCount,
-  formatStockLevel,
   formatSubmissionTime,
 } from './format';
 
@@ -171,8 +171,8 @@ export function ReconciliationTable({
                   <th scope="col" className="num">Gross</th>
                   <th scope="col" className="num">Tips</th>
                   <th scope="col" className="num">Cash float</th>
-                  <th scope="col" className="num">Cash in</th>
-                  <th scope="col" className="num">Cash out</th>
+                  <th scope="col" className="num">Cash added to drawer</th>
+                  <th scope="col" className="num">Cash taken from drawer</th>
                   <th scope="col" className="num">Cash expenses</th>
                   <th scope="col" className="num">Outstanding change</th>
                   <th scope="col" className="num">Expected cash</th>
@@ -603,7 +603,7 @@ export function PackagingReconciliationTable({
 
 function RestockCount({ row }: { row: RestockStatusRow }) {
   if (row.countMethod === CountMethod.LEVEL) {
-    return <span className="restock-level">{formatStockLevel(row.level)}</span>;
+    return <StockLevelValue className="restock-level" level={row.level} />;
   }
   return row.quantity === null ? (
     <UnavailableCount reason="counted quantity not submitted" />
@@ -623,7 +623,7 @@ function RestockTarget({ row }: { row: RestockStatusRow }) {
     );
   }
   return row.countMethod === CountMethod.LEVEL ? (
-    <span className="restock-level">{formatStockLevel(row.parLevel)}</span>
+    <StockLevelValue className="restock-level" level={row.parLevel} />
   ) : (
     <span className="num">{formatCount(row.par!)}</span>
   );
