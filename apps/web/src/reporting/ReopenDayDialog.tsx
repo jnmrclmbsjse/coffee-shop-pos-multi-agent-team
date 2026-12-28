@@ -71,7 +71,7 @@ export function ReopenDayDialog({
   const [isUnsure, setIsUnsure] = useState(false);
   const reasonRef = useRef<HTMLInputElement>(null);
   useLeaveWarning(
-    isUnsure,
+    isSaving || isUnsure,
     'This day may be open again. If you leave, check it in Reports. Leave this page?',
   );
 

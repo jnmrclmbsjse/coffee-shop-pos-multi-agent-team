@@ -13,6 +13,11 @@ import {
   type InventoryItem,
 } from '@coffee-shop/shared';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  deleteFailure,
+  isRefusal,
+  saveFailure,
+} from '../saving/save-failure';
 import { Button, buttonClass } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Field, focusFirstError } from '../ui/Field';
@@ -207,6 +212,8 @@ export function InventoryItemEditorPage() {
     Awaited<ReturnType<typeof listStockCategories>>
   >([]);
   const [original, setOriginal] = useState<InventoryItem | null>(null);
+  /** The address changes to this new item. The form is up to date already. */
+  const justCreatedId = useRef<string | null>(null);
   const [draft, setDraft] = useState<ItemDraft>(EMPTY_ITEM);
   const [errors, setErrors] = useState<FormErrors>({});
   const [pageError, setPageError] = useState('');
@@ -221,6 +228,11 @@ export function InventoryItemEditorPage() {
   const mounted = useMounted();
 
   useEffect(() => {
+    if (id && id === justCreatedId.current) {
+      justCreatedId.current = null;
+      document.title = `Edit ${original?.name} · UCM Coffee Studio`;
+      return;
+    }
     let active = true;
     setLoading(true);
     Promise.all([
@@ -365,25 +377,25 @@ export function InventoryItemEditorPage() {
     setSaving(true);
     setPageError('');
     try {
-      const saved =
-        id && original
-          ? await updateInventoryItem(id, input.item)
-          : await createInventoryItem(input.item);
+      const saved = id
+        ? await updateInventoryItem(id, input.item)
+        : await createInventoryItem(input.item);
       const parResults = await Promise.allSettled([
         saveParLevel(saved.id, DayType.NORMAL, input.normal),
         saveParLevel(saved.id, DayType.PEAK, input.peak),
       ]);
       const dayKeys = ['normal', 'peak'] as const;
       const parErrors: Pick<FormErrors, 'normal' | 'peak'> = {};
+      const unconfirmed: string[] = [];
       parResults.forEach((result, index) => {
         if (result.status === 'fulfilled') return;
         const day = dayKeys[index]!;
         const label = day === 'normal' ? 'Normal day' : 'Peak day';
         const error = result.reason;
-        const message =
-          error instanceof InventoryApiError
-            ? error.messages.join(' ')
-            : 'The par setting could not be saved. Try again.';
+        if (!isRefusal(error)) {
+          unconfirmed.push(label);
+          return;
+        }
         const quantityField =
           error instanceof InventoryApiError &&
           (error.field === 'lowThreshold' || error.field === 'urgentThreshold')
@@ -391,13 +403,30 @@ export function InventoryItemEditorPage() {
             : 'parQty';
         const field =
           draft.countMethod === CountMethod.LEVEL ? 'parLevel' : quantityField;
-        parErrors[day] = { [field]: `${label}: ${message}` };
+        const reason = saveFailure(error, 'par setting').text;
+        parErrors[day] = { [field]: `${label}: ${reason}` };
       });
-      if (parErrors.normal || parErrors.peak) {
-        setErrors({
-          ...parErrors,
-          summary: 'Check the marked fields before saving.',
-        });
+      const isRefused = Boolean(parErrors.normal || parErrors.peak);
+      if (isRefused || unconfirmed.length > 0) {
+        if (!mounted.current) return;
+        if (!id) {
+          // Saving again, or a reload, is then about the stored item.
+          setOriginal(saved);
+          justCreatedId.current = saved.id;
+          navigate(`/inventory/items/${saved.id}/edit`, { replace: true });
+        }
+        if (unconfirmed.length > 0) {
+          setPageError(
+            `The item is saved. We could not confirm its ${unconfirmed.join(' and ')} par ${unconfirmed.length > 1 ? 'settings' : 'setting'}. ` +
+              `Tap Save stock item again: ${id ? 'nothing is saved twice' : 'the item will not be added twice'}.`,
+          );
+        }
+        if (isRefused) {
+          setErrors({
+            ...parErrors,
+            summary: 'Check the marked fields before saving.',
+          });
+        }
         requestAnimationFrame(() => validationRef.current?.focus());
         return;
       }
@@ -407,11 +436,9 @@ export function InventoryItemEditorPage() {
         state: withArrivalNotice(`${saved.name} was saved.`),
       });
     } catch (error) {
-      const message =
-        error instanceof InventoryApiError
-          ? error.messages.join(' ')
-          : 'The stock item could not be saved. Try again.';
-      setPageError(message);
+      setPageError(
+        saveFailure(error, 'stock item', { place: 'the Inventory list' }).text,
+      );
       requestAnimationFrame(() => validationRef.current?.focus());
     } finally {
       setSaving(false);
@@ -434,9 +461,7 @@ export function InventoryItemEditorPage() {
       });
     } catch (error) {
       setDeleteError(
-        error instanceof InventoryApiError
-          ? error.messages.join(' ')
-          : 'The stock item could not be deleted. Try again.',
+        deleteFailure(error, 'stock item', 'the Inventory list').text,
       );
     } finally {
       setDeleting(false);
@@ -470,6 +495,7 @@ export function InventoryItemEditorPage() {
               type="submit"
               form="inventory-item-form"
               busy={saving}
+              busyText="Saving…"
               disabled={Boolean(pageError && !original && isEditing)}
             >
               Save stock item

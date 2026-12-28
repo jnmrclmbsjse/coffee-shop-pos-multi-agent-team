@@ -48,14 +48,22 @@ export class CatalogApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await sessionFetch(path, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...init?.headers,
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+  options?: { isRepeatSafe?: boolean },
+): Promise<T> {
+  const response = await sessionFetch(
+    path,
+    {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...init?.headers,
+      },
     },
-  });
+    options,
+  );
 
   if (!response.ok) {
     let messages = ['The catalog change could not be saved. Try again.'];
@@ -154,10 +162,11 @@ export function updateProductAvailability(
   id: string,
   available: boolean,
 ): Promise<Product> {
-  return request(`/catalog/products/${id}/availability`, {
-    method: 'PATCH',
-    body: JSON.stringify({ available }),
-  });
+  return request(
+    `/catalog/products/${id}/availability`,
+    { method: 'PATCH', body: JSON.stringify({ available }) },
+    { isRepeatSafe: true },
+  );
 }
 
 export function reorderSizes(productId: string, sizes: ProductSizeInput[]) {

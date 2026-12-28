@@ -391,6 +391,35 @@ describe('business day refresh', () => {
     expect(dayRequests()).toBe(before);
   });
 
+  it('BusinessDay_WhenTheConnectionFails_ComesBackWithIt', async () => {
+    day = async () => response(200, openDay);
+    renderWorkspace();
+    await screen.findByText('Peak day');
+    day = async () => Promise.reject(new Error('offline'));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(within(context()).getByText('No connection')).toBeInTheDocument();
+    expect(screen.queryByText('Business day unavailable')).not.toBeInTheDocument();
+
+    // The next answer to anything ends the notice. The day was never lost.
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(context()).toHaveTextContent(/Peak day$/);
+  });
+
+  it('BusinessDay_WhenItCouldNotLoad_LoadsByItselfWithTheConnection', async () => {
+    let isOnline = false;
+    fetchMock.mockImplementation(async (url) => {
+      if (!isOnline) throw new Error('offline');
+      return String(url).endsWith('/trading-day/current')
+        ? response(200, openDay)
+        : response(200, { cashier: null });
+    });
+    renderWorkspace();
+    expect(await screen.findByText('Business day unavailable')).toBeInTheDocument();
+    isOnline = true;
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(await screen.findByText('Peak day')).toBeInTheDocument();
+  });
+
   it.each([
     ['the connection fails', async () => Promise.reject(new Error('offline'))],
     ['the session has ended', async () => response(401)],

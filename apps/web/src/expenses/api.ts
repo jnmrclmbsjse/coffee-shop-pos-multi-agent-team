@@ -38,12 +38,17 @@ async function request<T>(
   path: string,
   method = 'GET',
   body?: unknown,
+  options?: { isRepeatSafe?: boolean },
 ): Promise<T> {
-  const response = await sessionFetch(path, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  const response = await sessionFetch(
+    path,
+    {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    },
+    options,
+  );
   if (response.ok) return (await response.json()) as T;
 
   // The reply of a gateway is not JSON.
@@ -84,13 +89,17 @@ export function updateExpenseCategory(
   id: string,
   input: UpdateExpenseCategoryInput,
 ): Promise<ManagedExpenseCategory> {
-  return request(`/expense-categories/${id}`, 'PATCH', input);
+  return request(`/expense-categories/${id}`, 'PATCH', input, {
+    isRepeatSafe: true,
+  });
 }
 
 export function orderExpenseCategories(
   ids: string[],
 ): Promise<ManagedExpenseCategory[]> {
-  return request('/expense-categories/order', 'PUT', { ids });
+  return request('/expense-categories/order', 'PUT', { ids }, {
+    isRepeatSafe: true,
+  });
 }
 
 /** Saves a new expense, or the correction of the entry `correctedId`. */

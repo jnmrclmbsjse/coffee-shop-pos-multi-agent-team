@@ -538,6 +538,13 @@
   font-size: 22px;
 }
 
+.current-order-saving {
+  margin-left: var(--space-2);
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+
 .current-order-actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);

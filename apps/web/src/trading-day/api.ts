@@ -46,7 +46,7 @@ export function gotNoAnswer(error: unknown): boolean {
 async function request<T>(
   path: string,
   init?: RequestInit,
-  options?: { handleUnauthorized?: boolean },
+  options?: { handleUnauthorized?: boolean; isRepeatSafe?: boolean },
 ): Promise<T> {
   const response = await sessionFetch(
     path,
@@ -135,13 +135,15 @@ export function listActiveTradingDayStaff(): Promise<InventoryStaffOption[]> {
   return request('/inventory/counts/staff');
 }
 
+/** Only one day can be open, so the server refuses a repeat. */
 export function openBusinessDay(
   input: OpenBusinessDayInput,
 ): Promise<CurrentOpenBusinessDay> {
-  return request('/trading-day/open', {
-    method: 'POST',
-    body: JSON.stringify(input),
-  });
+  return request(
+    '/trading-day/open',
+    { method: 'POST', body: JSON.stringify(input) },
+    { isRepeatSafe: true },
+  );
 }
 
 export function closeBusinessDay(

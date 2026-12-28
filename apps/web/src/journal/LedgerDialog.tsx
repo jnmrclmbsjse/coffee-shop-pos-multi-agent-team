@@ -1,16 +1,17 @@
 import { cents, type JournalLedgerBalance } from '@coffee-shop/shared';
 import { useRef, useState, type FormEvent } from 'react';
 import { shopDate } from '../reporting/format';
+import { isRefusal, saveFailure, type SaveFailure } from '../saving/save-failure';
 import { AmountInput } from '../ui/AmountInput';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { formatDate } from '../ui/format';
 import { Notice } from '../ui/Notice';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import {
   JournalApiError,
   createJournalLedger,
-  journalErrorText,
   updateJournalLedger,
 } from './api';
 import { amountForInput, currencyToCents } from './domain';
@@ -35,14 +36,17 @@ export function LedgerDialog({
     startingBalance: ledger ? amountForInput(ledger.startingBalanceCents) : '',
   });
   const [errors, setErrors] = useState<LedgerErrors>({});
-  const [formError, setFormError] = useState('');
+  const [formError, setFormError] = useState<SaveFailure | null>(null);
   const [saving, setSaving] = useState(false);
+  useLeaveWarning(saving, SAVING_WARNING);
   const firstFieldRef = useRef<HTMLInputElement>(null);
+
+  const notSaved = ledger ? 'Ledger not updated' : 'Ledger not added';
 
   function change(field: keyof typeof draft, value: string) {
     setDraft((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
-    setFormError('');
+    setFormError(null);
   }
 
   function refuse(nextErrors: LedgerErrors) {
@@ -74,7 +78,7 @@ export function LedgerDialog({
     }
 
     setSaving(true);
-    setFormError('');
+    setFormError(null);
     try {
       const saved = ledger
         ? await updateJournalLedger(ledger.id, {
@@ -105,15 +109,14 @@ export function LedgerDialog({
         error instanceof JournalApiError &&
         error.status === 409
       ) {
-        setFormError(
-          `A ledger named “${draft.name.trim()}” already exists. Names must be unique, regardless of letter case.`,
-        );
+        setFormError({
+          title: notSaved,
+          text: `A ledger named “${draft.name.trim()}” already exists. Names must be unique, regardless of letter case.`,
+        });
       } else {
+        const failure = saveFailure(error, 'ledger', { place: 'the ledgers' });
         setFormError(
-          journalErrorText(
-            error,
-            `The ledger could not be ${ledger ? 'updated' : 'added'}. Try again.`,
-          ),
+          isRefusal(error) ? { ...failure, title: notSaved } : failure,
         );
       }
     }
@@ -140,18 +143,20 @@ export function LedgerDialog({
           >
             Cancel
           </Button>
-          <Button kind="primary" type="submit" busy={saving}>
+          <Button
+            kind="primary"
+            type="submit"
+            busy={saving}
+            busyText="Saving…"
+          >
             {ledger ? 'Save changes' : 'Add ledger'}
           </Button>
         </>
       }
     >
       {formError && (
-        <Notice
-          tone="danger"
-          title={ledger ? 'Ledger not updated' : 'Ledger not added'}
-        >
-          <p>{formError}</p>
+        <Notice tone="danger" title={formError.title}>
+          <p>{formError.text}</p>
         </Notice>
       )}
       {!ledger && (

@@ -5,6 +5,7 @@ import { StaffLogoutControl } from '../auth/LogoutControls';
 import { SignedInAs } from '../auth/session-test-utils';
 import { tapChoice } from '../gcash/ready-test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NoAnswerError } from '../connection/fetch-answer';
 import {
   CashMovementKind,
   CashMovementPurpose,
@@ -1128,6 +1129,16 @@ describe('cash and expenses page', () => {
         amountCents: 1230,
         clientGeneratedId: bodies[0]!.clientGeneratedId,
       });
+    });
+
+    it('Entry_ThatWaitedTheWholeLimit_IsReportedWithoutALookUp', async () => {
+      answerSaves([() => new NoAnswerError(false, true)]);
+      renderPage();
+      const user = await fillRequiredFields();
+      const before = fetchMock.mock.calls.length;
+      await record(user);
+      expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+      expect(fetchMock.mock.calls).toHaveLength(before + 1);
     });
 
     it('Entry_WhileNotConfirmed_LocksTheTypeAndAmend', async () => {

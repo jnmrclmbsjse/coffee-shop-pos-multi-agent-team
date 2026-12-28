@@ -1,4 +1,5 @@
 import { cents, type MoneyCents } from '@coffee-shop/shared';
+import { newEntryFailure, type SaveFailure } from '../saving/save-failure';
 import { JournalApiError } from './api';
 
 export type CurrencyResult =
@@ -100,29 +101,35 @@ export function entryProblem(
     kind,
     isEdit,
     isRetry,
-  }: { kind: 'deposit' | 'withdrawal'; isEdit: boolean; isRetry: boolean },
-): { title: string; text: string } {
-  const refusal = refusalOf(error);
-  if (refusal?.reason === 'ALREADY_SAVED_DIFFERENTLY') {
-    return {
-      title: 'Your first try was saved',
-      text: 'It has the values you entered then. Your later changes were not saved. Close this window and edit it in the list.',
-    };
+    closedLedger,
+  }: {
+    kind: 'deposit' | 'withdrawal';
+    isEdit: boolean;
+    isRetry: boolean;
+    /** The ledger of the entry, when its window is not open any more. */
+    closedLedger?: string;
+  },
+): SaveFailure {
+  if (kind === 'withdrawal' && !isEdit) {
+    return newEntryFailure(
+      error,
+      kind,
+      closedLedger
+        ? { isRetry, isWindowOpen: false, place: `the ${closedLedger} ledger` }
+        : { isRetry },
+    );
   }
-
   const label = kind === 'deposit' ? 'Deposit' : 'Withdrawal';
-  const words = refusal?.messages.join(' ') ?? '';
-  // A 409 comes from the look at the earlier try. Any other refusal can come
-  // before the server looks for it.
-  if (refusal && (!isRetry || refusal.status === 409)) {
-    return { title: `${label} not saved`, text: words };
+  const refusal = refusalOf(error);
+  if (refusal) {
+    return { title: `${label} not saved`, text: refusal.messages.join(' ') };
   }
-  const advice =
-    kind === 'withdrawal' && !isEdit
-      ? 'You can save it again in this window: it will not be recorded twice. If you close the window, check the list before you record it again.'
-      : 'Close this window and check the list before you save again.';
   return {
     title: `${label} not confirmed`,
-    text: `${words} We could not confirm that this ${isEdit ? 'change' : kind} was saved. ${advice}`.trim(),
+    text: `We could not confirm that this ${isEdit ? 'change' : kind} was saved. ${
+      closedLedger
+        ? `Check the ${closedLedger} ledger`
+        : 'Close this window and check the list'
+    } before you save again.`,
   };
 }

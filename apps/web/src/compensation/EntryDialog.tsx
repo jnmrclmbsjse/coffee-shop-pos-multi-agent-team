@@ -9,6 +9,12 @@ import {
 } from '@coffee-shop/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { shopDate } from '../reporting/format';
+import {
+  isRefusal,
+  newEntryFailure,
+  saveFailure,
+  type SaveFailure,
+} from '../saving/save-failure';
 import { AmountInput } from '../ui/AmountInput';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
@@ -17,6 +23,7 @@ import { Field } from '../ui/Field';
 import { formatDate, formatMoney } from '../ui/format';
 import { Notice } from '../ui/Notice';
 import { useMounted } from '../ui/use-mounted';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import {
   CompensationApiError,
   createCompensationEntry,
@@ -31,6 +38,8 @@ import {
   formatCommissionRate,
 } from './money';
 import { StaffOptions } from './StaffOptions';
+import { usePaySaveReminder } from './pay-reminders';
+import { useDaySave } from './use-day-save';
 
 /** What a save or delete ended with after its window was closed by Back. */
 export interface LateResult {
@@ -108,10 +117,6 @@ function draftOf(entry: StaffCompensationEntry): EntryDraft {
   };
 }
 
-export function errorText(error: unknown, fallback: string): string {
-  return error instanceof CompensationApiError ? error.messages.join(' ') : fallback;
-}
-
 function serverValidationErrors(error: CompensationApiError): DraftErrors {
   if (error.status !== 400) return {};
   const messages = error.messages.join(' ').toLowerCase();
@@ -156,6 +161,7 @@ export function EntryDialog({
   onClose,
   onSaved,
   onLate,
+  onCheckList,
 }: {
   /** Null adds a new record. */
   entry: StaffCompensationEntry | null;
@@ -168,13 +174,15 @@ export function EntryDialog({
   onClose: () => void;
   onSaved: (saved: StaffCompensationEntry, message: string) => void;
   onLate: (result: LateResult) => void;
+  /** The list on the page may be old: nobody knows whether this was saved. */
+  onCheckList: () => void;
 }) {
   const mounted = useMounted();
   const [draft, setDraft] = useState<EntryDraft>(() =>
     entry ? draftOf(entry) : { ...EMPTY_DRAFT, workDate: shopDate() },
   );
   const [errors, setErrors] = useState<DraftErrors>({});
-  const [modalError, setModalError] = useState('');
+  const [modalError, setModalError] = useState<SaveFailure | null>(null);
   const [conflict, setConflict] = useState('');
   /** Add record was pressed before the sales check came back. */
   const [pressedEarly, setPressedEarly] = useState(false);
@@ -190,6 +198,10 @@ export function EntryDialog({
     string | null
   >(null);
   const [saving, setSaving] = useState(false);
+  // Another tab is safe: the page then says how the save ended.
+  useLeaveWarning(saving, SAVING_WARNING, { isOtherTabSafe: true });
+  const reminder = usePaySaveReminder('daily record');
+  const daySave = useDaySave();
   const staffRef = useRef<HTMLSelectElement>(null);
   const salaryRef = useRef<HTMLInputElement>(null);
   const loadAllowanceCheckboxRef = useRef<HTMLInputElement>(null);
@@ -339,8 +351,9 @@ export function EntryDialog({
     setSuggestionSource(NO_SUGGESTIONS);
     setCommissionBeforeSplit(null);
     setDraft(draftOf(found));
+    daySave.renew();
     setErrors({});
-    setModalError('');
+    setModalError(null);
     setConflict('');
     salaryRef.current?.focus();
   }
@@ -429,7 +442,8 @@ export function EntryDialog({
       delete next[field];
       return next;
     });
-    setModalError('');
+    // An earlier try can still be saved, so that stays said.
+    if (!daySave.isPending()) setModalError(null);
     setConflict('');
     setPressedEarly(false);
   }
@@ -447,7 +461,7 @@ export function EntryDialog({
       return next;
     });
     setDuplicateLoadAllowance(false);
-    setModalError('');
+    if (!daySave.isPending()) setModalError(null);
     setConflict('');
     requestAnimationFrame(() => {
       if (checked) loadAllowanceAmountRef.current?.focus();
@@ -504,8 +518,9 @@ export function EntryDialog({
       showErrors(nextErrors);
       return;
     }
+    const isRetry = daySave.isPending();
     setSaving(true);
-    setModalError('');
+    setModalError(null);
     setConflict('');
     try {
       const amounts = {
@@ -516,9 +531,11 @@ export function EntryDialog({
       const loadAllowanceResult = draft.includeLoadAllowance
         ? adjustmentAmountToCents(draft.loadAllowanceAmount)
         : undefined;
+      reminder.started([draft.workDate]);
       const saved = draft.id
         ? await updateCompensationEntry(draft.id, amounts)
         : await createCompensationEntry({
+            clientGeneratedId: daySave.idFor(draft.workDate),
             staffMemberId: draft.staffMemberId,
             workDate: draft.workDate,
             ...amounts,
@@ -531,26 +548,45 @@ export function EntryDialog({
           ? ` A ${formatMoney(loadAllowanceResult.cents)} load allowance was also recorded.`
           : '';
       const message = `${saved.staffMemberDisplayName}'s ${formatDate(saved.workDate)} record was ${draft.id ? 'updated' : 'added'}. Daily total: ${formatMoney(saved.dailyTotalCents)}.${allowanceNotice}`;
+      reminder.ended();
       if (mounted.current) onSaved(saved, message);
       else onLate({ tone: 'success', title: 'Daily record saved', message });
     } catch (error) {
+      reminder.ended(error);
       setSaving(false);
       const conflictText =
-        error instanceof CompensationApiError && error.status === 409
+        error instanceof CompensationApiError &&
+        error.status === 409 &&
+        error.reason !== 'ALREADY_SAVED_DIFFERENTLY' &&
+        error.reason !== 'SAVED_ENTRY_REMOVED'
           ? `Nothing was changed. ${draft.staffMemberDisplayName} already has a record for ${formatDate(draft.workDate)}.${draft.includeLoadAllowance ? ' No load allowance was recorded either.' : ''}`
           : '';
       const serverErrors =
-        error instanceof CompensationApiError
+        error instanceof CompensationApiError && !isRetry
           ? serverValidationErrors(error)
           : {};
-      const failure = draft.includeLoadAllowance
-        ? 'Nothing was recorded. The daily record and the load allowance are saved together, so neither was saved. Try again.'
-        : errorText(error, 'The daily record could not be saved. Try again.');
+      const isRefused = isRefusal(error);
+      const failure = draft.id
+        ? saveFailure(error, 'daily record', {
+            place: `the daily records for ${formatDate(draft.workDate)}`,
+          })
+        : draft.includeLoadAllowance && isRefused && !isRetry
+          ? saveFailure(error, 'daily record', {
+              refused:
+                'Nothing was recorded. The daily record and the load allowance are saved together, so neither was saved. Try again.',
+            })
+          : newEntryFailure(error, 'daily record', {
+              isRetry,
+              isWindowOpen: mounted.current,
+              place: `the daily records for ${daySave.daysText()}`,
+            });
+      if (!isRefused || isRetry) onCheckList();
+      if (isRefused && !isRetry) daySave.renew();
       if (!mounted.current) {
         onLate({
           tone: 'danger',
-          title: 'Daily record not saved',
-          message: `${draft.staffMemberDisplayName}, ${formatDate(draft.workDate)}: ${conflictText || Object.values(serverErrors).join(' ') || failure}`,
+          title: failure.title,
+          message: `${draft.staffMemberDisplayName}, ${formatDate(draft.workDate)}: ${conflictText || Object.values(serverErrors).join(' ') || failure.text}`,
         });
       } else if (conflictText) setConflict(conflictText);
       else if (Object.keys(serverErrors).length) showErrors(serverErrors);
@@ -579,7 +615,12 @@ export function EntryDialog({
           >
             Cancel
           </Button>
-          <Button kind="primary" type="submit" busy={saving}>
+          <Button
+            kind="primary"
+            type="submit"
+            busy={saving}
+            busyText="Saving…"
+          >
             {draft.id ? 'Save changes' : 'Add record'}
           </Button>
         </>
@@ -600,8 +641,8 @@ export function EntryDialog({
         />
       )}
       {modalError && (
-        <Notice tone="danger" title="Daily record not saved" takeFocus>
-          <p>{modalError}</p>
+        <Notice tone="danger" title={modalError.title} takeFocus>
+          <p>{modalError.text}</p>
         </Notice>
       )}
       {conflict && (

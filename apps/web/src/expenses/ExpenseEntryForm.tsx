@@ -14,6 +14,7 @@ import {
   type ExpenseCategory,
   type InventoryStaffOption,
 } from '@coffee-shop/shared';
+import { hasWaitedEnough } from '../connection/fetch-answer';
 import {
   defaultStaffSelection,
   useSignedInStaffMemberId,
@@ -488,7 +489,9 @@ function EntryFields({
       showSaved(saved);
     } catch (error) {
       if (!isRefusal(error)) {
-        const { entry } = await findEntry(input.clientGeneratedId);
+        const entry = hasWaitedEnough(error)
+          ? undefined
+          : (await findEntry(input.clientGeneratedId)).entry;
         if (entry && hasSameValues(entry, input)) return showSaved(entry);
         if (entry) return onDone(FIRST_TRY_SAVED);
       } else if (

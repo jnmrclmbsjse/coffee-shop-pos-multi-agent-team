@@ -8,10 +8,12 @@ import {
 import {
   addMoney,
   atMostMoney,
+  calculateVoidCashBack,
   cents,
   type DayMoney,
   MAX_LINE_QUANTITY,
   MAX_ORDER_CENTS,
+  type OrderCashBack,
   Role,
 } from '@coffee-shop/shared';
 import {
@@ -79,6 +81,8 @@ export type OrderRecord = Prisma.SaleGetPayload<{
   include: typeof orderInclude;
 }>;
 
+export type VoidedOrderRecord = OrderRecord & OrderCashBack;
+
 type MutableLine = Pick<
   OrderRecord['lines'][number],
   | 'quantity'
@@ -87,6 +91,26 @@ type MutableLine = Pick<
   | 'freeUpsizeCount'
   | 'freeUpsizeEligible'
 >;
+
+/** From what the void stored, so a repeat gives the same amount. */
+function withCashBack(
+  correction: OrderRecord,
+  original: { changeOwedCents: number },
+): VoidedOrderRecord {
+  const cash = correction.payments.find(
+    ({ method }) => method === PaymentMethod.CASH,
+  );
+  return {
+    ...correction,
+    cashBack: calculateVoidCashBack({
+      // `0 -` and not a minus sign, which makes -0 of zero.
+      cashPaymentCents: 0 - (cash?.amountCents ?? 0),
+      cashTipCents: 0 - correction.cashTipCents,
+      changeOwedCents: original.changeOwedCents,
+      changeReturnedCents: correction.changeReturnedCents,
+    }),
+  };
+}
 
 export interface LineAmounts {
   lineGrossCents: number;
@@ -728,7 +752,7 @@ export class OrdersService {
     originalClientGeneratedId: string,
     input: VoidOrderDto,
     actorRole: Role,
-  ): Promise<OrderRecord> {
+  ): Promise<VoidedOrderRecord> {
     const replay = await this.findVoidReplay(
       input.clientGeneratedId,
       originalClientGeneratedId,
@@ -803,7 +827,9 @@ export class OrdersService {
 
       // The refund includes the cash tip and withheld change, so nothing stays
       // owed on a voided order.
-      if (original.changeOwedCents > 0 && original.changeSettledAt === null) {
+      const owesChange =
+        original.changeOwedCents > 0 && original.changeSettledAt === null;
+      if (owesChange) {
         await this.payOwedChange(
           transaction,
           original,
@@ -813,7 +839,7 @@ export class OrdersService {
         );
       }
 
-      return transaction.sale.create({
+      const correction = await transaction.sale.create({
         data: {
           clientGeneratedId: input.clientGeneratedId,
           locationId: day.locationId,
@@ -832,6 +858,7 @@ export class OrdersService {
           taxCents: -original.taxCents,
           totalCents: -original.totalCents,
           cashTipCents: -original.cashTipCents,
+          changeReturnedCents: owesChange ? original.changeOwedCents : 0,
           voidReason: input.voidReason.trim(),
           lines: {
             create: original.lines.map((line) => ({
@@ -861,6 +888,7 @@ export class OrdersService {
         },
         include: orderInclude,
       });
+      return withCashBack(correction, original);
     });
   }
 
@@ -1312,7 +1340,7 @@ export class OrdersService {
     voidClientGeneratedId: string,
     originalClientGeneratedId: string,
     client: Prisma.TransactionClient | PrismaService,
-  ): Promise<OrderRecord | null> {
+  ): Promise<VoidedOrderRecord | null> {
     const existing = await this.findByClientGeneratedId(
       voidClientGeneratedId,
       client,
@@ -1321,9 +1349,11 @@ export class OrdersService {
     if (existing.kind === SaleKind.VOID && existing.correctsSaleId !== null) {
       const original = await client.sale.findUnique({
         where: { clientGeneratedId: originalClientGeneratedId },
-        select: { id: true },
+        select: { id: true, changeOwedCents: true },
       });
-      if (original?.id === existing.correctsSaleId) return existing;
+      if (original?.id === existing.correctsSaleId) {
+        return withCashBack(existing, original);
+      }
     }
     throw new ConflictException(VOID_REQUEST_ID_IN_USE_MESSAGE);
   }

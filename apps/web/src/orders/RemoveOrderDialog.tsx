@@ -34,7 +34,7 @@ export function RemoveOrderDialog({
   const [isUnsure, setIsUnsure] = useState(false);
   const label = `Order #${order.dayOrderNumber}`;
   useLeaveWarning(
-    isUnsure,
+    isRemoving || isUnsure,
     `${label} may not be removed yet. If you leave, check the parked orders. Leave this page?`,
   );
 

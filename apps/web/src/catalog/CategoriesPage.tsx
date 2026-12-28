@@ -13,6 +13,7 @@ import {
   reorderCategories,
   updateCategory,
 } from './api';
+import { saveFailure } from '../saving/save-failure';
 import { Button } from '../ui/Button';
 import { DataTable, EmptyState } from '../ui/DataTable';
 import { Dialog } from '../ui/Dialog';
@@ -23,6 +24,7 @@ import { Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Switch } from '../ui/Switch';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import { StateBadge } from './components';
 import './catalog.css';
 
@@ -56,6 +58,7 @@ export function CategoriesPage() {
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  useLeaveWarning(saving, SAVING_WARNING);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [liftedId, setLiftedId] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -155,11 +158,7 @@ export function CategoriesPage() {
         setNameError(error.message);
         nameRef.current?.focus();
       } else {
-        setSaveError(
-          error instanceof CatalogApiError
-            ? error.message
-            : 'The category could not be saved. Try again.',
-        );
+        setSaveError(saveFailure(error, 'category').text);
       }
     } finally {
       setSaving(false);
@@ -177,9 +176,13 @@ export function CategoriesPage() {
     try {
       await reorderCategories(weighted);
       setNotice('Category order saved.');
-    } catch {
+    } catch (error) {
       setCategories(previous);
-      setPageError('The new category order could not be saved. Try again.');
+      setPageError(
+        saveFailure(error, 'new category order', {
+          refused: 'The new category order could not be saved. Try again.',
+        }).text,
+      );
     }
   }
 
@@ -355,7 +358,12 @@ export function CategoriesPage() {
               >
                 Cancel
               </Button>
-              <Button kind="primary" type="submit" busy={saving}>
+              <Button
+                kind="primary"
+                type="submit"
+                busy={saving}
+                busyText="Saving…"
+              >
                 Save category
               </Button>
             </>

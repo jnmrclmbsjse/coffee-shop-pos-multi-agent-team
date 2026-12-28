@@ -6,6 +6,7 @@ import {
 import {
   addMoney,
   calculateCashReconciliation,
+  calculateVoidCashBack,
   cents,
   LineDiscountKind as SharedLineDiscountKind,
   LinePreference as SharedLinePreference,
@@ -35,6 +36,7 @@ import type {
   StaffOrderLedgerOrderWithVoid,
   OrderVoidRecord,
   StaffOrderLedgerQuery,
+  VoidCashBack,
 } from '@coffee-shop/shared';
 import {
   CashMovementPurpose,
@@ -139,6 +141,7 @@ interface OrderHistoryBaseRow {
 
 interface OrderHistoryDetailRow extends OrderHistoryBaseRow {
   tipReturnedCents: number | null;
+  changeReturnedCents: number | null;
   cashierNameSnapshot: string | null;
   cashPortionCents: DatabaseInteger;
   onlinePortionCents: DatabaseInteger;
@@ -1046,6 +1049,7 @@ function orderHistoryCte(businessDayId?: string): Prisma.Sql {
         correction.voided_at,
         correction.voided_by_name,
         correction.tip_returned_cents,
+        correction.change_returned_cents,
         EXISTS (
           SELECT 1
           FROM sale_payments AS payment
@@ -1066,7 +1070,8 @@ function orderHistoryCte(businessDayId?: string): Prisma.Sql {
           correcting_sale.void_reason,
           correcting_sale.recorded_at AS voided_at,
           correcting_sale.cashier_name_snapshot AS voided_by_name,
-          -correcting_sale.cash_tip_cents AS tip_returned_cents
+          -correcting_sale.cash_tip_cents AS tip_returned_cents,
+          correcting_sale.change_returned_cents
         FROM sales AS correcting_sale
         WHERE correcting_sale.kind = 'VOID'
           AND correcting_sale.corrects_sale_id = sale.id
@@ -1102,6 +1107,7 @@ function orderHistoryExpandedColumns(): Prisma.Sql {
     history.voided_at AS "voidedAt",
     history.voided_by_name AS "voidedByName",
     history.tip_returned_cents AS "tipReturnedCents",
+    history.change_returned_cents AS "changeReturnedCents",
     history.has_cash AS "hasCash",
     history.has_online AS "hasOnline",
     COALESCE(
@@ -1351,6 +1357,7 @@ function toOrderHistoryDetail(
     voidReason: status === 'Void' ? row.voidReason : null,
     ...toVoidRecord(row),
     tipReturnedCents: tipReturned(row),
+    cashBack: cashBack(row),
   };
 }
 
@@ -1397,11 +1404,24 @@ function toStaffOrderLedgerOrder(
     voidReason: status === 'Void' ? row.voidReason : null,
     ...toVoidRecord(row),
     tipReturnedCents: tipReturned(row),
+    cashBack: cashBack(row),
     changeOwedCents: cents(row.changeOwedCents),
     changeSettled: row.changeSettledAt !== null,
     changeSettledAt: toIsoTimestamp(row.changeSettledAt),
     tipCents: cents(row.cashTipCents),
   };
+}
+
+function cashBack(row: OrderHistoryDetailRow): VoidCashBack | null {
+  if (row.tipReturnedCents === null || row.storedStatus === StoredOrderStatus.PARKED) {
+    return null;
+  }
+  return calculateVoidCashBack({
+    cashPaymentCents: databaseNumber(row.cashPortionCents),
+    cashTipCents: row.tipReturnedCents,
+    changeOwedCents: row.changeOwedCents,
+    changeReturnedCents: row.changeReturnedCents,
+  });
 }
 
 function tipReturned(row: OrderHistoryDetailRow): MoneyCents | null {

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ActiveCashier, SelectableStaffMember } from '@coffee-shop/shared';
 import { getDeviceId } from '../auth/device';
-import { throttleMessage } from '../auth/sign-in-error';
+import { useConnectionNotice } from '../connection/connection-state';
+import { useConnectionReturn } from '../connection/use-connection-watch';
+import { CANNOT_REACH_MESSAGE, throttleMessage } from '../auth/sign-in-error';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import {
@@ -34,7 +36,7 @@ function pinMessageFor(error: unknown): string {
 function messageFor(error: unknown): string {
   return error instanceof CashierApiError
     ? error.message
-    : 'Cashier selection could not be completed. Try again.';
+    : CANNOT_REACH_MESSAGE;
 }
 
 export function CashierControl() {
@@ -79,6 +81,13 @@ export function CashierControl() {
       setActiveCashier,
       setActiveLoadError,
     });
+
+  // The header says that there is no connection. The name stays where it is, and
+  // it is checked again when the connection is back.
+  const isNameKept = useConnectionNotice() !== null && activeCashier !== null;
+  useConnectionReturn(() => {
+    if (activeLoadError) void recheckCashier();
+  });
 
   const loadCashiers = useCallback(async () => {
     setPickerStatus('loading');
@@ -142,6 +151,11 @@ export function CashierControl() {
     resetAttempt();
   };
 
+  /** The choice may be stored, and orders take the cashier that is stored. */
+  const recheckAfterNoAnswer = (error: unknown) => {
+    if (!(error instanceof CashierApiError)) void recheckCashier();
+  };
+
   const chooseCashier = async (cashier: SelectableStaffMember) => {
     if (cashier.requiresPin) {
       setPendingCashier(cashier);
@@ -164,6 +178,7 @@ export function CashierControl() {
       setFailureMessage(message);
       setAnnouncement(message);
       setIsSubmitting(false);
+      recheckAfterNoAnswer(error);
     }
   };
 
@@ -197,6 +212,7 @@ export function CashierControl() {
         setAnnouncement(message);
       }
       setIsSubmitting(false);
+      recheckAfterNoAnswer(error);
     }
   };
 
@@ -217,6 +233,7 @@ export function CashierControl() {
       setFailureMessage(message);
       setAnnouncement(message);
       setIsSubmitting(false);
+      recheckAfterNoAnswer(error);
     }
   };
 
@@ -274,7 +291,7 @@ export function CashierControl() {
             <strong>{activeName}</strong>
           </span>
         </Button>
-        {activeLoadError && (
+        {activeLoadError && !isNameKept && (
           <Button
             className="cashier-refresh"
             onClick={() => void recheckCashier()}

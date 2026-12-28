@@ -58,6 +58,28 @@
   text-decoration: none;
 }
 
+.ui-button-label {
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+}
+
+/* Not `visibility`: a screen reader still needs the name of the button. */
+.ui-button-label.is-hidden {
+  opacity: 0;
+}
+
+.ui-button:has(.ui-button-label) {
+  position: relative;
+}
+
+.ui-button-busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
 .ui-button svg {
   width: 18px;
   height: 18px;

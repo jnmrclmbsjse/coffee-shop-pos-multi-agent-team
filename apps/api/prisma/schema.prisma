@@ -1126,6 +1126,8 @@ model Sale {
   cashReceivedCents    Int?          @map("cash_received_cents")
   changeOwedCents      Int           @default(0) @map("change_owed_cents")
   changeSettledAt      DateTime?     @map("change_settled_at")
+  // Only on a void: the owed change that went back with it. Null on older voids.
+  changeReturnedCents  Int?          @map("change_returned_cents")
   completedAt          DateTime?     @map("completed_at")
   completionId         String?       @map("completion_id") @db.Uuid
   voidReason           String?       @map("void_reason")

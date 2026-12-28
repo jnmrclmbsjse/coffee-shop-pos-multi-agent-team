@@ -1,5 +1,5 @@
 import { MemoryRouter } from 'react-router-dom';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cents, type StaffMember } from '@coffee-shop/shared';
@@ -114,6 +114,54 @@ describe('staff roster page', () => {
         }),
       ).toBe(true);
     });
+  });
+
+  it.each([
+    ['Save employment details', "Mara Villanueva's employment details were saved. "],
+    ['Cancel', ''],
+  ])('Rate_InDoubtAfter%s_IsNamedOnThePage', async (button, saved) => {
+    const details = {
+      employmentType: null,
+      governmentIds: { sssNumber: { isSet: false }, philhealthNumber: { isSet: false }, pagibigNumber: { isSet: false }, tinNumber: { isSet: false } },
+      typeHistory: [],
+      customFields: [],
+    };
+    fetchMock.mockImplementation(async (url, init) => {
+      const { pathname } = new URL(String(url));
+      if (/commission-rates$/.test(pathname)) {
+        if (init?.method && init.method !== 'GET') throw new TypeError('offline');
+        return response(200, []);
+      }
+      if (pathname.endsWith('/employment')) return response(200, details);
+      return response(200, pathname === '/staff' ? [mara] : []);
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const { item } = await openMenu(user, 'Mara Villanueva', 'Employment details');
+    await user.click(item);
+    const dialog = await screen.findByRole('dialog', { name: /^Employment/ });
+    const rate = await within(dialog).findByLabelText(/^Rate/);
+    fireEvent.change(within(rate.closest('form')!).getByLabelText('Start date'), {
+      target: { value: '2026-06-01' },
+    });
+    await user.type(rate, '20');
+    await user.click(within(dialog).getByRole('button', { name: 'Add rate' }));
+    await within(dialog).findByText(/could not confirm/);
+    const reads = () =>
+      fetchMock.mock.calls.filter(([url]) => new URL(String(url)).pathname === '/staff').length;
+    const before = reads();
+    await user.click(within(dialog).getByRole('button', { name: button }));
+    // A part of the window can be saved, also after Cancel.
+    await waitFor(() => expect(reads()).toBe(before + 1));
+
+    const notice = await screen.findByText(
+      `${saved}The rate from 1 Jun 2026 is not confirmed. Open Employment details to check it.`,
+    );
+    expect(notice.closest('.ui-notice')).toHaveClass('is-warning');
+    // The window has given its focus back by now, and the text has it.
+    expect(notice.closest('.ui-notice')).toHaveFocus();
+    expect(document.querySelector('.ui-notice.is-success')).toBeNull();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('validates a required name and creates trimmed active staff by default', async () => {

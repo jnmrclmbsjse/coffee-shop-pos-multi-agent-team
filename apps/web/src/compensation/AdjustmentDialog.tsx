@@ -5,22 +5,32 @@ import {
 } from '@coffee-shop/shared';
 import { useRef, useState, type FormEvent } from 'react';
 import { shopDate } from '../reporting/format';
+import {
+  isRefusal,
+  newEntryFailure,
+  saveFailure,
+  type SaveFailure,
+} from '../saving/save-failure';
 import { AmountInput } from '../ui/AmountInput';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { ErrorSummary } from '../ui/ErrorSummary';
 import { Field } from '../ui/Field';
+import { formatDate } from '../ui/format';
 import { Notice } from '../ui/Notice';
 import { useMounted } from '../ui/use-mounted';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import {
   CompensationApiError,
   createCompensationAdjustment,
   updateCompensationAdjustment,
 } from './api';
 import { adjustmentDescriptionPresets, adjustmentKindLabel } from './domain';
-import { errorText, type LateResult } from './EntryDialog';
+import type { LateResult } from './EntryDialog';
 import { adjustmentAmountToCents, amountForInput } from './money';
 import { StaffOptions } from './StaffOptions';
+import { usePaySaveReminder } from './pay-reminders';
+import { useDaySave } from './use-day-save';
 
 interface AdjustmentDraft {
   id?: string;
@@ -79,6 +89,14 @@ export function savedAdjustmentText(
   return `${adjustmentKindLabel(saved.kind)} “${saved.description}” was ${updated ? 'updated' : 'added'} for ${saved.staffMemberDisplayName}.`;
 }
 
+/** An edit can move the entry, so it can be on the old day or the new one. */
+function daysOf(
+  { effectiveDate: before }: StaffCompensationAdjustment,
+  { effectiveDate: after }: AdjustmentDraft,
+): string {
+  return [...new Set([before, after])].map(formatDate).join(' or ');
+}
+
 export function AdjustmentDialog({
   adjustment,
   staff,
@@ -86,6 +104,7 @@ export function AdjustmentDialog({
   onSaved,
   onDenied,
   onLate,
+  onCheckList,
 }: {
   /** Null adds a new one. */
   adjustment: StaffCompensationAdjustment | null;
@@ -94,6 +113,8 @@ export function AdjustmentDialog({
   onSaved: (saved: StaffCompensationAdjustment) => void;
   onDenied: () => void;
   onLate: (result: LateResult) => void;
+  /** The list on the page may be old: nobody knows whether this was saved. */
+  onCheckList: () => void;
 }) {
   const mounted = useMounted();
   const [draft, setDraft] = useState<AdjustmentDraft>(() =>
@@ -110,8 +131,12 @@ export function AdjustmentDialog({
       : { ...EMPTY_DRAFT, effectiveDate: shopDate() },
   );
   const [errors, setErrors] = useState<DraftErrors>({});
-  const [modalError, setModalError] = useState('');
+  const [modalError, setModalError] = useState<SaveFailure | null>(null);
   const [saving, setSaving] = useState(false);
+  // Another tab is safe: the page then says how the save ended.
+  useLeaveWarning(saving, SAVING_WARNING, { isOtherTabSafe: true });
+  const reminder = usePaySaveReminder('adjustment');
+  const daySave = useDaySave();
   const staffRef = useRef<HTMLSelectElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
   const amountResult = adjustmentAmountToCents(draft.amount);
@@ -125,7 +150,8 @@ export function AdjustmentDialog({
       delete next[field];
       return next;
     });
-    setModalError('');
+    // An earlier try can still be saved, so that stays said.
+    if (!daySave.isPending()) setModalError(null);
   }
 
   function showErrors(next: DraftErrors) {
@@ -161,21 +187,28 @@ export function AdjustmentDialog({
       return;
     }
 
+    const isRetry = daySave.isPending();
     setSaving(true);
-    setModalError('');
+    setModalError(null);
     try {
       const editable = {
         effectiveDate: draft.effectiveDate,
         amountCents: amountResult.cents!,
         description: draft.description.trim(),
       };
+      reminder.started([
+        ...(adjustment ? [adjustment.effectiveDate] : []),
+        draft.effectiveDate,
+      ]);
       const saved = draft.id
         ? await updateCompensationAdjustment(draft.id, editable)
         : await createCompensationAdjustment({
+            clientGeneratedId: daySave.idFor(draft.effectiveDate),
             staffMemberId: draft.staffMemberId,
             kind: draft.kind,
             ...editable,
           });
+      reminder.ended();
       if (mounted.current) onSaved(saved);
       else {
         onLate({
@@ -185,9 +218,11 @@ export function AdjustmentDialog({
         });
       }
     } catch (error) {
+      reminder.ended(error);
       setSaving(false);
       if (
         mounted.current &&
+        !isRetry &&
         error instanceof CompensationApiError &&
         error.status === 403
       ) {
@@ -195,18 +230,26 @@ export function AdjustmentDialog({
         return;
       }
       const serverErrors =
-        error instanceof CompensationApiError
+        error instanceof CompensationApiError && !isRetry
           ? serverValidationErrors(error)
           : {};
-      const failure = errorText(
-        error,
-        'The adjustment could not be saved. Try again.',
-      );
+      const failure = draft.id
+        ? saveFailure(error, 'adjustment', {
+            place: `the adjustments for ${daysOf(adjustment!, draft)}`,
+          })
+        : newEntryFailure(error, 'adjustment', {
+            isRetry,
+            isWindowOpen: mounted.current,
+            place: `the adjustments for ${daySave.daysText()}`,
+          });
+      const isRefused = isRefusal(error);
+      if (!isRefused || isRetry) onCheckList();
+      if (isRefused && !isRetry) daySave.renew();
       if (!mounted.current) {
         onLate({
           tone: 'danger',
-          title: 'Adjustment not saved',
-          message: `${adjustmentKindLabel(draft.kind)} “${draft.description.trim()}”: ${Object.values(serverErrors).join(' ') || failure}`,
+          title: failure.title,
+          message: `${adjustmentKindLabel(draft.kind)} “${draft.description.trim()}”: ${Object.values(serverErrors).join(' ') || failure.text}`,
         });
       } else if (Object.keys(serverErrors).length) showErrors(serverErrors);
       else setModalError(failure);
@@ -234,7 +277,12 @@ export function AdjustmentDialog({
           >
             Cancel
           </Button>
-          <Button kind="primary" type="submit" busy={saving}>
+          <Button
+            kind="primary"
+            type="submit"
+            busy={saving}
+            busyText="Saving…"
+          >
             {draft.id ? 'Save changes' : 'Add adjustment'}
           </Button>
         </>
@@ -248,8 +296,8 @@ export function AdjustmentDialog({
         })}
       />
       {modalError && (
-        <Notice tone="danger" title="Adjustment not saved" takeFocus>
-          <p>{modalError}</p>
+        <Notice tone="danger" title={modalError.title} takeFocus>
+          <p>{modalError.text}</p>
         </Notice>
       )}
       {draft.id ? (

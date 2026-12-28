@@ -9,6 +9,7 @@ export function ConfirmDialog({
   action,
   cancel = 'Cancel',
   busy,
+  busyText = 'Deleting…',
   error,
   returnFocusRef,
   onConfirm,
@@ -20,6 +21,7 @@ export function ConfirmDialog({
   action: ReactNode;
   cancel?: ReactNode;
   busy: boolean;
+  busyText?: string;
   error?: string;
   returnFocusRef?: RefObject<HTMLElement | null>;
   onConfirm: () => void;
@@ -42,7 +44,12 @@ export function ConfirmDialog({
           >
             {cancel}
           </Button>
-          <Button kind="danger" busy={busy} onClick={onConfirm}>
+          <Button
+            kind="danger"
+            busy={busy}
+            busyText={busyText}
+            onClick={onConfirm}
+          >
             {action}
           </Button>
         </>

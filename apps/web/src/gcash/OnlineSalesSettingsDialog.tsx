@@ -73,7 +73,7 @@ export function OnlineSalesSettingsDialog({
             Cancel
           </Button>
           <LateButton kind="primary" type="submit" busy={saving}>
-            Save settings
+            {saving ? 'Saving…' : 'Save settings'}
           </LateButton>
         </>
       }
