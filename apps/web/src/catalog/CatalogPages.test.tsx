@@ -374,7 +374,7 @@ describe('catalog management pages', () => {
       expect(name).toHaveValue(`${product.name}s`);
       expect(screen.getByRole('alert')).toHaveFocus();
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'We could not confirm that the product was saved.',
+        'We could not confirm that the product was saved. It may already be saved. When the connection is back, reload the page and check the Products list before you save it again.',
       );
     });
 

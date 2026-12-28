@@ -97,12 +97,16 @@ export function newEntryFailure(
   };
 }
 
-export function deleteFailure(error: unknown, what: string): SaveFailure {
+export function deleteFailure(
+  error: unknown,
+  what: string,
+  place = 'the list',
+): SaveFailure {
   const label = labelOf(what);
   return isRefusal(error)
     ? { title: `${label} not deleted`, text: reasonOf(error) }
     : {
         title: `${label} may be deleted`,
-        text: `We could not confirm that the ${what} was deleted. When the connection is back, reload the page and check the list.`,
+        text: `We could not confirm that the ${what} was deleted. When the connection is back, reload the page and check ${place}.`,
       };
 }

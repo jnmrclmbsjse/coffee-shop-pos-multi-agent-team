@@ -29,6 +29,9 @@ const emptyDraft = (): FieldDraft => ({
   choices: '',
 });
 
+/** The button that opens this window. A reload closes it. */
+const FIELDS = 'Employment fields';
+
 export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
   const [fields, setFields] = useState<StaffCustomFieldDefinition[]>([]);
   const [draft, setDraft] = useState<FieldDraft>(emptyDraft);
@@ -106,7 +109,7 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
       );
       resetForm();
     } catch (caught) {
-      setError(saveFailure(caught, 'field').text);
+      setError(saveFailure(caught, 'field', { place: FIELDS }).text);
     } finally {
       setSaving(false);
     }
@@ -125,6 +128,7 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
       setError(
         saveFailure(caught, 'new field order', {
           refused: 'The field order could not be saved.',
+          place: FIELDS,
         }).text,
       );
     }
@@ -142,6 +146,7 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
       setError(
         saveFailure(caught, 'field', {
           refused: 'The field could not be updated.',
+          place: FIELDS,
         }).text,
       );
     }

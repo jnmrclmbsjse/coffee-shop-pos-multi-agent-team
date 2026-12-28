@@ -114,7 +114,7 @@ export function LedgerDialog({
           text: `A ledger named “${draft.name.trim()}” already exists. Names must be unique, regardless of letter case.`,
         });
       } else {
-        const failure = saveFailure(error, 'ledger');
+        const failure = saveFailure(error, 'ledger', { place: 'the ledgers' });
         setFormError(
           isRefusal(error) ? { ...failure, title: notSaved } : failure,
         );

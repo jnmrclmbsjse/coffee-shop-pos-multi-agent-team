@@ -348,7 +348,9 @@ export function ProductEditorPage() {
         state: withArrivalNotice(`${input.name} was saved.`),
       });
     } catch (error) {
-      const message = saveFailure(error, 'product').text;
+      const message = saveFailure(error, 'product', {
+        place: 'the Products list',
+      }).text;
       const lowerMessage = message.toLocaleLowerCase('en-US');
       if (lowerMessage.includes('category')) {
         setErrors((current) => ({
@@ -408,7 +410,7 @@ export function ProductEditorPage() {
       }));
       setSizeToRemove(null);
     } catch (error) {
-      setRemoveError(deleteFailure(error, 'size').text);
+      setRemoveError(deleteFailure(error, 'size', 'the sizes').text);
     } finally {
       setRemoving(false);
     }

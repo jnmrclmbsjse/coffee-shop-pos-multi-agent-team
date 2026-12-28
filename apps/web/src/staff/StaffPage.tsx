@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { StaffMember, StaffMemberListSort } from '@coffee-shop/shared';
-import { saveFailure } from '../saving/save-failure';
+import { isRefusal, saveFailure } from '../saving/save-failure';
 import { Button } from '../ui/Button';
 import { DataTable, EmptyState, type SortState } from '../ui/DataTable';
 import { Field } from '../ui/Field';
@@ -124,7 +124,11 @@ export function StaffPage() {
       );
       setRefreshKey((key) => key + 1);
     } catch (error) {
-      setPageError(saveFailure(error, 'staff status').text);
+      setPageError(
+        isRefusal(error)
+          ? saveFailure(error, 'staff status').text
+          : `We could not confirm the new status of ${member.displayName}. Reload the page to see it.`,
+      );
     } finally {
       setUpdatingId('');
     }

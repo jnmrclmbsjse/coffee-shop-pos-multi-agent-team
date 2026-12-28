@@ -177,7 +177,7 @@ const SAVES: [string, string, () => Promise<void>][] = [
     type(/^Amount/, '100');
     await press('Save withdrawal');
   }],
-  ['ALedger', 'Ledger not confirmed', async () => {
+  ['ALedger', 'reload the page and check the ledgers before', async () => {
     await openJournal();
     await press('Add ledger');
     type(/name/i, 'Repairs');
@@ -188,7 +188,7 @@ const SAVES: [string, string, () => Promise<void>][] = [
     await openJournal('?tab=bulk');
     await press('Save selected deposits');
   }],
-  ['SuggestionSettings', 'Settings not confirmed', async () => {
+  ['SuggestionSettings', 'reload the page and check Suggestion settings before', async () => {
     await openJournal();
     await press('Suggestion settings');
     await press('Save settings');
@@ -249,7 +249,7 @@ const SAVES: [string, string, () => Promise<void>][] = [
     type(/^Name/, 'Ben Cruz');
     await press('Add staff');
   }],
-  ['AStaffStatus', 'that the staff status was saved', async () => {
+  ['AStaffStatus', 'We could not confirm the new status of Mara Santos. Reload the page to see it.', async () => {
     render(
       <MemoryRouter>
         <StaffPage />
@@ -265,7 +265,7 @@ const SAVES: [string, string, () => Promise<void>][] = [
     type(/^Password/, 'typed');
     await press('Create account');
   }],
-  ['AnEmploymentField', 'that the field was saved', async () => {
+  ['AnEmploymentField', 'reload the page and check Employment fields before', async () => {
     render(<CustomFieldsDialog onClose={vi.fn()} />);
     await pass(0);
     type(/^Label/, 'Shirt size');
@@ -289,7 +289,7 @@ describe('a save that may be stored', () => {
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent(title);
-    expect(alert).toHaveTextContent('We could not confirm that');
+    expect(alert).toHaveTextContent('We could not confirm');
     expect(alert).not.toHaveTextContent(/not saved|try again|nothing|refused/i);
     expect(writes()).toHaveLength(1);
   });
@@ -363,7 +363,7 @@ describe('a save that may be stored', () => {
     type(/^Employment type/, EmploymentType.PART_TIME);
     await press(/^Save/);
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'reload the page and check the details of Mara Santos before you save them again',
+      'reload the page and check the employment details of Mara Santos before you save them again',
     );
 
     answerSave = () => new Promise(() => undefined);

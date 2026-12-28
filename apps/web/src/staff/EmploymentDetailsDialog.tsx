@@ -307,7 +307,7 @@ export function EmploymentDetailsDialog({
           saveFailure(caught, 'employment details', {
             isPlural: true,
             isRepeatSafe,
-            place: `the details of ${member.displayName}`,
+            place: `the employment details of ${member.displayName}`,
           }).text,
         );
     } finally {
@@ -366,7 +366,13 @@ export function EmploymentDetailsDialog({
       );
       setRateToRemove(null);
     } catch (caught) {
-      setRemoveError(deleteFailure(caught, 'commission rate').text);
+      setRemoveError(
+        deleteFailure(
+          caught,
+          'commission rate',
+          `the employment details of ${member.displayName}`,
+        ).text,
+      );
     } finally {
       setRemoving(false);
     }

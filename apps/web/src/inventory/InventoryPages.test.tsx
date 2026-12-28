@@ -269,6 +269,23 @@ describe('inventory management pages', () => {
     });
   });
 
+  it('NewItem_WithoutAnAnswer_SendsTheOwnerToTheInventoryList', async () => {
+    fetchMock.mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/inventory/categories') return response(200, [category]);
+      return response(init?.method === 'POST' ? 504 : 200, []);
+    });
+    const user = userEvent.setup();
+    renderEditor();
+    await screen.findByRole('heading', { name: 'Add stock item' });
+    await user.selectOptions(screen.getByLabelText(/Category/), category.id);
+    await user.type(screen.getByLabelText(/Item name/), 'Test Lid');
+    await user.click(screen.getByRole('button', { name: 'Save stock item' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'reload the page and check the Inventory list before you save it again.',
+    );
+  });
+
   it('shows a referenced-item delete explanation and keeps the editor open', async () => {
     fetchMock.mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname;

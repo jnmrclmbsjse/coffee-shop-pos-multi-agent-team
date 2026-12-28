@@ -180,7 +180,7 @@ function RateSettingsDialog({ ledger, onClose, onSaved }: SettingsProps) {
       setFormError(
         saveFailure(error, 'settings', {
           isPlural: true,
-          place: 'the settings',
+          place: 'Suggestion settings',
         }),
       );
       setSaving(false);

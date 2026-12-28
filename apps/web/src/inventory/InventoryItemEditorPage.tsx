@@ -427,7 +427,9 @@ export function InventoryItemEditorPage() {
         state: withArrivalNotice(`${saved.name} was saved.`),
       });
     } catch (error) {
-      setPageError(saveFailure(error, 'stock item').text);
+      setPageError(
+        saveFailure(error, 'stock item', { place: 'the Inventory list' }).text,
+      );
       requestAnimationFrame(() => validationRef.current?.focus());
     } finally {
       setSaving(false);
@@ -449,7 +451,9 @@ export function InventoryItemEditorPage() {
         ),
       });
     } catch (error) {
-      setDeleteError(deleteFailure(error, 'stock item').text);
+      setDeleteError(
+        deleteFailure(error, 'stock item', 'the Inventory list').text,
+      );
     } finally {
       setDeleting(false);
     }
