@@ -99,6 +99,7 @@ const ADMIN_ROUTES = [
   '/catalog/categories',
   '/catalog/products',
   '/inventory',
+  '/deliveries',
   '/staff',
   '/schedule',
   '/reports',

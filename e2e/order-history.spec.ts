@@ -44,6 +44,8 @@ import {
  */
 
 test.describe.configure({ mode: 'serial' });
+// Wide enough for every column. The tablet test covers the folded ones.
+test.use({ viewport: { width: 1440, height: 900 } });
 
 const ADMIN_USERNAME = process.env.E2E_ADMIN_USERNAME ?? 'admin';
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'replace-before-seeding';
@@ -614,7 +616,7 @@ async function setPageSize(page: Page, size: number): Promise<void> {
   // The API request always carries pageSize; the page URL omits the default 10.
   const urlValue = size === 10 ? null : String(size);
   await whenListReloads(page, 'pageSize', String(size), urlValue, async () => {
-    await filterSelect(page, 'Rows per page').selectOption(String(size));
+    await page.getByLabel('Rows per page').selectOption(String(size));
   });
   await expectQueryParam(page, 'pageSize', urlValue);
 }
@@ -932,6 +934,19 @@ test.describe('Order History list (story #93)', () => {
     ).toBe('0');
   });
 
+  test('OrderHistory_OnATablet_ShowsTipAndChangeInDetails', async ({ page }) => {
+    await page.setViewportSize({ width: 820, height: 1106 });
+    await expect(table(page).locator('thead')).not.toContainText('Tip');
+    await expect(table(page).locator('thead')).not.toContainText('Change owed');
+    await expect(page.getByText('Swipe the table left to see more.')).toBeVisible();
+
+    await setPageSize(page, 50);
+    await expectCount(page, TOTAL_ORDERS);
+    await orderRow(page, DAY_A, 1).getByRole('button', { name: /^Details for/ }).click();
+    const facts = page.locator('.ui-table-details-body .ui-facts > div');
+    await expect(facts).toHaveText(['Tip₱0.00', 'Change owed₱0.00']);
+  });
+
   test('AC: status renders Completed / Parked / Void, and a void keeps the ORIGINAL positive figures', async ({
     page,
   }) => {
@@ -1232,11 +1247,11 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
     // NULL, and matching it would be matching the UI, not the record
     // (ADR 0005 §6).
     await applySearch(page, 'walk');
-    await expect(page.getByRole('heading', { name: 'No sales orders' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No orders match' })).toBeVisible();
 
     // A search matching nothing at all.
     await applySearch(page, 'zzzznotacustomer');
-    await expect(page.getByRole('heading', { name: 'No sales orders' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No orders match' })).toBeVisible();
   });
 
   test('AC: sort by business day, both directions', async ({ page }) => {
@@ -1507,18 +1522,25 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
     await gotoPage(page, 2);
     await setPageSize(page, 25);
     await expectFirstPage();
-    await expect(page.getByRole('heading', { name: 'No sales orders' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: /^No (sales orders|orders match)$/ })).toHaveCount(0);
     await expect(page.locator('.ui-notice')).toHaveCount(0);
   });
 
-  test('AC: a filter that matches nothing shows "No sales orders"', async ({ page }) => {
+  test('AC: a filter that matches nothing shows "No orders match"', async ({ page }) => {
     // A parked order has no payment rows, so it can never be a cash order.
     await setStatusFilter(page, 'Parked');
     await setPaymentFilter(page, 'Cash');
 
-    await expect(page.getByRole('heading', { name: 'No sales orders' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No orders match' })).toBeVisible();
     await expect(table(page)).toHaveCount(0);
     await expect(resultsSummary(page)).toHaveText('0 orders');
+
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(filterSelect(page, 'Status')).toHaveValue('');
+    await expect(filterSelect(page, 'Payment')).toHaveValue('');
+    await expect(resultsSummary(page)).toHaveText(
+      `Showing 1-10 of ${TOTAL_ORDERS} orders`,
+    );
   });
 
   // =========================================================================
@@ -1528,7 +1550,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
   test('AC: the filter bar offers Service All / Dine-in / Take-out, defaults to All, and lists both services', async ({
     page,
   }) => {
-    // Placement: a fourth select, between Payment and Rows per page.
+    // Placement: the last select, after Payment.
     await expect
       .poll(() =>
         page
@@ -1537,7 +1559,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
             spans.map((span) => (span.textContent ?? '').trim()),
           ),
       )
-      .toEqual(['Customer', 'Status', 'Payment', 'Service', 'Rows per page']);
+      .toEqual(['Customer', 'Status', 'Payment', 'Service']);
 
     expect(await filterOptions(page, 'Service')).toEqual([
       ['', 'All'],
@@ -1663,7 +1685,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
     await setServiceFilter(page, 'TAKE_OUT');
     await expectRows(page, []);
     await expect(
-      page.getByRole('heading', { name: 'No sales orders' }),
+      page.getByRole('heading', { name: 'No orders match' }),
     ).toBeVisible();
 
     // … and absent under the wrong payment method.
@@ -1758,7 +1780,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
     await expectFirstPage();
     await expectRows(page, dineIn);
     await expect(
-      page.getByRole('heading', { name: 'No sales orders' }),
+      page.getByRole('heading', { name: /^No (sales orders|orders match)$/ }),
     ).toHaveCount(0);
     await expect(page.locator('.ui-notice')).toHaveCount(0);
   });
@@ -1799,7 +1821,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
       await expectCount(page, TOTAL_ORDERS);
       await expect(page.locator('.ui-notice')).toHaveCount(0);
       await expect(
-        page.getByRole('heading', { name: 'No sales orders' }),
+        page.getByRole('heading', { name: /^No (sales orders|orders match)$/ }),
       ).toHaveCount(0);
     }
 
@@ -1821,7 +1843,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
     await applySearch(page, 'Mina');
 
     await expect(
-      page.getByRole('heading', { name: 'No sales orders' }),
+      page.getByRole('heading', { name: 'No orders match' }),
     ).toBeVisible();
     await expect(resultsSummary(page)).toHaveText('0 orders');
     // An empty state rendered ABOVE a stale list would pass on the heading
@@ -2398,13 +2420,14 @@ test.describe('Order History with no orders at all (story #93)', () => {
     resetTradingDays();
   });
 
-  test('AC: an empty history shows the same "No sales orders" copy as a filtered-to-empty one', async ({
+  test('AC: an empty history says "No sales orders" and offers no filter to clear', async ({
     page,
   }) => {
     await signInAsAdmin(page);
     await gotoOrderHistory(page);
 
     await expect(page.getByRole('heading', { name: 'No sales orders' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
     await expect(resultsSummary(page)).toHaveText('0 orders');
     await expect(table(page)).toHaveCount(0);
     await expect(pagination(page)).toHaveCount(0);

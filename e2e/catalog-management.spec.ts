@@ -175,7 +175,7 @@ async function createProduct(
   await categorySelect(page).selectOption({ label: options.category });
   await page.locator('#product-name').fill(options.name);
   if (options.active === false) {
-    await page.getByRole('switch', { name: 'Catalog active' }).click();
+    await page.getByRole('switch', { name: 'On the menu' }).click();
   }
   if (options.available === false) {
     await page.getByRole('switch', { name: 'Currently available' }).click();
@@ -350,10 +350,10 @@ test.describe('Catalog management (story #40)', () => {
     await page.getByRole('combobox', { name: 'Category' }).selectOption('');
 
     // Filter by active status (inactive shows Cold Brew, hides the active ones).
-    await page.getByRole('combobox', { name: 'Catalog state' }).selectOption('inactive');
+    await page.getByRole('combobox', { name: 'On the menu' }).selectOption('inactive');
     await expect(productRow(page, coldBrew)).toBeVisible();
     await expect(productRow(page, flatWhite)).toHaveCount(0);
-    await page.getByRole('combobox', { name: 'Catalog state' }).selectOption('all');
+    await page.getByRole('combobox', { name: 'On the menu' }).selectOption('');
 
     // Sort by product name — verify our three products are in ascending order.
     await page
@@ -517,7 +517,7 @@ test.describe('Catalog management (story #40)', () => {
     // Edit: flip active and available, confirm on return via the list.
     await page.goto('/catalog/products');
     await productRow(page, name).getByRole('link', { name: 'Edit' }).click();
-    await page.getByRole('switch', { name: 'Catalog active' }).click(); // -> inactive
+    await page.getByRole('switch', { name: 'On the menu' }).click(); // -> inactive
     await page.getByRole('switch', { name: 'Currently available' }).click(); // -> sold out
     await page.getByRole('button', { name: 'Save product' }).first().click();
     await expect(page).toHaveURL(/\/catalog\/products$/);

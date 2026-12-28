@@ -796,6 +796,9 @@ test('Rent suggests the percentage of the hundreds-digit-rounded gross, for clos
   }
   expect(countStoredDeposits(rentLedgerId), 'nothing was saved by looking').toBe(0);
 
+  const amountBox = await bulkAmount(page, DATES.rent760).boundingBox();
+  expect(amountBox!.height, 'amount field touch target').toBeGreaterThanOrEqual(44);
+
   // ₱780.00 is the signature of applying the percentage first and rounding
   // after. Pinned, because it is the one wrong answer a plausible
   // implementation produces for a ₱7,800 gross.

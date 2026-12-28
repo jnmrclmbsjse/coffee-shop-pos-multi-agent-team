@@ -64,7 +64,7 @@ test.describe('admin expenses report', () => {
     await expect(categoryRows.nth(0)).toContainText('Supplies');
     await expect(categoryRows.nth(0)).toContainText('₱80.00');
     await expect(categories).toContainText('Utilities');
-    await expect(categories).toContainText('Uncategorized');
+    await expect(categories).toContainText('Uncategorised');
 
     const entries = page.getByRole('table', { name: 'Expense entries' });
     await expect(entries.locator('tbody tr')).toHaveCount(3);

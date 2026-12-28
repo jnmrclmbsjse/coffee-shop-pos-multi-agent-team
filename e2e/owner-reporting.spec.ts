@@ -314,7 +314,7 @@ async function applyRange(page: Page, from: string, to: string): Promise<void> {
   await dateField(page, 'From').fill(from);
   await dateField(page, 'To').fill(to);
   await expect(page.locator('.ui-results strong')).toHaveText(
-    `${adminDate(from)} to ${adminDate(to)}`,
+    from === to ? adminDate(from) : `${adminDate(from)} to ${adminDate(to)}`,
   );
 }
 
@@ -654,7 +654,7 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     // From later than To.
     await dateField(page, 'From').fill(DAY_OPEN);
     await expect(page.getByRole('alert')).toHaveText(
-      'From date must be on or before To date.',
+      'The To date must be on or after the From date.',
     );
     await expect(page.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
 
@@ -712,6 +712,7 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     ]);
 
     await applyRange(page, DAY_FLOAT_ONLY, DAY_TWO_COUNTS);
+    const before = await reconciliationRows(page);
     await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: 'Export CSV' }).click(),
@@ -722,8 +723,11 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     // Viewing and exporting changed nothing: the reconciliation is unchanged.
     await page.reload();
     await expect(page.locator('.ui-results')).toBeVisible();
-    const rows = await reconciliationRows(page);
-    expect(rows).toHaveLength(6);
+    // The address keeps the chosen dates over a reload.
+    await expect(dateField(page, 'From')).toHaveValue(DAY_FLOAT_ONLY);
+    await expect.poll(() => reconciliationRows(page)).toEqual(before);
+    await gotoReports(page);
+    expect(await reconciliationRows(page)).toHaveLength(6);
   });
 });
 

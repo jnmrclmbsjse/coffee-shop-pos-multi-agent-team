@@ -104,7 +104,7 @@ function statusFilter(page: Page): Locator {
   return page.getByRole('combobox', { name: 'Status', exact: true });
 }
 
-function sortHeading(page: Page, column: 'Name' | 'Is active'): Locator {
+function sortHeading(page: Page, column: 'Name' | 'Status'): Locator {
   return page.locator('.staff-table').getByRole('button', {
     name: new RegExp(`^${column}, `),
   });
@@ -145,7 +145,7 @@ async function visibleNames(page: Page): Promise<string[]> {
 }
 
 async function statusOf(page: Page, name: string): Promise<string> {
-  return (await row(page, name).locator('.ui-badge').textContent())?.trim() ?? '';
+  return (await row(page, name).locator('.ui-switch-row > span:last-child').textContent())?.trim() ?? '';
 }
 
 test.describe('Staff roster management (story #67)', () => {
@@ -153,9 +153,9 @@ test.describe('Staff roster management (story #67)', () => {
     await signInAsAdmin(page);
   });
 
-  // AC 1 — list shows Name and Is active. Story #503 (AC 27) later added Type
+  // AC 1: list shows Name and Status. Story #503 (AC 27) later added Type
   // and Next milestone; the column set stays exact so a stray column still fails.
-  test('the roster lists exactly the Name, Is active, Type and Next milestone columns', async ({ page }) => {
+  test('the roster lists exactly the Name, Status, Type and Next milestone columns', async ({ page }) => {
     const tag = newTag();
     await gotoStaff(page);
     await seedStaff(page, `Ada ${tag}`, true);
@@ -166,7 +166,7 @@ test.describe('Staff roster management (story #67)', () => {
     const headers = page.locator('.staff-table thead th');
     await expect(headers).toHaveCount(5);
     await expect(headers.nth(0)).toHaveText(/^Name/);
-    await expect(headers.nth(1)).toHaveText(/^Is active/);
+    await expect(headers.nth(1)).toHaveText(/^Status/);
     await expect(headers.nth(2)).toHaveText('Type');
     await expect(headers.nth(3)).toHaveText('Next milestone');
     // Last header is the row-action column, exposed to screen readers only —
@@ -180,7 +180,7 @@ test.describe('Staff roster management (story #67)', () => {
       .evaluateAll((cells) => cells.map((cell) => cell.getAttribute('data-label')));
     expect(dataLabels).toEqual([
       'Name',
-      'Is active',
+      'Status',
       'Type',
       'Next milestone',
       'Actions',
@@ -243,7 +243,7 @@ test.describe('Staff roster management (story #67)', () => {
     await expect(rows(page)).toHaveCount(2);
   });
 
-  // AC 4 — sort by Name and by Is active, both directions; Name asc by default.
+  // AC 4: sort by Name and by Status, both directions; Name asc by default.
   test('sorting by name and by active status honours both directions', async ({
     page,
   }) => {
@@ -264,9 +264,9 @@ test.describe('Staff roster management (story #67)', () => {
     await expect(sortHeading(page, 'Name')).toHaveAccessibleName(/descending/);
     await expect(nameCells(page)).toHaveText([`Caro ${tag}`, `Bea ${tag}`, `Ana ${tag}`]);
 
-    // Is active ascending → inactive before active.
-    await sortHeading(page, 'Is active').click();
-    await expect(sortHeading(page, 'Is active')).toHaveAccessibleName(
+    // Status ascending → inactive before active.
+    await sortHeading(page, 'Status').click();
+    await expect(sortHeading(page, 'Status')).toHaveAccessibleName(
       /ascending/,
     );
     await expect(nameCells(page)).toHaveText([
@@ -276,7 +276,7 @@ test.describe('Staff roster management (story #67)', () => {
     ]);
 
     // Descending reverses that: active first.
-    await sortHeading(page, 'Is active').click();
+    await sortHeading(page, 'Status').click();
     await expect(nameCells(page)).toHaveText([
       `Bea ${tag}`,
       `Ana ${tag}`,
@@ -434,10 +434,10 @@ test.describe('Staff roster management (story #67)', () => {
     expect(await statusOf(page, name)).toBe('Active');
     await page.getByRole('switch', { name: `Deactivate ${name}` }).click();
     await expect(modal(page)).toHaveCount(0);
-    await expect(row(page, name).locator('.ui-badge')).toHaveText('Inactive');
+    await expect(row(page, name).locator('.ui-switch-row > span:last-child')).toHaveText('Inactive');
 
     await page.getByRole('switch', { name: `Activate ${name}` }).click();
-    await expect(row(page, name).locator('.ui-badge')).toHaveText('Active');
+    await expect(row(page, name).locator('.ui-switch-row > span:last-child')).toHaveText('Active');
 
     // The change is persisted, not just local state.
     await page.reload();
@@ -457,7 +457,7 @@ test.describe('Staff roster management (story #67)', () => {
     await scopeTo(page, tag, 1);
 
     await page.getByRole('switch', { name: `Deactivate ${name}` }).click();
-    await expect(row(page, name).locator('.ui-badge')).toHaveText('Inactive');
+    await expect(row(page, name).locator('.ui-switch-row > span:last-child')).toHaveText('Inactive');
 
     // Still present under All…
     await page.reload();
@@ -609,7 +609,7 @@ test.describe('Staff roster management (story #67)', () => {
       });
     });
 
-    await gotoStaff(page);
+    await page.goto('/staff');
     await expect(page.getByRole('heading', { name: 'No staff members yet' })).toBeVisible();
     await expect(
       page.getByRole('heading', { name: 'No staff match your search or filter' }),

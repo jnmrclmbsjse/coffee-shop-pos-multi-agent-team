@@ -8,7 +8,7 @@ import {
   deleteStoredEntriesForStaff,
   readStoredAdjustmentsForStaff,
 } from './fixtures/compensation';
-import { isoShift, longDate, shopToday, shortDate } from './fixtures/reporting-seed';
+import { adminDate, isoShift, shopToday } from './fixtures/reporting-seed';
 
 /**
  * End-to-end coverage for story #412 — "Group payslip allowances, bonuses, and
@@ -55,9 +55,8 @@ import { isoShift, longDate, shopToday, shortDate } from './fixtures/reporting-s
  *
  * The date treatment asserted below comes from the Design Reference for #412
  * (`docs/design/mockups/issue-412/DESIGN.md`): a metadata span of
- * `kind · item count (only when >1) · one date entry per item, ascending`,
- * short dates for multi-item groups, the shipped long date for singletons, and
- * long dates throughout when the payslip range crosses a calendar year.
+ * `kind · item count (only when >1) · one date entry per item, ascending`.
+ * Every date carries its year, as on every admin page.
  */
 
 const ADMIN_USERNAME = process.env.E2E_ADMIN_USERNAME ?? 'admin';
@@ -152,38 +151,22 @@ function negatedPeso(totalCents: number): RegExp {
 
 // ---- expected grouped-line text --------------------------------------------
 
-function crossesCalendarYear(from: string, to: string): boolean {
-  return from.slice(0, 4) !== to.slice(0, 4);
-}
-
-/**
- * The date list a grouped line is expected to show: one entry per item, in the
- * order given, short for a multi-item group and long for a singleton or when
- * the payslip range crosses a calendar year. Derived from the range rather than
- * hard-coded so the expectations hold whenever in the year the suite runs — the
- * cross-year treatment itself is pinned by its own test below.
- */
-function groupDateList(dates: string[], from: string, to: string): string {
-  const useLong = dates.length === 1 || crossesCalendarYear(from, to);
-  return dates.map((date) => (useLong ? longDate(date) : shortDate(date))).join(', ');
+/** One date per item, in the order given, each with its year. */
+function groupDateList(dates: string[]): string {
+  return dates.map(adminDate).join(', ');
 }
 
 /** The expected metadata span under an earnings (allowance/bonus) group line. */
-function earningsMetadata(
-  kind: 'Allowance' | 'Bonus',
-  dates: string[],
-  from: string,
-  to: string,
-): string {
-  const list = groupDateList(dates, from, to);
+function earningsMetadata(kind: 'Allowance' | 'Bonus', dates: string[]): string {
+  const list = groupDateList(dates);
   return dates.length === 1
     ? `${kind}, ${list}`
     : `${kind} · ${dates.length} items · ${list}`;
 }
 
 /** The expected metadata span under a salary-advance group line. */
-function advanceMetadata(dates: string[], from: string, to: string): string {
-  const list = groupDateList(dates, from, to);
+function advanceMetadata(dates: string[]): string {
+  const list = groupDateList(dates);
   return dates.length === 1 ? list : `${dates.length} items · ${list}`;
 }
 
@@ -377,7 +360,7 @@ const earningsRows = (page: Page) =>
 const advanceRows = (page: Page) =>
   payslipArtifact(page).locator('.payslip-advance-table tbody tr');
 const downloadButton = (page: Page) =>
-  page.getByRole('button', { name: /Download PNG|Preparing image/ });
+  page.getByRole('button', { name: /Download payslip|Preparing image/ });
 
 /** The metadata `<span>` under a payslip line's description. */
 const lineMetadata = (row: Locator) => row.locator('td').first().locator('span');
@@ -434,7 +417,7 @@ const adjustmentDialog = (page: Page) =>
 
 async function openAddAdjustment(page: Page): Promise<void> {
   await page
-    .locator('.ui-panel-head')
+    .locator('.ui-page-head')
     .getByRole('button', { name: 'Add adjustment' })
     .click();
   await expect(
@@ -573,26 +556,21 @@ test.describe('Grouped payslip lines (story #412)', () => {
     // Criterion 4: one date entry per item, ascending, and `daysAgo(66)`
     // printed TWICE because two items fall on it.
     await expect(lineMetadata(load)).toHaveText(
-      earningsMetadata(
-        'Allowance',
-        [daysAgo(68), daysAgo(66), daysAgo(66)],
-        from,
-        to,
-      ),
+      earningsMetadata('Allowance', [daysAgo(68), daysAgo(66), daysAgo(66)]),
     );
 
     expect(await lineDescription(bonus)).toBe('Performance bonus');
     await expect(lineAmount(bonus)).toHaveText(peso(50001));
     await expect(lineMetadata(bonus)).toHaveText(
-      earningsMetadata('Bonus', [daysAgo(67), daysAgo(65)], from, to),
+      earningsMetadata('Bonus', [daysAgo(67), daysAgo(65)]),
     );
 
     // Criterion 5: a group of one reads exactly as a single item does today —
-    // the long date, and no item count.
+    // the date, and no item count.
     expect(await lineDescription(calamity)).toBe('Calamity allowance');
     await expect(lineAmount(calamity)).toHaveText(peso(333));
     await expect(lineMetadata(calamity)).toHaveText(
-      earningsMetadata('Allowance', [daysAgo(64)], from, to),
+      earningsMetadata('Allowance', [daysAgo(64)]),
     );
     await expect(lineMetadata(calamity)).not.toContainText('items');
 
@@ -673,13 +651,13 @@ test.describe('Grouped payslip lines (story #412)', () => {
     // The advance line carries no kind label — the table is already headed
     // "Salary advance" — so the metadata is count + dates only.
     await expect(lineMetadata(payday)).toHaveText(
-      advanceMetadata([daysAgo(87), daysAgo(85)], from, to),
+      advanceMetadata([daysAgo(87), daysAgo(85)]),
     );
 
     expect(await lineDescription(emergency)).toBe('Emergency advance');
     await expect(lineAmount(emergency)).toHaveText(negatedPeso(7));
     await expect(lineMetadata(emergency)).toHaveText(
-      advanceMetadata([daysAgo(83)], from, to),
+      advanceMetadata([daysAgo(83)]),
     );
 
     // Criterion 6 across the deduction side.
@@ -730,11 +708,11 @@ test.describe('Grouped payslip lines (story #412)', () => {
     // Two earnings lines with the same words, told apart by the kind label.
     await expect(earningsRows(page)).toHaveCount(2);
     await expect(lineMetadata(earningsRows(page).nth(0))).toHaveText(
-      earningsMetadata('Allowance', [daysAgo(108)], from, to),
+      earningsMetadata('Allowance', [daysAgo(108)]),
     );
     await expect(lineAmount(earningsRows(page).nth(0))).toHaveText(peso(10000));
     await expect(lineMetadata(earningsRows(page).nth(1))).toHaveText(
-      earningsMetadata('Bonus', [daysAgo(106)], from, to),
+      earningsMetadata('Bonus', [daysAgo(106)]),
     );
     await expect(lineAmount(earningsRows(page).nth(1))).toHaveText(peso(20000));
 
@@ -814,7 +792,7 @@ test.describe('Grouped payslip lines (story #412)', () => {
     expect(await lineDescription(doubleSpaced)).toBe('Load  allowance');
     await expect(lineAmount(doubleSpaced)).toHaveText(peso(555));
     await expect(lineMetadata(doubleSpaced)).toHaveText(
-      earningsMetadata('Allowance', [daysAgo(124)], from, to),
+      earningsMetadata('Allowance', [daysAgo(124)]),
     );
 
     await expect(payslipTotal(page, 'Allowance total')).toHaveText(peso(20555));
@@ -880,10 +858,10 @@ test.describe('Grouped payslip lines (story #412)', () => {
     await expect(lineAmount(beta)).toHaveText(peso(1300));
     await expect(lineAmount(alpha)).toHaveText(peso(2400));
     await expect(lineMetadata(beta)).toHaveText(
-      earningsMetadata('Allowance', [sharedDate, sharedDate], from, to),
+      earningsMetadata('Allowance', [sharedDate, sharedDate]),
     );
     await expect(lineMetadata(alpha)).toHaveText(
-      earningsMetadata('Allowance', [sharedDate, daysAgo(146)], from, to),
+      earningsMetadata('Allowance', [sharedDate, daysAgo(146)]),
     );
     await expect(payslipTotal(page, 'Allowance total')).toHaveText(peso(3700));
   });
@@ -923,7 +901,7 @@ test.describe('Grouped payslip lines (story #412)', () => {
       'Load allowance',
     );
     await expect(lineMetadata(earningsRows(page).nth(0))).toHaveText(
-      earningsMetadata('Allowance', [daysAgo(168), daysAgo(164)], from, to),
+      earningsMetadata('Allowance', [daysAgo(168), daysAgo(164)]),
     );
     await expect(lineAmount(earningsRows(page).nth(0))).toHaveText(peso(300));
   });
@@ -990,7 +968,7 @@ test.describe('Grouped payslip lines (story #412)', () => {
     // Exactly the two in-range items: the boundary dates are inclusive and the
     // out-of-range amounts are nowhere in the artifact.
     await expect(lineMetadata(load)).toHaveText(
-      earningsMetadata('Allowance', [from, to], from, to),
+      earningsMetadata('Allowance', [from, to]),
     );
     await expect(lineAmount(load)).toHaveText(peso(3000));
     await expect(payslipArtifact(page)).not.toContainText(peso(99999));
@@ -1033,7 +1011,7 @@ test.describe('Grouped payslip lines (story #412)', () => {
     await expect(downloadButton(page)).toHaveCount(0);
   });
 
-  test('a payslip range that crosses a calendar year prints long dates in a grouped line', async ({
+  test('a payslip range that crosses a calendar year prints both years in a grouped line', async ({
     page,
   }) => {
     // Design Reference for #412: the year must be readable when a group's dates
@@ -1073,9 +1051,9 @@ test.describe('Grouped payslip lines (story #412)', () => {
     const line = earningsRows(page).nth(0);
     await expect(lineAmount(line)).toHaveText(peso(3000));
     await expect(lineMetadata(line)).toHaveText(
-      `Allowance · 2 items · ${longDate(first)}, ${longDate(second)}`,
+      `Allowance · 2 items · ${adminDate(first)}, ${adminDate(second)}`,
     );
-    // Both years are spelled out — the whole point of the exception.
+    // Both years are spelled out: the whole point of this range.
     await expect(lineMetadata(line)).toContainText(String(endYear - 1));
     await expect(lineMetadata(line)).toContainText(String(endYear));
   });
@@ -1260,7 +1238,7 @@ test.describe('Totals are unaffected by grouping (story #412)', () => {
       negatedPeso(45000),
     );
     await expect(lineMetadata(advanceRows(page).nth(0))).toHaveText(
-      advanceMetadata([daysAgo(287), daysAgo(285)], from, to),
+      advanceMetadata([daysAgo(287), daysAgo(285)]),
     );
     await expect(payslipTotal(page, 'Advance total')).toHaveText(
       negatedPeso(45000),
@@ -1316,7 +1294,7 @@ test.describe('Individual adjustments are unchanged by grouping (story #412)', (
     await expect(earningsRows(page)).toHaveCount(1);
     await expect(lineAmount(earningsRows(page).nth(0))).toHaveText(peso(20100));
     await expect(lineMetadata(earningsRows(page).nth(0))).toHaveText(
-      earningsMetadata('Allowance', [date, date], from, to),
+      earningsMetadata('Allowance', [date, date]),
     );
 
     // Edit one item's description OUT of the group.
@@ -1519,16 +1497,13 @@ test.describe('The downloaded PNG shows the grouped lines (story #412)', () => {
     await expect(artifact).toContainText(
       earningsMetadata(
         'Allowance',
-        [daysAgo(348), daysAgo(346), daysAgo(346)],
-        from,
-        to,
-      ),
+        [daysAgo(348), daysAgo(346), daysAgo(346)]),
     );
     await expect(artifact).toContainText('Spot bonus');
     await expect(artifact).toContainText(peso(bonus));
     await expect(artifact).toContainText('Payday advance');
     await expect(artifact).toContainText(
-      advanceMetadata([daysAgo(343), daysAgo(342)], from, to),
+      advanceMetadata([daysAgo(343), daysAgo(342)]),
     );
     await expect(payslipNet(page)).toHaveText(
       peso(allowance + bonus - advance),

@@ -8,7 +8,7 @@ import {
   deleteStoredEntriesForStaff,
   readStoredAdjustmentsForStaff,
 } from './fixtures/compensation';
-import { isoShift, longDate, shopToday } from './fixtures/reporting-seed';
+import { adminDate, isoShift, shopToday } from './fixtures/reporting-seed';
 
 /**
  * End-to-end coverage for story #346 — "Add salary advances, allowances,
@@ -278,7 +278,7 @@ const adjustmentDialog = (page: Page) =>
 
 async function openAddAdjustment(page: Page): Promise<void> {
   await page
-    .locator('.ui-panel-head')
+    .locator('.ui-page-head')
     .getByRole('button', { name: 'Add adjustment' })
     .click();
   await expect(
@@ -380,7 +380,7 @@ const earningsRows = (page: Page) =>
 const advanceRows = (page: Page) =>
   payslipArtifact(page).locator('.payslip-advance-table tbody tr');
 const downloadButton = (page: Page) =>
-  page.getByRole('button', { name: /Download PNG|Preparing image/ });
+  page.getByRole('button', { name: /Download payslip|Preparing image/ });
 
 test.afterAll(() => {
   deleteStoredAdjustmentsForStaff(seededStaffIds);
@@ -451,18 +451,18 @@ test.describe('Recording compensation adjustments (story #346)', () => {
     // On screen: three items, the advance shown as a deduction.
     await expect(adjustmentRows(page)).toHaveCount(3);
     await expect(
-      adjustmentRow(page, name, 'Mid-month cash advance').locator('td').nth(2),
+      adjustmentRow(page, name, 'Mid-month cash advance').locator('td[data-label="Kind"]'),
     ).toHaveText('Advance');
     // The list signs the number itself (`−₱1,234.56`); the payslip prefixes a
     // typographic minus to a positive figure. Both are the same money.
     await expect(
-      adjustmentRow(page, name, 'Mid-month cash advance').locator('td').nth(4),
+      adjustmentRow(page, name, 'Mid-month cash advance').locator('td[data-label="Amount"]'),
     ).toHaveText(peso(-123456));
     await expect(
-      adjustmentRow(page, name, 'Transportation allowance').locator('td').nth(4),
+      adjustmentRow(page, name, 'Transportation allowance').locator('td[data-label="Amount"]'),
     ).toHaveText(peso(7));
     await expect(
-      adjustmentRow(page, name, 'Performance bonus').locator('td').nth(4),
+      adjustmentRow(page, name, 'Performance bonus').locator('td[data-label="Amount"]'),
     ).toHaveText(peso(50000));
 
     // Stored: exact integer cents, positive magnitudes, verbatim descriptions.
@@ -1155,7 +1155,7 @@ test.describe('Payslip PNG download (story #346)', () => {
     // Criterion 13, on the exact node that gets rasterized.
     await expect(artifact).toContainText(name);
     await expect(artifact).toContainText(
-      `Inclusive range: ${longDate(from)} to ${longDate(to)}`,
+      `Pay period: ${adminDate(from)} to ${adminDate(to)}`,
     );
     await expect(artifact).toContainText('Calamity allowance');
     await expect(artifact).toContainText(peso(20000));

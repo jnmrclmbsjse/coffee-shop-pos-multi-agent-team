@@ -368,7 +368,7 @@ async function fillCredentialForm(
 }
 
 function submitCredentialForm(page: Page): Promise<void> {
-  return page.getByRole('button', { name: 'Save credential changes' }).click();
+  return page.getByRole('button', { name: 'Save password or PIN' }).click();
 }
 
 /** Add one product to the current order on the Take Order page. */

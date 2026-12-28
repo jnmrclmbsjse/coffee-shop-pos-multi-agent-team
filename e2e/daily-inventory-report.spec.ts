@@ -142,7 +142,7 @@ async function signInAsStaff(page: Page): Promise<void> {
 /** Open the report on a chosen date and wait for the load to settle. */
 async function gotoReport(page: Page, date?: string): Promise<void> {
   await page.goto('/reports/daily-inventory');
-  await expect(page.getByRole('heading', { name: 'Daily inventory report' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Reports', exact: true })).toBeVisible();
   if (date !== undefined) await selectDate(page, date);
   await settled(page);
 }
@@ -415,7 +415,7 @@ test('an administrator reaches the report from the Reports area without passing 
     .getByRole('link', { name: 'Daily inventory' })
     .click();
   await expect(page).toHaveURL(/\/reports\/daily-inventory$/);
-  await expect(page.getByRole('heading', { name: 'Daily inventory report' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Reports', exact: true })).toBeVisible();
 
   // Not one step of the journey entered the staff closing or restock screens.
   expect(
@@ -442,7 +442,7 @@ test('a staff user entering the report route directly sees no report data, and t
   await coldPage.goto('/reports/daily-inventory');
   await expect(coldPage).not.toHaveURL(/\/reports\/daily-inventory$/);
   await expect(
-    coldPage.getByRole('heading', { name: 'Daily inventory report' }),
+    coldPage.getByRole('heading', { name: 'Reports', exact: true }),
   ).toHaveCount(0);
   await expect(coldPage.locator('.packaging-report-table')).toHaveCount(0);
   await expect(coldPage.locator('.restock-report-table')).toHaveCount(0);
@@ -499,7 +499,7 @@ test('an administrator sees the selected business day and location, defaulting t
   await seedArithmeticDay(page.request, apiOrigin(baseURL), businessDate(0));
 
   await page.goto('/reports/daily-inventory');
-  await expect(page.getByRole('heading', { name: 'Daily inventory report' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Reports', exact: true })).toBeVisible();
 
   // The control opens on today's shop date (Asia/Manila).
   const today = new Intl.DateTimeFormat('en-CA', {

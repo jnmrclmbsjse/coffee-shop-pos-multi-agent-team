@@ -5,7 +5,7 @@ import {
   readStoredEntriesForStaff,
   readStoredEntry,
 } from './fixtures/compensation';
-import { adminDate, isoShift, longDate, shopToday } from './fixtures/reporting-seed';
+import { adminDate, isoShift, shopToday } from './fixtures/reporting-seed';
 
 /**
  * End-to-end coverage for story #309 — "Record daily staff compensation and
@@ -1184,7 +1184,7 @@ test.describe('Payslip generation (story #309)', () => {
       payslipResult(page).getByRole('heading', { level: 2 }),
     ).toContainText(name);
     await expect(payslipResult(page)).toContainText(
-      `${longDate(RANGE.start)} to ${longDate(RANGE.end)}`,
+      `${adminDate(RANGE.start)} to ${adminDate(RANGE.end)}`,
     );
 
     // Inclusive at both ends: exactly the three in-range entries.
@@ -1193,13 +1193,13 @@ test.describe('Payslip generation (story #309)', () => {
       await expect(payslipResult(page)).toContainText(
         peso(amounts[key].salaryCents),
       );
-      await expect(payslipResult(page)).toContainText(longDate(RANGE[key]));
+      await expect(payslipResult(page)).toContainText(adminDate(RANGE[key]));
     }
     // An off-by-one at either end silently underpays or overpays someone.
     await expect(payslipResult(page)).not.toContainText(peso(90000));
     await expect(payslipResult(page)).not.toContainText(peso(80000));
-    await expect(payslipResult(page)).not.toContainText(longDate(RANGE.before));
-    await expect(payslipResult(page)).not.toContainText(longDate(RANGE.after));
+    await expect(payslipResult(page)).not.toContainText(adminDate(RANGE.before));
+    await expect(payslipResult(page)).not.toContainText(adminDate(RANGE.after));
 
     // Totals, from independently summed integer cents.
     const included = [amounts.start, amounts.middle, amounts.end];
@@ -1334,7 +1334,7 @@ test.describe('Payslip generation (story #309)', () => {
 
     await expect(page.locator('#payslip-range-error')).toBeVisible();
     await expect(page.locator('#payslip-range-error')).toContainText(
-      'End date must be on or after the start date',
+      'The To date must be on or after the From date.',
     );
     await expect(payslipResult(page)).toHaveCount(0);
     await expect(page.locator('.payslip-view .ui-empty')).toHaveCount(0);
@@ -1377,7 +1377,7 @@ test.describe('Payslip generation (story #309)', () => {
     await expect(page.locator('.payslip-view')).not.toContainText(peso(0));
     // #346: an empty range offers no export either.
     await expect(
-      page.getByRole('button', { name: 'Download PNG' }),
+      page.getByRole('button', { name: 'Download payslip' }),
     ).toHaveCount(0);
   });
 
@@ -1466,7 +1466,7 @@ test.describe('Payslip generation (story #309)', () => {
     const view = page.locator('.payslip-view');
     // The one export affordance #346 accepted, and nothing else that exports.
     await expect(
-      view.getByRole('button', { name: 'Download PNG' }),
+      view.getByRole('button', { name: 'Download payslip' }),
     ).toHaveCount(1);
 
     for (const forbidden of [
