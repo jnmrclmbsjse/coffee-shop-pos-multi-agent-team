@@ -234,6 +234,9 @@ const NO_REPLY =
 
 const MAYBE_PAID = /Order #12 of Sun 2 Aug may already be paid, but this could not be checked/;
 
+const DISMISS = 'Dismiss: Order #12 of Sun 2 Aug';
+const CHECK_AGAIN = 'Check again: Order #12 of Sun 2 Aug';
+
 const NO_OPEN_DAY: CurrentOpenBusinessDay = {
   isOpen: false,
   businessDate: null,
@@ -1053,7 +1056,7 @@ describe('Take Order workspace', () => {
       await loseTheReply();
       mocks.getOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
       await cancel();
-      await userEvent.click(await screen.findByRole('button', { name: 'Dismiss' }));
+      await userEvent.click(await screen.findByRole('button', { name: DISMISS }));
       await userEvent.click(screen.getByRole('button', { name: 'Park' }));
       expect(screen.getByRole('heading', { name: 'New order' })).toBeInTheDocument();
       expect(screen.getByRole('alert')).toHaveTextContent(MAYBE_PAID);
@@ -1106,7 +1109,7 @@ describe('Take Order workspace', () => {
       const second = await screen.findByText(/Order #13 of Sun 2 Aug may already be paid/);
       const first = screen.getByText(MAYBE_PAID);
       await userEvent.click(
-        within(first.parentElement!).getByRole('button', { name: 'Dismiss' }),
+        within(first.closest<HTMLElement>('.take-order-error')!).getByRole('button', { name: DISMISS }),
       );
       expect(first).not.toBeInTheDocument();
       expect(second).toBeInTheDocument();
@@ -1147,6 +1150,72 @@ describe('Take Order workspace', () => {
       expect(screen.queryByText(/enter it again/)).not.toBeInTheDocument();
     });
 
+    it('MaybePaid_WhenDismissedAndResumedAfterTheDayClosed_IsNotToBeEnteredAgain', async () => {
+      await loseTheReplyAndTheCheck();
+      mocks.listParkedOrders.mockResolvedValue([order()]);
+      await userEvent.click(screen.getByRole('button', { name: 'Park' }));
+      await userEvent.click(screen.getByRole('button', { name: DISMISS }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Parked (1)' }));
+      changeDay(NO_OPEN_DAY);
+      await userEvent.click(screen.getByRole('button', { name: 'Resume order #12' }));
+      expect(
+        within(screen.getByRole('dialog', { name: 'Parked orders' })).getByRole('alert'),
+      ).toHaveTextContent(
+        'The business day has been closed. Open a business day before the next order.',
+      );
+      expect(screen.queryByText(/enter it again/)).not.toBeInTheDocument();
+    });
+
+    describe.each([
+      ['OnTheOrderPage', false],
+      ['OnTheFullPage', true],
+    ])('CheckAgain_%s', (_where, dayIsClosed) => {
+      async function parkAndCheckAgain() {
+        await loseTheReplyAndTheCheck();
+        await userEvent.click(screen.getByRole('button', { name: 'Park' }));
+        if (dayIsClosed) {
+          changeDay(NO_OPEN_DAY);
+          await screen.findByRole('heading', { name: 'No business day is open' });
+        }
+        return () => userEvent.click(screen.getByRole('button', { name: CHECK_AGAIN }));
+      }
+
+      it.each([
+        ['Paid', () => Promise.resolve(completedOrder()), 'Order #12 of Sun 2 Aug was paid.'],
+        ['Unpaid', () => Promise.resolve(order()), 'Order #12 of Sun 2 Aug is not paid.'],
+        [
+          'Discarded',
+          () => Promise.reject(new OrderCaptureApiError(404, ['Not found'])),
+          'Order #12 was discarded and can no longer be opened.',
+        ],
+      ])('When%s_ClearsTheWarningAndSaysSo', async (_result, reply, text) => {
+        const checkAgain = await parkAndCheckAgain();
+        mocks.getOrder.mockImplementationOnce(reply);
+        await checkAgain();
+        expect(await screen.findByText(text)).toBeInTheDocument();
+        expect(screen.queryByText(MAYBE_PAID)).not.toBeInTheDocument();
+      });
+
+      it('WithoutAnAnswer_KeepsTheWarningAndSaysSo', async () => {
+        const checkAgain = await parkAndCheckAgain();
+        mocks.getOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        await checkAgain();
+        expect(await screen.findByText('Still no answer. Try again later.')).toBeInTheDocument();
+        expect(screen.getByText(MAYBE_PAID)).toBeInTheDocument();
+      });
+    });
+
+    it('CheckAgain_ForTheOrderOnTheScreen_ShowsItAsCompleted', async () => {
+      await loseTheReplyAndTheCheck();
+      mocks.getOrder.mockResolvedValueOnce(
+        completedOrder({ cashReceivedCents: cents(20_000) }),
+      );
+      await userEvent.click(screen.getByRole('button', { name: CHECK_AGAIN }));
+      expect(
+        await screen.findByRole('dialog', { name: 'Order #12 completed' }),
+      ).toHaveTextContent('Change due₱50.00');
+    });
+
     it('MaybePaid_WhenTheParkedListFails_KeepsTheWarning', async () => {
       await loseTheReplyAndTheCheck();
       mocks.listParkedOrders.mockRejectedValueOnce(new TypeError('Failed to fetch'));
@@ -1171,7 +1240,7 @@ describe('Take Order workspace', () => {
       ).toBeInTheDocument();
       expect(screen.getByRole('alert')).toHaveTextContent(MAYBE_PAID);
 
-      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      await userEvent.click(screen.getByRole('button', { name: DISMISS }));
       expect(screen.queryByText(MAYBE_PAID)).not.toBeInTheDocument();
     });
 
@@ -1179,7 +1248,7 @@ describe('Take Order workspace', () => {
       await loseTheReplyAndTheCheck();
       changeDay(NO_OPEN_DAY);
       expect(screen.getByText(/The business day has been closed/)).toBeInTheDocument();
-      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      await userEvent.click(screen.getByRole('button', { name: DISMISS }));
       expect(screen.queryByText(/enter it again/)).not.toBeInTheDocument();
     });
 
@@ -1596,7 +1665,7 @@ describe('Take Order workspace', () => {
       await resumeParkedOrder();
 
       expect(
-        await screen.findByText('Order #12 was already charged. Do not collect payment for it again. Check Order history.'),
+        await screen.findByText('Order #12 was already charged. Do not collect payment for it again. Check Order History.'),
       ).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /^Resume/ })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /^Charge/ })).toBeDisabled();
@@ -1624,7 +1693,7 @@ describe('Take Order workspace', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
 
       expect(
-        await screen.findByText('Order #12 was already charged. Do not collect payment for it again. Check Order history.'),
+        await screen.findByText('Order #12 was already charged. Do not collect payment for it again. Check Order History.'),
       ).toBeInTheDocument();
       expect(screen.queryByText('Payment recorded')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Complete cash payment' })).not.toBeInTheDocument();

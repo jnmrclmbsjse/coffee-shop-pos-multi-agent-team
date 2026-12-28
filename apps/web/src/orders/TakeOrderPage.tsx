@@ -80,6 +80,7 @@ function gotNoReply(error: unknown): boolean {
 
 const PAYMENT_NO_REPLY_MESSAGE =
   'No reply from the shop system. The payment may already be saved. Tap Complete again to check. It will not charge twice.';
+const STILL_NO_ANSWER_MESSAGE = 'Still no answer. Try again later.';
 const DAY_CLOSED_MESSAGE =
   'The business day has been closed. Open a business day before the next order.';
 /** Never for an order that may be paid: entering it again would charge twice. */
@@ -96,7 +97,7 @@ function isDiscarded(error: unknown): boolean {
 
 /** Worded to stay true for an order that was paid and then voided. */
 function alreadyPaidMessage(order: Order): string {
-  return `Order #${order.dayOrderNumber} was already charged. Do not collect payment for it again. Check Order history.`;
+  return `Order #${order.dayOrderNumber} was already charged. Do not collect payment for it again. Check Order History.`;
 }
 
 export function TakeOrderPage() {
@@ -140,9 +141,13 @@ export function TakeOrderPage() {
   const {
     orders: maybePaidOrders,
     warn: warnMaybePaid,
+    dismiss: dismissMaybePaid,
     clear: clearMaybePaid,
+    isUnknown: isMaybePaid,
+    labelFor: maybePaidLabel,
     messageFor: maybePaidMessage,
   } = useMaybePaidOrders();
+  const [checkedAgainId, setCheckedAgainId] = useState<string | null>(null);
 
   if (deviceIdRef.current === null) deviceIdRef.current = getDeviceId();
   draftRef.current ??= newDraft();
@@ -463,12 +468,14 @@ export function TakeOrderPage() {
   const resumeOrder = async (parkedOrder: Order) => {
     if (isBusy) return;
     if (dayIsClosed) {
-      const maybePaid = maybePaidOrders.some(
-        ({ clientGeneratedId }) => clientGeneratedId === parkedOrder.clientGeneratedId,
-      );
-      setErrorMessage(
-        maybePaid ? maybePaidMessage(parkedOrder) : DAY_CLOSED_WITH_ORDER_MESSAGE,
-      );
+      const id = parkedOrder.clientGeneratedId;
+      if (maybePaidOrders.some((unsure) => unsure.clientGeneratedId === id)) {
+        setErrorMessage(maybePaidMessage(parkedOrder));
+      } else {
+        setErrorMessage(
+          isMaybePaid(id) ? DAY_CLOSED_MESSAGE : DAY_CLOSED_WITH_ORDER_MESSAGE,
+        );
+      }
       return;
     }
     const label = `Order #${parkedOrder.dayOrderNumber}`;
@@ -503,6 +510,39 @@ export function TakeOrderPage() {
       }
     } finally {
       setPendingAction(null);
+    }
+  };
+
+  /** From the warning. The order can be of another day, or not on the screen. */
+  const checkAgain = async (unsure: Order) => {
+    const label = maybePaidLabel(unsure);
+    setMessage(null);
+    if (unsure.clientGeneratedId === order?.clientGeneratedId) {
+      const payment = await checkPayment(unsure);
+      if (payment === 'unpaid') setMessage(`${label} is not paid.`);
+      if (payment === 'unknown') setMessage(STILL_NO_ANSWER_MESSAGE);
+      return;
+    }
+    setCheckedAgainId(unsure.clientGeneratedId);
+    try {
+      const current = await getOrder(unsure.clientGeneratedId);
+      clearMaybePaid(unsure.clientGeneratedId);
+      if (current.status === OrderStatus.PARKED) {
+        setMessage(`${label} is not paid.`);
+      } else {
+        removeFromParkedList(current.id);
+        setMessage(`${label} was paid.`);
+      }
+    } catch (error) {
+      if (isDiscarded(error)) {
+        removeFromParkedList(unsure.id);
+        clearMaybePaid(unsure.clientGeneratedId);
+        setMessage(discardedMessage(unsure));
+      } else {
+        setMessage(STILL_NO_ANSWER_MESSAGE);
+      }
+    } finally {
+      setCheckedAgainId(null);
     }
   };
 
@@ -616,17 +656,48 @@ export function TakeOrderPage() {
     ({ clientGeneratedId }) =>
       openWindow !== 'charge' || clientGeneratedId !== order?.clientGeneratedId,
   );
-  const paymentWarnings = shownWarnings.map((unsure) => (
-    <div className="take-order-error" key={unsure.clientGeneratedId}>
-      <p role="alert">{maybePaidMessage(unsure)}</p>
-      <Button onClick={() => clearMaybePaid(unsure.clientGeneratedId)}>Dismiss</Button>
-    </div>
-  ));
+  const paymentWarnings = shownWarnings.map((unsure) => {
+    const id = unsure.clientGeneratedId;
+    const isChecking =
+      checkedAgainId === id ||
+      (pendingAction === 'check-payment' && order?.clientGeneratedId === id);
+    const action = isChecking ? 'Checking…' : 'Check again';
+    return (
+      <div className="take-order-error" key={id}>
+        <p role="alert">{maybePaidMessage(unsure)}</p>
+        <div className="take-order-error-actions">
+          <Button
+            aria-label={`${action}: ${maybePaidLabel(unsure)}`}
+            busy={isChecking || isBusy || checkedAgainId !== null}
+            onClick={() => void checkAgain(unsure)}
+          >
+            {action}
+          </Button>
+          <Button
+            aria-label={`Dismiss: ${maybePaidLabel(unsure)}`}
+            onClick={() => dismissMaybePaid(id)}
+          >
+            Dismiss
+          </Button>
+        </div>
+      </div>
+    );
+  });
+  const stateNotices = (
+    <>
+      {paymentWarnings}
+      {message && (
+        <p className="take-order-message" role="status">
+          {message}
+        </p>
+      )}
+    </>
+  );
 
   if (businessDayLoadError && !isInUse) {
     return (
       <main id="staff-main" className="take-order-state">
-        {paymentWarnings}
+        {stateNotices}
         <div>
           <h1>Business day could not be checked</h1>
           <p>Check the connection before starting an order.</p>
@@ -639,7 +710,7 @@ export function TakeOrderPage() {
   if (businessDay === null || (isLoading && !isInUse)) {
     return (
       <main id="staff-main" className="take-order-state" aria-live="polite">
-        {paymentWarnings}
+        {stateNotices}
         <div>
           <h1>Loading Take Order</h1>
           <p>Checking the business day, catalog, and parked orders.</p>
@@ -651,7 +722,7 @@ export function TakeOrderPage() {
   if (dayIsClosed && !isInUse) {
     return (
       <main id="staff-main" className="take-order-state">
-        {paymentWarnings}
+        {stateNotices}
         <div>
           <span className="take-order-state-icon" aria-hidden="true">!</span>
           <h1>No business day is open</h1>
@@ -669,7 +740,7 @@ export function TakeOrderPage() {
   if (loadError && !isInUse) {
     return (
       <main id="staff-main" className="take-order-state">
-        {paymentWarnings}
+        {stateNotices}
         <div>
           <h1>Take Order could not be loaded</h1>
           <p>Check the connection, then reload the catalog and parked orders.</p>
@@ -696,8 +767,8 @@ export function TakeOrderPage() {
         }
         onAdd={addVariant}
         onToggleAvailability={(product) => void toggleAvailability(product)}
-        messages={
-          <div className="take-order-messages">
+        notices={
+          <>
             {dayIsClosed && (
               <div className="take-order-error">
                 <p role="status">
@@ -708,10 +779,14 @@ export function TakeOrderPage() {
                 </p>
               </div>
             )}
+            {paymentWarnings}
+          </>
+        }
+        messages={
+          <div className="take-order-messages">
             <div aria-live="polite" aria-atomic="true">
               {message && <p className="take-order-message">{message}</p>}
             </div>
-            {paymentWarnings}
             {errorMessage && openWindow !== 'parked' && (
               <div className="take-order-error">
                 <p role="alert">{errorMessage}</p>
