@@ -492,15 +492,17 @@ describe('Take Order workspace', () => {
     expect(mocks.updateOrderLine).not.toHaveBeenCalled();
   });
 
-  it('EditItem_WhenSaveFails_KeepsEdits', async () => {
+  it('EditItem_WhenSaveIsRefused_KeepsEdits', async () => {
     await startOrder();
-    mocks.updateOrderLine.mockRejectedValueOnce(new Error('offline'));
+    mocks.updateOrderLine.mockRejectedValueOnce(
+      new OrderCaptureApiError(400, ['The note is too long.']),
+    );
     const dialog = await openEditWindow();
     await userEvent.type(screen.getByLabelText(/Preparation note/), 'Extra hot');
     await userEvent.click(screen.getByRole('radio', { name: 'PWD' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save line' }));
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('could not be saved');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The note is too long.');
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.getByLabelText(/Preparation note/)).toHaveValue('Extra hot');
     expect(screen.getByRole('radio', { name: 'PWD' })).toBeChecked();
@@ -1277,6 +1279,35 @@ describe('Take Order workspace', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
+    it('EditItem_WhenOneReplyIsLost_IsSentAgainUnchanged', async () => {
+      await startOrder();
+      mocks.updateOrderLine.mockRejectedValueOnce(LOST).mockResolvedValueOnce(order());
+      const dialog = await openEditWindow();
+      await userEvent.type(screen.getByLabelText(/Preparation note/), 'Extra hot');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save line' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      const [first, second] = mocks.updateOrderLine.mock.calls;
+      expect(mocks.updateOrderLine).toHaveBeenCalledTimes(2);
+      expect(second).toEqual(first);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('EditItem_WhenEveryReplyIsLost_KeepsEditsAndSaysSo', async () => {
+      await startOrder();
+      mocks.updateOrderLine.mockRejectedValue(LOST);
+      mocks.getOrder.mockResolvedValue(order());
+      const dialog = await openEditWindow();
+      await userEvent.type(screen.getByLabelText(/Preparation note/), 'Extra hot');
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'PWD' }));
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save line' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'This change may not be saved. Check it, then try again.',
+      );
+      expect(screen.getAllByRole('alert')).toHaveLength(1);
+      expect(screen.getByLabelText(/Preparation note/)).toHaveValue('Extra hot');
+      expect(within(dialog).getByRole('radio', { name: 'PWD' })).toBeChecked();
+    });
+
     it('EditItem_WithoutAConnection_OffersTryAgainInTheWindow', async () => {
       await startOrder();
       mocks.updateOrderLine.mockRejectedValue(LOST);
@@ -1286,6 +1317,7 @@ describe('Take Order workspace', () => {
       await userEvent.click(within(dialog).getByRole('button', { name: 'Save line' }));
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(NO_CONNECTION);
       expect(screen.getAllByRole('alert')).toHaveLength(1);
+      expect(within(dialog).getByRole('radio', { name: 'Senior' })).toBeChecked();
 
       mocks.updateOrderLine.mockResolvedValue(order());
       await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));

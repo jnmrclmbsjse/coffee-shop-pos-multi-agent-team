@@ -89,6 +89,8 @@ const NO_CONNECTION_MESSAGE =
   'No connection. Check the order before you take payment.';
 const CHECK_ITEMS_MESSAGE =
   'The connection was lost for a moment. Check the items before you take payment.';
+const CHECK_EDIT_MESSAGE =
+  'This change may not be saved. Check it, then try again.';
 const NOT_ADDED_MESSAGE = 'The item was not added. Tap it again.';
 const ORDER_REMOVED_MESSAGE = 'This order was removed. Start a new order.';
 
@@ -405,7 +407,12 @@ export function TakeOrderPage() {
     {
       reportError = setErrorMessage,
       waitForAnswer = true,
-    }: { reportError?: (message: string) => void; waitForAnswer?: boolean } = {},
+      notConfirmedMessage = CHECK_ITEMS_MESSAGE,
+    }: {
+      reportError?: (message: string) => void;
+      waitForAnswer?: boolean;
+      notConfirmedMessage?: string;
+    } = {},
   ): Promise<boolean> => {
     const draft = draftRef.current!;
     setErrorMessage(null);
@@ -439,7 +446,7 @@ export function TakeOrderPage() {
           setErrorMessage(alreadyPaidMessage(result));
           return false;
         }
-        if (!isConfirmed) reportError(CHECK_ITEMS_MESSAGE);
+        if (!isConfirmed) reportError(notConfirmedMessage);
         return isConfirmed;
       } catch (error) {
         await showWhyRefused(draft, error, reportError);
@@ -561,6 +568,7 @@ export function TakeOrderPage() {
           ? () => mutation(current.clientGeneratedId, editedLineId)
           : undefined,
       {
+        notConfirmedMessage: CHECK_EDIT_MESSAGE,
         reportError: (text) => {
           if (lineIsThere()) setEditError(text);
           else if (!isRemoval) setErrorMessage(text);
