@@ -200,6 +200,7 @@ The three Take Order phases share one value score, 7. Journal and stock counts s
 | One Menu button on every POS screen | none yet | none yet | no | Built on top of the two rows above. The second reviews are done, and it now has the last fixes of the Take Order row. The full check and the browser tests must run again on them. The Menu with an open day was looked at in WebKit, the engine of Safari. Not yet checked with no open day or no connection there, or on a real iPad. [Before and after pictures](before-after/5-pos-menu.html). |
 | The owner pages match: page parts, grouped menu, sales, menu and stock, Journal and team | none yet | none yet | no | Built. The code and UX reviews are done. It comes after the change that signs tills out when a password or PIN changes. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/6-admin-pages.html). |
 | Dark mode for the POS and the owner pages | none yet | none yet | no | Built on top of the two rows above. The browser tests check every POS and owner screen in both modes. No code or UX review yet. Not yet checked in Safari or on a real iPad. [Light and dark pictures](before-after/7-dark-mode.html). |
+| The owner can close the side menu | none yet | none yet | no | Built on top of the dark mode. `e2e/owner-menu.spec.ts` passes in Chrome and in WebKit, the engine of Safari. No code or UX review yet, and the full check has not run. Not yet checked on a real iPad. [Open and closed pictures](before-after/10-side-menu.html). |
 
 ### Dark mode
 
@@ -226,14 +227,14 @@ The owner asked for this on 28 Dec 2026: "make the sidebar of admin app toggleab
 
 Must be true:
 
-- [ ] M1. One tap closes the menu and one tap in the same place opens it, on every owner page. Nothing typed on the page is lost, and the page does not load again.
-- [ ] M2. The device remembers the choice after a reload and a new sign-in. With no choice, a damaged choice or blocked storage, the menu is open.
-- [ ] M3. A reload with a closed menu never shows the open menu first.
-- [ ] M4. Closed, every link and Sign out show their name under the icon, and a screen reader finds the same names as before. Every target is 44px or more in both directions.
-- [ ] M5. No sideways scroll at 1440, 1180 and 820, with the menu open and closed. Wide tables unfold columns in the free space.
-- [ ] M6. At 760px and below nothing changes, and there is no such button.
-- [ ] M7. On a short screen the menu button, Sign out and Appearance stay in sight, and every link can be reached.
-- [ ] M8. When sign-out fails with the menu closed, the whole message is readable.
+- [x] M1. One tap closes the menu and one tap in the same place opens it, on every owner page. Nothing typed on the page is lost, and the page does not load again.
+- [x] M2. The device remembers the choice after a reload and a new sign-in. With no choice, a damaged choice or blocked storage, the menu is open.
+- [x] M3. A reload with a closed menu never shows the open menu first.
+- [x] M4. Closed, every link and Sign out show their name under the icon, and a screen reader finds the same names as before. Every target is 44px or more in both directions.
+- [x] M5. No sideways scroll at 1440, 1180 and 820, with the menu open and closed. Wide tables unfold columns in the free space.
+- [x] M6. At 760px and below nothing changes, and there is no such button.
+- [x] M7. On a short screen the menu button, Sign out and Appearance stay in sight, and every link can be reached.
+- [x] M8. When sign-out fails with the menu closed, the whole message is readable.
 
 | Case | Level | Asserts |
 | --- | --- | --- |
