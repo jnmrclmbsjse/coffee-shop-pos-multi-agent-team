@@ -265,6 +265,7 @@ Must be true:
 | `MenuButton_OnAShortScreen_BringsTheCurrentPageIntoView` | browser: Journal at 1180 by 600, Compensation at 1180 by 734, both states | After a change of state the current page is fully in sight, and no part of it is cut off. |
 | `ClosedMenu_OnAShortScreen_KeepsItsButtons` | browser: 1180 by 600, both states | The menu button, Sign out and Appearance are fully in view, and the last link is reached by a scroll in the menu. |
 | `SignOut_FailsWithClosedMenu_ShowsTheWholeMessage` | browser: 820 | The message is inside the screen and not cut off, the owner is still signed in, and Sign out works again. |
+| `SignOut_WithAnUnconfirmedSave_AsksFirst` | browser: both states, light and dark | With a save that has no answer, Sign out asks first. No keeps the owner signed in, yes signs out. |
 | `PhoneMenu_WithAClosedChoice_StaysTheSame` | browser: 760, 390 | The phone menu is as today with no menu button. Wide again, the menu is closed again. |
 
 Existing tests:

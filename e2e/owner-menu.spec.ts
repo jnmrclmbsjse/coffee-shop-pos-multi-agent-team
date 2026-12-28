@@ -712,6 +712,42 @@ for (const { path, name, height } of [
   });
 }
 
+for (const theme of THEMES) {
+  for (const state of MENU_STATES) {
+    test(`SignOut_WithAnUnconfirmedSave_AsksFirst, ${state}, ${theme}`, async ({
+      page,
+    }) => {
+      await rememberMenu(page, state);
+      await page.goto('/dashboard');
+      await showTheme(page, theme);
+      await expectMenu(page, state);
+      // What a cash entry without an answer leaves in this tab.
+      await page.evaluate(() =>
+        sessionStorage.setItem('ucm.unconfirmed-save.v1.cash', 'entry'),
+      );
+      const questions: string[] = [];
+      let isAccepted = false;
+      page.on('dialog', async (dialog) => {
+        questions.push(dialog.message());
+        await (isAccepted ? dialog.accept() : dialog.dismiss());
+      });
+
+      await signOut(page).click();
+      await expect.poll(() => questions).toHaveLength(1);
+      expect(questions[0]).toContain('A cash entry may not be saved.');
+      await expect(signOut(page)).toBeEnabled();
+      await expect(page).toHaveURL(/\/dashboard$/);
+      await page.reload();
+      await expectMenu(page, state);
+
+      isAccepted = true;
+      await signOut(page).click();
+      await expect(page).toHaveURL(/\/sign-in/);
+      expect(questions).toHaveLength(2);
+    });
+  }
+}
+
 test('SignOut_FailsWithClosedMenu_ShowsTheWholeMessage', async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 1106 });
   await rememberMenu(page, 'closed');
