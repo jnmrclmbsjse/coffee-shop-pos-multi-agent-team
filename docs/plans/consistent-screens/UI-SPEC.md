@@ -171,11 +171,13 @@ Previews: [desktop](preview/schedule-desktop.png) · [iPad width](preview/schedu
 | Part | Rule |
 | --- | --- |
 | Choice | Light, Dark or Automatic, kept on the device as `ucm.theme.v1`. A missing, unknown or blocked value means Light. An open tab follows a change made in another tab. |
-| Control | The shared choice buttons. POS: in the Menu, above Sign out. Owner pages: the Appearance button beside Sign out opens a small window. |
+| Control | The shared choice buttons. POS: in the Menu, above Sign out. Owner pages: the Appearance button beside Sign out opens a small window. On a phone it shows only its icon. |
 | First paint | `public/theme.js` sets the mode before anything shows. It is a file and not inline, so a stricter script policy also allows it. |
 | Browser parts | `color-scheme` and the `theme-color` tag follow the mode, so date fields, lists, scroll bars and the browser bar match. |
 | Surfaces | Page, then panel, then the chosen tab: each step is lighter. No pure black. |
 | White text | `--on-accent` on green or red buttons, `--on-inverse` on messages. Never `--surface` or `--bg`. |
+| Chosen tab | It has the green line under it that every chosen button has, in both modes. |
+| Empty tick boxes and radios | The colour of the panel with the edge of a control, so they do not look disabled. A ticked one is drawn by the browser. |
 | Paper | The payslip carries `data-theme="light"`, and print uses the light list. |
 
 Least contrast in dark mode, measured on the page, on panels and on tints:

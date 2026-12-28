@@ -208,6 +208,7 @@ The owner raised this on 27 Dec 2026 and then said "do everything", so it was bu
 - **What:** a choice of Light, Dark or Automatic for the POS and the owner pages. Automatic follows the device, also while the app is open. Each device remembers its own choice.
 - **Where:** on the POS in the Menu, above Sign out. On the owner pages beside Sign out, on the button with the half-dark circle. The sign-in pages follow the choice.
 - **At first:** Light, so that no screen changes by itself.
+- **Open:** set how long a browser keeps `theme.js`. It is a change to the release setup, so it is its own pull request.
 - **Always white:** payslip pictures and anything printed.
 - **Rules:** [UI-SPEC.md, Dark mode](UI-SPEC.md#dark-mode).
 - **Tests:** `e2e/dark-mode.spec.ts` measures every screen in both modes. `ui/theme.test.tsx` covers the remembered choice.
