@@ -20,6 +20,7 @@ import {
   switchToPictures,
 } from './fixtures/level-view';
 import { choosePosScreen, headerDay } from './fixtures/pos-menu';
+import { chooseItem } from './fixtures/item-search';
 
 /**
  * End-to-end coverage for story #108 — "Record opening and closing stock counts,
@@ -296,7 +297,7 @@ async function chooseMovementType(
   label: 'Delivery' | 'Wastage',
 ): Promise<void> {
   await page
-    .locator('.staff-movement-type')
+    .getByRole('group', { name: 'Type' })
     .getByText(label, { exact: true })
     .click();
   await expect(page.getByLabel(label, { exact: true })).toBeChecked();
@@ -322,7 +323,7 @@ function restockReason(page: Page, title: string): Locator {
 }
 
 function movementRows(page: Page): Locator {
-  return page.locator('.staff-movement-table-section table tbody tr');
+  return page.locator('.delivery-today .delivery-entry');
 }
 
 // ---------------------------------------------------------------------------
@@ -830,7 +831,7 @@ test.describe('submitted counts are immutable (#108)', () => {
       },
     );
     await gotoScreen(page, '/pos/movements');
-    await page.getByLabel('Item').selectOption(items.cups.id);
+    await chooseItem(page, items.cups.name);
     await page.getByLabel('Total amount').fill('50');
     const record = page.getByRole('button', { name: 'Record movement' });
     await record.click();
@@ -934,9 +935,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await signInAsStaff(page);
     await gotoScreen(page, '/pos/movements');
 
-    const emptyState = page.locator(
-      '.staff-movement-table-section .staff-inventory-blocking p',
-    );
+    const emptyState = page.getByRole('region', { name: "Today's entries" }).getByRole('status');
     await expect(emptyState).toHaveText('No movements recorded today.');
     await expect(movementRows(page)).toHaveCount(0);
   });
@@ -955,7 +954,7 @@ test.describe('deliveries and wastage (#108)', () => {
   }) => {
     await signInAsStaff(page);
     await gotoScreen(page, '/pos/movements');
-    await page.getByLabel('Item').selectOption({ label: items.beans.name });
+    await chooseItem(page, items.beans.name);
     await page.getByLabel('Total amount').fill('500');
     await page.getByRole('button', { name: 'Record movement' }).click();
     await expect(movementRows(page)).toHaveCount(1);
@@ -986,12 +985,14 @@ test.describe('deliveries and wastage (#108)', () => {
     await save.click();
 
     await expect(page.getByText('Correction saved.', { exact: false })).toBeVisible();
-    await expect(movementRows(page)).toHaveCount(2);
-    await expect(movementRows(page).nth(0)).toContainText('50');
-    await expect(movementRows(page).nth(0)).toContainText(
-      `Was: Delivery, ${items.beans.name}, 500 kg`,
+    await expect(movementRows(page)).toHaveCount(1);
+    await expect(movementRows(page)).toContainText('Added 50 kg');
+    await expect(
+      movementRows(page).getByRole('list', { name: 'Entries it replaced' }),
+    ).toHaveText(
+      new RegExp(`^Old entry, not used\\s*Delivery, ${items.beans.name}, 500 kg\\. `),
     );
-    await expect(movementRows(page).nth(1)).toContainText('Old entry, not used');
+    await expect(movementRows(page).getByRole('button')).toHaveText(['Fix']);
     expect(readStockMovements().map(({ quantity }) => quantity)).toEqual([500, 50]);
   });
 
@@ -1007,7 +1008,7 @@ test.describe('deliveries and wastage (#108)', () => {
     try {
       await signInAsStaff(page);
       await gotoScreen(page, '/pos/movements');
-      await page.getByLabel('Item').selectOption({ label: items.cups.name });
+      await chooseItem(page, items.cups.name);
       await page.getByLabel('How many sleeves').fill('1');
       await page.getByLabel('Reason').fill('Morning van');
       await page.getByRole('button', { name: 'Record movement' }).click();
@@ -1021,9 +1022,10 @@ test.describe('deliveries and wastage (#108)', () => {
       );
       await dialog.getByRole('button', { name: 'Save correction' }).click();
 
-      await expect(movementRows(page)).toHaveCount(2);
-      await expect(movementRows(page).first()).toContainText(
-        '3 sleeves of 50, Morning van',
+      await expect(page.getByText('Correction saved.', { exact: false })).toBeVisible();
+      await expect(movementRows(page)).toHaveCount(1);
+      await expect(movementRows(page)).toContainText(
+        'Added 150 pieces: 3 sleeves of 50, Morning van',
       );
       expect(readStockMovements().map(({ quantity }) => quantity)).toEqual([
         50, 150,
@@ -1036,7 +1038,7 @@ test.describe('deliveries and wastage (#108)', () => {
   test('packs typed in the reason do not hide a wrong amount', async ({ page }) => {
     await signInAsStaff(page);
     await gotoScreen(page, '/pos/movements');
-    await page.getByLabel('Item').selectOption({ label: items.cups.name });
+    await chooseItem(page, items.cups.name);
     await page.getByLabel('Total amount').fill('3');
     await page.getByLabel('Reason').fill('1 sleeve of 50');
     await page.getByRole('button', { name: 'Record movement' }).click();
@@ -1053,9 +1055,9 @@ test.describe('deliveries and wastage (#108)', () => {
     await dialog.getByLabel('How many sleeves').fill('3');
     await dialog.getByRole('button', { name: 'Save correction' }).click();
 
-    await expect(movementRows(page)).toHaveCount(2);
-    await expect(movementRows(page).first()).toContainText('150 pieces');
-    await expect(movementRows(page).first()).toContainText('3 sleeves of 50');
+    await expect(page.getByText('Correction saved.', { exact: false })).toBeVisible();
+    await expect(movementRows(page)).toHaveCount(1);
+    await expect(movementRows(page)).toContainText('Added 150 pieces: 3 sleeves of 50');
     expect(readStockMovements().map(({ quantity }) => quantity)).toEqual([3, 150]);
   });
 
@@ -1075,7 +1077,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await expect(owner).toHaveURL(/\/dashboard$/);
     await owner.goto('/deliveries');
     const form = owner.getByRole('region', { name: /^Open day/ });
-    await form.getByLabel('Item').selectOption({ label: items.cups.name });
+    await chooseItem(form, items.cups.name);
     await form.getByLabel('How many packs').fill('4');
     await form.getByLabel('In one pack (pieces)').fill('50');
     await form.getByRole('button', { name: 'Save delivery' }).click();
@@ -1083,7 +1085,7 @@ test.describe('deliveries and wastage (#108)', () => {
     const [saved] = readStockMovements();
     await owner.context().close();
 
-    await page.getByLabel('Item').selectOption({ label: items.cups.name });
+    await chooseItem(page, items.cups.name);
     await page.getByLabel('Total amount').fill('200');
     await page
       .getByLabel('Recorded by')
@@ -1109,16 +1111,14 @@ test.describe('deliveries and wastage (#108)', () => {
     await expect(page.getByLabel('Delivery', { exact: true })).toBeChecked();
     await expect(page.getByLabel('Wastage', { exact: true })).not.toBeChecked();
 
-    await page.getByLabel('Item').selectOption({ label: items.milk.name });
+    await chooseItem(page, items.milk.name);
     await page.getByLabel('Total amount').fill('3');
     await chooseMovementType(page, 'Wastage');
     await expect(page.getByLabel('Delivery', { exact: true })).not.toBeChecked();
     await page.getByRole('button', { name: 'Record movement' }).click();
 
     await expect(movementRows(page)).toHaveCount(1);
-    await expect(movementRows(page).first().locator('td').nth(1)).toHaveText(
-      'Wastage',
-    );
+    await expect(movementRows(page).locator('.ui-badge')).toHaveText('Wastage');
     expect(readStockMovements()[0].type).toBe('WASTAGE');
 
     // The form returns to its initial state, Delivery selected again.
@@ -1133,7 +1133,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await gotoScreen(page, '/pos/movements');
 
     // Fully specified entry, including both optional fields.
-    await page.getByLabel('Item').selectOption({ label: items.beans.name });
+    await chooseItem(page, items.beans.name);
     await page.getByLabel('Total amount').fill('12');
     await page
       .getByLabel('Recorded by')
@@ -1143,46 +1143,29 @@ test.describe('deliveries and wastage (#108)', () => {
     await expect(movementRows(page)).toHaveCount(1);
 
     // Second entry omitting both optional fields.
-    await page.getByLabel('Item').selectOption({ label: items.syrup.name });
+    await chooseItem(page, items.syrup.name);
     await chooseMovementType(page, 'Wastage');
     await page.getByLabel('Total amount').fill('1');
     await page.getByRole('button', { name: 'Record movement' }).click();
     await expect(movementRows(page)).toHaveCount(2);
 
     // Newest first.
-    const headers = page.locator('.staff-movement-table-section thead th');
-    await expect(headers).toHaveText([
-      'Item',
-      'Type',
-      'Quantity',
-      'Reason',
-      'Who',
-      'Correction',
-    ]);
-    await expect(movementRows(page).nth(0).locator('td')).toHaveText([
-      items.syrup.name,
-      'Wastage',
-      '1 btl',
-      '—',
-      '—',
-      'Fix',
-    ]);
-    await expect(movementRows(page).nth(1).locator('td')).toHaveText([
-      items.beans.name,
-      'Delivery',
-      '12 kg',
-      'AM delivery',
-      staff.bruno.displayName,
-      'Fix',
-    ]);
+    const time = '\\d{1,2}:\\d\\d [AP]M';
+    await expect(movementRows(page).nth(0)).toHaveText(
+      new RegExp(
+        `^${items.syrup.name}\\s*Wastage\\s*Removed 1 btl\\s*Recorded ${time}, no name given\\s*Fix$`,
+      ),
+    );
+    await expect(movementRows(page).nth(1)).toHaveText(
+      new RegExp(
+        `^${items.beans.name}\\s*Delivery\\s*Added 12 kg: AM delivery\\s*Recorded by ${staff.bruno.displayName}, ${time}\\s*Fix$`,
+      ),
+    );
 
-    // Fix is the only action: nothing edits or deletes a row.
-    await expect(
-      page.locator('.staff-movement-table-section').getByRole('button'),
-    ).toHaveText(['Fix', 'Fix']);
-    await expect(
-      page.locator('.staff-movement-table-section').getByRole('link'),
-    ).toHaveCount(0);
+    // Fix is the only action: nothing edits or deletes an entry.
+    const entries = page.getByRole('region', { name: "Today's entries" });
+    await expect(entries.getByRole('button')).toHaveText(['Fix', 'Fix']);
+    await expect(entries.getByRole('link')).toHaveCount(0);
 
     const stored = readStockMovements();
     expect(stored).toHaveLength(2);
@@ -1213,7 +1196,7 @@ test.describe('deliveries and wastage (#108)', () => {
     const before = await restockRows(page).allInnerTexts();
 
     await gotoScreen(page, '/pos/movements');
-    await page.getByLabel('Item').selectOption({ label: items.beans.name });
+    await chooseItem(page, items.beans.name);
     await page.getByLabel('Total amount').fill('50');
     await page.getByRole('button', { name: 'Record movement' }).click();
     await expect(movementRows(page)).toHaveCount(1);

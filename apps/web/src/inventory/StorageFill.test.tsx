@@ -391,7 +391,7 @@ describe('filling the storage of the opening count', () => {
       'Count these yourself: Cup 16 oz.',
       'Count these too: Straws (no last count).',
       'Fills only untouched empty fields. Values you entered are kept.',
-      'Filled numbers are from 29 Jul or later. Change one if stock came in or went out since.',
+      'Filled numbers are from 29\u00a0Jul or later. Change one if stock came in or went out since.',
     ]);
   });
 

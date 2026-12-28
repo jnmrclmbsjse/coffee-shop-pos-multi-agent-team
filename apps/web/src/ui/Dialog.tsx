@@ -74,6 +74,10 @@ document.addEventListener(
     const top = openStack.at(-1);
     if (!top || event.isComposing) return;
     if (event.key === 'Escape') {
+      // It first closes the list of a search field in the window.
+      if (document.activeElement?.matches('[role="combobox"][aria-expanded="true"]')) {
+        return;
+      }
       event.stopPropagation();
       // A held key must not close the window under this one.
       if (!event.repeat) top.escape();
