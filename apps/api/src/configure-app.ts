@@ -2,6 +2,7 @@ import { ValidationPipe } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { refuseCrossSiteChanges } from './auth/cross-site';
+import { StorableTextPipe } from './storable-text.pipe';
 
 export function configureApp(app: NestExpressApplication): void {
   const allowedOrigins = (process.env.WEB_ORIGIN ?? 'http://localhost:5173')
@@ -16,6 +17,7 @@ export function configureApp(app: NestExpressApplication): void {
   app.use(refuseCrossSiteChanges(allowedOrigins));
 
   app.useGlobalPipes(
+    new StorableTextPipe(),
     new ValidationPipe({
       transform: true,
       whitelist: true,
