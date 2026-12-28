@@ -426,7 +426,8 @@ test.describe('staff POS strip — one coherent navigation experience', () => {
       ['Take Order', '/pos/order'],
     ] as const) {
       await staffNavItem(page, label).click();
-      await expect(page).toHaveURL(new RegExp(`${path.replace('/', '\\/')}$`));
+      // Order History adds its business day to the address once it knows it.
+      await expect(page).toHaveURL(new RegExp(`${path}(\\?day=[^&]+)?$`));
       await expect(staffNavItem(page, label)).toHaveAttribute(
         'aria-current',
         'page',
