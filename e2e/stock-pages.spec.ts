@@ -396,12 +396,11 @@ for (const [who, path, signIn] of [
         }),
       ) as [DOMRect, DOMRect];
       const isBelow = box.y >= words.y + words.height;
-      expect(
-        isBelow
-          ? box.y - words.y - words.height
-          : box.x - words.x - words.width,
-        label,
-      ).toBeGreaterThanOrEqual(8);
+      const gap = isBelow
+        ? box.y - words.y - words.height
+        : box.x - words.x - words.width;
+      // The browser can say 7.99998 for 8.
+      expect(Math.round(gap * 10) / 10, label).toBeGreaterThanOrEqual(8);
       if (isBelow) expect(Math.round(box.x), label).toBe(Math.round(words.x));
       await expectNoSidewaysScroll(page, label);
     }
