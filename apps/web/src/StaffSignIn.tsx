@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import type { StaffAuthenticatedUser } from '@coffee-shop/shared';
 import { Role } from '@coffee-shop/shared';
 import { useNavigate } from 'react-router-dom';
@@ -101,6 +107,14 @@ export function StaffSignInPage() {
     };
   }, []);
 
+  // Focus moves before the form can be used. A later move could take the cursor
+  // out of Password while someone types.
+  useLayoutEffect(() => {
+    if (view === 'password') {
+      firstFieldRef.current?.focus();
+    }
+  }, [view]);
+
   useEffect(() => {
     if (
       auth.status === 'authenticated' &&
@@ -140,9 +154,6 @@ export function StaffSignInPage() {
       setSelectedStaff(null);
     }
     setPin('');
-    if (nextView === 'password') {
-      requestAnimationFrame(() => firstFieldRef.current?.focus());
-    }
   }
 
   function recordFailure(error: unknown) {
