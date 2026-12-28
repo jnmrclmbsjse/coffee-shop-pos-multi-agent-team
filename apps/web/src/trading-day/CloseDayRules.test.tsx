@@ -329,6 +329,18 @@ describe('closing rules', () => {
       expect(sentCloses()[1]).toHaveProperty('expectedCashCents', 137_500);
     });
 
+    it('TotalTooLarge_SaysWhatToCorrectAndKeepsTheCount', async () => {
+      const message =
+        'Not closed. The expenses of this day add up to ₱42,949,672.94, which is too much to save. Correct the wrong amount under Cash & Expenses, then close the day.';
+      summaries = [summary(), summary()];
+      closes = [reply(409, { code: 'DAY_TOTAL_TOO_LARGE', message })];
+      open();
+      await countAndClose();
+      expect(await screen.findByText(message)).toBeVisible();
+      expect(await cash()).toHaveValue('1000.00');
+      expect(sentCloses()).toHaveLength(1);
+    });
+
     it('OtherDayOpen_LoadsThatDayAndEmptiesTheCount', async () => {
       const message = 'The open day is now 28 Dec 2026. Open this page again before you close it.';
       summaries = [summary(), summary({ businessDate: '2026-12-28', reopeningId: 'x' })];

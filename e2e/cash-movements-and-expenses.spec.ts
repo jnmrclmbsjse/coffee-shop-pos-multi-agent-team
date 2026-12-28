@@ -468,7 +468,7 @@ test('rejects every invalid amount and reason without recording an entry', async
     { amount: '-0.01', why: 'negative centavo' },
     { amount: 'abc', why: 'non-numeric' },
     { amount: '19.999', why: 'over-precision' },
-    { amount: '21474836.48', why: 'over-maximum' },
+    { amount: '1000000.01', why: 'over-maximum' },
   ];
 
   for (const { amount, why } of invalidAmounts) {
