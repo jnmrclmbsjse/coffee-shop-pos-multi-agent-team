@@ -18,6 +18,8 @@ export class TradingDayApiError extends Error {
     readonly status: number,
     readonly messages: string[],
     readonly supersededByCashMovementId: string | null = null,
+    readonly reason: string | null = null,
+    readonly savedId: string | null = null,
   ) {
     super(messages[0] ?? 'The business day request failed.');
   }
@@ -43,11 +45,17 @@ async function request<T>(
   if (!response.ok) {
     let messages = ['The business day request could not be completed. Try again.'];
     let supersededByCashMovementId: string | null = null;
+    let reason: string | null = null;
+    let savedId: string | null = null;
     try {
       const body = (await response.json()) as {
         message?: unknown;
         supersededByCashMovementId?: unknown;
+        reason?: unknown;
+        savedId?: unknown;
       };
+      if (typeof body.reason === 'string') reason = body.reason;
+      if (typeof body.savedId === 'string') savedId = body.savedId;
       if (Array.isArray(body.message)) {
         messages = body.message.filter(
           (message): message is string => typeof message === 'string',
@@ -65,6 +73,8 @@ async function request<T>(
       response.status,
       messages,
       supersededByCashMovementId,
+      reason,
+      savedId,
     );
   }
 

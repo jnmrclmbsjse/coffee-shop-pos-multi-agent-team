@@ -44,6 +44,7 @@ import {
 } from './OrderSettlementDialogs';
 import { EditItemDialog } from './EditItemDialog';
 import { OrderPanel } from './OrderPanel';
+import { lineSummary } from './orderText';
 import { ParkedOrdersDialog } from './ParkedOrdersDialog';
 import { ProductList } from './ProductList';
 import { Button, buttonClass } from '../ui/Button';
@@ -59,6 +60,8 @@ function newClientGeneratedId(): string {
 interface Draft {
   clientId: string;
   order: Order | null;
+  /** Set when the order no longer exists, so the taps after it are skipped. */
+  isGone?: boolean;
 }
 
 function newDraft(): Draft {
@@ -70,6 +73,24 @@ function orderErrorMessage(error: unknown): string {
     ? error.message
     : 'The order change could not be saved. Try again.';
 }
+
+/** The change may be stored: the server gave no clear answer. */
+function isUnanswered(error: unknown): boolean {
+  return !(error instanceof OrderCaptureApiError) || error.status >= 500;
+}
+
+function isNotFound(error: unknown): boolean {
+  return error instanceof OrderCaptureApiError && error.status === 404;
+}
+
+/** For the name and order type, which do not change the amount due. */
+const NO_WAIT = { waitForAnswer: false };
+const NO_CONNECTION_MESSAGE =
+  'No connection. Check the order before you take payment.';
+const CHECK_ITEMS_MESSAGE =
+  'The connection was lost for a moment. Check the items before you take payment.';
+const NOT_ADDED_MESSAGE = 'The item was not added. Tap it again.';
+const ORDER_REMOVED_MESSAGE = 'This order was removed. Start a new order.';
 
 /** The payment can be stored even when its reply never came. */
 function gotNoReply(error: unknown): boolean {
@@ -151,12 +172,22 @@ export function TakeOrderPage() {
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  /** A change that nothing answered. The order waits until the server does. */
+  const [unanswered, setUnanswered] = useState<{
+    retry: () => void;
+    isRetrying: boolean;
+  } | null>(null);
 
   if (deviceIdRef.current === null) deviceIdRef.current = getDeviceId();
   draftRef.current ??= newDraft();
 
   /** Park, Charge and Resume wait until every tap is saved. */
   const isBusy = pendingAction !== null || unsavedLines > 0;
+  const retryChange = () => {
+    if (!unanswered || unanswered.isRetrying) return;
+    setUnanswered({ ...unanswered, isRetrying: true });
+    unanswered.retry();
+  };
   const dayIsClosed = businessDay !== null && !businessDay.isOpen;
   /** Never taken off the screen by a day that another tablet closed. */
   const isInUse = order !== null || openWindow !== null || isBusy;
@@ -245,43 +276,154 @@ export function TakeOrderPage() {
     );
   };
 
+  const showOrder = (draft: Draft, next: Order) => {
+    const before = draft.order;
+    draft.order = next;
+    if (next.status !== OrderStatus.PARKED) removeFromParkedList(next.id);
+    // The order may have been parked while its name was saving.
+    if (draftRef.current !== draft) return;
+    // Keep a name that is still being typed.
+    if (customerNameRef.current.trim() === (before?.customerName ?? '')) {
+      setCustomerName(next.customerName ?? '');
+    }
+    setOrder(next);
+    setServiceType(next.serviceType);
+  };
+
+  /** Its ID is never used again: the server refuses it. */
+  const dropDraft = (draft: Draft) => {
+    draft.isGone = true;
+    if (draft.order) removeFromParkedList(draft.order.id);
+    if (draftRef.current === draft) clearDraft(false);
+    setErrorMessage(ORDER_REMOVED_MESSAGE);
+  };
+
+  /**
+   * Sends a change until it is known what the server stored. A repeat is safe,
+   * because it has the same ID and content. Returns `isConfirmed: false` with
+   * the stored order when only that could be read.
+   */
+  const sendUntilKnown = async (
+    draft: Draft,
+    send: () => Promise<Order | null>,
+  ): Promise<{ order: Order | null; isConfirmed: boolean }> => {
+    try {
+      return { order: await send(), isConfirmed: true };
+    } catch (error) {
+      if (!isUnanswered(error)) throw error;
+    }
+    try {
+      for (;;) {
+        try {
+          return { order: await send(), isConfirmed: true };
+        } catch (error) {
+          if (!isUnanswered(error)) throw error;
+        }
+        try {
+          return { order: await getOrder(draft.clientId), isConfirmed: false };
+        } catch (error) {
+          if (isNotFound(error)) return { order: null, isConfirmed: false };
+          if (!isUnanswered(error)) throw error;
+        }
+        await new Promise<void>((retry) =>
+          setUnanswered({ retry, isRetrying: false }),
+        );
+      }
+    } finally {
+      setUnanswered(null);
+    }
+  };
+
+  /** Shows what is stored when the server refused because the page is behind. */
+  const showWhyRefused = async (
+    draft: Draft,
+    error: unknown,
+    reportError: (message: string) => void,
+  ) => {
+    if (!(error instanceof OrderCaptureApiError)) {
+      reportError(orderErrorMessage(error));
+      return;
+    }
+    if (error.reason === 'SAVED_ENTRY_REMOVED') {
+      dropDraft(draft);
+      return;
+    }
+    const wasStarted = draft.order === null && error.savedId !== null;
+    const pageIsBehind = [404, 409].includes(error.status);
+    if (!wasStarted && !(pageIsBehind && draft.order)) {
+      reportError(error.message);
+      return;
+    }
+    let current: Order;
+    try {
+      current = await getOrder(draft.clientId);
+    } catch (readError) {
+      if (isNotFound(readError)) dropDraft(draft);
+      else reportError(error.message);
+      return;
+    }
+    showOrder(draft, current);
+    if (current.status !== OrderStatus.PARKED) {
+      setErrorMessage(alreadyPaidMessage(current));
+    } else if (wasStarted) {
+      const items = current.lines.map(lineSummary).join('; ');
+      setErrorMessage(
+        `This order was already started. It has: ${items}. Your last tap was not added. Tap the item again if you need it.`,
+      );
+    } else {
+      reportError(error.message);
+    }
+  };
+
   /**
    * Saves changes one at a time, in the order they were tapped, so a fast tap
    * waits its turn instead of being dropped. `change` gets the order as the
-   * changes before it left it, and returns undefined when nothing is left to do.
+   * changes before it left it, and returns undefined when nothing is left to
+   * do. What it returns can be sent again, so it must not read the page.
    */
   const queueChange = (
-    change: (draft: Draft) => Promise<Order | null> | undefined,
-    reportError: (message: string) => void = setErrorMessage,
+    change: (draft: Draft) => (() => Promise<Order | null>) | undefined,
+    {
+      reportError = setErrorMessage,
+      waitForAnswer = true,
+    }: { reportError?: (message: string) => void; waitForAnswer?: boolean } = {},
   ): Promise<boolean> => {
     const draft = draftRef.current!;
     setErrorMessage(null);
     setMessage(null);
     const run = async () => {
+      if (draft.isGone) return false;
       if (draft.order && draft.order.status !== OrderStatus.PARKED) return false;
       const before = draft.order;
       try {
-        const saving = change(draft);
-        if (!saving) return true;
-        const result = await saving;
-        draft.order = result;
-        // The order may have been parked while its name was saving.
-        if (draftRef.current !== draft) return true;
+        const send = change(draft);
+        if (!send) return true;
+        const { order: result, isConfirmed } = waitForAnswer
+          ? await sendUntilKnown(draft, send)
+          : { order: await send(), isConfirmed: true };
         if (result === null) {
+          if (!isConfirmed) {
+            if (before) dropDraft(draft);
+            else reportError(NOT_ADDED_MESSAGE);
+            return false;
+          }
+          draft.order = null;
           if (before) removeFromParkedList(before.id);
-          clearDraft(true);
-          setMessage('Empty order discarded.');
+          if (draftRef.current === draft) {
+            clearDraft(true);
+            setMessage('Empty order discarded.');
+          }
           return true;
         }
-        // Keep a name that is still being typed.
-        if (customerNameRef.current.trim() === (before?.customerName ?? '')) {
-          setCustomerName(result.customerName ?? '');
+        showOrder(draft, result);
+        if (result.status !== OrderStatus.PARKED) {
+          setErrorMessage(alreadyPaidMessage(result));
+          return false;
         }
-        setOrder(result);
-        setServiceType(result.serviceType);
-        return true;
+        if (!isConfirmed) reportError(CHECK_ITEMS_MESSAGE);
+        return isConfirmed;
       } catch (error) {
-        reportError(orderErrorMessage(error));
+        await showWhyRefused(draft, error, reportError);
         return false;
       }
     };
@@ -303,18 +445,18 @@ export function TakeOrderPage() {
   };
 
   const addVariant = (productVariantId: string) => {
-    const input = { productVariantId };
-    void queueLineChange(({ clientId, order: current }) =>
-      current
-        ? addOrderLine(current.clientGeneratedId, input)
-        : createOrder({
-            ...input,
-            clientGeneratedId: clientId,
-            deviceId: deviceIdRef.current!,
-            customerName: customerNameRef.current.trim() || null,
-            serviceType: serviceTypeRef.current,
-          }),
-    );
+    const input = { productVariantId, requestId: globalThis.crypto.randomUUID() };
+    void queueLineChange(({ clientId, order: current }) => {
+      if (current) return () => addOrderLine(clientId, input);
+      const firstItem = {
+        ...input,
+        clientGeneratedId: clientId,
+        deviceId: deviceIdRef.current!,
+        customerName: customerNameRef.current.trim() || null,
+        serviceType: serviceTypeRef.current,
+      };
+      return () => createOrder(firstItem);
+    });
   };
 
   const saveCustomerName = () => {
@@ -322,8 +464,9 @@ export function TakeOrderPage() {
     if (name === (order?.customerName ?? '')) return;
     void queueChange(({ order: current }) => {
       if (!current || name === (current.customerName ?? '')) return undefined;
-      return updateOrder(current.clientGeneratedId, { customerName: name || null });
-    });
+      return () =>
+        updateOrder(current.clientGeneratedId, { customerName: name || null });
+    }, NO_WAIT);
   };
 
   const chooseServiceType = (nextServiceType: ServiceType) => {
@@ -333,8 +476,9 @@ export function TakeOrderPage() {
         return undefined;
       }
       if (current.serviceType === nextServiceType) return undefined;
-      return updateOrder(current.clientGeneratedId, { serviceType: nextServiceType });
-    });
+      return () =>
+        updateOrder(current.clientGeneratedId, { serviceType: nextServiceType });
+    }, NO_WAIT);
   };
 
   const toggleAvailability = async (product: Product) => {
@@ -362,37 +506,50 @@ export function TakeOrderPage() {
   };
 
   const increaseLine = ({ id }: LineItem) => {
+    const step = { requestId: globalThis.crypto.randomUUID() };
     void queueLineChange(({ order: current }) =>
       current?.lines.some((line) => line.id === id)
-        ? incrementOrderLine(current.clientGeneratedId, id)
+        ? () => incrementOrderLine(current.clientGeneratedId, id, step)
         : undefined,
     );
   };
 
   const decreaseLine = ({ id }: LineItem) => {
+    const step = { requestId: globalThis.crypto.randomUUID() };
     void queueLineChange(({ order: current }) => {
       const line = current?.lines.find((candidate) => candidate.id === id);
       const upsizeNeedsQuantity =
         line && line.quantity > 1 && line.freeUpsizeCount >= line.quantity;
       if (!current || !line || upsizeNeedsQuantity) return undefined;
-      return decrementOrderLine(current.clientGeneratedId, id);
+      return () => decrementOrderLine(current.clientGeneratedId, id, step);
     });
   };
 
   /** Runs from the "Edit item" window, which stays open when it fails. */
   const changeEditedLine = async (
     mutation: (orderId: string, lineId: string) => Promise<Order | null>,
+    isRemoval = false,
   ) => {
     if (!editedLineId) return;
+    const draft = draftRef.current!;
+    const lineIsThere = () =>
+      draft.order?.lines.some((line) => line.id === editedLineId) ?? false;
     setEditError(null);
     setPendingAction('edit-line');
     const saved = await queueLineChange(
       ({ order: current }) =>
-        current ? mutation(current.clientGeneratedId, editedLineId) : undefined,
-      setEditError,
+        current
+          ? () => mutation(current.clientGeneratedId, editedLineId)
+          : undefined,
+      {
+        reportError: (text) => {
+          if (lineIsThere()) setEditError(text);
+          else if (!isRemoval) setErrorMessage(text);
+        },
+      },
     );
     setPendingAction(null);
-    if (saved) setEditedLineId(null);
+    if (saved || !lineIsThere()) setEditedLineId(null);
   };
 
   const parkCurrentOrder = async () => {
@@ -621,7 +778,11 @@ export function TakeOrderPage() {
       <ProductList
         categories={categories}
         products={products}
-        canAdd={!dayIsClosed && order?.status !== OrderStatus.COMPLETED}
+        canAdd={
+          !dayIsClosed &&
+          unanswered === null &&
+          order?.status !== OrderStatus.COMPLETED
+        }
         onAdd={addVariant}
         onToggleAvailability={(product) => void toggleAvailability(product)}
         messages={
@@ -634,6 +795,14 @@ export function TakeOrderPage() {
             <div aria-live="polite" aria-atomic="true">
               {message && <p className="take-order-message">{message}</p>}
             </div>
+            {unanswered && !editedLine && (
+              <div className="take-order-error">
+                <p role="alert">{NO_CONNECTION_MESSAGE}</p>
+                <Button busy={unanswered.isRetrying} onClick={retryChange}>
+                  Try again
+                </Button>
+              </div>
+            )}
             {errorMessage && openWindow !== 'parked' && (
               <div className="take-order-error">
                 <p role="alert">{errorMessage}</p>
@@ -647,9 +816,11 @@ export function TakeOrderPage() {
       <OrderPanel
         order={order}
         isVoid={voidRecord !== null}
-        dayIsClosed={dayIsClosed}
+        changesAreBlocked={dayIsClosed || unanswered !== null}
         busy={isBusy}
-        isAdding={unsavedLines > 0 && !order?.lines.length}
+        isAdding={
+          unsavedLines > 0 && unanswered === null && !order?.lines.length
+        }
         headingRef={orderHeadingRef}
         customerName={customerName}
         serviceType={serviceType}
@@ -684,7 +855,9 @@ export function TakeOrderPage() {
           key={editedLine.id}
           line={editedLine}
           busy={pendingAction === 'edit-line'}
-          error={editError}
+          error={unanswered ? NO_CONNECTION_MESSAGE : editError}
+          onTryAgain={unanswered ? retryChange : undefined}
+          isRetrying={unanswered?.isRetrying ?? false}
           fallbackFocusRef={orderHeadingRef}
           onClose={() => setEditedLineId(null)}
           onSave={(changes) =>
@@ -692,7 +865,7 @@ export function TakeOrderPage() {
               updateOrderLine(orderId, lineId, changes),
             )
           }
-          onRemove={() => void changeEditedLine(removeOrderLine)}
+          onRemove={() => void changeEditedLine(removeOrderLine, true)}
         />
       )}
 

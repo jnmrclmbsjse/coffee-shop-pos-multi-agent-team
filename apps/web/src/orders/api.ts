@@ -4,6 +4,7 @@ import type {
   CreateOrderInput,
   Order,
   OrderLineInput,
+  OrderLineStepInput,
   StaffOrderLedger,
   StaffOrderLedgerQuery,
   UpdateOrderInput,
@@ -26,6 +27,8 @@ export class OrderCaptureApiError extends Error {
   constructor(
     readonly status: number,
     readonly messages: string[],
+    readonly reason: string | null = null,
+    readonly savedId: string | null = null,
   ) {
     super(messages[0] ?? 'The order change could not be saved.');
   }
@@ -71,8 +74,16 @@ async function captureRequest<T>(
 
   if (!response.ok) {
     let messages = ['The order change could not be saved. Try again.'];
+    let reason: string | null = null;
+    let savedId: string | null = null;
     try {
-      const body = (await response.json()) as { message?: unknown };
+      const body = (await response.json()) as {
+        message?: unknown;
+        reason?: unknown;
+        savedId?: unknown;
+      };
+      if (typeof body.reason === 'string') reason = body.reason;
+      if (typeof body.savedId === 'string') savedId = body.savedId;
       if (Array.isArray(body.message)) {
         messages = body.message.filter(
           (message): message is string => typeof message === 'string',
@@ -83,7 +94,12 @@ async function captureRequest<T>(
     } catch {
       // Keep the actionable fallback when a response has no JSON body.
     }
-    throw new OrderCaptureApiError(response.status, messages);
+    throw new OrderCaptureApiError(
+      response.status,
+      messages,
+      reason,
+      savedId,
+    );
   }
 
   const body = await response.text();
@@ -166,20 +182,22 @@ export function updateOrderLine(
 export function incrementOrderLine(
   clientGeneratedId: string,
   lineId: string,
+  input: OrderLineStepInput,
 ): Promise<Order> {
   return captureRequest(
     `/orders/${encodeURIComponent(clientGeneratedId)}/lines/${encodeURIComponent(lineId)}/increment`,
-    { method: 'POST' },
+    { method: 'POST', body: JSON.stringify(input) },
   );
 }
 
 export function decrementOrderLine(
   clientGeneratedId: string,
   lineId: string,
+  input: OrderLineStepInput,
 ): Promise<Order | null> {
   return captureRequest<Order | null>(
     `/orders/${encodeURIComponent(clientGeneratedId)}/lines/${encodeURIComponent(lineId)}/decrement`,
-    { method: 'POST' },
+    { method: 'POST', body: JSON.stringify(input) },
     null,
   );
 }

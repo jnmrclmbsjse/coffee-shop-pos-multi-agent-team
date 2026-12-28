@@ -14,6 +14,17 @@
   font-size: 14px;
 }
 
+div.order-window-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.order-window-error p {
+  margin: 0;
+}
+
 .order-window-note {
   border-color: var(--border);
   color: var(--ink-soft);

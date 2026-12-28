@@ -24,6 +24,8 @@ export function EditItemDialog({
   line,
   busy,
   error,
+  onTryAgain,
+  isRetrying,
   fallbackFocusRef,
   onClose,
   onSave,
@@ -32,6 +34,9 @@ export function EditItemDialog({
   line: LineItem;
   busy: boolean;
   error: string | null;
+  /** Set while nothing answers. The window stays until the server does. */
+  onTryAgain?: () => void;
+  isRetrying: boolean;
   fallbackFocusRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   onSave: (changes: UpdateOrderLineInput) => void;
@@ -96,9 +101,14 @@ export function EditItemDialog({
       }
     >
       {error && (
-        <p className="order-window-error" role="alert">
-          {error}
-        </p>
+        <div className="order-window-error">
+          <p role="alert">{error}</p>
+          {onTryAgain && (
+            <Button busy={isRetrying} onClick={onTryAgain}>
+              Try again
+            </Button>
+          )}
+        </div>
       )}
       <div className="edit-item">
         <div>

@@ -1,5 +1,6 @@
-import { useRef } from 'react';
 import { InventoryApiError } from './api';
+
+export { useSaveId } from '../saving/save-id';
 
 export function errorMessages(error: unknown, fallback: string): string[] {
   // A server or gateway failure can arrive after the save went through.
@@ -24,23 +25,4 @@ export function isAlreadySaved(error: unknown): error is InventoryApiError {
 /** The server answered and saved nothing. Without an answer, it may have. */
 export function isRefused(error: unknown): boolean {
   return error instanceof InventoryApiError && error.status < 500;
-}
-
-/**
- * One id per save. A retry sends the same id, so the server returns the first
- * record instead of saving a second one.
- */
-export function useSaveId() {
-  const ref = useRef<string | null>(null);
-  return {
-    /** The id of a save that may have reached the server. */
-    pending: () => ref.current,
-    current: () => (ref.current ??= globalThis.crypto.randomUUID()),
-    renew: () => {
-      ref.current = null;
-    },
-    restore: (id: string | null) => {
-      ref.current = id;
-    },
-  };
 }
