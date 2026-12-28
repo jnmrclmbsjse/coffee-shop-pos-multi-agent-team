@@ -1241,8 +1241,14 @@ export function CashAndExpensesPage() {
                       staff={staff}
                       correcting={amendTarget}
                       onChanged={() => void refreshEntries()}
+                      findEntry={findEntry}
+                      onSavedBeforeClose={showSavedBeforeClose}
                       onDayClosed={() => showDayClosed(true)}
-                      onClose={() => resetAmendment()}
+                      onClose={(wasUnconfirmed) =>
+                        wasUnconfirmed
+                          ? leaveUnconfirmedCorrection()
+                          : resetAmendment()
+                      }
                       onBusyChange={setExpenseBusy}
                     />
                   }
@@ -1353,6 +1359,8 @@ export function CashAndExpensesPage() {
                     clearFormMessages();
                     void refreshEntries();
                   }}
+                  findEntry={findEntry}
+                  onSavedBeforeClose={showSavedBeforeClose}
                   onDayClosed={() => showDayClosed(false)}
                   onBusyChange={setExpenseBusy}
                 />

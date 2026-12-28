@@ -42,11 +42,8 @@ type Errors = Partial<Record<FieldName, string>>;
 
 const CHOOSE_CATEGORY = 'Choose what the money was for.';
 /** The server refused a repeat before it looked for the first try. */
-const UNCONFIRMED_REFUSED =
+export const UNCONFIRMED_REFUSED =
   'We could not confirm that this was saved. Check the values and the name of who recorded it, then save again: it will not be saved twice.';
-export const UNCONFIRMED =
-  'We could not confirm that this was saved. What you typed is still here. Save again: it will not be saved twice.';
-
 export const UNCONFIRMED_SIGN_IN =
   'We could not confirm that this was saved. Sign in again, then check the list before you save.';
 
@@ -61,7 +58,7 @@ const FIELD_OF_REASON: Record<string, FieldName> = {
 };
 
 /** Without a refusal, nobody knows whether the save is stored. */
-function isRefusal(error: unknown): error is ExpensesApiError {
+export function isRefusal(error: unknown): error is ExpensesApiError {
   return error instanceof ExpensesApiError && error.status < 500;
 }
 
@@ -71,18 +68,19 @@ export interface Outcome {
   text: string;
 }
 
-const FIRST_TRY_SAVED: Outcome = {
+export const FIRST_TRY_SAVED: Outcome = {
   tone: 'error',
   title: 'Your first try was saved.',
   text: 'It has the values you entered then. Your later changes were not saved. Find it in the list and correct it there if needed.',
 };
 
-function hasSameValues(
+export function hasSameValues(
   stored: CashMovement,
   sent: CreateCashMovementInput,
 ): boolean {
   return (
     stored.kind === sent.kind &&
+    (sent.purpose === undefined || stored.purpose === sent.purpose) &&
     stored.amountCents === sent.amountCents &&
     stored.description === (sent.description ?? '') &&
     (stored.expenseCategoryId ?? null) === (sent.expenseCategoryId ?? null) &&

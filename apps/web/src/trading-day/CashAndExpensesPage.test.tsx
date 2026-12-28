@@ -650,13 +650,15 @@ describe('cash and expenses page', () => {
     });
 
     it('locks the page until an unconfirmed swap is known', async () => {
-      openPageFetch(fetchMock, [movement({ id: 'coins' })]);
+      const entries = [movement({ id: 'coins' })];
+      openPageFetch(fetchMock, entries);
       const pageFetch = fetchMock.getMockImplementation()!;
       let saves = 0;
       fetchMock.mockImplementation(async (url, init) => {
         if (init?.method !== 'POST') return pageFetch(url, init);
         saves += 1;
         if (saves === 1) throw new TypeError('Failed to fetch');
+        entries.push(swap);
         return response(201, swap);
       });
       const user = userEvent.setup();
@@ -672,7 +674,9 @@ describe('cash and expenses page', () => {
       for (const type of types.getAllByRole('radio')) {
         expect(type).toBeDisabled();
       }
-      expect(screen.getByRole('button', { name: /^Amend/ })).toBeDisabled();
+      const amend = screen.getByRole('button', { name: /^Amend/ });
+      expect(amend).toBeDisabled();
+      expect(amend).toHaveAccessibleDescription(notConfirmed('Save swap'));
       await user.click(screen.getByRole('button', { name: 'Save swap' }));
       await screen.findByText('Saved.');
       expect(types.getByRole('radio', { name: /^Expense/ })).toBeEnabled();
@@ -1446,6 +1450,93 @@ describe('cash and expenses page', () => {
         await user.click(screen.getByRole('button', { name: 'Save Supplies' }));
         await expectOnly(text);
       });
+
+      it.each([
+        ['Saved', () => response(201, swap()), SAVED_BEFORE_CLOSE],
+        ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
+      ])('Swap_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
+        answerSaves([lost, answer], stored);
+        const user = await saveSwap();
+        await screen.findByText(notConfirmed('Save swap'));
+        await user.click(screen.getByRole('button', { name: 'Save swap' }));
+        await expectOnly(text);
+      });
+
+      it('SwapCorrection_Saved_SendsStaffToTheOwner', async () => {
+        answerSaves([lost, () => response(201, swap({ id: 'fixed' }))], (saves) =>
+          saves > 1 ? after : [swap()],
+        );
+        const user = await correctSwap();
+        await screen.findByText(notConfirmed('Save correction'));
+        await press(user, 'Save correction');
+        await expectOnly(SAVED_BEFORE_CLOSE);
+      });
+    });
+
+    it('Swap_WhenTheLedgerHasIt_CountsAsSaved', async () => {
+      let id = '';
+      const bodies = answerSaves(
+        [
+          (body) => {
+            id = String(body.clientGeneratedId);
+            return LOST;
+          },
+        ],
+        () => (id ? [swap({ id, recordedByStaffMemberId: bodies[0]!.recordedByStaffMemberId as string | null })] : []),
+      );
+      await saveSwap();
+      expect(await screen.findByText('Saved.')).toBeInTheDocument();
+      expect(screen.queryByText(/could not confirm/)).not.toBeInTheDocument();
+    });
+
+    it('Swap_WhenTheLedgerHasOtherValues_SaysTheFirstTryWasSaved', async () => {
+      let id = '';
+      const bodies = answerSaves(
+        [
+          () => LOST,
+          (body) => {
+            id = String(body.clientGeneratedId);
+            return LOST;
+          },
+        ],
+        () => (id ? [swap({ id })] : []),
+      );
+      const user = await saveSwap();
+      await screen.findByText(notConfirmed('Save swap'));
+      await chooseType(user, /^Customer sent GCash/);
+      await user.click(screen.getByRole('button', { name: 'Save swap' }));
+      expect(await screen.findByText('Your first try was saved.')).toBeInTheDocument();
+      expect(bodies[1]!.clientGeneratedId).toBe(bodies[0]!.clientGeneratedId);
+    });
+
+    it.each([
+      ['TheValues', { message: ['amountCents must be positive'] }],
+      ['AnUnknownField', { message: ['property purpose should not exist'] }],
+    ])('Swap_WhenARepeatIsRefusedFor%s_IsStillNotKnown', async (_what, body) => {
+      const bodies = answerSaves([lost, refused(400, body), refused(400, body)]);
+      const user = await saveSwap();
+      await screen.findByText(notConfirmed('Save swap'));
+      await user.click(screen.getByRole('button', { name: 'Save swap' }));
+      expect(
+        await screen.findByText(
+          'We could not confirm that this was saved. Check the values and the name of who recorded it, then save again: it will not be saved twice.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Not saved/)).not.toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: /^Expense/ })).toBeDisabled();
+      await user.click(screen.getByRole('button', { name: 'Save swap' }));
+      await waitFor(() => expect(bodies).toHaveLength(3));
+      expect(bodies[2]!.clientGeneratedId).toBe(bodies[0]!.clientGeneratedId);
+    });
+
+    it('SwapCorrection_CancelledAfterNoAnswer_SaysToCheckTheList', async () => {
+      answerSaves([lost], () => [swap()]);
+      const user = await correctSwap();
+      await screen.findByText(notConfirmed('Save correction'));
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'We could not confirm the correction. Check the list before you correct this entry again.',
+      );
     });
 
     describe('when the ledger does not load after a repeat', () => {
@@ -1590,6 +1681,44 @@ describe('cash and expenses page', () => {
       expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByRole('alert'));
       Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
     });
+
+    const swap = (values: Partial<CashMovement> = {}) =>
+      movement({
+        id: 'swap-entry',
+        purpose: CashMovementPurpose.GCASH_SENT,
+        amountCents: cents(50_000),
+        description: '',
+        ...values,
+      });
+
+    async function saveSwap() {
+      const user = userEvent.setup();
+      renderPage();
+      await chooseType(user, /^GCash swap/);
+      await chooseType(user, /^Customer gave cash/);
+      await user.type(screen.getByLabelText(/^Amount/), '500');
+      await user.click(screen.getByRole('button', { name: 'Save swap' }));
+      return user;
+    }
+
+    /** A button of a view that just opened does nothing for a moment. */
+    async function press(user: User, name: string) {
+      const button = screen.getByRole('button', { name });
+      await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled', 'true'));
+      await user.click(button);
+    }
+
+    async function correctSwap() {
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(await screen.findByRole('button', { name: /^Amend GCash/ }));
+      const amount = screen.getByLabelText(/^Amount/);
+      await user.clear(amount);
+      await user.type(amount, '300');
+      await user.click(screen.getByRole('button', { name: 'Check correction' }));
+      await press(user, 'Save correction');
+      return user;
+    }
 
     async function saveSupplies() {
       const user = userEvent.setup();
