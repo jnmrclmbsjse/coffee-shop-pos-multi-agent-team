@@ -1,6 +1,6 @@
 import type {
   DailyInventoryReport,
-  DailyReconciliation,
+  DailyReconciliationWithReopenings,
   PackagingReconciliationRow,
   ProductSales,
   RestockStatusRow,
@@ -22,6 +22,7 @@ import { Loading, Notice } from '../ui/Notice';
 import { Pagination } from '../ui/Pagination';
 import { Panel } from '../ui/Panel';
 import { TabLinks } from '../ui/Tabs';
+import { DayRecord, ReopenedBadge } from './DayRecord';
 import {
   formatCount,
   formatOptionalCount,
@@ -104,9 +105,11 @@ const RECONCILIATION_PAGE_SIZE = 15;
 export function ReconciliationTable({
   rows,
   headingRef,
+  onDayChanged,
 }: {
-  rows: DailyReconciliation[];
+  rows: DailyReconciliationWithReopenings[];
   headingRef?: Ref<HTMLHeadingElement>;
+  onDayChanged: () => void;
 }) {
   const [page, setPage] = useState(1);
   const totalPages = Math.max(
@@ -123,7 +126,7 @@ export function ReconciliationTable({
     <Panel
       title="Daily reconciliation"
       headingRef={headingRef}
-      help="Newest day first. Open Details for tips, cash float, cash added to drawer, cash taken from drawer, and the reason for a variance. Cash figures include corrections made while the day was open. The CSV file starts with the oldest day and leaves out the cash float."
+      help="Newest day first. Open Details for tips, cash float, cash added to drawer, cash taken from drawer, the reason for a variance, and the closing record, where you can reopen the day. Cash figures include corrections made while the day was open. The CSV file starts with the oldest day and leaves out the cash float."
     >
       <DataTable
         label="Daily reconciliation"
@@ -133,27 +136,30 @@ export function ReconciliationTable({
         empty={<EmptyState title="No days in this range." />}
         detailsLabel={(row) => formatDate(row.date)}
         details={(row) => (
-          <dl className="ui-facts">
-            <Fact label="Tips" value={formatMoney(row.tipsCents)} />
-            <Fact
-              label="Cash float"
-              value={formatMoney(row.openingFloatCents)}
-            />
-            <Fact label="Cash added to drawer" value={formatMoney(row.cashInCents)} />
-            <Fact label="Cash taken from drawer" value={formatMoney(row.cashOutCents)} />
-            <Fact
-              label="Cash expenses"
-              value={formatMoney(row.cashExpensesCents)}
-            />
-            <Fact
-              label="Outstanding change"
-              value={formatMoney(row.outstandingChangeCents)}
-            />
-            <Fact
-              label="Variance reason"
-              value={row.varianceReason ?? 'No reason recorded'}
-            />
-          </dl>
+          <>
+            <dl className="ui-facts">
+              <Fact label="Tips" value={formatMoney(row.tipsCents)} />
+              <Fact
+                label="Cash float"
+                value={formatMoney(row.openingFloatCents)}
+              />
+              <Fact label="Cash added to drawer" value={formatMoney(row.cashInCents)} />
+              <Fact label="Cash taken from drawer" value={formatMoney(row.cashOutCents)} />
+              <Fact
+                label="Cash expenses"
+                value={formatMoney(row.cashExpensesCents)}
+              />
+              <Fact
+                label="Outstanding change"
+                value={formatMoney(row.outstandingChangeCents)}
+              />
+              <Fact
+                label="Variance reason"
+                value={row.varianceReason ?? 'No reason recorded'}
+              />
+            </dl>
+            <DayRecord day={row} onChanged={onDayChanged} />
+          </>
         )}
         columns={[
           {
@@ -166,7 +172,12 @@ export function ReconciliationTable({
           {
             key: 'status',
             heading: 'Status',
-            cell: (row) => <StatusBadge status={row.status} />,
+            cell: (row) => (
+              <span className="day-status">
+                <StatusBadge status={row.status} />
+                <ReopenedBadge times={row.timesReopened} />
+              </span>
+            ),
           },
           {
             key: 'cash',

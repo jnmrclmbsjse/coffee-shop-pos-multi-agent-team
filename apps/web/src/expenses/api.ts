@@ -20,6 +20,10 @@ export class ExpensesApiError extends Error {
     readonly correctedById: string | null = null,
     /** The server is older than this page, and does not know a field. */
     readonly isOlderServer = false,
+    /** Names a refusal that is not about the values. */
+    readonly code: string | null = null,
+    /** The day that is open now, when that is why the save was refused. */
+    readonly openBusinessDate: string | null = null,
   ) {
     super(message);
   }
@@ -62,6 +66,8 @@ async function request<T>(
     text('savedId'),
     text('supersededByCashMovementId'),
     problems.some((line) => /^property .+ should not exist$/.test(String(line))),
+    text('code'),
+    text('openBusinessDate'),
   );
 }
 

@@ -735,8 +735,9 @@ test('records an Expense with one tap and an amount, then another one', async ({
   await gotoCashScreen(page);
 
   await recordEntry(page, { type: 'Expense', amount: '45', category: 'Ice' });
+  // The open day is not today, so the message names it.
   await expect(page.locator('.pos-note.is-success')).toContainText(
-    'Saved. ₱45.00 for Ice.',
+    /Saved in \d{1,2} \w+ \d{4}\. ₱45\.00 for Ice\./,
   );
   // The exact text of the row. No separator is left behind without words.
   expect(await detailText(page, 0)).toBe('Ice');

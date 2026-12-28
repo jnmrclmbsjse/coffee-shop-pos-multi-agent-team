@@ -2,14 +2,17 @@ import type {
   CashMovement,
   CashMovementList,
   AmendCashMovementInput,
-  CloseBusinessDayInput,
+  CloseBusinessDayInputWithScreen,
   CreateCashMovementInput,
   CurrentOpenBusinessDay,
   DayClosing,
+  DayClosingHistory,
+  DayReopening,
   InventoryStaffOption,
   LatestDayClosing,
   OpenBusinessDayInput,
-  TradingDayClosingSummary,
+  ReopenBusinessDayInput,
+  TradingDayClosingSummaryWithReopening,
 } from '@coffee-shop/shared';
 import { sessionFetch } from '../auth/session-fetch';
 
@@ -20,9 +23,24 @@ export class TradingDayApiError extends Error {
     readonly supersededByCashMovementId: string | null = null,
     readonly reason: string | null = null,
     readonly savedId: string | null = null,
+    /** Names the refusal. Read this, never the text of the message. */
+    readonly code: string | null = null,
+    /** Everything else the server sent with the refusal. */
+    readonly details: Record<string, unknown> = {},
   ) {
     super(messages[0] ?? 'The business day request failed.');
   }
+
+  /** The day that is open now, when that is why the server refused. */
+  get openBusinessDate(): string | null {
+    const date = this.details.openBusinessDate;
+    return typeof date === 'string' ? date : null;
+  }
+}
+
+/** The change may be stored: the server gave no clear answer. */
+export function gotNoAnswer(error: unknown): boolean {
+  return !(error instanceof TradingDayApiError) || error.status >= 500;
 }
 
 async function request<T>(
@@ -47,13 +65,17 @@ async function request<T>(
     let supersededByCashMovementId: string | null = null;
     let reason: string | null = null;
     let savedId: string | null = null;
+    let code: string | null = null;
+    let details: Record<string, unknown> = {};
     try {
-      const body = (await response.json()) as {
+      const body = (await response.json()) as Record<string, unknown> & {
         message?: unknown;
         supersededByCashMovementId?: unknown;
         reason?: unknown;
         savedId?: unknown;
       };
+      details = body;
+      if (typeof body.code === 'string') code = body.code;
       if (typeof body.reason === 'string') reason = body.reason;
       if (typeof body.savedId === 'string') savedId = body.savedId;
       if (Array.isArray(body.message)) {
@@ -75,6 +97,8 @@ async function request<T>(
       supersededByCashMovementId,
       reason,
       savedId,
+      code,
+      details,
     );
   }
 
@@ -95,7 +119,7 @@ export function refreshCurrentBusinessDay(): Promise<CurrentOpenBusinessDay> {
   });
 }
 
-export function getClosingSummary(): Promise<TradingDayClosingSummary> {
+export function getClosingSummary(): Promise<TradingDayClosingSummaryWithReopening> {
   return request('/trading-day/current/closing-summary');
 }
 
@@ -123,9 +147,26 @@ export function openBusinessDay(
 }
 
 export function closeBusinessDay(
-  input: CloseBusinessDayInput,
+  input: CloseBusinessDayInputWithScreen,
 ): Promise<DayClosing> {
   return request('/trading-day/close', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+/** For an admin only, as the next one. */
+export function getClosingHistory(
+  tradingDayId: string,
+): Promise<DayClosingHistory> {
+  return request(`/trading-day/${encodeURIComponent(tradingDayId)}/closings`);
+}
+
+export function reopenBusinessDay(
+  tradingDayId: string,
+  input: ReopenBusinessDayInput,
+): Promise<DayReopening> {
+  return request(`/trading-day/${encodeURIComponent(tradingDayId)}/reopen`, {
     method: 'POST',
     body: JSON.stringify(input),
   });

@@ -98,6 +98,8 @@ test.describe('voiding completed orders from Order History', () => {
       const dialog = page.getByRole('dialog', { name: 'Void this order?' });
       await expect(dialog).toBeVisible();
 
+      // The amount comes from an order read when the window opened.
+      await expect(dialog).toContainText('Hand back ₱150.00 in cash');
       await dialog.getByRole('button', { name: 'Void completed order' }).click();
       await expect(dialog.getByRole('alert')).toHaveText(
         'Enter a reason before voiding the order.',

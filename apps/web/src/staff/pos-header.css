@@ -114,6 +114,27 @@
   margin-bottom: var(--space-4);
 }
 
+/* The notice under the header stays in view with it. */
+.staff-workspace-header:has(.open-day-notice) {
+  height: auto;
+}
+
+.staff-workspace-header:has(.open-day-notice) .staff-workspace-header-inner {
+  min-height: 63px;
+}
+
+.open-day-notice {
+  margin: 0;
+  padding: var(--space-2) var(--space-5);
+  border-top: 1px solid var(--warn-border);
+  color: var(--warn-ink);
+  background: var(--warn-surface);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 /* Menu */
 
 .pos-menu:focus {

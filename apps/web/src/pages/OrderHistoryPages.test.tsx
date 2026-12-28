@@ -15,7 +15,7 @@ import {
   LinePreference,
   ServiceType,
   cents,
-  type OrderHistoryDetail,
+  type OrderHistoryDetailWithVoid as OrderHistoryDetail,
 } from '@coffee-shop/shared';
 import { formatMoney } from '../ui/format';
 import { OrderHistoryPage } from './OrderHistoryPage';
@@ -118,7 +118,33 @@ const splitDetail: OrderHistoryDetail = {
   changeSettledAt: '2026-07-28T06:16:00.000Z',
   completedAt: '2026-07-28T06:15:00.000Z',
   voidReason: null,
+  voidedAt: null,
+  voidedByName: null,
+  removedUnpaid: false,
+  tipReturnedCents: null,
 };
+
+/** The order as the void window loads it, and the day that is open. */
+function whatVoidLoads(
+  url: Parameters<typeof fetch>[0],
+  changes: Record<string, unknown> = {},
+) {
+  const { pathname } = new URL(String(url));
+  if (pathname === '/trading-day/current') {
+    return jsonResponse({ isOpen: true, businessDate: '2026-07-30' });
+  }
+  if (!pathname.startsWith('/orders/')) return null;
+  return jsonResponse({
+    cashTipCents: splitDetail.tipCents,
+    changeOwedCents: splitDetail.changeOwedCents,
+    changeSettledAt: splitDetail.changeSettledAt,
+    payments: [
+      { method: 'CASH', amountCents: splitDetail.cashPortionCents },
+      { method: 'ONLINE', amountCents: splitDetail.onlinePortionCents },
+    ],
+    ...changes,
+  });
+}
 
 function renderList(path = '/order-history') {
   return render(
@@ -389,14 +415,19 @@ describe('Order History pages', () => {
   });
 
   it('Void_WithoutAnAnswer_SaysItIsNotConfirmed', async () => {
-    const detailFetch = renderDetail(splitDetail);
+    const lostVoid = { ...splitDetail, clientGeneratedId: 'void-without-answer' };
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'POST') throw new TypeError('offline');
+      return whatVoidLoads(url) ?? jsonResponse(lostVoid);
+    });
+    renderList(`/order-history/${completedId}`);
     await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
+    await screen.findByText(/^Hand back ₱/);
     await userEvent.type(screen.getByLabelText('Reason for void'), 'Twice');
-    detailFetch.mockRejectedValue(new TypeError('offline'));
     await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
     expect(
       await screen.findByText(
-        'We could not confirm that the order was voided. Tap Void completed order again: it will not be voided twice.',
+        'We could not confirm that this order was voided. Do not hand back cash yet. Tap Void completed order again: it will not be voided twice.',
       ),
     ).toBeInTheDocument();
   });
@@ -461,6 +492,40 @@ describe('Order History pages', () => {
     expect(completedTerm?.parentElement).toHaveTextContent('—');
   });
 
+  it('History_WithARemovedOrder_ShowsWhoRemovedItAndNoPayment', async () => {
+    const removal = {
+      status: 'Void',
+      paymentMethod: null,
+      completedAt: null,
+      voidedAt: '2026-12-28T04:10:00.000Z',
+      voidedByName: null,
+      removedUnpaid: true,
+    } as const;
+    const told = 'Removed on 28 Dec 2026 at 12:10 PM. No cashier was selected.';
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        ...orderList,
+        items: [{ ...orderList.items[2], ...removal }],
+      }),
+    );
+    renderList();
+    const row = (await screen.findByText('Removed, not paid')).closest('tr')!;
+    expect(row).toHaveTextContent(told);
+    expect(within(row).getByLabelText('Tip not available')).toBeInTheDocument();
+    expect(within(row).queryByText('Void')).not.toBeInTheDocument();
+    cleanup();
+
+    renderDetail(
+      { ...splitDetail, ...removal, voidReason: 'Customer left' },
+      `/order-history/${voidId}`,
+    );
+    const heading = await screen.findByRole('heading', { name: 'Removed, not paid' });
+    expect(heading.parentElement).toHaveTextContent(told);
+    expect(heading.parentElement).toHaveTextContent('Customer left');
+    const summary = screen.getByRole('region', { name: 'Payment summary' });
+    expect(within(summary).getAllByText('—').length).toBeGreaterThanOrEqual(7);
+  });
+
   it('does not list change on a voided order as outstanding', async () => {
     fetchMock.mockResolvedValue(
       jsonResponse({
@@ -491,10 +556,11 @@ describe('Order History pages', () => {
     const recordedAt = '2026-07-28T08:45:00.000Z';
     vi.stubGlobal(
       'fetch',
-      vi.fn<typeof fetch>(async (_url, init) =>
+      vi.fn<typeof fetch>(async (url, init) =>
         init?.method === 'POST'
           ? jsonResponse({ voidReason: 'Charged twice', recordedAt }, 201)
-          : jsonResponse({ ...splitDetail, changeSettledAt: null }),
+          : (whatVoidLoads(url, { changeSettledAt: null }) ??
+            jsonResponse({ ...splitDetail, changeSettledAt: null })),
       ),
     );
     const user = userEvent.setup();
@@ -502,10 +568,12 @@ describe('Order History pages', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Void order' }));
     const dialog = await screen.findByRole('dialog', { name: 'Void this order?' });
+    await within(dialog).findByText(/^Hand back ₱/);
     expect(
-      within(dialog).getByText(
-        'This customer is still owed ₱30.00 change. Hand it back together with the refund.',
-      ),
+      await within(dialog).findByText('Change still owed'),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('The cash comes out of the drawer of Thursday, 30 July 2026.'),
     ).toBeInTheDocument();
     const settled = screen.getByText('Change settled').parentElement;
     expect(settled).toHaveTextContent('—');
@@ -534,7 +602,7 @@ describe('Order History pages', () => {
         bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
         return jsonResponse({ voidReason: 'Charged twice' }, 201);
       }
-      return jsonResponse({}, 500);
+      return whatVoidLoads(url) ?? jsonResponse({}, 500);
     });
     vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
@@ -542,6 +610,7 @@ describe('Order History pages', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Void order' }));
     const dialog = await screen.findByRole('dialog', { name: 'Void this order?' });
+    await within(dialog).findByText(/^Hand back ₱/);
     await user.click(
       within(dialog).getByRole('button', { name: 'Void completed order' }),
     );
@@ -569,7 +638,12 @@ describe('Order History pages', () => {
     expect(screen.getByText('Charged twice')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Void order' })).not.toBeInTheDocument();
     expect(
-      screen.getByText('Order 3 marked void. Enter a new order for any correction.'),
+      screen.getByText(
+        'Order #3 marked void. Hand back ₱130.00 in cash. Return the online payment of ₱120.00 separately. Enter a new order for any correction.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Cash tip ₱10.00, returned with the void'),
     ).toBeInTheDocument();
   });
 
@@ -596,7 +670,7 @@ describe('Order History pages', () => {
           voids.push({ path, clientGeneratedId: body.clientGeneratedId });
           return jsonResponse({ voidReason: body.voidReason }, 201);
         }
-        return jsonResponse({}, 500);
+        return whatVoidLoads(url) ?? jsonResponse({}, 500);
       }),
     );
     function GoToSecond() {
@@ -620,6 +694,8 @@ describe('Order History pages', () => {
     async function voidShownOrder(reason: string) {
       await user.click(await screen.findByRole('button', { name: 'Void order' }));
       const dialog = await screen.findByRole('dialog', { name: 'Void this order?' });
+      await within(dialog).findByText(/^Hand back ₱/);
+    await within(dialog).findByText(/^Hand back ₱/);
       await user.type(within(dialog).getByLabelText('Reason for void'), reason);
       await user.click(
         within(dialog).getByRole('button', { name: 'Void completed order' }),
@@ -648,7 +724,7 @@ describe('Order History pages', () => {
       vi.fn<typeof fetch>(async (url, init) =>
         init?.method === 'POST'
           ? jsonResponse({ message: 'No business day is open' }, 409)
-          : jsonResponse(splitDetail),
+          : (whatVoidLoads(url) ?? jsonResponse(splitDetail)),
       ),
     );
     const user = userEvent.setup();
@@ -656,6 +732,7 @@ describe('Order History pages', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Void order' }));
     const dialog = await screen.findByRole('dialog', { name: 'Void this order?' });
+    await within(dialog).findByText(/^Hand back ₱/);
     await user.type(within(dialog).getByLabelText('Reason for void'), 'Duplicate');
     await user.click(
       within(dialog).getByRole('button', { name: 'Void completed order' }),

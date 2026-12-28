@@ -11,11 +11,11 @@ import { Role } from '@coffee-shop/shared';
 import type {
   DailyInventoryReport,
   ExpenseReport,
-  ReportingDashboard,
-  OrderHistoryDetail,
-  OrderHistoryList,
+  ReportingDashboardWithReopenings,
+  OrderHistoryDetailWithVoid,
+  OrderHistoryListWithVoids,
   ProductSales,
-  SalesRangeReport,
+  SalesRangeReportWithReopenings,
 } from '@coffee-shop/shared';
 import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -35,7 +35,7 @@ export class ReportingController {
   constructor(private readonly reportingService: ReportingService) {}
 
   @Get('dashboard')
-  dashboard(): Promise<ReportingDashboard> {
+  dashboard(): Promise<ReportingDashboardWithReopenings> {
     return this.reportingService.getDashboard();
   }
 
@@ -49,7 +49,7 @@ export class ReportingController {
   @Get('report')
   report(
     @Query() query: ReportingRangeQueryDto,
-  ): Promise<SalesRangeReport> {
+  ): Promise<SalesRangeReportWithReopenings> {
     return this.reportingService.getReport(query.from, query.to);
   }
 
@@ -84,14 +84,14 @@ export class ReportingController {
   @Get('order-history')
   orderHistory(
     @Query() query: OrderHistoryListQueryDto,
-  ): Promise<OrderHistoryList> {
+  ): Promise<OrderHistoryListWithVoids> {
     return this.reportingService.getOrderHistory(query);
   }
 
   @Get('order-history/:id')
   orderHistoryDetail(
     @Param('id', ParseUUIDPipe) id: string,
-  ): Promise<OrderHistoryDetail> {
+  ): Promise<OrderHistoryDetailWithVoid> {
     return this.reportingService.getOrderHistoryDetail(id);
   }
 }

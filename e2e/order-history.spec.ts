@@ -464,6 +464,11 @@ async function tableRows(page: Page): Promise<string[][]> {
     );
 }
 
+/** The status alone: a void also says in that cell when, and by whom. */
+function statusOf(row: string[]): string {
+  return row[4]!.replace(/^VoidVoided on .*/, 'Void');
+}
+
 async function rowKeys(page: Page): Promise<string[]> {
   const rows = await tableRows(page);
   return rows.map((row) => `${row[0]}#${row[1]}`);
@@ -973,9 +978,12 @@ test.describe('Order History list (story #93)', () => {
     await expect(orderRow(page, DAY_A, 3).locator('td').nth(4)).toHaveText('Parked');
     // Void is derived from the existence of a correcting Sale (ADR 0005 §2),
     // not from a status column — the stored status of this row is COMPLETED.
-    await expect(orderRow(page, DAY_A, 4).locator('td').nth(4)).toHaveText('Void');
-
     const voided = orderRow(page, DAY_A, 4).locator('td');
+    await expect(voided.nth(4).locator('.ui-badge')).toHaveText('Void');
+    // The seeded void names nobody.
+    await expect(voided.nth(4)).toHaveText(
+      /^VoidVoided on .+ at .+\. No cashier was selected\.$/,
+    );
     await expect(voided.nth(3)).toHaveText('Take-out');
     await expect(voided.nth(5)).toHaveText('Cash');
     await expect(voided.nth(6)).toHaveText('₱250.00');
@@ -1038,7 +1046,7 @@ test.describe('Order History list (story #93)', () => {
     const dayARows = (await tableRows(page)).filter(
       (row) => row[0] === adminDate(DAY_A),
     );
-    expect(dayARows.map((row) => [row[1], row[4]])).toEqual([
+    expect(dayARows.map((row) => [row[1], statusOf(row)])).toEqual([
       ['1', 'Completed'],
       ['2', 'Completed'],
       ['3', 'Parked'],
@@ -1356,7 +1364,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
       key(DAY_A, 4), // Void
     ]);
     expect(
-      (await tableRows(page)).map((row) => row[4]),
+      (await tableRows(page)).map(statusOf),
     ).toEqual(['Parked', 'Completed', 'Completed', 'Completed', 'Completed', 'Void']);
 
     // Descending reverses the status groups; inside a group the tie-break is
@@ -1371,7 +1379,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
       key(DAY_A, 3),
     ]);
     expect(
-      (await tableRows(page)).map((row) => row[4]),
+      (await tableRows(page)).map(statusOf),
     ).toEqual(['Void', 'Completed', 'Completed', 'Completed', 'Completed', 'Parked']);
   });
 

@@ -108,6 +108,7 @@ export function ReportsPage() {
             <ReconciliationTable
               key={`${report.from}/${report.to}`}
               rows={report.dailyReconciliation}
+              onDayChanged={retry}
               headingRef={reconciliationRef}
             />
             <ProductSalesTable

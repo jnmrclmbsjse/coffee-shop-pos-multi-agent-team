@@ -1,8 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { StaffLogoutControl } from '../auth/LogoutControls';
 import { SignedInAs } from '../auth/session-test-utils';
+import { tapChoice } from '../gcash/ready-test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NoAnswerError } from '../connection/fetch-answer';
 import {
@@ -13,6 +14,7 @@ import {
   type CashMovement,
   type CurrentOpenBusinessDay,
 } from '@coffee-shop/shared';
+import { StaffWorkspaceLayout } from '../staff/StaffWorkspace';
 import {
   CashAndExpensesPage,
   parseCashAmount,
@@ -128,15 +130,8 @@ function renderPage(signedInStaffMemberId: string | null = null) {
 
 type User = ReturnType<typeof userEvent.setup>;
 
-/** A type or a form that just changed takes no other choice for a moment. */
-async function chooseType(user: User, name: RegExp = /^Add cash to drawer/) {
-  await screen.findByRole('radio', { name });
-  await waitFor(async () => {
-    const choice = screen.getByRole('radio', { name });
-    await user.click(choice);
-    expect(choice).toBeChecked();
-  });
-}
+const chooseType = (user: User, name: RegExp = /^Add cash to drawer/) =>
+  tapChoice(user, name);
 
 /** A review that just opened does nothing for a moment. */
 async function confirmCorrection(user: User) {
@@ -164,12 +159,15 @@ describe('cash and expenses page', () => {
   const fetchMock = vi.fn<typeof fetch>();
 
   beforeEach(() => {
+    // The open day of these tests is today.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-07-31T09:00:00Z') });
     fetchMock.mockReset();
     auth.logout.mockReset();
     vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -954,7 +952,7 @@ describe('cash and expenses page', () => {
     await confirmCorrection(user);
 
     expect(await screen.findByRole('heading', { name: 'No business day is open' })).toBeInTheDocument();
-    expect(screen.getByText('The business day closed before confirmation. No correction was recorded. The recorded close and totals did not change.')).toBeInTheDocument();
+    expect(screen.getByText('The business day closed before confirmation. No correction was recorded. The recorded close and totals did not change. Ask the owner to reopen 31 Jul 2026 if it still needs the correction.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Amend' })).not.toBeInTheDocument();
   });
 
@@ -1404,10 +1402,10 @@ describe('cash and expenses page', () => {
       expect(second).not.toBe(first);
     });
 
-    const SAVED_BEFORE_CLOSE =
-      'This was saved before the day closed. Ask the owner to check that day.';
+    const savedBeforeClose = (amount: string) =>
+      `${amount} was saved in 31 Jul 2026, before that day closed. Do not record it again. Ask the owner to check 31 Jul 2026.`;
     const FIRST_TRY_BEFORE_CLOSE =
-      'Your first try was saved before the day closed, so your later change was not. Ask the owner to check that day.';
+      'Your first try was saved in 31 Jul 2026, before that day closed. Your later change was not saved. Do not record it again. Ask the owner to check 31 Jul 2026.';
 
     describe.each([
       ['TheDayClosed', null],
@@ -1417,14 +1415,14 @@ describe('cash and expenses page', () => {
       /** After the page has loaded the day again. */
       async function expectOnly(text: string) {
         await screen.findByText(after ? 'Next day' : 'No business day is open');
-        expect(screen.getByText(text)).toBeInTheDocument();
+        expect(screen.getByText(/ was saved in /)).toHaveTextContent(text);
         expect(screen.queryAllByRole('row')).toHaveLength(after ? 2 : 0);
         expect(screen.queryByText(/recorded\. |recorded once|^Saved\.|No entry was saved/)).toBeNull();
         expect(screen.queryByText(FIRST_TRY_SAVED)).toBeNull();
       }
 
       it.each([
-        ['Saved', () => response(201, movement()), SAVED_BEFORE_CLOSE],
+        ['Saved', () => response(201, movement()), savedBeforeClose('₱12.34')],
         ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
       ])('Entry_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
         answerSaves([lost, answer], stored);
@@ -1437,7 +1435,11 @@ describe('cash and expenses page', () => {
       });
 
       it.each([
-        ['Saved', () => response(201, movement({ id: 'fixed' })), SAVED_BEFORE_CLOSE],
+        [
+          'Saved',
+          () => response(201, movement({ id: 'fixed', amountCents: cents(2_000) })),
+          savedBeforeClose('₱20.00'),
+        ],
         ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
       ])('Correction_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
         answerSaves([lost, answer], stored);
@@ -1450,8 +1452,16 @@ describe('cash and expenses page', () => {
       it.each([
         [
           'Saved',
-          () => response(201, movement({ kind: CashMovementKind.EXPENSE, category: 'Supplies' })),
-          SAVED_BEFORE_CLOSE,
+          () =>
+            response(
+              201,
+              movement({
+                kind: CashMovementKind.EXPENSE,
+                category: 'Supplies',
+                amountCents: cents(5_000),
+              }),
+            ),
+          savedBeforeClose('₱50.00'),
         ],
         ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
       ])('Expense_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
@@ -1463,7 +1473,7 @@ describe('cash and expenses page', () => {
       });
 
       it.each([
-        ['Saved', () => response(201, swap()), SAVED_BEFORE_CLOSE],
+        ['Saved', () => response(201, swap()), savedBeforeClose('₱500.00')],
         ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
       ])('Swap_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
         answerSaves([lost, answer], stored);
@@ -1474,13 +1484,14 @@ describe('cash and expenses page', () => {
       });
 
       it('SwapCorrection_Saved_SendsStaffToTheOwner', async () => {
-        answerSaves([lost, () => response(201, swap({ id: 'fixed' }))], (saves) =>
+        const fixed = swap({ id: 'fixed', amountCents: cents(30_000) });
+        answerSaves([lost, () => response(201, fixed)], (saves) =>
           saves > 1 ? after : [swap()],
         );
         const user = await correctSwap();
         await screen.findByText(notConfirmed('Save correction'));
         await press(user, 'Save correction');
-        await expectOnly(SAVED_BEFORE_CLOSE);
+        await expectOnly(savedBeforeClose('₱300.00'));
       });
     });
 
@@ -1570,7 +1581,7 @@ describe('cash and expenses page', () => {
         expect(await screen.findByText(/Entry recorded/)).toHaveTextContent(
           'The ledger could not be loaded again, so it may not show this entry yet.',
         );
-        expect(screen.queryByText(SAVED_BEFORE_CLOSE)).not.toBeInTheDocument();
+        expect(screen.queryByText(/before that day closed/)).not.toBeInTheDocument();
       });
 
       it('Correction_CountsAsRecorded', async () => {
@@ -1579,7 +1590,7 @@ describe('cash and expenses page', () => {
         await screen.findByRole('alert');
         await confirmCorrection(user);
         expect(await screen.findByText(/Correction recorded once/)).toBeInTheDocument();
-        expect(screen.queryByText(SAVED_BEFORE_CLOSE)).not.toBeInTheDocument();
+        expect(screen.queryByText(/before that day closed/)).not.toBeInTheDocument();
       });
     });
 
@@ -1635,6 +1646,44 @@ describe('cash and expenses page', () => {
         await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
         expect(window.sessionStorage).toHaveLength(0);
+      });
+
+      it.each([
+        ['EntryOfThisDay', `entry ${openDay.openedAt}`, LEFT_ENTRY],
+        ['EntryOfALaterDay', 'entry 2026-08-01T00:00:00.000Z',
+          'An entry from another day may not be saved. Do not record it again. Ask the owner to check that day.'],
+        ['CorrectionOfALaterDay', 'correction 2026-08-01T00:00:00.000Z',
+          'A correction from another day may not be saved. Ask the owner to check that day.'],
+      ])('ReopenedDay_With%s_IsMentionedAndTheDayStaysNamed', async (_what, mark, text) => {
+        window.sessionStorage.setItem(MARK, mark);
+        answerSaves([]);
+        const pageFetch = fetchMock.getMockImplementation()!;
+        const reopening = {
+          id: 'reopening',
+          reopenedByName: 'Ana',
+          reason: 'Missed expense',
+          reopenedAt: '2026-08-01T14:00:00.000Z',
+        };
+        fetchMock.mockImplementation(async (url, init) =>
+          new URL(String(url)).pathname === '/trading-day/current'
+            ? response(200, { ...openDay, reopening })
+            : pageFetch(url, init),
+        );
+        render(
+          <SignedInAs staffMemberId={null}>
+            <MemoryRouter initialEntries={['/pos/cash']}>
+              <Routes>
+                <Route path="/pos" element={<StaffWorkspaceLayout />}>
+                  <Route path="cash" element={<CashAndExpensesPage />} />
+                </Route>
+              </Routes>
+            </MemoryRouter>
+          </SignedInAs>,
+        );
+        expect(await screen.findByRole('alert')).toHaveTextContent(text);
+        // The list answers with the day alone, without its reopening.
+        await screen.findByRole('heading', { name: 'Record an entry' });
+        expect(screen.getByText(/31 July 2026 is open again/)).toBeInTheDocument();
       });
 
       it('AnotherEntry_DoesNotClearTheReminder', async () => {

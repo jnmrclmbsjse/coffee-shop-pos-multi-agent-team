@@ -10,7 +10,7 @@ import type {
   DashboardSalesTrend,
   DashboardTradingDaySummary,
   ProductSales,
-  ReportingDashboard,
+  ReportingDashboardWithReopenings,
 } from '@coffee-shop/shared';
 import { Link } from 'react-router-dom';
 import { AttentionPanel } from '../dashboard/AttentionPanel';
@@ -28,6 +28,7 @@ import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { getDashboard } from './api';
 import { Metric, StatusBadge } from './components';
+import { timesReopenedText } from './DayRecord';
 import { formatQuantity, reportingDefaultRange, shopDate } from './format';
 import './dashboard.css';
 
@@ -189,7 +190,7 @@ type Sales =
   | { state: 'failed'; pending: boolean }
   | {
       state: 'loaded';
-      dashboard: ReportingDashboard;
+      dashboard: ReportingDashboardWithReopenings;
       readAt: number;
       /** A newer read failed, so these figures stay. */
       old?: boolean;
@@ -218,7 +219,7 @@ function SalesWidget({
   onRetry: () => void;
   /** One answer feeds three widgets, so only one of them speaks. */
   announce?: boolean;
-  children: (dashboard: ReportingDashboard) => ReactNode;
+  children: (dashboard: ReportingDashboardWithReopenings) => ReactNode;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const asked = useRef(false);
@@ -361,7 +362,15 @@ export function DashboardPage() {
               summary && (
                 <>
                   <StatusBadge status={summary.status} /> Business date{' '}
-                  <strong>{formatDayNear(summary.date, today)}</strong>
+                  <strong>{formatDayNear(summary.date, today)}</strong>{' '}
+                  {summary.timesReopened > 0 && (
+                    <Link
+                      className="dashboard-reopened"
+                      to={`/reports?from=${summary.date}&to=${summary.date}#daily-reconciliation`}
+                    >
+                      {timesReopenedText(summary.timesReopened)}
+                    </Link>
+                  )}
                 </>
               )
             }

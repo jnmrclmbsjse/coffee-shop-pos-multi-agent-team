@@ -30,7 +30,7 @@ import {
   OpenTradingDay,
   TradingDayService,
 } from '../trading-day/trading-day.service';
-import { newCutOff, refuseOtherDay } from './counted-day';
+import { lockOpenDay, newCutOff, refuseOtherDay } from './counted-day';
 import {
   type ExpectedForCount,
   ExpectedAmountsService,
@@ -611,14 +611,11 @@ export class StockCountsService {
     openDay: OpenTradingDay,
     countedDate: string | undefined,
   ): Promise<void> {
-    const lockedDays = await transaction.$queryRaw<{ id: string }[]>(
-      Prisma.sql`SELECT "id" FROM "trading_days" WHERE "id" = ${openDay.id}::uuid AND "status" = 'OPEN' FOR UPDATE`,
+    await lockOpenDay(
+      transaction,
+      openDay,
+      'The business day was just closed. This count was not saved.',
     );
-    if (lockedDays.length === 0) {
-      throw new ConflictException(
-        'The business day was just closed. This count was not saved.',
-      );
-    }
     refuseOtherDay(openDay, countedDate);
   }
 

@@ -45,6 +45,7 @@ function lineMutationHarness(status: OrderStatus = OrderStatus.PARKED) {
         .mockResolvedValueOnce({ id: order.id, kind: order.kind })
         .mockResolvedValueOnce(order),
       delete: jest.fn().mockResolvedValue(order),
+      count: jest.fn().mockResolvedValue(0),
     },
     saleLine: {
       delete: jest.fn().mockResolvedValue(order.lines[0]),
@@ -100,6 +101,7 @@ function addLineHarness(withExistingLine: boolean) {
         .mockResolvedValueOnce(order)
         .mockResolvedValue(order),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      count: jest.fn().mockResolvedValue(0),
     },
     saleLine: {
       create: jest.fn(),

@@ -725,6 +725,8 @@ export interface StockMovement {
 }
 
 export interface CurrentOpenBusinessDay {
+  /** Missing without an open day, and from an API older than the page. */
+  id?: string;
   isOpen: boolean;
   businessDate: string | null;
   dayType: DayType | null;
@@ -745,7 +747,8 @@ export interface BusinessDayList {
 }
 
 export interface OpenBusinessDayInput {
-  businessDate: string;
+  /** Left out, the server opens its own date in the shop. */
+  businessDate?: string;
   dayType: DayType;
   openingFloatCents: MoneyCents;
   openedByStaffMemberId: string;
@@ -756,7 +759,19 @@ export interface CloseBusinessDayInput {
   actualCashCents: MoneyCents;
   varianceReason?: string | null;
   closedByStaffMemberId: string;
+  /** The figure on the screen when the person confirmed. */
+  expectedCashCents?: MoneyCents | null;
 }
+
+/** Tells the closing screen which refusal it received. */
+export const CloseRefusal = {
+  PARKED_ORDERS: 'PARKED_ORDERS',
+  EXPECTED_CASH_CHANGED: 'EXPECTED_CASH_CHANGED',
+  OTHER_DAY_OPEN: 'OTHER_DAY_OPEN',
+} as const;
+
+/** The refusal for a day that is too old to open, or in the future. */
+export const BUSINESS_DATE_OUT_OF_RANGE = 'BUSINESS_DATE_OUT_OF_RANGE';
 
 export interface TradingDayClosingSummary {
   isOpen: boolean;
@@ -1336,6 +1351,11 @@ export interface CashMovement {
 
 export interface CreateCashMovementInput {
   clientGeneratedId: string;
+  /**
+   * The open day on the screen. When another day is open, nothing is saved. A
+   * page from before this field sends none.
+   */
+  businessDate?: string;
   kind: CashMovementKind;
   /**
    * A new entry without it is ordinary. A correction without it keeps the
@@ -1465,7 +1485,11 @@ export interface UpdateExpenseCategoryInput {
   readyAmounts?: ExpenseReadyAmount[];
 }
 
-export type AmendCashMovementInput = CreateCashMovementInput;
+/** The entry that it corrects has the day. */
+export type AmendCashMovementInput = Omit<
+  CreateCashMovementInput,
+  'businessDate'
+>;
 
 export interface CashMovementList {
   businessDay: CurrentOpenBusinessDay;
@@ -1499,6 +1523,8 @@ export interface DayClosingLine {
   dayClosingId: string;
   inventoryItemId: string;
   itemNameSnapshot: string;
+  /** The item's size today: a closing does not keep a copy of it. */
+  size?: string | null;
   // Staff get only the difference, so these two are null for them.
   expectedQty: number | null;
   actualQty: number | null;

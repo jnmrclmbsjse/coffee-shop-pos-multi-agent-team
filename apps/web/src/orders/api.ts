@@ -5,8 +5,8 @@ import type {
   Order,
   OrderLineInput,
   OrderLineStepInput,
-  StaffOrderLedger,
   StaffOrderLedgerQuery,
+  StaffOrderLedgerWithVoids,
   UpdateOrderInput,
   UpdateOrderLineInput,
   VoidOrderInput,
@@ -137,7 +137,7 @@ export function refreshBusinessDays(): Promise<BusinessDayList> {
 export function getStaffOrderLedger(
   businessDayId: string,
   query: StaffOrderLedgerQuery,
-): Promise<StaffOrderLedger> {
+): Promise<StaffOrderLedgerWithVoids> {
   const params = new URLSearchParams();
   if (query.status) params.set('status', query.status);
   if (query.paymentMethod) {
@@ -257,6 +257,17 @@ export function voidOrder(
 ): Promise<Order> {
   return captureRequest<Order>(
     `/orders/${encodeURIComponent(clientGeneratedId)}/void`,
+    { method: 'POST', body: JSON.stringify(input) },
+  ).then(noteCashierOf);
+}
+
+/** For an order that nobody paid. It stays in the history. */
+export function removeParkedOrder(
+  clientGeneratedId: string,
+  input: VoidOrderInput,
+): Promise<Order> {
+  return captureRequest<Order>(
+    `/orders/${encodeURIComponent(clientGeneratedId)}/remove`,
     { method: 'POST', body: JSON.stringify(input) },
   ).then(noteCashierOf);
 }

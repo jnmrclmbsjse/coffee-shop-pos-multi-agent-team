@@ -1,7 +1,19 @@
 import { ConflictException } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type { OpenTradingDay } from '../trading-day/trading-day.service';
 import { readableDate } from './readable-date';
+
+/** Closing a day takes the same lock, so nothing can be added after a close. */
+export async function lockOpenDay(
+  transaction: Prisma.TransactionClient,
+  openDay: OpenTradingDay,
+  closedMessage: string,
+): Promise<void> {
+  const locked = await transaction.$queryRaw<unknown[]>(
+    Prisma.sql`SELECT "id" FROM "trading_days" WHERE "id" = ${openDay.id}::uuid AND "status" = 'OPEN' FOR UPDATE`,
+  );
+  if (locked.length === 0) throw new ConflictException(closedMessage);
+}
 
 /** The page sends the day it shows. An older page sends none. */
 export function refuseOtherDay(

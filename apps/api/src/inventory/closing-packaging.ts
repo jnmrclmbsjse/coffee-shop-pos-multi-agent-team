@@ -36,6 +36,7 @@ export function differencesOnly(lines: DayClosingLine[]): DayClosingLine[] {
     dayClosingId: line.dayClosingId,
     inventoryItemId: line.inventoryItemId,
     itemNameSnapshot: line.itemNameSnapshot,
+    size: line.size,
     expectedQty: null,
     actualQty: null,
     varianceQty: line.varianceQty,

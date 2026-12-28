@@ -8,7 +8,7 @@ export function Notice({
   takeFocus = false,
   children,
 }: {
-  tone?: 'danger' | 'info' | 'success';
+  tone?: 'danger' | 'info' | 'success' | 'warning';
   title: ReactNode;
   /** For a long window, where the message can be out of view. */
   takeFocus?: boolean;
@@ -25,7 +25,9 @@ export function Notice({
       className={`ui-notice is-${tone}`}
       role={tone === 'danger' ? 'alert' : 'status'}
     >
-      <Icon name={tone === 'danger' ? 'alert' : 'check'} />
+      <Icon
+        name={tone === 'danger' || tone === 'warning' ? 'alert' : 'check'}
+      />
       <div>
         <strong>{title}</strong>
         {children}
