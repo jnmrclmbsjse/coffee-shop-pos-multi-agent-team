@@ -53,7 +53,7 @@ Link names do not change. Every link has its own icon.
 | Amount in a table | Close to the start of the row, before long text, so it is seen without a swipe. |
 | Saving in a window | Fields cannot change while a save runs, and Esc, ✕ and a second send do nothing. After a refusal, focus goes to the refused field, or back to where it was. |
 | Saving on a page | The fields of a product and of an inventory item cannot change while the save runs. After a save or a delete on its own page, the list opens and says it once: "Spanish Latte was saved." A reload does not repeat it. Leaving during the save asks first, and its answer does not move a person who left. |
-| Leaving with changes | Product, inventory item, Schedule and Journal Bulk add ask before typed work is lost. A good save asks nothing. Back between two Journal addresses asks too. |
+| Leaving with changes | Product, inventory item, Schedule and Journal Bulk add ask before typed work is lost. A good save asks nothing. While a save or a delete runs, the question names which of the two is not finished. Back between two Journal addresses asks too. |
 | Address | Tabs, report dates, the day of the daily inventory report, Compensation dates, the Journal ledger, and the search and filters of Order History and Products are in the address. Save and Cancel on a product return to the same search. A new product returns to the full list, so it is always in view. When a link, Back or Forward opens the same page again, the page follows the address. |
 | Dates to choose | Always "From" and "To". Wrong order: "The To date must be on or after the From date." |
 | No result | A filter that matches nothing says so and offers to clear it. An empty list says what will fill it. |
@@ -66,14 +66,14 @@ Link names do not change. Every link has its own icon.
 | --- | --- |
 | Dashboard | Alerts come directly after the page header. Two business days on one date are two bars and two rows. |
 | Order History | "No orders match" with "Clear filters" when filtered, "No sales orders" when there are none. Rows per page sits beside the page buttons. |
-| Products, Categories | The setting that shows a product or category on the POS is called "On the menu". Its values stay Active and Inactive. The list of categories shows its place in the order as "Sort number". |
+| Products, Categories | The setting that shows a product or category on the POS is called "On the menu". Its values stay Active and Inactive. The place of a category in the order is its "Sort number", here and in Inventory. |
 | Inventory item | "Sizes and storage" sits between Item details and Item settings. It saves with the item. |
 | Deliveries | Own page and menu link, truck icon. Notices use the shared notice. |
 | Staff | Status is a switch with its word beside it. Username and Password are marked as required. |
-| Password and PIN | One Show button per field. Showing one hides the other. The button says "Save password or PIN", and the window says before and after the save that tills signed in with the account are signed out at their next action. |
+| Password and PIN | One Show button per field. Showing one hides the other. The button says "Save password or PIN". Before the save, the window says that a new password or PIN signs out the tills that use the account, at their next action. After the save, it says so again. No text says "credentials". |
 | Government ID | Shows the last characters only. Change then Save with nothing typed keeps the number. "Remove" clears it when the window is saved, says so first, and can be undone until then. |
-| Compensation | The three tabs share their dates. Payslip dates look like every other date. The button is "Download payslip". |
-| Journal | One ledger at a time, with Activity and Bulk add tabs. A suggestion is marked as suggested until it is saved. The balance changes only when a deposit or withdrawal is saved. In Bulk add, a refresh that fails keeps the rows and the typed amounts. A row that was not typed over follows a new suggestion. |
+| Compensation | The three tabs share their dates. A link, Back or Forward to this page sets the dates again and clears the chosen person. A window that is open stays, with what was typed. Payslip dates look like every other date. The button is "Download payslip". |
+| Journal | One ledger at a time, with Activity and Bulk add tabs. A suggestion is marked as suggested until it is saved. The balance changes only when a deposit or withdrawal is saved. "Refresh list" in Bulk add also reads the ledger again. A refresh that fails keeps the rows and the typed amounts. A row that was not typed over follows a new suggestion. |
 | Reports | The title is "Reports" on every tab. The dates stay in the address. |
 
 ### Counts in the daily inventory report
@@ -89,9 +89,9 @@ A day counts either the counter only, or the counter and storage. The page never
 | One place counted | Actual says "Half counted". |
 | Closing counted in full, no full count before it | Variance says "Needs an earlier full count". |
 | No other difference can be given | Variance says "Needs counter and storage". |
-| Note under the table | Explains the words that the table uses on that day: "Not counted", "Half counted" and "No full count yet", or "Unavailable" when only the counter is counted. |
+| Note under the table | Explains the words that the table uses on that day: "Not counted", "Half counted" and "No full count yet", or "Unavailable" when only the counter is counted. On a storage day, "Unavailable" and its explanation show only when the day was closed without a full count and one was saved later. |
 | Start is an earlier count | "From 150, closing count of 24 Jul 2026". |
-| Restock needs | The total, then both places. An item with sizes shows its storage in packs. When no storage was counted, the text above the table says that the amounts are the counter only. |
+| Restock needs | The total, then both places. An item with sizes shows its storage in packs. When no storage was counted, the text above the table says "Storage was not counted separately." |
 
 ## Take Order
 
