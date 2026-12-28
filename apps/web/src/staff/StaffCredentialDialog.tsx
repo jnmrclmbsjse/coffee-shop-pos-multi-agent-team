@@ -55,7 +55,7 @@ function successCopy(
   if (result.passwordChanged && result.pinChanged) {
     return {
       title: 'Password and PIN replaced',
-      message: `${member.displayName}'s password and PIN were replaced for account ${account}. The new credentials are active for future use.`,
+      message: `${member.displayName}'s password and PIN were replaced for account ${account}. The new password and PIN are active for future use.`,
     };
   }
   if (result.passwordChanged) {
@@ -141,7 +141,7 @@ export function StaffCredentialDialog({
           focusFirstError(validationErrors);
         } else {
           setRefusal({
-            title: 'Credential changes were refused',
+            title: 'Password or PIN was refused',
             message: `Nothing changed. The previous password and PIN still work. ${error.messages.join(' ')}`,
           });
         }
@@ -152,21 +152,21 @@ export function StaffCredentialDialog({
       ) {
         setRefusal({
           title: 'No login account',
-          message: `No credentials were changed. ${member.displayName} does not have a login account, so there is no password or PIN to replace.`,
+          message: `Nothing was changed. ${member.displayName} does not have a login account, so there is no password or PIN to replace.`,
         });
       } else if (error instanceof StaffApiError && error.status === 404) {
         setRefusal({
           title: 'Staff member not found',
-          message: 'No credentials were changed. This staff member no longer exists. Refresh the staff list before trying again.',
+          message: 'Nothing was changed. This staff member no longer exists. Refresh the staff list before trying again.',
         });
       } else if (error instanceof StaffApiError && error.status === 403) {
         setRefusal({
           title: 'Access denied',
-          message: 'No credentials were changed. Administrator access is required to replace a staff password or PIN.',
+          message: 'Nothing was changed. Administrator access is required to replace a staff password or PIN.',
         });
       } else {
         setRefusal({
-          title: 'Credential changes could not be saved',
+          title: 'Password or PIN could not be saved',
           message: 'Nothing changed. The previous password and PIN still work. Try again. If the problem continues, contact the system administrator.',
         });
       }
@@ -199,8 +199,9 @@ export function StaffCredentialDialog({
       description={
         <>
           Replace the password or PIN of <strong>{member.displayName}</strong>.
-          Login account: <strong>{member.accountUsername}</strong>. Tills signed
-          in with this account are signed out at their next action.
+          Login account: <strong>{member.accountUsername}</strong>. Saving a
+          new password or PIN signs out the tills that use this account, at
+          their next action.
         </>
       }
       busy={saving}

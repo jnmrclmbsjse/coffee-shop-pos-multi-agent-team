@@ -457,7 +457,7 @@ test('password only: the new password signs in, the old one stops working, and t
   await dialog(page).getByRole('button', { name: 'Done' }).click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(
-    page.getByText(`${fixture.member.displayName}'s login credentials were updated.`),
+    page.getByText(`${fixture.member.displayName}'s password or PIN was updated.`),
   ).toBeVisible();
 
   // Round trip: the new password starts a session, the old one no longer does.
@@ -1059,7 +1059,7 @@ test('"no login account" and "staff member not found" are distinguishable and ne
   await submitCredentialForm(page);
 
   await expect(dialog(page).getByText('No login account')).toBeVisible();
-  await expect(dialog(page)).toContainText('No credentials were changed.');
+  await expect(dialog(page)).toContainText('Nothing was changed.');
   await expect(
     dialog(page).getByRole('heading', { name: /replaced/ }),
   ).toHaveCount(0);

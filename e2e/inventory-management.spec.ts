@@ -307,9 +307,9 @@ test.describe('Inventory management (story #55)', () => {
     await createCategory(page, name, { active: true });
 
     const row = categoryRow(page, name);
-    // Columns: name, sort weight (numeric), item count (0 for a new category),
+    // Columns: name, sort number, item count (0 for a new category),
     // and an Active status.
-    await expect(row.locator('td[data-label="Sort weight"]')).toHaveText(/\d+/);
+    await expect(row.locator('td[data-label="Sort number"]')).toHaveText(/\d+/);
     await expect(row.locator('td[data-label="Items"]')).toHaveText('0');
     await expect(row.getByText('Active', { exact: true })).toBeVisible();
 

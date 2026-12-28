@@ -363,7 +363,7 @@ export function StaffPage() {
             close();
             if (changed) {
               setNotice(
-                `${openWindow.member.displayName}'s login credentials were updated.`,
+                `${openWindow.member.displayName}'s password or PIN was updated.`,
               );
             }
           }}

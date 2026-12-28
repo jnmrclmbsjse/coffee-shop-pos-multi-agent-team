@@ -1,5 +1,5 @@
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CountMethod, DayType, StockLevel } from '@coffee-shop/shared';
@@ -289,6 +289,42 @@ describe('inventory management pages', () => {
     expect(name).toHaveValue(`${item.name}s`);
   });
 
+  it('ItemEditor_LeftDuringADelete_AsksAboutTheDelete', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    fetchMock.mockImplementation((url, init) => {
+      const { pathname } = new URL(String(url));
+      if (init?.method === 'DELETE') return new Promise(() => undefined);
+      return Promise.resolve(
+        response(200, pathname === '/inventory/categories' ? [category] : item),
+      );
+    });
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={[`/inventory/items/${item.id}/edit`]}>
+        <Routes>
+          <Route
+            path="/inventory/items/:id/edit"
+            element={<InventoryItemEditorPage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete stock item' }),
+    );
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Delete stock item',
+      }),
+    );
+    // The window covers the page, so the click goes to the link itself.
+    fireEvent.click(screen.getByText('Cancel', { selector: 'a' }));
+    expect(confirm).toHaveBeenCalledWith(
+      'This is still being deleted. If you leave now, you will not see whether it was deleted. Leave anyway?',
+    );
+  });
+
   it('ItemEditor_LeftDuringASave_AsksAndStaysAway', async () => {
     const confirm = vi.fn().mockReturnValue(true);
     vi.stubGlobal('confirm', confirm);
@@ -416,7 +452,7 @@ describe('inventory management pages', () => {
       expect(screen.getByLabelText(/Category name/)).toHaveFocus(),
     );
 
-    const weight = screen.getByLabelText(/Sort weight/);
+    const weight = screen.getByLabelText(/Sort number/);
     await user.clear(weight);
     await user.type(weight, '2');
     await new Promise((resolve) => requestAnimationFrame(resolve));

@@ -157,7 +157,7 @@ export function InventoryPage() {
     const sortWeight = Number(categoryDraft.sortWeight);
     if (!name) errors.name = 'Enter a category name.';
     if (!Number.isInteger(sortWeight)) {
-      errors.sortWeight = 'Enter a whole-number sort weight.';
+      errors.sortWeight = 'Enter a whole number for the sort number.';
     }
     setCategoryErrors(errors);
     if (Object.keys(errors).length > 0) {
@@ -548,7 +548,7 @@ export function InventoryPage() {
                 },
                 {
                   key: 'weight',
-                  heading: 'Sort weight',
+                  heading: 'Sort number',
                   numeric: true,
                   cell: (category) => category.sortWeight,
                 },
@@ -653,7 +653,7 @@ export function InventoryPage() {
           <div className="ui-form-grid">
             <Field
               id="stock-category-weight"
-              label="Sort weight"
+              label="Sort number"
               required
               error={categoryErrors.sortWeight}
             >

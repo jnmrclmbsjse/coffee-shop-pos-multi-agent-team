@@ -427,7 +427,7 @@ describe('staff roster page', () => {
     ).toHaveLength(1);
     await user.click(within(dialog).getByRole('button', { name: 'Done' }));
     expect(
-      await screen.findByText("Mara Villanueva's login credentials were updated."),
+      await screen.findByText("Mara Villanueva's password or PIN was updated."),
     ).toBeInTheDocument();
     await waitFor(() => expect(more).toHaveFocus());
   });

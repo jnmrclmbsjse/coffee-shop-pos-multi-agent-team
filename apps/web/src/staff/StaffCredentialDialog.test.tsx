@@ -88,7 +88,7 @@ describe('StaffCredentialDialog', () => {
     expect(pin).toHaveAttribute('type', 'password');
     expect(within(dialog).getByText('mara.login')).toBeInTheDocument();
     // Said before the save too, so nobody is surprised by it.
-    expect(dialog).toHaveTextContent('Tills signed in with this account are signed out at their next action.');
+    expect(dialog).toHaveTextContent('Saving a new password or PIN signs out the tills that use this account, at their next action.');
     await user.type(password, ' exact password ');
     await user.click(
       within(dialog).getByRole('button', { name: 'Save password or PIN' }),
@@ -244,7 +244,7 @@ describe('StaffCredentialDialog', () => {
     ],
     [404, { message: 'Not found' }, 'Staff member not found', 'Refresh the staff list'],
     [403, { message: 'Forbidden' }, 'Access denied', 'Administrator access is required'],
-    [500, { message: 'Failure' }, 'Credential changes could not be saved', 'The previous password and PIN still work'],
+    [500, { message: 'Failure' }, 'Password or PIN could not be saved', 'The previous password and PIN still work'],
   ])(
     'shows a distinct refusal for HTTP %s and keeps the draft available',
     async (status, body, title, expected) => {
