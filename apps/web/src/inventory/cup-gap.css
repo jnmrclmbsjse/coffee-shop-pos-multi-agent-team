@@ -1,0 +1,150 @@
+/* The gap of a cup or lid, below its answers in a count. */
+
+.cup-gap {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+}
+
+.cup-gap p {
+  margin: 0;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cup-gap p.cup-gap-quiet {
+  color: var(--ink-soft);
+  font-size: 15px;
+}
+
+/* A fixed height: staff tap in the next row while a number arrives. */
+.cup-gap-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  height: 52px;
+}
+
+.cup-gap-line .ui-button {
+  flex: none;
+}
+
+.cup-gap .cup-gap-line p {
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.cup-gap .cup-gap-line p.cup-gap-chosen {
+  font-size: 14px;
+}
+
+/* The list starts below this, so its room is there before there is a note. */
+.cup-list-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 48px;
+  margin: calc(-1 * var(--space-3)) 0 var(--space-1);
+  scroll-margin-top: calc(var(--staff-count-steps-top, 0px) + 90px);
+}
+
+.cup-list-top .staff-count-hint,
+.cup-list-top .cup-list-note {
+  margin: 0;
+  font-size: 15px;
+}
+
+.cup-list-note {
+  font-weight: 700;
+}
+
+.cup-list-top .ui-button {
+  flex: none;
+}
+
+/* "Go back" and "Next" bring the row here, with its name below the steps. */
+.staff-count-row {
+  scroll-margin-top: calc(var(--staff-count-steps-top, 0px) + 90px);
+}
+
+.cup-gap-amount {
+  color: var(--danger);
+}
+
+.cup-gap-reasons {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.cup-gap-reasons legend {
+  padding: 0 0 var(--space-2);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.cup-gap-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.cup-gap-options .staff-radio-option label {
+  padding: var(--space-2) var(--space-3);
+  font-size: 15px;
+}
+
+.cup-gap-words {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+}
+
+.cup-gap-words label {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.cup-gap-remove {
+  margin-top: var(--space-3);
+}
+
+.cup-gap-words input {
+  /* As for the count boxes: clear of the header, the steps and the keyboard. */
+  scroll-margin-block: calc(var(--staff-count-steps-top, 0px) + 160px) 80px;
+  width: 100%;
+  min-height: var(--field-h);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+  background: var(--surface);
+  font-size: 16px;
+}
+
+/* Two columns fit where the four of the open day need to scroll. */
+.staff-packaging-table.closed-day-gaps table {
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .cup-gap-line {
+    align-content: center;
+    align-items: flex-start;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-1);
+    height: 132px;
+  }
+
+  .cup-list-top {
+    min-height: 100px;
+  }
+}

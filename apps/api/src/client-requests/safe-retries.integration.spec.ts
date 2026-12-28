@@ -38,6 +38,7 @@ describeWithDatabase('Repeating a save through the running API', () => {
   const mochaId = randomUUID();
   const ledgerId = randomUUID();
   const otherLedgerId = randomUUID();
+  const expenseCategoryIds = [randomUUID(), randomUUID()];
   const usedRequestIds: string[] = [];
   let app: NestExpressApplication;
   let prisma: PrismaService;
@@ -104,6 +105,14 @@ describeWithDatabase('Repeating a save through the running API', () => {
         tradingDayId,
         countedCents: 0,
         countedByStaffMemberId: staffId,
+      })),
+    });
+    await prisma.expenseCategory.createMany({
+      data: expenseCategoryIds.map((id, index) => ({
+        id,
+        name: `Retry ${index} ${tag}`,
+        sortWeight: 1_000,
+        needsStaffName: true,
       })),
     });
     await prisma.category.create({
@@ -182,6 +191,9 @@ describeWithDatabase('Repeating a save through the running API', () => {
     await prisma.productVariant.deleteMany({ where: { productId } });
     await prisma.product.deleteMany({ where: { id: productId } });
     await prisma.category.deleteMany({ where: { id: categoryId } });
+    await prisma.expenseCategory.deleteMany({
+      where: { id: { in: expenseCategoryIds } },
+    });
     const dayIds = [openDayId, ...closedDayIds];
     await prisma.cashCount.deleteMany({
       where: { tradingDayId: { in: dayIds } },
@@ -331,12 +343,16 @@ describeWithDatabase('Repeating a save through the running API', () => {
         kind: 'EXPENSE',
         amountCents: 500,
         description: 'Ice',
-        category: 'Supplies',
+        expenseCategoryId: expenseCategoryIds[0],
+        salaryStaffMemberId: staffId,
         recordedByStaffMemberId: staffId,
       },
       changes: [
-        { category: 'Repairs' },
-        { category: null },
+        { expenseCategoryId: expenseCategoryIds[1] },
+        { expenseCategoryId: null },
+        { salaryStaffMemberId: otherStaffId },
+        { salaryStaffMemberId: null },
+        { description: null },
         { recordedByStaffMemberId: otherStaffId },
       ],
       count: () =>
@@ -493,6 +509,21 @@ describeWithDatabase('Repeating a save through the running API', () => {
     // The saved record is an order here, so its ID would mislead this page.
     expect(reply.body).not.toHaveProperty('savedId');
     expect(await prisma.journalWithdrawal.count({ where: { ledgerId } })).toBe(0);
+  });
+
+  it('changes the balance once when a withdrawal is sent again', async () => {
+    const balance = async () =>
+      (await send('GET', `/journal/ledgers/${ledgerId}`)).body.balanceCents;
+    const before = await balance();
+    const request = {
+      withdrawnOn: '2097-03-02',
+      amountCents: 700,
+      clientGeneratedId: newId(),
+    };
+    await post(`/journal/ledgers/${ledgerId}/withdrawals`, request);
+    await post(`/journal/ledgers/${ledgerId}/withdrawals`, request);
+    expect(await balance()).toBe(before - 700);
+    expect(await prisma.journalWithdrawal.count({ where: { ledgerId } })).toBe(1);
   });
 
   it('names the saved record when the same kind of save had other content', async () => {

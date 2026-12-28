@@ -1061,13 +1061,14 @@ describe('staff inventory screens', () => {
 
     it('keeps the steps below the POS header, whatever its height', async () => {
       let resize: () => void = () => undefined;
+      const observe = vi.fn();
       vi.stubGlobal(
         'ResizeObserver',
         class {
           constructor(callback: () => void) {
             resize = callback;
           }
-          observe() {}
+          observe = observe;
           disconnect() {}
         },
       );
@@ -1089,6 +1090,8 @@ describe('staff inventory screens', () => {
       header.getBoundingClientRect = () => ({ height }) as DOMRect;
       document.body.append(header);
       await openPage();
+      // The page starts to watch the header just after it is drawn.
+      await waitFor(() => expect(observe).toHaveBeenCalledWith(header));
       resize();
       expect(top()).toBe('190px');
       height = 64;
@@ -1522,6 +1525,19 @@ describe('staff inventory screens', () => {
 
       expect(scrolled).toEqual(['Count what is in storage.']);
       Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+
+    it('does not ask the browser to scroll when a level is tapped', async () => {
+      installSaves(sheet('close', [cup, levelItem]));
+      await openPage();
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+      const half = screen.getByRole<HTMLInputElement>('radio', { name: 'Half' });
+      fireEvent.click(half.labels![0]!);
+
+      expect(half).toBeChecked();
+      expect(half).toHaveFocus();
+      expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+      focus.mockRestore();
     });
 
     it('keeps a typed amount that is not in quarters', async () => {

@@ -10,18 +10,21 @@ import {
   Max,
   Matches,
   Min,
+  ValidateIf,
   registerDecorator,
   type ValidationArguments,
   type ValidationOptions,
 } from 'class-validator';
 import {
   CashMovementKind,
+  CashMovementPurpose,
   DayType,
   type AmendCashMovementInput,
   type CreateCashMovementInput,
   type CloseBusinessDayInput,
   type OpenBusinessDayInput,
 } from '@coffee-shop/shared';
+import { isSwap } from './cash-movement-purpose';
 
 const optionalTrimmedString = ({ value }: { value: unknown }): unknown => {
   if (typeof value !== 'string') return value;
@@ -111,6 +114,12 @@ export class CreateCashMovementDto
   })
   kind!: CashMovementKind;
 
+  @IsOptional()
+  @IsEnum(CashMovementPurpose, {
+    message: 'purpose must be ORDINARY, GCASH_SENT or GCASH_RECEIVED',
+  })
+  purpose?: CashMovementPurpose;
+
   @IsInt({ message: 'amountCents must be an integer' })
   @Min(1, { message: 'amountCents must be a positive integer' })
   @Max(2_147_483_647, {
@@ -118,11 +127,28 @@ export class CreateCashMovementDto
   })
   amountCents!: CreateCashMovementInput['amountCents'];
 
+  // A swap needs no words. Whether an expense needs them depends on its
+  // category, so the service decides that.
+  @ValidateIf(
+    ({
+      kind,
+      purpose,
+      expenseCategoryId,
+      description,
+    }: CreateCashMovementDto) =>
+      (description !== null && description !== undefined) ||
+      !(
+        isSwap(purpose) ||
+        (kind === CashMovementKind.EXPENSE && expenseCategoryId)
+      ),
+  )
   @Transform(optionalTrimmedString)
   @IsString({ message: 'description must be a string' })
   @IsNotEmpty({ message: 'description must not be blank' })
-  description!: string;
+  description?: string | null;
 
+  // Kept for a page from before the expense buttons. Without it, that page gets
+  // "property category should not exist" and not the request to reload.
   @IsOptional()
   @Transform(optionalTrimmedString)
   @IsString({ message: 'category must be a string' })
@@ -130,6 +156,24 @@ export class CreateCashMovementDto
     message: 'category is only allowed for EXPENSE',
   })
   category?: string | null;
+
+  @IsOptional()
+  @IsUUID(undefined, {
+    message: 'expenseCategoryId must be a valid UUID',
+  })
+  @IsExpenseOnlyCategory({
+    message: 'expenseCategoryId is only allowed for EXPENSE',
+  })
+  expenseCategoryId?: string | null;
+
+  @IsOptional()
+  @IsUUID(undefined, {
+    message: 'salaryStaffMemberId must be a valid UUID',
+  })
+  @IsExpenseOnlyCategory({
+    message: 'salaryStaffMemberId is only allowed for EXPENSE',
+  })
+  salaryStaffMemberId?: string | null;
 
   @IsOptional()
   @IsUUID(undefined, {

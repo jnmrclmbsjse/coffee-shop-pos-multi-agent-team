@@ -10,10 +10,10 @@ import {
 } from 'react';
 import { Role, type AuthenticatedUser } from '@coffee-shop/shared';
 import { readSession } from './api';
-import { setUnauthorizedHandler } from './session-fetch';
+import { setUnauthorizedHandler, type SessionEnd } from './session-fetch';
 
 type AuthStatus = 'checking' | 'signedOut' | 'authenticated';
-export type AuthNotice = 'signedOut' | 'sessionEnded';
+export type AuthNotice = 'signedOut' | SessionEnd;
 
 export interface AuthNavigationState {
   authNotice?: AuthNotice;
@@ -36,8 +36,8 @@ const LOGOUT_CHANNEL = 'ucm.auth.logout.v1';
 const LOGOUT_STORAGE_KEY = 'ucm.auth.logout-event.v1';
 const INITIAL_SESSION_RETRY_MS = 2_000;
 
-function signInPathFor(user: AuthenticatedUser | null): string {
-  return user?.role === Role.STAFF ? '/staff/sign-in' : '/sign-in';
+function signInPathFor(user: AuthenticatedUser): string {
+  return user.role === Role.STAFF ? '/staff/sign-in' : '/sign-in';
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -69,7 +69,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null);
       setStatus('signedOut');
       setNotice(notice);
-      setSignedOutPath(signInPathFor(signedInUser));
+      // Unknown after a reload: the page that was opened knows its own.
+      setSignedOutPath(signedInUser ? signInPathFor(signedInUser) : null);
     },
     [],
   );
@@ -107,12 +108,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => {
-      if (statusRef.current !== 'authenticated') {
+    setUnauthorizedHandler((reason) => {
+      if (statusRef.current === 'signedOut') {
         return;
       }
       publishLogoutRef.current();
-      transitionToSignedOut('sessionEnded');
+      transitionToSignedOut(reason);
     });
     return () => setUnauthorizedHandler(null);
   }, [transitionToSignedOut]);
@@ -124,7 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const checkInitialSession = async (): Promise<void> => {
       try {
         const sessionUser = await readSession();
-        if (!active) {
+        if (!active || statusRef.current !== 'checking') {
           return;
         }
         if (sessionUser) {

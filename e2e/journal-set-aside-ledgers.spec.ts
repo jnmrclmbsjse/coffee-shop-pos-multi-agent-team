@@ -701,9 +701,9 @@ test('the Journal starts with Rent and Chair, and an added ledger is fully manua
   await selectLedger(page, MANUAL_LEDGER_NAME);
   await expect(workspaceBalance(page)).toHaveText(peso(50_000));
 
-  // Fully manual: no rate, so no settings affordance at all, and the API
+  // Fully manual: its settings offer online sales only (ADR 0037), and the API
   // refuses a rate for it outright (ADR 0018 §4).
-  await expect(settingsButton(page)).toHaveCount(0);
+  await expect(settingsButton(page)).toBeVisible();
   const rate = await page.request.get(
     `${origin}/journal/ledgers/${manualLedgerId}/rate`,
     { failOnStatusCode: false },
@@ -1154,7 +1154,7 @@ test('bulk add lists only undeposited closed days from the start date, and saves
   expect(countStoredDeposits(raceLedgerId)).toBe(1);
 
   await page.getByRole('button', { name: 'Save selected deposits' }).click();
-  await expect(page.getByText('nothing at all was saved')).toBeVisible();
+  await expect(page.getByText('Nothing was saved this time.')).toBeVisible();
 
   // Zero rows written for the whole batch — queried, not read off the banner.
   // A half-caught-up ledger is the failure this assertion exists to catch.

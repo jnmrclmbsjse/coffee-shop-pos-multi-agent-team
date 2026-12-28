@@ -3,11 +3,13 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
   type RefObject,
 } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CashMovementKind,
+  CashMovementPurpose,
   cents,
   type AmendCashMovementInput,
   type CashMovement,
@@ -22,6 +24,24 @@ import {
   useSignedInStaffMemberId,
 } from '../auth/signed-in-staff';
 import { formatMoney } from '../reporting/format';
+import { ExpenseEntryForm } from '../expenses/ExpenseEntryForm';
+import { expenseDetail } from '../expenses/expense-text';
+import { ChoiceCards } from '../gcash/ChoiceCards';
+import { GcashSwapForm } from '../gcash/GcashSwapForm';
+import {
+  ENTRY_TYPES,
+  entryTypeName,
+  entryTypeOf,
+  isSwap,
+  movementName,
+  swapDetail,
+  type EntryType,
+} from '../gcash/entry-types';
+import {
+  useReady,
+  useSingleTap,
+  type TapPlace,
+} from '../gcash/use-ready';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
 import {
@@ -39,7 +59,6 @@ const MAX_AMOUNT_CENTS = 2_147_483_647;
 interface FieldErrors {
   amount?: string;
   reason?: string;
-  category?: string;
   recordedBy?: string;
 }
 
@@ -49,10 +68,9 @@ interface RetryIdentity {
 }
 
 interface AmendmentDraft {
-  kind: CashMovementKind;
+  kind: EntryType;
   amount: string;
   reason: string;
-  category: string;
 }
 
 interface AmendmentReview {
@@ -60,26 +78,14 @@ interface AmendmentReview {
   amountCents: MoneyCents;
   kind: CashMovementKind;
   description: string;
-  category: string | null;
 }
 
-const KIND_OPTIONS = [
-  {
-    value: CashMovementKind.CASH_IN,
-    label: 'Cash in',
-    description: 'Adds to drawer',
-  },
-  {
-    value: CashMovementKind.CASH_OUT,
-    label: 'Cash out',
-    description: 'Reduces drawer',
-  },
-  {
-    value: CashMovementKind.EXPENSE,
-    label: 'Expense',
-    description: 'Reduces drawer',
-  },
-] as const;
+/** Cash in or out for any other reason. It uses the fields of this page. */
+function isDrawerKind(
+  type: EntryType | null,
+): type is CashMovementKind.CASH_IN | CashMovementKind.CASH_OUT {
+  return type === 'CASH_IN' || type === 'CASH_OUT';
+}
 
 export function parseCashAmount(value: string): MoneyCents | null {
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value.trim());
@@ -113,12 +119,6 @@ function dayTypeLabel(day: CurrentOpenBusinessDay): string {
   return day.dayType === 'PEAK' ? 'Peak day' : 'Normal day';
 }
 
-function movementLabel(kind: CashMovementKind): string {
-  if (kind === CashMovementKind.CASH_IN) return 'Cash in';
-  if (kind === CashMovementKind.CASH_OUT) return 'Cash out';
-  return 'Expense';
-}
-
 function recordedTime(value: string): string {
   return new Intl.DateTimeFormat('en-PH', {
     hour: 'numeric',
@@ -134,8 +134,6 @@ function serverFieldErrors(messages: string[]): FieldErrors {
       errors.amount = 'Enter an amount from ₱0.01 to ₱21,474,836.47 with up to two decimal places.';
     } else if (message.includes('description')) {
       errors.reason = 'Enter a reason containing at least one non-space character.';
-    } else if (message.includes('category')) {
-      errors.category = message;
     } else if (message.toLowerCase().includes('staff')) {
       errors.recordedBy = message;
     }
@@ -147,8 +145,17 @@ function fieldErrorId(name: keyof FieldErrors, prefix = 'cash'): string {
   return `${prefix}-${name}-error`;
 }
 
+/** The fields of the chosen type start below the screen of a tablet. */
+function showAmount(id: string) {
+  requestAnimationFrame(() =>
+    document
+      .getElementById(id)
+      ?.parentElement?.scrollIntoView?.({ block: 'nearest' }),
+  );
+}
+
 function focusFirstError(form: HTMLFormElement, errors: FieldErrors) {
-  const firstName = (['amount', 'reason', 'category', 'recordedBy'] as const)
+  const firstName = (['amount', 'reason', 'recordedBy'] as const)
     .find((name) => errors[name]);
   const field = firstName ? form.elements.namedItem(firstName) : null;
   if (field instanceof HTMLElement) field.focus();
@@ -170,9 +177,10 @@ function validateMovementFields(amount: string, reason: string): {
 }
 
 export function CashMovementDetail({ movement }: { movement: CashMovement }) {
-  if (movement.kind === CashMovementKind.EXPENSE && movement.category) {
-    return <span>{movement.category} / {movement.description}</span>;
+  if (movement.kind === CashMovementKind.EXPENSE) {
+    return <span>{expenseDetail(movement)}</span>;
   }
+  if (isSwap(movement)) return <span>{swapDetail(movement)}</span>;
   return <span>{movement.description}</span>;
 }
 
@@ -237,14 +245,14 @@ function movementLinkCopy(
   if (movement.supersededByCashMovementId) {
     const correction = movementsById.get(movement.supersededByCashMovementId);
     const correctionSummary = correction
-      ? ` to ${formatMoney(correction.amountCents)} ${movementLabel(correction.kind)}`
+      ? ` to ${formatMoney(correction.amountCents)} ${movementName(correction)}`
       : '';
     parts.push(
       `${movement.amendsCashMovementId ? 'Corrected again by' : 'Corrected by'} ${entryReference(movement.supersededByCashMovementId)}${correctionSummary}.`,
     );
   } else if (movement.amendsCashMovementId) {
     parts.push(
-      `Effective amount: ${formatMoney(movement.amountCents)} ${movementLabel(movement.kind)}.`,
+      `Effective amount: ${formatMoney(movement.amountCents)} ${movementName(movement)}.`,
     );
   }
   return parts.join(' ');
@@ -253,10 +261,12 @@ function movementLinkCopy(
 function CashMovementLedger({
   movements,
   selectedMovementId,
+  amendDisabled,
   onAmend,
 }: {
   movements: CashMovement[];
   selectedMovementId: string | null;
+  amendDisabled: boolean;
   onAmend: (movement: CashMovement) => void;
 }) {
   const movementsById = new Map(
@@ -306,7 +316,7 @@ function CashMovementLedger({
                   : selectedMovementId === movement.id
                     ? 'Amendment in progress.'
                     : '';
-                const rowLabel = `${movementLabel(movement.kind)} ${formatMoney(movement.amountCents)}. ${isSuperseded ? 'Superseded' : 'Effective'}. ${linkCopy}`;
+                const rowLabel = `${movementName(movement)} ${formatMoney(movement.amountCents)}. ${isSuperseded ? 'Superseded' : 'Effective'}. ${linkCopy}`;
                 return (
                 <tr
                   key={movement.id}
@@ -317,7 +327,7 @@ function CashMovementLedger({
                       <span aria-hidden="true">
                         {movement.kind === CashMovementKind.CASH_IN ? '+' : '−'}
                       </span>
-                      {movementLabel(movement.kind)}
+                      {movementName(movement)}
                     </span>
                     {position && <span className="staff-cash-chain-position">{position}</span>}
                   </th>
@@ -337,9 +347,9 @@ function CashMovementLedger({
                     <button
                       className="staff-cash-row-action"
                       type="button"
-                      disabled={Boolean(actionNote)}
+                      disabled={Boolean(actionNote) || amendDisabled}
                       aria-describedby={actionNote ? actionNoteId : undefined}
-                      aria-label={actionNote ? undefined : `Amend ${movementLabel(movement.kind)} ${formatMoney(movement.amountCents)}, ${movement.description}`}
+                      aria-label={actionNote ? undefined : `Amend ${movementName(movement)} ${formatMoney(movement.amountCents)}, ${isSwap(movement) ? swapDetail(movement) : movement.description || expenseDetail(movement)}`}
                       onClick={() => onAmend(movement)}
                     >
                       Amend
@@ -357,23 +367,16 @@ function CashMovementLedger({
   );
 }
 
-function MovementValues({
-  kind,
-  amountCents,
-  description,
-  category,
-}: {
-  kind: CashMovementKind;
-  amountCents: MoneyCents;
-  description: string;
-  category: string | null;
-}) {
+function MovementValues(movement: CashMovement) {
+  const { kind, amountCents, description, category, salaryStaffName } = movement;
   return (
     <dl className="staff-cash-value-grid">
-      <div><dt>Type</dt><dd>{movementLabel(kind)}</dd></div>
+      <div><dt>Type</dt><dd>{movementName(movement)}</dd></div>
+      {isSwap(movement) && <div><dt>Swap</dt><dd>{swapDetail({ kind, description: '' })}</dd></div>}
       <div><dt>Amount</dt><dd className="staff-cash-money-value">{formatMoney(amountCents)}</dd></div>
-      <div><dt>Description</dt><dd>{description}</dd></div>
+      <div><dt>Description</dt><dd>{description || 'None'}</dd></div>
       <div><dt>Category</dt><dd>{kind === CashMovementKind.EXPENSE ? category || 'None' : 'Not applicable'}</dd></div>
+      {salaryStaffName && <div><dt>Who took it</dt><dd>{salaryStaffName}</dd></div>}
     </dl>
   );
 }
@@ -389,6 +392,9 @@ function AmendmentEditor({
   onKindChange,
   onSubmit,
   onCancel,
+  expenseForm,
+  swapForm,
+  kindDisabled,
 }: {
   target: CashMovement;
   draft: AmendmentDraft;
@@ -397,11 +403,16 @@ function AmendmentEditor({
   announcement: string;
   message: string;
   onDraftChange: (changes: Partial<AmendmentDraft>) => void;
-  onKindChange: (kind: CashMovementKind) => void;
+  onKindChange: (kind: EntryType, place: TapPlace) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onCancel: () => void;
+  /** Takes the place of the other fields when the correct type is Expense. */
+  expenseForm: ReactNode;
+  swapForm: ReactNode;
+  kindDisabled: boolean;
 }) {
-  const categoryVisible = draft.kind === CashMovementKind.EXPENSE;
+  const ownForm =
+    draft.kind === 'EXPENSE' ? expenseForm : draft.kind === 'GCASH_SWAP' ? swapForm : null;
   return (
     <section className="staff-inventory-panel staff-cash-entry-panel" aria-labelledby="cash-amend-title">
       <header>
@@ -413,28 +424,15 @@ function AmendmentEditor({
         <MovementValues {...target} />
       </div>
       <form ref={formRef} noValidate onSubmit={onSubmit}>
-        <fieldset className="staff-cash-type">
-          <legend>Correct type <span aria-hidden="true">*</span></legend>
-          <div className="staff-cash-type-options">
-            {KIND_OPTIONS.map((option) => (
-              <label key={option.value}>
-                <input
-                  type="radio"
-                  name="kind"
-                  value={option.value}
-                  checked={draft.kind === option.value}
-                  onChange={() => onKindChange(option.value)}
-                />
-                <span>
-                  <strong>{option.label}</strong>
-                  <small>{option.description}</small>
-                  {draft.kind === option.value && <em>Selected</em>}
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <ChoiceCards
+          legend="What happened?"
+          choices={ENTRY_TYPES}
+          value={draft.kind}
+          disabled={kindDisabled}
+          onChange={onKindChange}
+        />
 
+        {!ownForm && <>
         <div className="staff-inventory-field">
           <label htmlFor="cash-amend-amount">Correct amount <span className="staff-inventory-required" aria-hidden="true">*</span></label>
           <div className="staff-cash-amount-input">
@@ -472,27 +470,6 @@ function AmendmentEditor({
           {fieldErrors.reason && <p className="staff-inventory-field-error" id={fieldErrorId('reason', 'cash-amend')}>{fieldErrors.reason}</p>}
         </div>
 
-        <div className={`staff-cash-category-slot${categoryVisible ? ' is-visible' : ''}`} aria-hidden={!categoryVisible}>
-          {categoryVisible ? (
-            <div className="staff-inventory-field">
-              <label htmlFor="cash-amend-category">Category <span className="staff-inventory-helper">(optional)</span></label>
-              <input
-                id="cash-amend-category"
-                name="category"
-                type="text"
-                aria-invalid={Boolean(fieldErrors.category)}
-                aria-describedby={fieldErrors.category ? fieldErrorId('category', 'cash-amend') : 'cash-amend-category-help'}
-                placeholder="e.g. Supplies"
-                value={draft.category}
-                onChange={(event) => onDraftChange({ category: event.target.value })}
-              />
-              <p className="staff-cash-field-help" id="cash-amend-category-help">Category is accepted only for an expense.</p>
-              {fieldErrors.category && <p className="staff-inventory-field-error" id={fieldErrorId('category', 'cash-amend')}>{fieldErrors.category}</p>}
-            </div>
-          ) : (
-            <p className="staff-cash-category-note">Category is not available for {movementLabel(draft.kind)}.</p>
-          )}
-        </div>
         <span className="sr-only" role="status" aria-live="polite">{announcement}</span>
         <p className="staff-cash-permanence"><strong>The original stays visible.</strong> This records one linked correction. It does not edit or delete {entryReference(target.id)}.</p>
         {message && <div className="staff-inventory-message error" role="alert"><p>{message}</p></div>}
@@ -500,7 +477,9 @@ function AmendmentEditor({
           <button className="staff-inventory-button primary" type="submit">Review correction</button>
           <button className="staff-inventory-button secondary" type="button" onClick={onCancel}>Cancel, record nothing</button>
         </div>
+        </>}
       </form>
+      {ownForm}
     </section>
   );
 }
@@ -543,9 +522,7 @@ function AmendmentReviewPanel({
   onRefresh: (() => void) | null;
 }) {
   const originalCategory = movementCategory(target);
-  const correctedCategory = review.kind === CashMovementKind.EXPENSE
-    ? review.category || 'None'
-    : 'Not applicable';
+  const ready = useReady();
   return (
     <section className="staff-inventory-panel staff-cash-review" aria-labelledby="cash-review-title">
       <header>
@@ -556,26 +533,26 @@ function AmendmentReviewPanel({
         <section aria-labelledby="cash-review-original-title">
           <h3 id="cash-review-original-title">Original, {entryReference(target.id)}</h3>
           <dl>
-            <ReviewValue label="Type" value={movementLabel(target.kind)} />
+            <ReviewValue label="Type" value={movementName(target)} />
             <ReviewValue label="Amount" value={formatMoney(target.amountCents)} />
-            <ReviewValue label="Description" value={target.description} />
+            <ReviewValue label="Description" value={target.description || 'None'} />
             <ReviewValue label="Category" value={originalCategory} />
           </dl>
         </section>
         <section className="proposed" aria-labelledby="cash-review-proposed-title">
           <h3 id="cash-review-proposed-title">Proposed correction</h3>
           <dl>
-            <ReviewValue label="Type" value={movementLabel(review.kind)} changed={target.kind !== review.kind} />
+            <ReviewValue label="Type" value={entryTypeName(review.kind)} changed={entryTypeOf(target) !== review.kind} />
             <ReviewValue label="Amount" value={formatMoney(review.amountCents)} changed={target.amountCents !== review.amountCents} />
             <ReviewValue label="Description" value={review.description} changed={target.description !== review.description} />
-            <ReviewValue label="Category" value={correctedCategory} changed={originalCategory !== correctedCategory} />
+            <ReviewValue label="Category" value="Not applicable" changed={originalCategory !== 'Not applicable'} />
           </dl>
         </section>
       </div>
       <p className="staff-cash-review-assurance"><strong>Confirm records one correction.</strong> The original stays in the ledger, and only the effective correction counts in totals.</p>
       {message && <div className="staff-inventory-message error" role="alert"><p>{message}</p>{onRefresh && <button className="staff-inventory-button secondary" type="button" onClick={onRefresh}>Refresh ledger</button>}</div>}
       <div className="staff-inventory-actions">
-        <button className="staff-inventory-button primary" type="button" disabled={isSubmitting} onClick={onConfirm}>{isSubmitting ? 'Confirming…' : 'Confirm correction'}</button>
+        <button className="staff-inventory-button primary" type="button" disabled={isSubmitting} aria-disabled={!ready || undefined} onClick={() => ready && onConfirm()}>{isSubmitting ? 'Confirming…' : 'Confirm correction'}</button>
         <button className="staff-inventory-button secondary" type="button" disabled={isSubmitting} onClick={onEdit}>Edit corrected values</button>
         <button className="staff-inventory-button secondary" type="button" disabled={isSubmitting} onClick={onCancel}>Cancel, record nothing</button>
         {isSubmitting && <span role="status">Recording one correction. Confirmation is locked to prevent duplicates.</span>}
@@ -600,8 +577,8 @@ function CashMovementSummary({
     );
   }
   const values = [
-    ['Cash in', summary.cashInCents],
-    ['Cash out', summary.cashOutCents],
+    ['Cash added to drawer', summary.cashInCents],
+    ['Cash taken from drawer', summary.cashOutCents],
     ['Expenses (cash)', summary.cashExpensesCents],
     ['Expected cash', summary.expectedCashCents],
   ] as const;
@@ -609,7 +586,7 @@ function CashMovementSummary({
     <section className="staff-cash-effective-summary" aria-labelledby="cash-effective-summary-title">
       <div>
         <h2 id="cash-effective-summary-title">Effective cash summary</h2>
-        <p>Server totals count only the latest effective entry in each correction chain.</p>
+        <p>Server totals count only the latest effective entry in each correction chain. Cash from GCash swaps is included.</p>
       </div>
       <dl>
         {values.map(([label, value]) => (
@@ -658,10 +635,9 @@ export function CashAndExpensesPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [kind, setKind] = useState(CashMovementKind.CASH_IN);
+  const [kind, setKind] = useState<EntryType | null>(null);
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
-  const [category, setCategory] = useState('');
   const [recordedBy, setRecordedBy] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formMessage, setFormMessage] = useState('');
@@ -675,7 +651,10 @@ export function CashAndExpensesPage() {
   const [amendAnnouncement, setAmendAnnouncement] = useState('');
   const [amendMessage, setAmendMessage] = useState('');
   const [canRefreshAmendment, setCanRefreshAmendment] = useState(false);
+  /** The expense or swap form must stay until its save is confirmed. */
+  const [expenseBusy, setExpenseBusy] = useState(false);
   const signedInStaffMemberId = useSignedInStaffMemberId();
+  const typeTapCounts = useSingleTap();
   const submitInFlight = useRef(false);
   const retryIdentity = useRef<RetryIdentity | null>(null);
   const amendFormRef = useRef<HTMLFormElement>(null);
@@ -744,12 +723,11 @@ export function CashAndExpensesPage() {
     };
   }, [loadAttempt, setWorkspaceBusinessDay, signedInStaffMemberId]);
 
-  function changeKind(nextKind: CashMovementKind) {
+  function changeKind(nextKind: EntryType, place: TapPlace) {
+    if (!typeTapCounts(place)) return;
     setKind(nextKind);
-    if (nextKind !== CashMovementKind.EXPENSE) {
-      setCategory('');
-      setFieldErrors((current) => ({ ...current, category: undefined }));
-    }
+    if (isDrawerKind(nextKind)) showAmount('cash-amount');
+    setFieldErrors({});
     setFormMessage('');
     setSuccessMessage('');
     retryIdentity.current = null;
@@ -770,10 +748,9 @@ export function CashAndExpensesPage() {
     if (movement.supersededByCashMovementId) return;
     setAmendTarget(movement);
     setAmendDraft({
-      kind: movement.kind,
+      kind: entryTypeOf(movement),
       amount: inputAmount(movement.amountCents),
       reason: movement.description,
-      category: movement.category ?? '',
     });
     setAmendmentReview(null);
     setFieldErrors({});
@@ -789,33 +766,24 @@ export function CashAndExpensesPage() {
       ...current,
       ...(changes.amount !== undefined ? { amount: undefined } : {}),
       ...(changes.reason !== undefined ? { reason: undefined } : {}),
-      ...(changes.category !== undefined ? { category: undefined } : {}),
     }));
     setAmendMessage('');
     setCanRefreshAmendment(false);
   }
 
-  function changeAmendmentKind(nextKind: CashMovementKind) {
-    const clearedCategory = amendDraft?.kind === CashMovementKind.EXPENSE &&
-      nextKind !== CashMovementKind.EXPENSE && Boolean(amendDraft.category);
-    setAmendDraft((current) => current ? {
-      ...current,
-      kind: nextKind,
-      category: nextKind === CashMovementKind.EXPENSE ? current.category : '',
-    } : current);
-    setFieldErrors((current) => ({ ...current, category: undefined }));
+  function changeAmendmentKind(nextKind: EntryType, place: TapPlace) {
+    if (!typeTapCounts(place)) return;
+    if (isDrawerKind(nextKind)) showAmount('cash-amend-amount');
+    setAmendDraft((current) => current ? { ...current, kind: nextKind } : current);
+    setFieldErrors({});
     setAmendMessage('');
     setCanRefreshAmendment(false);
-    setAmendAnnouncement(
-      nextKind === CashMovementKind.EXPENSE
-        ? 'Expense selected. Category is now available.'
-        : `${movementLabel(nextKind)} selected. ${clearedCategory ? 'Category was cleared and is' : 'Category is'} no longer available.`,
-    );
+    setAmendAnnouncement(`${entryTypeName(nextKind)} selected.`);
   }
 
   function reviewAmendment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!amendDraft) return;
+    if (!amendDraft || !isDrawerKind(amendDraft.kind)) return;
     const { amountCents, errors } = validateMovementFields(
       amendDraft.amount,
       amendDraft.reason,
@@ -826,15 +794,11 @@ export function CashAndExpensesPage() {
       focusFirstError(event.currentTarget, errors);
       return;
     }
-    const trimmedCategory = amendDraft.category.trim();
     setAmendmentReview({
       clientGeneratedId: globalThis.crypto.randomUUID(),
       amountCents,
       kind: amendDraft.kind,
       description: amendDraft.reason.trim(),
-      category: amendDraft.kind === CashMovementKind.EXPENSE
-        ? trimmedCategory || null
-        : null,
     });
     setCanRefreshAmendment(false);
   }
@@ -844,11 +808,9 @@ export function CashAndExpensesPage() {
     const payload: AmendCashMovementInput = {
       clientGeneratedId: amendmentReview.clientGeneratedId,
       kind: amendmentReview.kind,
+      ...(isSwap(amendTarget) ? { purpose: CashMovementPurpose.ORDINARY } : {}),
       amountCents: amendmentReview.amountCents,
       description: amendmentReview.description,
-      ...(amendmentReview.kind === CashMovementKind.EXPENSE && amendmentReview.category
-        ? { category: amendmentReview.category }
-        : {}),
       ...(defaultStaffSelection(staff, signedInStaffMemberId)
         ? { recordedByStaffMemberId: defaultStaffSelection(staff, signedInStaffMemberId) }
         : {}),
@@ -895,13 +857,12 @@ export function CashAndExpensesPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitInFlight.current) return;
+    if (submitInFlight.current || !isDrawerKind(kind)) return;
     const form = event.currentTarget;
 
     const validation = validateMovementFields(amount, reason);
     const amountCents = validation.amountCents;
     const trimmedReason = reason.trim();
-    const trimmedCategory = category.trim();
     const nextErrors = validation.errors;
     setFieldErrors(nextErrors);
     setFormMessage('');
@@ -915,9 +876,6 @@ export function CashAndExpensesPage() {
       kind,
       amountCents,
       description: trimmedReason,
-      ...(kind === CashMovementKind.EXPENSE && trimmedCategory
-        ? { category: trimmedCategory }
-        : {}),
       ...(recordedBy ? { recordedByStaffMemberId: recordedBy } : {}),
     };
     const signature = JSON.stringify(payloadWithoutId);
@@ -939,7 +897,6 @@ export function CashAndExpensesPage() {
       ]);
       setAmount('');
       setReason('');
-      setCategory('');
       setRecordedBy(defaultStaffSelection(staff, signedInStaffMemberId));
       retryIdentity.current = null;
       const summaryResult = await getClosingSummary()
@@ -974,7 +931,23 @@ export function CashAndExpensesPage() {
     }
   }
 
-  const categoryVisible = kind === CashMovementKind.EXPENSE;
+  /** Loads the entries and totals again without taking the open form away. */
+  async function refreshEntries() {
+    const [ledger, summary] = await Promise.allSettled([
+      getCurrentCashMovements(),
+      getClosingSummary(),
+    ]);
+    if (ledger.status === 'fulfilled') setMovements(ledger.value.movements);
+    setCashSummary(summary.status === 'fulfilled' ? summary.value : null);
+    setCashSummaryError(summary.status === 'rejected');
+  }
+
+  function showDayClosed(duringAmendment: boolean) {
+    setClosedDuringSubmit(true);
+    setClosedDuringAmendment(duringAmendment);
+    resetAmendment();
+    setLoadAttempt((attempt) => attempt + 1);
+  }
 
   return (
     <main id="staff-main" className="staff-inventory-workspace staff-inventory-screen staff-cash-page">
@@ -1049,6 +1022,29 @@ export function CashAndExpensesPage() {
                   onKindChange={changeAmendmentKind}
                   onSubmit={reviewAmendment}
                   onCancel={() => resetAmendment('Correction cancelled. Nothing was recorded.')}
+                  kindDisabled={expenseBusy}
+                  expenseForm={
+                    <ExpenseEntryForm
+                      key={amendTarget.id}
+                      staff={staff}
+                      correcting={amendTarget}
+                      onChanged={() => void refreshEntries()}
+                      onDayClosed={() => showDayClosed(true)}
+                      onClose={() => resetAmendment()}
+                      onBusyChange={setExpenseBusy}
+                    />
+                  }
+                  swapForm={
+                    <GcashSwapForm
+                      key={amendTarget.id}
+                      staff={staff}
+                      correcting={amendTarget}
+                      onChanged={() => void refreshEntries()}
+                      onDayClosed={() => showDayClosed(true)}
+                      onClose={() => resetAmendment()}
+                      onBusyChange={setExpenseBusy}
+                    />
+                  }
                 />
               )
             ) : (
@@ -1058,29 +1054,16 @@ export function CashAndExpensesPage() {
                 <p>Entries are permanent.</p>
               </header>
               <form noValidate onSubmit={handleSubmit}>
-                <fieldset className="staff-cash-type">
-                  <legend>Type <span aria-hidden="true">*</span></legend>
-                  <div className="staff-cash-type-options">
-                    {KIND_OPTIONS.map((option) => (
-                      <label key={option.value}>
-                        <input
-                          type="radio"
-                          name="kind"
-                          value={option.value}
-                          checked={kind === option.value}
-                          disabled={isSubmitting}
-                          onChange={() => changeKind(option.value)}
-                        />
-                        <span>
-                          <strong>{option.label}</strong>
-                          <small>{option.description}</small>
-                          {kind === option.value && <em>Selected</em>}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
+                <ChoiceCards
+                  legend="What happened?"
+                  choices={ENTRY_TYPES}
+                  value={kind}
+                  disabled={isSubmitting || expenseBusy}
+                  onChange={changeKind}
+                />
 
+                {successMessage && !isDrawerKind(kind) && <div className="staff-inventory-message success" role="status"><p>{successMessage}</p></div>}
+                {isDrawerKind(kind) && <>
                 <div className="staff-inventory-field">
                   <label htmlFor="cash-amount">Amount <span className="staff-inventory-required" aria-hidden="true">*</span></label>
                   <div className="staff-cash-amount-input">
@@ -1132,30 +1115,6 @@ export function CashAndExpensesPage() {
                   {fieldErrors.reason && <p className="staff-inventory-field-error" id={fieldErrorId('reason')}>{fieldErrors.reason}</p>}
                 </div>
 
-                <div className={`staff-cash-category-slot${categoryVisible ? ' is-visible' : ''}`} aria-hidden={!categoryVisible}>
-                  <div className="staff-inventory-field">
-                    <label htmlFor="cash-category">Category <span className="staff-inventory-helper">(optional)</span></label>
-                    <input
-                      id="cash-category"
-                      name="category"
-                      type="text"
-                      disabled={!categoryVisible || isSubmitting}
-                      tabIndex={categoryVisible ? 0 : -1}
-                      aria-invalid={Boolean(fieldErrors.category)}
-                      aria-describedby={fieldErrors.category ? fieldErrorId('category') : undefined}
-                      placeholder="e.g. Supplies"
-                      value={category}
-                      onChange={(changeEvent) => {
-                        setCategory(changeEvent.target.value);
-                        setFieldErrors((current) => ({ ...current, category: undefined }));
-                        setFormMessage('');
-                        setSuccessMessage('');
-                      }}
-                    />
-                    {fieldErrors.category && <p className="staff-inventory-field-error" id={fieldErrorId('category')}>{fieldErrors.category}</p>}
-                  </div>
-                </div>
-
                 <div className="staff-inventory-field">
                   <label htmlFor="cash-recorded-by">Recorded by <span className="staff-inventory-helper">(optional)</span></label>
                   <select
@@ -1187,12 +1146,30 @@ export function CashAndExpensesPage() {
                   </button>
                   {isSubmitting && <span role="status">Recording one entry. The form is locked to prevent duplicates.</span>}
                 </div>
+                </>}
               </form>
+              {kind === 'GCASH_SWAP' && (
+                <GcashSwapForm
+                  staff={staff}
+                  onChanged={() => void refreshEntries()}
+                  onDayClosed={() => showDayClosed(false)}
+                  onBusyChange={setExpenseBusy}
+                />
+              )}
+              {kind === 'EXPENSE' && (
+                <ExpenseEntryForm
+                  staff={staff}
+                  onChanged={() => void refreshEntries()}
+                  onDayClosed={() => showDayClosed(false)}
+                  onBusyChange={setExpenseBusy}
+                />
+              )}
             </section>
             )}
             <CashMovementLedger
               movements={movements}
               selectedMovementId={amendTarget?.id ?? null}
+              amendDisabled={expenseBusy}
               onAmend={startAmendment}
             />
           </div>

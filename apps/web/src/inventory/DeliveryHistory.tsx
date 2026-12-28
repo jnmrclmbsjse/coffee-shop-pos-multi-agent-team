@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import {
   MovementType,
   type InventoryItem,
@@ -14,6 +13,7 @@ import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
 import { shopDate } from '../reporting/format';
 import { formatDate } from '../ui/format';
+import { useAddress } from '../ui/useAddress';
 import { getStockMovementHistory } from './api';
 import { itemLabel, monthRange } from './delivery-words';
 import { MOVEMENT_LABELS } from './MovementCorrectionDialog';
@@ -75,12 +75,7 @@ export function DeliveryHistory({
   onReload: () => void;
   onFix: (entry: StockMovementListItem) => void;
 }) {
-  const [searchParams, setSearchParams] = useSearchParams();
-  // Two quick changes can both run before the page draws again.
-  const latestParams = useRef(searchParams);
-  useEffect(() => {
-    latestParams.current = searchParams;
-  }, [searchParams]);
+  const [searchParams, updateAddress] = useAddress();
   const query = parseHistoryQuery(searchParams, items);
   const queryKey = JSON.stringify(query);
   const isFiltered = Boolean(
@@ -115,15 +110,9 @@ export function DeliveryHistory({
     // `queryKey` stands for `query`, which is a new object on every render.
   }, [queryKey, daysAreReversed, version]);
 
+  /** A new filter starts at the first page. */
   function change(changes: Record<string, string>) {
-    const next = new URLSearchParams(latestParams.current);
-    next.delete('page');
-    for (const [key, value] of Object.entries(changes)) {
-      if (value) next.set(key, value);
-      else next.delete(key);
-    }
-    latestParams.current = next;
-    setSearchParams(next, { replace: true });
+    updateAddress({ page: '', ...changes });
   }
 
   function showPage(page: number) {

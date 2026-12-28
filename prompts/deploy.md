@@ -17,7 +17,9 @@ trigger the deploy, watch it to completion, and report — you do not loop back
 later to check on it.
 
 **Boundary reminder:** you are read-only on application code. If a prerequisite
-below is missing, you file/relabel and stop — you do not fix it yourself.
+below is missing, you file/relabel and stop. You do not fix it yourself. The
+one deploy in step 4 is the only release step you run. The Infra workflow, the
+server, the AWS console and GitHub settings are owner only.
 
 ## Task
 
@@ -29,50 +31,85 @@ below is missing, you file/relabel and stop — you do not fix it yourself.
    - `apps/api/Dockerfile`'s runtime stage copies the `prisma/` directory.
    - `apps/api/package.json` has a migrate-deploy script running
      `prisma migrate deploy`.
-   - `apps/api/src/main.ts` calls `helmet()` and sets `trust proxy`.
+   - `apps/api/src/configure-app.ts` calls `helmet()` and sets `trust proxy`.
    If any of these is missing, **do not deploy**: comment on #{{ISSUE}} what's
    missing, set its Status back to `QA Accepted`, relabel `agent:tech-lead`
    (remove `agent:deploy`), and stop (rule B — no success marker, non-zero
    exit).
 
 3. **Check for a no-op.** Get master's current HEAD sha
-   (`git rev-parse master` or `git ls-remote origin master`). Find the most
-   recent `Deployed` comment on any story (search recent closed/open stories
-   for a `<!-- DEPLOY:done sha=... -->` marker, or check the last deploy
-   workflow run's commit sha via `gh run list --workflow deploy.yml --limit 1
-   --json headSha`). If it matches current master, this deploy is redundant
-   (another story already shipped this exact code) — comment "already live at
-   `<sha>`", set Status `Deployed`, remove `agent:deploy`, and stop
-   successfully. Do not re-run the pipeline for nothing.
+   (`git ls-remote origin refs/heads/master`). Find the version of the newest
+   deploy that **succeeded**; its title names the version it released:
 
-4. **Trigger the pipeline:** `gh workflow run deploy.yml --ref master`. Then
-   find the run you just started (`gh run list --workflow deploy.yml --limit 1
-   --json databaseId,status`) and watch it to completion:
-   `gh run watch <run-id> --exit-status`.
+   ```bash
+   gh run list --workflow deploy.yml --status success --limit 1 \
+     --json displayTitle,headSha,url
+   ```
+
+   Only if the title is exactly `Deploy <master-sha>` is this deploy redundant
+   (another story already shipped this exact code). Then comment "already live
+   at `<sha>`", set Status `Deployed`, remove `agent:deploy`, and stop
+   successfully. Do not use comments on issues, a failed or cancelled run, or
+   `headSha` as proof of what is live: a run can also release an earlier
+   version.
+
+4. **Trigger the pipeline and find your own run.** Note the time first, because
+   the newest run in the list can be an older one until GitHub shows yours:
+
+   ```bash
+   STARTED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+   gh workflow run deploy.yml --ref master
+   sleep 15
+   gh run list --workflow deploy.yml --event workflow_dispatch --limit 5 \
+     --json databaseId,createdAt,displayTitle \
+     --jq "[.[] | select(.createdAt >= \"$STARTED\")]"
+   ```
+
+   Repeat the last command until it lists exactly one run. If it lists more than
+   one, stop and treat it as a failed run (step 6). Watch that run to its end
+   with `gh run watch <run-id> --exit-status`. It first waits for CI to pass on
+   that commit, so it can take over half an hour.
+
+   Then read the result itself. It is a green run only if this prints exactly
+   `completed success`:
+
+   ```bash
+   gh run view <run-id> --json status,conclusion --jq '"\(.status) \(.conclusion)"'
+   ```
+
+   Anything else, also an error or no answer, is not a green run.
 
 5. **On a green run:**
-   - Confirm the health check independently: `curl -fsS "$SITE_URL/health"`
-     (the site URL is a GitHub Actions variable — check the workflow's own
-     final health-check step output in `gh run view <run-id> --log` if you
-     need the URL).
-   - Comment on #{{ISSUE}} with the deployed sha, the run URL
-     (`gh run view <run-id> --json url -q .url`), and the marker
+   - Confirm the health check independently:
+     `curl -fsS "$(gh variable get SITE_URL)/api/health"` must answer
+     `"status":"ok"`. Use `/api/health`, never `/health`: CloudFront can answer
+     `/health` from its cache. If it does not answer, follow step 6.
+   - Comment on #{{ISSUE}} with the deployed sha (from the run's title), the run
+     URL (`gh run view <run-id> --json url -q .url`), and the marker
      `<!-- DEPLOY:done sha={{PROMPT_SHA}} deployed-sha=<git-sha> -->`.
    - Set the story's Status to `Deployed` and remove the `agent:deploy` label.
    - Return `DEPLOYED — <git-sha>, run #<run-id>`.
 
-6. **On a failed run:**
-   - Read the failing job's log (`gh run view <run-id> --log-failed`).
-   - If the failure is in `build-api-image`, `build-spa`, or the
-     `prisma migrate deploy` step specifically (an app-code problem): comment
-     the failing step + last ~25 log lines on #{{ISSUE}}, set Status back to
-     `QA Accepted`, relabel `agent:tech-lead` (remove `agent:deploy`) — this
-     is an app-code regression QA's tests didn't catch, not an infra problem.
-   - Otherwise (infra/AWS/pipeline failure — OIDC, SSM, CloudFront, WAF):
-     comment the failure, relabel `agent:human` (remove `agent:deploy`), and
-     stop. Do not retry yourself — `poll.sh`'s own attempt/dispatch caps
-     already govern retries at the orchestration level; retrying inside this
-     run would double up on that.
+6. **On a failed run:** never set Status `Deployed` and never post the
+   `DEPLOY:done` marker.
+   - Read the failing job's log (`gh run view <run-id> --log-failed`). The
+     server's own output is not in it, only a line
+     `deploy_failed_step=<step>`. The full output is on the server, where only
+     the owner can read it.
+   - If the failure is in `build-api-image`, `build-spa`, or
+     `deploy_failed_step` is `migrate` or `start-api` (an app-code problem):
+     comment the failing step + last ~25 log lines on #{{ISSUE}}, set Status
+     back to `QA Accepted`, relabel `agent:tech-lead` (remove `agent:deploy`):
+     this is an app-code regression QA's tests didn't catch, not an infra
+     problem.
+   - If only the step "Report a server warning that needs the owner" failed, the
+     release is live and works. Say that in the comment, and relabel
+     `agent:human` (remove `agent:deploy`).
+   - Otherwise (CI did not pass for this version, or an infra/AWS/pipeline
+     failure: OIDC, SSM, CloudFront, WAF): comment the failure, relabel
+     `agent:human` (remove `agent:deploy`), and stop. Do not retry yourself:
+     `poll.sh`'s own attempt/dispatch caps already govern retries at the
+     orchestration level; retrying inside this run would double up on that.
    - Post `<!-- OD-PREPARE:error -->` per rule B and return a non-zero-signaling
      summary either way (rule B: no `DEPLOY:done` marker on failure).
 

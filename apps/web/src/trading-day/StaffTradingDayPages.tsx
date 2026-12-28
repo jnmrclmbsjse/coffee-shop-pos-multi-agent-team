@@ -24,6 +24,7 @@ import {
   defaultStaffSelection,
   useSignedInStaffMemberId,
 } from '../auth/signed-in-staff';
+import { ClosedDayGaps } from '../inventory/ClosedDayGaps';
 import { formatMoney } from '../reporting/format';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
@@ -554,9 +555,10 @@ function quantityText(value: number): string {
 type PackagingFigure = Pick<
   PackagingReconciliationRow,
   'inventoryItemId' | 'itemName' | 'expectedQty' | 'actualQty' | 'varianceQty'
->;
+> & { expectedAfterCount?: boolean };
 
 function packagingExpected(row: PackagingFigure): string {
+  if (row.expectedAfterCount) return '— shown after the count';
   return row.expectedQty === null
     ? '— no opening count'
     : quantityText(row.expectedQty);
@@ -572,6 +574,7 @@ function packagingActual(
 
 function packagingVariance(row: PackagingFigure): string {
   if (row.varianceQty === null) {
+    if (row.expectedAfterCount) return '— needs closing count';
     if (row.expectedQty === null && row.actualQty === null) {
       return '— needs both counts';
     }
@@ -630,8 +633,8 @@ function CashSummary({
       className: 'excluded',
     },
     { label: 'Cash tips', value: summary.cashTipsCents, direction: 'plus' },
-    { label: 'Cash in', value: summary.cashInCents, direction: 'plus' },
-    { label: 'Cash out', value: summary.cashOutCents, direction: 'minus' },
+    { label: 'Cash added to drawer', value: summary.cashInCents, direction: 'plus' },
+    { label: 'Cash taken from drawer', value: summary.cashOutCents, direction: 'minus' },
     {
       label: 'Expenses (cash)',
       value: summary.cashExpensesCents,
@@ -724,7 +727,9 @@ function PackagingSummary({
                               : 'variance-balanced'
                       }
                     >
-                      {packagingVariance(row)}
+                      {row.varianceQty === null
+                        ? '— needs count'
+                        : packagingVariance(row)}
                     </td>
                   </tr>
                 ))}
@@ -753,17 +758,6 @@ function LatestClosingPanel({
 }: {
   closing: DayClosing & { businessDate: string };
 }) {
-  const packaging = closing.lines.map((line) => ({
-    inventoryItemId: line.inventoryItemId,
-    itemName: line.itemNameSnapshot,
-    expectedQty: line.expectedQty,
-    actualQty: line.actualQty,
-    varianceQty: line.varianceQty,
-  }));
-  const hasClosingStockCount = closing.lines.some(
-    (line) => line.actualQty !== null,
-  );
-
   return (
     <section className="staff-inventory-panel" aria-labelledby="last-closing-title">
       <div className="staff-section-heading">
@@ -785,10 +779,7 @@ function LatestClosingPanel({
         </div>
       </dl>
       <div className="staff-close-layout">
-        <PackagingSummary
-          rows={packaging}
-          hasClosingStockCount={hasClosingStockCount}
-        />
+        <ClosedDayGaps lines={closing.lines} />
         <CashSummary summary={closing} openingLabel="Opening float" />
       </div>
       <dl className="staff-day-summary-list">

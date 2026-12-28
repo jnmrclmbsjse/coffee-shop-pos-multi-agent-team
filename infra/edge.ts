@@ -1,5 +1,12 @@
 import * as aws from "@pulumi/aws";
-import { attachCustomDomain, customDomain, wafRateLimitPerFiveMin } from "./config";
+import * as pulumi from "@pulumi/pulumi";
+import {
+  attachCustomDomain,
+  customDomain,
+  originVerify,
+  originVerifyParameter,
+  wafRateLimitPerFiveMin,
+} from "./config";
 import { originDomainName } from "./compute";
 import { infraRolePolicy } from "./oidc";
 
@@ -74,6 +81,10 @@ export const webAcl = new aws.wafv2.WebAcl(
           managedRuleGroupStatement: {
             vendorName: "AWS",
             name: "AWSManagedRulesCommonRuleSet",
+            // A full stock count can be larger than this rule allows.
+            ruleActionOverrides: [
+              { name: "SizeRestrictions_BODY", actionToUse: { count: {} } },
+            ],
           },
         },
         visibilityConfig: {
@@ -101,6 +112,57 @@ export const webAcl = new aws.wafv2.WebAcl(
           sampledRequestsEnabled: true,
         },
       },
+      {
+        // Must have a higher number than the managed group, which adds the label.
+        name: "body-size",
+        priority: 2,
+        action: { block: {} },
+        statement: {
+          andStatement: {
+            statements: [
+              {
+                labelMatchStatement: {
+                  scope: "LABEL",
+                  key: "awswaf:managed:aws:core-rule-set:SizeRestrictions_Body",
+                },
+              },
+              {
+                notStatement: {
+                  statements: [
+                    {
+                      andStatement: {
+                        statements: [
+                          {
+                            byteMatchStatement: {
+                              fieldToMatch: { method: {} },
+                              positionalConstraint: "EXACTLY",
+                              searchString: "POST",
+                              textTransformations: [{ priority: 0, type: "NONE" }],
+                            },
+                          },
+                          {
+                            byteMatchStatement: {
+                              fieldToMatch: { uriPath: {} },
+                              positionalConstraint: "EXACTLY",
+                              searchString: "/api/inventory/counts",
+                              textTransformations: [{ priority: 0, type: "NONE" }],
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        visibilityConfig: {
+          cloudwatchMetricsEnabled: true,
+          metricName: "body-size",
+          sampledRequestsEnabled: true,
+        },
+      },
     ],
   },
   { provider: usEast1 },
@@ -122,6 +184,20 @@ const allViewerId = aws.cloudfront
 
 const originId = "coffee-shop-pos-origin";
 
+const originHeaders = originVerify
+  ? [
+      {
+        name: "X-Origin-Verify",
+        value: pulumi.secret(
+          aws.ssm.getParameterOutput({
+            name: originVerifyParameter,
+            withDecryption: true,
+          }).value,
+        ),
+      },
+    ]
+  : undefined;
+
 export const distribution = new aws.cloudfront.Distribution("app-distribution", {
   enabled: true,
   aliases: appCertificateValidation ? [customDomain] : [],
@@ -131,6 +207,7 @@ export const distribution = new aws.cloudfront.Distribution("app-distribution", 
     {
       originId,
       domainName: originDomainName,
+      customHeaders: originHeaders,
       // Origin is plain HTTP — TLS is terminated at CloudFront's edge, which
       // is the standard pattern for a single-box origin with no ACM cert of
       // its own (docs/adr/0009-deployment-architecture.md).

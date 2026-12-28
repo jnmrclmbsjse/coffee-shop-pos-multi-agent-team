@@ -6,6 +6,7 @@ import type { ActiveCashier } from '@coffee-shop/shared';
 import type { Prisma } from '@prisma/client';
 import { AuthService } from '../auth/auth.service';
 import type { SignInClient } from '../auth/auth.types';
+import { pinMark } from '../auth/credentials-mark';
 import { PrismaService } from '../prisma/prisma.service';
 import { CashierSelectionService } from './cashier-selection.service';
 
@@ -55,19 +56,16 @@ export class SalesService {
     }
 
     const requiresPin = member.user?.pinHash != null;
-    if (requiresPin) {
-      await this.authService.authorizeCashierPin(
-        member.id,
-        pin,
-        client,
-      );
-    }
+    const chosenWith = requiresPin
+      ? await this.authService.authorizeCashierPin(member.id, pin, client)
+      : pinMark(null);
 
     await this.cashierSelectionService.appendSelection({
       deviceId,
       locationId: member.locationId,
       staffMemberId: member.id,
       selectedByUserId,
+      pinMark: chosenWith,
     });
 
     return { id: member.id, displayName: member.displayName };
@@ -82,6 +80,7 @@ export class SalesService {
       locationId: null,
       staffMemberId: null,
       selectedByUserId,
+      pinMark: null,
     });
 
     return null;

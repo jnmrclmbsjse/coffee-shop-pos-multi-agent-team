@@ -1,7 +1,12 @@
 import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
 import * as tls from "@pulumi/tls";
-import { githubDeployBranch, githubOidcSubjectPrefix, ssmParamPath } from "./config";
+import {
+  githubDeployBranch,
+  githubOidcSubjectPrefix,
+  originVerifyParameter,
+  originVerifyReadable,
+} from "./config";
 import { instanceId } from "./compute";
 import { backupsBucket, spaBucket } from "./storage";
 import { apiRepository } from "./registry";
@@ -130,12 +135,6 @@ new aws.iam.RolePolicy("github-deploy-policy", {
           Action: ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations"],
           Resource: "*",
         },
-        {
-          Sid: "ReadOwnSecretsForPreflight",
-          Effect: "Allow",
-          Action: ["ssm:GetParameter", "ssm:GetParameters"],
-          Resource: `arn:aws:ssm:*:*:parameter${ssmParamPath}/*`,
-        },
       ],
     }),
   ),
@@ -215,6 +214,16 @@ export const infraRolePolicy = new aws.iam.RolePolicy("github-infra-policy", {
         Resource:
           "arn:aws:ssm:*::parameter/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64",
       },
+      ...(originVerifyReadable
+        ? [
+            {
+              Sid: "ReadOriginVerifySecret",
+              Effect: "Allow",
+              Action: "ssm:GetParameter",
+              Resource: `arn:aws:ssm:*:*:parameter${originVerifyParameter}`,
+            },
+          ]
+        : []),
     ],
   }),
 });
