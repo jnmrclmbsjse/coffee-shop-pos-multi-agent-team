@@ -51,6 +51,7 @@ import { StaffOrderHistoryPage } from './orders/StaffOrderHistoryPage';
 import { TakeOrderPage } from './orders/TakeOrderPage';
 import { SchedulePage } from './scheduling/SchedulePage';
 import { Icon } from './ui/Icon';
+import { AppearanceButton } from './ui/ThemeChoice';
 
 const DEFAULT_ADMIN_PATH = '/dashboard';
 const INVALID_CREDENTIALS_MESSAGE = 'Invalid username or password.';
@@ -469,6 +470,7 @@ function AdminLayout() {
           <p className="admin-identity">
             Signed in as {auth.user?.username}
           </p>
+          <AppearanceButton />
           <AdminLogoutControl />
         </div>
       </aside>

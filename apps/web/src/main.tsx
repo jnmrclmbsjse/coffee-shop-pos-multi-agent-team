@@ -6,12 +6,15 @@ import './styles.css';
 import './ui/ui.css';
 import './ui/page.css';
 import { App } from './App';
+import { startTheme } from './ui/theme';
 
 const root = document.getElementById('root');
 
 if (!root) {
   throw new Error('Root element was not found');
 }
+
+startTheme();
 
 createRoot(root).render(
   <StrictMode>
