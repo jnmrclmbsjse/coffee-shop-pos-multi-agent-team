@@ -4,43 +4,50 @@ import {
   type DrawerSalaryEntry,
   type UnconfirmedDrawerSalary,
 } from '@coffee-shop/shared';
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type RefObject,
-} from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   CompensationApiError,
   deleteCompensationAdjustment,
   getPayslip,
 } from '../compensation/api';
 import { cutoffContaining } from '../compensation/domain';
-import { shopDate } from '../reporting/format';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
-import { Dialog } from '../ui/Dialog';
 import { formatDate, formatMoney } from '../ui/format';
 import {
   answerDrawerSalary,
   confirmDrawerSalary,
-  DrawerSalaryApiError,
   listDrawerSalaries,
 } from './api';
-import { changeText, nearbyText, periodText } from './drawer-salary-text';
+import {
+  changeAdvice,
+  changeText,
+  nearbyText,
+  periodHasEnded,
+  periodText,
+} from './drawer-salary-text';
+import { QuestionDialog, type Question } from './QuestionDialog';
 import './drawer-salary.css';
 
-type Question =
-  | { kind: 'confirm' | 'not-salary'; entry: UnconfirmedDrawerSalary }
-  | { kind: 'cancel' | 'keep'; entry: ChangedDrawerSalary };
+/** How many entries show before "Show all". */
+const SHORT_LIST = 5;
 
-/** Net pay by person and period. `null` when it could not be loaded. */
+/**
+ * Net pay by person and period. `null` when it could not be loaded, missing
+ * while it is being checked.
+ */
 type Pay = Record<string, number | null>;
 
-const payKey = (entry: UnconfirmedDrawerSalary) =>
-  `${entry.staffMemberId} ${cutoffContaining(entry.businessDate).from}`;
+const payKey = (staffMemberId: string, date: string) =>
+  `${staffMemberId} ${cutoffContaining(date).from}`;
+const payKeyOf = (entry: UnconfirmedDrawerSalary) =>
+  payKey(entry.staffMemberId, entry.businessDate);
+
+interface Message {
+  text: string;
+  tone: 'done' | 'check' | 'failed';
+  canRetry?: boolean;
+}
 
 /**
  * Salary that staff took from the drawer and the owner has not answered yet. It
@@ -49,39 +56,58 @@ const payKey = (entry: UnconfirmedDrawerSalary) =>
 export function DrawerSalary({
   payVersion = 0,
   onPayChanged,
+  onEntriesChange,
 }: {
   /** Raise it when pay changed on another part of the page. */
   payVersion?: number;
   /** An Advance was added or cancelled here. */
   onPayChanged?: () => void;
+  onEntriesChange?: (entries: DrawerSalaryEntry[]) => void;
 }) {
   const titleId = useId();
   const [entries, setEntries] = useState<DrawerSalaryEntry[]>([]);
+  const [checked, setChecked] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [pay, setPay] = useState<Pay>({});
   const [question, setQuestion] = useState<Question | null>(null);
-  const [message, setMessage] = useState<{ text: string; failed: boolean }>();
-  const messageRef = useRef<HTMLParagraphElement>(null);
+  const [message, setMessage] = useState<Message>();
+  const [showAll, setShowAll] = useState(false);
+  const messageRef = useRef<HTMLDivElement>(null);
   const requestIds = useRef(new Map<string, string>());
+  /** A question whose answer was lost. The next load tells what happened. */
+  const unsure = useRef<Question | null>(null);
   const newestLoad = useRef(0);
 
   const load = useCallback(async () => {
     const thisLoad = (newestLoad.current += 1);
     const isNewest = () => thisLoad === newestLoad.current;
+    const asked = unsure.current;
     let loaded: DrawerSalaryEntry[];
     try {
       loaded = await listDrawerSalaries();
     } catch {
-      if (isNewest()) setLoadFailed(true);
+      if (!isNewest()) return;
+      setChecked(true);
+      setLoadFailed(true);
+      if (asked) setMessage(couldNotCheck(asked));
       return;
     }
     if (!isNewest()) return;
+    setChecked(true);
     setLoadFailed(false);
     setEntries(loaded);
+    if (asked) {
+      unsure.current = null;
+      setMessage(afterLostAnswer(asked, loaded));
+    }
+    // An entry can come back later, and that is a new request.
+    for (const id of requestIds.current.keys()) {
+      if (!loaded.some((entry) => entry.id === id)) requestIds.current.delete(id);
+    }
 
     const groups = new Map(
       loaded.flatMap((entry) =>
-        entry.status === 'UNCONFIRMED' ? [[payKey(entry), entry]] : [],
+        entry.status === 'UNCONFIRMED' ? [[payKeyOf(entry), entry]] : [],
       ),
     );
     const amounts = await Promise.all(
@@ -100,11 +126,19 @@ export function DrawerSalary({
   }, []);
 
   useEffect(() => {
+    setPay({});
     void load();
     return () => {
       newestLoad.current += 1;
     };
   }, [load, payVersion]);
+
+  useEffect(() => onEntriesChange?.(entries), [entries, onEntriesChange]);
+
+  // After the window gave the focus back to a button that may be gone.
+  useEffect(() => {
+    if (message && !question) messageRef.current?.focus();
+  }, [message]);
 
   function ask(next: Question) {
     setMessage(undefined);
@@ -119,18 +153,18 @@ export function DrawerSalary({
           requestIds.current.get(entry.id) ?? globalThis.crypto.randomUUID();
         requestIds.current.set(entry.id, requestId);
         await confirmDrawerSalary(entry.id, { clientGeneratedId: requestId });
-        return `${amount} counts as already paid to ${entry.staffMemberName}. It is in Adjustments as an Advance.`;
+        return `${amount} counts as already paid to ${entry.staffMemberName}. It is in Adjustments as an Advance, dated ${formatDate(entry.businessDate)}.`;
       }
       case 'not-salary':
         await answerDrawerSalary(entry.id, {
           answer: DrawerSalaryAnswer.NOT_SALARY,
         });
-        return `${amount} is off the list. Pay did not change.`;
+        return `${amount} for ${entry.staffMemberName} is off the list. It was not taken off the pay.`;
       case 'keep':
         await answerDrawerSalary(entry.id, {
           answer: DrawerSalaryAnswer.KEEP_ADVANCE,
         });
-        return `${advanceName(entry)} stays. Pay did not change.`;
+        return `The ${advanceName(entry)} stays. Pay did not change.`;
       case 'cancel':
         await deleteCompensationAdjustment(entry.advance.id).catch(
           (error: unknown) => {
@@ -141,33 +175,70 @@ export function DrawerSalary({
             throw error;
           },
         );
-        return `${advanceName(entry)} is cancelled.`;
+        return `The ${advanceName(entry)} is cancelled.`;
     }
+  }
+
+  /** Forgets the pay that this answer may have changed, and loads again. */
+  function reloadAfter({ kind, entry }: Question) {
+    if (kind === 'confirm' || kind === 'cancel') {
+      const key =
+        entry.status === 'UNCONFIRMED'
+          ? payKeyOf(entry)
+          : payKey(entry.advance.staffMemberId, entry.advance.effectiveDate);
+      setPay((current) => {
+        const others = { ...current };
+        delete others[key];
+        return others;
+      });
+      onPayChanged?.();
+    }
+    void load();
   }
 
   function finish(asked: Question, text: string, failed: boolean) {
     // The server answered, so this ID has done its work.
     requestIds.current.delete(asked.entry.id);
+    unsure.current = null;
     setQuestion(null);
-    setMessage({ text, failed });
-    void load();
-    if (asked.kind === 'confirm' || asked.kind === 'cancel') onPayChanged?.();
+    setMessage({ text, tone: failed ? 'failed' : 'done' });
+    if (!failed) {
+      setEntries((current) => current.filter(({ id }) => id !== asked.entry.id));
+    }
+    reloadAfter(asked);
   }
+
+  function close(asked: Question, mayBeSaved: boolean) {
+    setQuestion(null);
+    if (!mayBeSaved) return;
+    unsure.current = asked;
+    reloadAfter(asked);
+  }
+
+  if (!checked) {
+    return <p className="drawer-salary-checking">Checking the drawer…</p>;
+  }
+  if (entries.length === 0 && !loadFailed && !message) return null;
 
   const changed = entries.filter((entry) => entry.status === 'CHANGED');
   const unconfirmed = entries.filter((entry) => entry.status === 'UNCONFIRMED');
+  const limit = showAll ? entries.length : SHORT_LIST;
   const groups = new Map<string, UnconfirmedDrawerSalary[]>();
-  for (const entry of unconfirmed) {
-    const key = payKey(entry);
+  for (const entry of unconfirmed.slice(0, Math.max(0, limit - changed.length))) {
+    const key = payKeyOf(entry);
     groups.set(key, [...(groups.get(key) ?? []), entry]);
   }
-
-  if (entries.length === 0 && !loadFailed && !message) return null;
 
   return (
     <section className="drawer-salary" aria-labelledby={titleId}>
       <header>
-        <h2 id={titleId}>Taken from the drawer</h2>
+        <div>
+          <h2 id={titleId}>Salary taken from the drawer</h2>
+          <p>
+            Confirm takes the amount off that person&apos;s pay. Until then, pay
+            does not change.
+          </p>
+        </div>
         {changed.length > 0 && (
           <Badge tone="danger">
             {changed.length} changed after you confirmed
@@ -179,16 +250,19 @@ export function DrawerSalary({
       </header>
 
       {message && (
-        <p
+        <div
           ref={messageRef}
           tabIndex={-1}
-          className={`drawer-salary-message${message.failed ? ' is-failed' : ''}`}
-          role={message.failed ? 'alert' : undefined}
+          className={`drawer-salary-message is-${message.tone}`}
+          role={message.tone === 'failed' ? 'alert' : undefined}
         >
           {message.text}
-        </p>
+          {message.canRetry && (
+            <Button onClick={() => void load()}>Try again</Button>
+          )}
+        </div>
       )}
-      {loadFailed && (
+      {loadFailed && !message?.canRetry && (
         <div className="drawer-salary-message is-failed" role="alert">
           <span>Could not check the money taken from the drawer.</span>
           <Button onClick={() => void load()}>Try again</Button>
@@ -197,26 +271,22 @@ export function DrawerSalary({
 
       {changed.length > 0 && (
         <ul>
-          {changed.map((entry) => (
+          {changed.slice(0, limit).map((entry) => (
             <li key={entry.id}>
               <div className="drawer-salary-text">
                 <strong>{changeText(entry)}</strong>
                 <EntryDetails entry={entry} />
-                <p>
-                  {entry.confirmed.staffMemberName} still has an Advance of{' '}
-                  {formatMoney(entry.advance.amountCents)}. Nothing changes until
-                  you choose.
-                </p>
+                <p>{changeAdvice(entry)}</p>
               </div>
               <div className="drawer-salary-actions">
                 <Button
-                  aria-label={`Keep ${advanceName(entry, 'the')}`}
+                  aria-label={`Keep ${formatMoney(entry.advance.amountCents)}, the Advance for ${entry.confirmed.staffMemberName}`}
                   onClick={() => ask({ kind: 'keep', entry })}
                 >
                   Keep {formatMoney(entry.advance.amountCents)}
                 </Button>
                 <Button
-                  aria-label={`Cancel ${advanceName(entry, 'the')}`}
+                  aria-label={`Cancel the ${advanceName(entry)}`}
                   onClick={() => ask({ kind: 'cancel', entry })}
                 >
                   Cancel the Advance
@@ -236,29 +306,69 @@ export function DrawerSalary({
         />
       ))}
 
+      {entries.length > SHORT_LIST && (
+        <div className="drawer-salary-more">
+          <Button aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+            {showAll ? 'Show fewer' : `Show all ${entries.length}`}
+          </Button>
+        </div>
+      )}
+
       {question && (
         <QuestionDialog
           question={question}
           pay={
-            question.kind === 'confirm' ? pay[payKey(question.entry)] : undefined
+            question.kind === 'confirm'
+              ? pay[payKeyOf(question.entry)]
+              : undefined
           }
           send={() => send(question)}
           onAnswered={(text, failed) => finish(question, text, failed)}
-          onClose={(mayBeSaved) => {
-            setQuestion(null);
-            if (!mayBeSaved) return;
-            void load();
-            onPayChanged?.();
-          }}
-          messageRef={messageRef}
+          onClose={(mayBeSaved) => close(question, mayBeSaved)}
         />
       )}
     </section>
   );
 }
 
-function advanceName(entry: ChangedDrawerSalary, article: 'The' | 'the' = 'The') {
-  return `${article} Advance of ${formatMoney(entry.advance.amountCents)} for ${entry.confirmed.staffMemberName}`;
+function advanceName(entry: ChangedDrawerSalary) {
+  return `Advance of ${formatMoney(entry.advance.amountCents)} for ${entry.confirmed.staffMemberName}`;
+}
+
+function askedAbout({ entry }: Question): string {
+  return entry.status === 'UNCONFIRMED'
+    ? `${formatMoney(entry.amountCents)} for ${entry.staffMemberName}`
+    : `The changed entry for ${entry.confirmed.staffMemberName}`;
+}
+
+function couldNotCheck(asked: Question): Message {
+  const what = askedAbout(asked).replace(/^The/, 'the');
+  return {
+    text: `Could not check if ${what} was saved. Try again.`,
+    tone: 'failed',
+    canRetry: true,
+  };
+}
+
+/** The entry can be gone for another reason, so this never says "saved". */
+function afterLostAnswer(asked: Question, loaded: DrawerSalaryEntry[]): Message {
+  const what = askedAbout(asked);
+  const waits = loaded.some(
+    ({ id, status }) => id === asked.entry.id && status === asked.entry.status,
+  );
+  if (waits) {
+    return { text: `Not saved. ${what} is still waiting.`, tone: 'failed' };
+  }
+  const check = {
+    confirm: 'it was saved',
+    'not-salary': 'it was taken off the pay',
+    cancel: 'the Advance is still there',
+    keep: 'the Advance is still there',
+  }[asked.kind];
+  return {
+    text: `${what} is no longer waiting. Check Adjustments to see if ${check}.`,
+    tone: 'check',
+  };
 }
 
 function EntryDetails({ entry }: { entry: DrawerSalaryEntry }) {
@@ -283,7 +393,7 @@ function PersonEntries({
 }) {
   const nameId = useId();
   const { staffMemberName, staffMemberIsActive, businessDate } = entries[0]!;
-  const period = `Pay for ${periodText(businessDate)}`;
+  const period = `${periodHasEnded(businessDate) ? 'Pay' : 'Pay so far'} for ${periodText(businessDate)}`;
   return (
     <div className="drawer-salary-person" role="group" aria-labelledby={nameId}>
       <div className="drawer-salary-person-head">
@@ -302,14 +412,13 @@ function PersonEntries({
       <ul>
         {entries.map((entry) => {
           const name = `${formatMoney(entry.amountCents)} for ${staffMemberName}, ${formatDate(entry.businessDate)}`;
+          const nearby = nearbyText(entry);
           return (
             <li key={entry.id}>
               <div className="drawer-salary-text">
                 <strong>{formatMoney(entry.amountCents)}</strong>
                 <EntryDetails entry={entry} />
-                {entry.nearbyAdvances.length > 0 && (
-                  <p className="drawer-salary-warning">{nearbyText(entry)}</p>
-                )}
+                {nearby && <p className="drawer-salary-warning">{nearby}</p>}
               </div>
               <div className="drawer-salary-actions">
                 <Button
@@ -332,174 +441,4 @@ function PersonEntries({
       </ul>
     </div>
   );
-}
-
-function QuestionDialog({
-  question,
-  pay,
-  send,
-  onAnswered,
-  onClose,
-  messageRef,
-}: {
-  question: Question;
-  pay: number | null | undefined;
-  send: () => Promise<string>;
-  onAnswered: (text: string, failed: boolean) => void;
-  onClose: (mayBeSaved: boolean) => void;
-  messageRef: RefObject<HTMLElement | null>;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [mayBeSaved, setMayBeSaved] = useState(false);
-  const { title, action, back = 'Cancel' } = questionWords(question);
-  const close = () => onClose(mayBeSaved);
-
-  async function answer() {
-    setBusy(true);
-    setError('');
-    try {
-      onAnswered(await send(), false);
-    } catch (problem) {
-      const refused =
-        (problem instanceof DrawerSalaryApiError ||
-          problem instanceof CompensationApiError) &&
-        problem.status < 500;
-      // The entry is not what this window says, so there is nothing to retry.
-      if (refused && (problem.status === 409 || problem.status === 404)) {
-        onAnswered(problem.message || 'Not saved. Check the list.', true);
-        return;
-      }
-      setBusy(false);
-      setMayBeSaved((earlier) => earlier || !refused);
-      setError(
-        refused
-          ? problem.message || 'Not saved. Try again.'
-          : `No answer from the server. Try again.${question.kind === 'confirm' ? ' The money is never counted twice.' : ''}`,
-      );
-    }
-  }
-
-  return (
-    <Dialog
-      title={title}
-      busy={busy}
-      onClose={close}
-      returnFocusRef={messageRef}
-      actions={
-        <>
-          <Button busy={busy} onClick={close}>
-            {back}
-          </Button>
-          <Button
-            kind={question.kind === 'cancel' ? 'danger' : 'primary'}
-            busy={busy}
-            onClick={() => void answer()}
-          >
-            {action}
-          </Button>
-        </>
-      }
-    >
-      <QuestionText question={question} pay={pay} />
-      {error && (
-        <p className="drawer-salary-message is-failed" role="alert">
-          {error}
-        </p>
-      )}
-    </Dialog>
-  );
-}
-
-function questionWords({ kind, entry }: Question): {
-  title: string;
-  action: string;
-  back?: string;
-} {
-  const amount = formatMoney(entry.amountCents);
-  switch (kind) {
-    case 'confirm':
-      return {
-        title: `Count ${amount} as already paid to ${entry.staffMemberName}?`,
-        action: 'Confirm',
-      };
-    case 'not-salary':
-      return { title: `Take ${amount} off this list?`, action: 'Not salary' };
-    case 'keep': {
-      const kept = formatMoney(entry.advance.amountCents);
-      return { title: `Keep the Advance of ${kept}?`, action: `Keep ${kept}` };
-    }
-    case 'cancel':
-      return {
-        title: `Cancel the Advance of ${formatMoney(entry.advance.amountCents)}?`,
-        action: 'Cancel the Advance',
-        back: 'Go back',
-      };
-  }
-}
-
-function QuestionText({
-  question: { kind, entry },
-  pay,
-}: {
-  question: Question;
-  pay: number | null | undefined;
-}) {
-  const amount = formatMoney(entry.amountCents);
-  switch (kind) {
-    case 'confirm':
-      return (
-        <div className="drawer-salary-question">
-          <p>
-            The pay for {periodText(entry.businessDate)} goes down by {amount}
-            {typeof pay === 'number' &&
-              `, from ${formatMoney(pay)} to ${formatMoney(pay - entry.amountCents)}`}
-            .
-          </p>
-          {entry.nearbyAdvances.length > 0 && (
-            <p className="drawer-salary-warning">{nearbyText(entry)}</p>
-          )}
-          {cutoffContaining(entry.businessDate).to < shopDate() && (
-            <p>
-              This pay period has ended. If {entry.staffMemberName} was already
-              paid for it, the payslip no longer matches what was paid. To take
-              the money off a later pay, choose Not salary here and add an
-              Advance with a later date in Adjustments.
-            </p>
-          )}
-        </div>
-      );
-    case 'not-salary':
-      return (
-        <div className="drawer-salary-question">
-          <p>
-            {entry.staffMemberName}, {formatDate(entry.businessDate)}. Pay does
-            not change, and the drawer entry stays as it is. You cannot bring it
-            back to this list.
-          </p>
-          <p>If it was salary after all, add an Advance in Adjustments.</p>
-        </div>
-      );
-    case 'keep':
-      return (
-        <div className="drawer-salary-question">
-          <p>
-            {changeText(entry)} Pay does not change, and this message goes away.
-          </p>
-        </div>
-      );
-    case 'cancel':
-      return (
-        <div className="drawer-salary-question">
-          <p>
-            The pay of {entry.confirmed.staffMemberName} for{' '}
-            {periodText(entry.advance.effectiveDate)} goes up by{' '}
-            {formatMoney(entry.advance.amountCents)}.{' '}
-            {entry.staffMemberId === null
-              ? 'The drawer entry is no longer salary, so there is nothing to confirm after that.'
-              : `The drawer entry comes back to this list with ${amount} for ${entry.staffMemberName}, so you can confirm it.`}
-          </p>
-        </div>
-      );
-  }
 }

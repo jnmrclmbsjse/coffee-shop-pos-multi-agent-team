@@ -4,6 +4,7 @@ import {
   ALLOWANCE_DESCRIPTION_PRESETS,
   CompensationAdjustmentKind,
   type DailyGrossSalesSuggestion,
+  type DrawerSalaryEntry,
   type StaffCompensationEntry,
   type StaffMember,
 } from '@coffee-shop/shared';
@@ -176,6 +177,7 @@ export function CompensationPage() {
   // Raised when pay changed here, and when it changed in the drawer list.
   const [payVersion, setPayVersion] = useState(0);
   const [drawerVersion, setDrawerVersion] = useState(0);
+  const [drawerEntries, setDrawerEntries] = useState<DrawerSalaryEntry[]>([]);
   const payChanged = () => setPayVersion((version) => version + 1);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const firstFieldRef = useRef<HTMLSelectElement>(null);
@@ -653,6 +655,7 @@ export function CompensationPage() {
       <DrawerSalary
         payVersion={payVersion}
         onPayChanged={() => setDrawerVersion((version) => version + 1)}
+        onEntriesChange={setDrawerEntries}
       />
       {section === 'records' && notice && <Notice tone="success" title="Compensation records updated"><p>{notice}</p></Notice>}
       {pageError && <Notice tone="danger" title="Compensation unavailable"><p>{pageError}</p></Notice>}
@@ -675,13 +678,14 @@ export function CompensationPage() {
           </table>
         </div>
       </section> : section === 'adjustments' ? (
-        <AdjustmentsView key={drawerVersion} staff={staff} initialRange={initialRange} onChanged={payChanged} />
+        <AdjustmentsView staff={staff} initialRange={initialRange} version={drawerVersion} onChanged={payChanged} />
       ) : (
         <PayslipView
-          key={drawerVersion}
           staff={staff}
           staffMemberIdsWithEntries={staffMemberIdsWithEntries}
           initialRange={initialRange}
+          version={drawerVersion}
+          drawerEntries={drawerEntries}
         />
       )}
 

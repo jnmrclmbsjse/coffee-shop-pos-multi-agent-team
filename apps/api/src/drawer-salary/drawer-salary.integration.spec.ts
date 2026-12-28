@@ -240,6 +240,14 @@ describeWithDatabase('Salary from the drawer through the running API', () => {
     expect(reply.status).toBe(200);
     return reply.body;
   }
+  const edit = (advanceId: string, amountCents: number) =>
+    send('PATCH', `/compensation/adjustments/${advanceId}`, {
+      effectiveDate: DATE,
+      amountCents,
+      description: 'From the drawer, 20 May',
+    });
+  const cancel = (advanceId: string) =>
+    send('DELETE', `/compensation/adjustments/${advanceId}`);
   const netPay = async (staffMemberId = mayaId) =>
     (await payslip(staffMemberId)).netPayableCents;
   const advances = () =>
@@ -344,8 +352,18 @@ describeWithDatabase('Salary from the drawer through the running API', () => {
           effectiveDate: '2094-05-17',
           amountCents: 50_000,
           description: 'By hand 2094-05-17',
+          fromDrawer: false,
         },
         expect.objectContaining({ effectiveDate: '2094-05-23' }),
+      ]);
+    });
+
+    it('DrawerSalary_NearbyAdvanceFromTheDrawer_IsMarkedAsSuch', async () => {
+      await confirm(await take());
+      await take();
+
+      expect((await list())[0].nearbyAdvances).toEqual([
+        expect.objectContaining({ amountCents: 50_000, fromDrawer: true }),
       ]);
     });
   });
@@ -431,7 +449,7 @@ describeWithDatabase('Salary from the drawer through the running API', () => {
       const id = await take();
       const requestId = newId();
       const { body } = await confirm(id, requestId);
-      await send('DELETE', `/compensation/adjustments/${body.id}`);
+      await cancel(body.id);
 
       expect(await confirm(id, requestId)).toEqual(
         refusal('SAVED_ENTRY_REMOVED'),
@@ -510,6 +528,17 @@ describeWithDatabase('Salary from the drawer through the running API', () => {
       await expect(advance(first)).rejects.toThrow(/drawer_entry_id/);
       await expect(advance(second)).rejects.toThrow(/must be the first entry/);
       expect(await advances()).toHaveLength(1);
+    });
+
+    it('DrawerSalary_FirstEntryCheck_DoesNotNeedASearchPath', async () => {
+      const id = await take();
+      const [saved] = (
+        await prisma.$transaction([
+          prisma.$executeRaw`SET LOCAL search_path TO pg_catalog`,
+          advance(id),
+        ])
+      ).slice(1);
+      expect(saved).toMatchObject({ drawerEntryId: id });
     });
 
     it('DrawerSalary_LinkOnAnotherKindOfPay_IsRefusedByTheDatabase', async () => {
@@ -600,11 +629,73 @@ describeWithDatabase('Salary from the drawer through the running API', () => {
       expect(await list()).toEqual([]);
     });
 
+    it('DrawerSalary_WordsCorrectedAfterTheAdvanceWasEdited_IsNotReported', async () => {
+      // An earlier version with another amount is not a change after Confirm.
+      const first = await take({ amountCents: 30_000 });
+      const second = await correct(first, {});
+      const { body: saved } = await confirm(second);
+      await edit(saved.id, 45_000);
+      await correct(second, { description: 'Half day' });
+
+      expect(await list()).toEqual([]);
+    });
+
+    it('DrawerSalary_CorrectedBackAfterTheAdvanceFollowed_IsReported', async () => {
+      const first = await take();
+      const { body: saved } = await confirm(first);
+      const second = await correct(first, { amountCents: 40_000 });
+      await edit(saved.id, 40_000);
+      const third = await correct(second, { amountCents: 50_000 });
+
+      expect(await list()).toEqual([
+        expect.objectContaining({
+          status: 'CHANGED',
+          id: third,
+          amountCents: 50_000,
+          confirmed: { amountCents: 50_000, staffMemberName: 'Maya' },
+          advance: expect.objectContaining({ amountCents: 40_000 }),
+        }),
+      ]);
+    });
+
+    it('DrawerSalary_KeepRepeatedAfterTheAdvanceWasCancelled_IsRefused', async () => {
+      const first = await take();
+      const { body: saved } = await confirm(first);
+      const second = await correct(first, { amountCents: 40_000 });
+      await answer(second, 'KEEP_ADVANCE');
+      await cancel(saved.id);
+
+      expect(await answer(second, 'KEEP_ADVANCE')).toEqual(
+        refusal('DRAWER_SALARY_NOT_CONFIRMED'),
+      );
+    });
+
+    it('DrawerSalary_ListWhileAnAdvanceIsCancelled_NeverFails', async () => {
+      const failed: number[] = [];
+      for (let round = 0; round < 40; round += 1) {
+        const first = await take();
+        const { body: saved } = await confirm(first);
+        await correct(first, rent);
+        const read = () => send('GET', '/drawer-salaries');
+        const replies = await Promise.all([
+          read(),
+          read(),
+          cancel(saved.id),
+          read(),
+          read(),
+        ]);
+        failed.push(
+          ...replies.map(({ status }) => status).filter((status) => status >= 400),
+        );
+      }
+      expect(failed).toEqual([]);
+    }, 60_000);
+
     it('DrawerSalary_AdvanceCancelled_ComesBackWithTheNewAmount', async () => {
       const first = await take();
       const { body: saved } = await confirm(first);
       const second = await correct(first, { amountCents: 40_000 });
-      await send('DELETE', `/compensation/adjustments/${saved.id}`);
+      await cancel(saved.id);
 
       expect(await netPay()).toBe(PAY);
       expect(await list()).toEqual([
@@ -619,7 +710,7 @@ describeWithDatabase('Salary from the drawer through the running API', () => {
       const first = await take();
       const { body: saved } = await confirm(first);
       await correct(first, rent);
-      await send('DELETE', `/compensation/adjustments/${saved.id}`);
+      await cancel(saved.id);
 
       expect(await list()).toEqual([]);
       expect(await netPay()).toBe(PAY);
@@ -629,11 +720,7 @@ describeWithDatabase('Salary from the drawer through the running API', () => {
       const first = await take();
       const { body: saved } = await confirm(first);
       await correct(first, { amountCents: 40_000 });
-      await send('PATCH', `/compensation/adjustments/${saved.id}`, {
-        effectiveDate: DATE,
-        amountCents: 40_000,
-        description: saved.description,
-      });
+      await edit(saved.id, 40_000);
 
       expect(await list()).toEqual([]);
       expect(await netPay()).toBe(PAY - 40_000);
@@ -663,7 +750,7 @@ describeWithDatabase('Salary from the drawer through the running API', () => {
       const { body: saved } = await confirm(first);
       const second = await correct(first, { amountCents: 40_000 });
       await answer(second, 'KEEP_ADVANCE');
-      await send('DELETE', `/compensation/adjustments/${saved.id}`);
+      await cancel(saved.id);
 
       expect(await list()).toEqual([
         expect.objectContaining({ status: 'UNCONFIRMED', id: second }),

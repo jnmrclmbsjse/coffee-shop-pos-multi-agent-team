@@ -45,7 +45,9 @@ type DraftErrors = Partial<Record<DraftField, string>>;
 interface AdjustmentsViewProps {
   staff: StaffMember[];
   initialRange: { from: string; to: string };
-  onChanged?: () => void;
+  /** A new number loads the list again. */
+  version: number;
+  onChanged: () => void;
 }
 
 const EMPTY_DRAFT: AdjustmentDraft = {
@@ -110,7 +112,7 @@ function isInScope(
     && (!to || adjustment.effectiveDate <= to);
 }
 
-export function AdjustmentsView({ staff, initialRange, onChanged }: AdjustmentsViewProps) {
+export function AdjustmentsView({ staff, initialRange, version, onChanged }: AdjustmentsViewProps) {
   const [adjustments, setAdjustments] = useState<StaffCompensationAdjustment[]>([]);
   const [allAdjustments, setAllAdjustments] = useState<StaffCompensationAdjustment[] | null>(null);
   const [staffMemberId, setStaffMemberId] = useState('');
@@ -138,7 +140,7 @@ export function AdjustmentsView({ staff, initialRange, onChanged }: AdjustmentsV
       .catch((error: unknown) => {
         if (error instanceof CompensationApiError && error.status === 403) setAccessDenied(true);
       });
-  }, []);
+  }, [version]);
 
   useEffect(() => {
     let current = true;
@@ -159,7 +161,7 @@ export function AdjustmentsView({ staff, initialRange, onChanged }: AdjustmentsV
       if (current) setLoading(false);
     });
     return () => { current = false; };
-  }, [from, staffMemberId, to]);
+  }, [from, staffMemberId, to, version]);
 
   useEffect(() => {
     if (!draft) return;
@@ -301,7 +303,7 @@ export function AdjustmentsView({ staff, initialRange, onChanged }: AdjustmentsV
         saved,
       ]));
       setDraft(null);
-      onChanged?.();
+      onChanged();
       setNotice(`${adjustmentKindLabel(saved.kind)} “${saved.description}” was ${draft.id ? 'updated' : 'added'} for ${saved.staffMemberDisplayName}.`);
       requestAnimationFrame(() => previousFocusRef.current?.focus());
     } catch (error) {
@@ -332,7 +334,7 @@ export function AdjustmentsView({ staff, initialRange, onChanged }: AdjustmentsV
       );
       setNotice(`${adjustmentKindLabel(deleteTarget.kind)} “${deleteTarget.description}” was permanently deleted.`);
       setDeleteTarget(null);
-      onChanged?.();
+      onChanged();
       requestAnimationFrame(() => previousFocusRef.current?.focus());
     } catch (error) {
       setDeleteTarget(null);

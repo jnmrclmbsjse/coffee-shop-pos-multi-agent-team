@@ -1,6 +1,7 @@
 import {
   cents,
   CompensationAdjustmentKind,
+  type DrawerSalaryEntry,
   type PayslipAdjustmentGroup,
   type PayslipSummary,
   type StaffMember,
@@ -13,6 +14,7 @@ import {
   useState,
   type FormEvent,
 } from 'react';
+import { DrawerSalaryNote } from '../drawer-salary/DrawerSalaryNote';
 import { ReportingNotice } from '../reporting/components';
 import {
   formatBusinessDate,
@@ -24,10 +26,15 @@ import { CompensationApiError, getPayslip } from './api';
 import { CutoffStepper } from './CutoffStepper';
 import { formatCommissionRate } from './money';
 
+type PayslipRequest = Parameters<typeof getPayslip>[0];
+
 interface PayslipViewProps {
   staff: StaffMember[];
   staffMemberIdsWithEntries: ReadonlySet<string>;
   initialRange: { from: string; to: string };
+  /** A new number generates the open payslip again. */
+  version: number;
+  drawerEntries: DrawerSalaryEntry[];
 }
 
 function visibleRangeError(from: string, to: string): string {
@@ -191,6 +198,8 @@ export function PayslipView({
   staff,
   staffMemberIdsWithEntries,
   initialRange,
+  version,
+  drawerEntries,
 }: PayslipViewProps) {
   const selectableStaff = useMemo(
     () =>
@@ -215,6 +224,8 @@ export function PayslipView({
   const [prepared, setPrepared] = useState<PreparedPayslipImage | null>(null);
   const [shareError, setShareError] = useState('');
   const captureRef = useRef<HTMLElement>(null);
+  // The payslip that is open or loading. The form can show another one by now.
+  const openPayslip = useRef<PayslipRequest | null>(null);
   const clientRangeError = visibleRangeError(from, to);
   const dateError = serverRangeError || clientRangeError;
   const summaryStaff = summary
@@ -239,25 +250,42 @@ export function PayslipView({
     }
   }, [selectableStaff, staffMemberId]);
 
-  async function generatePayslip(event: FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    if (openPayslip.current) void loadPayslip({ ...openPayslip.current });
+  }, [version]);
+
+  function generatePayslip(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const nextStaffError = staffMemberId ? '' : 'Choose a staff member.';
     setStaffError(nextStaffError);
+    clearMessages();
+    if (nextStaffError || clientRangeError || loading) return;
+    void loadPayslip({ staffMemberId, from, to });
+  }
+
+  function clearMessages() {
     setServerRangeError('');
     setRequestError('');
     setDownloadError('');
     setDownloadNotice('');
     setPrepared(null);
-    if (nextStaffError || clientRangeError || loading) return;
+  }
 
+  async function loadPayslip(request: PayslipRequest) {
+    openPayslip.current = request;
+    const isNewest = () => openPayslip.current === request;
+    clearMessages();
     setLoading(true);
     setSummary(null);
     setGeneratedAt('');
     try {
-      const nextSummary = await getPayslip({ staffMemberId, from, to });
+      const nextSummary = await getPayslip(request);
+      if (!isNewest()) return;
       setSummary(nextSummary);
       setGeneratedAt(new Date().toISOString());
     } catch (error) {
+      if (!isNewest()) return;
+      openPayslip.current = null;
       if (
         error instanceof CompensationApiError &&
         error.status === 400 &&
@@ -274,7 +302,7 @@ export function PayslipView({
         );
       }
     } finally {
-      setLoading(false);
+      if (isNewest() || !openPayslip.current) setLoading(false);
     }
   }
 
@@ -519,6 +547,12 @@ export function PayslipView({
 
       {summary && hasPayslip && generatedAt && (
         <div className="payslip-stage">
+          <DrawerSalaryNote
+            entries={drawerEntries}
+            staffMember={summary.staffMember}
+            from={summary.from}
+            to={summary.to}
+          />
           <article
             className="payslip-artifact"
             id="payslip-capture-node"

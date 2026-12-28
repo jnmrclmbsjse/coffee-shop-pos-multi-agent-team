@@ -1070,6 +1070,8 @@ export interface NearbyAdvance {
   effectiveDate: string;
   amountCents: MoneyCents;
   description: string;
+  /** It came from another drawer entry, so it is often other money. */
+  fromDrawer: boolean;
 }
 
 interface DrawerSalaryEntryBase {

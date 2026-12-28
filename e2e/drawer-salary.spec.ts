@@ -128,25 +128,31 @@ async function takeSalary(amountCents: number, corrects?: string) {
 }
 
 const drawer = (page: Page) =>
-  page.getByRole('region', { name: 'Taken from the drawer' });
-const inWindow = (page: Page, name: string) =>
-  page.getByRole('dialog').getByRole('button', { name, exact: true });
+  page.getByRole('region', { name: 'Salary taken from the drawer' });
+/** The window ignores its main button for the first half second. */
+async function answerInWindow(page: Page, name: string): Promise<void> {
+  const button = page.getByRole('dialog').getByRole('button', { name, exact: true });
+  await expect(button).toBeVisible();
+  await page.waitForTimeout(500);
+  await button.click();
+}
 const advanceAmounts = () =>
   readStoredAdjustmentsForStaff(people.maya.id).map(
     ({ amountCents }) => amountCents,
   );
+
+const netPayable = (page: Page) =>
+  page.getByText('Net payable', { exact: true }).locator('../..');
 
 /** The figure the owner reads on the payslip, not the one the API returns. */
 async function expectNetPay(page: Page, amount: string): Promise<void> {
   await page.getByRole('button', { name: 'Payslips', exact: true }).click();
   await page.getByLabel('Staff member').selectOption(people.maya.id);
   await page.getByRole('button', { name: 'Generate payslip' }).click();
-  await expect(
-    page.getByText('Net payable', { exact: true }).locator('../..'),
-  ).toContainText(amount);
+  await expect(netPayable(page)).toContainText(amount);
 }
 
-/** Waits for the list itself, because the part draws nothing while it loads. */
+/** Waits for the list itself, because the part draws nothing when it is empty. */
 async function expectNothingListed(page: Page): Promise<void> {
   const loaded = page.waitForResponse(
     (response) =>
@@ -188,16 +194,18 @@ test('pay goes down only after Confirm, by that amount, and only once', async ({
   await expect(page.getByRole('dialog')).toContainText(
     'from ₱3,000.00 to ₱2,500.00',
   );
-  await inWindow(page, 'Confirm').click();
+  await answerInWindow(page, 'Confirm');
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText(
     'No answer from the server.',
   );
   expect(lost).toBe(1);
-  await inWindow(page, 'Confirm').click();
+  await answerInWindow(page, 'Confirm');
   await expect(drawer(page)).toContainText('₱500.00 counts as already paid');
+  // The payslip that was open follows by itself.
+  await expect(netPayable(page)).toContainText('₱2,500.00');
   expect(advanceAmounts()).toEqual([50_000]);
 
-  await inWindow(other, 'Confirm').click();
+  await answerInWindow(other, 'Confirm');
   await expect(drawer(other).getByRole('alert')).toContainText(
     'This money is already an Advance. Nothing was added.',
   );
@@ -209,20 +217,54 @@ test('pay goes down only after Confirm, by that amount, and only once', async ({
   await takeSalary(40_000, first);
   await page.reload();
   await expect(drawer(page)).toContainText(
-    'The drawer entry changed to ₱400.00 after you confirmed ₱500.00.',
+    `${people.maya.displayName}: the drawer entry changed to ₱400.00 after you confirmed ₱500.00.`,
   );
   await expectNetPay(page, '₱2,500.00');
 
   await drawer(page).getByRole('button', { name: /^Cancel the Advance/ }).click();
-  await inWindow(page, 'Cancel the Advance').click();
+  await answerInWindow(page, 'Cancel the Advance');
   await expectNetPay(page, '₱3,000.00');
   await drawer(page).getByRole('button', { name: /^Confirm ₱400\.00/ }).click();
-  await inWindow(page, 'Confirm').click();
+  await answerInWindow(page, 'Confirm');
   await expect(drawer(page)).toContainText('₱400.00 counts as already paid');
   await expectNetPay(page, '₱2,600.00');
   expect(advanceAmounts()).toEqual([40_000]);
 
   await expectNothingListed(page);
+});
+
+test('a double tap on a phone only opens the question', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await takeSalary(50_000);
+  await page.goto('/compensation');
+  const row = drawer(page).getByRole('button', { name: /^Confirm/ });
+  const main = page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Confirm', exact: true });
+  await expect(drawer(page)).toContainText('₱3,000.00');
+
+  // Scroll until the row's button is where the window's button will be.
+  await row.click();
+  const target = (await main.boundingBox())!;
+  await page.keyboard.press('Escape');
+  await page.evaluate(
+    (distance) => window.scrollBy(0, distance),
+    (await row.boundingBox())!.y - target.y,
+  );
+  const now = (await row.boundingBox())!;
+  const x = Math.max(now.x, target.x) + 10;
+  const y = now.y + now.height / 2;
+  expect(y).toBeGreaterThan(target.y);
+  expect(y).toBeLessThan(target.y + target.height);
+
+  await page.mouse.dblclick(x, y, { delay: 40 });
+  await expect(main).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(advanceAmounts()).toEqual([]);
+
+  await main.click();
+  await expect(drawer(page)).toContainText('counts as already paid');
+  expect(advanceAmounts()).toEqual([50_000]);
 });
 
 test('Not salary takes the entry off the list, and staff are refused', async ({
@@ -243,9 +285,9 @@ test('Not salary takes the entry off the list, and staff are refused', async ({
 
   await page.goto('/compensation');
   await drawer(page).getByRole('button', { name: /^Not salary/ }).click();
-  await inWindow(page, 'Not salary').click();
+  await answerInWindow(page, 'Not salary');
   await expect(drawer(page)).toContainText(
-    '₱500.00 is off the list. Pay did not change.',
+    `₱500.00 for ${people.maya.displayName} is off the list. It was not taken off the pay.`,
   );
   await expectNetPay(page, '₱3,000.00');
   await expectNothingListed(page);

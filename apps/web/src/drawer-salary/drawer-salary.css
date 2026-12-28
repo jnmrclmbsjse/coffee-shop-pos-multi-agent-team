@@ -17,6 +17,25 @@
   padding: var(--space-3) var(--space-5);
 }
 
+.drawer-salary > header > div {
+  flex: 1 1 280px;
+}
+
+.drawer-salary > header p {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.drawer-salary-checking {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-3) var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--muted);
+  background: var(--surface);
+  font-size: 14px;
+}
+
 .drawer-salary h2,
 .drawer-salary h3,
 .drawer-salary p {
@@ -24,7 +43,6 @@
 }
 
 .drawer-salary h2 {
-  margin-right: auto;
   font-size: 16px;
   line-height: 1.3;
 }
@@ -110,6 +128,12 @@
   background: var(--success-surface);
 }
 
+.drawer-salary-message.is-check {
+  border-color: var(--warn-border);
+  color: var(--warn-ink);
+  background: var(--warn-surface);
+}
+
 .drawer-salary-message.is-failed {
   border-color: color-mix(in oklab, var(--danger) 40%, var(--border));
   color: var(--danger);
@@ -122,6 +146,17 @@
 
 .drawer-salary-message:focus {
   outline: none;
+}
+
+.drawer-salary-more {
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--border);
+}
+
+/* As wide as the payslip below it. */
+.drawer-salary-note {
+  width: min(760px, 100%);
+  margin: 0 auto var(--space-3);
 }
 
 .drawer-salary-question {

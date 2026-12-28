@@ -60,7 +60,10 @@ is no longer an expense. The owner can:
 | Keep the Advance | The message goes away. The next correction asks again |
 | Edit the Advance in Adjustments to the new amount | The two agree, so the message goes away |
 
-A correction of the words only is not reported.
+A change is reported only when a version after the confirmed one has another
+amount, person or category, and the newest version differs from the Advance. A
+correction of the words only is therefore not reported, also when the owner gave
+the Advance another amount before it.
 
 ### "Not salary" is asked first, and has no undo
 
@@ -76,7 +79,7 @@ entry. A corrected entry is therefore asked about again.
 - **A pay period that was already paid.** The app does not record that a period
   was paid or finalised (ADR 0014 §4), so nothing can be refused. The Advance
   always gets the date of the drawer entry. When the period has ended, the
-  question says that a payslip that was already paid will no longer match, and
+  question tells the owner not to confirm when that pay was already paid, and
   how to take the money off a later pay instead.
 - **A person who is no longer active.** Can be confirmed, because an Advance can
   be added for a former staff member today. The list says "No longer active".
@@ -85,10 +88,13 @@ entry. A corrected entry is therefore asked about again.
 - **Entries from before ADR 0032**, with typed words and no person. Never listed.
   Nobody guesses the person from the words. The owner adds an Advance by hand
   where one is missing.
+- **More money than the person has earned.** Can be confirmed. A payslip below
+  zero is not carried into the next period (ADR 0014), so the question names the
+  amount that is lost if no more pay is added.
 - **An Advance for the same person within 3 days.** Shown as a warning with its
   amount, date and words, because it may be the same money. It does not block
-  Confirm. Advances from the drawer are included, because staff can also record
-  one taking twice.
+  Confirm. An Advance that came from another drawer entry is other money, so it
+  is shown only when the amount is the same: staff can record one taking twice.
 
 ### Requests
 
@@ -97,7 +103,12 @@ answered before any other check, also after a correction or after the day closed
 If the Advance was deleted since, the answer is `SAVED_ENTRY_REMOVED`.
 
 "Not salary" and "Keep" set a value, so they need no ID. A repeat gives the same
-result.
+result, unless the Advance was added or cancelled since. Then it is refused,
+because the page would say something about pay that is no longer true.
+
+When an answer is lost and the owner closes the question, the page loads the list
+again and says whether the entry still waits. It never says "saved", because the
+entry can be gone for another reason.
 
 | Refusal, all `409` | When |
 |---|---|
@@ -112,8 +123,9 @@ All routes are for administrators only.
 
 - An Advance can still be edited and deleted freely in Adjustments. The link does
   not lock it.
-- A cash entry with an Advance or an answer cannot be deleted from the database.
-  The app has no way to delete one.
+- Of a cash entry with an Advance, the first version and the confirmed version
+  cannot be deleted from the database, and neither can a version with an answer.
+  Other versions can. The app has no way to delete one.
 - After a rollback, the previous version keeps every Advance and ignores the
   links. An entry confirmed before the rollback is still known as confirmed when
   the new version returns.

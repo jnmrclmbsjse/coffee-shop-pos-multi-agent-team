@@ -34,7 +34,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path FROM CURRENT;
 
 CREATE TRIGGER "staff_compensation_adjustments_drawer_entry_is_first"
     BEFORE INSERT OR UPDATE OF "drawer_entry_id"

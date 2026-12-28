@@ -32,13 +32,25 @@ type AdvanceRecord = Prisma.StaffCompensationAdjustmentGetPayload<{
 export class DrawerSalaryService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Everything that needs an answer from the owner, oldest first. */
-  async list(): Promise<DrawerSalaryEntry[]> {
-    const waiting = await this.findWaiting();
+  /**
+   * Everything that needs an answer from the owner, oldest first. One snapshot,
+   * because an Advance can be cancelled between two of these reads.
+   */
+  list(): Promise<DrawerSalaryEntry[]> {
+    return this.prisma.$transaction(
+      (transaction) => this.readList(transaction),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  private async readList(
+    transaction: Prisma.TransactionClient,
+  ): Promise<DrawerSalaryEntry[]> {
+    const waiting = await this.findWaiting(transaction);
     if (waiting.length === 0) return [];
 
     const [entries, advances] = await Promise.all([
-      this.prisma.cashMovement.findMany({
+      transaction.cashMovement.findMany({
         where: { id: { in: waiting.map(({ entryId }) => entryId) } },
         include: {
           tradingDay: { select: { businessDate: true, status: true } },
@@ -50,7 +62,7 @@ export class DrawerSalaryService {
           { id: 'asc' },
         ],
       }),
-      this.prisma.staffCompensationAdjustment.findMany({
+      transaction.staffCompensationAdjustment.findMany({
         where: {
           id: {
             in: waiting.flatMap(({ advanceId }) => advanceId ?? []),
@@ -66,7 +78,7 @@ export class DrawerSalaryService {
         },
       }),
     ]);
-    const nearby = await this.findNearbyAdvances(entries);
+    const nearby = await this.findNearbyAdvances(transaction, entries);
 
     return entries.map((entry): DrawerSalaryEntry => {
       const shared = {
@@ -183,21 +195,22 @@ export class DrawerSalaryService {
     userId: string,
   ): Promise<void> {
     await this.withEntry(entryId, async (transaction, entry) => {
-      const key = { cashMovementId: entry.id, answer };
-      const earlier = await transaction.drawerSalaryAnswerRecord.findUnique({
-        where: { cashMovementId_answer: key },
-      });
-      if (earlier !== null) return;
+      // Before the repeat check: the page says what this answer did to pay.
       if (answer === DrawerSalaryAnswer.NOT_SALARY && entry.advance) {
         throw alreadyConfirmed();
       }
-      if (entry.isCorrected) throw entryChanged();
       if (answer === DrawerSalaryAnswer.KEEP_ADVANCE && !entry.advance) {
         throw refusal(
           'DRAWER_SALARY_NOT_CONFIRMED',
           'Not saved. The Advance for this entry was cancelled.',
         );
       }
+      const key = { cashMovementId: entry.id, answer };
+      const earlier = await transaction.drawerSalaryAnswerRecord.findUnique({
+        where: { cashMovementId_answer: key },
+      });
+      if (earlier !== null) return;
+      if (entry.isCorrected) throw entryChanged();
       await transaction.drawerSalaryAnswerRecord.create({
         data: { ...key, answeredByUserId: userId },
       });
@@ -277,15 +290,17 @@ export class DrawerSalaryService {
 
   /**
    * The newest version of each entry that needs an answer: salary without an
-   * Advance, and an Advance that no longer says what the drawer says.
+   * Advance, and an Advance that no longer says what the drawer says because
+   * staff changed the entry after Confirm. "age" 0 is the newest version.
    */
-  private findWaiting(): Promise<
-    { entryId: string; advanceId: string | null }[]
-  > {
-    return this.prisma.$queryRaw(
+  private findWaiting(
+    transaction: Prisma.TransactionClient,
+  ): Promise<{ entryId: string; advanceId: string | null }[]> {
+    return transaction.$queryRaw(
       Prisma.sql`WITH RECURSIVE "versions" AS (
-          SELECT newest."id" AS "newest_id", newest."id",
-            newest."amends_cash_movement_id"
+          SELECT newest."id" AS "newest_id", 0 AS "age", newest."id",
+            newest."amends_cash_movement_id", newest."amount_cents",
+            newest."salary_staff_member_id", newest."expense_category_id"
           FROM "cash_movements" newest
           WHERE NOT EXISTS (
               SELECT 1 FROM "cash_movements" later
@@ -294,8 +309,9 @@ export class DrawerSalaryService {
             AND (newest."salary_staff_member_id" IS NOT NULL
               OR newest."amends_cash_movement_id" IS NOT NULL)
           UNION ALL
-          SELECT "versions"."newest_id", earlier."id",
-            earlier."amends_cash_movement_id"
+          SELECT "versions"."newest_id", "versions"."age" + 1, earlier."id",
+            earlier."amends_cash_movement_id", earlier."amount_cents",
+            earlier."salary_staff_member_id", earlier."expense_category_id"
           FROM "versions"
           JOIN "cash_movements" earlier
             ON earlier."id" = "versions"."amends_cash_movement_id"
@@ -316,22 +332,35 @@ export class DrawerSalaryService {
           AND CASE
             WHEN advance."id" IS NULL
               THEN entry."salary_staff_member_id" IS NOT NULL
-            ELSE entry."id" <> advance."drawer_confirmed_entry_id"
-              AND (entry."salary_staff_member_id"
+            ELSE (entry."salary_staff_member_id"
                   IS DISTINCT FROM advance."staff_member_id"
                 OR entry."amount_cents" <> advance."amount_cents")
+              AND EXISTS (
+                SELECT 1 FROM "versions" confirmed
+                JOIN "versions" later
+                  ON later."newest_id" = confirmed."newest_id"
+                  AND later."age" < confirmed."age"
+                WHERE confirmed."newest_id" = entry."id"
+                  AND confirmed."id" = advance."drawer_confirmed_entry_id"
+                  AND (later."amount_cents", later."salary_staff_member_id",
+                      later."expense_category_id")
+                    IS DISTINCT FROM (confirmed."amount_cents",
+                      confirmed."salary_staff_member_id",
+                      confirmed."expense_category_id")
+              )
           END`,
     );
   }
 
   private async findNearbyAdvances(
+    transaction: Prisma.TransactionClient,
     entries: {
       salaryStaffMemberId: string | null;
       tradingDay: { businessDate: Date };
     }[],
   ): Promise<(staffMemberId: string, date: Date) => NearbyAdvance[]> {
     const dates = entries.map(({ tradingDay }) => tradingDay.businessDate);
-    const advances = await this.prisma.staffCompensationAdjustment.findMany({
+    const advances = await transaction.staffCompensationAdjustment.findMany({
       where: {
         kind: 'ADVANCE',
         staffMemberId: {
@@ -359,6 +388,7 @@ export class DrawerSalaryService {
           effectiveDate: toDateOnly(advance.effectiveDate),
           amountCents: cents(advance.amountCents),
           description: advance.description,
+          fromDrawer: advance.drawerEntryId !== null,
         }));
   }
 }
