@@ -50,6 +50,8 @@ export type TradingDayClosingSummaryWithReopening = TradingDayClosingSummary & {
    * that figures from before a reopening cannot close the day again.
    */
   reopeningId: string | null;
+  /** Up to when the closing count of this day goes, or null without one. */
+  closingCountCutOffAt: string | null;
 };
 
 export type CloseBusinessDayInputWithScreen = CloseBusinessDayInput & {

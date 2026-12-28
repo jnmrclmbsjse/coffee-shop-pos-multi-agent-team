@@ -122,6 +122,10 @@ gap      = actual - expected, empty when either one is unknown
     drink added to a reopened day the next morning, before the shop opened, then
     left a false gap in that day's cups. Until 04:00 a day that is opened again
     can still really sell a drink after its closing count.
+  - **Known limit:** a day that is opened again in the morning can still sell. A
+    drink that is really sold after 04:00 goes into that day as if it came before
+    its closing count. The cups and lids of that day then show one too many. The
+    next count of both places starts right again.
 - A first count that is added after the next day began gets the start of that day
   as its cut-off. It still comes before every count and sale of the next day.
 

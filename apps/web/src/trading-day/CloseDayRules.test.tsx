@@ -503,13 +503,17 @@ describe('closing rules', () => {
       expect(closingsRead()).toHaveLength(0);
     });
 
-    it('Reopened_AsksToCheckTheCupsAndLids', async () => {
+    it.each([
+      ['TheTimeOfTheCount', '2026-12-27T13:30:00.000Z', '27 Dec 2026, 9:30 PM'],
+      ['AnOlderServer', undefined, 'the time of that count'],
+    ])('Reopened_AsksToCheckTheCupsAndLids_%s', async (_case, closingCountCutOffAt, time) => {
+      summaries = [summary({ reopeningId: 'first', closingCountCutOffAt })];
       open();
       const note = await screen.findByRole('complementary', {
         name: 'Closing count of a reopened day',
       });
       expect(note).toHaveTextContent(
-        'The count from the first closing is used again unless you correct it. Correct it only if that count was wrong. Enter what was there at that time, not what is left after later sales.',
+        `The count from the first closing is used again unless you correct it. Correct it only if that count was wrong. Enter what was there at ${time}, not what is left after later sales.`,
       );
       expect(within(note).getByRole('link')).toHaveAttribute('href', '/pos/closing');
     });

@@ -532,7 +532,9 @@ describe('TradingDayService', () => {
   it('composes the closing summary from shared cash and Inventory data', async () => {
     const { prisma, packaging, service } = createHarness();
     prisma.tradingDay.findFirst.mockResolvedValue(day);
-    prisma.stockCount.findFirst.mockResolvedValue({ id: 'count-id' });
+    prisma.stockCount.findFirst.mockResolvedValue({
+      cutOffAt: new Date('2026-07-23T12:00:00.000Z'),
+    });
     arrangeCash(prisma);
 
     await expect(service.getClosingSummary()).resolves.toEqual({
@@ -551,6 +553,7 @@ describe('TradingDayService', () => {
       expectedCashCents: 61100,
       packaging: packagingRows,
       hasClosingStockCount: true,
+      closingCountCutOffAt: '2026-07-23T12:00:00.000Z',
     });
     expect(packaging.getForTradingDay).toHaveBeenCalledWith(day);
   });
@@ -575,6 +578,7 @@ describe('TradingDayService', () => {
       expectedCashCents: null,
       packaging: [],
       hasClosingStockCount: false,
+      closingCountCutOffAt: null,
     });
     expect(packaging.getForTradingDay).not.toHaveBeenCalled();
   });
@@ -589,6 +593,7 @@ describe('TradingDayService', () => {
         isOpen: true,
         packaging: packagingRows,
         hasClosingStockCount: false,
+        closingCountCutOffAt: null,
       }),
     );
   });

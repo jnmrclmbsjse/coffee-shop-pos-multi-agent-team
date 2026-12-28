@@ -97,6 +97,7 @@ const EMPTY_CLOSING_SUMMARY: TradingDayClosingSummaryWithReopening = {
   packaging: [],
   hasClosingStockCount: false,
   reopeningId: null,
+  closingCountCutOffAt: null,
 };
 
 function useDocumentTitle(title: string) {
@@ -1549,7 +1550,12 @@ export function CloseBusinessDayPage() {
               <span>
                 The count from the first closing is used again unless you correct
                 it. Correct it only if that count was wrong. Enter what was there
-                at that time, not what is left after later sales.{' '}
+                at{' '}
+                {/* An older server does not send the time. */}
+                {summary.closingCountCutOffAt
+                  ? formatDateTime(summary.closingCountCutOffAt)
+                  : 'the time of that count'}
+                , not what is left after later sales.{' '}
                 <Link to="/pos/closing">Check the closing count.</Link>
               </span>
             </aside>

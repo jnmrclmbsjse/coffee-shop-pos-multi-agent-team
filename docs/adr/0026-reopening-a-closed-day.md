@@ -77,6 +77,9 @@ belongs, with a record of who opened it again and why.
   When that has changed, or is missing on a reopened day, the answer has the same
   code. Without this, figures from before a reopening could close the day again
   when nothing else had changed.
+- The closing summary has `closingCountCutOffAt`, the time that the closing count
+  goes up to. On a reopened day the page names that time, because a correction says
+  what was there then.
 - A late retry of the first closing request returns that first closing. It does
   not close the day again.
 

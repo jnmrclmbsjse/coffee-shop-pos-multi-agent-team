@@ -288,7 +288,8 @@ export class TradingDayService {
           businessDate: day.businessDate,
           phase: StockCountPhase.CLOSE,
         },
-        select: { id: true },
+        orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
+        select: { cutOffAt: true },
       }),
       this.findReopenings(day.id, this.prisma),
     ]);
@@ -309,6 +310,7 @@ export class TradingDayService {
       expectedCashCents: cash.expectedCashCents,
       packaging,
       hasClosingStockCount: closingCount !== null,
+      closingCountCutOffAt: closingCount?.cutOffAt.toISOString() ?? null,
     };
   }
 
@@ -910,6 +912,7 @@ export class TradingDayService {
       expectedCashCents: null,
       packaging: [],
       hasClosingStockCount: false,
+      closingCountCutOffAt: null,
     };
   }
 
