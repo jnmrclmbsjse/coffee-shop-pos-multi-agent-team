@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
@@ -249,6 +249,242 @@ describeWithDatabase('Values that the database cannot keep', () => {
         salaryCents: 200,
         personalCommissionCents: 300,
       });
+    });
+  });
+
+  const TOO_LARGE = 2_147_483_648;
+  const TOO_SMALL = -2_147_483_649;
+  // Random, because the database first compresses a long text.
+  const TOO_LONG = randomBytes(6_000).toString('hex');
+
+  describe('numbers and names over the limit', () => {
+    const category = {
+      name: `Extra ${tag}`,
+      sortWeight: 1,
+      active: true,
+      freeUpsizeEligible: false,
+    };
+    const size = { name: 'Small', priceCents: 1, sortWeight: 1, active: true };
+    const product = {
+      categoryId,
+      name: 'Mocha',
+      active: true,
+      available: true,
+      sizes: [size],
+    };
+    const categoryPath = `/catalog/categories/${categoryId}`;
+    const productPath = `/catalog/products/${productId}`;
+
+    it.each<[string, string, string, string, unknown]>([
+      [
+        'a new category: name',
+        'name',
+        'POST',
+        '/catalog/categories',
+        { ...category, name: TOO_LONG },
+      ],
+      ...[TOO_LARGE, TOO_SMALL].map(
+        (sortWeight): [string, string, string, string, unknown] => [
+          `a new category: sortWeight ${sortWeight}`,
+          'sortWeight',
+          'POST',
+          '/catalog/categories',
+          { ...category, sortWeight },
+        ],
+      ),
+      ['a category: name', 'name', 'PATCH', categoryPath, { name: TOO_LONG }],
+      [
+        'a category: sortWeight',
+        'sortWeight',
+        'PATCH',
+        categoryPath,
+        { sortWeight: TOO_LARGE },
+      ],
+      [
+        'the order of categories',
+        'items.0.sortWeight',
+        'PUT',
+        '/catalog/categories/reorder',
+        { items: [{ id: categoryId, sortWeight: TOO_LARGE }] },
+      ],
+      ...(
+        [
+          ['name', TOO_LONG],
+          ['priceCents', TOO_LARGE],
+          ['sortWeight', TOO_LARGE],
+        ] as const
+      ).flatMap(([field, value]): [string, string, string, string, unknown][] =>
+        (
+          [
+            ['a new product', 'POST', '/catalog/products', product],
+            ['a product', 'PATCH', productPath, {}],
+          ] as const
+        ).map(([name, method, path, rest]) => [
+          `a size of ${name}: ${field}`,
+          `sizes.0.${field}`,
+          method,
+          path,
+          { ...rest, sizes: [{ ...size, [field]: value }] },
+        ]),
+      ),
+      [
+        'a new product: packagingServings',
+        'packagingServings',
+        'POST',
+        '/catalog/products',
+        { ...product, packagingServings: TOO_LARGE },
+      ],
+      [
+        'a product: packagingServings',
+        'packagingServings',
+        'PATCH',
+        productPath,
+        { packagingServings: 1_001 },
+      ],
+      [
+        'the order of sizes',
+        'items.0.sortWeight',
+        'PUT',
+        `${productPath}/sizes/reorder`,
+        { items: [{ id: sizeId, sortWeight: TOO_LARGE }] },
+      ],
+      [
+        'a login: username',
+        'username',
+        'POST',
+        `/staff/${staffId}/account`,
+        { username: TOO_LONG, password: PASSWORD },
+      ],
+      [
+        'a custom field: sortOrder',
+        'sortOrder',
+        'PATCH',
+        `/staff/custom-fields/${fieldId}`,
+        { sortOrder: TOO_LARGE },
+      ],
+      [
+        'a ledger: name',
+        'name',
+        'POST',
+        '/journal/ledgers',
+        { name: TOO_LONG, startDate: '2026-01-01' },
+      ],
+      [
+        'a page of the order history',
+        'page',
+        'GET',
+        '/reporting/order-history?page=1e300',
+        undefined,
+      ],
+    ])('refuses %s', async (_name, field, method, path, body) => {
+      expect(await send(method, path, body)).toEqual(refuses(field));
+    });
+
+    it.each(['POST', 'DELETE'])(
+      'refuses a very long device ID when a cashier is picked or cleared (%s)',
+      async (method) => {
+        const body = { deviceId: TOO_LONG, staffMemberId: staffId };
+        expect(
+          await send(method, '/sales/active-cashier', body, 'till'),
+        ).toMatchObject({
+          status: 400,
+          body: { message: 'deviceId must not exceed 255 characters' },
+        });
+      },
+    );
+
+    it('still adds a custom field after the largest allowed position', async () => {
+      const path = '/staff/custom-fields';
+      const largest = { sortOrder: 2_147_483_647 };
+      expect(await send('PATCH', `${path}/${fieldId}`, largest)).toEqual(
+        refuses('sortOrder'),
+      );
+      const saved = await send('PATCH', `${path}/${fieldId}`, {
+        sortOrder: 1_000_000,
+      });
+      expect(saved.status).toBe(200);
+      const added = await send('POST', path, {
+        label: `Shoes ${tag}`,
+        fieldType: 'TEXT',
+      });
+      expect(added.status).toBe(201);
+    });
+
+    it('still saves the largest price and the longest name', async () => {
+      const name = `${tag} `.padEnd(255, 'é');
+      const priceCents = 2_147_483_647;
+      const reply = await send('POST', '/catalog/products', {
+        ...product,
+        sizes: [{ ...size, name, priceCents }],
+      });
+      expect(reply).toMatchObject({
+        status: 201,
+        body: { variants: [{ name, priceCents }] },
+      });
+    });
+
+    it('makes a payslip that ends on the last date there is', async () => {
+      const query = `staffMemberId=${staffId}&from=2026-01-01&to=9999-12-31`;
+      expect(await send('GET', `/compensation/payslip?${query}`)).toMatchObject({
+        status: 200,
+        body: { entries: [{ workDate: '2026-01-01' }] },
+      });
+    });
+  });
+
+  describe('text with a character that cannot be stored', () => {
+    const message = (field: string) => ({
+      status: 400,
+      body: expect.objectContaining({
+        message: [`${field} contains a character that cannot be saved`],
+      }),
+    });
+    it.each([
+      ['a null character', 'Lat\u0000te'],
+      ['half of an emoji', 'Latte \ud83d'],
+    ])('refuses %s and names the field', async (_name, text) => {
+      const product = `/catalog/products/${productId}`;
+      expect(await send('PATCH', product, { name: text })).toEqual(
+        message('name'),
+      );
+      const values = [{ definitionId: fieldId, value: text }];
+      expect(
+        await send('PUT', `/staff/${staffId}/custom-fields`, { values }),
+      ).toEqual(message('values.0.value'));
+      expect(
+        await send('POST', `/journal/ledgers/${ledgerId}/withdrawals`, {
+          withdrawnOn: '2026-01-01',
+          amountCents: 1,
+          note: text,
+        }),
+      ).toEqual(message('note'));
+      expect(
+        await send('POST', '/auth/login', { username: text, password: 'x' }),
+      ).toEqual(message('username'));
+      expect(
+        await send('DELETE', '/sales/active-cashier', { deviceId: text }, 'till'),
+      ).toEqual(message('deviceId'));
+    });
+
+    it('refuses it in a search and in one value of the address', async () => {
+      expect(await send('GET', '/catalog/products?search=%00')).toEqual(
+        message('search'),
+      );
+      expect(
+        await send(
+          'GET',
+          '/sales/active-cashier?deviceId=%00',
+          undefined,
+          'till',
+        ),
+      ).toEqual(message('deviceId'));
+    });
+
+    it('still saves a whole emoji', async () => {
+      const reply = await send('PATCH', `/catalog/products/${productId}`, {
+        name: 'Latte 🎉',
+      });
+      expect(reply).toMatchObject({ status: 200, body: { name: 'Latte 🎉' } });
     });
   });
 });

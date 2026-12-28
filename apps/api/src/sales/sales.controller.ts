@@ -19,6 +19,7 @@ import { clientOf, type AuthenticatedRequest } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
+import { MAX_NAME_LENGTH } from '../request-fields';
 import type {
   ClearActiveCashierDto,
   SelectActiveCashierDto,
@@ -74,6 +75,11 @@ export class SalesController {
   private requireDeviceId(deviceId: unknown): string {
     if (typeof deviceId !== 'string' || deviceId.trim().length === 0) {
       throw new BadRequestException(DEVICE_ID_REQUIRED_MESSAGE);
+    }
+    if (deviceId.length > MAX_NAME_LENGTH) {
+      throw new BadRequestException(
+        `deviceId must not exceed ${MAX_NAME_LENGTH} characters`,
+      );
     }
 
     return deviceId;

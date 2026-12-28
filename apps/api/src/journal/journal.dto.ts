@@ -26,7 +26,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { OptionalRequestId } from '../client-requests/request-id.decorator';
-import { OptionalNotNull } from '../request-fields';
+import { OptionalNotNull, ShortName } from '../request-fields';
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DATABASE_INTEGER = 2_147_483_647;
@@ -67,6 +67,7 @@ export class CreateJournalLedgerDto implements CreateJournalLedgerInput {
   @IsDefined({ message: 'name is required' })
   @IsString({ message: 'name must be text' })
   @IsNotEmpty({ message: 'name must not be empty' })
+  @ShortName()
   name!: string;
 
   @DateField('startDate')

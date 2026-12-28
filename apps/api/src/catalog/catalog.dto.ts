@@ -13,7 +13,15 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { OptionalNotNull } from '../request-fields';
+import {
+  AtMost,
+  IsDatabaseInteger,
+  OptionalNotNull,
+  ShortName,
+} from '../request-fields';
+
+// A product holds a few cups at most. This keeps the cups of a sale countable.
+const MAX_PACKAGING_SERVINGS = 1_000;
 
 const trimString = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
@@ -28,9 +36,10 @@ export class CreateCategoryDto {
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'name must not be blank' })
+  @ShortName()
   name!: string;
 
-  @IsInt()
+  @IsDatabaseInteger()
   sortWeight!: number;
 
   @IsBoolean()
@@ -45,10 +54,11 @@ export class UpdateCategoryDto {
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'name must not be blank' })
+  @ShortName()
   name?: string;
 
   @OptionalNotNull()
-  @IsInt()
+  @IsDatabaseInteger()
   sortWeight?: number;
 
   @OptionalNotNull()
@@ -64,7 +74,7 @@ export class ReorderItemDto {
   @IsUUID()
   id!: string;
 
-  @IsInt()
+  @IsDatabaseInteger()
   sortWeight!: number;
 }
 
@@ -84,13 +94,15 @@ export class ProductSizeDto {
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'size name must not be blank' })
+  @ShortName()
   name!: string;
 
   @IsInt()
   @Min(0, { message: 'priceCents must be zero or greater' })
+  @AtMost()
   priceCents!: number;
 
-  @IsInt()
+  @IsDatabaseInteger()
   sortWeight!: number;
 
   @IsBoolean()
@@ -127,6 +139,7 @@ export class CreateProductDto {
   @Min(1, {
     message: 'packagingServings must be a whole number of 1 or greater',
   })
+  @AtMost(MAX_PACKAGING_SERVINGS)
   packagingServings?: number;
 
   @IsArray()
@@ -162,6 +175,7 @@ export class UpdateProductDto {
   @Min(1, {
     message: 'packagingServings must be a whole number of 1 or greater',
   })
+  @AtMost(MAX_PACKAGING_SERVINGS)
   packagingServings?: number;
 
   @OptionalNotNull()
