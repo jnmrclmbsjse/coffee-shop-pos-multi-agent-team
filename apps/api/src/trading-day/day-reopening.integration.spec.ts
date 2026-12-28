@@ -1062,6 +1062,38 @@ describeWithDatabase('Reopening a closed day', () => {
       ]);
     });
 
+    it('does not show an expected number for a day that is just being closed', async () => {
+      const dayId = await openDay(MONDAY);
+      await openingCount();
+      let locked!: () => void;
+      const isLocked = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+      const closing = prisma.$transaction(async (transaction) => {
+        await transaction.tradingDay.update({
+          where: { id: dayId },
+          data: {
+            status: TradingDayStatus.CLOSED,
+            closedAt: new Date(),
+            closedByStaffMemberId: staffId,
+          },
+        });
+        locked();
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      });
+      await isLocked;
+      const [shown] = await Promise.allSettled([showExpected(), closing]);
+      expect(shown).toMatchObject({
+        status: 'rejected',
+        reason: expect.any(ConflictException),
+      });
+      expect(
+        await prisma.shownExpectedAmount.count({
+          where: { tradingDayId: dayId },
+        }),
+      ).toBe(0);
+    });
+
     it('can become pay while the day is closed and while it is open again', async () => {
       const dayId = await openDay(MONDAY);
       const first = await days.recordCashMovement(salary(30_000));
