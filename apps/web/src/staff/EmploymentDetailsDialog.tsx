@@ -461,7 +461,13 @@ export function EmploymentDetailsDialog({
           >
             Cancel
           </Button>
-          <Button kind="primary" type="submit" form={FORM_ID} busy={saving}>
+          <Button
+            kind="primary"
+            type="submit"
+            form={FORM_ID}
+            busy={saving}
+            busyText="Saving…"
+          >
             Save employment details
           </Button>
         </>
@@ -662,7 +668,7 @@ export function EmploymentDetailsDialog({
               />
             )}
           </Field>
-          <Button type="submit" busy={addingRate}>
+          <Button type="submit" busy={addingRate} busyText="Saving…">
             Add rate
           </Button>
         </form>
@@ -673,6 +679,7 @@ export function EmploymentDetailsDialog({
           title="Remove this rate?"
           action="Remove rate"
           busy={removing}
+          busyText="Removing…"
           error={removeError}
           onConfirm={() => void removeRate()}
           onClose={() => setRateToRemove(null)}

@@ -114,7 +114,12 @@ export function StaffMemberDialog({
           >
             Cancel
           </Button>
-          <Button kind="primary" type="submit" busy={saving}>
+          <Button
+            kind="primary"
+            type="submit"
+            busy={saving}
+            busyText="Saving…"
+          >
             {member ? 'Save changes' : 'Add staff'}
           </Button>
         </>

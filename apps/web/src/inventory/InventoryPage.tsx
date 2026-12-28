@@ -623,7 +623,12 @@ export function InventoryPage() {
               >
                 Cancel
               </Button>
-              <Button kind="primary" type="submit" busy={savingCategory}>
+              <Button
+                kind="primary"
+                type="submit"
+                busy={savingCategory}
+                busyText="Saving…"
+              >
                 Save category
               </Button>
             </>

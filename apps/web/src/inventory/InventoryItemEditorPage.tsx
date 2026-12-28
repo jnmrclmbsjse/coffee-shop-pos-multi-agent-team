@@ -486,6 +486,7 @@ export function InventoryItemEditorPage() {
               type="submit"
               form="inventory-item-form"
               busy={saving}
+              busyText="Saving…"
               disabled={Boolean(pageError && !original && isEditing)}
             >
               Save stock item

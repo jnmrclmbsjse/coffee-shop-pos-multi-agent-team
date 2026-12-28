@@ -169,7 +169,12 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
           ) : (
             <Button onClick={onClose}>Done</Button>
           )}
-          <Button kind="primary" type="submit" busy={saving}>
+          <Button
+            kind="primary"
+            type="submit"
+            busy={saving}
+            busyText="Saving…"
+          >
             {editingId ? 'Save field' : 'Add field'}
           </Button>
         </>

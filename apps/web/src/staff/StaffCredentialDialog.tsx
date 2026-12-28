@@ -237,7 +237,12 @@ export function StaffCredentialDialog({
             >
               Cancel
             </Button>
-            <Button kind="primary" type="submit" busy={saving}>
+            <Button
+              kind="primary"
+              type="submit"
+              busy={saving}
+              busyText="Saving…"
+            >
               Save password or PIN
             </Button>
           </>

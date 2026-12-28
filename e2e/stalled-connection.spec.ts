@@ -273,6 +273,31 @@ test('the notice covers no button and no title, also over a tall window', async 
   await expectNothingCovered(page);
 });
 
+test('a save shows "Saving…" in place, and the window does not move', async ({ page }) => {
+  await signInAsAdmin(page);
+  await page.goto('/staff');
+  await page.getByRole('button', { name: 'Add staff' }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('QA Held Save');
+  let release: () => void = () => undefined;
+  await page.route(`${API}/staff`, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    await new Promise<void>((resolve) => (release = resolve));
+    await route.abort();
+  });
+  const window = page.getByRole('dialog');
+  const save = window.getByRole('button', { name: 'Add staff', exact: true });
+  const before = [await window.boundingBox(), await save.boundingBox()];
+
+  await save.click();
+  await expect(save.getByText('Saving…')).toBeVisible();
+  expect([await window.boundingBox(), await save.boundingBox()]).toEqual(before);
+  await expect(window.locator('[aria-live]').filter({ hasText: 'Saving…' })).toHaveCount(1);
+
+  release();
+  await expect(window.getByRole('alert')).toContainText('We could not confirm');
+  await expect(save.getByText('Saving…')).toHaveCount(0);
+});
+
 test('a page that breaks keeps the menu', async ({ page }) => {
   await signInAsStaff(page);
   await page.route(`${API}/inventory/restock`, (route) =>

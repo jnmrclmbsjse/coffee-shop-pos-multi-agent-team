@@ -525,6 +525,7 @@ export function ProductEditorPage() {
               type="submit"
               form="product-form"
               busy={saving}
+              busyText="Saving…"
               disabled={Boolean(pageError && !original && isEditing)}
             >
               Save product
@@ -761,6 +762,7 @@ export function ProductEditorPage() {
               type="submit"
               form="product-form"
               busy={saving}
+              busyText="Saving…"
             >
               Save product
             </Button>
@@ -813,6 +815,7 @@ export function ProductEditorPage() {
           title={`Remove ${sizeToRemove.name || 'this size'}?`}
           action="Remove size"
           busy={removing}
+          busyText="Removing…"
           error={removeError}
           onConfirm={() => void deleteSize()}
           onClose={() => setSizeToRemove(null)}

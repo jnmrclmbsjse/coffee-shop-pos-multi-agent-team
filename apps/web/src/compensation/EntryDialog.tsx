@@ -610,7 +610,12 @@ export function EntryDialog({
           >
             Cancel
           </Button>
-          <Button kind="primary" type="submit" busy={saving}>
+          <Button
+            kind="primary"
+            type="submit"
+            busy={saving}
+            busyText="Saving…"
+          >
             {draft.id ? 'Save changes' : 'Add record'}
           </Button>
         </>

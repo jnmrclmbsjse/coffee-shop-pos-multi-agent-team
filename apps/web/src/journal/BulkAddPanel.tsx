@@ -527,6 +527,7 @@ function LedgerBulkAdd({
               kind="primary"
               type="submit"
               busy={saving}
+              busyText="Saving…"
               disabled={waiting || selectedDays.length === 0}
             >
               Save selected deposits

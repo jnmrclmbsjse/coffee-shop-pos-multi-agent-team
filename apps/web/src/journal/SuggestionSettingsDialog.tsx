@@ -232,6 +232,7 @@ function RateSettingsDialog({ ledger, onClose, onSaved }: SettingsProps) {
             kind="primary"
             type="submit"
             busy={saving}
+            busyText="Saving…"
             disabled={loading || Boolean(loadError)}
           >
             Save settings

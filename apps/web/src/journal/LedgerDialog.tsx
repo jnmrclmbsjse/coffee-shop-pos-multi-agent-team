@@ -143,7 +143,12 @@ export function LedgerDialog({
           >
             Cancel
           </Button>
-          <Button kind="primary" type="submit" busy={saving}>
+          <Button
+            kind="primary"
+            type="submit"
+            busy={saving}
+            busyText="Saving…"
+          >
             {ledger ? 'Save changes' : 'Add ledger'}
           </Button>
         </>

@@ -217,7 +217,12 @@ export function StaffAccountDialog({
             >
               Cancel
             </Button>
-            <Button kind="primary" type="submit" busy={saving}>
+            <Button
+              kind="primary"
+              type="submit"
+              busy={saving}
+              busyText="Saving…"
+            >
               Create account
             </Button>
           </>

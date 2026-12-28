@@ -230,7 +230,13 @@ function DialogWindow({
 
   const content = (
     <>
-      <div className="ui-dialog-body" ref={bodyRef} inert={busy}>
+      {/* Not on the window: a screen reader can keep quiet in a busy part. */}
+      <div
+        className="ui-dialog-body"
+        ref={bodyRef}
+        inert={busy}
+        aria-busy={busy || undefined}
+      >
         {children}
       </div>
       {(actions || startAction) && (
@@ -260,7 +266,6 @@ function DialogWindow({
         tabIndex={-1}
         aria-labelledby={`${id}-title`}
         aria-describedby={description ? `${id}-description` : undefined}
-        aria-busy={busy || undefined}
         onKeyDown={(event) => {
           // React events pass through a portal, so stop them reaching the
           // window or page behind.
