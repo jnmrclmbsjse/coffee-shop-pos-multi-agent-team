@@ -866,8 +866,11 @@ function PackagingSummary({
 /** Which count of cups and lids the closing of a reopened day uses. */
 function ReopenedDayCount({
   summary: { countAgain, closingCountCutOffAt, isCountedAgain },
+  isRefused,
 }: {
   summary: TradingDayClosingSummaryWithReopening;
+  /** The refusal says what to do before the day can close. */
+  isRefused: boolean;
 }) {
   // An older server does not send the time.
   const time = closingCountCutOffAt
@@ -879,9 +882,9 @@ function ReopenedDayCount({
       <aside className="pos-note" aria-label={label}>
         <strong>Cups and lids were counted again at {time}.</strong>{' '}
         <span>
-          Close the day now. If somebody enters a sale, a delivery or wastage
-          after this count, the numbers below can be wrong. Then close the day,
-          ask the owner to open it again, and count again.
+          {!isRefused && 'Close the day now. '}If somebody enters a sale, a
+          delivery or wastage after this count, the numbers below can be wrong.
+          Then close the day, ask the owner to open it again, and count again.
         </span>
       </aside>
     ) : null;
@@ -1729,7 +1732,10 @@ export function CloseBusinessDayPage() {
           {summary.reopeningId &&
             summary.hasClosingStockCount &&
             !(unconfirmed && figures !== 'current') && (
-              <ReopenedDayCount summary={summary} />
+              <ReopenedDayCount
+                summary={summary}
+                isRefused={formMessages.length > 0}
+              />
             )}
 
           <div className="staff-close-layout">

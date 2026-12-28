@@ -764,6 +764,33 @@ describe('closing rules', () => {
       expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
     });
 
+    it('Reopened_CountedAgainAndTheTotalIsTooLarge_DoesNotSayToCloseNow', async () => {
+      const message =
+        'Not closed. The expenses of this day add up to ₱42,949,672.94, which is too much to save. Open Cash & Expenses and tap Amend beside every wrong amount. Then close the day.';
+      const countedAgain = summary({
+        reopeningId: 'first',
+        closingCountCutOffAt: COUNTED_AT,
+        countAgain: null,
+        isCountedAgain: true,
+      });
+      summaries = [countedAgain];
+      // The first try gets no answer, the second one a clear no.
+      closes = [lost, reply(409, { code: 'DAY_TOTAL_TOO_LARGE', message })];
+      open();
+      await countAndClose();
+      await screen.findByText(/could not confirm/);
+      await waitFor(() => expect(closeButton()).toBeEnabled());
+      await userEvent.click(closeButton());
+      await confirm();
+      expect(await screen.findByText(message)).toBeVisible();
+      expect(screen.queryByText(/could not confirm/)).toBeNull();
+      const note = screen.getByRole('complementary', { name: NOTE });
+      expect(note).toHaveTextContent(
+        'Cups and lids were counted again at 27 Dec 2026, 9:30 PM. If somebody enters a sale,',
+      );
+      expect(note).not.toHaveTextContent('Close the day now');
+    });
+
     it('Reopened_FirstClosingCountCameAfterIt_SaysNothing', async () => {
       summaries = [
         summary({
