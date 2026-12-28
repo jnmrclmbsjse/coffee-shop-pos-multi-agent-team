@@ -979,7 +979,7 @@ test.describe('Order History list (story #93)', () => {
     // Void is derived from the existence of a correcting Sale (ADR 0005 §2),
     // not from a status column — the stored status of this row is COMPLETED.
     const voided = orderRow(page, DAY_A, 4).locator('td');
-    await expect(voided.nth(4).locator('.order-status')).toHaveText('Void');
+    await expect(voided.nth(4).locator('.ui-badge')).toHaveText('Void');
     // The seeded void names nobody.
     await expect(voided.nth(4)).toHaveText(
       /^VoidVoided on .+ at .+\. No cashier was selected\.$/,
