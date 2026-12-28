@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import type {
   CatalogCategorySummary,
   Product,
@@ -19,7 +19,10 @@ import {
   Switch,
 } from './components';
 import {
+  NOTHING_LEFT,
+  productEditPath,
   type RecipeFilter,
+  recipeFilterOf,
   RecipeFilters,
   useRecipeTasks,
 } from '../recipes/RecipeFilters';
@@ -34,8 +37,10 @@ export function ProductsPage() {
   const [categoryId, setCategoryId] = useState('');
   const [active, setActive] = useState<ActiveFilter>('all');
   const [sort, setSort] = useState<ProductListSort>('category');
-  const [recipeFilter, setRecipeFilter] = useState<RecipeFilter>('');
+  const [searchParams, setSearchParams] = useSearchParams();
   const recipeTasks = useRecipeTasks();
+  // Without the answer about the recipes, the filter would hide every product.
+  const recipeFilter = recipeTasks.failed ? '' : recipeFilterOf(searchParams);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
@@ -104,6 +109,18 @@ export function ProductsPage() {
     }
   }
 
+  function setRecipeFilter(filter: RecipeFilter) {
+    setSearchParams(
+      (current) => {
+        current.delete('recipe');
+        if (filter) current.set('recipe', filter);
+        return current;
+      },
+      { replace: true },
+    );
+  }
+
+  const listing = loading || (recipeFilter !== '' && recipeTasks.loading);
   const hasFilters = Boolean(
     search || categoryId || active !== 'all' || recipeFilter,
   );
@@ -193,7 +210,7 @@ export function ProductsPage() {
 
         <div className="results-meta">
           <span>
-            {loading
+            {listing
               ? 'Loading products…'
               : `${shown.length} ${shown.length === 1 ? 'product' : 'products'}`}
           </span>
@@ -214,7 +231,7 @@ export function ProductsPage() {
               </tr>
             </thead>
             <tbody>
-              {loading ? (
+              {listing ? (
                 <LoadingRows />
               ) : shown.length === 0 ? (
                 <tr>
@@ -222,14 +239,18 @@ export function ProductsPage() {
                     <div className="catalog-empty">
                       <Icon name={hasFilters ? 'search' : 'box'} />
                       <h3>
-                        {hasFilters
-                          ? 'No product names match'
-                          : 'No products yet'}
+                        {recipeFilter && products.length > 0
+                          ? NOTHING_LEFT[recipeFilter]
+                          : hasFilters
+                            ? 'No product names match'
+                            : 'No products yet'}
                       </h3>
                       <p>
-                        {hasFilters
-                          ? 'Try a different product-name search or clear the filters.'
-                          : 'Create the first product to add it to the catalog.'}
+                        {recipeFilter && products.length > 0
+                          ? 'Clear the filters to see every product.'
+                          : hasFilters
+                            ? 'Try a different product-name search or clear the filters.'
+                            : 'Create the first product to add it to the catalog.'}
                       </p>
                       {hasFilters ? (
                         <button
@@ -297,7 +318,7 @@ export function ProductsPage() {
                     <td data-label="Actions" className="table-action">
                       <Link
                         className="catalog-button small"
-                        to={`/catalog/products/${product.id}/edit`}
+                        to={productEditPath(product.id, recipeFilter)}
                       >
                         <Icon name="edit" />
                         Edit

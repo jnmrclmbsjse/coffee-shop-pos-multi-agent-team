@@ -6,7 +6,12 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router-dom';
 import type {
   CatalogCategorySummary,
   InventoryItemOption,
@@ -31,8 +36,21 @@ import {
   Switch,
 } from './components';
 import { formatCentsAsPesosInput, parsePesosToCents } from './money';
+import { productListPath, recipeFilterOf } from '../recipes/RecipeFilters';
 import { RecipeSection } from '../recipes/RecipeSection';
-import { confirmLeave } from '../ui/use-leave-warning';
+import { useLeaveWarning } from '../ui/use-leave-warning';
+
+const SAVE_WITHOUT_RECIPE =
+  'The recipe is not saved yet. If you save the product now, your recipe changes are lost. Save the product anyway?';
+
+function leaveQuestion(productChanged: boolean, recipeChanged: boolean) {
+  const what = !recipeChanged
+    ? 'The product has'
+    : productChanged
+      ? 'The product and its recipe have'
+      : 'The recipe has';
+  return `${what} changes that are not saved. Leave without saving them?`;
+}
 
 interface SizeDraft {
   key: string;
@@ -107,6 +125,22 @@ function draftFromProduct(product: Product): ProductDraft {
   };
 }
 
+/** The same text for two drafts that would save the same product. */
+function draftText({ sizes, name, ...rest }: ProductDraft): string {
+  return JSON.stringify([
+    rest,
+    name.trim(),
+    sizes.map((size) => [
+      size.id,
+      size.name.trim(),
+      parsePesosToCents(size.pricePesos) ?? size.pricePesos,
+      size.active,
+      size.cupInventoryItemId,
+      size.lidInventoryItemId,
+    ]),
+  ]);
+}
+
 function moveItem<T>(items: T[], from: number, to: number): T[] {
   const next = [...items];
   const moved = next[from]!;
@@ -121,6 +155,10 @@ export function ProductEditorPage() {
   const navigate = useNavigate();
   const [draft, setDraft] = useState<ProductDraft>(emptyDraft);
   const [original, setOriginal] = useState<Product | null>(null);
+  const [saved, setSaved] = useState<ProductDraft | null>(null);
+  const [recipeChanged, setRecipeChanged] = useState(false);
+  const [searchParams] = useSearchParams();
+  const listPath = productListPath(recipeFilterOf(searchParams));
   const [categories, setCategories] = useState<CatalogCategorySummary[]>([]);
   const [inventoryItems, setInventoryItems] = useState<InventoryItemOption[]>([]);
   const [errors, setErrors] = useState<FormErrors>({ sizes: {} });
@@ -148,7 +186,9 @@ export function ProductEditorPage() {
         setInventoryItems(nextItems);
         if (product) {
           setOriginal(product);
-          setDraft(draftFromProduct(product));
+          const loaded = draftFromProduct(product);
+          setDraft(loaded);
+          setSaved(loaded);
           document.title = `Edit ${product.name} · UCM Coffee Studio`;
         } else {
           document.title = 'Create product · UCM Coffee Studio';
@@ -168,6 +208,13 @@ export function ProductEditorPage() {
       active = false;
     };
   }, [id]);
+
+  const productChanged =
+    saved !== null && draftText(draft) !== draftText(saved);
+  useLeaveWarning(
+    productChanged || recipeChanged,
+    leaveQuestion(productChanged, recipeChanged),
+  );
 
   const inventoryIds = new Set(inventoryItems.map((item) => item.id));
 
@@ -269,7 +316,8 @@ export function ProductEditorPage() {
     event.preventDefault();
     if (saving) return;
     const input = validate();
-    if (!input || !confirmLeave()) return;
+    if (!input) return;
+    if (recipeChanged && !window.confirm(SAVE_WITHOUT_RECIPE)) return;
 
     setSaving(true);
     setPageError('');
@@ -279,7 +327,7 @@ export function ProductEditorPage() {
       } else {
         await createProduct(input);
       }
-      navigate('/catalog/products', { replace: true });
+      navigate(listPath, { replace: true });
     } catch (error) {
       const message =
         error instanceof CatalogApiError
@@ -327,6 +375,13 @@ export function ProductEditorPage() {
         ...current,
         sizes: current.sizes.filter((item) => item.key !== size.key),
       }));
+      setSaved(
+        (current) =>
+          current && {
+            ...current,
+            sizes: current.sizes.filter((item) => item.id !== size.id),
+          },
+      );
       setOrderNotice(`${size.name || 'Size'} was removed.`);
     } catch (error) {
       const message =
@@ -362,6 +417,14 @@ export function ProductEditorPage() {
           cupInventoryItemId: size.cupInventoryItemId || null,
           lidInventoryItemId: size.lidInventoryItemId || null,
         })),
+      );
+      const place = (size: SizeDraft) => next.findIndex(({ id }) => id === size.id);
+      setSaved(
+        (current) =>
+          current && {
+            ...current,
+            sizes: current.sizes.toSorted((a, b) => place(a) - place(b)),
+          },
       );
       setOrderNotice('Size order saved.');
     } catch {
@@ -431,7 +494,7 @@ export function ProductEditorPage() {
       <div className="catalog-page-head">
         <div>
           <div className="breadcrumbs">
-            <Link to="/catalog/products">Products</Link>
+            <Link to={listPath}>Products</Link>
             <Icon name="chevron" />
             <span>{isEditing ? 'Edit product' : 'Create product'}</span>
           </div>
@@ -442,7 +505,7 @@ export function ProductEditorPage() {
           </p>
         </div>
         <div className="catalog-head-actions">
-          <Link className="catalog-button" to="/catalog/products">
+          <Link className="catalog-button" to={listPath}>
             Cancel
           </Link>
           <button
@@ -889,7 +952,17 @@ export function ProductEditorPage() {
         <RecipeSection
           key={id}
           productId={id}
-          sizeIds={draft.sizes.flatMap((size) => size.id ?? [])}
+          removedSizeIds={original.variants
+            .map((size) => size.id)
+            .filter((sizeId) => !draft.sizes.some((size) => size.id === sizeId))}
+          newSize={draft.sizes.some(
+            (size) =>
+              size.active &&
+              !original.variants.some(({ id, active }) => id === size.id && active),
+          )}
+          productChanged={productChanged}
+          listPath={listPath}
+          onChanged={setRecipeChanged}
         />
       )}
     </main>

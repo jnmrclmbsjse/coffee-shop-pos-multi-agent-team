@@ -10,6 +10,7 @@ import {
   cellOf,
   copyInto,
   draftOf,
+  inUnitsOf,
   type DraftRow,
   toSizes,
   typedAmount,
@@ -92,7 +93,7 @@ describe('draftOf and toSizes', () => {
     });
 
     expect(
-      toSizes(draftOf(loaded, items), ['latte-Regular', 'latte-Large'], items),
+      toSizes(draftOf(loaded, items), ['latte-Regular', 'latte-Large']),
     ).toEqual([
       {
         sizeId: 'latte-Regular',
@@ -117,6 +118,17 @@ describe('draftOf and toSizes', () => {
     expect(cellOf(milk!, 'latte-New')).toEqual({ text: '', notUsed: false });
   });
 
+  it('shows an ingredient as missing in a size whose recipe never named it', () => {
+    const loaded = recipe({
+      Regular: [ml('condensed', 35), ml('milk', 150)],
+      Large: [ml('milk', 200)],
+    });
+
+    const [condensed] = draftOf(loaded, items);
+
+    expect(cellOf(condensed!, 'latte-Large')).toEqual({ text: '', notUsed: false });
+  });
+
   it('asks again for an amount in a unit that the item no longer has', () => {
     const [cocoa] = draftOf(recipe({ Regular: [ml('cocoa', 35)] }), items);
 
@@ -125,6 +137,41 @@ describe('draftOf and toSizes', () => {
       notUsed: false,
       was: '35 ml',
     });
+  });
+});
+
+describe('inUnitsOf', () => {
+  const inGrams = new Map([
+    ...items,
+    item('milk', 'Full cream milk', { unit: StockBaseUnit.G }),
+  ]);
+  const amount = (changes = {}) =>
+    row('milk', {
+      regular: { text: '35', notUsed: false, unit: StockBaseUnit.ML, ...changes },
+    });
+
+  it('asks again for each amount after the unit of its item changed', () => {
+    const [milk] = inUnitsOf([amount()], inGrams);
+
+    expect(cellOf(milk!, 'regular')).toEqual({
+      text: '',
+      notUsed: false,
+      was: '35 ml',
+    });
+  });
+
+  it('also does so behind "not used", which the owner can untick', () => {
+    const [milk] = inUnitsOf([amount({ notUsed: true })], inGrams);
+
+    expect(cellOf(milk!, 'regular')).toMatchObject({ text: '', notUsed: true });
+  });
+
+  it('changes nothing while the unit is the same or not known', () => {
+    const unknown = new Map([item('milk', 'Full cream milk', { unit: null })]);
+
+    for (const now of [items, unknown, new Map()]) {
+      expect(inUnitsOf([amount()], now)).toEqual([amount()]);
+    }
   });
 });
 
@@ -141,15 +188,16 @@ describe('copyInto', () => {
     expect(result).toEqual({
       draft: [
         row('condensed', {
-          regular: { text: '35', notUsed: false },
+          regular: { text: '35', notUsed: false, unit: StockBaseUnit.ML },
           small: { text: '', notUsed: false },
         }),
         row('milk', {
-          regular: { text: '150', notUsed: false },
+          regular: { text: '150', notUsed: false, unit: StockBaseUnit.ML },
           small: { text: '', notUsed: false },
         }),
       ],
       copied: 2,
+      inactive: [],
       unmatchedSizes: ['Small'],
     });
   });
@@ -164,7 +212,10 @@ describe('copyInto', () => {
       }),
     ];
 
-    const { draft } = copyInto(typed, sizes, source, items);
+    const { draft, copied } = copyInto(typed, sizes, source, items);
+
+    // Milk was complete for the size that the other drink has.
+    expect(copied).toBe(1);
 
     expect(
       draft.map((next) => [
@@ -177,6 +228,34 @@ describe('copyInto', () => {
       ['milk', '180', false],
       ['condensed', '35', true],
     ]);
+  });
+
+  it('keeps the note about an old unit when there is nothing to fill in', () => {
+    const typed = [
+      row('milk', { regular: { text: '', notUsed: false, was: '35 g' } }),
+    ];
+    const missing = recipe({
+      Regular: [{ inventoryItemId: 'milk', use: RecipeUse.AMOUNT_MISSING }],
+    });
+
+    const result = copyInto(typed, sizes, missing, items);
+
+    expect(result.copied).toBe(0);
+    expect(cellOf(result.draft[0]!, 'regular').was).toBe('35 g');
+  });
+
+  it('leaves out an inactive item, and names it', () => {
+    const withOld = new Map([...items, item('old', 'Old syrup', { active: false })]);
+
+    const result = copyInto(
+      [],
+      sizes,
+      recipe({ Regular: [ml('milk', 150), ml('old', 5)] }),
+      withOld,
+    );
+
+    expect(result.draft.map(({ itemId }) => itemId)).toEqual(['milk']);
+    expect(result).toMatchObject({ copied: 1, inactive: ['Old syrup'] });
   });
 
   it('does not copy an item that is a cup or lid now', () => {

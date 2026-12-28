@@ -22,6 +22,17 @@ export function AddIngredientsDialog({
   const wanted = search.trim().toLowerCase();
   const found = items.filter(({ name }) => name.toLowerCase().includes(wanted));
 
+  function tick(itemId: string, on: boolean) {
+    setTicked((current) =>
+      on ? [...current, itemId] : current.filter((id) => id !== itemId),
+    );
+    // Ready for the next name. Without a search, a phone would open its keyboard.
+    if (on && wanted !== '') {
+      setSearch('');
+      searchRef.current?.focus();
+    }
+  }
+
   return (
     <Dialog
       title="Add ingredients"
@@ -50,6 +61,9 @@ export function AddIngredientsDialog({
             autoComplete="off"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.preventDefault();
+            }}
           />
         )}
       </Field>
@@ -68,13 +82,7 @@ export function AddIngredientsDialog({
                   <input
                     type="checkbox"
                     checked={ticked.includes(item.id)}
-                    onChange={(event) =>
-                      setTicked((current) =>
-                        event.target.checked
-                          ? [...current, item.id]
-                          : current.filter((id) => id !== item.id),
-                      )
-                    }
+                    onChange={(event) => tick(item.id, event.target.checked)}
                   />
                   <span>{item.name}</span>
                   <small>{unitWord(item.unit)}</small>

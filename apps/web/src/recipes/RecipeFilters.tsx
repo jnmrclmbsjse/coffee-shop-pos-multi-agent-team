@@ -12,6 +12,28 @@ const FILTERS: [Exclude<RecipeFilter, ''>, string, keyof RecipeTask][] = [
   ['amount-missing', 'Amount missing', 'amountMissing'],
 ];
 
+/** The title of the list when a filter has nothing left. */
+export const NOTHING_LEFT: Record<Exclude<RecipeFilter, ''>, string> = {
+  'no-list': 'Every product here has an ingredient list',
+  'amount-missing': 'No amounts are missing here',
+};
+
+/** The filter in the page address. Anything else is "all products". */
+export function recipeFilterOf(params: URLSearchParams): RecipeFilter {
+  const value = params.get('recipe');
+  return FILTERS.find(([filter]) => filter === value)?.[0] ?? '';
+}
+
+/** The product list with the same filter. */
+export function productListPath(filter: RecipeFilter): string {
+  return `/catalog/products${filter && `?recipe=${filter}`}`;
+}
+
+/** The product, or its recipe while the owner works through a filter. */
+export function productEditPath(productId: string, filter: RecipeFilter): string {
+  return `/catalog/products/${productId}/edit${filter && `?recipe=${filter}#recipe`}`;
+}
+
 /** What the recipes of the active products still miss, for the product list. */
 export function useRecipeTasks() {
   const [tasks, setTasks] = useState<Map<string, RecipeTask> | null>(null);

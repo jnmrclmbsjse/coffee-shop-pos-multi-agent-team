@@ -38,6 +38,8 @@ What it used is worked out when the guide needs it.
 - A new save starts on the day after the newest business day that was ever opened,
   and never before today. So it is always used for whole days. The server decides
   the date when it saves, and the page shows it.
+- A business day that was opened with a wrong date far ahead moves this start too.
+  When the start is more than 2 days away, the page warns and names the date.
 - Two saves can start on the same date. The one with the higher number is used.
 
 ### What a recipe refuses
@@ -49,7 +51,7 @@ What it used is worked out when the guide needs it.
   A counted item without sizes counts single pieces, so a straw needs no setup.
 - **An amount in another unit than the item has now.** 35 g is not 35 ml. When the
   unit changes after the save, the amount counts as missing until it is entered
-  again.
+  again. The page keeps the unit of each amount, and never relabels one.
 
 ### Saving
 
@@ -67,6 +69,11 @@ What it used is worked out when the guide needs it.
   or `NO_INGREDIENT_LIST`. Each ingredient has an exact amount, or the reason why it
   is not known: `AMOUNT_MISSING` or `UNIT_CHANGED`. One unknown amount does not hide
   the others.
+- **The guide must save the figures of each day.** The unit of an item, its
+  sizes and whether it is a cup or lid have no history. After a unit change, an
+  earlier day that is worked out again gives `UNIT_CHANGED`. AC7 (a change leaves
+  earlier days alone) holds for the recipe itself now. It is complete only when
+  the guide saves each day's figures and reads those.
 - Servings multiply the amount: a "buy one, take one" sale uses two drinks.
 
 ## Consequences
@@ -74,6 +81,7 @@ What it used is worked out when the guide needs it.
 - An active product that uses no stock item, such as a pastry, stays in "No
   ingredient list". The guide must not run for all drinks before that is settled.
 - A size that is switched off keeps its last recipe. It is not in the list of
-  recipes to complete.
+  recipes to complete. After it is switched on again, an ingredient that the drink
+  got in the meantime shows as missing for this size.
 - An older version of the app ignores the new tables. It still works, except that
   it cannot delete a stock item that a recipe names.

@@ -9,6 +9,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
+  scroll-margin-top: var(--space-4);
 }
 
 .recipe-section h2 {
@@ -179,6 +180,18 @@
   font-weight: 650;
 }
 
+.recipe-copied {
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+}
+
+.recipe-start {
+  color: var(--ink);
+  font-size: 15px;
+}
+
 .recipe-missing {
   padding: var(--space-3);
   border: 1px solid var(--warn-border);
@@ -198,6 +211,7 @@
 
 .recipe-message .ui-button {
   margin-top: var(--space-2);
+  white-space: normal;
 }
 
 /* Windows */
@@ -303,6 +317,11 @@
 @media (max-width: 760px) {
   .recipe-section {
     padding: var(--space-4);
+  }
+
+  /* The menu covers the end of the screen. */
+  .recipe-message {
+    scroll-margin-bottom: 96px;
   }
 
   .recipe-actions > .ui-button,

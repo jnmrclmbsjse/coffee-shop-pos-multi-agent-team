@@ -8,7 +8,9 @@ import {
 } from '@coffee-shop/shared';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ComponentProps } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InventoryApiError } from '../inventory/api';
 import {
   getRecipe,
@@ -75,10 +77,26 @@ const refusal = (reason: string, message = 'Refused', savedId?: string) =>
     savedId,
   );
 
-async function show(loaded: ProductRecipe, sizeIds?: string[]) {
+const section = (props: Partial<ComponentProps<typeof RecipeSection>> = {}) => (
+  <MemoryRouter>
+    <RecipeSection
+      productId="latte"
+      removedSizeIds={[]}
+      newSize={false}
+      productChanged={false}
+      listPath="/catalog/products?recipe=no-list"
+      onChanged={() => {}}
+      {...props}
+    />
+  </MemoryRouter>
+);
+async function show(
+  loaded: ProductRecipe,
+  props?: Parameters<typeof section>[0],
+) {
   vi.mocked(getRecipe).mockResolvedValue(loaded);
   const user = userEvent.setup();
-  const view = render(<RecipeSection productId="latte" sizeIds={sizeIds} />);
+  const view = render(section(props));
   await screen.findByRole('button', { name: 'Save recipe' });
   return { user, ...view };
 }
@@ -92,6 +110,7 @@ const sent = (call = 0): SaveRecipeInput =>
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-28T04:00:00Z') });
   vi.mocked(listRecipeIngredients).mockResolvedValue(stock);
   vi.mocked(saveRecipe).mockResolvedValue({
     id: 'save-2',
@@ -100,12 +119,16 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => vi.useRealTimers());
+
 describe('RecipeSection', () => {
   it('starts a recipe: tick ingredients, enter one amount, save the rest as missing', async () => {
     const { user } = await show(recipe(null));
     expect(screen.getByText('No recipe yet')).toBeVisible();
     expect(
-      screen.getByText("Staff get no suggestion for this drink's ingredients."),
+      screen.getByText(
+        'When this drink is sold, the suggestions for all ingredients may be too high. Tick its ingredients now. You can enter the amounts later.',
+      ),
     ).toBeVisible();
     expect(saveButton()).toBeDisabled();
 
@@ -117,7 +140,16 @@ describe('RecipeSection', () => {
 
     await user.type(amount('Full cream milk', 'Regular'), '150');
     await user.click(notUsed('Boba straw', 'Large'));
-    expect(screen.getByText(/2 amounts are missing/)).toBeVisible();
+    expect(
+      screen.getByText(
+        '2 amounts are missing. You can save now and enter them later. Until then, staff get no suggestion for those ingredients on days this drink is sold.',
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        'Tick Not used when a size does not have that ingredient. It then counts as zero.',
+      ),
+    ).toBeVisible();
     await user.click(saveButton());
 
     expect(await screen.findByText('Recipe saved')).toBeVisible();
@@ -169,7 +201,9 @@ describe('RecipeSection', () => {
     expect(notUsed('Full cream milk', 'Large')).toBeChecked();
     expect(screen.getByText('Used from 27 Dec 2026')).toBeVisible();
     expect(
-      screen.getByText(/A recipe saved now is used from 29 Dec 2026\. Earlier days keep the old recipe\./),
+      screen.getByText(
+        'Changes will be used from 29 Dec 2026. Days before that do not change.',
+      ),
     ).toBeVisible();
   });
 
@@ -207,7 +241,7 @@ describe('RecipeSection', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent('Correct the marked amounts');
     expect(field).toBeInvalid();
-    expect(field).toHaveAccessibleDescription(/above zero, with one decimal/);
+    expect(field).toHaveAccessibleDescription('Enter a number from 0.1 to 1,000,000, with one decimal at most.');
     await waitFor(() => expect(field).toHaveFocus());
     expect(saveRecipe).not.toHaveBeenCalled();
   });
@@ -223,26 +257,269 @@ describe('RecipeSection', () => {
     expect(saveButton()).toBeDisabled();
   });
 
-  it('asks before the owner leaves with changes, and not after a save', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    const { user } = await show(recipe([ml('milk', 150)]));
-    const link = document.createElement('a');
-    link.href = '/catalog/products';
-    link.addEventListener('click', (event) => event.preventDefault());
-    document.body.append(link);
+  it('tells the page whether the recipe has changes', async () => {
+    const onChanged = vi.fn();
+    const { user } = await show(recipe([ml('milk', 150)]), { onChanged });
+    expect(onChanged).toHaveBeenLastCalledWith(false);
 
     await user.type(amount('Full cream milk', 'Regular'), '0');
     expect(screen.getByText('Not saved yet')).toBeVisible();
-    await user.click(link);
-    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/not saved/));
+    expect(onChanged).toHaveBeenLastCalledWith(true);
 
-    confirm.mockClear();
     await user.click(saveButton());
     await screen.findByText('Recipe saved');
-    await user.click(link);
-    expect(confirm).not.toHaveBeenCalled();
-    link.remove();
-    confirm.mockRestore();
+    expect(onChanged).toHaveBeenLastCalledWith(false);
+  });
+
+  it('says from when a recipe is used, and links back to the same list', async () => {
+    const { user } = await show(recipe(null));
+    expect(
+      screen.getByText(
+        'This recipe will be used from 29 Dec 2026. Days before that do not change.',
+      ),
+    ).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Add ingredient' }));
+    await user.click(screen.getByRole('checkbox', { name: /Full cream milk/ }));
+    await user.click(screen.getByRole('button', { name: 'Add 1' }));
+    await user.click(saveButton());
+
+    const message = (await screen.findByText('Recipe saved')).closest('div')!;
+    expect(message).toHaveTextContent(
+      'It will be used from 29 Dec 2026. Days before that do not change.',
+    );
+    expect(message).not.toHaveTextContent('Save product');
+    expect(screen.getByRole('link', { name: 'Back to the list' })).toHaveAttribute(
+      'href',
+      '/catalog/products?recipe=no-list',
+    );
+  });
+
+  it('says today by the clock of the shop', async () => {
+    // 00:30 on 29 December in the shop.
+    vi.setSystemTime('2026-12-28T16:30:00Z');
+    await show(recipe(null));
+
+    expect(
+      screen.getByText(
+        'This recipe will be used from today, 29 Dec 2026. Days before that do not change.',
+      ),
+    ).toBeVisible();
+  });
+
+  it.each([
+    ['2026-12-30', false],
+    ['2026-12-31', true],
+  ])('with a start on %s, warns: %s', async (nextStartsOn, warns) => {
+    await show(recipe([ml('milk', 150)], undefined, { nextStartsOn }));
+
+    const warning = screen.queryByText(/A business day was probably opened/);
+    if (!warns) {
+      expect(warning).not.toBeInTheDocument();
+      return;
+    }
+    expect(warning).toHaveTextContent(
+      'Changes will be used only from 31 Dec 2026. A business day was probably opened with a wrong date: the newest one is 30 Dec 2026. Check your business days before you save.',
+    );
+  });
+
+  it('says after a save that the product above is not saved', async () => {
+    const { user } = await show(recipe([ml('milk', 150)]), {
+      productChanged: true,
+    });
+    await user.type(amount('Full cream milk', 'Regular'), '0');
+    await user.click(saveButton());
+
+    expect(
+      await screen.findByText(
+        'Your changes to the product above are not saved yet. Press Save product.',
+      ),
+    ).toBeVisible();
+  });
+
+  it('goes to the next amount with Enter, and from the last one to Save recipe', async () => {
+    const { user } = await show(
+      recipe(
+        [ml('condensed', 35), ml('milk', 150)],
+        [
+          { inventoryItemId: 'condensed', use: RecipeUse.NOT_USED },
+          ml('milk', 200),
+        ],
+      ),
+    );
+    await user.clear(amount('Condensed milk', 'Regular'));
+
+    await user.keyboard('40{Enter}');
+    expect(amount('Full cream milk', 'Regular')).toHaveFocus();
+    await user.keyboard('160{Enter}');
+    expect(amount('Full cream milk', 'Large')).toHaveFocus();
+    await user.keyboard('{Enter}');
+
+    expect(saveButton()).toHaveFocus();
+    expect(amount('Condensed milk', 'Regular')).toHaveValue('40');
+    expect(amount('Full cream milk', 'Regular')).toHaveValue('160');
+    expect(saveRecipe).not.toHaveBeenCalled();
+  });
+
+  it('adds several ingredients by searching, and Enter does not close the window', async () => {
+    const { user } = await show(recipe(null));
+    await user.click(screen.getByRole('button', { name: 'Add ingredient' }));
+    const search = screen.getByRole('searchbox', { name: 'Search stock items' });
+
+    await user.type(search, 'full');
+    await user.click(screen.getByRole('checkbox', { name: /Full cream milk/ }));
+    expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
+    await user.keyboard('boba{Enter}');
+
+    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(search).toHaveValue('boba');
+    expect(screen.getByRole('button', { name: 'Add 1' })).toBeVisible();
+  });
+
+  it('leaves the focus on the tick when nothing was searched', async () => {
+    const { user } = await show(recipe(null));
+    await user.click(screen.getByRole('button', { name: 'Add ingredient' }));
+    const milk = screen.getByRole('checkbox', { name: /Full cream milk/ });
+
+    await user.click(milk);
+
+    // On a phone, the search would open the keyboard after each tick.
+    expect(milk).toHaveFocus();
+  });
+
+  it('names an item that lost its size, and moves to its link', async () => {
+    vi.mocked(listRecipeIngredients).mockResolvedValue([
+      ingredient('milk', 'Full cream milk'),
+      ingredient('oat', 'Oat milk', { missingSizes: ['FULL_SIZE'] }),
+    ]);
+    const { user } = await show(recipe([ml('milk', 150), ml('oat', 20)]));
+    await user.type(amount('Full cream milk', 'Regular'), '0');
+    await user.click(saveButton());
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Not saved. Enter the size of Oat milk first, or remove it.',
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('link', { name: /Enter its size first: Oat milk/ }),
+      ).toHaveFocus(),
+    );
+    expect(saveRecipe).not.toHaveBeenCalled();
+  });
+
+  it('says the same when the server finds it first', async () => {
+    const { user } = await show(recipe([ml('milk', 150)]));
+    vi.mocked(saveRecipe).mockRejectedValueOnce(refusal('SIZE_MISSING'));
+    vi.mocked(listRecipeIngredients).mockResolvedValue([
+      ingredient('milk', 'Full cream milk', { missingSizes: ['FULL_SIZE'] }),
+    ]);
+    await user.type(amount('Full cream milk', 'Regular'), '0');
+    await user.click(saveButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Not saved. Enter the size of Full cream milk first, or remove it.',
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('link', { name: /Enter its size first/ }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it('asks to remove an item that is a cup or lid now', async () => {
+    const { user } = await show(recipe([ml('cup', 1), ml('milk', 150)]));
+    await user.type(amount('Full cream milk', 'Regular'), '0');
+    await user.click(saveButton());
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Not saved. Cup is a cup or lid now. Remove it.',
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Remove Cup' })).toHaveFocus(),
+    );
+  });
+
+  it('explains why a new size has no column yet', async () => {
+    await show(recipe([ml('milk', 150)]), { newSize: true });
+
+    expect(
+      screen.getByText(
+        'Save the product first, then enter the amounts for the new size.',
+      ),
+    ).toBeVisible();
+  });
+
+  it('never sends an amount in the new unit after the unit changed in another tab', async () => {
+    const { user } = await show(recipe([ml('condensed', 35), ml('milk', 150)]));
+    vi.mocked(listRecipeIngredients).mockResolvedValue([
+      ingredient('milk', 'Full cream milk'),
+      ingredient('condensed', 'Condensed milk', { unit: StockBaseUnit.G }),
+    ]);
+    act(() => void window.dispatchEvent(new Event('focus')));
+
+    await waitFor(() =>
+      expect(
+        amount('Condensed milk', 'Regular', 'g'),
+      ).toHaveAccessibleDescription('It was 35 ml. Enter it in g.'),
+    );
+    // The owner changed nothing.
+    expect(saveButton()).toBeDisabled();
+    await user.type(amount('Condensed milk', 'Regular', 'g'), '40');
+    await user.click(saveButton());
+    await screen.findByText('Recipe saved');
+
+    expect(sent().sizes.map(({ lines }) => lines[0])).toEqual([
+      { inventoryItemId: 'condensed', use: 'AMOUNT', amount: 40, unit: 'G' },
+      { inventoryItemId: 'condensed', use: 'AMOUNT_MISSING' },
+    ]);
+  });
+
+  it('is still not saved after a lost answer when the old amount is typed back', async () => {
+    const onChanged = vi.fn();
+    vi.mocked(saveRecipe).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const { user } = await show(recipe([ml('milk', 150)]), { onChanged });
+    const field = amount('Full cream milk', 'Regular');
+    await user.type(field, '0');
+    await user.click(saveButton());
+    await screen.findByText('We could not confirm the save');
+
+    await user.type(field, '{Backspace}');
+
+    expect(field).toHaveValue('150');
+    expect(onChanged).toHaveBeenLastCalledWith(true);
+    expect(screen.getByText('Not saved yet')).toBeVisible();
+    await user.click(saveButton());
+    await screen.findByText('Recipe saved');
+    expect(onChanged).toHaveBeenLastCalledWith(false);
+  });
+
+  it('builds on its own save when a second answer is lost too', async () => {
+    const { user } = await show(recipe([ml('milk', 150)]));
+    vi.mocked(saveRecipe)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(
+        refusal('ALREADY_SAVED_DIFFERENTLY', 'Saved before', 'save-2'),
+      )
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await user.type(amount('Full cream milk', 'Regular'), '0');
+    await user.click(saveButton());
+    await screen.findByText('We could not confirm the save');
+    vi.mocked(getRecipe).mockResolvedValue(
+      recipe([ml('milk', 1500)], [ml('milk', 150)], {
+        number: 2,
+        saveId: 'save-2',
+      }),
+    );
+    await user.type(amount('Full cream milk', 'Large'), '0');
+    await user.click(saveButton());
+    await screen.findByText('We could not confirm the save');
+    await user.click(saveButton());
+    await screen.findByText('Recipe saved');
+
+    expect(
+      vi.mocked(saveRecipe).mock.calls.map(([, input]) => input.basedOnNumber),
+    ).toEqual([1, 1, 2, 2]);
+    expect(sent(3)).toEqual(sent(2));
   });
 
   it('keeps everything after a lost answer, and sends the same id again', async () => {
@@ -295,7 +572,7 @@ describe('RecipeSection', () => {
     vi.mocked(getRecipe).mockResolvedValue(
       recipe([ml('milk', 180)], undefined, { number: 2 }),
     );
-    await user.click(screen.getByRole('button', { name: 'Load the newest recipe' }));
+    await user.click(screen.getByRole('button', { name: 'Discard my entries and load the newest' }));
 
     await waitFor(() =>
       expect(amount('Full cream milk', 'Regular')).toHaveValue('180'),
@@ -329,10 +606,17 @@ describe('RecipeSection', () => {
     expect(await screen.findByText(/The sizes of this product changed/)).toBeVisible();
     expect(amount('Full cream milk', 'Small')).toHaveValue('');
     expect(amount('Full cream milk', 'Regular')).toHaveValue('1500');
+    await user.click(saveButton());
+    await screen.findByText('Recipe saved');
+    expect(sent(1).sizes.map(({ sizeId }) => sizeId)).toEqual([
+      'regular',
+      'large',
+      'small',
+    ]);
   });
 
   it('leaves out a size that the page just removed', async () => {
-    await show(recipe([ml('milk', 150)]), ['regular']);
+    await show(recipe([ml('milk', 150)]), { removedSizeIds: ['large'] });
 
     expect(screen.queryByText('Large')).not.toBeInTheDocument();
     // With one size, "not used" would only say what Remove says.
@@ -386,15 +670,44 @@ describe('RecipeSection', () => {
       await screen.findByText('Copied 2 ingredients from Mocha. Not saved yet.'),
     ).toBeVisible();
     expect(screen.getByText(/Mocha has no recipe for Large/)).toBeVisible();
+    // A tick would say that it is saved.
+    expect(document.querySelector('.catalog-notice.success')).toBeNull();
     expect(amount('Condensed milk', 'Regular')).toHaveValue('35');
     expect(saveRecipe).not.toHaveBeenCalled();
     expect(saveButton()).toBeEnabled();
   });
 
+  it.each([
+    ['milk', 'Nothing to copy. This drink already has all of it.'],
+    ['old', 'Nothing was copied. Old syrup is inactive, so it was left out.'],
+  ])('says when nothing was copied (%s)', async (itemId, text) => {
+    vi.mocked(listRecipeTasks).mockResolvedValue([
+      {
+        productId: 'mocha',
+        productName: 'Mocha',
+        canCopy: true,
+        noList: false,
+        amountMissing: false,
+      },
+    ]);
+    const { user } = await show(recipe([ml('milk', 150)]));
+    await user.click(screen.getByRole('button', { name: 'Copy from another drink' }));
+    await screen.findByRole('option', { name: 'Mocha' });
+    vi.mocked(getRecipe).mockResolvedValue(recipe([ml(itemId, 200)]));
+    await user.selectOptions(screen.getByLabelText('Drink'), 'mocha');
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+
+    await waitFor(() =>
+      expect(document.querySelector('.recipe-copied')).toHaveTextContent(text),
+    );
+    expect(amount('Full cream milk', 'Regular')).toHaveValue('150');
+    expect(saveButton()).toBeDisabled();
+  });
+
   it('can be loaded again after a failure', async () => {
     vi.mocked(getRecipe).mockRejectedValueOnce(new TypeError('Failed to fetch'));
     const user = userEvent.setup();
-    render(<RecipeSection productId="latte" />);
+    render(section());
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded');
 
     vi.mocked(getRecipe).mockResolvedValue(recipe([ml('milk', 150)]));

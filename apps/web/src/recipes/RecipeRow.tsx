@@ -38,7 +38,7 @@ function AmountCell({
   const note = wrong
     ? RECIPE_AMOUNT_MESSAGE
     : cell.was && isMissing(cell)
-      ? `It was ${cell.was}. Enter it in ${unit}.`
+      ? `It was ${cell.was}.${unit && ` Enter it in ${unit}.`}`
       : '';
 
   return (
@@ -52,13 +52,16 @@ function AmountCell({
           className={`ui-control${isMissing(cell) ? ' is-missing' : ''}`}
           inputMode="decimal"
           autoComplete="off"
+          enterKeyHint="next"
           aria-label={`${item.name}, ${size.name} (${unit})`}
           placeholder={cell.notUsed ? '' : 'Missing'}
           disabled={cell.notUsed}
           aria-invalid={wrong || undefined}
           aria-describedby={note ? `${id}-note` : undefined}
           value={cell.notUsed ? '' : cell.text}
-          onChange={(event) => onChange({ text: event.target.value })}
+          onChange={(event) =>
+            onChange({ text: event.target.value, unit: item.unit })
+          }
         />
         <span aria-hidden="true">{unit}</span>
         {(!onlySize || cell.notUsed) && (

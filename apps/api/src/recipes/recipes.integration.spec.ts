@@ -556,6 +556,24 @@ describeWithDatabase('Drink recipes through the running API', () => {
       });
     });
 
+    it('the same size or ingredient again in upper case', async () => {
+      const lines = [ml(condensedId, 35)];
+      const again = await save(
+        recipe([], [], {
+          sizes: [
+            { sizeId: regularId, lines },
+            { sizeId: largeId, lines },
+            { sizeId: regularId.toUpperCase(), lines },
+          ],
+        }),
+      );
+      expect(again.status).toBe(400);
+      expect(
+        (await refused([ml(condensedId, 35), ml(condensedId.toUpperCase(), 40)]))
+          .status,
+      ).toBe(400);
+    });
+
     it('a save that misses a size, or has the size of another drink', async () => {
       const other = await addDrink(['Regular']);
       const regular = { sizeId: regularId, lines: [ml(condensedId, 35)] };
@@ -670,6 +688,43 @@ describeWithDatabase('Drink recipes through the running API', () => {
       });
 
       expect(await taskOf()).toMatchObject({ amountMissing: true });
+    });
+
+    it('does not ask for the amount of an item that became a cup', async () => {
+      await save(
+        recipe([
+          ml(condensedId, 35),
+          { inventoryItemId: strawId, use: RecipeUse.AMOUNT_MISSING },
+        ]),
+      );
+      expect(await taskOf()).toMatchObject({ amountMissing: true });
+
+      await prisma.productVariant.update({
+        where: { id: regularId },
+        data: { cupInventoryItemId: strawId },
+      });
+
+      expect(await taskOf()).toMatchObject({ amountMissing: false });
+    });
+
+    it('asks for an ingredient that was added while a size was switched off', async () => {
+      await save(recipe([ml(condensedId, 35)]));
+      const setLarge = (active: boolean) =>
+        prisma.productVariant.update({ where: { id: largeId }, data: { active } });
+      await setLarge(false);
+      await save(
+        recipe([], [], {
+          basedOnNumber: 1,
+          sizes: [
+            { sizeId: regularId, lines: [ml(condensedId, 35), ml(milkId, 150)] },
+          ],
+        }),
+      );
+      expect(await taskOf()).toMatchObject({ amountMissing: false });
+
+      await setLarge(true);
+
+      expect(await taskOf()).toMatchObject({ noList: false, amountMissing: true });
     });
 
     it('asks about a new size, and not about one that is switched off', async () => {

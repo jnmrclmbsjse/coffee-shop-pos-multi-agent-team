@@ -15,7 +15,9 @@ import {
 export interface DraftCell {
   text: string;
   notUsed: boolean;
-  /** The saved amount, in a unit that the item no longer has. */
+  /** The unit of `text`. It can differ from the unit that the item has now. */
+  unit?: StockBaseUnit | null;
+  /** The amount in a unit that the item no longer has. */
   was?: string;
 }
 
@@ -61,15 +63,43 @@ function toCell(
   items: RecipeItems,
 ): DraftCell {
   if (lines === null) return EMPTY_CELL;
+  // A size that was switched off can miss an ingredient that came later.
   const line = lines.find(({ inventoryItemId }) => inventoryItemId === itemId);
-  if (!line || line.use === RecipeUse.NOT_USED) {
-    return { text: '', notUsed: true };
+  if (line?.use === RecipeUse.NOT_USED) return { text: '', notUsed: true };
+  if (line?.use !== RecipeUse.AMOUNT) return EMPTY_CELL;
+  return inUnit(
+    {
+      text: String(recipeAmount(line.amountParts)),
+      notUsed: false,
+      unit: line.unit,
+    },
+    items.get(itemId),
+  );
+}
+
+/** 35 ml is not 35 g, so after a change of unit the amount is asked again. */
+function inUnit(cell: DraftCell, item: RecipeIngredient | undefined): DraftCell {
+  if (!item?.unit || cell.text.trim() === '' || cell.unit === item.unit) {
+    return cell;
   }
-  if (line.use !== RecipeUse.AMOUNT) return EMPTY_CELL;
-  const amount = String(recipeAmount(line.amountParts));
-  return line.unit === items.get(itemId)?.unit
-    ? { text: amount, notUsed: false }
-    : { ...EMPTY_CELL, was: `${amount} ${unitWord(line.unit)}` };
+  return {
+    text: '',
+    notUsed: cell.notUsed,
+    was: `${cell.text.trim()} ${unitWord(cell.unit ?? null)}`.trim(),
+  };
+}
+
+/** Call with the stock items each time they were loaded again. */
+export function inUnitsOf(draft: DraftRow[], items: RecipeItems): DraftRow[] {
+  return draft.map((row) => ({
+    itemId: row.itemId,
+    cells: Object.fromEntries(
+      Object.entries(row.cells).map(([sizeId, cell]) => [
+        sizeId,
+        inUnit(cell, items.get(row.itemId)),
+      ]),
+    ),
+  }));
 }
 
 function itemIdsOf(sizes: ProductRecipeSize[], items: RecipeItems): string[] {
@@ -106,7 +136,10 @@ export function draftText(draft: DraftRow[], sizeIds: string[]): string {
 
 export interface CopyResult {
   draft: DraftRow[];
+  /** How many ingredients are new, or have a new amount. */
   copied: number;
+  /** The names of the inactive items that were left out. */
+  inactive: string[];
   /** Sizes of this drink that the other one does not have. */
   unmatchedSizes: string[];
 }
@@ -123,29 +156,31 @@ export function copyInto(
     source.sizes.map((size) => [sameName(size.name), size.lines]),
   );
   const rows = new Map(draft.map((row) => [row.itemId, row]));
-  const itemIds = itemIdsOf(source.sizes, items).filter(
-    (id) => !items.get(id)?.isPackaging,
+  const found = itemIdsOf(source.sizes, items).filter(
+    (id) => items.has(id) && !items.get(id)!.isPackaging,
   );
-  for (const itemId of itemIds) {
-    const row = rows.get(itemId) ?? { itemId, cells: {} };
-    rows.set(itemId, {
-      itemId,
-      cells: Object.fromEntries(
-        sizes.map(({ id, name }) => {
-          const cell = cellOf(row, id);
-          return [
-            id,
-            isMissing(cell)
-              ? toCell(from.get(sameName(name)) ?? null, itemId, items)
-              : cell,
-          ];
-        }),
-      ),
-    });
+  let copied = 0;
+  for (const itemId of found.filter((id) => items.get(id)!.active)) {
+    const row = rows.get(itemId);
+    const cells = Object.fromEntries(
+      sizes.map(({ id, name }) => {
+        const cell = row && cellOf(row, id);
+        if (cell && !isMissing(cell)) return [id, cell];
+        const other = toCell(from.get(sameName(name)) ?? null, itemId, items);
+        return [id, cell && isMissing(other) ? cell : other];
+      }),
+    );
+    const isNew = sizes.some(({ id }) => !row || cells[id] !== cellOf(row, id));
+    if (!isNew) continue;
+    copied += 1;
+    rows.set(itemId, { itemId, cells });
   }
   return {
     draft: [...rows.values()],
-    copied: itemIds.length,
+    copied,
+    inactive: found
+      .filter((id) => !items.get(id)!.active && !rows.has(id))
+      .map((id) => items.get(id)!.name),
     unmatchedSizes: sizes
       .filter(({ name }) => !from.get(sameName(name)))
       .map(({ name }) => name),
@@ -156,7 +191,6 @@ export function copyInto(
 export function toSizes(
   draft: DraftRow[],
   sizeIds: string[],
-  items: RecipeItems,
 ): SaveRecipeInput['sizes'] {
   return sizeIds.map((sizeId) => ({
     sizeId,
@@ -171,7 +205,7 @@ export function toSizes(
         inventoryItemId,
         use: RecipeUse.AMOUNT,
         amount: typedAmount(cell.text)!,
-        unit: items.get(inventoryItemId)!.unit!,
+        unit: cell.unit!,
       };
     }),
   }));

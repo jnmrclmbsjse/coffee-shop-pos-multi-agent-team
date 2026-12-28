@@ -37,7 +37,7 @@ export interface RecipeVersion {
 }
 
 export const RECIPE_AMOUNT_MESSAGE =
-  'Enter a number above zero, with one decimal at most. Example: 35 or 2.5';
+  'Enter a number from 0.1 to 1,000,000, with one decimal at most.';
 
 /** The amount for one drink as parts, or null when it is not a valid amount. */
 export function recipeAmountParts(amount: number): number | null {

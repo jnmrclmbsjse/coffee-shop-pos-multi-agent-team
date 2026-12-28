@@ -144,14 +144,28 @@ export class RecipesService {
 
     return products.map(({ id, name, variants }) => {
       const lists = variants.map((size) => versions.get(size.id)?.[0]?.lines ?? []);
+      // The size of a cup or lid subtracts it, so its amount is not needed.
+      const named = new Set(
+        lists
+          .flat()
+          .map(({ inventoryItemId }) => inventoryItemId)
+          .filter((itemId) => !items.get(itemId)!.isPackaging),
+      );
+      const isMissing = (lines: RecipeLine[], itemId: string) => {
+        const line = lines.find(({ inventoryItemId }) => inventoryItemId === itemId);
+        // A size that was switched off can miss a newer ingredient.
+        if (line === undefined) return lines.length > 0;
+        return (
+          line.use !== RecipeUse.NOT_USED &&
+          usableAmountParts(line, items.get(itemId)!) === null
+        );
+      };
       return {
         productId: id,
         productName: name,
         noList: lists.some((lines) => lines.length === 0),
-        amountMissing: lists.flat().some(
-          (line) =>
-            line.use !== RecipeUse.NOT_USED &&
-            usableAmountParts(line, items.get(line.inventoryItemId)!) === null,
+        amountMissing: lists.some((lines) =>
+          [...named].some((itemId) => isMissing(lines, itemId)),
         ),
         canCopy: lists.some((lines) => lines.length > 0),
       };

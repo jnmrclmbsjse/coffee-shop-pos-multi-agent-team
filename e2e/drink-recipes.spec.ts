@@ -118,7 +118,9 @@ test('the owner saves a recipe, finds it again and copies it to another drink', 
     .getByRole('link', { name: 'Edit' })
     .click();
 
+  await expect(page).toHaveURL(/\/edit\?recipe=no-list#recipe$/);
   await expect(recipe(page)).toContainText('No recipe yet');
+  await expect(recipe(page).getByRole('heading')).toBeInViewport();
   await recipe(page).getByRole('button', { name: 'Add ingredient' }).click();
   const window = page.getByRole('dialog', { name: 'Add ingredients' });
   await window.getByLabel('Search stock items').fill(TAG);
@@ -149,7 +151,14 @@ test('the owner saves a recipe, finds it again and copies it to another drink', 
   await expect(amount(page, CONDENSED, 'Large')).toHaveValue('');
   await expect(amount(page, STRAW, 'Large', 'pc')).toBeDisabled();
 
-  await page.goto('/catalog/products');
+  await amount(page, MILK, 'Large').fill('210');
+  await amount(page, MILK, 'Large').press('Enter');
+  await expect(
+    recipe(page).getByRole('button', { name: 'Save recipe' }),
+  ).toBeFocused();
+  await page.keyboard.press('Enter');
+  await recipe(page).getByRole('link', { name: 'Back to the list' }).click();
+  await expect(page).toHaveURL(/\/catalog\/products\?recipe=no-list$/);
   await page.getByPlaceholder('Search product name').fill(TAG);
   await page.getByRole('button', { name: 'Amount missing 1' }).click();
   await expect(page.getByRole('row', { name: new RegExp(LATTE) })).toBeVisible();
