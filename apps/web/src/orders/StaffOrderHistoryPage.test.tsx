@@ -250,6 +250,16 @@ describe('staff order history page', () => {
       expect(waiting().at(-1)).toBe('?day=day-open&search=Ana+R');
     });
 
+    it('does not bring back a letter that was typed and deleted', async () => {
+      const { showNext } = await openLate('/pos/orders?day=day-open');
+      const box = screen.getByRole('searchbox', { name: 'Customer name' });
+      await userEvent.type(box, 'A{Backspace}');
+      showNext();
+      expect(box).toHaveValue('');
+      showNext();
+      expect(box).toHaveValue('');
+    });
+
     it('shows the text of an address that comes from Back', async () => {
       const { showNext, showOutside } = await openLate('/pos/orders?day=day-open');
       const box = screen.getByRole('searchbox', { name: 'Customer name' });

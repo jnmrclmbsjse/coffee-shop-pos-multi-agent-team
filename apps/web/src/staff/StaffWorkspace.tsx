@@ -10,6 +10,7 @@ import { Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { DayType, type CurrentOpenBusinessDay } from '@coffee-shop/shared';
 import { CashierControl } from '../cashier/CashierControl';
 import { UcmLogo } from '../Logo';
+import { MaybePaidOrdersProvider } from '../orders/MaybePaidOrders';
 import {
   getCurrentBusinessDay,
   refreshCurrentBusinessDay,
@@ -278,12 +279,14 @@ export function StaffWorkspaceLayout() {
         <div
           className={`staff-workspace-content${isFittedWorkspace ? ' is-fitted' : ''}`}
         >
-          {/* Waits for its place in the header, so a title never moves. */}
-          {titleSlot && (
-            <StaffTitleSlotContext.Provider value={titleSlot}>
-              <Outlet />
-            </StaffTitleSlotContext.Provider>
-          )}
+          <MaybePaidOrdersProvider>
+            {/* Waits for its place in the header, so a title never moves. */}
+            {titleSlot && (
+              <StaffTitleSlotContext.Provider value={titleSlot}>
+                <Outlet />
+              </StaffTitleSlotContext.Provider>
+            )}
+          </MaybePaidOrdersProvider>
         </div>
         {menuOpen && (
           <PosMenu
