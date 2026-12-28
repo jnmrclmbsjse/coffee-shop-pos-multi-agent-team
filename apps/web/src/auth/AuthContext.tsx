@@ -13,6 +13,7 @@ import { readSession } from './api';
 import { setUnauthorizedHandler, type SessionEnd } from './session-fetch';
 
 type AuthStatus = 'checking' | 'signedOut' | 'authenticated';
+type SessionCheckState = 'waiting' | 'failed' | 'retrying';
 export type AuthNotice = 'signedOut' | SessionEnd;
 
 export interface AuthNavigationState {
@@ -21,6 +22,9 @@ export interface AuthNavigationState {
 
 interface AuthContextValue {
   status: AuthStatus;
+  /** How the first check goes, while `status` is `checking`. */
+  sessionCheck: SessionCheckState;
+  retrySessionCheck: () => void;
   user: AuthenticatedUser | null;
   notice: AuthNotice | null;
   signedOutPath: string | null;
@@ -45,6 +49,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [notice, setNotice] = useState<AuthNotice | null>(null);
   const [signedOutPath, setSignedOutPath] = useState<string | null>(null);
+  const [sessionCheck, setSessionCheck] = useState<SessionCheckState>('waiting');
+  const [checkVersion, setCheckVersion] = useState(0);
   const statusRef = useRef<AuthStatus>('checking');
   const userRef = useRef<AuthenticatedUser | null>(null);
   const publishLogoutRef = useRef<() => void>(() => undefined);
@@ -118,6 +124,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, [transitionToSignedOut]);
 
+  const retrySessionCheck = useCallback(() => {
+    setSessionCheck('retrying');
+    setCheckVersion((version) => version + 1);
+  }, []);
+
   useEffect(() => {
     let active = true;
     let retryTimer: number | null = null;
@@ -143,6 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // unavailable. A failure must not be reinterpreted as a signed-out
         // response; retry so startup recovers when the API becomes available.
         if (active) {
+          setSessionCheck('failed');
           retryTimer = window.setTimeout(() => {
             void checkInitialSession();
           }, INITIAL_SESSION_RETRY_MS);
@@ -156,7 +168,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       active = false;
       if (retryTimer !== null) window.clearTimeout(retryTimer);
     };
-  }, [setAuthenticated]);
+  }, [checkVersion, setAuthenticated]);
 
   useEffect(() => {
     const channel =
@@ -212,6 +224,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
+      sessionCheck,
+      retrySessionCheck,
       user,
       notice,
       signedOutPath,
@@ -225,6 +239,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       notice,
       consumeNotice,
+      retrySessionCheck,
+      sessionCheck,
       setAuthenticated,
       signedOutPath,
       status,

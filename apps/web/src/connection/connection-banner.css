@@ -1,0 +1,25 @@
+/* Over the page title or a window's title, where there are no buttons. It takes
+   no room, so nothing moves, and taps go through it. */
+.connection-banner {
+  position: fixed;
+  z-index: var(--z-modal);
+  top: var(--space-1);
+  left: 50%;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 160px));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.connection-banner p {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  color: var(--danger);
+  background: var(--danger-surface);
+  box-shadow: 0 2px 5px var(--scrim);
+  font-size: 14px;
+  line-height: 1.35;
+  text-align: center;
+}

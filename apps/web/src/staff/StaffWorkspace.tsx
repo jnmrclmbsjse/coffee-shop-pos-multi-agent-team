@@ -9,6 +9,8 @@ import {
 import { Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { DayType, type CurrentOpenBusinessDay } from '@coffee-shop/shared';
 import { CashierControl } from '../cashier/CashierControl';
+import type { ConnectionNotice } from '../connection/connection-state';
+import { useConnectionWatch } from '../connection/use-connection-watch';
 import { UcmLogo } from '../Logo';
 import {
   getCurrentBusinessDay,
@@ -30,6 +32,12 @@ const NO_OPEN_BUSINESS_DAY: CurrentOpenBusinessDay = {
 };
 
 const DAY_REFRESH_MS = 60_000;
+
+/** Shown in place of the day, so no button moves and none is covered. */
+const CONNECTION_TEXT: Record<NonNullable<ConnectionNotice>, [string, string]> = {
+  noConnection: ['No connection', 'Waiting for a reply'],
+  saveIsWaiting: ['Still saving', 'Do not save again yet'],
+};
 
 interface StaffWorkspaceContextValue {
   businessDay: CurrentOpenBusinessDay | null;
@@ -69,10 +77,12 @@ function dayStatus(
 function BusinessDayContext({
   businessDay,
   loadError,
+  connection,
   onRetry,
 }: {
   businessDay: CurrentOpenBusinessDay | null;
   loadError: boolean;
+  connection: ConnectionNotice;
   onRetry: () => void;
 }) {
   if (loadError) {
@@ -87,6 +97,22 @@ function BusinessDayContext({
           <span>Check the connection, then try again</span>
         </div>
         <Button onClick={onRetry}>Try again</Button>
+      </div>
+    );
+  }
+
+  if (connection) {
+    const [title, text] = CONNECTION_TEXT[connection];
+    return (
+      <div
+        className="staff-workspace-day-context is-connection"
+        aria-label="Business day context"
+        aria-live="polite"
+      >
+        <div>
+          <strong>{title}</strong>
+          <span>{text}</span>
+        </div>
       </div>
     );
   }
@@ -147,6 +173,7 @@ export function useStaffWorkspaceBusinessDay() {
 
 export function StaffWorkspaceLayout() {
   const location = useLocation();
+  const connection = useConnectionWatch();
   const isFittedWorkspace = isCurrentDestination(
     location.pathname,
     '/pos/order',
@@ -198,32 +225,40 @@ export function StaffWorkspaceLayout() {
     };
   }, [loadVersion, startDayRequest]);
 
+  const refreshDay = useCallback(() => {
+    if (document.hidden) return;
+    const isWanted = startDayRequest();
+    void refreshCurrentBusinessDay()
+      .then((day) => {
+        if (!isWanted()) return;
+        setBusinessDayState((current) =>
+          JSON.stringify(current) === JSON.stringify(day) ? current : day,
+        );
+        setLoadError(false);
+      })
+      .catch(() => {
+        // Keep the last good status. The next refresh tries again.
+      });
+  }, [startDayRequest]);
+
   // Another tablet may open or close the day.
   useEffect(() => {
-    let active = true;
-    const refresh = () => {
-      if (document.hidden) return;
-      const isWanted = startDayRequest();
-      void refreshCurrentBusinessDay()
-        .then((day) => {
-          if (!active || !isWanted()) return;
-          setBusinessDayState((current) =>
-            JSON.stringify(current) === JSON.stringify(day) ? current : day,
-          );
-          setLoadError(false);
-        })
-        .catch(() => {
-          // Keep the last good status. The next refresh tries again.
-        });
-    };
-    const timer = window.setInterval(refresh, DAY_REFRESH_MS);
-    document.addEventListener('visibilitychange', refresh);
+    const timer = window.setInterval(refreshDay, DAY_REFRESH_MS);
+    document.addEventListener('visibilitychange', refreshDay);
     return () => {
-      active = false;
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', refresh);
+      document.removeEventListener('visibilitychange', refreshDay);
     };
-  }, [startDayRequest]);
+  }, [refreshDay]);
+
+  // A day that could not load comes back with the connection.
+  const wasOffline = useRef(false);
+  useEffect(() => {
+    if (connection === 'noConnection') wasOffline.current = true;
+    if (connection !== null || !wasOffline.current) return;
+    wasOffline.current = false;
+    if (loadError) refreshDay();
+  }, [connection, loadError, refreshDay]);
 
   // Back and Forward change the screen behind the menu. A filter in the address
   // does not, and a redirect only finishes the move that came before it.
@@ -258,6 +293,7 @@ export function StaffWorkspaceLayout() {
             <BusinessDayContext
               businessDay={businessDay}
               loadError={loadError}
+              connection={connection}
               onRetry={retryBusinessDay}
             />
             <Button

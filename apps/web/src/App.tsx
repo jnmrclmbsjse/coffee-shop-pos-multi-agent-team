@@ -14,6 +14,7 @@ import {
 import { Role } from '@coffee-shop/shared';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AdminLogoutControl } from './auth/LogoutControls';
+import { SessionCheck } from './auth/SessionCheck';
 import { SessionNotice } from './auth/SessionNotice';
 import { login } from './auth/api';
 import { signInErrorMessage } from './auth/sign-in-error';
@@ -26,6 +27,7 @@ import { ProductsPage } from './catalog/ProductsPage';
 import { Icon } from './catalog/components';
 import { InventoryItemEditorPage } from './inventory/InventoryItemEditorPage';
 import { InventoryPage } from './inventory/InventoryPage';
+import { ConnectionBanner } from './connection/ConnectionBanner';
 import { UcmLogo, type UcmLogoSize } from './Logo';
 import {
   ClosingCountPage,
@@ -139,8 +141,7 @@ function SessionLoading() {
   return (
     <main className="session-loading" aria-live="polite">
       <Brand logoSize="hero" />
-      <span className="spinner spinner-dark" aria-hidden="true" />
-      <p>Checking administrator access…</p>
+      <SessionCheck label="Checking administrator access…" />
     </main>
   );
 }
@@ -428,6 +429,7 @@ function AdminLayout() {
 
   return (
     <div className="admin-shell catalog-admin-shell">
+      <ConnectionBanner />
       <aside className="admin-sidebar">
         <Brand logoSize="sidebar" />
         <nav ref={navigationRef} aria-label="Administrator navigation">

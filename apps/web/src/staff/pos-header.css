@@ -70,9 +70,11 @@
 }
 
 .staff-workspace-day-context {
+  min-width: 144px;
   display: flex;
   flex: none;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-3);
   font-size: 14px;
   line-height: 1.25;
@@ -86,6 +88,10 @@
 
 .staff-workspace-day-context span {
   color: var(--muted);
+}
+
+.staff-workspace-day-context.is-connection :is(strong, span) {
+  color: var(--danger);
 }
 
 /* The title is in the header row, so the page starts with its help text. */
@@ -285,6 +291,7 @@
   }
 
   .staff-workspace-day-context {
+    min-width: 0;
     grid-column: 2;
     grid-row: 2;
     align-self: start;
