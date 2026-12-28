@@ -38,6 +38,7 @@ describeWithDatabase('Repeating a save through the running API', () => {
   const mochaId = randomUUID();
   const ledgerId = randomUUID();
   const otherLedgerId = randomUUID();
+  const expenseCategoryIds = [randomUUID(), randomUUID()];
   const usedRequestIds: string[] = [];
   let app: NestExpressApplication;
   let prisma: PrismaService;
@@ -104,6 +105,14 @@ describeWithDatabase('Repeating a save through the running API', () => {
         tradingDayId,
         countedCents: 0,
         countedByStaffMemberId: staffId,
+      })),
+    });
+    await prisma.expenseCategory.createMany({
+      data: expenseCategoryIds.map((id, index) => ({
+        id,
+        name: `Retry ${index} ${tag}`,
+        sortWeight: 1_000,
+        needsStaffName: true,
       })),
     });
     await prisma.category.create({
@@ -182,6 +191,9 @@ describeWithDatabase('Repeating a save through the running API', () => {
     await prisma.productVariant.deleteMany({ where: { productId } });
     await prisma.product.deleteMany({ where: { id: productId } });
     await prisma.category.deleteMany({ where: { id: categoryId } });
+    await prisma.expenseCategory.deleteMany({
+      where: { id: { in: expenseCategoryIds } },
+    });
     const dayIds = [openDayId, ...closedDayIds];
     await prisma.cashCount.deleteMany({
       where: { tradingDayId: { in: dayIds } },
@@ -331,12 +343,16 @@ describeWithDatabase('Repeating a save through the running API', () => {
         kind: 'EXPENSE',
         amountCents: 500,
         description: 'Ice',
-        category: 'Supplies',
+        expenseCategoryId: expenseCategoryIds[0],
+        salaryStaffMemberId: staffId,
         recordedByStaffMemberId: staffId,
       },
       changes: [
-        { category: 'Repairs' },
-        { category: null },
+        { expenseCategoryId: expenseCategoryIds[1] },
+        { expenseCategoryId: null },
+        { salaryStaffMemberId: otherStaffId },
+        { salaryStaffMemberId: null },
+        { description: null },
         { recordedByStaffMemberId: otherStaffId },
       ],
       count: () =>

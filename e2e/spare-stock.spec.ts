@@ -287,6 +287,31 @@ test('the owner enters the size of an item on its page', async ({ page }) => {
   await expect(page.getByLabel('One unopened bottle holds (ml)')).toHaveValue('750');
 });
 
+/** Items of this file and of other specs, for the normal day that is open. */
+function readNeverCountedWithTarget(): string[] {
+  return JSON.parse(
+    runPrisma(`
+      const target = (countMethod, side) => ({
+        countMethod,
+        parLevels: { some: { dayType: 'NORMAL', [side]: { not: null } } },
+      });
+      const items = await prisma.inventoryItem.findMany({
+        where: {
+          active: true,
+          stockCountLines: { none: {} },
+          OR: [
+            target('LEVEL', 'parLevel'),
+            target('QUANTITY', 'parQty'),
+            { buyWhenStorageBelow: { not: null } },
+          ],
+        },
+        select: { name: true },
+      });
+      process.stdout.write(JSON.stringify(items.map(({ name }) => name)));
+    `),
+  ) as string[];
+}
+
 test('30 items are readable, and an empty one is never missing from Buy', async ({
   page,
 }) => {
@@ -296,6 +321,7 @@ test('30 items are readable, and an empty one is never missing from Buy', async 
   const cups = ['PET cup 12oz', 'PET cup 16oz', 'PET cup 22oz', 'Hot cup 8oz',
     'Hot cup 12oz', 'Dome lid', 'Flat lid', 'Hot lid', 'Thin straw', 'Wide straw',
     'Napkin', 'Carry bag', 'Stirrer', 'Cup sleeve', 'Paper bag'];
+  const neverCounted = readNeverCountedWithTarget();
   const lines = JSON.parse(
     runPrisma(`
       const category = await prisma.stockCategory.create({
@@ -353,7 +379,23 @@ test('30 items are readable, and an empty one is never missing from Buy', async 
   await page.goto('/pos/restock');
 
   const links = page.getByRole('navigation', { name: 'Restock lists' }).getByRole('link');
-  await expect(links).toHaveText(['Refill 11', 'Buy 8', 'Cannot tell 7']);
+  // Below their target with some in storage, but nobody entered their size.
+  const withoutSize = syrups.slice(2, 9);
+  await expect(links).toHaveText([
+    'Refill 11',
+    'Buy 8',
+    `Cannot tell ${withoutSize.length + neverCounted.length}`,
+  ]);
+  for (const [title, names] of [
+    ['Size missing', withoutSize],
+    ['Not counted yet', neverCounted],
+  ] as const) {
+    const group = list(page, /^Cannot tell yet/)
+      .getByRole('listitem')
+      .filter({ hasText: `${title} (${names.length}).` });
+    await expect(group).toHaveCount(1);
+    for (const name of names) await expect(group).toContainText(name);
+  }
   for (const link of await links.all()) {
     expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }

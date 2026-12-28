@@ -3,6 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-08-22
 - **Decision owner:** Technical Lead
+- **Amended by:** ADR 0034 (an Advance can have a unique link to a drawer entry)
 - **Supersedes / extends:** Extends ADR 0013 (Compensation context, money rules,
   mutability exception, payslip-as-computation) and ADR 0001 (money in integer
   minor units, append-only convention, bounded contexts). Answers the

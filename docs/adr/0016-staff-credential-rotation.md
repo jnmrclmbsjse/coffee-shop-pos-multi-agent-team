@@ -12,8 +12,8 @@
   credential change does to sessions that are already live.
 
 > **Amended 2026-12-28.** The guard now reads the account on every request
-> (ADR 0011 amendment), but §7 stands: replacing a password or PIN does not end
-> open sessions.
+> (ADR 0011 amendment). ADR 0022 replaces §7: replacing a password or PIN ends
+> the account's open sessions, and a cashier enters the new PIN again.
 >
 > §8 no longer applies. Attempts are counted per account and network address,
 > with an account-wide limit on top. A browser that has signed in to the account

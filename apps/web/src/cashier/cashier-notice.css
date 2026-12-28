@@ -1,0 +1,14 @@
+/* Empty, it stays in the page so that a screen reader reads the text when it
+   appears, but it takes no room. */
+.cashier-notice {
+  position: absolute;
+}
+
+.cashier-notice:not(:empty) {
+  position: static;
+  flex: 0 1 auto;
+  align-self: center;
+  color: var(--danger);
+  font-size: 14px;
+  font-weight: 700;
+}

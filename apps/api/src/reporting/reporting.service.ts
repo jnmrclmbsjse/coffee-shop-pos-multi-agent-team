@@ -38,6 +38,7 @@ import type {
 import {
   OrderStatus as StoredOrderStatus,
   Prisma,
+  SaleKind,
   ServiceType,
   StockCountPhase as PrismaStockCountPhase,
   TradingDayStatus,
@@ -87,6 +88,7 @@ interface ExpenseReportRow {
   category: string | null;
   description: string;
   amountCents: number;
+  salaryStaffName: string | null;
   recordedByName: string | null;
   amended: boolean;
 }
@@ -187,10 +189,18 @@ export class ReportingService {
       };
     }
 
-    const [reconciliation, restock, countNotes] = await Promise.all([
+    const [reconciliation, restock, countNotes, sale] = await Promise.all([
       this.packagingReconciliation.getReportForTradingDay(day),
       this.restockService.getStatusForDay(day),
       this.loadCountNotes(day.businessDate, day.locationId),
+      this.prisma.sale.findFirst({
+        where: {
+          tradingDayId: day.id,
+          kind: SaleKind.PURCHASE,
+          status: StoredOrderStatus.COMPLETED,
+        },
+        select: { id: true },
+      }),
     ]);
     const hasInventoryInformation =
       restock.hasCount ||
@@ -208,6 +218,7 @@ export class ReportingService {
       businessDate,
       locationId: day.locationId,
       hasInventoryInformation,
+      hasSales: sale !== null,
       reconciliation: hasInventoryInformation ? reconciliation : [],
       // Notes are never filtered by hasInventoryInformation: they are the
       // record of what the counter said, and a note on an otherwise empty day
@@ -438,9 +449,13 @@ export class ReportingService {
         day.business_date AS "businessDate",
         day.status AS "dayStatus",
         movement.recorded_at AS "recordedAt",
-        NULLIF(BTRIM(movement.category), '') AS category,
+        COALESCE(
+          movement.expense_category_name_snapshot,
+          NULLIF(BTRIM(movement.category), '')
+        ) AS category,
         movement.description,
         movement.amount_cents AS "amountCents",
+        movement.salary_staff_name_snapshot AS "salaryStaffName",
         movement.recorded_by_name_snapshot AS "recordedByName",
         movement.amends_cash_movement_id IS NOT NULL AS amended
       FROM cash_movements AS movement
@@ -463,6 +478,7 @@ export class ReportingService {
       category: row.category,
       description: row.description,
       amountCents: cents(row.amountCents),
+      salaryStaffName: row.salaryStaffName,
       recordedByName: row.recordedByName,
       amended: row.amended,
     }));

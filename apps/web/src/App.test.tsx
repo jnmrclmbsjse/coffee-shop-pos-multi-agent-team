@@ -257,6 +257,7 @@ describe('administrator authentication routes', () => {
       'Categories',
       'Products',
       'Inventory',
+      'Buy list',
       'Deliveries',
       'Staff',
       'Schedule',
@@ -274,6 +275,7 @@ describe('administrator authentication routes', () => {
       'folder',
       'box',
       'clipboard',
+      'basket',
       'truck',
       'users',
       'calendar',
@@ -1044,6 +1046,43 @@ describe('session logout', () => {
     );
     expect(screen.queryByRole('heading', { name: 'Dashboard' }))
       .not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['at the next action', '/dashboard', '/reporting/dashboard', 'Sign in'],
+    ['when a staff page is reloaded', '/pos', '/auth/session', 'Who’s signing in?'],
+    ['when an admin page is reloaded', '/dashboard', '/auth/session', 'Sign in'],
+  ])('says that the password or PIN was changed, %s', async (_label, page, refused, heading) => {
+    fetchMock.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === refused) {
+        return response(401, { reason: 'CREDENTIALS_CHANGED' });
+      }
+      if (path === '/auth/session') return response(200, { user: adminUser });
+      return response(500);
+    });
+
+    renderAt(page);
+
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Your password or PIN was changed, so you were signed out. Sign in again to continue.',
+    );
+  });
+
+  it('says that the password or PIN was changed when a till wakes up', async () => {
+    fetchMock
+      .mockResolvedValueOnce(response(200, { user: adminUser }))
+      .mockResolvedValueOnce(response(401, { reason: 'CREDENTIALS_CHANGED' }));
+    renderAt('/admin-placeholder');
+    await screen.findByRole('heading', { name: 'Administrator workspace' });
+
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+
+    await screen.findByRole('heading', { name: 'Sign in' });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Your password or PIN was changed',
+    );
   });
 
   it.each([

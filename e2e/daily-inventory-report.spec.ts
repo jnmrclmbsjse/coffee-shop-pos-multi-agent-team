@@ -1039,7 +1039,7 @@ test('a day where nothing needs restocking says so, and reads differently from a
   const barren = businessDate(9);
   openReportDay({ businessDate: barren, openedByStaffMemberId: staff.id });
   await selectDate(page, barren);
-  await expect(page.getByText('Nothing reportable for this opened day')).toBeVisible();
+  await expect(page.getByText('Nothing was counted or sold on this day')).toBeVisible();
   await expect(page.getByText('Nothing needs restocking')).toHaveCount(0);
 });
 
