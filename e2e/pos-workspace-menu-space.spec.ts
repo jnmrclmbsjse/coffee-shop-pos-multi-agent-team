@@ -80,7 +80,8 @@ const FLOW_SCREENS: ScreenUnderTest[] = [
   {
     name: 'Order History',
     path: '/pos/orders',
-    ready: (page) => page.locator('.staff-order-filters'),
+    // The orders load after the filters, and make the page much longer.
+    ready: (page) => page.locator('.staff-order-card-head').first(),
   },
   {
     name: 'Stock Counts',
@@ -165,7 +166,18 @@ async function signInAsStaff(page: Page): Promise<void> {
 
 async function gotoScreen(page: Page, screen: ScreenUnderTest): Promise<void> {
   await page.goto(screen.path);
+  await waitUntilLoaded(page, screen);
+}
+
+async function waitUntilLoaded(
+  page: Page,
+  screen: ScreenUnderTest,
+): Promise<void> {
   await expect(screen.ready(page)).toBeVisible();
+  // The header is higher once it shows the date of the business day.
+  await expect(page.locator('.staff-workspace-day-context')).not.toContainText(
+    'Checking business day',
+  );
   await settle(page);
 }
 
@@ -854,8 +866,7 @@ test.describe('A saved hidden preference at 1440x900', () => {
       // Save the preference and come back cold. No second toggle is performed.
       await setMenu(page, false);
       await page.reload();
-      await expect(screen.ready(page)).toBeVisible();
-      await settle(page);
+      await waitUntilLoaded(page, screen);
 
       await expect(menuToggle(page)).toHaveAttribute('aria-expanded', 'false');
       await expect(workspaceChrome(page)).toBeHidden();
