@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  BUSINESS_DATE_OUT_OF_RANGE,
   cents,
   CloseRefusal,
   DayType,
@@ -105,6 +106,15 @@ function apiMessages(error: unknown, fallback: string): string[] {
     return error.messages;
   }
   return [fallback];
+}
+
+/** How many days back a missed day can be opened. The server decides. */
+const MISSED_DAY_LIMIT = 7;
+
+function missedDayLimits(today: string) {
+  const earliest = new Date(`${today}T00:00:00Z`);
+  earliest.setUTCDate(earliest.getUTCDate() - MISSED_DAY_LIMIT);
+  return { earliest: earliest.toISOString().slice(0, 10), latest: today };
 }
 
 function isValidBusinessDate(value: string): boolean {
@@ -248,13 +258,22 @@ export function OpenBusinessDayPage() {
   const [loadMessages, setLoadMessages] = useState<string[]>([]);
   const [chosenDate, setChosenDate] = useState<string | null>(null);
   // Read on every render, so filling in the form updates a date left from yesterday.
-  const businessDate = chosenDate ?? shopDate();
+  const today = shopDate();
+  const businessDate = chosenDate ?? today;
+  /** From a refusal, when the clock of this device was wrong. */
+  const [serverLimits, setServerLimits] =
+    useState<ReturnType<typeof missedDayLimits> | null>(null);
+  const dateLimits = serverLimits ?? missedDayLimits(today);
+  const isMissedDay =
+    businessDate !== dateLimits.latest && isValidBusinessDate(businessDate);
   const [dayType, setDayType] = useState<DayType | ''>('');
   const [openingFloat, setOpeningFloat] = useState('');
   const [openedBy, setOpenedBy] = useState('');
   const [fieldErrors, setFieldErrors] = useState<OpenFieldErrors>({});
   const [formMessages, setFormMessages] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const dateRef = useRef<HTMLInputElement>(null);
+  const dateWasRefusedRef = useRef(false);
   const signedInStaffMemberId = useSignedInStaffMemberId();
 
   useEffect(() => {
@@ -292,6 +311,13 @@ export function OpenBusinessDayPage() {
       cancelled = true;
     };
   }, [loadVersion, setBusinessDay, signedInStaffMemberId]);
+
+  // The field takes focus only after the save has ended.
+  useEffect(() => {
+    if (isSubmitting || !dateWasRefusedRef.current) return;
+    dateWasRefusedRef.current = false;
+    dateRef.current?.focus();
+  }, [isSubmitting]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -331,7 +357,10 @@ export function OpenBusinessDayPage() {
     setIsSubmitting(true);
     try {
       const openedDay = await openBusinessDay({
-        businessDate,
+        // Left out, the server uses its own date, which is always right.
+        ...(chosenDate === null || chosenDate === today
+          ? {}
+          : { businessDate: chosenDate }),
         dayType,
         openingFloatCents: parsedFloat,
         openedByStaffMemberId: openedBy,
@@ -339,12 +368,43 @@ export function OpenBusinessDayPage() {
       setDay(openedDay);
       setBusinessDay(openedDay);
     } catch (error) {
-      setFormMessages(
-        apiMessages(error, 'The business day could not be opened. Try again.'),
-      );
+      await showWhyNotOpened(error);
     } finally {
       setIsSubmitting(false);
     }
+  }
+
+  async function showWhyNotOpened(error: unknown) {
+    const { code, details, messages, status } =
+      error instanceof TradingDayApiError
+        ? error
+        : new TradingDayApiError(0, []);
+    if (code === BUSINESS_DATE_OUT_OF_RANGE) {
+      setServerLimits({
+        earliest: String(details.earliestDate),
+        latest: String(details.latestDate),
+      });
+      setFieldErrors({ businessDate: messages[0] });
+      dateWasRefusedRef.current = true;
+      return;
+    }
+    const isUnsure = gotNoAnswer(error);
+    if (isUnsure || status === 409) {
+      // This try, or another till, may have opened the day.
+      const current = await getCurrentBusinessDay().catch(() => null);
+      if (current?.isOpen) {
+        setDay(current);
+        setBusinessDay(current);
+        return;
+      }
+    }
+    setFormMessages(
+      isUnsure
+        ? [
+            'We could not confirm that the day was opened. Tap Open day again: it will not be opened twice.',
+          ]
+        : apiMessages(error, 'The business day could not be opened. Try again.'),
+    );
   }
 
   return (
@@ -375,12 +435,24 @@ export function OpenBusinessDayPage() {
               label="Business date"
               required
               error={fieldErrors.businessDate}
+              help={
+                isMissedDay && (
+                  <span className="open-day-missed" role="status">
+                    This is not today. Orders and cash go into{' '}
+                    {formatFullDate(businessDate)}. Use an earlier date only for
+                    a day you missed.
+                  </span>
+                )
+              }
             >
               {(control) => (
                 <input
                   {...control}
+                  ref={dateRef}
                   name="businessDate"
                   type="date"
+                  min={dateLimits.earliest}
+                  max={dateLimits.latest}
                   required
                   value={businessDate}
                   disabled={isSubmitting}

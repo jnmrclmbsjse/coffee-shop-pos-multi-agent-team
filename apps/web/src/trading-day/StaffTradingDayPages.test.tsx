@@ -340,6 +340,101 @@ describe('staff business-day pages', () => {
     ).toBeInTheDocument();
   });
 
+  describe('the business date', () => {
+    const openedWith = () =>
+      fetchMock.mock.calls
+        .filter(([, init]) => init?.method === 'POST')
+        .map(([, init]) => JSON.parse(String(init?.body)));
+
+    /** 28 December in the shop. `opened` answers POST /trading-day/open. */
+    async function fillIn(
+      opened: () => Response,
+      currentAfter: CurrentOpenBusinessDay = noOpenDay,
+    ) {
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-28T02:00:00Z') });
+      fetchMock.mockImplementation(async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (path === '/trading-day/current') {
+          return response(200, openedWith().length ? currentAfter : noOpenDay);
+        }
+        if (path === '/inventory/counts/staff') return response(200, activeStaff);
+        if (init?.method === 'POST') return opened();
+        return response(500);
+      });
+      const user = userEvent.setup();
+      renderOpenPage(activeStaff[0]!.id);
+      await user.click(await screen.findByRole('radio', { name: 'Normal day' }));
+      await user.type(screen.getByLabelText('Opening cash float *'), '500');
+      return user;
+    }
+    const chooseDate = (value: string) =>
+      fireEvent.change(screen.getByLabelText('Business date *'), { target: { value } });
+    const tapOpen = (user: ReturnType<typeof userEvent.setup>) =>
+      user.click(screen.getByRole('button', { name: 'Open day' }));
+
+    it('OpenDay_WithTheDateLeftAlone_LetsTheServerChooseIt', async () => {
+      const user = await fillIn(() => response(201, openDay));
+      expect(screen.queryByText(/This is not today/)).not.toBeInTheDocument();
+      await tapOpen(user);
+      await screen.findByText('Day open');
+      expect(openedWith()).toHaveLength(1);
+      expect(openedWith()[0]).not.toHaveProperty('businessDate');
+    });
+
+    it('OpenDay_ForAMissedDay_WarnsAndSendsIt', async () => {
+      const user = await fillIn(() => response(201, openDay));
+      const date = screen.getByLabelText('Business date *');
+      expect(date).toHaveAttribute('min', '2026-12-21');
+      expect(date).toHaveAttribute('max', '2026-12-28');
+      chooseDate('2026-12-21');
+      expect(date).toHaveAccessibleDescription(
+        'This is not today. Orders and cash go into Monday, 21 December 2026. Use an earlier date only for a day you missed.',
+      );
+      await tapOpen(user);
+      expect(openedWith()[0]).toHaveProperty('businessDate', '2026-12-21');
+    });
+
+    it('OpenDay_OutOfRange_TakesTheLimitsOfTheServer', async () => {
+      const message = 'Choose a business date from 22 Dec 2026 to today, 29 Dec 2026.';
+      const user = await fillIn(() =>
+        response(400, {
+          code: 'BUSINESS_DATE_OUT_OF_RANGE',
+          message,
+          earliestDate: '2026-12-22',
+          latestDate: '2026-12-29',
+        }),
+      );
+      chooseDate('2026-12-21');
+      await tapOpen(user);
+      const date = screen.getByLabelText('Business date *');
+      expect(await screen.findByText(message)).toHaveAttribute('id', 'businessDate-error');
+      expect(date).toHaveFocus();
+      expect(date).toHaveAttribute('min', '2026-12-22');
+      expect(date).toHaveAttribute('max', '2026-12-29');
+    });
+
+    it('OpenDay_WithALostReply_ShowsTheDayThatWasOpened', async () => {
+      const lost = () => {
+        throw new TypeError('Failed to fetch');
+      };
+      const user = await fillIn(lost, openDay);
+      await tapOpen(user);
+      expect(await screen.findByText('Day open')).toBeInTheDocument();
+      expect(openedWith()).toHaveLength(1);
+    });
+
+    it('OpenDay_WithALostReplyAndNoDay_SaysToTapAgain', async () => {
+      const lost = () => {
+        throw new TypeError('Failed to fetch');
+      };
+      const user = await fillIn(lost);
+      await tapOpen(user);
+      expect(
+        await screen.findByText(/Tap Open day again: it will not be opened twice/),
+      ).toBeInTheDocument();
+    });
+  });
+
   it('shows all open-day summary fields and no opening control when a day is open', async () => {
     fetchMock.mockResolvedValueOnce(response(200, openDay));
 
