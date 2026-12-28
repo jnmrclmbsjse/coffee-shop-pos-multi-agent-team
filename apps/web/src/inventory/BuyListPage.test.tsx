@@ -123,6 +123,21 @@ describe('Buy list', () => {
     expect(unknown).toHaveTextContent('Count storage for these: Lids');
   });
 
+  it('has no jump buttons when there is only one part', async () => {
+    reply(
+      answer([
+        row('Straws', {
+          buy: { quantity: 2, unit: 'PACK', status: 'LOW' },
+          buyReason: 'BELOW_TARGET',
+        }),
+      ]),
+    );
+    open();
+
+    expect(await section(/^Buy/)).toHaveTextContent('Buy 2 packs');
+    expect(screen.queryByRole('navigation')).toBeNull();
+  });
+
   it('draws every level, also when this browser shows words to staff', async () => {
     window.localStorage.clear();
     const buy = { quantity: 1, unit: 'ITEM', status: 'LOW' } as const;

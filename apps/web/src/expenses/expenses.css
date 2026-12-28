@@ -282,10 +282,6 @@
 }
 
 @media (max-width: 760px) {
-  .expense-buttons-open {
-    margin-top: var(--space-3);
-  }
-
   .expense-amount-row {
     grid-template-columns: minmax(0, 1fr) auto;
     padding-bottom: var(--space-3);
