@@ -60,13 +60,9 @@ const CASH_BALANCED = '1000';
 const CASH_OVER = '1005';
 const CASH_SHORT = '995';
 
-/**
- * The message the stubbed failure returns. The screen surfaces the API's own
- * message when it has one (`apiMessages`), so asserting a distinctive string
- * proves the existing close error is what the staff member sees — a generic
- * fallback assertion would also pass if the message were dropped.
- */
-const CLOSE_FAILURE_MESSAGE = 'The close could not be recorded right now.';
+/** After a server error nobody knows whether the day was closed. */
+const CLOSE_NOT_CONFIRMED =
+  'We could not confirm that the business day was closed.';
 
 const ITEM_KEYS = ['Cup', 'Lid', 'Steady', 'SpareA', 'SpareB', 'SpareC'];
 
@@ -705,7 +701,7 @@ test('a failed close leaves the day open with the error and the entered values, 
       await route.fulfill({
         status: 500,
         contentType: 'application/json',
-        body: JSON.stringify({ message: CLOSE_FAILURE_MESSAGE }),
+        body: JSON.stringify({ message: 'Internal server error' }),
       });
       return;
     }
@@ -720,7 +716,7 @@ test('a failed close leaves the day open with the error and the entered values, 
   // nothing entered is lost.
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.locator('.staff-close-day-form')).toContainText(
-    CLOSE_FAILURE_MESSAGE,
+    CLOSE_NOT_CONFIRMED,
   );
   expectStillOpen(14);
   await expect(actualCashInput(page)).toHaveValue(CASH_SHORT);
