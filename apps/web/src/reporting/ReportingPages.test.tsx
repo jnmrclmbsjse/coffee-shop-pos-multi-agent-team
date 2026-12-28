@@ -217,6 +217,7 @@ describe('reporting pages', () => {
       'href',
       '/reports?from=2026-07-25&to=2026-07-25#daily-reconciliation',
     );
+    expect(screen.getByText(/Business date/)).toHaveTextContent(/Jul Reopened 2 times$/);
   });
 
   it('SalesTrend_WithTwoDaysOnOneDate_ShowsBoth', async () => {

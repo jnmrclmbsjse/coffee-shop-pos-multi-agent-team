@@ -362,7 +362,7 @@ export function DashboardPage() {
               summary && (
                 <>
                   <StatusBadge status={summary.status} /> Business date{' '}
-                  <strong>{formatDayNear(summary.date, today)}</strong>
+                  <strong>{formatDayNear(summary.date, today)}</strong>{' '}
                   {summary.timesReopened > 0 && (
                     <Link
                       className="dashboard-reopened"

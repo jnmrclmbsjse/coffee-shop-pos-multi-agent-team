@@ -382,15 +382,22 @@ for (const [held, viewport] of [
         if (ids.length === 1) await route.abort('connectionreset');
         else await route.fulfill({ response });
       });
+      // The page cannot look for the entry in the list either.
+      let isOffline = false;
+      await page.route('**/trading-day/current/cash-movements', (route) =>
+        isOffline ? route.abort('connectionreset') : route.continue(),
+      );
       await signInAsStaff(page);
       await moveOnToToday(page);
       await typeCashEntry(page);
       const record = page.getByRole('button', { name: 'Record entry' });
+      isOffline = true;
       await record.tap();
       await expect(
         page.getByText(/^We could not confirm that this was saved/),
       ).toBeVisible();
 
+      isOffline = false;
       await goBackToYesterday(page, browser);
       await record.tap();
       await expect(

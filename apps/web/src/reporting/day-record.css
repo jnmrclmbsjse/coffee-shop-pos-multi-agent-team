@@ -25,6 +25,5 @@
   min-height: 44px;
   display: inline-flex;
   align-items: center;
-  color: var(--warn-ink);
   font-weight: 650;
 }
