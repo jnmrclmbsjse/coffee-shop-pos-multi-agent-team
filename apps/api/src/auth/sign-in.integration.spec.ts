@@ -1,7 +1,10 @@
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
+import { text } from 'node:stream/consumers';
+import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Role } from '@prisma/client';
@@ -121,26 +124,99 @@ describeWithDatabase('Signing in through the running API', () => {
       .find((cookie) => cookie.startsWith(`${name}=`))!;
   }
 
-  function runScript(
+  /** Must not block: the API under test runs in this process. */
+  async function runScript(
     script: string,
     { args = [] as string[], input = '', env = {} as NodeJS.ProcessEnv } = {},
   ) {
-    return spawnSync(
+    const child = spawn(
       process.execPath,
       ['-r', 'ts-node/register', script, ...args],
       {
         cwd: resolve(__dirname, '../..'),
-        encoding: 'utf8',
-        input,
         env: { ...process.env, DATABASE_URL: testDatabaseUrl, ...env },
       },
     );
+    child.stdin.end(input);
+    const [stdout, stderr, [status]] = await Promise.all([
+      text(child.stdout),
+      text(child.stderr),
+      once(child, 'close') as Promise<[number | null]>,
+    ]);
+    return { status, stdout, stderr };
   }
 
   function sessionStatus(cookie: string): Promise<number> {
     return fetch(`${url}/auth/session`, { headers: { cookie } }).then(
       (response) => response.status,
     );
+  }
+
+  async function signInStaff(
+    user: { username: string },
+    deviceId: string,
+    password = PASSWORD,
+  ): Promise<string> {
+    const response = await send('/auth/staff/login', {
+      username: user.username,
+      password,
+      deviceId,
+    });
+    expect(response.status).toBe(201);
+    return cookieFrom(response);
+  }
+
+  async function signInAdmin(user: { username: string }): Promise<string> {
+    const response = await send('/auth/login', {
+      username: user.username,
+      password: PASSWORD,
+    });
+    expect(response.status).toBe(201);
+    return cookieFrom(response);
+  }
+
+  async function replaceCredentials(
+    adminCookie: string,
+    user: { staffMember: { id: string } | null },
+    change: { password?: string; pin?: string },
+  ): Promise<void> {
+    const response = await send(
+      `/staff/${user.staffMember!.id}/account/credentials`,
+      change,
+      { method: 'PATCH', headers: { cookie: adminCookie } },
+    );
+    expect(response.status).toBe(200);
+  }
+
+  async function activeCashierId(
+    cookie: string,
+    deviceId: string,
+  ): Promise<string | null> {
+    const response = await fetch(
+      `${url}/sales/active-cashier?deviceId=${deviceId}`,
+      { headers: { cookie } },
+    );
+    expect(response.status).toBe(200);
+    const { cashier } = (await response.json()) as {
+      cashier: { id: string } | null;
+    };
+    return cashier?.id ?? null;
+  }
+
+  /** What a till holds that signed in before tokens carried the mark. */
+  function olderCookie(
+    user: { id: string; username: string; role: Role },
+    signedInAt = new Date(),
+  ): Promise<string> {
+    return app
+      .get(JwtService, { strict: false })
+      .signAsync({
+        sub: user.id,
+        username: user.username,
+        role: user.role,
+        iat: Math.floor(signedInAt.getTime() / 1000),
+      })
+      .then((token) => `ucm_admin_session=${token}`);
   }
 
   it('stops an inactive person signing in and ends their open session', async () => {
@@ -179,6 +255,97 @@ describeWithDatabase('Signing in through the running API', () => {
       data: { role: Role.STAFF },
     });
     expect(await sessionStatus(cookie)).toBe(401);
+  });
+
+  it.each<[string, { password?: string; pin?: string }]>([
+    ['password', { password: 'another password' }],
+    ['PIN', { pin: '7305' }],
+  ])(
+    'signs out every till of an account whose %s is replaced, and nobody else',
+    async (kind, change) => {
+      const name = kind.toLowerCase();
+      const manager = await signInAdmin(await account(Role.ADMIN, `boss_${name}`));
+      const user = await account(Role.STAFF, `changed_${name}`);
+      const tills = [await signInStaff(user, 'one'), await signInStaff(user, 'two')];
+      const colleague = await signInStaff(
+        await account(Role.STAFF, `colleague_${name}`),
+        'three',
+      );
+
+      await replaceCredentials(manager, user, change);
+
+      for (const cookie of tills) {
+        const ended = await fetch(`${url}/auth/session`, { headers: { cookie } });
+        expect(ended.status).toBe(401);
+        expect(await ended.json()).toMatchObject({
+          statusCode: 401,
+          reason: 'CREDENTIALS_CHANGED',
+        });
+      }
+      expect(await sessionStatus(manager)).toBe(200);
+      expect(await sessionStatus(colleague)).toBe(200);
+      expect(
+        await sessionStatus(await signInStaff(user, 'one', change.password)),
+      ).toBe(200);
+    },
+  );
+
+  it('keeps an older session until the password or PIN is replaced', async () => {
+    const manager = await signInAdmin(await account(Role.ADMIN, 'older_boss'));
+    const user = await account(Role.STAFF, 'older');
+    const cookie = await olderCookie(user);
+    expect(await sessionStatus(cookie)).toBe(200);
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { updatedAt: new Date(Date.now() - 60_000) },
+    });
+    const longOpen = await olderCookie(user, new Date(Date.now() - 30_000));
+    expect(await sessionStatus(longOpen)).toBe(200);
+    await replaceCredentials(manager, user, { pin: '7305' });
+    expect(await sessionStatus(longOpen)).toBe(401);
+  });
+
+  it('asks a chosen cashier for the new PIN, without signing the till out', async () => {
+    const manager = await signInAdmin(await account(Role.ADMIN, 'cashier_boss'));
+    const till = await signInStaff(await account(Role.STAFF, 'host'), 'shared');
+    const cashier = await account(Role.STAFF, 'cashier');
+    const cashierId = cashier.staffMember!.id;
+    const choose = (pin: string) =>
+      send(
+        '/sales/active-cashier',
+        { deviceId: 'shared', staffMemberId: cashierId, pin },
+        { headers: { cookie: till } },
+      ).then((response) => response.status);
+
+    expect(await choose(PIN)).toBe(201);
+    await replaceCredentials(manager, cashier, { password: 'another password' });
+    expect(await activeCashierId(till, 'shared')).toBe(cashierId);
+
+    await replaceCredentials(manager, cashier, { pin: '7305' });
+    expect(await activeCashierId(till, 'shared')).toBeNull();
+    expect(await choose(PIN)).toBe(401);
+    expect(await activeCashierId(till, 'shared')).toBeNull();
+    expect(await choose('7305')).toBe(201);
+    expect(await activeCashierId(till, 'shared')).toBe(cashierId);
+  });
+
+  it('keeps a cashier chosen before the PIN was recorded, until it is replaced', async () => {
+    const manager = await signInAdmin(await account(Role.ADMIN, 'early_boss'));
+    const host = await account(Role.STAFF, 'early_host');
+    const till = await signInStaff(host, 'early');
+    const cashier = await account(Role.STAFF, 'early_cashier');
+    await prisma.cashierSelection.create({
+      data: {
+        deviceId: 'early',
+        staffMemberId: cashier.staffMember!.id,
+        selectedByUserId: host.id,
+      },
+    });
+    expect(await activeCashierId(till, 'early')).toBe(cashier.staffMember!.id);
+
+    await replaceCredentials(manager, cashier, { pin: '7305' });
+    expect(await activeCashierId(till, 'early')).toBeNull();
   });
 
   it('matches usernames without case but takes % and _ literally', async () => {
@@ -316,7 +483,7 @@ describeWithDatabase('Signing in through the running API', () => {
 
   it('refuses to seed a live shop that already has accounts', async () => {
     const user = await account(Role.ADMIN, 'live');
-    const seed = runScript('prisma/seed.ts', {
+    const seed = await runScript('prisma/seed.ts', {
       env: {
         NODE_ENV: 'production',
         SEED_ADMIN_USERNAME: user.username,
@@ -337,7 +504,7 @@ describeWithDatabase('Signing in through the running API', () => {
   }, 60_000);
 
   it('leaves nothing behind when seeding fails halfway', async () => {
-    const seed = runScript('prisma/seed.ts', {
+    const seed = await runScript('prisma/seed.ts', {
       env: {
         SEED_ADMIN_USERNAME: `halfway_${tag}`,
         SEED_ADMIN_DISPLAY_NAME: 'Halfway',
@@ -360,6 +527,7 @@ describeWithDatabase('Signing in through the running API', () => {
   it('replaces a lost administrator password from the server', async () => {
     const admin = await account(Role.ADMIN, 'lost');
     const staff = await account(Role.STAFF, 'notadmin');
+    const otherAdmin = await signInAdmin(await account(Role.ADMIN, 'untouched'));
     const reset = (username: string, password: string) =>
       runScript('src/reset-admin-password.ts', {
         args: [username],
@@ -368,21 +536,24 @@ describeWithDatabase('Signing in through the running API', () => {
     const signIn = (password: string) =>
       send('/auth/login', { username: admin.username, password });
 
-    const short = reset(admin.username, 'too short');
+    const short = await reset(admin.username, 'too short');
     expect(short.status).toBe(1);
     expect(short.stderr).toContain('at least 12 characters');
     for (const username of [`nobody_${tag}`, staff.username]) {
-      const unknown = reset(username, 'a brand new password');
+      const unknown = await reset(username, 'a brand new password');
       expect(unknown.status).toBe(1);
       expect(unknown.stderr).toContain('There is no administrator');
     }
-    expect((await signIn(PASSWORD)).status).toBe(201);
+    const beforeReset = await signIn(PASSWORD);
+    expect(beforeReset.status).toBe(201);
 
-    const replaced = reset(admin.username.toUpperCase(), 'a brand new password\n');
+    const replaced = await reset(admin.username.toUpperCase(), 'a brand new password\n');
     expect(replaced.stderr).toBe('');
     expect(replaced.status).toBe(0);
     expect(replaced.stdout).not.toContain('a brand new password');
 
+    expect(await sessionStatus(cookieFrom(beforeReset))).toBe(401);
+    expect(await sessionStatus(otherAdmin)).toBe(200);
     expect((await signIn(PASSWORD)).status).toBe(401);
     expect((await signIn('a brand new password')).status).toBe(201);
     expect(

@@ -10,6 +10,9 @@
   adjacent question ADR 0002 did not answer: how a PIN authorizes something
   *inside* an existing session rather than starting one.
 
+> **Amended 2026-12-28.** A selection ends when the person's PIN is replaced or
+> first set (ADR 0022).
+
 ---
 
 ## Context

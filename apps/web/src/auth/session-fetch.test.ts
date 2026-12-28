@@ -25,7 +25,7 @@ describe('sessionFetch', () => {
       'http://localhost:3000/catalog/products',
       expect.objectContaining({ method: 'GET', credentials: 'include' }),
     );
-    expect(onUnauthorized).toHaveBeenCalledOnce();
+    expect(onUnauthorized).toHaveBeenCalledExactlyOnceWith('sessionEnded');
   });
 
   it('allows authentication endpoints to keep 401 handling local', async () => {
@@ -41,4 +41,25 @@ describe('sessionFetch', () => {
 
     expect(onUnauthorized).not.toHaveBeenCalled();
   });
+
+  it.each([undefined, { handleUnauthorized: false }])(
+    'reports a replaced password or PIN from every request (%o)',
+    async (options) => {
+      const onUnauthorized = vi.fn();
+      setUnauthorizedHandler(onUnauthorized);
+      fetchMock.mockResolvedValue(
+        Response.json(
+          { message: 'Sign in again.', reason: 'CREDENTIALS_CHANGED' },
+          { status: 401 },
+        ),
+      );
+
+      const response = await sessionFetch('/sales/active-cashier', {}, options);
+
+      expect(onUnauthorized).toHaveBeenCalledExactlyOnceWith('credentialsChanged');
+      await expect(response.json()).resolves.toMatchObject({
+        message: 'Sign in again.',
+      });
+    },
+  );
 });

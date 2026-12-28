@@ -857,6 +857,7 @@ model CashierSelection {
   staffMemberId    String?      @map("staff_member_id") @db.Uuid
   selectedByUserId String       @map("selected_by_user_id") @db.Uuid
   selectedAt       DateTime     @default(now()) @map("selected_at")
+  pinMark          String?      @map("pin_mark")
   location         Location?    @relation(fields: [locationId], references: [id], onDelete: Restrict)
   staffMember      StaffMember? @relation(fields: [staffMemberId], references: [id], onDelete: Restrict)
   selectedByUser   User         @relation("CashierSelectionSelectedBy", fields: [selectedByUserId], references: [id], onDelete: Restrict)

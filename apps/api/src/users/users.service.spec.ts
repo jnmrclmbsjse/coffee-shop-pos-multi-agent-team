@@ -5,6 +5,7 @@ import {
 import { Role } from '@coffee-shop/shared';
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { credentialsMark } from '../auth/credentials-mark';
 import { UsersService } from './users.service';
 
 describe('UsersService', () => {
@@ -112,6 +113,42 @@ describe('UsersService', () => {
 
     return { prisma, transaction };
   }
+
+  const signedInAt = 1_798_448_400;
+  const hashes = { passwordHash: 'password-hash', pinHash: 'pin-hash' };
+  it.each([
+    ['with the current mark', credentialsMark(hashes), 60, {}, 'allowed'],
+    ['with the mark of an older password', credentialsMark({ ...hashes, passwordHash: 'old' }), -60, {}, 'credentialsChanged'],
+    ['with the mark of an older PIN', credentialsMark({ ...hashes, pinHash: 'old' }), -60, {}, 'credentialsChanged'],
+    ['without a mark, from before the last change', undefined, 60, {}, 'credentialsChanged'],
+    ['without a mark, in the second of the last change', undefined, 0.9, {}, 'allowed'],
+    ['without a mark, from after the last change', undefined, -60, {}, 'allowed'],
+    ['of an inactive account', credentialsMark(hashes), -60, { isActive: false }, 'ended'],
+    ['of an account with another role', credentialsMark(hashes), -60, { role: Role.ADMIN }, 'ended'],
+    ['of an inactive person', credentialsMark(hashes), -60, { staffMember: { isActive: false } }, 'ended'],
+  ])('judges a session %s', async (_case, credentials, changedAfter, account, state) => {
+    const findUnique = jest.fn().mockResolvedValue({
+      ...hashes,
+      isActive: true,
+      role: Role.STAFF,
+      staffMember: null,
+      updatedAt: new Date((signedInAt + changedAfter) * 1000),
+      ...account,
+    });
+    const service = new UsersService({
+      user: { findUnique },
+    } as unknown as PrismaService);
+
+    await expect(
+      service.sessionState({
+        sub: 'user-id',
+        username: 'staff',
+        role: Role.STAFF,
+        iat: signedInAt,
+        credentials,
+      }),
+    ).resolves.toBe(state);
+  });
 
   it('looks up a trimmed username without regard to case', async () => {
     const findFirst = jest.fn().mockResolvedValue(null);
