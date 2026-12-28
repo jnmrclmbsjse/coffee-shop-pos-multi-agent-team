@@ -469,7 +469,7 @@ describe('Order History pages', () => {
     await voidAndCancel();
     expect(
       await screen.findByText(
-        'Order #3 may already be void. Check its status on this page. If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.',
+        'Order #3 of Tue 28 Jul may already be void. Check its status on this page. If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.',
       ),
     ).toBeInTheDocument();
     expect(
@@ -493,7 +493,7 @@ describe('Order History pages', () => {
     readsFail = false;
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText(/^Cash back for this void/)).toBeInTheDocument();
-    expect(screen.getByText(/^Order #3 may already be void/)).toBeInTheDocument();
+    expect(screen.getByText(/^Order #3 of Tue 28 Jul may already be void/)).toBeInTheDocument();
     expect(screen.queryByText(/could not be loaded/)).not.toBeInTheDocument();
   });
 

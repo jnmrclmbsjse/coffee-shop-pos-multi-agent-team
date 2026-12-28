@@ -48,7 +48,7 @@ import {
 } from './api';
 import { plainMessage } from './plain-message';
 import { ChargeSheet, CompletedOrderDialog } from './OrderSettlementDialogs';
-import { isVoidUnanswered, VoidOrderDialog } from './VoidOrderDialog';
+import { isVoidUnanswered, mayBeVoidText, VoidOrderDialog } from './VoidOrderDialog';
 import { EditItemDialog } from './EditItemDialog';
 import { useMaybePaidOrders } from './MaybePaidOrders';
 import { OrderPanel } from './OrderPanel';
@@ -66,7 +66,8 @@ import {
 } from './stored-value';
 import { Button, buttonClass } from '../ui/Button';
 import { useLeaveWarning } from '../ui/use-leave-warning';
-import { formatTime } from '../ui/format';
+import { shopDate } from '../reporting/format';
+import { formatDay, formatTime } from '../ui/format';
 import './take-order.css';
 
 /** Close Day sends staff here to take payment for one of its unpaid orders. */
@@ -175,6 +176,32 @@ function closedSinceMessage(order: Order | null): string {
 }
 
 /** Differs after a reopening too: the day was closed, so its orders are settled. */
+/** Staff can void only orders of the open day. The owner can void any order. */
+function mayBeVoidMessage(
+  { dayOrderNumber, tradingDayId }: Order,
+  orderDate: string | undefined,
+  openDay: TillBusinessDay,
+): string {
+  if (openDay.isOpen && openDay.id === tradingDayId) {
+    return mayBeVoidText(
+      dayOrderNumber,
+      openDay.businessDate!,
+      'Open Order History and check it.',
+    );
+  }
+  const number = `#${dayOrderNumber}`;
+  const name = `${number} of ${orderDate ? formatDay(orderDate) : 'another day'}`;
+  const openDate = openDay.isOpen ? openDay.businessDate : null;
+  return [
+    `Order ${name} may already be void.`,
+    openDate &&
+      `Do not void order ${number} of ${openDate === shopDate() ? 'today' : formatDay(openDate)}.`,
+    `Ask the owner to check order ${name}.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 function orderMarkOf(day: TillBusinessDay | null): string | null {
   if (!day?.openedAt) return null;
   return [day.openedAt, day.reopening?.id].filter(Boolean).join();
@@ -338,6 +365,7 @@ export function TakeOrderPage() {
     voidReminders,
     remindOfVoid,
     dismissVoidReminder,
+    dateOf,
   } = useMaybePaidOrders();
   const [checkResults, setCheckResults] = useState<
     { id: string; label: string; text: string }[]
@@ -1315,6 +1343,17 @@ export function TakeOrderPage() {
     if ((await checkPayment(order)) !== 'paid') setOpenWindow(null);
   };
 
+  /** Leaving from the void window, without Cancel. */
+  const orderToVoidRef = useRef<Order | null>(null);
+  orderToVoidRef.current = openWindow === 'void' ? order : null;
+  useEffect(
+    () => () => {
+      const left = orderToVoidRef.current;
+      if (left && isVoidUnanswered(left.clientGeneratedId)) remindOfVoid(left);
+    },
+    [],
+  );
+
   const startNewOrder = () => {
     clearDraft(false);
     setErrorMessage(null);
@@ -1354,18 +1393,25 @@ export function TakeOrderPage() {
     );
   });
   // Order History can have got the answer by now. The windows say it themselves.
-  const openVoidReminders = voidReminders.filter(({ clientGeneratedId }) =>
-    isVoidUnanswered(clientGeneratedId),
-  );
+  const openVoidReminders = businessDay
+    ? voidReminders
+        .filter((unsure) => isVoidUnanswered(unsure.clientGeneratedId))
+        .map((unsure) => ({
+          clientGeneratedId: unsure.clientGeneratedId,
+          isOfOpenDay:
+            businessDay.isOpen && businessDay.id === unsure.tradingDayId,
+          text: mayBeVoidMessage(unsure, dateOf(unsure), businessDay),
+        }))
+    : [];
   const voidNotices = openVoidReminders
     .filter(
       ({ clientGeneratedId }) =>
         (openWindow !== 'completed' && openWindow !== 'void') ||
         clientGeneratedId !== order?.clientGeneratedId,
     )
-    .map(({ clientGeneratedId, text }) => (
+    .map(({ clientGeneratedId, isOfOpenDay, text }) => (
       <div className="take-order-error" key={clientGeneratedId}>
-        <p role="alert">{text}</p>
+        <p role="alert">{isOfOpenDay ? `${text} Then tap Dismiss.` : text}</p>
         <Button onClick={() => dismissVoidReminder(clientGeneratedId)}>
           Dismiss
         </Button>
@@ -1643,14 +1689,10 @@ export function TakeOrderPage() {
           order={order}
           fallbackFocusRef={orderHeadingRef}
           onClose={(notice) => {
-            if (notice) {
-              remindOfVoid({
-                clientGeneratedId: order.clientGeneratedId,
-                text: notice,
-              });
-            }
+            if (notice) remindOfVoid(order);
             setOpenWindow('completed');
           }}
+          orderDate={businessDay.businessDate ?? ''}
           whereToCheck="Open Order History and check it."
           onVoided={(correction, voidedMessage) => {
             setVoidRecord(correction);

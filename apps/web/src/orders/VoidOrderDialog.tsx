@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type FormEvent,
   type RefObject,
@@ -21,7 +22,7 @@ import { getCurrentBusinessDay } from '../trading-day/api';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
-import { formatFullDate, formatMoney } from '../ui/format';
+import { formatDay, formatFullDate, formatMoney } from '../ui/format';
 import { useLeaveWarning } from '../ui/use-leave-warning';
 import { getOrder, gotNoAnswer, OrderCaptureApiError, voidOrder } from './api';
 import './order-dialogs.css';
@@ -44,6 +45,15 @@ const unansweredVoids = new Map<string, UnansweredVoid>();
 
 export function isVoidUnanswered(clientGeneratedId: string): boolean {
   return unansweredVoids.has(clientGeneratedId);
+}
+
+/** Numbers start again each day, so the order is named with its day. */
+export function mayBeVoidText(
+  dayOrderNumber: number,
+  day: string,
+  whereToCheck: string,
+): string {
+  return `Order #${dayOrderNumber} of ${formatDay(day)} may already be void. ${whereToCheck} If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.`;
 }
 
 function paidBy(order: Pick<Order, 'payments'>, method: PaymentMethod): MoneyCents {
@@ -102,6 +112,7 @@ function voidedMessage(label: string, correction: VoidedOrder): string {
 
 export function VoidOrderDialog({
   order,
+  orderDate,
   businessDate,
   note,
   whereToCheck,
@@ -110,7 +121,9 @@ export function VoidOrderDialog({
   onVoided,
 }: {
   order: Pick<Order, 'clientGeneratedId' | 'dayOrderNumber'>;
-  /** The day of the order, when it can be an earlier one than the open day. */
+  /** The day of the order, to name it when nobody knows if it is void. */
+  orderDate: string;
+  /** The same, only when it can be an earlier one than the open day. */
   businessDate?: string;
   /** Extra context shown under the warning, e.g. which day records the void. */
   note?: string;
@@ -160,6 +173,18 @@ export function VoidOrderDialog({
 
   const canVoid = cost !== null || unanswered !== null;
 
+  const isShownRef = useRef(false);
+  useEffect(() => {
+    isShownRef.current = true;
+    return () => {
+      isShownRef.current = false;
+    };
+  }, []);
+  /** Nobody sees an answer that comes after the page was left. */
+  function forgetVoid() {
+    if (isShownRef.current) unansweredVoids.delete(clientGeneratedId);
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     const voidReason = reason.trim();
@@ -178,13 +203,13 @@ export function VoidOrderDialog({
         deviceId: getDeviceId(),
         voidReason: sent.voidReason,
       });
-      unansweredVoids.delete(clientGeneratedId);
+      forgetVoid();
       onVoided(correction, voidedMessage(label, correction));
     } catch (error) {
       if (gotNoAnswer(error)) {
         setUnanswered(sent);
       } else {
-        unansweredVoids.delete(clientGeneratedId);
+        forgetVoid();
         setUnanswered(null);
         setRefusal((error as OrderCaptureApiError).message);
         load();
@@ -197,7 +222,7 @@ export function VoidOrderDialog({
   const close = () =>
     onClose(
       unanswered
-        ? `${label} may already be void. ${whereToCheck} If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.`
+        ? mayBeVoidText(order.dayOrderNumber, orderDate, whereToCheck)
         : undefined,
     );
 

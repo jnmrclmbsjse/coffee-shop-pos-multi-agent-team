@@ -27,7 +27,7 @@ import { OrderStatusBadge } from '../pages/OrderStatusBadge';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
-import { formatDate, formatDateTime, formatMoney } from '../ui/format';
+import { formatDate, formatDay, formatDateTime, formatMoney } from '../ui/format';
 import { useAddress } from '../ui/useAddress';
 import {
   getStaffOrderLedger,
@@ -425,6 +425,12 @@ export function StaffOrderHistoryPage() {
   const [settlingOrderId, setSettlingOrderId] = useState<string | null>(null);
   const [settlementMessage, setSettlementMessage] = useState<string | null>(null);
   const [settlementError, setSettlementError] = useState<string | null>(null);
+  /** After a void without an answer. The person can look at another day then. */
+  const [voidInDoubt, setVoidInDoubt] = useState<{
+    dayId: string;
+    order: string;
+    text: string;
+  } | null>(null);
   const [voidTarget, setVoidTarget] = useState<StaffOrderLedgerOrderWithVoid | null>(
     null,
   );
@@ -539,6 +545,7 @@ export function StaffOrderHistoryPage() {
     setSettlingOrderId(order.id);
     setSettlementMessage(null);
     setSettlementError(null);
+    setVoidInDoubt(null);
     try {
       const settled = await settleOrderChange(order.clientGeneratedId);
       setLedger((current) =>
@@ -599,15 +606,21 @@ export function StaffOrderHistoryPage() {
     );
     setVoidTarget(null);
     setSettlementError(null);
+    setVoidInDoubt(null);
     setSettlementMessage(message);
   }
 
   function closeVoidDialog(notice?: string) {
     setVoidTarget(null);
-    if (!notice || voidTarget === null) return;
+    if (!notice || voidTarget === null || !selectedDay) return;
     setVoidedHere((current) => [...current, voidTarget.id]);
     setSettlementMessage(null);
-    setSettlementError(notice);
+    setSettlementError(null);
+    setVoidInDoubt({
+      dayId: selectedDay.id,
+      order: `Order #${voidTarget.dayOrderNumber} of ${formatDay(selectedDay.businessDate)}`,
+      text: notice,
+    });
     setLedgerAttempt((current) => current + 1);
   }
 
@@ -634,6 +647,13 @@ export function StaffOrderHistoryPage() {
         {settlementError && (
           <p className="pos-note is-danger" role="alert">
             {settlementError}
+          </p>
+        )}
+        {voidInDoubt && (
+          <p className="pos-note is-danger" role="alert">
+            {voidInDoubt.dayId === selectedDayId
+              ? voidInDoubt.text
+              : `${voidInDoubt.order} may already be void. Choose that business day to check it.`}
           </p>
         )}
       </div>
@@ -806,9 +826,10 @@ export function StaffOrderHistoryPage() {
         </section>
       )}
 
-      {voidTarget && (
+      {voidTarget && selectedDay && (
         <VoidOrderDialog
           order={voidTarget}
+          orderDate={selectedDay.businessDate}
           fallbackFocusRef={voidHeadingRef}
           note="Only orders from the business day that is open now can be voided here."
           whereToCheck="Check its card below."

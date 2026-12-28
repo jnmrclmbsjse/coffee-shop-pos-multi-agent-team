@@ -960,74 +960,174 @@ describe('Take Order workspace', () => {
     expect(screen.queryByText('Change due')).not.toBeInTheDocument();
   });
 
-  it('says that an order may be void, also after a new order is started', async () => {
-    const completed = completedOrder({ clientGeneratedId: 'may-be-void' });
-    await startOrder();
-    mocks.completeOrder.mockResolvedValueOnce(completed);
-    mocks.getOrder.mockResolvedValue(completed);
-    mocks.voidOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
-    await screen.findByText('This void will give back ₱150.00 in cash');
-    await userEvent.type(screen.getByRole('textbox', { name: 'Reason for void' }), 'Wrong drink');
-    await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
-    await screen.findByText(/could not confirm that this order was voided/);
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    const notice =
-      'Order #12 may already be void. Open Order History and check it. If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.';
-    const completedWindow = screen.getByRole('dialog', { name: 'Order #12 completed' });
-    expect(within(completedWindow).getByRole('alert')).toHaveTextContent(notice);
-    await userEvent.click(within(completedWindow).getByRole('button', { name: 'Start new order' }));
-    expect(await screen.findByText(notice)).toBeInTheDocument();
+  describe('a void that got no answer', () => {
+    const MAY_BE_VOID =
+      'Order #12 of Sun 2 Aug may already be void. Open Order History and check it. If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.';
+    const REMINDER = `${MAY_BE_VOID} Then tap Dismiss.`;
 
-    // The next order starts as always, and the reminder stays beside it.
-    mocks.createOrder.mockResolvedValueOnce({ ...order(), id: 'next', clientGeneratedId: 'next', dayOrderNumber: 13 });
-    await userEvent.click(sizeButton());
-    await screen.findByRole('heading', { name: 'Order #13' });
-    const reminder = screen.getByText(notice);
-    // Not in the messages that lie over the products.
-    expect(reminder.closest('.take-order-notices')).toBeInTheDocument();
-    view.rerender(page(false));
-    view.rerender(page());
-    await screen.findByRole('heading', { name: 'Signature Latte' });
-    const kept = screen.getByText(notice);
-    await userEvent.click(
-      within(kept.closest<HTMLElement>('.take-order-error')!).getByRole('button', { name: 'Dismiss' }),
-    );
-    expect(screen.queryByText(notice)).not.toBeInTheDocument();
-  });
+    beforeEach(() => {
+      mocks.businessDay = { ...mocks.businessDay, id: order().tradingDayId };
+    });
 
-  it('stops saying that an order may be void once Order History has the answer', async () => {
-    const completed = completedOrder({ clientGeneratedId: 'void-answered-elsewhere' });
-    await startOrder();
-    mocks.completeOrder.mockResolvedValueOnce(completed);
-    mocks.getOrder.mockResolvedValue(completed);
-    mocks.voidOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
-    await screen.findByText('This void will give back ₱150.00 in cash');
-    await userEvent.type(screen.getByRole('textbox', { name: 'Reason for void' }), 'Wrong drink');
-    await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
-    await screen.findByText(/could not confirm that this order was voided/);
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await userEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Start new order' }),
-    );
-    await screen.findByText(/^Order #12 may already be void/);
-    view.rerender(page(false));
+    async function openVoidWindow(clientGeneratedId: string, tradingDayId = order().tradingDayId) {
+      const completed = completedOrder({ clientGeneratedId, tradingDayId });
+      await startOrder({ ...order(), tradingDayId });
+      mocks.completeOrder.mockResolvedValueOnce(completed);
+      mocks.getOrder.mockResolvedValue(completed);
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
+      await screen.findByText('This void will give back ₱150.00 in cash');
+      await userEvent.type(screen.getByRole('textbox', { name: 'Reason for void' }), 'Wrong drink');
+      return completed;
+    }
 
-    mocks.voidOrder.mockRejectedValueOnce(new OrderCaptureApiError(409, ['Already void']));
-    const history = render(
-      <VoidOrderDialog order={completed} whereToCheck="" onClose={vi.fn()} onVoided={vi.fn()} />,
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
-    await screen.findByText('Already void');
-    history.unmount();
-    view.rerender(page());
-    await screen.findByRole('heading', { name: 'Signature Latte' });
-    expect(screen.queryByText(/may already be void/)).not.toBeInTheDocument();
+    async function loseTheVoid(clientGeneratedId: string, tradingDayId?: string) {
+      const completed = await openVoidWindow(clientGeneratedId, tradingDayId);
+      mocks.voidOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
+      await screen.findByText(/could not confirm that this order was voided/);
+      return completed;
+    }
+
+    async function cancelAndStartNew() {
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await userEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Start new order' }),
+      );
+    }
+
+    it('says that an order may be void, also after a new order is started', async () => {
+      await loseTheVoid('may-be-void');
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      const completedWindow = screen.getByRole('dialog', { name: 'Order #12 completed' });
+      // Nothing to dismiss in the window.
+      expect(within(completedWindow).getByRole('alert').textContent).toBe(MAY_BE_VOID);
+      await userEvent.click(within(completedWindow).getByRole('button', { name: 'Start new order' }));
+      expect(await screen.findByText(REMINDER)).toBeInTheDocument();
+
+      // The next order starts as always, and the reminder stays beside it.
+      mocks.createOrder.mockResolvedValueOnce({ ...order(), id: 'next', clientGeneratedId: 'next', dayOrderNumber: 13 });
+      await userEvent.click(sizeButton());
+      await screen.findByRole('heading', { name: 'Order #13' });
+      // Not in the messages that lie over the products.
+      expect(screen.getByText(REMINDER).closest('.take-order-notices')).toBeInTheDocument();
+      view.rerender(page(false));
+      view.rerender(page());
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      const kept = screen.getByText(REMINDER);
+      await userEvent.click(
+        within(kept.closest<HTMLElement>('.take-order-error')!).getByRole('button', { name: 'Dismiss' }),
+      );
+      expect(screen.queryByText(REMINDER)).not.toBeInTheDocument();
+    });
+
+    it('names the day on the next day, when another order has the same number', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-08-03T04:00:00.000Z') });
+      try {
+        await loseTheVoid('void-of-yesterday');
+        await cancelAndStartNew();
+        await screen.findByText(REMINDER);
+        changeDay({
+          ...mocks.businessDay,
+          id: 'next-day',
+          businessDate: '2026-08-03',
+          openedAt: '2026-08-03T00:00:00.000Z',
+        });
+        await screen.findByRole('heading', { name: 'Signature Latte' });
+        mocks.createOrder.mockResolvedValueOnce({
+          ...order(),
+          id: 'today',
+          clientGeneratedId: 'today',
+          tradingDayId: 'next-day',
+        });
+        await userEvent.click(sizeButton());
+        await screen.findByRole('heading', { name: 'Order #12' });
+        expect(
+          await screen.findByText(
+            'Order #12 of Sun 2 Aug may already be void. Do not void order #12 of today. Ask the owner to check order #12 of Sun 2 Aug.',
+          ),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/tap Void order again/)).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it.each([
+      [
+        'the open day is not today',
+        { id: 'next-day', businessDate: '2026-08-03' },
+        'Order #12 of Sun 2 Aug may already be void. Do not void order #12 of Mon 3 Aug. Ask the owner to check order #12 of Sun 2 Aug.',
+      ],
+      [
+        'no day is open',
+        NO_OPEN_DAY,
+        'Order #12 of Sun 2 Aug may already be void. Ask the owner to check order #12 of Sun 2 Aug.',
+      ],
+    ])('names the day when %s', async (when, day, text) => {
+      await loseTheVoid(`void-when-${when}`);
+      await cancelAndStartNew();
+      await screen.findByText(REMINDER);
+      changeDay({ ...mocks.businessDay, id: undefined, ...day });
+      await waitFor(() => expect(screen.getByText(text)).toBeInTheDocument());
+    });
+
+    it('does not send anybody to the wrong order while the day is not known', async () => {
+      await loseTheVoid('void-of-an-unknown-day', 'unknown-day');
+      await cancelAndStartNew();
+      expect(
+        await screen.findByText(
+          'Order #12 of another day may already be void. Do not void order #12 of Sun 2 Aug. Ask the owner to check order #12 of another day.',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('stops saying that an order may be void once Order History has the answer', async () => {
+      const completed = await loseTheVoid('void-answered-elsewhere');
+      await cancelAndStartNew();
+      await screen.findByText(REMINDER);
+      view.rerender(page(false));
+
+      mocks.voidOrder.mockRejectedValueOnce(new OrderCaptureApiError(409, ['Already void']));
+      const history = render(
+        <VoidOrderDialog order={completed} orderDate="2026-08-02" whereToCheck="" onClose={vi.fn()} onVoided={vi.fn()} />,
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
+      await screen.findByText('Already void');
+      history.unmount();
+      view.rerender(page());
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      expect(screen.queryByText(/may already be void/)).not.toBeInTheDocument();
+    });
+
+    it('is kept when the page is left from the window without an answer', async () => {
+      await loseTheVoid('void-left-without-answer');
+      view.rerender(page(false));
+      view.rerender(page());
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      expect(screen.getByText(REMINDER)).toBeInTheDocument();
+    });
+
+    it('is kept when the page is left while the void is sent, also when its answer comes', async () => {
+      const completed = await openVoidWindow('void-left-while-sent');
+      let arrive: (order: Order) => void = () => undefined;
+      mocks.voidOrder.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)));
+      await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
+      view.rerender(page(false));
+      await act(async () => arrive(completed));
+      view.rerender(page());
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      expect(screen.getByText(REMINDER)).toBeInTheDocument();
+    });
+
+    it('needs no reminder when nothing was sent', async () => {
+      await openVoidWindow('void-not-sent');
+      view.rerender(page(false));
+      view.rerender(page());
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      expect(screen.queryByText(/may already be void/)).not.toBeInTheDocument();
+    });
   });
 
   it('Void_WithoutAnAnswer_SaysItIsNotConfirmed', async () => {

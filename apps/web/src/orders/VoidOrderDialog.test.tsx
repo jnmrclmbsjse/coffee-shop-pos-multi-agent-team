@@ -1,7 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { VoidOrderDialog } from './VoidOrderDialog';
+import { isVoidUnanswered, VoidOrderDialog } from './VoidOrderDialog';
 
 const fetchMock = vi.fn<typeof fetch>();
 const onClose = vi.fn();
@@ -52,6 +52,7 @@ function open(businessDate?: string) {
   return render(
     <VoidOrderDialog
       order={{ clientGeneratedId: `order-${orderId}`, dayOrderNumber: 3 }}
+      orderDate="2026-12-27"
       businessDate={businessDate}
       whereToCheck="Check its card below."
       onClose={onClose}
@@ -254,7 +255,7 @@ describe('Void order window', () => {
       await screen.findByRole('alert');
       await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       expect(onClose).toHaveBeenCalledWith(
-        'Order #3 may already be void. Check its card below. If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.',
+        'Order #3 of Sun 27 Dec may already be void. Check its card below. If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.',
       );
       unmount();
 
@@ -268,6 +269,24 @@ describe('Void order window', () => {
         ),
       );
       expect(sentVoids()[1]).toEqual(sentVoids()[0]);
+    });
+
+    it.each([
+      ['an answer', correction],
+      ['a refusal', reply(409, { message: 'Another day is open' })],
+    ])('LateReply_With%s_AfterThePageWasLeft_IsStillNotKnown', async (_what, late) => {
+      let arrive = () => undefined as void;
+      fetchMock.mockImplementationOnce(async () => answer(paid()));
+      const { unmount } = open();
+      await screen.findByText(/^This void will give back/);
+      fetchMock.mockImplementationOnce(
+        () => new Promise((resolve) => (arrive = () => resolve(answer(late, 201)))),
+      );
+      await userEvent.type(reason(), 'Wrong drink');
+      await userEvent.click(voidButton());
+      unmount();
+      await act(async () => arrive());
+      expect(isVoidUnanswered(`order-${orderId}`)).toBe(true);
     });
   });
 });

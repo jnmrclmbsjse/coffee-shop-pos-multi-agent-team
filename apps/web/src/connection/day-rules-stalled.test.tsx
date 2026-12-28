@@ -127,7 +127,7 @@ async function reopenDay() {
   await press('Reopen day');
 }
 async function voidOrder() {
-  render(<VoidOrderDialog order={order()} whereToCheck="" onClose={vi.fn()} onVoided={vi.fn()} />);
+  render(<VoidOrderDialog order={order()} orderDate="2026-12-27" whereToCheck="" onClose={vi.fn()} onVoided={vi.fn()} />);
   await pass(0);
   type('Reason for void', 'Wrong drink');
   await press('Void completed order');

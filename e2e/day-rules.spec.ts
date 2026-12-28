@@ -127,6 +127,13 @@ async function expectTouchable(buttons: Locator): Promise<void> {
   }
 }
 
+/** `Mon 28 Dec` */
+function dayName(isoDate: string): string {
+  const part = (options: Intl.DateTimeFormatOptions) =>
+    new Date(`${isoDate}T00:00:00Z`).toLocaleDateString('en-AU', { ...options, timeZone: 'UTC' });
+  return `${part({ weekday: 'short' })} ${part({ day: 'numeric' })} ${part({ month: 'short' })}`;
+}
+
 /** Yesterday is closed and today is open, as on an ordinary day. */
 async function moveOnToToday(page: Page): Promise<void> {
   await closeOnAnotherTill(page);
@@ -496,7 +503,7 @@ for (const [held, viewport] of [
       await dialog.getByRole('button', { name: 'Cancel' }).tap();
       await dialog.getByRole('button', { name: 'Start new order' }).tap();
 
-      const reminder = page.locator('.take-order-error', { hasText: 'Order #1 may already be void.' });
+      const reminder = page.locator('.take-order-error', { hasText: `Order #1 of ${dayName(YESTERDAY)} may already be void.` });
       await expect(reminder).toBeInViewport({ ratio: 1 });
       const size = page
         .locator('.take-order-product-scroll')
@@ -522,6 +529,41 @@ for (const [held, viewport] of [
       await dialog.getByRole('button', { name: 'Start new order' }).tap();
       await reminder.getByRole('button', { name: 'Dismiss' }).tap();
       await expect(reminder).toHaveCount(0);
+    });
+
+    test('the reminder of a void of yesterday does not point at the order of today', async ({ page }) => {
+      await signInAsStaff(page);
+      await startOrder(page);
+      await page.getByRole('button', { name: /^Charge/ }).tap();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: /^Complete/ }).tap();
+      await dialog.getByRole('button', { name: 'Void order' }).tap();
+      await expect(dialog.getByText(/^This void will give back/)).toBeVisible();
+      await dialog.getByRole('textbox').fill('Wrong order');
+      await page.route('**/orders/*/void', (route) => route.abort());
+      await dialog.getByRole('button', { name: 'Void completed order' }).tap();
+      await expect(dialog.getByText(/could not confirm/)).toBeVisible();
+      await dialog.getByRole('button', { name: 'Cancel' }).tap();
+      await dialog.getByRole('button', { name: 'Start new order' }).tap();
+      await expect(page.getByText(/tap Void order again\. Then tap Dismiss\.$/)).toBeVisible();
+
+      await moveOnToToday(page);
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      const yesterday = dayName(YESTERDAY);
+      const text = page.getByText(
+        `Order #1 of ${yesterday} may already be void. Do not void order #1 of today. Ask the owner to check order #1 of ${yesterday}.`,
+      );
+      await expect(text).toBeVisible();
+      await page.getByRole('button', { name: shop.categoryName }).tap();
+      await page
+        .locator('.take-order-product-scroll')
+        .getByRole('article')
+        .filter({ has: page.getByRole('heading', { name: shop.productNames[0]!, exact: true }) })
+        .getByRole('button', { name: /₱/ })
+        .first()
+        .tap();
+      await expect(page.getByRole('heading', { name: 'Order #1' })).toBeVisible();
+      await expect(text).toBeInViewport({ ratio: 1 });
     });
 
     test('change paid out on another till is not handed back again with the void', async ({

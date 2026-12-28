@@ -1126,9 +1126,19 @@ describe('staff order history page', () => {
       const before = loads().length;
       await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       expect(await screen.findByText(
-        'Order #9 may already be void. Check its card below. If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.',
+        'Order #9 of Fri 31 Jul may already be void. Check its card below. If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.',
       )).toBeInTheDocument();
       await waitFor(() => expect(loads()).toHaveLength(before + 1));
+
+      // Another day has an order #9 too.
+      const day = screen.getByLabelText('Business day');
+      await userEvent.selectOptions(day, 'day-closed');
+      expect(await screen.findByText(
+        'Order #9 of Fri 31 Jul may already be void. Choose that business day to check it.',
+      )).toBeInTheDocument();
+      expect(screen.queryByText(/Check its card below/)).not.toBeInTheDocument();
+      await userEvent.selectOptions(day, 'day-open');
+      expect(await screen.findByText(/Check its card below/)).toBeInTheDocument();
     });
 
     it('shows the amount at the top of the card when that void was stored', async () => {

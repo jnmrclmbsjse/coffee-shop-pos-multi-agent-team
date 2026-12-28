@@ -352,6 +352,7 @@ export function OrderHistoryDetailPage() {
           <VoidOrderDialog
             key={order.id}
             order={order}
+            orderDate={order.businessDay}
             businessDate={order.businessDay}
             note="The void is recorded on the business day that is open now."
             whereToCheck="Check its status on this page."
