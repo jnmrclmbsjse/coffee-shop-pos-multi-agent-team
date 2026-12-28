@@ -13,6 +13,16 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { MAX_ITEM_PRICE_CENTS } from '@coffee-shop/shared';
+import {
+  AtMost,
+  IsDatabaseInteger,
+  OptionalNotNull,
+  ShortName,
+} from '../request-fields';
+
+// A product holds a few cups at most. This keeps the cups of a sale countable.
+const MAX_PACKAGING_SERVINGS = 1_000;
 
 const trimString = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
@@ -27,9 +37,10 @@ export class CreateCategoryDto {
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'name must not be blank' })
+  @ShortName()
   name!: string;
 
-  @IsInt()
+  @IsDatabaseInteger()
   sortWeight!: number;
 
   @IsBoolean()
@@ -40,21 +51,22 @@ export class CreateCategoryDto {
 }
 
 export class UpdateCategoryDto {
-  @IsOptional()
+  @OptionalNotNull()
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'name must not be blank' })
+  @ShortName()
   name?: string;
 
-  @IsOptional()
-  @IsInt()
+  @OptionalNotNull()
+  @IsDatabaseInteger()
   sortWeight?: number;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   active?: boolean;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   freeUpsizeEligible?: boolean;
 }
@@ -63,7 +75,7 @@ export class ReorderItemDto {
   @IsUUID()
   id!: string;
 
-  @IsInt()
+  @IsDatabaseInteger()
   sortWeight!: number;
 }
 
@@ -83,13 +95,15 @@ export class ProductSizeDto {
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'size name must not be blank' })
+  @ShortName()
   name!: string;
 
   @IsInt()
   @Min(0, { message: 'priceCents must be zero or greater' })
+  @AtMost(MAX_ITEM_PRICE_CENTS)
   priceCents!: number;
 
-  @IsInt()
+  @IsDatabaseInteger()
   sortWeight!: number;
 
   @IsBoolean()
@@ -126,6 +140,7 @@ export class CreateProductDto {
   @Min(1, {
     message: 'packagingServings must be a whole number of 1 or greater',
   })
+  @AtMost(MAX_PACKAGING_SERVINGS)
   packagingServings?: number;
 
   @IsArray()
@@ -136,21 +151,21 @@ export class CreateProductDto {
 }
 
 export class UpdateProductDto {
-  @IsOptional()
+  @OptionalNotNull()
   @IsUUID()
   categoryId?: string;
 
-  @IsOptional()
+  @OptionalNotNull()
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'name must not be blank' })
   name?: string;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   active?: boolean;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   available?: boolean;
 
@@ -161,9 +176,10 @@ export class UpdateProductDto {
   @Min(1, {
     message: 'packagingServings must be a whole number of 1 or greater',
   })
+  @AtMost(MAX_PACKAGING_SERVINGS)
   packagingServings?: number;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsArray()
   @ArrayMinSize(1, { message: 'a product must have at least one size' })
   @ValidateNested({ each: true })
