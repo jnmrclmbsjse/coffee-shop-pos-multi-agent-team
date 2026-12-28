@@ -530,6 +530,9 @@ function ExpectedClosing({
 
 function PackagingVariance({ row }: { row: PackagingReconciliationRow }) {
   if (row.varianceQty === null) {
+    if (closedWithoutFullCount(row, row.actualQty, row.closingCount)) {
+      return <span className="report-unavailable">Unavailable</span>;
+    }
     if (countsStorage(row)) {
       const onlyStartMissing =
         row.expectedQty === null && row.closingCount?.totalQty != null;

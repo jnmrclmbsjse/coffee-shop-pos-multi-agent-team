@@ -520,6 +520,7 @@ describe('daily inventory report page', () => {
       // Both places were counted only after the day had closed.
       const cell = await cellsOf(both({ actualQty: null, varianceQty: null }));
       expect(cell('Actual closing')).toHaveTextContent(/^Unavailable$/);
+      expect(cell('Variance')).toHaveTextContent(/^Unavailable$/);
       expect(document.querySelector('.report-footnote')).toHaveTextContent(
         'Unavailable means that the day was closed without a full count.',
       );
