@@ -253,9 +253,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
           There are no expense buttons. Ask the owner to show one.
         </p>
         <div className="expense-actions">
-          {onClose && (
-                <Button onClick={() => onClose(false)}>Cancel</Button>
-              )}
+          {onClose && <Button onClick={() => onClose(false)}>Cancel</Button>}
           <Button onClick={() => void load()}>Check again</Button>
         </div>
       </div>
