@@ -11,6 +11,8 @@ export const ENTER_BY_LABELS: Record<EnterBy, string> = {
   total: 'Total amount',
 };
 
+export const NOT_A_SIZE = 'Enter a whole number, 1 or more.';
+
 export function Choice<Value extends string>({
   legend,
   name,

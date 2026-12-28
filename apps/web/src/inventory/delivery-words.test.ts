@@ -11,10 +11,10 @@ import {
   monthRange,
   packOf,
   packWords,
+  packsInReason,
   savedAmountWords,
   parseAmount,
   recordedTime,
-  withoutWords,
 } from './delivery-words';
 
 describe('the words of a delivery', () => {
@@ -31,17 +31,20 @@ describe('the words of a delivery', () => {
   });
 
   it.each([
-    ['1 sleeve of 50', ''],
-    ['1 sleeve of 50, van', 'van'],
-    ['van,1 sleeve of 50', 'van'],
-    ['van 1 sleeve of 50 late', 'van, late'],
-    ['van (1 sleeve of 50)', 'van (, )'],
-    ['1 sleeve of 500', null],
-    ['1 sleeve of 50,000', null],
-    ['11 sleeve of 50', null],
-    ['van', null],
-  ])('takes the pack words out of “%s”', (reason, rest) => {
-    expect(withoutWords(reason, '1 sleeve of 50')).toBe(rest);
+    ['1 sleeve of 50', '1 sleeve of 50', ''],
+    ['1 sleeve of 50, van', '1 sleeve of 50', 'van'],
+    ['van,1 sleeve of 50', '1 sleeve of 50', 'van'],
+    ['van 1 sleeve of 50 late', '1 sleeve of 50', 'van, late'],
+    ['van (1 sleeve of 50)', '1 sleeve of 50', 'van'],
+    ['1 sleeve of 500', '1 sleeve of 500', ''],
+    ['11 sleeves of 1,050', '11 sleeves of 1,050', ''],
+    ['9 of the 10 big boxes of 50', '10 big boxes of 50', '9 of the'],
+    ['5 pieces from the box of 50', undefined, undefined],
+    ['van', undefined, undefined],
+  ])('finds the pack words in “%s”', (reason, words, rest) => {
+    const found = packsInReason({ reason, quantity: 50 }, undefined);
+    expect(found?.words).toBe(words);
+    expect(found?.rest).toBe(rest);
   });
 
   it('writes one pack and more packs', () => {

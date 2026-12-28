@@ -7,7 +7,12 @@ import {
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { MOVEMENT_LABELS } from './MovementCorrectionDialog';
-import { itemLabel, recordedTime, savedAmountWords } from './delivery-words';
+import {
+  itemLabel,
+  recordedTime,
+  savedAmountWords,
+  type MeasuredItem,
+} from './delivery-words';
 
 /** Two items can share a name and differ only in size. */
 export function entryItemLabel(
@@ -20,7 +25,7 @@ export function entryItemLabel(
 
 export function entryAmount(
   entry: StockMovementListItem,
-  items: InventoryItem[],
+  items: (MeasuredItem & { id: string })[],
 ): string {
   return savedAmountWords(
     entry.quantity,

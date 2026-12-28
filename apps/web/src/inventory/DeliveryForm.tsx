@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import {
   largestMovementAmount,
   MovementType,
@@ -8,7 +9,7 @@ import {
 } from '@coffee-shop/shared';
 import { Notice } from '../catalog/components';
 import { Button } from '../ui/Button';
-import { Field } from '../ui/Field';
+import { Field, focusFirstError } from '../ui/Field';
 import { InventoryApiError, createStockMovement } from './api';
 import {
   LONGEST_REASON,
@@ -21,7 +22,13 @@ import {
   unitWord,
 } from './delivery-words';
 import { MOVEMENT_LABELS } from './MovementCorrectionDialog';
-import { Choice, ENTER_BY_LABELS, PackFields, type EnterBy } from './PackFields';
+import {
+  Choice,
+  ENTER_BY_LABELS,
+  NOT_A_SIZE,
+  PackFields,
+  type EnterBy,
+} from './PackFields';
 import { NotSavedMessage, RepeatDeliveryDialog } from './RepeatDeliveryDialog';
 import {
   errorMessages,
@@ -34,7 +41,6 @@ import {
 } from './saving';
 
 const REASON_MAX_LENGTH = 80;
-const NOT_AN_AMOUNT = 'Enter 1 or more.';
 const TOO_LARGE = 'This is too large. Check the numbers.';
 
 type Message =
@@ -137,9 +143,9 @@ export function DeliveryForm({
     const found: FieldErrors = {};
     if (!item) found.item = 'Choose an item.';
     if (enterBy === 'packs') {
-      if (packs === null) found.packs = NOT_AN_AMOUNT;
-      if (packSize === null) found.packSize = NOT_AN_AMOUNT;
-    } else if (total === null) found.amount = NOT_AN_AMOUNT;
+      if (packs === null) found.packs = NOT_A_SIZE;
+      if (packSize === null) found.packSize = NOT_A_SIZE;
+    } else if (total === null) found.amount = NOT_A_SIZE;
     if (total !== null && total > largestMovementAmount(pack?.baseUnit)) {
       found[enterBy === 'packs' ? 'packSize' : 'amount'] = TOO_LARGE;
     }
@@ -153,9 +159,13 @@ export function DeliveryForm({
     event.preventDefault();
     if (saving) return;
     const found = findErrors();
-    setErrors(found);
-    setMessage(null);
+    const form = event.currentTarget;
+    flushSync(() => {
+      setErrors(found);
+      setMessage(null);
+    });
     if (Object.keys(found).length === 0) void save([]);
+    else focusFirstError(form);
   }
 
   async function save(seenDeliveryIds: string[]) {
@@ -310,6 +320,7 @@ export function DeliveryForm({
         )}
         {enterBy === 'packs' ? (
           <PackFields
+            packName={pack?.packName}
             unit={packUnit}
             packs={draft.packs}
             packSize={draft.packSize}

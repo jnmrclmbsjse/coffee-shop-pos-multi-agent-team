@@ -76,7 +76,7 @@ export interface EntryPack {
   packName: string | null;
   /** Null when the amount is in the unit of the item. */
   baseUnit: StockBaseUnit | null;
-  /** 12 cartons, or 12,500 ml when it does not divide. */
+  /** 12 cartons, or 12,500 ml when it does not divide. 0 when not known. */
   size: number;
   /** Undefined for an item that the page does not know. */
   sizeUnit: string | undefined;
@@ -158,59 +158,36 @@ function sizeUnitWord(unit: string | undefined, size: number): string {
 
 const NUMBER_WORD = String.raw`\d{1,3}(?:,\d{3})+|\d+`;
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/** The owner's name for a pack can have a comma or " of " in it. */
-function packPattern(packName: string | null | undefined): RegExp {
-  const names = packName
-    ? [packWord(packName, 1), packWord(packName, 2)].map(escaped)
-    : [];
-  const name = [...names, String.raw`[^\s,][^,]*?`].join('|');
-  return new RegExp(
-    `(^|, )((${NUMBER_WORD}) (${name}) of (${NUMBER_WORD})(?: ([^,]+))?)(?:, |$)`,
-  );
-}
-
-/** The text without these words, or null when it does not have them. */
-export function withoutWords(text: string, words: string): string | null {
-  const found = new RegExp(
-    `(^|[^\\w.,]|\\D[.,])${escaped(words)}(?!\\w|[.,]\\d)`,
-  ).exec(text);
-  if (!found) return null;
-  return [
-    text.slice(0, found.index + found[1]!.length).replace(/[\s,]+$/, ''),
-    text.slice(found.index + found[0].length).replace(/^[\s,]+/, ''),
-  ]
-    .filter(Boolean)
-    .join(', ');
-}
+const toNumber = (text: string) => Number(text.replaceAll(',', ''));
 
 export interface ReasonPacks {
   /** `2 cases of 12 cartons` */
   words: string;
-  /** Where and how a form writes them. A person can type the same. */
+  /** The reason without those words. */
+  rest: string;
+  packs: number;
+  /** Null when the words are not in a unit of this entry. */
+  pack: EntryPack | null;
+  /** The words give exactly the amount. */
+  isExact: boolean;
+  /** Written as the forms do: first, and apart from other words. */
   isFromForm: boolean;
-  /** The words are in the unit of the entry, but give another amount. */
-  isOtherAmount: boolean;
-  /** Null when the words do not give exactly the saved amount. */
-  entered: {
-    packs: number;
-    size: number;
-    pack: EntryPack;
-    /** The rest of the reason. */
-    ownWords: string;
-  } | null;
 }
 
-/** The packs of an entry. They are saved only as words in its reason. */
+/**
+ * The packs that a reason names. An entry saves its packs only as these words,
+ * and a person can type the same ones.
+ */
 export function packsInReason(
-  { reason, quantity, baseUnit = null }: StockMovementListItem,
+  {
+    reason,
+    quantity,
+    baseUnit = null,
+  }: Pick<StockMovementListItem, 'reason' | 'quantity' | 'baseUnit'>,
   item: MeasuredItem | undefined,
+  packNames = [item?.packName],
 ): ReasonPacks | null {
-  const found = packPattern(item?.packName).exec(reason ?? '');
-  if (!found) return null;
-  const [all, before, words, packsText, name, sizeText, unit = ''] = found;
-  const packs = Number(packsText!.replaceAll(',', ''));
-  const size = Number(sizeText!.replaceAll(',', ''));
+  const text = reason ?? '';
   const one = item?.baseUnit === baseUnit ? sizeOfOne(item) : null;
   const units: { sizeUnit: string | undefined; sizeOfUnit: number }[] =
     baseUnit === null
@@ -219,44 +196,68 @@ export function packsInReason(
   if (baseUnit !== null && one !== null) {
     units.push({ sizeUnit: item!.unit, sizeOfUnit: one });
   }
+  const wordsOf = (unit: string | undefined) => [
+    sizeUnitWord(unit, 1),
+    sizeUnitWord(unit, 2),
+  ];
+  // The owner's name for a pack can have a comma or " of " in it.
+  const names = packNames
+    .filter((name) => name != null)
+    .flatMap((name) => [packWord(name, 1), packWord(name, 2)])
+    .map(escaped);
+  const anyName = String.raw`[^\s,\d]+(?: [^\s,\d]+){0,2}?`;
+  const unitWords = units
+    .flatMap(({ sizeUnit }) => wordsOf(sizeUnit))
+    .filter(Boolean)
+    .map(escaped);
+  const unitPart = unitWords.length ? `(?: (${unitWords.join('|')}))?` : '()';
+  const found = new RegExp(
+    `(^|[^\\w.,]|\\D[.,])((${NUMBER_WORD}) (${[...names, anyName].join('|')}) of (${NUMBER_WORD})${unitPart})(?!\\w|[.,]\\d)`,
+  ).exec(text);
+  if (!found) return null;
+
+  const [, lead, words, packsText, name, sizeText, unit = ''] = found;
+  const before = text.slice(0, found.index + lead!.length);
+  const after = text.slice(before.length + words!.length);
+  const isInBrackets = before.endsWith('(') && after.startsWith(')');
+  const packs = toNumber(packsText!);
+  const size = toNumber(sizeText!);
   const known = units.filter(
     ({ sizeUnit }) =>
-      unit === sizeUnitWord(sizeUnit, size) ||
+      wordsOf(sizeUnit).includes(unit) ||
       // Packs of an item without a size are saved without a unit.
       (unit === '' && baseUnit === null),
   );
-  const isFirst = before === '';
-  const exact = isFirst
-    ? known.find(
-        ({ sizeOfUnit }) =>
-          quantity > 0 && packs * size * sizeOfUnit === quantity,
-      )
-    : undefined;
+  const exact = known.find(
+    ({ sizeOfUnit }) => packs * size * sizeOfUnit === quantity,
+  );
+  const inUnit = exact ?? known[0];
   const isItemPack =
     item?.packName != null && packWord(item.packName, packs) === name;
   return {
     words: words!,
-    // One unknown word is a unit with another name now. More words are a note.
-    isFromForm: isFirst && (known.length > 0 || !/\s/.test(unit)),
-    isOtherAmount: isFirst && known.length > 0 && !exact,
-    entered: exact
+    rest: [
+      (isInBrackets ? before.slice(0, -1) : before).replace(/[\s,]+$/, ''),
+      (isInBrackets ? after.slice(1) : after).replace(/^[\s,]+/, ''),
+    ]
+      .filter(Boolean)
+      .join(', '),
+    packs,
+    pack: inUnit
       ? {
-          packs,
+          ...inUnit,
+          packName: isItemPack
+            ? item.packName!
+            : name === packWord(null, packs)
+              ? null
+              : name!,
+          baseUnit,
           size,
-          ownWords: reason!.slice(all.length),
-          pack: {
-            ...exact,
-            packName: isItemPack
-              ? item.packName!
-              : name === packWord(null, packs)
-                ? null
-                : name!,
-            baseUnit,
-            size,
-            isOneItem: size * exact.sizeOfUnit === one,
-          },
+          isOneItem: size * inUnit.sizeOfUnit === one,
         }
       : null,
+    isExact: exact !== undefined,
+    isFromForm: before === '' && /^(, |$)/.test(after),
   };
 }
 

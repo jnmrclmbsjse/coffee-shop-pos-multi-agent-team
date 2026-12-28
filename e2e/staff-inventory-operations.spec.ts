@@ -999,7 +999,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await expect(movementRows(page)).toHaveCount(2);
     await expect(movementRows(page).nth(0)).toContainText('50');
     await expect(movementRows(page).nth(0)).toContainText(
-      `Was: Delivery, ${items.beans.name}, 500`,
+      `Was: Delivery, ${items.beans.name}, 500 kg`,
     );
     await expect(movementRows(page).nth(1)).toContainText('Old entry, not used');
     expect(readStockMovements().map(({ quantity }) => quantity)).toEqual([500, 50]);
@@ -1041,6 +1041,32 @@ test.describe('deliveries and wastage (#108)', () => {
     } finally {
       setPack({ baseUnit: null, packName: null, packSize: null });
     }
+  });
+
+  test('packs typed in the reason do not hide a wrong amount', async ({ page }) => {
+    await signInAsStaff(page);
+    await gotoScreen(page, '/pos/movements');
+    await page.getByLabel('Item').selectOption({ label: items.cups.name });
+    await page.getByLabel('Total amount').fill('3');
+    await page.getByLabel('Reason').fill('1 sleeve of 50');
+    await page.getByRole('button', { name: 'Record movement' }).click();
+    await expect(movementRows(page)).toHaveCount(1);
+
+    await movementRows(page).first().getByRole('button').click();
+    const dialog = page.getByRole('dialog', { name: 'Fix this entry' });
+    await dialog.getByLabel('Reason').fill('3 sleeves of 50');
+    await expect(dialog).toContainText(
+      'The reason says “3 sleeves of 50”, but the amount is 3 pieces. To fix the amount, choose Packs.',
+    );
+    await dialog.getByText('Packs', { exact: true }).click();
+    await expect(dialog.getByLabel('In one sleeve (pieces)')).toHaveValue('50');
+    await dialog.getByLabel('How many sleeves').fill('3');
+    await dialog.getByRole('button', { name: 'Save correction' }).click();
+
+    await expect(movementRows(page)).toHaveCount(2);
+    await expect(movementRows(page).first()).toContainText('150 pieces');
+    await expect(movementRows(page).first()).toContainText('3 sleeves of 50');
+    expect(readStockMovements().map(({ quantity }) => quantity)).toEqual([3, 150]);
   });
 
   test('staff are asked about a delivery that the owner already recorded', async ({
@@ -1146,7 +1172,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await expect(movementRows(page).nth(0).locator('td')).toHaveText([
       items.syrup.name,
       'Wastage',
-      '1',
+      '1 btl',
       '—',
       '—',
       'Fix',
@@ -1154,7 +1180,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await expect(movementRows(page).nth(1).locator('td')).toHaveText([
       items.beans.name,
       'Delivery',
-      '12',
+      '12 kg',
       'AM delivery',
       staff.bruno.displayName,
       'Fix',

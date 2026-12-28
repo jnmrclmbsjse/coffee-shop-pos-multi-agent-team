@@ -69,8 +69,14 @@ with sales.
   they give exactly the saved amount. Otherwise it opens in the total. It never
   guesses.
 - A correction writes the pack words again for the new amount, and keeps what the
-  person typed after them. A new total, or 0, removes them. Pack words that a
-  person typed at the start look the same, so they are treated the same.
+  person typed next to them. A new total, or 0, removes them. Pack words that a
+  person typed look the same, so they are treated the same.
+- The window compares the pack words in the reason, as it is now, with the
+  amount. When they do not match, a warning under the amount says so. It does not
+  stop the save.
+- The owner can fix every entry in packs. An item without a pack size takes the
+  size from the reason, or starts empty. The POS offers packs only when the item
+  or the reason gives a size.
 
 ### History
 
@@ -85,6 +91,6 @@ with sales.
 
 - No migration. With 20,000 entries the history query took 36 ms without a new
   index.
-- The pack words are text. When they do not match the saved amount, the
-  correction window points at them.
+- The pack words are text, so a person can still save words that do not match the
+  amount.
 - The history shows all locations. A second branch needs a location filter.

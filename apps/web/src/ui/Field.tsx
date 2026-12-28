@@ -8,6 +8,11 @@ export interface FieldControlProps {
   'aria-required': true | undefined;
 }
 
+/** Moves to the first wrong field. Call it when the errors are on the page. */
+export function focusFirstError(form: HTMLElement) {
+  form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+}
+
 /** A visible label, the control, then help and error text tied to it. */
 export function Field({
   label,

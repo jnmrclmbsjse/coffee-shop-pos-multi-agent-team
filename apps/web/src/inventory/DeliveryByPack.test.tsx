@@ -180,7 +180,7 @@ describe.each([
       screen.getByRole('radio', { name: isOwner ? 'Packs' : 'Cases' }),
     );
     await user.type(
-      screen.getByLabelText(isOwner ? /^How many packs/ : /^How many cases/),
+      screen.getByLabelText(/^How many cases/),
       packs,
     );
   }
@@ -211,9 +211,7 @@ describe.each([
     expect(screen.getByText(/^This is too large\./)).toBeInTheDocument();
     expect(saves).toEqual([]);
 
-    const packs = screen.getByLabelText(
-      isOwner ? /^How many packs/ : /^How many cases/,
-    );
+    const packs = screen.getByLabelText(/^How many cases/);
     await user.clear(packs);
     await user.type(packs, '84');
     await user.click(saveButton());
@@ -234,7 +232,7 @@ describe.each([
     await user.selectOptions(screen.getByLabelText(/^Item \*/), 'milk');
     expect(packs()).toBeChecked();
     if (isOwner) {
-      expect(screen.getByLabelText(/^In one pack \(cartons\)/)).toHaveValue(12);
+      expect(screen.getByLabelText(/^In one case \(cartons\)/)).toHaveValue(12);
     } else {
       await user.selectOptions(screen.getByLabelText(/^Item \*/), 'straws');
       expect(packs()).toBeDisabled();
@@ -264,11 +262,11 @@ describe.each([
     const user = await open();
     await user.selectOptions(screen.getByLabelText(/^Item \*/), 'milk');
     await user.click(saveButton());
-    expect(screen.getByText('Enter 1 or more.')).toBeInTheDocument();
+    expect(screen.getByText(/1 or more\.$/)).toBeInTheDocument();
 
     await fill(user, '0');
     await user.click(saveButton());
-    expect(screen.getByText('Enter 1 or more.')).toBeInTheDocument();
+    expect(screen.getByText(/1 or more\.$/)).toBeInTheDocument();
     expect(saves).toEqual([]);
   });
 
@@ -393,6 +391,11 @@ describe.each([
     expect(dialog.getByLabelText(/^How many sleeves/)).toHaveValue(1);
     expect(dialog.getByLabelText(/^In one sleeve \(pieces\)/)).toHaveValue(50);
     expect(dialog.getByLabelText(/^Reason/)).toHaveValue('Morning van');
+    expect(
+      dialog.getByText(
+        /^You are fixing: Delivery, Cups, 1 sleeve of 50 = 50 pieces\./,
+      ),
+    ).toBeInTheDocument();
     await save();
     expect(dialog.getByText(/^Nothing is different yet/)).toBeInTheDocument();
 
@@ -460,19 +463,130 @@ describe.each([
     expect(dialog.getByLabelText(/^Reason/)).toHaveValue(today[0]!.reason);
   });
 
+  const warning = (words: string, amount: string, end: string) =>
+    `The reason says “${words}”, but the amount is ${amount}. ${end}`;
+  const choosePacks = 'To fix the amount, choose Packs.';
+
   it('repairs an entry that already contradicts itself', async () => {
     today = [sleeve({ quantity: 3, reason: '1 sleeve of 50, Morning van' })];
     const { user, dialog, type, save } = await openFix();
     expect(
-      dialog.getByText(/^This still says “1 sleeve of 50”/),
+      dialog.getByText(warning('1 sleeve of 50', '3 pieces', choosePacks)),
     ).toBeInTheDocument();
     await user.click(dialog.getByRole('radio', { name: 'Packs' }));
+    expect(dialog.queryByText(/^The reason says/)).toBeNull();
     expect(dialog.getByLabelText(/^How many sleeves/)).toHaveValue(null);
     await type(dialog.getByLabelText(/^How many sleeves/), '3');
     await save();
     expect(saves[0]).toMatchObject({
       quantity: 150,
       reason: '3 sleeves of 50, Morning van',
+    });
+  });
+
+  it('warns when the packs are typed in the reason and not in the amount', async () => {
+    today = [sleeve({ quantity: 3 })];
+    const { user, dialog, type, save } = await openFix();
+    await type(dialog.getByLabelText(/^Reason/), '3 sleeves of 50');
+    expect(
+      dialog.getByText(warning('3 sleeves of 50', '3 pieces', choosePacks)),
+    ).toBeInTheDocument();
+    await type(dialog.getByLabelText(/^Total amount \(/), '150');
+    expect(dialog.queryByText(/^The reason says/)).toBeNull();
+
+    await type(dialog.getByLabelText(/^Total amount \(/), '3');
+    await user.click(dialog.getByRole('radio', { name: 'Packs' }));
+    expect(dialog.getByLabelText(/^Reason/)).toHaveValue('');
+    await type(dialog.getByLabelText(/^How many sleeves/), '3');
+    await save();
+    expect(saves[0]).toMatchObject({
+      quantity: 150,
+      reason: '3 sleeves of 50',
+    });
+  });
+
+  it('warns in packs too, and not about a note that was there', async () => {
+    today = [sleeve({ reason: '1 sleeve of 50, 2 boxes of 40 for Bruno' })];
+    const { user, dialog, type } = await openFix();
+    expect(dialog.queryByText(/^The reason says/)).toBeNull();
+    await user.click(dialog.getByRole('radio', { name: 'Total amount' }));
+    await user.click(dialog.getByRole('radio', { name: 'Packs' }));
+    expect(dialog.getByLabelText(/^Reason/)).toHaveValue(
+      '2 boxes of 40 for Bruno',
+    );
+    await type(dialog.getByLabelText(/^Reason/), '4 sleeves of 50');
+    expect(
+      dialog.getByText(
+        warning(
+          '4 sleeves of 50',
+          '50 pieces',
+          'Change the reason if that is not right.',
+        ),
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says what to do when the new item has no pack', async () => {
+    today = [sleeve({ quantity: 3 })];
+    const { user, dialog, type } = await openFix();
+    await user.selectOptions(dialog.getByLabelText(/^Item/), 'straws');
+    await type(dialog.getByLabelText(/^Total amount \(/), '3');
+    expect(
+      dialog.getByText(
+        warning(
+          '1 sleeve of 50',
+          '3 pieces',
+          isOwner ? choosePacks : 'Enter the total amount.',
+        ),
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('takes the size of a pack from the words of the entry', async () => {
+    today = [
+      entry({
+        inventoryItemId: 'straws',
+        itemName: 'Straws',
+        quantity: 3,
+        baseUnit: null,
+        reason: '1 pack of 1,000',
+      }),
+    ];
+    const { user, dialog, type, save } = await openFix();
+    await user.click(dialog.getByRole('radio', { name: 'Packs' }));
+    expect(dialog.getByLabelText(/^In one pack \(pieces\)/)).toHaveValue(1000);
+    await type(dialog.getByLabelText(/^How many packs/), '3');
+    await save();
+    expect(saves[0]).toMatchObject({
+      quantity: 3000,
+      reason: '3 packs of 1,000',
+    });
+    expect(saves[0]!.baseUnit).toBeUndefined();
+  });
+
+  it('offers packs without a known size only to the owner', async () => {
+    today = [
+      entry({
+        inventoryItemId: 'straws',
+        itemName: 'Straws',
+        quantity: 3,
+        baseUnit: null,
+        reason: 'Morning van',
+      }),
+    ];
+    const { user, dialog, type, save } = await openFix();
+    if (!isOwner) {
+      expect(dialog.queryByRole('radio')).toBeNull();
+      return;
+    }
+    await user.click(dialog.getByRole('radio', { name: 'Packs' }));
+    expect(dialog.getByLabelText(/^In one pack \(pieces\)/)).toHaveValue(null);
+    await type(dialog.getByLabelText(/^How many packs/), '3');
+    await type(dialog.getByLabelText(/^In one pack/), '200');
+    await save();
+    expect(saves[0]).toMatchObject({
+      quantity: 600,
+      reason: '3 packs of 200, Morning van',
     });
   });
 
@@ -514,23 +628,46 @@ describe.each([
     expect(saves[0]).toMatchObject({ quantity: 0, reason: 'Morning van' });
   });
 
-  it('refuses packs that are empty or too large', async () => {
+  it('refuses packs that are empty, broken or too large', async () => {
     today = [sleeve()];
     const { user, dialog, type, save } = await openFix();
     const packs = dialog.getByLabelText(/^How many sleeves/);
+    const size = dialog.getByLabelText(/^In one sleeve/);
     await user.clear(packs);
+    await type(size, '2.5');
     await save();
     expect(
       dialog.getByText('Enter a whole number, zero or more.'),
     ).toBeInTheDocument();
+    expect(
+      dialog.getByText('Enter a whole number, 1 or more.'),
+    ).toBeInTheDocument();
+    expect(packs).toHaveFocus();
+
     await type(packs, '20001');
+    expect(dialog.queryByText(/zero or more/)).toBeNull();
+    expect(dialog.getByText(/1 or more/)).toBeInTheDocument();
+    await save();
+    expect(size).toHaveFocus();
+    await type(size, '50');
+    expect(dialog.queryByRole('alert')).toBeNull();
     await save();
     expect(dialog.getByText(/^This is too large\./)).toBeInTheDocument();
-    await type(packs, '1');
-    await user.clear(dialog.getByLabelText(/^In one sleeve/));
-    await save();
-    expect(dialog.getByText('Enter 1 or more.')).toBeInTheDocument();
+    await type(size, '5000');
+    expect(dialog.queryByRole('alert')).toBeNull();
     expect(saves).toEqual([]);
+  });
+
+  it('puts the focus on a wrong total, and clears its error', async () => {
+    today = [sleeve({ reason: null })];
+    const { user, dialog, save } = await openFix();
+    const total = dialog.getByLabelText(/^Total amount \(/);
+    await user.clear(total);
+    await save();
+    expect(dialog.getByRole('alert')).toBeInTheDocument();
+    expect(total).toHaveFocus();
+    await user.keyboard('4');
+    expect(dialog.queryByRole('alert')).toBeNull();
   });
 
   it('uses the pack of a new item, or none', async () => {
@@ -538,8 +675,13 @@ describe.each([
     const { user, dialog, type, save } = await openFix();
     const item = dialog.getByLabelText(/^Item/);
     await user.selectOptions(item, 'straws');
-    expect(dialog.queryByRole('radio')).toBeNull();
-    expect(dialog.getByLabelText(/^Total amount \(pieces\)/)).toHaveValue(null);
+    if (isOwner) {
+      expect(dialog.getByLabelText(/^How many packs/)).toHaveValue(null);
+      expect(dialog.getByLabelText(/^In one pack/)).toHaveValue(null);
+    } else {
+      expect(dialog.queryByRole('radio')).toBeNull();
+      expect(dialog.getByLabelText(/^Total amount \(/)).toHaveValue(null);
+    }
 
     await user.selectOptions(item, 'cups');
     expect(dialog.getByLabelText(/^How many sleeves/)).toHaveValue(1);
@@ -592,8 +734,6 @@ describe.each([
       await window.type(field, typed);
       return { ...window, field };
     }
-    const warning = /^This still says “1 sleeve of 50”/;
-
     it.each([
       ['1 sleeve of 50, Morning van late', 'Morning van late'],
       ['Late, 1 sleeve of 50, Morning van', 'Late, Morning van'],
@@ -608,42 +748,50 @@ describe.each([
       });
     });
 
-    it('are still pointed at in the total', async () => {
-      const { dialog, type } = await openEdited(
-        '1 sleeve of 50, Morning van late',
-      );
+    it.each([
+      '1 sleeve of 50, Morning van late',
+      '1 sleeve of 50 Morning van',
+      'Morning van,1 sleeve of 50',
+    ])('are still pointed at in “%s”', async (typed) => {
+      const { dialog, type } = await openEdited(typed);
       await type(dialog.getByLabelText(/^Total amount \(/), '150');
-      expect(dialog.getByText(warning)).toBeInTheDocument();
+      expect(
+        dialog.getByText(warning('1 sleeve of 50', '150 pieces', choosePacks)),
+      ).toBeInTheDocument();
     });
 
-    it('are gone when the person changed the number', async () => {
+    it('are read again when the person changed the number', async () => {
       const { user, dialog, field } = await openEdited('1 sleeve of 500');
-      expect(dialog.queryByText(warning)).toBeNull();
+      expect(
+        dialog.getByText(warning('1 sleeve of 500', '3 pieces', choosePacks)),
+      ).toBeInTheDocument();
       await user.click(dialog.getByRole('radio', { name: 'Packs' }));
-      expect(field).toHaveValue('1 sleeve of 500');
+      expect(field).toHaveValue('');
     });
   });
 
-  it('removes old words with a unit that has another name now', async () => {
-    today = [sleeve({ reason: '1 sleeve of 50 lids, Morning van' })];
+  it.each([
+    ['1 sleeve of 50 lids, Morning van', 'lids, Morning van'],
+    ['1 sleeve of 50 expired', 'expired'],
+  ])('keeps the words of the person in “%s”', async (reason, own) => {
+    today = [sleeve({ reason })];
     const { user, dialog, type, save } = await openFix();
-    expect(dialog.queryByText(/^This still says/)).toBeNull();
+    expect(dialog.getByRole('radio', { name: 'Total amount' })).toBeChecked();
+    expect(dialog.queryByText(/^The reason says/)).toBeNull();
     await user.click(dialog.getByRole('radio', { name: 'Packs' }));
+    expect(dialog.getByLabelText(/^How many sleeves/)).toHaveValue(1);
     await type(dialog.getByLabelText(/^How many sleeves/), '3');
     await save();
     expect(saves[0]).toMatchObject({
       quantity: 150,
-      reason: '3 sleeves of 50, Morning van',
+      reason: `3 sleeves of 50, ${own}`,
     });
   });
 
-  it('keeps a note that only starts like pack words', async () => {
-    today = [sleeve({ quantity: 3, reason: '2 boxes of 50 for Bruno' })];
-    const { user, dialog } = await openFix();
-    await user.click(dialog.getByRole('radio', { name: 'Packs' }));
-    expect(dialog.getByLabelText(/^Reason/)).toHaveValue(
-      '2 boxes of 50 for Bruno',
-    );
+  it('does not read a longer sentence as packs', async () => {
+    today = [sleeve({ quantity: 5, reason: '5 pieces from the box of 50' })];
+    const { dialog } = await openFix();
+    expect(dialog.queryByText(/^The reason says/)).toBeNull();
   });
 
   it('changes only the type, and keeps the packs', async () => {
@@ -728,12 +876,40 @@ describe.each([
     expect(saves[0]).toMatchObject({ quantity: 12_000, baseUnit: 'ML' });
   });
 
-  it('says what belongs here and what changes Restock', async () => {
+  it('says what belongs here and what changes the lists', async () => {
     await open();
     expect(
       screen.getByText(
-        /^Here you record what arrived or was thrown away\. Restock changes at the next count\./,
+        isOwner
+          ? 'Record what arrived or was thrown away. The Buy list shows what to buy. It changes when the item is counted again, not after a delivery. Staff see the same entries on the POS.'
+          : 'Record what arrived or was thrown away. Restock shows what to bring to the counter or buy. It changes when the item is counted again, not after a delivery.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('writes every amount of the POS table with its unit', async () => {
+    if (isOwner) return;
+    today = [
+      entry({
+        id: 'second',
+        quantity: 36_000,
+        reason: '3 cases of 12 cartons',
+        correctsStockMovementId: 'first',
+      }),
+      entry({ correctedByStockMovementId: 'second' }),
+      entry({ id: 'third', quantity: 3, baseUnit: null, reason: null }),
+    ];
+    await open();
+    const [fixed, , single] = screen.getAllByRole('row').slice(1);
+    expect(within(fixed!).getByText('36 cartons')).toBeInTheDocument();
+    expect(
+      within(fixed!).getByText('Was: Delivery, Milk, 24 cartons'),
+    ).toBeInTheDocument();
+    expect(
+      within(fixed!).getByRole('button', {
+        name: 'Fix Delivery: Milk, 36 cartons',
+      }),
+    ).toBeInTheDocument();
+    expect(within(single!).getByText('3 cartons')).toBeInTheDocument();
   });
 });

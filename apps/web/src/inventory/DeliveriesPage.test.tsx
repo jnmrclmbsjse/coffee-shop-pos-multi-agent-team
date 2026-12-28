@@ -267,7 +267,8 @@ describe('Deliveries and wastage', () => {
       await save(user);
 
       expect(form().getByText('Choose an item.')).toBeInTheDocument();
-      expect(form().getAllByText('Enter 1 or more.')).toHaveLength(2);
+      expect(form().getAllByText('Enter a whole number, 1 or more.')).toHaveLength(2);
+      expect(form().getByLabelText(/^Item/)).toHaveFocus();
       expect(shop.saves).toEqual([]);
     });
 
@@ -714,7 +715,7 @@ describe('Deliveries and wastage', () => {
       const user = await openPage();
       await user.click(todayList().getByRole('button', { name: /^Fix/ }));
       const dialog = within(screen.getByRole('dialog'));
-      await user.type(dialog.getByLabelText(/^Total amount/), '00000');
+      await user.type(dialog.getByLabelText(/^Total amount \(/), '00000');
       await user.click(dialog.getByRole('button', { name: 'Save correction' }));
 
       expect(dialog.getByText('This is too large. Check the number.')).toBeInTheDocument();

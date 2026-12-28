@@ -5,6 +5,7 @@ import {
   type FormEvent,
   type RefObject,
 } from 'react';
+import { flushSync } from 'react-dom';
 import {
   largestMovementAmount,
   MovementType,
@@ -13,7 +14,7 @@ import {
 } from '@coffee-shop/shared';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
-import { Field } from '../ui/Field';
+import { Field, focusFirstError } from '../ui/Field';
 import { InventoryApiError, correctStockMovement } from './api';
 import {
   LONGEST_REASON,
@@ -27,11 +28,16 @@ import {
   savedAmountWords,
   sizeOfOne,
   unitWord,
-  withoutWords,
   type EntryPack,
   type MeasuredItem,
 } from './delivery-words';
-import { Choice, ENTER_BY_LABELS, PackFields, type EnterBy } from './PackFields';
+import {
+  Choice,
+  ENTER_BY_LABELS,
+  NOT_A_SIZE,
+  PackFields,
+  type EnterBy,
+} from './PackFields';
 import {
   errorMessages,
   isAlreadySaved,
@@ -50,6 +56,9 @@ const parseCount = (text: string) =>
   text.trim() !== '' && Number(text) === 0 ? 0 : parseAmount(text);
 
 const MISTAKE_HELP = 'If this entry is a mistake, enter 0.';
+
+const sizeText = (pack: EntryPack | null) =>
+  pack?.size ? String(pack.size) : '';
 
 const wholeText = (amount: number) =>
   Number.isInteger(amount) ? String(amount) : '';
@@ -70,6 +79,7 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
   movementLabel,
   itemLabel,
   measuredItem,
+  packsForEveryItem = false,
   returnFocusRef,
   onCancel,
   onDone,
@@ -84,16 +94,21 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
   itemLabel: (item: Item) => string;
   /** Undefined for an item that the page does not know. */
   measuredItem: (itemId: string) => MeasuredItem | undefined;
+  /** Offers packs for an item without a pack size too, as the owner's form. */
+  packsForEveryItem?: boolean;
   returnFocusRef: RefObject<HTMLElement | null>;
   onCancel: () => void;
   onDone: (outcome: CorrectionOutcome) => void;
 }) {
   const oldItem = measuredItem(movement.inventoryItemId);
-  const [reasonPacks] = useState(() => packsInReason(movement, oldItem));
-  const entered = reasonPacks?.entered ?? null;
+  const [savedPacks] = useState(() => packsInReason(movement, oldItem));
+  const entered =
+    savedPacks?.isExact && savedPacks.isFromForm && movement.quantity > 0
+      ? { ...savedPacks, pack: savedPacks.pack! }
+      : null;
   const oldPacks = {
     packs: entered ? String(entered.packs) : '',
-    packSize: String((entered?.pack ?? packOf(oldItem))?.size ?? ''),
+    packSize: sizeText(packFor(movement.inventoryItemId)),
   };
   const [itemId, setItemId] = useState(movement.inventoryItemId);
   const [type, setType] = useState(movement.type);
@@ -102,7 +117,7 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
   const [quantity, setQuantity] = useState(String(movement.quantity));
   // Without the pack words, which are written again from the amount.
   const [reason, setReason] = useState(
-    (entered ? entered.ownWords : movement.reason) ?? '',
+    (entered ? entered.rest : movement.reason) ?? '',
   );
   const [correctedBy, setCorrectedBy] = useState(defaultCorrectedBy);
   const [errors, setErrors] = useState<{
@@ -123,8 +138,7 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
   const item = measuredItem(itemId);
   const totalBaseUnit = isSameItem ? (movement.baseUnit ?? null) : null;
   const unit = isSameItem ? oldUnit : item?.unit;
-  const pack: EntryPack | null =
-    isSameItem && entered ? entered.pack : packOf(item);
+  const pack = packFor(itemId);
   const byPack = enterBy === 'packs' && pack !== null;
   const baseUnit = byPack ? pack.baseUnit : totalBaseUnit;
   const packs = parseCount(packDraft.packs);
@@ -141,12 +155,20 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
       ? savedAmountWords(Number(quantity), totalBaseUnit, oldItem)
       : '';
   const newReason = [wordsOfPacks(), reason.trim()].filter(Boolean).join(', ');
-  // The person can have changed the rest of the reason.
-  const oldWords = entered ? undefined : reasonPacks?.words;
-  const withoutOldWords = oldWords ? withoutWords(reason, oldWords) : null;
-  const oldWordsStay =
-    withoutOldWords !== null &&
-    (amount !== movement.quantity || reasonPacks!.isOtherAmount);
+  // In the reason as it is now. A note that was there before stays as it is.
+  const typedPacks = packsInReason(
+    { reason, quantity: amount ?? 0, baseUnit },
+    item,
+    [item?.packName, oldItem?.packName],
+  );
+  const reasonPacks =
+    typedPacks && entered?.rest.includes(typedPacks.words) ? null : typedPacks;
+  const isContradiction =
+    reasonPacks !== null &&
+    Boolean(amount) &&
+    !reasonPacks.isExact &&
+    // Words in an unknown unit can only be compared with the old amount.
+    (reasonPacks.pack !== null || amount !== movement.quantity);
   const originalIsListed = items.some(
     (item) => item.id === movement.inventoryItemId,
   );
@@ -156,23 +178,49 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
     formErrorRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [formError]);
 
+  function packFor(id: string): EntryPack | null {
+    const known = measuredItem(id);
+    if (id === movement.inventoryItemId) {
+      if (entered) return entered.pack;
+      const saved = packOf(known) ?? savedPacks?.pack;
+      if (saved) return saved;
+    }
+    const isOld = id === movement.inventoryItemId;
+    return (
+      packOf(known) ??
+      (packsForEveryItem
+        ? {
+            packName: null,
+            baseUnit: (isOld && movement.baseUnit) || null,
+            size: 0,
+            sizeUnit: isOld
+              ? amountUnit(movement.baseUnit, known?.unit)
+              : known?.unit,
+            sizeOfUnit: 1,
+            isOneItem: false,
+          }
+        : null)
+    );
+  }
+
   /** The pack words that are true for the new amount. */
   function wordsOfPacks(): string {
     if (!byPack) {
       return isSameItem && entered && amount === movement.quantity
-        ? reasonPacks!.words
+        ? entered.words
         : '';
     }
     if (!packs || packSize === null) return '';
     return isSameItem &&
       packs === entered?.packs &&
-      packSize === entered.size
-      ? reasonPacks!.words
+      packSize === entered.pack.size
+      ? entered.words
       : packWords(packs, packSize, pack);
   }
 
   function changeItem(nextId: string) {
     setItemId(nextId);
+    setErrors({});
     if (nextId === movement.inventoryItemId) {
       setPackDraft(oldPacks);
       if (entered) setEnterBy('packs');
@@ -182,8 +230,7 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
       return;
     }
     // 2 cases of one item are not 2 of the next.
-    const size = packOf(measuredItem(nextId))?.size;
-    setPackDraft({ packs: '', packSize: size ? String(size) : '' });
+    setPackDraft({ packs: '', packSize: sizeText(packFor(nextId)) });
     // 24,000 ml must not turn into 24,000 pieces of the other item.
     if (movement.baseUnit || byPack) setQuantity('');
   }
@@ -211,12 +258,10 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
         amount !== null && one !== null
           ? wholeText((amount * one) / (size * pack.sizeOfUnit))
           : '',
-      packSize: String(size),
+      packSize: size ? String(size) : '',
     });
-    // New pack words are written, so old ones that are not true must go.
-    if (reasonPacks?.isFromForm && withoutOldWords !== null) {
-      setReason(withoutOldWords);
-    }
+    // New pack words are written, so the ones in the reason must go.
+    if (reasonPacks) setReason(reasonPacks.rest);
   }
 
   function findErrors(): typeof errors {
@@ -224,7 +269,7 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
     const found: typeof errors = {};
     if (byPack) {
       if (packs === null) found.packs = count;
-      if (packSize === null && packs !== 0) found.packSize = 'Enter 1 or more.';
+      if (packSize === null && packs !== 0) found.packSize = NOT_A_SIZE;
     } else if (amount === null) found.quantity = count;
     if (amount !== null && amount > largestMovementAmount(baseUnit)) {
       found[byPack ? 'packs' : 'quantity'] =
@@ -245,8 +290,13 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
     event.preventDefault();
     setFormError('');
     const found = findErrors();
-    setErrors(found);
-    if (amount === null || Object.keys(found).length > 0) return;
+    // At once, so that the keyboard of a tablet stays open.
+    const form = event.currentTarget;
+    flushSync(() => setErrors(found));
+    if (amount === null || Object.keys(found).length > 0) {
+      focusFirstError(form);
+      return;
+    }
     if (
       itemId === movement.inventoryItemId &&
       type === movement.type &&
@@ -295,7 +345,7 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
   return (
     <Dialog
       title="Fix this entry"
-      description={`You are fixing: ${MOVEMENT_LABELS[movement.type]}, ${movementLabel}, ${savedAmountWords(movement.quantity, movement.baseUnit, oldItem)}. The old entry stays in the list, but only the new one is used.`}
+      description={`You are fixing: ${MOVEMENT_LABELS[movement.type]}, ${movementLabel}, ${entered ? enteredWords(entered.packs, entered.pack.size, entered.pack, oldItem) : savedAmountWords(movement.quantity, movement.baseUnit, oldItem)}. The old entry stays in the list, but only the new one is used.`}
       busy={busy}
       returnFocusRef={returnFocusRef}
       onClose={leave}
@@ -383,7 +433,15 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
             packsHelp={MISTAKE_HELP}
             errors={errors}
             disabled={busy}
-            onChange={(patch) => setPackDraft({ ...packDraft, ...patch })}
+            onChange={(patch) => {
+              setPackDraft({ ...packDraft, ...patch });
+              setErrors({
+                ...errors,
+                packSize: 'packSize' in patch ? undefined : errors.packSize,
+                // Too large can be the fault of either field.
+                packs: 'packs' in patch || packs ? undefined : errors.packs,
+              });
+            }}
           />
           <p aria-live="polite">
             {amount !== null && (
@@ -414,19 +472,26 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
               step="1"
               value={quantity}
               disabled={busy}
-              onChange={(event) => setQuantity(event.target.value)}
+              onChange={(event) => {
+                setQuantity(event.target.value);
+                setErrors({ ...errors, quantity: undefined });
+              }}
             />
           )}
         </Field>
       )}
-      <Field
-        label="Reason (optional)"
-        help={
-          oldWordsStay &&
-          `This still says “${oldWords}”. Change it if that is not right.`
-        }
-        error={errors.reason}
-      >
+      {isContradiction && (
+        <p className="correction-warning" role="status">
+          {`The reason says “${reasonPacks.words}”, but the amount is ${savedAmountWords(amount!, baseUnit, item)}. ${
+            byPack
+              ? 'Change the reason if that is not right.'
+              : pack
+                ? 'To fix the amount, choose Packs.'
+                : 'Enter the total amount.'
+          }`}
+        </p>
+      )}
+      <Field label="Reason (optional)" error={errors.reason}>
         {(control) => (
           <input
             {...control}
@@ -434,7 +499,10 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
             maxLength={120}
             value={reason}
             disabled={busy}
-            onChange={(event) => setReason(event.target.value)}
+            onChange={(event) => {
+              setReason(event.target.value);
+              setErrors({ ...errors, reason: undefined });
+            }}
           />
         )}
       </Field>
