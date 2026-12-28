@@ -1771,6 +1771,48 @@ describe('Take Order workspace', () => {
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       });
 
+      it('EditItem_ChangedBackAfterNoAnswer_IsSentThoughTheOrderHasIt', async () => {
+        await startOrder();
+        mocks.updateOrderLine.mockRejectedValue(LOST);
+        mocks.getOrder.mockResolvedValue(order());
+        await saveLine(chooseDiscount('Senior'));
+        await screen.findByText(/Tap Save line again/);
+
+        // The order still has no discount, but the first try can arrive later.
+        await saveLine(chooseDiscount('None'));
+        await waitFor(() => expect(mocks.updateOrderLine).toHaveBeenCalledTimes(3));
+        await screen.findByText(/Tap Save line again/);
+
+        mocks.updateOrderLine.mockResolvedValue(order());
+        await saveLine(async () => undefined);
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        expect(sentChoices().slice(2)).toEqual(
+          Array(2).fill({ discountKind: LineDiscountKind.NONE }),
+        );
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      });
+
+      it('CustomerName_ChangedBackAfterNoAnswer_IsSentThoughTheOrderHasIt', async () => {
+        await startOrder({ ...order(), customerName: 'Rosa' });
+        mocks.updateOrder.mockRejectedValue(LOST);
+        mocks.getOrder.mockResolvedValue({ ...order(), customerName: 'Rosa' });
+        const enter = async (name: string) => {
+          await userEvent.clear(nameField());
+          await userEvent.type(nameField(), name);
+          await userEvent.tab();
+        };
+        await enter('Mina');
+        await screen.findByText(/The customer name of Order #12 may not be saved/);
+
+        mocks.updateOrder.mockResolvedValue({ ...order(), customerName: 'Rosa' });
+        await enter('Rosa');
+        await waitFor(() => expect(mocks.updateOrder).toHaveBeenCalledTimes(3));
+        expect(mocks.updateOrder).toHaveBeenLastCalledWith(
+          order().clientGeneratedId,
+          { customerName: 'Rosa' },
+        );
+      });
+
       it('CustomerName_WhenTheOrderHasIt_CountsAsSaved', async () => {
         await startOrder();
         mocks.updateOrder.mockRejectedValue(LOST);
