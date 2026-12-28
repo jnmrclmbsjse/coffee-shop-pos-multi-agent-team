@@ -573,6 +573,11 @@ describeWithDatabase('Reopening a closed day', () => {
     await reopen(dayId);
     await close(FLOAT + PRICE - 50_000);
     expect(await timesReopened()).toEqual([2, 2, 2]);
+
+    await openDay(TUESDAY);
+    await close(FLOAT);
+    expect((await reportDay(MONDAY))[0]!.timesReopened).toBe(2);
+    expect((await reportDay(TUESDAY))[0]!.timesReopened).toBe(0);
   });
 
   it('is not closed by a screen that does not say which day it shows', async () => {
