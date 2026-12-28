@@ -153,10 +153,31 @@ count says nothing. So the number has to come after the count.
 - The table shows what the count saved. When a later record moves the expected
   number, the new number is beside it. The older table, "Cup and lid
   reconciliation", keeps following ADR 0030.
-- **Amended 2026-12-29.** The alert about missing cups (`GET /alerts/cups`) uses the
-  new number when there is one. The table keeps the saved number because the reason
-  and the first value of staff belong to it. The alert asks the owner to look for
-  cups, and a forgotten sale that was entered later explains them.
+- **Amended 2026-12-29.** The alert about missing cups (`GET /alerts/cups`) also uses
+  the new number when there is one. The table keeps the saved number because the
+  reason and the first value of staff belong to it.
+- A gap at the count never leaves the alert only because something was entered or
+  changed later. A forgotten sale explains a missing cup, but so does a sale that did
+  not happen, wastage changed from 1 to 2, or a delivery changed from 50 to 49. The
+  records cannot tell which it is, so the owner hears of it:
+  - The gap is the same or larger with the new number: the alert is as strong as
+    before.
+  - The gap is smaller, or the other way round: the alert is as strong, with the gap
+    at the count beside it.
+  - The gap is gone: a quiet line says what the gap was, and that a later change
+    explains it.
+  This holds for opening and closing counts, and for days that were never opened
+  again.
+- The alert names the change (`laterChange`) only when the records show it for
+  certain. The server works the number out twice, with what was recorded when the
+  count was saved and with what is recorded now. The first one must be the saved
+  number, and only one of these may differ: sales, deliveries or wastage.
+- A new count of the same day (ADR 0030) does not hide the gap of the count that it
+  replaces. The table and the alert show it (`earlierCountGapQty`).
+- A correction saves the expected number of its own moment. The table and the alert
+  compare the corrected amount with the number of the first save. So sending the same
+  amount again hides nothing, and an amount that staff counted wrong can still be put
+  right.
 
 ## What this does and does not prevent
 

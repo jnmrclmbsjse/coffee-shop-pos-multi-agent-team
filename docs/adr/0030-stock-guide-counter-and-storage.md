@@ -134,9 +134,11 @@ gap      = actual - expected, empty when either one is unknown
 Added 2026-12-29.
 
 - A correction says what was there at the first count. After a reopening, staff may
-  need to say what is there now. The closing count page then offers both: "Count
-  again" when something was sold, delivered or thrown away since, "Correct this
-  count" for a mistake.
+  need to say what is there now. The closing count page then offers both. "Count
+  again" is for a sale, a delivery or wastage that somebody entered since. That is
+  always right, also for a forgotten drink: its cup was gone at both counts.
+  "Correct this count" is only for a number that was wrong. When both are true, staff
+  count again.
 - A new count is a closing count of its own: every item, its own time, its own save
   id, and no `correctsStockCountId`. The request names the reopening
   (`reopeningId`), which the closing sheet gives in `countAgain`. The earlier counts
@@ -147,10 +149,18 @@ Added 2026-12-29.
   count that a new count replaced can no longer be corrected.
 - There is one new count for each reopening. After that only a correction is left,
   until the day is closed and opened again.
+- A new count belongs to the newest reopening before it. When the day was opened
+  again twice and counted only after the second time, the first answers are those
+  from after the second time. A number that staff saw after the first one stays in the
+  owner's report as seen without a count.
+- **Closed and opened again during a new count:** the server refuses it with 409
+  `DAY_OPENED_AGAIN`. The page keeps the numbers and asks if they are still right,
+  before they go on as the new count of now.
 - **A later day was already opened:** there is no new count, because what is there
   now is not the stock of the old day. The server refuses it with 409
   `LATER_DAY_OPENED`, also when an older page sends a second closing count without a
-  reopening. Only the correction is left, and the page says why.
+  reopening. Only the correction is left, and the page says why. A missed day that
+  was never opened again takes a second closing count, as before.
 - **Two devices count again:** the first one is saved. The second gets 409
   `NEWER_COUNT_SAVED` and nothing is saved. Its page keeps the numbers beside the
   saved count, and staff decide (ADR 0021).
@@ -158,8 +168,8 @@ Added 2026-12-29.
   before.
 - **Known limit:** the rule for late entries (above) also holds after the new count.
   A delivery or wastage after it, or a sale after 04:00, counts as before the new
-  count. Count last, then close. To count once more, the day is closed and opened
-  again.
+  count. Count last, then close: the closing count page and the Close Day page say so.
+  To count once more, the day is closed and opened again.
 
 ## Consequences
 
