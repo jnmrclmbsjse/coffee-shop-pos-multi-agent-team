@@ -75,6 +75,7 @@ function leftInBottle(line: SoldLine): number {
       level: StockLevel.FULL,
       storageQuarters: 0,
       storageByPack: true,
+      openOneMeasured: true,
       accepted: null,
     },
     newStockParts: 0,
