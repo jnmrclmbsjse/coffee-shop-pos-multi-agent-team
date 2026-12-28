@@ -1499,7 +1499,7 @@ describe('Take Order workspace', () => {
       view.unmount();
       renderPage();
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'Your last payment may already be saved. Check Order History before you collect it again.',
+        'An earlier payment may already be saved. Check Order History before you collect a payment again.',
       );
       await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();

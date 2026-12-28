@@ -193,7 +193,7 @@ const PAYMENT_LEAVE_WARNING =
   'A payment may already be saved. If you leave, check Order History before you collect it again. Leave this page?';
 /** After the page was closed or reloaded, so nobody knows which order it was. */
 const LEFT_PAYMENT_MESSAGE =
-  'Your last payment may already be saved. Check Order History before you collect it again.';
+  'An earlier payment may already be saved. Check Order History before you collect a payment again.';
 const EARLIER_DAY_PAYMENT_MESSAGE =
   'A payment from an earlier day may already be saved. Do not collect it again. Ask the owner to check that day.';
 const STILL_NO_ANSWER_MESSAGE = 'Still no answer. Try again later.';
