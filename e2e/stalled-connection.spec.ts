@@ -264,3 +264,31 @@ test('a page that breaks keeps the menu', async ({ page }) => {
   await expect(page).toHaveURL(/\/pos\/order$/);
   await expect(page.getByRole('heading', { name: 'This page could not be shown' })).toHaveCount(0);
 });
+
+test('a withdrawal whose reply is lost is stored once, and the page does not say "not saved"', async ({ page }) => {
+  await signInAsAdmin(page);
+  await page.goto('/journal');
+  const note = `QA lost reply ${Date.now()}`;
+  await page.getByRole('button', { name: 'Record withdrawal' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel(/^Amount/).fill('1');
+  await dialog.getByLabel('Note (optional)').fill(note);
+  let sent = 0;
+  await page.route(`${API}/journal/ledgers/*/withdrawals`, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    sent += 1;
+    await route.fetch();
+    return route.abort();
+  });
+  await dialog.getByRole('button', { name: 'Save withdrawal' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Withdrawal not confirmed');
+  await expect(dialog.getByRole('alert')).not.toContainText(/not saved|try again/i);
+  expect(sent).toBe(1);
+
+  await page.reload();
+  const row = page.getByRole('row').filter({ hasText: note });
+  await expect(row).toHaveCount(1);
+  await row.getByRole('button', { name: /^Delete/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete withdrawal' }).click();
+  await expect(row).toHaveCount(0);
+});
