@@ -238,8 +238,8 @@ test('a delivery by pack is saved exactly, from the POS and by the owner', async
   await owner.goto('/deliveries');
   const openDay = owner.getByRole('region', { name: /^Open day/ });
   await openDay.getByLabel('Item').selectOption(items.milk.id);
-  await expect(openDay.getByLabel('In one pack (cartons)')).toHaveValue('12');
-  await openDay.getByLabel('How many packs').fill('2');
+  await expect(openDay.getByLabel('In one case (cartons)')).toHaveValue('12');
+  await openDay.getByLabel('How many cases').fill('2');
   await look(owner, 'delivery-owner');
   await owner.getByRole('button', { name: 'Save delivery' }).click();
   const question = owner.getByRole('dialog', {

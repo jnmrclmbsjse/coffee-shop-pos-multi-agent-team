@@ -69,13 +69,14 @@ const STAFF_DESTINATIONS = [
  * Destinations whose *existing* business prerequisite is an open business day.
  * The story requires the prerequisite to be preserved, not invented, so this
  * list mirrors what each screen already refused to do without an open day.
+ * `Close Day` is not one of them: without an open day it shows the last closed
+ * day (#402).
  */
 const REQUIRES_OPEN_DAY = new Set<string>([
   'Opening',
   'Deliveries & Wastage',
   'Cash & Expenses',
   'Closing',
-  'Close Day',
 ]);
 
 const ALWAYS_AVAILABLE = STAFF_DESTINATIONS.filter(
@@ -472,7 +473,7 @@ test.describe('staff POS strip — destinations with an unmet prerequisite', () 
   }) => {
     await gotoStaff(page, '/pos');
 
-    for (const label of ['Opening', 'Cash & Expenses', 'Close Day']) {
+    for (const label of ['Opening', 'Cash & Expenses', 'Closing']) {
       await staffNavItem(page, label).click({ force: true });
       await expect(page).toHaveURL(/\/pos(\/order)?$/);
     }
@@ -968,9 +969,9 @@ test.describe('reduced motion', () => {
     await assertReducedMotion(page);
     await gotoStaff(page, '/pos');
 
-    const closeDay = staffNavItem(page, 'Close Day');
-    await expect(closeDay).toHaveAttribute('aria-disabled', 'true');
-    await expect(closeDay.locator('svg.staff-nav-lock')).toHaveCount(1);
+    const closing = staffNavItem(page, 'Closing');
+    await expect(closing).toHaveAttribute('aria-disabled', 'true');
+    await expect(closing.locator('svg.staff-nav-lock')).toHaveCount(1);
     await expect(dayContext(page)).toContainText('No business day open');
   });
 
