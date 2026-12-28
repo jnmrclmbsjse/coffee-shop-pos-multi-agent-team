@@ -213,6 +213,10 @@ export function DataTable<Row, Key extends string = string>({
       {pageDetails?.(row)}
     </>
   ));
+  const isCards = Boolean(stacked) && isNarrow;
+  // Cards are not laid out as a table, and a browser then forgets that it is
+  // one. The roles keep it a table for a screen reader.
+  const role = (name: string) => (isCards ? name : undefined);
   const columnCount = columns.length + (details ? 1 : 0);
   const fixedKey =
     !details && columns.at(-1)?.key === 'actions' ? 'actions' : undefined;
@@ -242,7 +246,11 @@ export function DataTable<Row, Key extends string = string>({
   return (
     <div className="ui-table-frame">
       {fit.wide && (
-        <p className="ui-table-hint">Swipe the table left to see more.</p>
+        <p className="ui-table-hint">
+          {fit.cut
+            ? 'Swipe the table left to see more.'
+            : 'End of the table. Swipe right to go back.'}
+        </p>
       )}
       <div
         ref={regionRef}
@@ -263,7 +271,8 @@ export function DataTable<Row, Key extends string = string>({
         })}
       >
         <table
-          className={`ui-table${stacked && isNarrow ? ' is-stacked' : ''} ${className}`.trim()}
+          role={role('table')}
+          className={`ui-table${isCards ? ' is-stacked' : ''} ${className}`.trim()}
           style={
             minWidth && fit.foldedAt === null ? { minWidth } : undefined
           }
@@ -277,14 +286,15 @@ export function DataTable<Row, Key extends string = string>({
               {details && <col />}
             </colgroup>
           )}
-          <thead>
-            <tr>
+          <thead role={role('rowgroup')}>
+            <tr role={role('row')}>
               {columns.map((column) => {
                 const direction =
                   sort?.key === column.key ? sort.direction : null;
                 return (
                   <th
                     key={column.key}
+                    role={role('columnheader')}
                     scope="col"
                     className={cellClass(column)}
                     aria-sort={
@@ -310,13 +320,17 @@ export function DataTable<Row, Key extends string = string>({
                 );
               })}
               {details && (
-                <th scope="col" className="is-fixed">
+                <th
+                  role={role('columnheader')}
+                  scope="col"
+                  className="is-fixed"
+                >
                   <span className="sr-only">Details</span>
                 </th>
               )}
             </tr>
           </thead>
-          <tbody>
+          <tbody role={role('rowgroup')}>
             {loading && rows.length === 0 ? (
               <LoadingRows columns={columnCount} />
             ) : (
@@ -325,12 +339,13 @@ export function DataTable<Row, Key extends string = string>({
                 const open = openRows.has(key);
                 return (
                   <Fragment key={key}>
-                    <tr {...rowProps?.(row)}>
+                    <tr role={role('row')} {...rowProps?.(row)}>
                       {columns.map((column) => {
                         const Cell = column.rowHeader ? 'th' : 'td';
                         return (
                           <Cell
                             key={column.key}
+                            role={role(column.rowHeader ? 'rowheader' : 'cell')}
                             scope={column.rowHeader ? 'row' : undefined}
                             className={cellClass(column)}
                             data-label={
@@ -345,7 +360,10 @@ export function DataTable<Row, Key extends string = string>({
                         );
                       })}
                       {details && (
-                        <td className="ui-table-actions is-fixed">
+                        <td
+                          role={role('cell')}
+                          className="ui-table-actions is-fixed"
+                        >
                           <button
                             className="ui-table-details"
                             type="button"
@@ -361,8 +379,12 @@ export function DataTable<Row, Key extends string = string>({
                       )}
                     </tr>
                     {details && open && (
-                      <tr className="ui-table-details-row" id={`${id}-${key}`}>
-                        <td colSpan={columnCount}>
+                      <tr
+                        role={role('row')}
+                        className="ui-table-details-row"
+                        id={`${id}-${key}`}
+                      >
+                        <td role={role('cell')} colSpan={columnCount}>
                           <div className="ui-table-details-body">
                             {details(row)}
                           </div>

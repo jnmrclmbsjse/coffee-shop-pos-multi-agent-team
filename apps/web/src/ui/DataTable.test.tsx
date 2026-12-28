@@ -100,6 +100,46 @@ it('DataTable_WhenEmpty_ShowsTheMessageInstead', () => {
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
 });
 
+it('DataTable_AsCards_IsStillATable', () => {
+  // Cards change the display of every part, and that can drop its meaning.
+  vi.stubGlobal('matchMedia', () => ({
+    matches: true,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  render(
+    <DataTable
+      label="People"
+      stacked
+      rows={PEOPLE}
+      rowKey={(person) => person.id}
+      columns={[
+        {
+          key: 'name',
+          heading: 'Name',
+          rowHeader: true,
+          cell: (person) => person.name,
+        },
+        { key: 'shifts', heading: 'Shifts', cell: (person) => person.shifts },
+      ]}
+    />,
+  );
+  vi.unstubAllGlobals();
+  const roles = (selector: string) => [
+    ...new Set(
+      [...document.querySelectorAll(selector)].map((part) =>
+        part.getAttribute('role'),
+      ),
+    ),
+  ];
+  expect(roles('table')).toEqual(['table']);
+  expect(roles('thead, tbody')).toEqual(['rowgroup']);
+  expect(roles('tr')).toEqual(['row']);
+  expect(roles('thead th')).toEqual(['columnheader']);
+  expect(roles('tbody th')).toEqual(['rowheader']);
+  expect(roles('tbody td')).toEqual(['cell']);
+});
+
 describe('a table and its card', () => {
   const HINT = 'Swipe the table left to see more.';
   let resize: () => void = () => undefined;
@@ -176,10 +216,16 @@ describe('a table and its card', () => {
       expect(edit.closest('td')).toHaveClass('is-fixed');
     }
 
-    // At the end nothing is cut, but the line stays so the page does not jump.
+    // At the end nothing is cut, but a line stays so the page does not jump.
     region.scrollLeft = 300;
     fireEvent.scroll(region);
     expect(region).not.toHaveClass('is-cut');
+    expect(screen.queryByText(HINT)).not.toBeInTheDocument();
+    expect(
+      screen.getByText('End of the table. Swipe right to go back.'),
+    ).toBeVisible();
+    region.scrollLeft = 0;
+    fireEvent.scroll(region);
     expect(screen.getByText(HINT)).toBeVisible();
 
     layOut(800, 800);

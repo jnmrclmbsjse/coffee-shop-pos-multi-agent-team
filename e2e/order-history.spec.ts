@@ -17,6 +17,7 @@ import {
   seedTradingDayFixture,
   type TradingDayFixture,
 } from './fixtures/trading-day';
+import { expectCutEdgeShadow } from './fixtures/table-shadow';
 
 /**
  * End-to-end coverage for story #93 — "Find and review past and parked orders
@@ -939,6 +940,7 @@ test.describe('Order History list (story #93)', () => {
     await expect(table(page).locator('thead')).not.toContainText('Tip');
     await expect(table(page).locator('thead')).not.toContainText('Change owed');
     await expect(page.getByText('Swipe the table left to see more.')).toBeVisible();
+    await expectCutEdgeShadow(table(page));
 
     await setPageSize(page, 50);
     await expectCount(page, TOTAL_ORDERS);

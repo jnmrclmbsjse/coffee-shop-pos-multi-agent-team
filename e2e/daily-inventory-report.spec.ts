@@ -25,6 +25,7 @@ import {
   type SeededItem,
 } from './fixtures/daily-inventory-report';
 import { adminDate } from './fixtures/reporting-seed';
+import { expectCutEdgeShadow } from './fixtures/table-shadow';
 
 /**
  * End-to-end coverage for story #324 — "Review a business day's inventory
@@ -740,6 +741,33 @@ test('a missing opening count leaves opening, expected and variance Unavailable 
   for (const cell of [rendered.opening, rendered.expected, rendered.variance]) {
     expect(cell).not.toBe('0');
   }
+});
+
+test('CupReport_WiderThanItsCard_ShadesTheCutEdge', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1106 });
+  const date = businessDate(2);
+  await signInAsAdmin(page);
+  openReportDay({ businessDate: date, openedByStaffMemberId: staff.id });
+  seedReportCount({
+    businessDate: date,
+    phase: 'CLOSE',
+    submittedBy: staff,
+    lines: [{ inventoryItemId: catalog.items.cup!.id, quantity: 77 }],
+  });
+  await gotoReport(page, date);
+  const table = page.getByRole('table', { name: /Cup and lid counts/ });
+  await expectCutEdgeShadow(table);
+
+  // At the end the shadow goes and the line keeps its place with other words.
+  const before = await table.boundingBox();
+  await table.locator('xpath=..').evaluate((node) => {
+    node.scrollLeft = node.scrollWidth;
+  });
+  await expect(table.locator('xpath=..')).not.toHaveClass(/is-cut/);
+  await expect(
+    page.getByText('End of the table. Swipe right to go back.'),
+  ).toBeVisible();
+  expect((await table.boundingBox())!.y).toBe(before!.y);
 });
 
 test('a missing closing count leaves the actual and the variance Unavailable but still shows the expected figure', async ({

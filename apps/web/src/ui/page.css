@@ -294,6 +294,7 @@
 }
 
 .ui-table-frame > .ui-table-region {
+  grid-row: 2;
   grid-column: 1;
 }
 
@@ -346,6 +347,12 @@
 .ui-table th:last-child,
 .ui-table td:last-child {
   padding-right: var(--space-5);
+}
+
+@media (max-width: 900px) {
+  .ui-table :is(th, td):not(:first-child, :last-child) {
+    padding-inline: var(--space-2);
+  }
 }
 
 .ui-table thead th {
@@ -439,6 +446,9 @@
   grid-row: 2;
   grid-column: 1;
   justify-self: end;
+  /* Above the table, or the heading and a hovered row would hide it. */
+  position: relative;
+  z-index: 1;
 }
 
 /* Stays in view while the rows above it scroll. */
@@ -468,6 +478,7 @@
   background: transparent;
   cursor: pointer;
   font: inherit;
+  text-align: inherit;
 }
 
 .ui-sort > span {
