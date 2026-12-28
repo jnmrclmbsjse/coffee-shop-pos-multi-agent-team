@@ -37,11 +37,12 @@ function SalesTrend({ trend }: { trend: DashboardSalesTrend[] }) {
       ) : (
         <>
           <div className="sales-bars" aria-hidden="true">
-            {trend.map((day) => {
+            {/* Two days can share a date, so the date is no key. */}
+            {trend.map((day, index) => {
               const cashHeight = (day.cashSalesCents / maximum) * 100;
               const onlineHeight = (day.onlineSalesCents / maximum) * 100;
               return (
-                <div className="sales-bar-day" key={day.date}>
+                <div className="sales-bar-day" key={index}>
                   <div className="sales-bar-column">
                     <span
                       className="sales-bar-online"
@@ -62,7 +63,7 @@ function SalesTrend({ trend }: { trend: DashboardSalesTrend[] }) {
             <DataTable
               label="Sales trend values"
               rows={trend}
-              rowKey={(day) => day.date}
+              rowKey={(day) => String(trend.indexOf(day))}
               columns={[
                 {
                   key: 'date',

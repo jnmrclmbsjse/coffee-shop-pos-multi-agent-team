@@ -197,6 +197,29 @@ describe('reporting pages', () => {
     expect(within(values).getByText('₱13,420.00')).toBeInTheDocument();
   });
 
+  it('SalesTrend_WithTwoDaysOnOneDate_ShowsBoth', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        ...dashboard,
+        salesTrend: dashboard.salesTrend.map((day) => ({
+          ...day,
+          date: '2026-07-24',
+        })),
+      }),
+    );
+    const { container } = render(<DashboardPage />);
+
+    const values = await screen.findByRole('table', {
+      name: 'Sales trend values',
+      hidden: true,
+    });
+    expect(within(values).getAllByText('24 Jul 2026')).toHaveLength(2);
+    expect(container.querySelectorAll('.sales-bar-day')).toHaveLength(2);
+    // React says here when two rows share a key.
+    expect(logged).not.toHaveBeenCalled();
+  });
+
   it('shows the explicit dashboard state when no trading day exists', async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({ summary: null, salesTrend: [], topProducts: [] }),
