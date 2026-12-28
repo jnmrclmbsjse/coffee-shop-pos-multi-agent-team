@@ -178,7 +178,7 @@ One page for staff. The owner sees the same parts, without Refill, on the Buy li
 
 | Part | Contract |
 | --- | --- |
-| Item | The name with its badge, what to do in bold, then the facts. A dot stands between all facts, also after "Storage is below the owner's limit." No text runs from one side of the page to the other. |
+| Item | The name with its badge, what to do in bold, then the facts. A dot stands between all facts, also after "Storage is below the owner's limit". No text runs from one side of the page to the other. |
 | Order | The most urgent first, down the left column and then down the right one. No fact, word or number is removed. |
 | An empty part | One line. The other list then uses both columns. |
 | Last item of an odd number | In Cannot tell yet it has the whole row. |
@@ -258,7 +258,8 @@ A shared part, `ui/SearchSelect.tsx`. It follows the ARIA combobox pattern with 
 | Text that is no item | Nothing is sent. "Choose an item from the list." shows when the person leaves the field or saves. The earlier choice is kept until another item is taken or the field is emptied. |
 | No match | "No item matches." in the list, and read out. |
 | No items at all | "There are no items yet." |
-| Enter with more than one match | "Use the arrow keys to choose one." at the top of the list, and read out. |
+| Order | By name, then by size, for staff and the owner. |
+| Enter with more than one match | "Use the arrow keys to choose one." at the top of the list, and read out. It goes away when an arrow key marks a row. |
 | A long name | When the field cuts the chosen name, all of it stands on a line below. Otherwise there is no such line. |
 | Items with one name | A row shows the size and the category. The field shows the size. When name and size are equal, the category is added everywhere, also in entries and messages, then the unit. Items with the same name, size, category and unit cannot be told apart. |
 | An item switched off meanwhile | When only the server knows, nothing is saved and the form asks for another item. |
@@ -269,7 +270,7 @@ A shared part, `ui/SearchSelect.tsx`. It follows the ARIA combobox pattern with 
 | Room | Rows of 44px, four or more when there is room and fewer when there is not. With a touch, the field goes under the header, so the list has room above the on-screen keyboard. It opens upwards when there is more room there, and stays there while it closes. |
 | Filter in the History | "All items" when empty. Text that is no item goes back to the filter in use when the person leaves the field. |
 
-Not checked: the list above the on-screen keyboard of a real iPad.
+Not checked, on a real iPad: whether the list fits above the on-screen keyboard, and whether the keyboard covers the amount, Save or the message.
 
 ## Documented defaults
 

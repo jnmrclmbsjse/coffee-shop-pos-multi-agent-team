@@ -215,10 +215,10 @@ function buyReasonWords(
   forOwner: boolean,
 ): string | null {
   if (row.buyReason !== 'STORAGE_LOW') return null;
-  if (forOwner) return 'Storage is below your limit.';
+  if (forOwner) return 'Storage is below your limit';
   return row.reason === 'SIZE_MISSING'
-    ? "Storage is below the owner's limit. Ask the owner to enter its size in Inventory."
-    : "Storage is below the owner's limit.";
+    ? "Storage is below the owner's limit. Ask the owner to enter its size in Inventory"
+    : "Storage is below the owner's limit";
 }
 
 function RestockItem({

@@ -467,6 +467,23 @@ describe.each([
       expect(await screen.findByRole('combobox', { name: 'Item' })).toBeEnabled();
     });
 
+    it('brings the same error into view again', async () => {
+      let times = 0;
+      Element.prototype.scrollIntoView = function (this: Element) {
+        if (this.textContent?.includes('Enter the total amount')) times += 1;
+      };
+      try {
+        const user = await open();
+        await choose(user, 'Straws');
+        await user.click(saveButton());
+        expect(times).toBe(1);
+        await user.click(saveButton());
+        expect(times).toBe(2);
+      } finally {
+        delete (Element.prototype as Partial<Element>).scrollIntoView;
+      }
+    });
+
     it('keeps its own rules: 0, Delivery after a save, 120 characters and who', async () => {
       const user = await open();
       expect(
@@ -583,5 +600,18 @@ describe.each([
     } finally {
       delete (Element.prototype as Partial<Element>).scrollIntoView;
     }
+  });
+
+  it('lists the sizes of one item in order', async () => {
+    items = [
+      item('large', 'Cup', 'Cups', { size: '22oz' }),
+      item('small', 'Cup', 'Cups', { size: '16oz' }),
+    ];
+    const user = await open();
+    await user.click(field());
+    const list = within(form().getByRole('listbox', { name: 'Item' }));
+    expect(
+      list.getAllByRole('option').map((row) => row.textContent),
+    ).toEqual(['Cup16oz · Cups', 'Cup22oz · Cups']);
   });
 });

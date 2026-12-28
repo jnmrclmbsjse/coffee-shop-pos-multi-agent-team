@@ -6,6 +6,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
+import { flushSync } from 'react-dom';
 import {
   CountMethod,
   largestMovementAmount,
@@ -73,7 +74,7 @@ import {
   toChains,
   unitWord,
 } from './delivery-words';
-import { emptyListWords, itemOptions, labelIn, NOT_AN_ITEM } from './item-search';
+import { byLabel, emptyListWords, itemOptions, labelIn, NOT_AN_ITEM } from './item-search';
 import { LevelChoice } from './LevelChoice';
 import { LevelViewSwitch, useLevelView } from './LevelViewSwitch';
 import { MovementAmountFields } from './MovementAmountFields';
@@ -2101,14 +2102,12 @@ export function StockMovementsPage() {
     ])
       .then(([nextData, sheet, nextStaff]) => {
         if (cancelled) return;
-        // The day opened between the two answers, so there are no items yet.
+        // The day opened or closed between the two answers, so there are no items yet.
         if (nextData.businessDay.isOpen && !sheet.businessDay.isOpen) {
           throw new Error('The count sheet is of a closed day.');
         }
         setData(nextData);
-        setItems(
-          [...sheet.items].sort((a, b) => a.name.localeCompare(b.name)),
-        );
+        setItems([...sheet.items].sort(byLabel));
         setStaff(nextStaff);
       })
       .catch(() => {
@@ -2199,9 +2198,10 @@ export function StockMovementsPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!data || isSubmitting) return;
+    // The same error again is then a new one, and scrolls into view.
+    flushSync(() => setFormError(''));
     if (itemText) {
       setItemText('left');
-      setFormError('');
       itemRef.current?.focus();
       return;
     }

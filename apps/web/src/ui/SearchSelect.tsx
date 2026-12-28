@@ -233,12 +233,13 @@ export function SearchSelect({
       if (found.length === 0) return;
       const step = event.key === 'ArrowDown' ? 1 : -1;
       const from = markedAt === -1 && step === -1 ? 0 : markedAt;
+      setNeedsArrows(false);
       setMoved(found[(from + step + found.length) % found.length]!.id);
     } else if (event.key === 'Enter') {
       // A list never sends its form.
       event.preventDefault();
       if (marked) take(marked);
-      else if (open) setNeedsArrows(true);
+      else if (open && found.length > 0) setNeedsArrows(true);
     } else if (event.key === 'Tab') {
       if (marked) take(marked);
     } else if (event.key === 'Escape' && open) {
@@ -252,9 +253,14 @@ export function SearchSelect({
 
   let status = '';
   if (open && found.length === 0) status = noMatch;
-  else if (open && typed !== null) {
-    status = `${found.length} ${found.length === 1 ? 'match' : 'matches'}.`;
-    if (needsArrows) status += ` ${USE_ARROWS}`;
+  else if (open) {
+    status = [
+      typed !== null &&
+        `${found.length} ${found.length === 1 ? 'match' : 'matches'}.`,
+      needsArrows && USE_ARROWS,
+    ]
+      .filter(Boolean)
+      .join(' ');
   }
 
   return (

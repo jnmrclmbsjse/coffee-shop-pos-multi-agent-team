@@ -354,6 +354,34 @@ describe('SearchSelect', () => {
     expect(hint()).toBeNull();
   });
 
+  it('takes the hint away when an arrow key marks a row', async () => {
+    const user = userEvent.setup();
+    render(<Example />);
+    await user.click(box());
+    await user.keyboard('cup{Enter}');
+    expect(popup()).toHaveTextContent('Use the arrow keys');
+    await user.keyboard('{ArrowDown}');
+    expect(marked()).toBe('Cup12oz · Cups');
+    expect(popup()).not.toHaveTextContent('Use the arrow keys');
+  });
+
+  it('gives no hint when nothing matches', async () => {
+    const user = userEvent.setup();
+    render(<Example />);
+    await user.click(box());
+    await user.keyboard('zz{Enter}');
+    expect(popup()).toHaveTextContent(/^No item matches\.$/);
+    expect(spoken()).toHaveTextContent(/^No item matches\.$/);
+  });
+
+  it('reads the hint out when nothing is typed', async () => {
+    const user = userEvent.setup();
+    render(<Example />);
+    await user.click(box());
+    await user.keyboard('{Enter}');
+    expect(spoken()).toHaveTextContent(/^Use the arrow keys to choose one\.$/);
+  });
+
   describe('with places', () => {
     afterEach(() => vi.restoreAllMocks());
     const at = (top: number) =>

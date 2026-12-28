@@ -10,8 +10,8 @@ import { formatDate } from '../ui/format';
 import { listInventoryItems, listStockMovements } from './api';
 import { DeliveryForm } from './DeliveryForm';
 import { DeliveryHistory } from './DeliveryHistory';
-import { itemLabel, toChains } from './delivery-words';
-import { labelIn } from './item-search';
+import { toChains } from './delivery-words';
+import { byLabel, labelIn } from './item-search';
 import {
   MovementCorrectionDialog,
   type CorrectionOutcome,
@@ -70,11 +70,7 @@ export function DeliveriesPage() {
       .then(([list, allItems]) => {
         if (!active) return;
         if (load === latestLoad.current) setCurrent(list);
-        setItems(
-          [...allItems].sort((a, b) =>
-            itemLabel(a).localeCompare(itemLabel(b)),
-          ),
-        );
+        setItems([...allItems].sort(byLabel));
       })
       .catch(() => {
         if (active) setFailed(true);

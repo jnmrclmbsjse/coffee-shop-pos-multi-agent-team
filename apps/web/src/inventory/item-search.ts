@@ -17,6 +17,10 @@ export const NOT_AN_ITEM = 'Choose an item from the list.';
 export const emptyListWords = (items: readonly unknown[]) =>
   items.length === 0 ? 'There are no items yet.' : 'No item matches.';
 
+/** By name, then by size: the same order for staff and the owner. */
+export const byLabel = (a: NamedItem, b: NamedItem) =>
+  itemLabel(a).localeCompare(itemLabel(b));
+
 const categoryOf = (item: NamedItem) =>
   item.category?.name ?? item.categoryName;
 
