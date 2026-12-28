@@ -1162,8 +1162,15 @@ export interface CashMovement {
   supersededByCashMovementId: string | null;
   kind: CashMovementKind;
   amountCents: MoneyCents;
+  /** Empty when staff wrote nothing about an expense. */
   description: string;
+  /** The button's name when the entry was saved, or the typed words of an old entry. */
   category: string | null;
+  /** Missing on an entry from before the expense buttons. */
+  expenseCategoryId?: string | null;
+  /** Who took salary from the drawer. */
+  salaryStaffMemberId?: string | null;
+  salaryStaffName?: string | null;
   recordedByStaffMemberId: string | null;
   recordedByNameSnapshot: string | null;
   recordedAt: string;
@@ -1173,9 +1180,126 @@ export interface CreateCashMovementInput {
   clientGeneratedId: string;
   kind: CashMovementKind;
   amountCents: MoneyCents;
-  description: string;
+  /** Optional for an expense, unless its category needs words. */
+  description?: string | null;
+  /** Only a page from before the expense buttons sends typed words. */
   category?: string | null;
+  /** Required for an expense. */
+  expenseCategoryId?: string | null;
+  /** Required for a category with `needsStaffName`. */
+  salaryStaffMemberId?: string | null;
   recordedByStaffMemberId?: string | null;
+}
+
+export interface ExpenseReadyAmount {
+  /** Such as "Both", when one button has several amounts. */
+  label: string | null;
+  amountCents: MoneyCents;
+}
+
+/** An Advance near the date of a drawer entry. It may be the same money. */
+export interface NearbyAdvance {
+  id: string;
+  effectiveDate: string;
+  amountCents: MoneyCents;
+  description: string;
+  /** It came from another drawer entry, so it is often other money. */
+  fromDrawer: boolean;
+}
+
+interface DrawerSalaryEntryBase {
+  /** The newest version of the entry. An answer names this version. */
+  id: string;
+  businessDate: string;
+  /** Staff can still correct the entry. */
+  dayIsOpen: boolean;
+  amountCents: MoneyCents;
+  description: string;
+  recordedByName: string | null;
+}
+
+/** Salary taken from the drawer that is not in anybody's pay. */
+export interface UnconfirmedDrawerSalary extends DrawerSalaryEntryBase {
+  status: 'UNCONFIRMED';
+  staffMemberId: string;
+  staffMemberName: string;
+  staffMemberIsActive: boolean;
+  nearbyAdvances: NearbyAdvance[];
+}
+
+/** A drawer entry that was corrected after the owner confirmed it. */
+export interface ChangedDrawerSalary extends DrawerSalaryEntryBase {
+  status: 'CHANGED';
+  /** Missing when the entry is no longer salary. */
+  staffMemberId: string | null;
+  staffMemberName: string | null;
+  /** The button it has now. Missing when it is no longer an expense. */
+  category: string | null;
+  confirmed: {
+    amountCents: MoneyCents;
+    staffMemberName: string;
+  };
+  /** The Advance as it is now. The owner can have edited it. */
+  advance: {
+    id: string;
+    amountCents: MoneyCents;
+    staffMemberId: string;
+    effectiveDate: string;
+  };
+}
+
+export type DrawerSalaryEntry = UnconfirmedDrawerSalary | ChangedDrawerSalary;
+
+/** The Advance that Confirm made. */
+export interface DrawerSalaryAdvance {
+  id: string;
+  staffMemberId: string;
+  staffMemberName: string;
+  amountCents: MoneyCents;
+  effectiveDate: string;
+  description: string;
+}
+
+export interface ConfirmDrawerSalaryInput {
+  clientGeneratedId: string;
+}
+
+export enum DrawerSalaryAnswer {
+  /** Take the entry off the list. Pay does not change. */
+  NOT_SALARY = 'NOT_SALARY',
+  /** The entry changed, and the Advance stays as it is. */
+  KEEP_ADVANCE = 'KEEP_ADVANCE',
+}
+
+export interface AnswerDrawerSalaryInput {
+  answer: DrawerSalaryAnswer;
+}
+
+/** One expense button, as staff see it. */
+export interface ExpenseCategory {
+  id: string;
+  name: string;
+  needsStaffName: boolean;
+  needsDescription: boolean;
+  readyAmounts: ExpenseReadyAmount[];
+}
+
+/** One expense button, as the owner sees it. */
+export interface ManagedExpenseCategory extends ExpenseCategory {
+  isHidden: boolean;
+}
+
+export interface CreateExpenseCategoryInput {
+  clientGeneratedId: string;
+  name: string;
+  readyAmounts: ExpenseReadyAmount[];
+}
+
+export interface UpdateExpenseCategoryInput {
+  name?: string;
+  isHidden?: boolean;
+  /** Replaces the whole list. */
+  readyAmounts?: ExpenseReadyAmount[];
 }
 
 export type AmendCashMovementInput = CreateCashMovementInput;
@@ -1280,6 +1404,8 @@ export interface ExpenseReportItem {
   category: string | null;
   description: string;
   amountCents: MoneyCents;
+  /** Who took salary from the drawer. */
+  salaryStaffName?: string | null;
   recordedByName: string | null;
   amended: boolean;
 }

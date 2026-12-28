@@ -83,6 +83,7 @@ const STAFF = [
   'GET /auth/session',
   'GET /catalog/categories',
   'GET /catalog/products',
+  'GET /expense-categories',
   'GET /inventory/counts/closing-sheet',
   'GET /inventory/counts/opening-sheet',
   'GET /inventory/counts/staff',
@@ -144,6 +145,18 @@ describe('Route access', () => {
       .map(({ route }) => route);
 
     expect(staff.sort()).toEqual(STAFF);
+  });
+
+  it('keeps salary from the drawer for administrators only', () => {
+    expect(
+      routes
+        .filter(({ route }) => route.includes('/drawer-salaries'))
+        .map(({ route, roles }) => [route, roles]),
+    ).toEqual([
+      ['GET /drawer-salaries', [Role.ADMIN]],
+      ['POST /drawer-salaries/:id/confirm', [Role.ADMIN]],
+      ['PUT /drawer-salaries/:id/answer', [Role.ADMIN]],
+    ]);
   });
 
   it('keeps the history of deliveries for the owner', () => {
