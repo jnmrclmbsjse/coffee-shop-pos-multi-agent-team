@@ -1595,6 +1595,27 @@ describe('Take Order workspace', () => {
       expect(screen.getByRole('heading', { name: 'No business day is open' })).toBeInTheDocument();
     });
 
+    it('Payment_RefusedForATooLargeAmount_LeavesNoReminder', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await startOrder();
+      mocks.completeOrder.mockRejectedValueOnce(
+        new OrderCaptureApiError(400, ['cashReceivedCents must not exceed 100000000']),
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/^One of the amounts is more than/);
+      expect(screen.queryByText(/may already be|could not confirm/)).not.toBeInTheDocument();
+      expect(window.sessionStorage).toHaveLength(0);
+      expect(asksBeforeReload()).toBe(false);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(mocks.getOrder).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      leave();
+      expect(confirm).not.toHaveBeenCalled();
+      confirm.mockRestore();
+    });
+
     it('AlreadyPaid_WhenTheCheckFails_IsAskedAgainOnCancel', async () => {
       await startOrder();
       mocks.completeOrder.mockRejectedValueOnce(
