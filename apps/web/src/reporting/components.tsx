@@ -5,9 +5,15 @@ import type {
   ProductSales,
   RestockStatusRow,
   SalesReportTotals,
+  StockPlacesCount,
 } from '@coffee-shop/shared';
 import { useMemo, useState, type ReactNode } from 'react';
-import { addMoney, CountMethod } from '@coffee-shop/shared';
+import {
+  addMoney,
+  CountMethod,
+  STORAGE_QUARTERS_PER_UNIT,
+} from '@coffee-shop/shared';
+import { packAmount } from '../inventory/stock-words';
 import { Badge, type BadgeTone } from '../ui/Badge';
 import { DataTable, EmptyState, type SortState } from '../ui/DataTable';
 import { formatDate, formatDateTime, formatMoney } from '../ui/format';
@@ -420,9 +426,93 @@ function OptionalCount({
   );
 }
 
+/** From this day on, the shop counts the counter and the storage separately. */
+const countsStorage = (row: PackagingReconciliationRow) =>
+  row.basis === 'COUNTER_AND_STORAGE';
+
+function Places({
+  counter,
+  storage,
+}: {
+  counter: string | null;
+  storage: string | null;
+}) {
+  return (
+    <small className="report-places">
+      Counter {counter ?? 'not counted'} · Storage {storage ?? 'not counted'}
+    </small>
+  );
+}
+
+const countWords = (value: number | null) =>
+  value === null ? null : formatCount(value);
+
+/** A cup or lid count, with its two places once the shop counts both. */
+function PackagingCount({
+  row,
+  value,
+  count,
+  reason,
+}: {
+  row: PackagingReconciliationRow;
+  value: number | null;
+  count: StockPlacesCount | null | undefined;
+  reason: string;
+}) {
+  const isHalf = value === null && count != null && count.totalQty === null;
+  if (!countsStorage(row) || !count || (!isHalf && count.totalQty !== value)) {
+    return <OptionalCount value={value} reason={reason} />;
+  }
+  return (
+    <>
+      {isHalf ? (
+        <span className="report-unavailable">Half counted</span>
+      ) : (
+        <OptionalCount value={value} reason={reason} />
+      )}
+      <Places
+        counter={countWords(count.counterQty)}
+        storage={countWords(count.storageQty)}
+      />
+    </>
+  );
+}
+
+function ExpectedClosing({
+  row,
+  businessDate,
+}: {
+  row: PackagingReconciliationRow;
+  businessDate: string;
+}) {
+  if (countsStorage(row) && row.expectedQty === null) {
+    return <span className="report-unavailable">No full count yet</span>;
+  }
+  const start = row.startingPoint;
+  const isTodaysOpening =
+    start?.phase === 'open' && start.businessDate === businessDate;
+  return (
+    <>
+      <OptionalCount
+        value={row.expectedQty}
+        reason="expected closing cannot be calculated without an opening count"
+      />
+      {start && !isTodaysOpening && (
+        <small className="report-places">
+          From {formatCount(start.qty)},{' '}
+          {start.phase === 'open' ? 'opening' : 'closing'} count of{' '}
+          {formatDate(start.businessDate)}
+        </small>
+      )}
+    </>
+  );
+}
+
 function PackagingVariance({ row }: { row: PackagingReconciliationRow }) {
   if (row.varianceQty === null) {
-    return (
+    return countsStorage(row) && row.closingCount ? (
+      <span className="report-unavailable">Needs counter and storage</span>
+    ) : (
       <UnavailableCount reason="variance cannot be calculated without both opening and closing counts" />
     );
   }
@@ -450,10 +540,15 @@ export function PackagingReconciliationTable({
   businessDate: string;
   location: string;
 }) {
+  const hasStorage = rows.some(countsStorage);
   return (
     <Panel
       title="Cup and lid reconciliation"
-      help="Physical item counts. Expected closing is opening plus deliveries, less wastage and cups or lids used. Variance is actual closing less expected closing."
+      help={
+        hasStorage
+          ? 'Physical item counts, counter and storage together. Expected closing is the starting total plus deliveries, less wastage and cups or lids used since then. The starting total is the opening count, or the last full count before it. Variance is actual closing less expected closing.'
+          : 'Physical item counts. Expected closing is opening plus deliveries, less wastage and cups or lids used. Variance is actual closing less expected closing.'
+      }
     >
       <DataTable
         label={`Cup and lid counts for ${formatDate(businessDate)} at ${location}`}
@@ -478,8 +573,10 @@ export function PackagingReconciliationTable({
             heading: 'Opening',
             numeric: true,
             cell: (row) => (
-              <OptionalCount
+              <PackagingCount
+                row={row}
                 value={row.openingQty}
+                count={row.openingCount}
                 reason="opening count not submitted"
               />
             ),
@@ -507,10 +604,7 @@ export function PackagingReconciliationTable({
             heading: 'Expected closing',
             numeric: true,
             cell: (row) => (
-              <OptionalCount
-                value={row.expectedQty}
-                reason="expected closing cannot be calculated without an opening count"
-              />
+              <ExpectedClosing row={row} businessDate={businessDate} />
             ),
           },
           {
@@ -518,8 +612,10 @@ export function PackagingReconciliationTable({
             heading: 'Actual closing',
             numeric: true,
             cell: (row) => (
-              <OptionalCount
+              <PackagingCount
+                row={row}
                 value={row.actualQty}
+                count={row.closingCount}
                 reason="closing count not submitted"
               />
             ),
@@ -537,6 +633,13 @@ export function PackagingReconciliationTable({
           <strong>Unavailable</strong> means no count was taken. It is not the
           same as a count of zero. Expected closing and variance are also
           Unavailable when a required count is missing.
+          {hasStorage && (
+            <>
+              {' '}
+              <strong>Half counted</strong> means that only the counter or only
+              the storage was counted.
+            </>
+          )}
         </p>
       )}
     </Panel>
@@ -550,14 +653,48 @@ const RESTOCK_TONE: Record<RestockStatusRow['status'], BadgeTone> = {
   ENOUGH: 'success',
 };
 
-function RestockCount({ row }: { row: RestockStatusRow }) {
+function RestockCount({
+  row,
+  hasStorage,
+}: {
+  row: RestockStatusRow;
+  /** Whether this count has storage at all. Older counts have the counter only. */
+  hasStorage: boolean;
+}) {
+  const quarters = row.storageQuarters ?? null;
+  const storage =
+    quarters === null
+      ? null
+      : row.countedByPack
+        ? packAmount(quarters, row.packName)
+        : formatQuantity(quarters / STORAGE_QUARTERS_PER_UNIT);
+
   if (row.countMethod === CountMethod.LEVEL) {
-    return <span className="restock-level">{formatStockLevel(row.level)}</span>;
+    return (
+      <>
+        <span className="restock-level">{formatStockLevel(row.level)}</span>
+        {hasStorage && (
+          <small className="report-places">
+            Storage {storage ?? 'not counted'}
+          </small>
+        )}
+      </>
+    );
   }
-  return row.quantity === null ? (
-    <UnavailableCount reason="counted quantity not submitted" />
-  ) : (
-    <span className="num">{formatCount(row.quantity)}</span>
+  if (!hasStorage) {
+    return row.quantity === null ? (
+      <UnavailableCount reason="counted quantity not submitted" />
+    ) : (
+      <span className="num">{formatCount(row.quantity)}</span>
+    );
+  }
+  return (
+    <>
+      {row.totalQuantity != null && (
+        <span className="num">{formatQuantity(row.totalQuantity)}</span>
+      )}
+      <Places counter={countWords(row.quantity)} storage={storage} />
+    </>
   );
 }
 
@@ -675,6 +812,7 @@ export function RestockNeedsPanel({
   const rows = showAll
     ? restock.rows
     : restock.rows.filter((row) => row.status !== 'ENOUGH');
+  const hasStorage = restock.rows.some((row) => row.storageQuarters != null);
   const enoughCount = restock.rows.length - restock.rows.filter(
     (row) => row.status !== 'ENOUGH',
   ).length;
@@ -761,7 +899,9 @@ export function RestockNeedsPanel({
                 key: 'counted',
                 heading: 'Counted amount',
                 numeric: true,
-                cell: (row) => <RestockCount row={row} />,
+                cell: (row) => (
+                  <RestockCount row={row} hasStorage={hasStorage} />
+                ),
               },
               {
                 key: 'target',
