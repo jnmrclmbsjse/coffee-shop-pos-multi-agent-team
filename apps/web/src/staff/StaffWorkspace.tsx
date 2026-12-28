@@ -259,7 +259,7 @@ export function StaffWorkspaceLayout() {
         if (active && isWanted()) setBusinessDayState(day);
       })
       .catch(() => {
-        if (active) setLoadError(true);
+        if (active && isWanted()) setLoadError(true);
       });
 
     return () => {

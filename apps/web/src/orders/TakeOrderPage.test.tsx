@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
     openedByDisplayName: 'Shift Lead',
     openedAt: '2026-08-02T00:00:00.000Z',
   } as CurrentOpenBusinessDay,
+  dayLoadError: false,
   listCategories: vi.fn(),
   listProducts: vi.fn(),
   updateProductAvailability: vi.fn(),
@@ -44,7 +45,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../staff/StaffWorkspace', () => ({
   useStaffWorkspaceBusinessDay: () => ({
     businessDay: mocks.businessDay,
-    businessDayLoadError: false,
+    businessDayLoadError: mocks.dayLoadError,
     retryBusinessDay: vi.fn(),
   }),
 }));
@@ -275,6 +276,7 @@ async function openEditWindow(name = 'Signature Latte') {
 }
 
 beforeEach(() => {
+  mocks.dayLoadError = false;
   mocks.businessDay = {
     isOpen: true,
     businessDate: '2026-08-02',
@@ -1010,6 +1012,55 @@ describe('Take Order workspace', () => {
       ).toBeInTheDocument();
     });
 
+    it.each([502, 503, 504])('Payment_WithStatus%s_CountsAsALostReply', async (status) => {
+      await startOrder();
+      mocks.completeOrder.mockRejectedValueOnce(
+        new OrderCaptureApiError(status, ['Bad gateway']),
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(NO_REPLY);
+      mocks.getOrder.mockResolvedValueOnce(completedOrder());
+      await cancel();
+      expect(
+        await screen.findByRole('dialog', { name: 'Order #12 completed' }),
+      ).toBeInTheDocument();
+    });
+
+    it('PaymentReplyLost_WhenAnInputChanges_KeepsTheMessage', async () => {
+      await loseTheReply();
+      await userEvent.click(screen.getByRole('tab', { name: 'Online' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(NO_REPLY);
+      await userEvent.type(screen.getByRole('textbox', { name: 'Tip amount' }), '1');
+      expect(screen.getByRole('alert')).toHaveTextContent(NO_REPLY);
+    });
+
+    it('PaymentReplyLost_ThenPark_WarnsTheCashier', async () => {
+      await loseTheReply();
+      mocks.getOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await cancel();
+      await userEvent.click(await screen.findByRole('button', { name: 'Dismiss' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Park' }));
+      expect(screen.getByRole('heading', { name: 'New order' })).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('Order #12 may already be paid');
+    });
+
+    it('AlreadyPaid_WhenTheCheckFails_IsAskedAgainOnCancel', async () => {
+      await startOrder();
+      mocks.completeOrder.mockRejectedValueOnce(
+        new OrderCaptureApiError(409, ['Order is already completed']),
+      );
+      mocks.getOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Order is already completed');
+      mocks.getOrder.mockResolvedValueOnce(completedOrder());
+      await cancel();
+      expect(
+        await screen.findByRole('dialog', { name: 'Order #12 completed' }),
+      ).toBeInTheDocument();
+    });
+
     it('PaymentRefused_WhenTheAmountChanges_ClearsTheError', async () => {
       await startOrder();
       mocks.completeOrder.mockRejectedValueOnce(
@@ -1091,7 +1142,11 @@ describe('Take Order workspace', () => {
       const initial = await startOrder();
       changeDay(NO_OPEN_DAY);
 
-      expect(screen.getByText(CLOSED)).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'The business day has been closed. This order cannot be changed or paid. Park it, or open a business day.',
+        ),
+      ).toBeInTheDocument();
       expect(sizeButton()).toBeDisabled();
       expect(
         screen.getByRole('button', { name: 'Increase Signature Latte quantity' }),
@@ -1125,6 +1180,116 @@ describe('Take Order workspace', () => {
       expect(screen.getByRole('heading', { name: 'Order #12' })).toBeInTheDocument();
       expect(screen.queryByText(CLOSED)).not.toBeInTheDocument();
       await waitFor(() => expect(sizeButton()).toBeEnabled());
+    });
+
+    /** The order was started after the new day opened, before this page knew. */
+    const orderOfTheNextDay = (overrides: Partial<Order> = {}) => ({
+      ...order(),
+      recordedAt: '2026-08-02T20:30:00.000-04:00',
+      ...overrides,
+    });
+
+    it('NewDay_WithItsOwnOrderPaid_KeepsTheChangeDue', async () => {
+      await startOrder(orderOfTheNextDay());
+      mocks.completeOrder.mockResolvedValue(completedOrder({
+        recordedAt: orderOfTheNextDay().recordedAt,
+        cashReceivedCents: cents(20_000),
+      }));
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      await screen.findByRole('dialog', { name: 'Order #12 completed' });
+      changeDay(nextDay);
+      expect(screen.getByRole('dialog', { name: 'Order #12 completed' })).toHaveTextContent(
+        'Change due₱50.00',
+      );
+    });
+
+    it('NewDay_AfterAnOldOrderWasPaid_KeepsTheChangeDue', async () => {
+      await startOrder();
+      mocks.completeOrder.mockResolvedValue(
+        completedOrder({ cashReceivedCents: cents(20_000) }),
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      await screen.findByRole('dialog', { name: 'Order #12 completed' });
+      changeDay(nextDay);
+      expect(screen.getByRole('dialog', { name: 'Order #12 completed' })).toHaveTextContent(
+        'Change due₱50.00',
+      );
+    });
+
+    it('NewDay_WithALostPaymentReply_KeepsTheOrderAndTheWarning', async () => {
+      await startOrder(orderOfTheNextDay());
+      mocks.completeOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      await screen.findByText(NO_REPLY);
+      changeDay(nextDay);
+      expect(screen.getByText(NO_REPLY)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Order #12' })).toBeInTheDocument();
+    });
+
+    it('NewDay_WithALostReplyForAnOldOrder_WarnsTheCashier', async () => {
+      await startOrder();
+      mocks.completeOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      await screen.findByText(NO_REPLY);
+      changeDay(nextDay);
+      expect(await screen.findByRole('heading', { name: 'New order' })).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('Order #12 may already be paid');
+    });
+
+    it('NewDay_WhileItsFirstItemSaves_ShowsTheOrder', async () => {
+      const created = held<Order>();
+      mocks.createOrder.mockReturnValueOnce(created.promise);
+      renderPage();
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      await userEvent.click(sizeButton());
+      changeDay(nextDay);
+      created.release(orderOfTheNextDay());
+      expect(await screen.findByRole('heading', { name: 'Order #12' })).toBeInTheDocument();
+      expect(screen.queryByText(/A new business day is open/)).not.toBeInTheDocument();
+    });
+
+    it('NewDay_WhileAnOldFirstItemSaves_SaysWhyTheOrderIsEmpty', async () => {
+      const created = held<Order>();
+      mocks.createOrder.mockReturnValueOnce(created.promise);
+      renderPage();
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      await userEvent.click(sizeButton());
+      changeDay(nextDay);
+      created.release(order());
+      expect(await screen.findByText(/A new business day is open/)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'New order' })).toBeInTheDocument();
+    });
+
+    it('NewDay_WhileAPaymentSaves_ShowsTheResult', async () => {
+      await startOrder();
+      const paid = held<Order>();
+      mocks.completeOrder.mockReturnValueOnce(paid.promise);
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      changeDay(nextDay);
+      expect(screen.getByRole('dialog', { name: /Amount due/ })).toBeInTheDocument();
+      paid.release(completedOrder());
+      expect(
+        await screen.findByRole('dialog', { name: 'Order #12 completed' }),
+      ).toBeInTheDocument();
+    });
+
+    it.each([
+      ['TheDayCheck', () => { mocks.dayLoadError = true; view.rerender(page()); }],
+      ['TheCatalog', () => {
+        mocks.listCategories.mockRejectedValue(new TypeError('Failed to fetch'));
+        changeDay({ ...mocks.businessDay, openedAt: '2026-08-02T00:00:00.500Z' });
+      }],
+    ])('Failure_Of%s_KeepsAnOpenOrder', async (_what, fail) => {
+      await startOrder(orderOfTheNextDay());
+      fail();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(screen.getByRole('heading', { name: 'Order #12' })).toBeInTheDocument();
+      expect(screen.queryByText(/could not be/)).not.toBeInTheDocument();
     });
 
     it.each([

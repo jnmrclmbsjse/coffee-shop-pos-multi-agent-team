@@ -80,7 +80,13 @@ function gotNoReply(error: unknown): boolean {
 const PAYMENT_NO_REPLY_MESSAGE =
   'No reply from the shop system. The payment may already be saved. Tap Complete again to check. It will not charge twice.';
 const DAY_CLOSED_MESSAGE =
-  'The business day has been closed. You can finish with this customer, but you cannot change an order or take a payment.';
+  'The business day has been closed. Open a business day before the next order.';
+const DAY_CLOSED_WITH_ORDER_MESSAGE =
+  'The business day has been closed. This order cannot be changed or paid. Park it, or open a business day.';
+
+function maybePaidMessage(order: Order): string {
+  return `Order #${order.dayOrderNumber} may already be paid, but this could not be checked. Check Order history before you collect payment again.`;
+}
 
 /** Worded to stay true for an order that was paid and then voided. */
 function alreadyPaidMessage(order: Order): string {
@@ -201,16 +207,29 @@ export function TakeOrderPage() {
     voidClientGeneratedIdRef.current = null;
   };
 
-  // A tablet can stay on this page overnight, or sleep through the change of day.
+  // A tablet can stay on this page overnight, or sleep through the change of
+  // day. It decides when nothing is saving, because only then is it known which
+  // order is on the screen.
   useEffect(() => {
-    if (!businessDay?.isOpen) return;
+    if (!businessDay?.isOpen || isBusy) return;
+    const { openedAt } = businessDay;
     const previous = dayOpenedAtRef.current;
-    dayOpenedAtRef.current = businessDay.openedAt;
-    if (previous === null || previous === businessDay.openedAt) return;
-    const hadOrder = draftRef.current!.order !== null;
+    dayOpenedAtRef.current = openedAt;
+    if (previous === null || previous === openedAt) return;
+    const current = draftRef.current!.order;
+    // Paid, so it still shows the change due. Or started in the new day, before
+    // this page knew about it.
+    const isKept =
+      current !== null &&
+      (current.status === OrderStatus.COMPLETED ||
+        Date.parse(current.recordedAt) >= Date.parse(openedAt!));
+    if (isKept) return;
+    const mayBePaid = paymentIsUnknownRef.current;
     clearDraft(false);
-    if (hadOrder) setMessage('A new business day is open, so this is a new order.');
-  }, [businessDay?.isOpen, businessDay?.openedAt]);
+    if (!current) return;
+    setMessage('A new business day is open, so this is a new order.');
+    if (mayBePaid) setErrorMessage(maybePaidMessage(current));
+  }, [businessDay?.isOpen, businessDay?.openedAt, isBusy]);
 
   const removeFromParkedList = (orderId: string) => {
     setParkedOrders((current) =>
@@ -374,6 +393,7 @@ export function TakeOrderPage() {
       setMessage('Empty order discarded.');
       return;
     }
+    if (paymentIsUnknownRef.current) setErrorMessage(maybePaidMessage(order));
     clearDraft(false);
     setMessage(`Order #${order.dayOrderNumber} parked.`);
     try {
@@ -427,17 +447,19 @@ export function TakeOrderPage() {
   };
 
   /** Shows the stored order when the server refused a second payment. */
-  const showIfAlreadyPaid = async (clientId: string): Promise<boolean> => {
+  const showIfAlreadyPaid = async (
+    clientId: string,
+  ): Promise<'paid' | 'unpaid' | 'unknown'> => {
     try {
       const current = await getOrder(clientId);
-      if (current.status === OrderStatus.PARKED) return false;
+      if (current.status === OrderStatus.PARKED) return 'unpaid';
       setOrder(current);
       removeFromParkedList(current.id);
       setOpenWindow(null);
       setErrorMessage(alreadyPaidMessage(current));
-      return true;
+      return 'paid';
     } catch {
-      return false;
+      return 'unknown';
     }
   };
 
@@ -467,18 +489,17 @@ export function TakeOrderPage() {
       setOpenWindow('completed');
       setMessage(`Order #${completed.dayOrderNumber} completed.`);
     } catch (error) {
-      const alreadyPaid =
-        error instanceof OrderCaptureApiError &&
-        error.status === 409 &&
-        (await showIfAlreadyPaid(order.clientGeneratedId));
-      if (alreadyPaid) {
-        paymentIsUnknownRef.current = false;
-      } else if (gotNoReply(error)) {
+      if (gotNoReply(error)) {
         paymentIsUnknownRef.current = true;
         setSettlementError(PAYMENT_NO_REPLY_MESSAGE);
-      } else {
-        setSettlementError(orderErrorMessage(error));
+        return;
       }
+      if (error instanceof OrderCaptureApiError && error.status === 409) {
+        const stored = await showIfAlreadyPaid(order.clientGeneratedId);
+        paymentIsUnknownRef.current = stored === 'unknown';
+        if (stored === 'paid') return;
+      }
+      setSettlementError(orderErrorMessage(error));
     } finally {
       completionInFlightRef.current = false;
       setPendingAction(null);
@@ -505,9 +526,7 @@ export function TakeOrderPage() {
       }
     } catch {
       setOpenWindow(null);
-      setErrorMessage(
-        `Order #${order.dayOrderNumber} may already be paid, but this could not be checked. Check Order history before you collect payment again.`,
-      );
+      setErrorMessage(maybePaidMessage(order));
     } finally {
       setSettlementError(null);
       setPendingAction(null);
@@ -545,7 +564,7 @@ export function TakeOrderPage() {
     setMessage('New walk-in order ready.');
   };
 
-  if (businessDayLoadError) {
+  if (businessDayLoadError && !isInUse) {
     return (
       <main id="staff-main" className="take-order-state">
         <div>
@@ -614,7 +633,11 @@ export function TakeOrderPage() {
           <div className="take-order-messages">
             {dayIsClosed && (
               <div className="take-order-error">
-                <p role="status">{DAY_CLOSED_MESSAGE}</p>
+                <p role="status">
+                  {order?.status === OrderStatus.PARKED
+                    ? DAY_CLOSED_WITH_ORDER_MESSAGE
+                    : DAY_CLOSED_MESSAGE}
+                </p>
               </div>
             )}
             <div aria-live="polite" aria-atomic="true">
@@ -704,7 +727,10 @@ export function TakeOrderPage() {
           isSaving={pendingAction === 'complete-order'}
           isChecking={pendingAction === 'check-payment'}
           serverError={settlementError}
-          onInputChange={() => setSettlementError(null)}
+          onInputChange={() => {
+            // Other amounts do not tell whether the first payment was saved.
+            if (!paymentIsUnknownRef.current) setSettlementError(null);
+          }}
           onClose={() => void closeChargeWindow()}
           onComplete={completeCurrentOrder}
         />
