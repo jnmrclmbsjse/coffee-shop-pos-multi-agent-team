@@ -52,11 +52,10 @@ async function expectAddress(page: Page, address: string): Promise<void> {
     .toBe(address);
 }
 
-/** The real reminder depends on today, and has its own tests. */
-async function answerPayday(page: Page, payday: unknown): Promise<void> {
-  await page.route(`${API_BASE_URL}/alerts/payday`, (route) =>
+async function answer(page: Page, path: string, json: unknown): Promise<void> {
+  await page.route(`${API_BASE_URL}${path}`, (route) =>
     route.fulfill({
-      json: { payday },
+      json,
       headers: {
         'Access-Control-Allow-Origin': new URL(page.url()).origin,
         'Access-Control-Allow-Credentials': 'true',
@@ -64,6 +63,40 @@ async function answerPayday(page: Page, payday: unknown): Promise<void> {
     }),
   );
 }
+
+/** The real reminder depends on today, and has its own tests. */
+const answerPayday = (page: Page, payday: unknown) =>
+  answer(page, '/alerts/payday', { payday });
+
+/** The stock of the shared database depends on the specs that ran before. */
+const answerStock = (page: Page, namesToBuy: string[]) =>
+  answer(page, '/inventory/restock', {
+    businessDay: { isOpen: false, businessDate: null, dayType: null },
+    hasCount: true,
+    selectedPhase: 'close',
+    selectedCountId: randomUUID(),
+    selectedCountRecordedAt: '2026-12-26T12:00:00.000Z',
+    rows: namesToBuy.map((itemName) => ({
+      inventoryItemId: randomUUID(),
+      itemName,
+      size: null,
+      unit: 'pcs',
+      critical: false,
+      countMethod: 'QUANTITY',
+      quantity: 0,
+      level: null,
+      storageQuarters: 0,
+      totalQuantity: 0,
+      par: 5,
+      parLevel: null,
+      status: 'URGENT',
+      refill: null,
+      buy: { quantity: 5, unit: 'ITEM', status: 'URGENT' },
+      buyReason: 'BELOW_TARGET',
+      reason: null,
+      notes: null,
+    })),
+  });
 
 test.beforeEach(() => {
   world = seedAlertsWorld();
@@ -136,6 +169,7 @@ test('one alert that cannot load leaves the others, and can be tried again', asy
 test('nothing is left to do only when every alert is clear', async ({ page }) => {
   await signInAsAdmin(page);
   await answerPayday(page, null);
+  await answerStock(page, []);
   balanceDrawers();
   recordEverything(world);
 
@@ -157,19 +191,44 @@ test('nothing is left to do only when every alert is clear', async ({ page }) =>
 
   release();
   await expect(panel(page).getByRole('status')).toHaveText(
-    /Nothing needs your attention\. ?Checked: cash, payday, salary for the last 15 days, and the Journal\./,
+    /Nothing needs your attention\. ?Checked: cash, stock, payday, salary for the last 15 days, and the Journal\./,
   );
   await expect(panel(page).getByRole('listitem')).toHaveCount(0);
+});
+
+test('the owner opens the Buy list from the Dashboard', async ({ page }) => {
+  await signInAsAdmin(page);
+  await answerStock(page, ['Straws', 'Napkins']);
+  await page.reload();
+
+  const buy = panel(page).getByRole('link', { name: /^Buy/ });
+  await expect(buy).toContainText('Napkins, Straws');
+  await buy.click();
+  await expectAddress(page, '/buy-list');
+  await expect(
+    page.getByRole('heading', { name: 'Buy list', level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByRole('region', { name: /^Buy/ })).toContainText(
+    'Napkins',
+  );
 });
 
 test('on a phone the words wrap and each row is easy to tap', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signInAsAdmin(page);
   await answerPayday(page, { date: '2026-12-31', daysAway: 3 });
+  await answerStock(page, [
+    'Chocolate powder',
+    'Condensed milk',
+    'Evaporated milk',
+    'Napkins',
+    'Oat milk',
+    'Straws',
+  ]);
   await page.reload();
 
   const rows = panel(page).getByRole('link');
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(5);
   for (const row of await rows.all()) {
     expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }

@@ -1,4 +1,4 @@
-import { cents } from '@coffee-shop/shared';
+import { cents, CountMethod, NO_ITEM_SIZES, type RestockStatusRow } from '@coffee-shop/shared';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -6,13 +6,67 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttentionPanel } from './AttentionPanel';
 import {
   ATTENTION_SOURCES,
+  buyItem,
   cashItem,
+  CUPS_SOURCE,
+  cupsItem,
   journalItem,
   paydayItem,
   salaryItem,
 } from './attention-sources';
 
+const item = (
+  itemName: string,
+  changes: Partial<RestockStatusRow> = {},
+): RestockStatusRow => ({
+  ...NO_ITEM_SIZES,
+  inventoryItemId: itemName,
+  itemName,
+  size: null,
+  unit: 'pcs',
+  critical: false,
+  countMethod: CountMethod.QUANTITY,
+  quantity: 10,
+  level: null,
+  storageQuarters: 0,
+  totalQuantity: 10,
+  refill: null,
+  buy: null,
+  reason: null,
+  par: 5,
+  parLevel: null,
+  status: 'ENOUGH',
+  notes: null,
+  ...changes,
+});
+const toBuy = (
+  itemName: string,
+  status: RestockStatusRow['status'] = 'BELOW_PAR',
+  changes: Partial<RestockStatusRow> = {},
+) =>
+  item(itemName, {
+    status,
+    buy: { quantity: 1, unit: 'ITEM', status },
+    ...changes,
+  });
+const stock = (rows: RestockStatusRow[], hasCount = true) => ({
+  businessDay: {
+    isOpen: false,
+    businessDate: null,
+    dayType: null,
+    openingFloatCents: null,
+    openedByDisplayName: null,
+    openedAt: null,
+  },
+  hasCount,
+  selectedPhase: hasCount ? ('close' as const) : null,
+  selectedCountId: null,
+  selectedCountRecordedAt: hasCount ? '2026-12-26T12:00:00.000Z' : null,
+  rows,
+});
+
 const CLEAR: Record<string, unknown> = {
+  restock: stock([item('Straws')]),
   cash: {
     lastClosedDay: { businessDate: '2026-12-26', varianceCents: 0 },
     recentDays: {
@@ -29,6 +83,11 @@ const CLEAR: Record<string, unknown> = {
 };
 
 const BUSY: Record<string, unknown> = {
+  restock: stock([
+    toBuy('Napkins'),
+    toBuy('Chocolate powder', 'URGENT'),
+    item('Syrup', { reason: 'SIZE_MISSING' }),
+  ]),
   cash: {
     lastClosedDay: { businessDate: '2026-12-26', varianceCents: -12_000 },
     recentDays: {
@@ -97,7 +156,7 @@ describe('AttentionPanel', () => {
   beforeEach(() => {
     answers.clear();
     vi.stubGlobal('fetch', (url: string) =>
-      answers.get(url.split('/alerts/')[1]!)!(),
+      answers.get(url.split('/').at(-1)!)!(),
     );
   });
 
@@ -107,7 +166,7 @@ describe('AttentionPanel', () => {
     answerWith(BUSY);
     const panel = renderPanel();
 
-    await waitFor(() => expect(panel.getAllByRole('link')).toHaveLength(4));
+    await waitFor(() => expect(panel.getAllByRole('link')).toHaveLength(5));
     expect(
       panel
         .getAllByRole('link')
@@ -119,6 +178,10 @@ describe('AttentionPanel', () => {
       [
         'Cash 26 Dec: ₱120.00 short 7 days to 26 Dec: ₱205.00 short, ₱120.00 over Open report',
         '/reports?from=2026-12-20&to=2026-12-26',
+      ],
+      [
+        'Buy Chocolate powder, Napkins 1 item cannot be worked out yet Buy list',
+        '/buy-list',
       ],
       [
         'Payday 31 Dec, in 3 days Open Compensation',
@@ -134,7 +197,7 @@ describe('AttentionPanel', () => {
       ],
     ]);
     expect(panel.getByRole('status')).toHaveTextContent(
-      /^4 things need your attention\.$/,
+      /^5 things need your attention\.$/,
     );
   });
 
@@ -151,7 +214,7 @@ describe('AttentionPanel', () => {
     );
     const panel = renderPanel();
 
-    expect(panel.getAllByText('Checking…')).toHaveLength(4);
+    expect(panel.getAllByText('Checking…')).toHaveLength(5);
     await waitFor(() =>
       expect(panel.getAllByText('Checking…')).toHaveLength(1),
     );
@@ -161,7 +224,7 @@ describe('AttentionPanel', () => {
     finish();
     await waitFor(() =>
       expect(panel.getByRole('status')).toHaveTextContent(
-        /^Nothing needs your attention\. ?Checked: cash, payday, salary for the last 15 days, and the Journal\. Cups and stock are not checked here yet\.$/,
+        /^Nothing needs your attention\. ?Checked: cash, stock, payday, salary for the last 15 days, and the Journal\. Cups and lids are not checked here yet\.$/,
       ),
     );
     expect(panel.queryByRole('listitem')).not.toBeInTheDocument();
@@ -192,7 +255,26 @@ describe('AttentionPanel', () => {
     expect(await panel.findByText('Could not check salary.')).toBeVisible();
     await waitFor(() => expect(panel.getAllByRole('listitem')).toHaveLength(1));
     expect(panel.getByRole('status')).toHaveTextContent(
-      /^1 of 4 could not be checked\.$/,
+      /^1 of 5 could not be checked\.$/,
+    );
+  });
+
+  it.each([
+    ['does not load', reply({}, 500)],
+    [
+      'comes from a server that does not split refill and buy',
+      reply(stock([item('Straws', { refill: undefined, buy: undefined })])),
+    ],
+  ])('never calls stock clear when the answer %s', async (_, answer) => {
+    answerWith(CLEAR);
+    answers.set('restock', answer);
+    const panel = renderPanel();
+
+    expect(await panel.findByText('Could not check what to buy.')).toBeVisible();
+    await waitFor(() =>
+      expect(panel.getByRole('status')).toHaveTextContent(
+        /^1 of 5 could not be checked\.$/,
+      ),
     );
   });
 
@@ -326,33 +408,51 @@ describe('AttentionPanel', () => {
     });
   });
 
-  it('shows a new alert without a change to the panel', async () => {
-    answerWith(CLEAR);
+  it('names cups and lids as checked once their row is there', async () => {
+    answerWith({ ...CLEAR, cups: { days: [] } });
     render(
       <MemoryRouter>
-        <AttentionPanel sources={SOURCES_WITH_ONE_MORE} />
+        <AttentionPanel sources={WITH_CUPS} />
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('link')).toHaveTextContent('PET cup: 4 short');
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        /and the Journal\.$/,
+      ),
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Checked: cash, cups and lids, stock, payday,',
+    );
+  });
+
+  it('shows cups and lids as one link', async () => {
+    answerWith({
+      ...CLEAR,
+      cups: {
+        days: [
+          {
+            businessDate: '2026-12-26',
+            items: [{ itemName: 'PET cup', size: '16oz', gapQty: -4 }],
+          },
+        ],
+      },
+    });
+    render(
+      <MemoryRouter>
+        <AttentionPanel sources={WITH_CUPS} />
+      </MemoryRouter>,
+    );
+
+    const link = await screen.findByRole('link');
+    expect(link).toHaveTextContent('PET cup 16oz: 4 short on 26 Dec');
+    expect(link).toHaveTextContent('Open gaps');
   });
 });
 
-const SOURCES_WITH_ONE_MORE = [
-  ...ATTENTION_SOURCES,
-  {
-    id: 'cups',
-    label: 'Cups and lids',
-    subject: 'cups and lids',
-    checked: 'cups and lids',
-    check: () =>
-      Promise.resolve({
-        lines: ['PET cup: 4 short'],
-        to: '/reports/daily-inventory',
-        action: 'Open gaps',
-      }),
-  },
-];
+const WITH_CUPS = ATTENTION_SOURCES.flatMap((source) =>
+  source.id === 'cash' ? [source, CUPS_SOURCE] : [source],
+);
 
 describe('the words of each alert', () => {
   it('keeps a bad week visible after a day that matched', () => {
@@ -434,6 +534,111 @@ describe('the words of each alert', () => {
     expect(salaryItem({ days: days.slice(1) })?.lines.at(-1)).toBe(
       '1 more day with no salary recorded',
     );
+  });
+
+  it('names the first five items to buy, urgent ones first', () => {
+    const rows = [
+      toBuy('Napkins'),
+      toBuy('Straws', 'LOW'),
+      toBuy('Lids'),
+      toBuy('PET cup', 'URGENT', { size: '16oz' }),
+      toBuy('Oats'),
+      toBuy('Milk', 'BELOW_PAR', { critical: true }),
+      toBuy('Sugar'),
+    ];
+
+    expect(buyItem(stock(rows))).toEqual({
+      lines: ['PET cup 16oz, Straws, Milk, Lids, Napkins, and 2 more'],
+      to: '/buy-list',
+      action: 'Buy list',
+    });
+    expect(buyItem(stock(rows.slice(0, 5)))?.lines).toEqual([
+      'PET cup 16oz, Straws, Lids, Napkins, Oats',
+    ]);
+  });
+
+  it('says how many items cannot be worked out, also with nothing to buy', () => {
+    const unknown = [
+      item('Syrup', { reason: 'SIZE_MISSING' }),
+      item('Tea', { par: null }),
+    ];
+
+    expect(buyItem(stock(unknown))?.lines).toEqual([
+      '2 items cannot be worked out yet',
+    ]);
+    expect(buyItem(stock([toBuy('Oats'), ...unknown]))?.lines).toEqual([
+      'Oats',
+      '2 items cannot be worked out yet',
+    ]);
+  });
+
+  it('is not clear before the first stock count', () => {
+    expect(buyItem(stock([], false))?.lines).toEqual([
+      'No stock count has been saved yet',
+    ]);
+    expect(buyItem(stock([item('Oats')]))).toBeNull();
+  });
+
+  const gap = (itemName: string, gapQty: number | null) => ({
+    itemName,
+    size: null,
+    gapQty,
+  });
+
+  it('puts the largest cup gap first, and opens its day', () => {
+    expect(
+      cupsItem({
+        days: [
+          {
+            businessDate: '2026-12-26',
+            items: [gap('Lid', -1), gap('Cup', 6), gap('Hot cup', 0)],
+          },
+          { businessDate: '2026-12-25', items: [gap('Cup', -4)] },
+        ],
+      }),
+    ).toEqual({
+      lines: [
+        'Cup: 4 short on 25 Dec',
+        'Lid: 1 short on 26 Dec',
+        'Cup: 6 over on 26 Dec',
+      ],
+      to: '/reports/daily-inventory?date=2026-12-25',
+      action: 'Open gaps',
+    });
+  });
+
+  it('says when cups were not counted, all of them or one', () => {
+    expect(
+      cupsItem({
+        days: [
+          {
+            businessDate: '2026-12-26',
+            items: [gap('Lid', -1), gap('Cup', null)],
+          },
+          { businessDate: '2026-12-25', items: null },
+        ],
+      })?.lines,
+    ).toEqual([
+      '25 Dec: cups were not counted',
+      'Lid: 1 short on 26 Dec',
+      'Cup: not counted on 26 Dec',
+    ]);
+  });
+
+  it('shows five cup lines, and counts the others', () => {
+    const items = [1, 2, 3, 4, 5, 6, 7].map((short) => gap('Cup', -short));
+    const lines = (count: number) =>
+      cupsItem({
+        days: [{ businessDate: '2026-12-26', items: items.slice(0, count) }],
+      })?.lines;
+
+    expect(lines(7)).toHaveLength(6);
+    expect(lines(7)?.at(-1)).toBe('and 2 more');
+    expect(lines(5)).toHaveLength(5);
+    expect(cupsItem({ days: [] })).toBeNull();
+    expect(
+      cupsItem({ days: [{ businessDate: '2026-12-26', items: [gap('Cup', 0)] }] }),
+    ).toBeNull();
   });
 
   it('reports no ledger as nothing', () => {

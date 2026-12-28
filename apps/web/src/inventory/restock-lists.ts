@@ -1,0 +1,57 @@
+import type {
+  RestockStatus,
+  RestockStatusResult,
+  RestockStatusRow,
+} from '@coffee-shop/shared';
+
+const RANK: Record<RestockStatus, number> = {
+  URGENT: 0,
+  LOW: 1,
+  BELOW_PAR: 2,
+  ENOUGH: 3,
+};
+
+export const itemName = (row: RestockStatusRow) =>
+  row.size ? `${row.itemName} ${row.size}` : row.itemName;
+
+export const hasTarget = (row: RestockStatusRow) =>
+  row.par !== null || row.parLevel !== null;
+
+/** The app needs one more step before it can say what to buy. */
+export const isUnknown = (row: RestockStatusRow) =>
+  Boolean(row.reason) || !hasTarget(row);
+
+/** The most pressing first, then what the shop cannot go without. */
+function mostPressingFirst(
+  rows: RestockStatusRow[],
+  statusOf: (row: RestockStatusRow) => RestockStatus = (row) => row.status,
+) {
+  return rows.sort(
+    (left, right) =>
+      RANK[statusOf(left)] - RANK[statusOf(right)] ||
+      Number(right.critical) - Number(left.critical) ||
+      left.itemName.localeCompare(right.itemName),
+  );
+}
+
+/** One split for Restock, the owner's Buy list and the Dashboard. */
+export function restockLists(rows: readonly RestockStatusRow[]) {
+  const notToBuy = mostPressingFirst(rows.filter((row) => !row.buy));
+  return {
+    refill: mostPressingFirst(
+      rows.filter((row) => row.refill),
+      (row) => row.refill!.status,
+    ),
+    buy: mostPressingFirst(
+      rows.filter((row) => row.buy),
+      (row) => row.buy!.status,
+    ),
+    // An item to refill can be here too: storage may not be enough.
+    unknown: notToBuy.filter(isUnknown),
+    enough: notToBuy.filter((row) => !row.refill && !isUnknown(row)),
+  };
+}
+
+/** A server from before the two lists would make every item look enough. */
+export const hasLists = ({ rows }: RestockStatusResult) =>
+  rows.every((row) => row.refill !== undefined && row.buy !== undefined);

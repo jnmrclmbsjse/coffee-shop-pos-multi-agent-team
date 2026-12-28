@@ -154,6 +154,16 @@ describe('Route access', () => {
     expect(history?.roles).toEqual([Role.ADMIN]);
   });
 
+  it('lets the owner read what staff see on Restock', () => {
+    const restock = routes.filter(({ route }) =>
+      route.includes(' /inventory/restock'),
+    );
+
+    expect(restock.map(({ route, roles }) => [route, [...roles].sort()])).toEqual([
+      ['GET /inventory/restock', [Role.ADMIN, Role.STAFF].sort()],
+    ]);
+  });
+
   it('keeps every owner alert for administrators', () => {
     expect(
       routes

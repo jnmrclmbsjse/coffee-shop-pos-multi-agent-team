@@ -116,6 +116,16 @@
   overflow-wrap: anywhere;
 }
 
+.restock-item > .restock-item-link {
+  font-size: 15px;
+}
+
+.restock-item-link a {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+}
+
 .restock-reason {
   font-size: 15px;
   line-height: 1.7;

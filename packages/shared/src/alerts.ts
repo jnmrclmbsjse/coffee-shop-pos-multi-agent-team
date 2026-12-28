@@ -54,6 +54,22 @@ export interface JournalAlert {
   ledgers: JournalAlertLedger[];
 }
 
+/** Cup and lid gaps, newest day first. A day without a gap can be left out. */
+export interface CupsAlert {
+  days: {
+    businessDate: string;
+    /** Null when no cups were counted that day. */
+    items:
+      | {
+          itemName: string;
+          size: string | null;
+          /** Below zero is short. Null when this item was not counted. */
+          gapQty: number | null;
+        }[]
+      | null;
+  }[];
+}
+
 export function shiftIsoDate(isoDate: string, days: number): string {
   const date = new Date(`${isoDate}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() + days);
