@@ -49,6 +49,18 @@ interface MissingDays {
   error: string;
 }
 
+/** After a save the ledger can be newer than the list of missing days. */
+function withoutRecorded(
+  days: JournalMissingDay[] | null,
+  detail: JournalLedgerDetail | null,
+): JournalMissingDay[] | null {
+  if (!days || !detail) return days;
+  const recorded = new Set(detail.deposits.map((entry) => entry.businessDate));
+  return days.some((day) => recorded.has(day.businessDate))
+    ? days.filter((day) => !recorded.has(day.businessDate))
+    : days;
+}
+
 function activityRows(
   detail: JournalLedgerDetail | null,
   missingDays: JournalMissingDay[] | null,
@@ -119,12 +131,16 @@ export function JournalPage() {
   const [deleteError, setDeleteError] = useState('');
   /** The newest refresh. An older one that ends later changes nothing. */
   const refreshRef = useRef(0);
+  const listRef = useRef({ asked: 0, shown: 0 });
   const workspaceHeadingRef = useRef<HTMLHeadingElement>(null);
   const selectedLedgerIdRef = useRef('');
   selectedLedgerIdRef.current = selectedLedgerId;
 
   const ownMissing = missing?.ledgerId === selectedLedgerId ? missing : null;
-  const missingDays = ownMissing?.days ?? null;
+  const missingDays = useMemo(
+    () => withoutRecorded(ownMissing?.days ?? null, detail),
+    [detail, ownMissing?.days],
+  );
   const activity = useMemo(
     () => activityRows(detail, missingDays),
     [detail, missingDays],
@@ -137,12 +153,20 @@ export function JournalPage() {
     selectedLedger !== null &&
     selectedLedger.suggestionKind !== JournalSuggestionKind.NONE;
 
+  /** An answer older than the list on screen would drop a ledger just added. */
+  async function refreshLedgerList() {
+    const asked = ++listRef.current.asked;
+    const next = await listJournalLedgers();
+    if (asked < listRef.current.shown) return;
+    listRef.current.shown = asked;
+    setLedgers(next);
+  }
+
   async function loadLedgers(preferredId?: string) {
     setLoading(true);
     setPageError('');
     try {
-      const nextLedgers = await listJournalLedgers();
-      setLedgers(nextLedgers);
+      await refreshLedgerList();
       if (preferredId) update({ ledger: preferredId });
     } catch {
       setPageError('Check the connection and try again.');
@@ -194,12 +218,13 @@ export function JournalPage() {
       })
       .catch(() => {
         if (current) {
-          setMissing({
+          // The days on screen stay, and the typed amounts with them.
+          setMissing((shown) => ({
             ledgerId: selectedLedgerId,
-            days: null,
+            days: shown?.ledgerId === selectedLedgerId ? shown.days : null,
             error:
               'Closed business days could not be loaded. Check the connection and try again.',
-          });
+          }));
         }
       })
       .finally(() => {
@@ -220,12 +245,11 @@ export function JournalPage() {
     const refresh = ++refreshRef.current;
     setRefreshFailed(false);
     try {
-      const [nextLedgers, nextDetail] = await Promise.all([
-        listJournalLedgers(),
+      const [nextDetail] = await Promise.all([
         getJournalLedger(id),
+        refreshLedgerList(),
       ]);
       if (refresh !== refreshRef.current) return;
-      setLedgers(nextLedgers);
       // Another ledger may have been chosen while this was on its way.
       if (selectedLedgerIdRef.current === id) setDetail(nextDetail);
       // Recorded-ness has changed, so which days are still missing has too.

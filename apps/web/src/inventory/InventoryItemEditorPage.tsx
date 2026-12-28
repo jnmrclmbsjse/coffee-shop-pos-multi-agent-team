@@ -20,7 +20,8 @@ import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { SwitchSetting } from '../ui/Switch';
 import { withArrivalNotice } from '../ui/use-arrival-notice';
-import { useLeaveWarning } from '../ui/use-leave-warning';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
+import { useMounted } from '../ui/use-mounted';
 import {
   createInventoryItem,
   deleteInventoryItem,
@@ -217,6 +218,7 @@ export function InventoryItemEditorPage() {
   const [countMethodSwitched, setCountMethodSwitched] = useState(false);
   const sizes = useItemSizes();
   const validationRef = useRef<HTMLDivElement>(null);
+  const mounted = useMounted();
 
   useEffect(() => {
     let active = true;
@@ -257,11 +259,13 @@ export function InventoryItemEditorPage() {
 
   const saved = original ? draftFromItem(original) : EMPTY_ITEM;
   useLeaveWarning(
-    !loading &&
-      !saving &&
-      !deleting &&
-      (sizes.changed || JSON.stringify(draft) !== JSON.stringify(saved)),
-    'Leave this stock item without saving? Your changes will be lost.',
+    saving ||
+      deleting ||
+      (!loading &&
+        (sizes.changed || JSON.stringify(draft) !== JSON.stringify(saved))),
+    saving || deleting
+      ? SAVING_WARNING
+      : 'Leave this stock item without saving? Your changes will be lost.',
   );
 
   function setField<K extends keyof ItemDraft>(key: K, value: ItemDraft[K]) {
@@ -392,6 +396,7 @@ export function InventoryItemEditorPage() {
         requestAnimationFrame(() => validationRef.current?.focus());
         return;
       }
+      if (!mounted.current) return;
       navigate('/inventory', {
         replace: true,
         state: withArrivalNotice(`${saved.name} was saved.`),
@@ -415,6 +420,7 @@ export function InventoryItemEditorPage() {
     setPageError('');
     try {
       await deleteInventoryItem(id);
+      if (!mounted.current) return;
       navigate('/inventory', {
         replace: true,
         state: withArrivalNotice(

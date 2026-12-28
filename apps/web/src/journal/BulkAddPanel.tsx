@@ -17,7 +17,7 @@ import { EmptyState } from '../ui/DataTable';
 import { formatDate, formatMoney } from '../ui/format';
 import { Loading, Notice } from '../ui/Notice';
 import { Panel } from '../ui/Panel';
-import { useLeaveWarning } from '../ui/use-leave-warning';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import {
   JournalApiError,
   createJournalDepositsBulk,
@@ -54,7 +54,8 @@ function defaultRowState(day: JournalMissingDay): BulkRowState {
 /**
  * Carry forward whatever the administrator has already ticked or typed, keyed by
  * business date. The list is refetched after every save and after a conflict, so
- * keying by array index would silently move amounts between days.
+ * keying by array index would silently move amounts between days. A row that was
+ * not typed over follows the server's new suggestion and keeps its tick.
  */
 function mergeRowStates(
   days: readonly JournalMissingDay[],
@@ -62,8 +63,13 @@ function mergeRowStates(
 ): BulkRowStates {
   const next: BulkRowStates = {};
   for (const day of days) {
-    next[day.businessDate] =
-      current[day.businessDate] ?? defaultRowState(day);
+    const row = current[day.businessDate];
+    const fresh = defaultRowState(day);
+    if (!row) next[day.businessDate] = fresh;
+    else
+      next[day.businessDate] = row.dirty
+        ? row
+        : { ...fresh, selected: row.selected };
   }
   return next;
 }
@@ -195,17 +201,19 @@ export function BulkAddPanel({
   const [rows, setRows] = useState<BulkRowStates>({});
   const [errors, setErrors] = useState<BulkRowErrors>({});
   const [formError, setFormError] = useState('');
-  const [conflict, setConflict] = useState('');
+  const [conflict, setConflict] = useState(false);
   const [saving, setSaving] = useState(false);
   /** Saved days, which stay in `days` until the page has the new list. */
   const [savedDays, setSavedDays] = useState<readonly string[]>([]);
   const selectAllRef = useRef<HTMLInputElement>(null);
   useLeaveWarning(
-    !saving &&
+    saving ||
       Object.entries(rows).some(
         ([day, row]) => row.dirty && !savedDays.includes(day),
       ),
-    'Leave Bulk add without saving? The amounts you typed will be lost.',
+    saving
+      ? SAVING_WARNING
+      : 'Leave Bulk add without saving? The amounts you typed will be lost.',
   );
 
   useEffect(() => {
@@ -220,7 +228,7 @@ export function BulkAddPanel({
       if (!row) return current;
       return { ...current, [businessDate]: { ...row, selected } };
     });
-    setConflict('');
+    setConflict(false);
     setFormError('');
   }, []);
 
@@ -236,7 +244,7 @@ export function BulkAddPanel({
       delete next[businessDate];
       return next;
     });
-    setConflict('');
+    setConflict(false);
     setFormError('');
   }, []);
 
@@ -300,14 +308,14 @@ export function BulkAddPanel({
       }
       return next;
     });
-    setConflict('');
+    setConflict(false);
     setFormError('');
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
-    setConflict('');
+    setConflict(false);
     setFormError('');
 
     if (selectedDays.length === 0) {
@@ -358,9 +366,7 @@ export function BulkAddPanel({
       if (error instanceof JournalApiError && error.status === 409) {
         // One transaction server-side: a day recorded between the page load and
         // the save rolls the whole batch back, so nothing at all was written.
-        setConflict(
-          `Another deposit was recorded for one of the selected business days, so nothing at all was saved. The list below has been refreshed. Review your selections and save again.`,
-        );
+        setConflict(true);
         onRefresh();
       } else {
         setFormError(
@@ -375,7 +381,7 @@ export function BulkAddPanel({
     }
   }
 
-  if (loadError) {
+  if (loadError && days === null) {
     return <MissingDaysFailure message={loadError} onRetry={onRefresh} />;
   }
 
@@ -390,11 +396,20 @@ export function BulkAddPanel({
         </Button>
       }
     >
-      {(conflict || formError) && (
+      {(loadError || conflict || formError) && (
         <div className="journal-bulk-message">
+          {loadError && (
+            <MissingDaysFailure message={loadError} onRetry={onRefresh} />
+          )}
           {conflict && (
             <Notice tone="danger" title="Nothing was saved">
-              <p>{conflict}</p>
+              <p>
+                Another deposit was recorded for one of the selected business
+                days, so nothing at all was saved.
+                {!loading &&
+                  !loadError &&
+                  ' The list below has been refreshed. Review your selections and save again.'}
+              </p>
             </Notice>
           )}
           {formError && (

@@ -289,6 +289,45 @@ describe('inventory management pages', () => {
     expect(name).toHaveValue(`${item.name}s`);
   });
 
+  it('ItemEditor_LeftDuringASave_AsksAndStaysAway', async () => {
+    const confirm = vi.fn().mockReturnValue(true);
+    vi.stubGlobal('confirm', confirm);
+    let answer!: (reply: Response) => void;
+    fetchMock.mockImplementation((url, init) => {
+      const { pathname } = new URL(String(url));
+      if (init?.method === 'PATCH')
+        return new Promise((resolve) => (answer = resolve));
+      if (pathname === '/inventory/categories')
+        return Promise.resolve(response(200, [category]));
+      if (pathname === '/inventory/items')
+        return Promise.resolve(response(200, []));
+      return Promise.resolve(response(200, item));
+    });
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={[`/inventory/items/${item.id}/edit`]}>
+        <Routes>
+          <Route
+            path="/inventory/items/:id/edit"
+            element={<InventoryItemEditorPage />}
+          />
+          <Route path="/inventory" element={<InventoryPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Save stock item' }),
+    );
+    await user.click(screen.getByRole('link', { name: 'Cancel' }));
+    expect(confirm).toHaveBeenCalledWith(
+      expect.stringContaining('This is still being saved.'),
+    );
+    await screen.findByRole('heading', { name: 'Inventory' });
+    await act(async () => answer(response(200, item)));
+    await act(async () => undefined);
+    expect(screen.queryByText(/was saved/)).toBeNull();
+  });
+
   it.each([
     ['saved', 'Save stock item'],
     ['deleted', 'Delete stock item'],

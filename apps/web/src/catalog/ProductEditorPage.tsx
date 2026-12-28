@@ -33,7 +33,8 @@ import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Switch, SwitchSetting } from '../ui/Switch';
 import { withArrivalNotice } from '../ui/use-arrival-notice';
-import { useLeaveWarning } from '../ui/use-leave-warning';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
+import { useMounted } from '../ui/use-mounted';
 import { PromotionBadge, StateBadge } from './components';
 import { formatCentsAsPesosInput, parsePesosToCents } from './money';
 import './catalog.css';
@@ -141,6 +142,7 @@ export function ProductEditorPage() {
   const [draggedKey, setDraggedKey] = useState<string | null>(null);
   const [liftedKey, setLiftedKey] = useState<string | null>(null);
   const validationRef = useRef<HTMLDivElement>(null);
+  const mounted = useMounted();
 
   useEffect(() => {
     let active = true;
@@ -181,8 +183,10 @@ export function ProductEditorPage() {
   }, [id]);
 
   useLeaveWarning(
-    !loading && !saving && JSON.stringify(draft) !== JSON.stringify(saved),
-    'Leave this product without saving? Your changes will be lost.',
+    saving || (!loading && JSON.stringify(draft) !== JSON.stringify(saved)),
+    saving
+      ? SAVING_WARNING
+      : 'Leave this product without saving? Your changes will be lost.',
   );
 
   const inventoryIds = new Set(inventoryItems.map((item) => item.id));
@@ -295,6 +299,7 @@ export function ProductEditorPage() {
       } else {
         await createProduct(input);
       }
+      if (!mounted.current) return;
       // A new product may not match the search, so it shows in the whole list.
       navigate(id ? listPath : '/catalog/products', {
         replace: true,
@@ -681,7 +686,7 @@ export function ProductEditorPage() {
                 <dd>{selectedCategory?.name ?? 'Not selected'}</dd>
               </div>
               <div>
-                <dt>Catalog</dt>
+                <dt>On the menu</dt>
                 <dd>
                   <StateBadge
                     active={draft.active}

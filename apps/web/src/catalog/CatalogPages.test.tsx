@@ -363,6 +363,33 @@ describe('catalog management pages', () => {
       expect(screen.getByRole('alert')).toHaveFocus();
     });
 
+    it('ProductEditor_LeftDuringASave_AsksAndStaysAway', async () => {
+      const confirm = vi.fn().mockReturnValue(false);
+      vi.stubGlobal('confirm', confirm);
+      const user = userEvent.setup();
+      renderCatalog(`/catalog/products/${product.id}/edit?search=latte`);
+      const name = await screen.findByLabelText(/Product name/);
+      let answer!: (reply: Response) => void;
+      const reads = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((url, init) =>
+        init?.method === 'PATCH'
+          ? new Promise((resolve) => (answer = resolve))
+          : reads(url, init),
+      );
+      await user.click(screen.getAllByText('Save product')[0]!);
+      await user.click(screen.getByRole('link', { name: 'Cancel' }));
+      expect(confirm).toHaveBeenCalledWith(
+        'This is still being saved. If you leave now, you will not see whether it was saved. Leave anyway?',
+      );
+      expect(name).toBeInTheDocument();
+
+      confirm.mockReturnValue(true);
+      await user.click(screen.getByRole('link', { name: 'Cancel' }));
+      await screen.findByLabelText('Product name');
+      await act(async () => answer(response(200, product)));
+      expect(screen.queryByText('Spanish Latte was saved.')).toBeNull();
+    });
+
     it('ProductSave_WhenDone_SaysSoOnce', async () => {
       const user = userEvent.setup();
       renderCatalog(`/catalog/products/${product.id}/edit`);

@@ -5,11 +5,18 @@ function historyIndex(): number | undefined {
   return (window.history.state as { idx?: number } | null)?.idx;
 }
 
+/** For a save that has no answer yet. */
+export const SAVING_WARNING =
+  'This is still being saved. If you leave now, you will not see whether it was saved. Leave anyway?';
+
 interface Guard {
   message: string;
-  page: string;
+  /** Path and search: one page can hold several addresses, as the Journal does. */
+  address: string;
   index: number | undefined;
 }
+
+const currentAddress = () => window.location.pathname + window.location.search;
 
 let guard: Guard | null = null;
 let returning = false;
@@ -22,7 +29,7 @@ window.addEventListener('popstate', (event) => {
     event.stopImmediatePropagation();
     return;
   }
-  if (!guard || window.location.pathname === guard.page || confirmLeave())
+  if (!guard || currentAddress() === guard.address || confirmLeave())
     return;
   event.stopImmediatePropagation();
   returning = true;
@@ -47,7 +54,7 @@ export function useLeaveWarning(active: boolean, message: string) {
   useEffect(() => {
     if (!active) return;
     const page = window.location.pathname;
-    guard = { message, page, index: historyIndex() };
+    guard = { message, address: currentAddress(), index: historyIndex() };
 
     function onUnload(event: BeforeUnloadEvent) {
       event.preventDefault();
