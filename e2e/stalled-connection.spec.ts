@@ -207,10 +207,11 @@ for (const stopsHalfWay of [false, true]) {
   });
 }
 
-/** Buttons, the page title and the title of a window. */
+/** Buttons, the page title and the title of a window, with the page at its top. */
 async function expectNothingCovered(page: Page) {
   for (const size of SIZES) {
     await page.setViewportSize(size);
+    await page.evaluate(() => window.scrollTo(0, 0));
     const covered = await page.locator('.connection-banner').evaluate((element) => {
       const area = element.getBoundingClientRect();
       return Array.from(
