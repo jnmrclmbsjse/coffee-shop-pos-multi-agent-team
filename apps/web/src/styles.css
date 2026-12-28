@@ -2624,11 +2624,7 @@ textarea {
   border-top: 1px solid var(--border);
 }
 
-/*
- * Count sheets are grouped by category. One column by default so narrow
- * screens degrade cleanly; two side-by-side categories once there is room for
- * them, which is the common iPad-landscape service case.
- */
+/* One column by default. Two once there is room, as on an iPad held sideways. */
 .staff-count-groups {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -3416,26 +3412,11 @@ textarea {
 }
 
 /*
- * Dropdown normalisation for older iPad Safari.
+ * Older iPad Safari draws its own dropdown and clips the label, so the look is
+ * reset here. Keep this block free of color-mix, masks and logical shorthands.
  *
- * Left at its default appearance, an iOS <select> is drawn with the system
- * control chrome: the author background, border radius and padding above are
- * ignored or half-applied, and a fixed height clips the label. That is what
- * makes the Open Day dropdowns look broken next to the inputs beside them.
- *
- * This block is deliberately old-WebKit-safe: appearance reset, an inline SVG
- * arrow, and background positioning only. No color-mix, no mask, no logical
- * shorthands. `select:not([multiple])` matches the specificity of the
- * component rules above and wins on source order, so it also reclaims the
- * padding the arrow needs without !important.
- *
- * INVARIANT: because the arrow lives in `background-image`, no rule anywhere
- * may set the `background` SHORTHAND on a select — a shorthand resets
- * background-image to none and strips the only dropdown affordance the
- * control has left once appearance is reset. Source order does not save us
- * either: a more specific rule (`select:disabled`, `select[aria-invalid]`)
- * wins outright. Every select rule in this file therefore uses
- * `background-color`. Keep it that way when adding new ones.
+ * The arrow is a background-image: a rule for a select must set
+ * background-color, never the background shorthand, or the arrow goes.
  */
 select:not([multiple]) {
   -webkit-appearance: none;
@@ -3453,15 +3434,8 @@ select:not([multiple])::-ms-expand {
   display: none;
 }
 
-/*
- * A fixed height on a select clips its label once the system font is scaled
- * up, which old iPad Safari does readily. These two are the only dropdowns
- * that were sized with `height`; give them a floor instead of a ceiling.
- */
-/* Inventory session notes (#stock-count notes).
-   The textarea itself needs no rules: it sits inside `.staff-inventory-field`,
-   which already styles `textarea`. Only the character hint, the read-back on
-   the submitted count, and the back-office panel are new. */
+/* A fixed height clips the label when old iPad Safari scales the font up. */
+/* Inventory session notes. .staff-inventory-field styles the textarea. */
 .staff-count-notes {
   /* Keep the counter's own resizing, but never let a long note push the
      count sheet into horizontal overflow on a 390px POS screen. */
@@ -3518,9 +3492,7 @@ select:not([multiple])::-ms-expand {
   overflow-wrap: anywhere;
 }
 
-/* The session Notes field follows the count groups directly, and
-   .staff-inventory-field carries no margin of its own, so without this the
-   label sat flush against the last item row. */
+/* .staff-inventory-field has no margin of its own. */
 .staff-count-groups ~ .staff-inventory-field {
   margin-top: var(--space-6);
 }
