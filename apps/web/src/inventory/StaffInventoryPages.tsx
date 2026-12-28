@@ -1001,6 +1001,11 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     screenRef.current?.focus();
   }
 
+  function goToTop() {
+    window.scrollTo(0, 0);
+    screenRef.current?.focus({ preventScroll: true });
+  }
+
   function deleteDraft() {
     // It may be saved after all. Then the next count must correct that one.
     if (saveId.pending() !== null) setLoadVersion((version) => version + 1);
@@ -1117,8 +1122,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     }
     setSheet(current);
     setRecordingAnother(false);
-    window.scrollTo(0, 0);
-    screenRef.current?.focus({ preventScroll: true });
+    goToTop();
   }
 
   // Nothing was saved. Show the sheet of the day that is open now, with what
@@ -1397,7 +1401,17 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   const goBackToSavedCount = () => {
     setRecordingAnother(false);
     resetDraft();
-    screenRef.current?.focus();
+    goToTop();
+  };
+  /** A correction, or a new count after this reopening. */
+  const startAnotherCount = (reopeningId: string | null) => {
+    resetDraft();
+    setJustSaved(false);
+    setSavedMessage('');
+    setRecordingAnother(true);
+    setAgainAfter(reopeningId);
+    // What the count is for stands above the first item.
+    goToTop();
   };
   const startAgainButton = (
     <div className="staff-count-draft-actions">
@@ -1562,22 +1576,11 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
               justSaved={justSaved}
               savedMessage={savedMessage}
               onRecordAnother={
-                waitingDraft
-                  ? undefined
-                  : () => {
-                      resetDraft();
-                      setJustSaved(false);
-                      setSavedMessage('');
-                      setRecordingAnother(true);
-                    }
+                waitingDraft ? undefined : () => startAnotherCount(null)
               }
-              onCountAgain={() => {
-                resetDraft();
-                setJustSaved(false);
-                setSavedMessage('');
-                setRecordingAnother(true);
-                setAgainAfter(sheet.countAgain!.reopeningId);
-              }}
+              onCountAgain={() =>
+                startAnotherCount(sheet.countAgain!.reopeningId)
+              }
             />
           </>
         ) : (
