@@ -82,6 +82,8 @@ test('the POS says that there is no connection, moves nothing, and recovers', as
     await page.setViewportSize(size);
     await page.goto('/pos/order');
     await expect(dayContext(page)).toContainText('Normal day');
+    await expect(page.getByRole('button', { name: /₱/ }).first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
     const before = await boxes(page);
 
     const recover = await stall(page);
