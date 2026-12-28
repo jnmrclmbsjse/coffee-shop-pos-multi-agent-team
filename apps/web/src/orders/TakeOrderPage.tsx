@@ -46,6 +46,7 @@ import { OrderPanel } from './OrderPanel';
 import { ParkedOrdersDialog } from './ParkedOrdersDialog';
 import { ProductList } from './ProductList';
 import { Button, buttonClass } from '../ui/Button';
+import { formatTime } from '../ui/format';
 import './take-order.css';
 
 type OrderWindow = 'charge' | 'completed' | 'void' | 'parked' | null;
@@ -530,10 +531,13 @@ export function TakeOrderPage() {
         ...results.filter((result) => result.id !== id),
         { id, label, text },
       ]);
+    // It can be paid later on another device, so the text says when it was true.
+    const notPaid = () =>
+      `${label} is not paid. Checked at ${formatTime(new Date().toISOString())}.`;
     setMessage(null);
     if (id === order?.clientGeneratedId) {
       const payment = await checkPayment(unsure);
-      if (payment === 'unpaid') showResult(`${label} is not paid.`);
+      if (payment === 'unpaid') showResult(notPaid());
       if (payment === 'unknown') setMessage(STILL_NO_ANSWER_MESSAGE);
       return;
     }
@@ -543,7 +547,7 @@ export function TakeOrderPage() {
       if (!isCurrentWarning(unsure)) return;
       clearMaybePaid(id);
       if (current.status === OrderStatus.PARKED) {
-        showResult(`${label} is not paid.`);
+        showResult(notPaid());
       } else {
         removeFromParkedList(current.id);
         showResult(`${label} was paid.`);
