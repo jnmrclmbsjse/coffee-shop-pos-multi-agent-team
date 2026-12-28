@@ -15,6 +15,7 @@ import {
   posMenu,
   posMenuButton,
 } from './fixtures/pos-menu';
+import { expectMenu, rememberMenu } from './fixtures/owner-menu';
 
 /**
  * End-to-end coverage for story #226 — "Log out of administrator and staff
@@ -260,6 +261,19 @@ test.describe('Logout from the administrator and point-of-sale workspaces (story
     await expect(adminSignOutButton(page)).toBeVisible();
 
     expect(await sessionStatus(context)).toBe(200);
+    await signOutAsAdmin(page);
+    expect(await sessionStatus(context)).toBe(401);
+  });
+
+  test('AC1: the sign-out control also works with the owner menu closed', async ({
+    page,
+    context,
+  }) => {
+    await rememberMenu(page, 'closed');
+    await signInAsAdmin(page);
+    await expectMenu(page, 'closed');
+    await expect(adminSignOutButton(page)).toHaveText('Sign out');
+
     await signOutAsAdmin(page);
     expect(await sessionStatus(context)).toBe(401);
   });

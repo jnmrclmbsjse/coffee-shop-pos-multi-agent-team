@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { MENU_STATES, expectMenu, rememberMenu } from './fixtures/owner-menu';
 
 /**
  * End-to-end coverage for story #250 — "The official coffee shop logo appears
@@ -470,52 +471,66 @@ for (const viewport of VIEWPORTS) {
         placement.lockup === '.admin-sidebar > .brand' &&
         viewport.width <= BOTTOM_NAV_MAX_WIDTH;
 
-      test(`AC: ${placement.name} logo is proportionate and uncropped`, async ({
-        page,
-      }) => {
-        await establish(page, placement.session);
-        const logo = await gotoPlacement(page, placement);
+      const isOwnerMenu =
+        placement.lockup === '.admin-sidebar > .brand' && !isBottomNav;
 
-        const metrics = await measure(logo);
-        expectDecoded(metrics, `${placement.name} @ ${viewport.name}`);
-        expectUndistorted(metrics, `${placement.name} @ ${viewport.name}`);
+      for (const menu of isOwnerMenu ? MENU_STATES : (['open'] as const)) {
+        const where = menu === 'closed' ? `${placement.name}, menu closed,` : placement.name;
+        const open = async (page: Page) => {
+          if (isOwnerMenu) await rememberMenu(page, menu);
+          await establish(page, placement.session);
+          const logo = await gotoPlacement(page, placement);
+          if (isOwnerMenu) await expectMenu(page, menu);
+          return logo;
+        };
 
-        expect(
-          await clippedByAncestor(logo),
-          `${placement.name} @ ${viewport.name}: clipped by an ancestor`,
-        ).toBe(false);
-      });
+        test(`AC: ${where} logo is proportionate and uncropped`, async ({
+          page,
+        }) => {
+          const logo = await open(page);
 
-      test(`AC: ${placement.name} logo obscures no control, status or field`, async ({
-        page,
-      }) => {
-        test.skip(
-          isBottomNav,
-          'covered by the bottom-navigation criteria, which permit the fixed region to overlay scrolling content',
-        );
+          const metrics = await measure(logo);
+          expectDecoded(metrics, `${placement.name} @ ${viewport.name}`);
+          expectUndistorted(metrics, `${placement.name} @ ${viewport.name}`);
 
-        await establish(page, placement.session);
-        const logo = await gotoPlacement(page, placement);
-
-        const overlaps = await overlapsWithObstructables(logo, OBSTRUCTABLE);
-        expect(
-          overlaps,
-          `${placement.name} @ ${viewport.name}: logo overlaps ${JSON.stringify(overlaps)}`,
-        ).toEqual([]);
-
-        // Nothing the logo sits near is rendered unreachable by it.
-        const controls = page.locator(
-          'a[href]:visible, button:visible, input:visible',
-        );
-        const count = Math.min(await controls.count(), 12);
-        for (let index = 0; index < count; index += 1) {
-          const control = controls.nth(index);
           expect(
-            await isReachable(control),
-            `${placement.name} @ ${viewport.name}: control ${index} reachable`,
-          ).toBe(true);
-        }
-      });
+            await clippedByAncestor(logo),
+            `${placement.name} @ ${viewport.name}: clipped by an ancestor`,
+          ).toBe(false);
+        });
+
+        test(`AC: ${where} logo obscures no control, status or field`, async ({
+          page,
+        }) => {
+          test.skip(
+            isBottomNav,
+            'covered by the bottom-navigation criteria, which permit the fixed region to overlay scrolling content',
+          );
+
+          const logo = await open(page);
+
+          const overlaps = await overlapsWithObstructables(logo, OBSTRUCTABLE);
+          expect(
+            overlaps,
+            `${placement.name} @ ${viewport.name}: logo overlaps ${JSON.stringify(overlaps)}`,
+          ).toEqual([]);
+
+          // Nothing the logo sits near is rendered unreachable by it.
+          const controls = page.locator(
+            'a[href]:visible, button:visible, input:visible',
+          );
+          const count = Math.min(await controls.count(), 12);
+          for (let index = 0; index < count; index += 1) {
+            const control = controls.nth(index);
+            // The menu links scroll in their own list.
+            await control.scrollIntoViewIfNeeded();
+            expect(
+              await isReachable(control),
+              `${placement.name} @ ${viewport.name}: control ${index} reachable`,
+            ).toBe(true);
+          }
+        });
+      }
     }
   });
 }
