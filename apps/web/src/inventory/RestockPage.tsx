@@ -13,7 +13,7 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { formatDateTime, formatDay } from '../ui/format';
 import { getRestockStatus } from './api';
-import { amountWords, packOf, packWords } from './delivery-words';
+import { amountWords, packOf, packWords, type ItemPack } from './delivery-words';
 import { packAmount } from './stock-words';
 import './restock.css';
 
@@ -104,10 +104,22 @@ function counterWords(row: RestockStatusRow): string {
     : amount;
 }
 
+/** The owner called the pack of 12 a carton too, so `packOf` gives it no name. */
+const hasItemName = (row: RestockStatusRow, pack: ItemPack) =>
+  Boolean(row.packName) && pack.packName === null;
+
+/** `2 cases`, or `2 packs of 12 cartons` when the name is not clear. */
+function packsOf(quarters: number, row: RestockStatusRow): string {
+  const pack = packOf(row);
+  return pack && hasItemName(row, pack)
+    ? `${packAmount(quarters, null)} of ${amountWords(pack.size, pack.sizeUnit)}`
+    : packAmount(quarters, row.packName);
+}
+
 function storageWords(row: RestockStatusRow): string {
   if (row.storageQuarters == null) return 'not counted';
   return row.countedByPack
-    ? packAmount(row.storageQuarters, row.packName)
+    ? packsOf(row.storageQuarters, row)
     : amountWords(row.storageQuarters / STORAGE_QUARTERS_PER_UNIT, undefined);
 }
 
@@ -120,7 +132,7 @@ function targetWords(row: RestockStatusRow): string {
 
 function taskAmount(task: StockAmount, row: RestockStatusRow): string {
   return task.unit === 'PACK'
-    ? packAmount(task.quantity * STORAGE_QUARTERS_PER_UNIT, row.packName)
+    ? packsOf(task.quantity * STORAGE_QUARTERS_PER_UNIT, row)
     : amountWords(task.quantity, row.unit);
 }
 
@@ -153,7 +165,7 @@ function buyWords(row: RestockStatusRow): string {
   if (quantity === null) return 'Buy more. There is none left.';
   const pack = unit === 'PACK' ? packOf(row) : null;
   let size = '';
-  if (pack && !pack.isOneItem) {
+  if (pack && !pack.isOneItem && !hasItemName(row, pack)) {
     const words = amountWords(pack.size, pack.sizeUnit);
     if (quantity > 1) {
       // `2 sleeves (50 pieces)` could mean 50 in all.
