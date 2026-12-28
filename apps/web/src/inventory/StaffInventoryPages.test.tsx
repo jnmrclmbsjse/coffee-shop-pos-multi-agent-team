@@ -2597,8 +2597,8 @@ describe('staff inventory screens', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
 
       expect(todayEntries().getAllByRole('listitem')).toHaveLength(2);
-      expect(todayEntries().getByText('77 pieces')).toBeInTheDocument();
-      expect(todayEntries().getByText('200 pieces')).toBeInTheDocument();
+      expect(todayEntries().getByText('Added 77 pieces')).toBeInTheDocument();
+      expect(todayEntries().getByText('Added 200 pieces')).toBeInTheDocument();
     });
 
     it('names the unit of the chosen item', async () => {
@@ -2745,7 +2745,7 @@ describe('staff inventory screens', () => {
         },
       ]);
       const newest = todayEntries().getAllByRole('listitem')[0]!;
-      expect(within(newest).getByText('50 pieces')).toBeVisible();
+      expect(within(newest).getByText('Added 50 pieces')).toBeVisible();
       const [old] = within(
         within(newest).getByRole('list', { name: 'Entries it replaced' }),
       ).getAllByRole('listitem');

@@ -73,12 +73,12 @@ import {
   toChains,
   unitWord,
 } from './delivery-words';
-import { Choice } from './DeliveryForm';
 import { itemOptions, labelIn, NO_ITEM, NOT_AN_ITEM } from './item-search';
 import { LevelChoice } from './LevelChoice';
 import { LevelViewSwitch, useLevelView } from './LevelViewSwitch';
 import { MovementAmountFields } from './MovementAmountFields';
 import { entryItemLabel, MovementEntryList } from './MovementEntryList';
+import { Choice } from './PackFields';
 import {
   answerErrorId,
   chooseWithoutScroll,
@@ -2045,6 +2045,9 @@ function CorrectionMessage({ result }: { result: CorrectionResult | null }) {
   );
 }
 
+const MOVEMENTS_DESCRIPTION =
+  'Record what arrived or was thrown away. Restock shows what to bring to the counter or buy. It changes when an item is counted again, not after a delivery.';
+
 export function StockMovementsPage() {
   useDocumentTitle('Deliveries & wastage');
   const [data, setData] = useState<StockMovementList | null>(null);
@@ -2340,7 +2343,7 @@ export function StockMovementsPage() {
         <StaffPageHeading
           headingId="movements-title"
           title="Deliveries & wastage"
-          description="Record stock changes between physical counts."
+          description={MOVEMENTS_DESCRIPTION}
         />
         <LoadError
           message={loadError}
@@ -2361,7 +2364,7 @@ export function StockMovementsPage() {
         <StaffPageHeading
           headingId="movements-title"
           title="Deliveries & wastage"
-          description="Record stock changes between physical counts."
+          description={MOVEMENTS_DESCRIPTION}
         />
         {!data.businessDay.isOpen ? (
           <>

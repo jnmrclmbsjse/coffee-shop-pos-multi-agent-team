@@ -126,8 +126,9 @@ export function DeliveriesPage() {
         <div>
           <h1>Deliveries and wastage</h1>
           <p>
-            Record new stock from the supplier&apos;s receipt. Staff see the
-            same entries on the POS.
+            Record what arrived or was thrown away. The Buy list shows what to
+            buy. It changes when an item is counted again, not after a
+            delivery. Staff see the same entries on the POS.
           </p>
           <a
             className="delivery-to-history"
@@ -261,6 +262,7 @@ export function DeliveriesPage() {
           movementLabel={entryItemLabel(fixing, items ?? [])}
           itemLabel={(item) => labelIn(items ?? [], item)}
           measuredItem={(itemId) => items?.find(({ id }) => id === itemId)}
+          packsForEveryItem
           returnFocusRef={returnFocusRef}
           onCancel={() => setFixing(null)}
           onDone={(outcome) => void finishFix(outcome)}
