@@ -16,12 +16,13 @@
 }
 
 .delivery-choice > div {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
 .delivery-choice label {
+  flex: 1 1 40%;
   min-height: var(--ui-control-height);
   display: flex;
   align-items: center;
@@ -34,10 +35,29 @@
   font-size: var(--ui-control-text);
 }
 
+.delivery-choice label:has(:disabled) {
+  color: var(--muted);
+  background: var(--surface-subtle);
+}
+
 .delivery-choice label:has(:checked) {
   border-color: var(--focus);
   background: var(--success-surface);
   font-weight: 650;
+}
+
+/* Room for the bold words, so a choice never moves or wraps them. */
+.delivery-choice label:has(> [data-label]) {
+  min-width: max-content;
+}
+
+.delivery-choice label > span::after {
+  height: 0;
+  display: block;
+  overflow: hidden;
+  content: attr(data-label);
+  font-weight: 650;
+  visibility: hidden;
 }
 
 .delivery-choice label:has(:focus-visible) {
