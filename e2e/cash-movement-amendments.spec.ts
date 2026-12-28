@@ -380,7 +380,7 @@ async function applyRange(page: Page, from: string, to: string): Promise<void> {
   await page.locator('.ui-filters').getByLabel('From', { exact: true }).fill(from);
   await page.locator('.ui-filters').getByLabel('To', { exact: true }).fill(to);
   await expect(page.locator('.ui-results strong')).toHaveText(
-    `${adminDate(from)} to ${adminDate(to)}`,
+    from === to ? adminDate(from) : `${adminDate(from)} to ${adminDate(to)}`,
   );
 }
 
