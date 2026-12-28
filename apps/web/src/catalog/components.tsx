@@ -1,10 +1,7 @@
 import type { ReactNode } from 'react';
 import { Badge } from '../ui/Badge';
 
-export { LoadingRows } from '../ui/DataTable';
-export { Icon } from '../ui/Icon';
 export { Notice } from '../ui/Notice';
-export { Switch } from '../ui/Switch';
 
 export function StateBadge({
   active,

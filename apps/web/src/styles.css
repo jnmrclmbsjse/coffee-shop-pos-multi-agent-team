@@ -1643,8 +1643,7 @@ textarea {
   border: 0;
 }
 
-.staff-auth-app,
-.pos-shell {
+.staff-auth-app {
   min-height: 100dvh;
   background: var(--bg);
 }
@@ -2135,23 +2134,6 @@ textarea {
   color: var(--muted);
   font-size: 13px;
   font-weight: 600;
-}
-
-.pos-landing {
-  width: min(100% - 40px, 1120px);
-  margin: 0 auto;
-  padding: clamp(56px, 8vw, 96px) 0;
-}
-
-.pos-landing h1 {
-  margin: 0;
-  font-size: clamp(32px, 5vw, 48px);
-  letter-spacing: -0.025em;
-}
-
-.pos-landing > p:last-child {
-  margin: var(--space-3) 0 0;
-  color: var(--muted);
 }
 
 @media (min-width: 768px) {

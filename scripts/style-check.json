@@ -55,7 +55,6 @@
       "34px": 1,
       "38px": 3,
       "clamp(30px, 3vw, 40px)": 1,
-      "clamp(32px, 5vw, 48px)": 1,
       "clamp(36px, 4.1vw, 58px)": 1
     },
     "padding": {
@@ -91,7 +90,7 @@
       "clamp(40px, 7vw, 72px)": 1,
       "clamp(44px, 6vw, 80px)": 1,
       "clamp(56px, 8vw, 112px)": 1,
-      "clamp(56px, 8vw, 96px)": 2,
+      "clamp(56px, 8vw, 96px)": 1,
       "max(6px, env(safe-area-inset-bottom))": 1
     },
     "button height": {

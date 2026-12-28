@@ -211,7 +211,9 @@ textarea.ui-control {
 .ui-amount > input:focus-visible {
   width: 100%;
   min-width: 0;
-  align-self: stretch;
+  min-height: var(--ui-control-height);
+  /* Over the box's border, so the field itself is as tall as the box. */
+  margin-block: -1px;
   padding: 0 var(--space-3) 0 var(--space-1);
   border: 0;
   outline: 0;
