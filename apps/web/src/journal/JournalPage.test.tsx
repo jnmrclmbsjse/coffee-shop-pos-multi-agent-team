@@ -837,6 +837,11 @@ describe('JournalPage', () => {
         await screen.findByRole('heading', { name: 'Rent' });
         expect(screen.getByText('Withdrawal not confirmed')).toBeVisible();
         await openWindow();
+        expect(screen.getByText('Withdrawal not confirmed')).toBeInTheDocument();
+        await user.click(
+          within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }),
+        );
+        await user.click(screen.getByRole('button', { name: 'Dismiss' }));
         expect(screen.queryByText('Withdrawal not confirmed')).toBeNull();
       });
 

@@ -112,6 +112,12 @@ function activityRows(
   );
 }
 
+interface LeftMessage extends SaveFailure {
+  tone: 'success' | 'danger';
+  /** The entry that the closed window was for. */
+  of: EntryTarget | DeleteTarget;
+}
+
 export function JournalPage() {
   const [tab, setTab, [params, update]] = useTab(['activity', 'bulk']);
   const [ledgers, setLedgers] = useState<JournalLedgerBalance[]>([]);
@@ -132,12 +138,13 @@ export function JournalPage() {
   /** The title of the message, or empty when the page is up to date. */
   const [refreshFailed, setRefreshFailed] = useState('');
   const [deleteDoubt, setDeleteDoubt] = useState(false);
-  /** About an entry of another ledger, whose window Back or Forward closed. */
-  const [left, setLeft] = useState<
-    ({ tone: 'success' | 'danger' } & SaveFailure) | null
-  >(null);
-  /** What `left` becomes if that happens to the window that is open now. */
-  const doubtRef = useRef<SaveFailure | null>(null);
+  /**
+   * About entries of other ledgers, whose window Back or Forward closed. One for
+   * each window. A failure stays until the person dismisses it.
+   */
+  const [left, setLeft] = useState<LeftMessage[]>([]);
+  /** What `left` gets if that happens to the window that is open now. */
+  const doubtRef = useRef<LeftMessage | null>(null);
   const [notice, setNotice] = useState('');
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -164,6 +171,11 @@ export function JournalPage() {
   const selectedLedgerIdRef = useRef('');
   selectedLedgerIdRef.current = selectedLedgerId;
 
+  /** The newest word about a window takes the place of its earlier one. */
+  function say(message: LeftMessage) {
+    setLeft((all) => [...all.filter(({ of }) => of !== message.of), message]);
+  }
+
   // Only Back and Forward can change the ledger while a window is open. What is
   // typed for one ledger must not be saved in another.
   const shownLedgerId = useRef(selectedLedgerId);
@@ -171,7 +183,7 @@ export function JournalPage() {
     const before = shownLedgerId.current;
     shownLedgerId.current = selectedLedgerId;
     if (!before || before === selectedLedgerId) return;
-    if (doubtRef.current) setLeft({ tone: 'danger', ...doubtRef.current });
+    if (doubtRef.current) say(doubtRef.current);
     doubtRef.current = null;
     setEntryTarget(null);
     setDeleteTarget(null);
@@ -338,7 +350,7 @@ export function JournalPage() {
   function openWindow(open: () => void) {
     setNotice('');
     setDeleteDoubt(false);
-    setLeft(null);
+    setLeft((all) => all.filter(({ tone }) => tone === 'danger'));
     open();
   }
 
@@ -374,7 +386,8 @@ export function JournalPage() {
         'The Journal entry could not be deleted. Try again.',
       );
       if (deleteTargetRef.current === deleteTarget) setDeleteError(text);
-      else setLeft({ tone: 'danger', title: 'Entry not deleted', text });
+      else
+        say({ of: deleteTarget, tone: 'danger', title: 'Entry not deleted', text });
     } finally {
       setDeleting(false);
     }
@@ -422,11 +435,20 @@ export function JournalPage() {
           workspaceHeadingRef.current?.focus({ preventScroll: true })
         }
       />
-      {left && (
-        <Notice tone={left.tone} title={left.title}>
-          <p>{left.text}</p>
+      {left.map((message, index) => (
+        <Notice key={index} tone={message.tone} title={message.title}>
+          <p>{message.text}</p>
+          <div>
+            <Button
+              onClick={() =>
+                setLeft((all) => all.filter((one) => one !== message))
+              }
+            >
+              Dismiss
+            </Button>
+          </div>
         </Notice>
-      )}
+      ))}
       {deleteDoubt && (
         <Notice
           tone="danger"
@@ -681,10 +703,10 @@ export function JournalPage() {
             checkAfterDoubt();
           }}
           onDoubt={(problem) => {
-            doubtRef.current = problem;
+            doubtRef.current = { of: entryTarget, tone: 'danger', ...problem };
           }}
           onLate={(tone, result) => {
-            setLeft({ tone, ...result });
+            say({ of: entryTarget, tone, ...result });
             void refreshSelectedLedger();
           }}
         />
