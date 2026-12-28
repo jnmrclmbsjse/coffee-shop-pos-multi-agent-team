@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type MouseEvent,
   type RefObject,
 } from 'react';
 import {
@@ -478,7 +479,9 @@ function AdminLayout() {
   const isClosed = menu === 'closed' && !isPhone;
   const { above, below, measure } = useLinksOutOfSight(navigationRef);
 
-  function toggleMenu() {
+  function toggleMenu(event: MouseEvent<HTMLButtonElement>) {
+    // Safari does not focus a tapped button.
+    event.currentTarget.focus();
     const next = menu === 'open' ? 'closed' : 'open';
     adminMenu.remember(next);
     setMenu(next);

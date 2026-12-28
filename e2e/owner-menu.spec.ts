@@ -85,6 +85,7 @@ async function cutOffWords(page: Page): Promise<string[]> {
       const text = walker.currentNode;
       const control = text.parentElement!.closest('a, button');
       if (!control || !text.textContent!.trim()) continue;
+      if (!text.parentElement!.checkVisibility()) continue;
       const range = document.createRange();
       range.selectNodeContents(text);
       const words = range.getBoundingClientRect();
@@ -108,9 +109,10 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('MenuButton_InOnePlace_ClosesAndOpens', async ({ page }) => {
-  await page.goto('/order-history');
+  await page.setViewportSize({ width: 1180, height: 600 });
+  await page.goto('/catalog/products/new');
   await expectMenu(page, 'open');
-  await expect(page.locator('.ui-table tbody th, .ui-table tbody td a').first()).toBeVisible();
+  await expect(page.getByLabel(/^Price/).first()).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 60));
   const box = (await menuButton(page).boundingBox())!;
   const middle = [box.x + 32, box.y + box.height / 2] as const;
@@ -167,9 +169,11 @@ for (const width of [1440, 1180, 820]) {
   }
 }
 
-test('ClosedMenu_OnATouchScreen_HasLargeTargetsAndWholeNames', async ({
+// From 1000px of height the word Appearance shows too.
+for (const height of [820, 1106]) test(`ClosedMenu_OnATouchScreen_HasLargeTargetsAndWholeNames, ${height} high`, async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 820, height });
   await rememberMenu(page, 'closed');
   // The longest name, so its bold form has to fit too.
   await page.goto('/compensation');
@@ -201,13 +205,32 @@ test('ClosedMenu_OnATouchScreen_HasLargeTargetsAndWholeNames', async ({
       ),
     ).toBeGreaterThanOrEqual(12);
   }
-
-  const [leave, colours] = [
-    (await signOut(page).boundingBox())!,
-    (await appearance(page).boundingBox())!,
-  ];
-  expect(colours.y - (leave.y + leave.height)).toBeGreaterThanOrEqual(16);
 });
+
+for (const state of MENU_STATES) {
+  for (const height of [734, 1106]) {
+    test(`SignOut_BesideAppearance_KeepsItsWordsAndItsDistance, ${state}, ${height} high`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 820, height });
+      await rememberMenu(page, state);
+      await page.goto('/order-history');
+      await expectMenu(page, state);
+      const word = appearance(page).getByText('Appearance');
+      await expect(word).toBeVisible({ visible: height >= 1000 });
+      expect(await cutOffWords(page)).toEqual([]);
+
+      const leave = (await signOut(page).boundingBox())!;
+      const colours = (await appearance(page).boundingBox())!;
+      expect(
+        Math.max(
+          colours.x - (leave.x + leave.width),
+          colours.y - (leave.y + leave.height),
+        ),
+      ).toBeGreaterThanOrEqual(16);
+    });
+  }
+}
 
 for (const theme of THEMES) {
   test(`ClosedMenu_CurrentPage_HasTheBarAtItsLeftEdge, ${theme}`, async ({
@@ -233,6 +256,35 @@ for (const theme of THEMES) {
 
 test('ClosedMenu_WithMoreRoom_UnfoldsTheColumns', async ({ page }) => {
   await page.setViewportSize({ width: 1300, height: 900 });
+  // Made-up orders, so the widths do not depend on what other tests left.
+  await page.route('**/reporting/order-history*', (route) =>
+    route.fulfill({
+      json: {
+        items: [1, 2, 3].map((dayOrderNumber) => ({
+          id: `made-up-${dayOrderNumber}`,
+          businessDay: '2026-12-27',
+          dayOrderNumber,
+          customerName: 'Ana',
+          serviceType: 'DINE_IN',
+          status: 'Completed',
+          paymentMethod: 'Cash',
+          totalCents: 22800,
+          tipCents: 2000,
+          changeOwedCents: 0,
+          changeSettled: null,
+          completedAt: '2026-12-27T11:10:00.000Z',
+        })),
+        page: 1,
+        pageSize: 10,
+        totalItems: 3,
+        totalPages: 1,
+      },
+      headers: {
+        'access-control-allow-origin': new URL(page.url()).origin,
+        'access-control-allow-credentials': 'true',
+      },
+    }),
+  );
   await page.goto('/order-history');
   const tip = page.getByRole('columnheader', { name: /^Tip/ });
   const owed = page.getByRole('columnheader', { name: /^Change owed/ });

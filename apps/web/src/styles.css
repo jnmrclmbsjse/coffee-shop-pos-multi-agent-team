@@ -672,6 +672,7 @@ textarea {
 
   .admin-appearance {
     width: 100%;
+    margin-top: var(--space-2);
   }
 
   .admin-appearance > span {
@@ -705,6 +706,7 @@ textarea {
 }
 
 .admin-sign-out-message,
+.admin-sidebar.is-closed .admin-appearance,
 .admin-sidebar.is-closed .admin-menu-button,
 .admin-sidebar.is-closed nav a,
 .admin-sidebar.is-closed .sign-out-button {
@@ -843,8 +845,13 @@ textarea {
   padding: var(--space-2) var(--space-1) 0;
 }
 
+/* In a tall window the word shows here too, under its icon. */
 .admin-sidebar.is-closed .admin-appearance {
+  flex-direction: column;
   justify-self: center;
+  gap: 2px;
+  margin-top: 0;
+  padding: 0;
 }
 
 .admin-sidebar.is-closed .sign-out-button {
@@ -998,6 +1005,7 @@ textarea {
   .admin-appearance {
     width: var(--touch-min);
     align-self: center;
+    margin-top: 0;
   }
 
   .admin-appearance > span {
