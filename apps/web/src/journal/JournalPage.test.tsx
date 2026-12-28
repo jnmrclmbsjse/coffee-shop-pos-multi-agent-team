@@ -910,6 +910,53 @@ describe('JournalPage', () => {
     });
   });
 
+  it('BulkAdd_WhenADepositWasDeletedElsewhere_RefreshBringsTheDayBack', async () => {
+    renderPage({
+      ledgerDetail: {
+        ...detail,
+        deposits: [
+          { ...zeroDeposit, businessDate: positiveSuggestionDay.businessDate },
+        ],
+      },
+      missingDays: [noSuggestionDay],
+      address: '/journal?tab=bulk',
+    });
+    const user = userEvent.setup();
+    const amount = await screen.findByLabelText('Deposit amount for 4 Oct 2026');
+    await user.type(amount, '55');
+    api.getLedger.mockResolvedValue({ ...detail, deposits: [] });
+    api.listMissingDays.mockResolvedValue([
+      positiveSuggestionDay,
+      noSuggestionDay,
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Refresh list' }));
+
+    expect(
+      await screen.findByLabelText('Deposit amount for 3 Oct 2026'),
+    ).toBeInTheDocument();
+    expect(amount).toBeInTheDocument();
+    expect(amount).toHaveValue('55');
+  });
+
+  it('BulkAdd_WhenTheLedgerCannotBeRefreshed_SaysSoInTheList', async () => {
+    renderPage({
+      missingDays: [positiveSuggestionDay],
+      address: '/journal?tab=bulk',
+    });
+    const user = userEvent.setup();
+    const refresh = await screen.findByRole('button', { name: 'Refresh list' });
+    await waitFor(() => expect(refresh).toBeEnabled());
+    api.getLedger.mockRejectedValue(new Error('offline'));
+    await user.click(refresh);
+
+    expect(
+      await screen.findByText('Missing days could not be loaded'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Saved, but/)).toBeNull();
+    expect(screen.getByLabelText(/^Deposit amount for/)).toBeInTheDocument();
+    expect(refresh).toBeEnabled();
+  });
+
   it('BulkAdd_LeftDuringASave_AsksFirst', async () => {
     const confirm = vi.fn().mockReturnValue(false);
     vi.stubGlobal('confirm', confirm);

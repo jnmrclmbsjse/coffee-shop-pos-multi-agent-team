@@ -218,13 +218,7 @@ export function JournalPage() {
       })
       .catch(() => {
         if (current) {
-          // The days on screen stay, and the typed amounts with them.
-          setMissing((shown) => ({
-            ledgerId: selectedLedgerId,
-            days: shown?.ledgerId === selectedLedgerId ? shown.days : null,
-            error:
-              'Closed business days could not be loaded. Check the connection and try again.',
-          }));
+          showMissingDaysError(selectedLedgerId);
         }
       })
       .finally(() => {
@@ -235,28 +229,42 @@ export function JournalPage() {
     };
   }, [missingDaysRequest, selectedLedgerId]);
 
+  /** The days on screen stay, and the typed amounts with them. */
+  function showMissingDaysError(ledgerId: string) {
+    if (ledgerId !== selectedLedgerIdRef.current) return;
+    setMissing((shown) => ({
+      ledgerId,
+      days: shown?.ledgerId === ledgerId ? shown.days : null,
+      error:
+        'Closed business days could not be loaded. Check the connection and try again.',
+    }));
+  }
+
   function refreshMissingDays() {
     setMissingDaysRequest((request) => request + 1);
   }
 
   /** Runs after a save, so a failure here never says the save failed. */
-  async function refreshSelectedLedger() {
+  async function refreshSelectedLedger(
+    onFailure = () => setRefreshFailed(true),
+  ) {
     const id = selectedLedgerId;
     const refresh = ++refreshRef.current;
-    setRefreshFailed(false);
     try {
       const [nextDetail] = await Promise.all([
         getJournalLedger(id),
         refreshLedgerList(),
       ]);
       if (refresh !== refreshRef.current) return;
+      setRefreshFailed(false);
       // Another ledger may have been chosen while this was on its way.
       if (selectedLedgerIdRef.current === id) setDetail(nextDetail);
       // Recorded-ness has changed, so which days are still missing has too.
       refreshMissingDays();
     } catch {
       if (refresh !== refreshRef.current) return;
-      setRefreshFailed(true);
+      setMissingDaysLoading(false);
+      onFailure();
     }
     // The button that opened the window can be on a row that is now gone.
     requestAnimationFrame(() => {
@@ -264,6 +272,12 @@ export function JournalPage() {
         workspaceHeadingRef.current?.focus();
       }
     });
+  }
+
+  /** The ledger too: its deposits decide which days are missing. */
+  function refreshList() {
+    setMissingDaysLoading(true);
+    void refreshSelectedLedger(() => showMissingDaysError(selectedLedgerId));
   }
 
   function reportSaved(message: string) {
@@ -466,7 +480,7 @@ export function JournalPage() {
                     days={missingDays}
                     loading={missingDaysLoading}
                     loadError={ownMissing?.error ?? ''}
-                    onRefresh={refreshMissingDays}
+                    onRefresh={refreshList}
                     onSaved={(savedCount) =>
                       reportSaved(
                         `${savedCount} ${savedCount === 1 ? 'deposit was' : 'deposits were'} recorded.`,
