@@ -72,6 +72,8 @@ async function choose(user: User, name: RegExp | string) {
 
 describe('Cash & Expenses while the open day changes', () => {
   let openDate: string | null;
+  /** Set while Sunday is open again. */
+  let sundayReopening: Record<string, string> | null;
   let entries: Record<string, CashMovement[]>;
   let sent: Save[];
   /** Runs instead of the next answer to a save. */
@@ -97,7 +99,7 @@ describe('Cash & Expenses while the open day changes', () => {
           openingFloatCents: 0,
           openedByDisplayName: 'Maya',
           openedAt: `${date}T01:00:00.000Z`,
-          reopening: null,
+          reopening: date === SUNDAY ? sundayReopening : null,
         };
 
   const entryOf = (input: Save, date: string): CashMovement => ({
@@ -141,6 +143,7 @@ describe('Cash & Expenses while the open day changes', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${MONDAY}T04:00:00Z`) });
     window.sessionStorage.clear();
     openDate = MONDAY;
+    sundayReopening = null;
     sent = [];
     nextSave = null;
     entries = {
@@ -325,6 +328,33 @@ describe('Cash & Expenses while the open day changes', () => {
       expect(sent).toHaveLength(2);
       expect(sent[1]).toEqual(sent[0]);
       expect([entries[MONDAY], entries[SUNDAY]].map((day) => day!.length)).toEqual([2, 1]);
+    });
+
+    it('names the reopened day of the entry, and not today', async () => {
+      openDate = SUNDAY;
+      sundayReopening = {
+        id: 'again',
+        reopenedByName: 'Ana',
+        reason: 'Late expense',
+        reopenedAt: `${MONDAY}T03:00:00.000Z`,
+      };
+      await headerRefreshes();
+      await expectSunday();
+      nextSave = (input) => {
+        store(input);
+        openDate = MONDAY;
+        return lost();
+      };
+      await press(button);
+      await screen.findByText(/^We could not confirm that this was saved/);
+
+      await press(button);
+      const note = await screen.findByText(/was saved in .* before that day closed/);
+      expect(note).toHaveTextContent(
+        '₱222.00 was saved in 27 Dec 2026, before that day closed. Do not record it again. Ask the owner to check 27 Dec 2026.',
+      );
+      expect(await screen.findByText('From Monday')).toBeInTheDocument();
+      expect([entries[MONDAY], entries[SUNDAY]].map((day) => day!.length)).toEqual([1, 2]);
     });
 
     it('asks again when the lost save never arrived and another day is open', async () => {

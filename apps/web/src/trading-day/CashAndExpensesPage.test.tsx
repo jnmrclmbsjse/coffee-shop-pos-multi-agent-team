@@ -1397,8 +1397,8 @@ describe('cash and expenses page', () => {
       expect(second).not.toBe(first);
     });
 
-    const SAVED_BEFORE_CLOSE =
-      /^₱[\d,]+\.\d\d was saved in 31 Jul 2026, before that day closed\. Do not record it again\. Ask the owner to check 31 Jul 2026\.$/;
+    const savedBeforeClose = (amount: string) =>
+      `${amount} was saved in 31 Jul 2026, before that day closed. Do not record it again. Ask the owner to check 31 Jul 2026.`;
     const FIRST_TRY_BEFORE_CLOSE =
       'Your first try was saved in 31 Jul 2026, before that day closed. Your later change was not saved. Do not record it again. Ask the owner to check 31 Jul 2026.';
 
@@ -1408,16 +1408,16 @@ describe('cash and expenses page', () => {
     ])('When%s', (_when, after) => {
       const stored = (saves: number) => (saves > 1 ? after : [movement({ id: 'other' })]);
       /** After the page has loaded the day again. */
-      async function expectOnly(text: string | RegExp) {
+      async function expectOnly(text: string) {
         await screen.findByText(after ? 'Next day' : 'No business day is open');
-        expect(screen.getByText(text)).toBeInTheDocument();
+        expect(screen.getByText(/ was saved in /)).toHaveTextContent(text);
         expect(screen.queryAllByRole('row')).toHaveLength(after ? 2 : 0);
         expect(screen.queryByText(/recorded\. |recorded once|^Saved\.|No entry was saved/)).toBeNull();
         expect(screen.queryByText(FIRST_TRY_SAVED)).toBeNull();
       }
 
       it.each([
-        ['Saved', () => response(201, movement()), SAVED_BEFORE_CLOSE],
+        ['Saved', () => response(201, movement()), savedBeforeClose('₱12.34')],
         ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
       ])('Entry_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
         answerSaves([lost, answer], stored);
@@ -1430,7 +1430,11 @@ describe('cash and expenses page', () => {
       });
 
       it.each([
-        ['Saved', () => response(201, movement({ id: 'fixed' })), SAVED_BEFORE_CLOSE],
+        [
+          'Saved',
+          () => response(201, movement({ id: 'fixed', amountCents: cents(2_000) })),
+          savedBeforeClose('₱20.00'),
+        ],
         ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
       ])('Correction_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
         answerSaves([lost, answer], stored);
@@ -1443,8 +1447,16 @@ describe('cash and expenses page', () => {
       it.each([
         [
           'Saved',
-          () => response(201, movement({ kind: CashMovementKind.EXPENSE, category: 'Supplies' })),
-          SAVED_BEFORE_CLOSE,
+          () =>
+            response(
+              201,
+              movement({
+                kind: CashMovementKind.EXPENSE,
+                category: 'Supplies',
+                amountCents: cents(5_000),
+              }),
+            ),
+          savedBeforeClose('₱50.00'),
         ],
         ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
       ])('Expense_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
@@ -1456,7 +1468,7 @@ describe('cash and expenses page', () => {
       });
 
       it.each([
-        ['Saved', () => response(201, swap()), SAVED_BEFORE_CLOSE],
+        ['Saved', () => response(201, swap()), savedBeforeClose('₱500.00')],
         ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
       ])('Swap_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
         answerSaves([lost, answer], stored);
@@ -1467,13 +1479,14 @@ describe('cash and expenses page', () => {
       });
 
       it('SwapCorrection_Saved_SendsStaffToTheOwner', async () => {
-        answerSaves([lost, () => response(201, swap({ id: 'fixed' }))], (saves) =>
+        const fixed = swap({ id: 'fixed', amountCents: cents(30_000) });
+        answerSaves([lost, () => response(201, fixed)], (saves) =>
           saves > 1 ? after : [swap()],
         );
         const user = await correctSwap();
         await screen.findByText(notConfirmed('Save correction'));
         await press(user, 'Save correction');
-        await expectOnly(SAVED_BEFORE_CLOSE);
+        await expectOnly(savedBeforeClose('₱300.00'));
       });
     });
 
@@ -1563,7 +1576,7 @@ describe('cash and expenses page', () => {
         expect(await screen.findByText(/Entry recorded/)).toHaveTextContent(
           'The ledger could not be loaded again, so it may not show this entry yet.',
         );
-        expect(screen.queryByText(SAVED_BEFORE_CLOSE)).not.toBeInTheDocument();
+        expect(screen.queryByText(/before that day closed/)).not.toBeInTheDocument();
       });
 
       it('Correction_CountsAsRecorded', async () => {
@@ -1572,7 +1585,7 @@ describe('cash and expenses page', () => {
         await screen.findByRole('alert');
         await confirmCorrection(user);
         expect(await screen.findByText(/Correction recorded once/)).toBeInTheDocument();
-        expect(screen.queryByText(SAVED_BEFORE_CLOSE)).not.toBeInTheDocument();
+        expect(screen.queryByText(/before that day closed/)).not.toBeInTheDocument();
       });
     });
 

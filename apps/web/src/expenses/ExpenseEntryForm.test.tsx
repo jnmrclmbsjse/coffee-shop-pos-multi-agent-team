@@ -125,13 +125,19 @@ describe('ExpenseEntryForm', () => {
     return view;
   }
 
-  /** A form that just opened takes no choice for a moment. */
-  const choose = (name: string) =>
-    waitFor(async () => {
-      const choice = screen.getByRole('radio', { name });
+  /**
+   * A form that just opened takes no choice for half a second. This timer starts
+   * after the one of the form, so it also ends after it on a slow computer.
+   */
+  async function choose(name: string) {
+    const choice = await screen.findByRole('radio', { name });
+    await user.click(choice);
+    if (!(choice as HTMLInputElement).checked) {
+      await act(() => new Promise<void>((done) => void setTimeout(done, 500)));
       await user.click(choice);
-      expect(choice).toBeChecked();
-    });
+    }
+    expect(choice).toBeChecked();
+  }
   async function press(name: string) {
     const button = screen.getByRole('button', { name });
     await waitFor(() =>
