@@ -351,7 +351,10 @@ export function TakeOrderPage() {
   const showOrder = (draft: Draft, next: Order) => {
     const before = draft.order;
     draft.order = next;
-    if (next.status !== OrderStatus.PARKED) removeFromParkedList(next.id);
+    if (next.status !== OrderStatus.PARKED) {
+      removeFromParkedList(next.id);
+      clearMaybePaid(next.clientGeneratedId);
+    }
     // The order may have been parked while its name was saving.
     if (draftRef.current !== draft) return;
     // Keep a name that is still being typed.
@@ -365,7 +368,10 @@ export function TakeOrderPage() {
   /** Its ID is never used again: the server refuses it. */
   const dropDraft = (draft: Draft) => {
     draft.isGone = true;
-    if (draft.order) removeFromParkedList(draft.order.id);
+    if (draft.order) {
+      removeFromParkedList(draft.order.id);
+      clearMaybePaid(draft.order.clientGeneratedId);
+    }
     if (draftRef.current === draft) clearDraft(false);
     setErrorMessage(ORDER_REMOVED_MESSAGE);
   };

@@ -1137,6 +1137,58 @@ describe('Take Order workspace', () => {
       expect(screen.queryByText(MAYBE_PAID)).not.toBeInTheDocument();
     });
 
+    it.each([
+      [
+        'Paid',
+        new OrderCaptureApiError(409, ['Completed orders cannot be changed']),
+        /Order #12 was already charged/,
+      ],
+      [
+        'Removed',
+        new OrderCaptureApiError(409, ['Removed.'], 'SAVED_ENTRY_REMOVED'),
+        'This order was removed. Start a new order.',
+      ],
+    ])('MaybePaid_WhenAChangeFindsIt%s_ClearsTheWarning', async (_label, refusal, told) => {
+      await loseTheReplyAndTheCheck();
+      mocks.addOrderLine.mockRejectedValueOnce(refusal);
+      mocks.getOrder.mockResolvedValue(completedOrder());
+      await userEvent.click(sizeButton());
+      expect(await screen.findByText(told)).toBeInTheDocument();
+      expect(screen.queryByText(MAYBE_PAID)).not.toBeInTheDocument();
+    });
+
+    it('MaybePaid_WhenAChangeIsAlsoLostAndANewDayOpens_ShowsThePayment', async () => {
+      const lost = new TypeError('Failed to fetch');
+      const initial = await loseTheReplyAndTheCheck();
+      mocks.addOrderLine.mockRejectedValueOnce(lost).mockRejectedValueOnce(lost);
+      mocks.getOrder.mockRejectedValueOnce(lost);
+      await userEvent.click(sizeButton());
+      expect(await screen.findByText(/^No connection/)).toBeInTheDocument();
+      expect(screen.getByText(MAYBE_PAID)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Charge ₱150.00' })).toBeDisabled();
+
+      // Nothing is decided about the old order while its last change is open.
+      changeDay({
+        ...mocks.businessDay,
+        businessDate: '2026-08-03',
+        openedAt: '2026-08-03T00:00:00.000Z',
+      });
+      expect(screen.getByRole('heading', { name: 'Order #12' })).toBeInTheDocument();
+
+      mocks.addOrderLine.mockRejectedValueOnce(
+        new OrderCaptureApiError(409, ['The business day is closed']),
+      );
+      mocks.getOrder.mockReset();
+      mocks.getOrder
+        .mockResolvedValueOnce(initial)
+        .mockResolvedValueOnce(completedOrder({ cashReceivedCents: cents(20_000) }));
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(
+        await screen.findByRole('dialog', { name: 'Order #12 completed' }),
+      ).toHaveTextContent('Change due₱50.00');
+      expect(screen.queryByText(MAYBE_PAID)).not.toBeInTheDocument();
+    });
+
     it('AlreadyPaid_WhenTheCheckFails_IsAskedAgainOnCancel', async () => {
       await startOrder();
       mocks.completeOrder.mockRejectedValueOnce(
