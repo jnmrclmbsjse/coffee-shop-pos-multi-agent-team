@@ -35,6 +35,10 @@ often made before the last sale.
 - Cups and lids that are compared with sales are never filled from the last
   closing count. A copied number would hide the gap that the count must show.
   Staff can still repeat their last storage number with one tap, item by item.
+  - **Amended 2026-12-28.** The opening count also has one button that fills the
+    storage of every item from its last count, except cups and lids. It fills
+    only untouched empty boxes. Storage seldom changes overnight. The closing
+    count has no such button: it stays item by item.
 
 ### The cut-off time
 

@@ -18,7 +18,12 @@ import { Button, buttonClass } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { formatStockLevel } from '../reporting/format';
 import { formatDate } from '../ui/format';
-import { isStoredByPack, openKey, type CountStep } from './count-draft';
+import {
+  isStoredByPack,
+  lastStorageQuartersOf,
+  openKey,
+  type CountStep,
+} from './count-draft';
 import { amountWords, LARGEST_AMOUNT } from './delivery-words';
 import { packAmount, packWord } from './stock-words';
 import { StaffLevelValue } from './StockLevelValue';
@@ -441,9 +446,7 @@ export function StorageControl({
   const packName = byPack || isLevel ? item.packName : null;
   const pack = packWord(packName, 1).toLowerCase();
   const packs = packWord(packName, 2);
-  // An older server does not send it.
-  const lastStorageQuarters =
-    (byPack ? item.lastStoragePackQuarters : item.lastStorageQuarters) ?? null;
+  const lastStorageQuarters = lastStorageQuartersOf(item);
   const lastAmount =
     lastStorageQuarters === null
       ? ''
@@ -537,12 +540,12 @@ export function StorageControl({
               `, ${formatDate(item.lastStorageDate).replace(/ \d+$/, '')}`}
             : {lastAmount}
             <Button
-              aria-label={`Still ${lastAmount} for ${name}`}
+              aria-label={`Same as last count: ${lastAmount} for ${name}`}
               aria-pressed={quarters === lastStorageQuarters}
               disabled={disabled}
               onClick={() => setQuarters(lastStorageQuarters)}
             >
-              Still {lastAmount}
+              Same as last count: {lastAmount}
             </Button>
           </p>
         )

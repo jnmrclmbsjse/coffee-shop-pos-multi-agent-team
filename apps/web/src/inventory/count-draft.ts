@@ -21,6 +21,12 @@ export const openKey = (itemId: string) => `${itemId}:open`;
 export const isStoredByPack = (item: CountSheetItem) =>
   item.countMethod === CountMethod.QUANTITY && item.storageByPack === true;
 
+/** In the unit of today. An older server does not send it. */
+export const lastStorageQuartersOf = (item: CountSheetItem) =>
+  (isStoredByPack(item)
+    ? item.lastStoragePackQuarters
+    : item.lastStorageQuarters) ?? null;
+
 /** 24 cartons must never become 24 cases when the owner changes the unit. */
 export function keepSameStorageUnit(
   storage: ByItem,

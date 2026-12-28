@@ -246,7 +246,7 @@ describe('counting packs and the open one', () => {
     const user = await open(sheet());
     await user.click(screen.getByRole('button', { name: '2. Storage' }));
     await user.click(
-      screen.getByRole('button', { name: 'Still 2¼ cases for Milk' }),
+      screen.getByRole('button', { name: 'Same as last count: 2¼ cases for Milk' }),
     );
 
     expect(screen.getByLabelText('Cases in storage for Milk')).toHaveValue(

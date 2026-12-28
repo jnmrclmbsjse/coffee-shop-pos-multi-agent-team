@@ -11,6 +11,7 @@ import {
   largestMovementAmount,
   MovementType,
   StockLevel,
+  STORAGE_QUARTERS_PER_UNIT,
   type CountSheet,
   type CountSheetItem,
   type InventoryStaffOption,
@@ -48,6 +49,7 @@ import {
   clearCountDraft,
   decideCountDraft,
   isStoredByPack,
+  lastStorageQuartersOf,
   keepSameStorageUnit,
   openKey,
   readCountDraft,
@@ -436,6 +438,63 @@ function CountItemIdentity({ item }: { item: CountSheetItem }) {
   );
 }
 
+function FillBanner({
+  title,
+  action,
+  status,
+  disabled,
+  onFill,
+  children,
+}: {
+  title: string;
+  action: string;
+  status: string;
+  disabled: boolean;
+  onFill: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="staff-fill-source">
+      <div className="staff-fill-source-banner">
+        <div className="staff-fill-source-copy">
+          <strong>{title}</strong>
+          {children}
+        </div>
+        <button
+          type="button"
+          className="staff-inventory-button secondary"
+          disabled={disabled}
+          onClick={onFill}
+        >
+          {action}
+        </button>
+      </div>
+      <p
+        className={`staff-fill-status${
+          status ? ' staff-inventory-message success' : ''
+        }`}
+        role="status"
+        aria-live="polite"
+      >
+        {status}
+      </p>
+    </div>
+  );
+}
+
+function FillRules({ countedByStaff }: { countedByStaff: CountSheetItem[] }) {
+  return (
+    <>
+      <span className="staff-fill-rule">
+        Fills only untouched empty fields. Values you entered are kept.
+      </span>
+      {countedByStaff.length > 0 && (
+        <span>Count these yourself: {itemNames(countedByStaff)}.</span>
+      )}
+    </>
+  );
+}
+
 export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   const pageName = phase === 'open' ? 'Opening count' : 'Closing count';
   useDocumentTitle(pageName);
@@ -454,6 +513,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   });
   const { values, fillState, fillStatus } = countDraft;
   const [storage, setStorage] = useState<CountDraft>({});
+  const [storageFillStatus, setStorageFillStatus] = useState('');
   const { step, setStep, goTo, goToNext, goOnWithReturn, listTopRef } =
     useCountSteps(phase, sheet?.items ?? []);
   // Per-item notes, keyed by inventory item id — the same shape as `values`,
@@ -652,6 +712,32 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     });
   }
 
+  // When staff correct a count, an empty box keeps the saved storage.
+  const storageToFill = (sheet?.items ?? []).filter(
+    ({ id, reconciled }) =>
+      !reconciled && (correctedLines.get(id)?.storageQuarters ?? null) === null,
+  );
+  const storageWithoutLast = storageToFill.filter(
+    (item) => lastStorageQuartersOf(item) === null,
+  );
+
+  function fillStorageFromLastCount() {
+    const filled: CountDraft = {};
+    for (const item of storageToFill) {
+      const quarters = lastStorageQuartersOf(item);
+      // An empty text is a box that a person cleared.
+      if (quarters === null || storage[item.id] !== undefined) continue;
+      filled[item.id] = String(quarters / STORAGE_QUARTERS_PER_UNIT);
+    }
+    const count = Object.keys(filled).length;
+    setStorage((current) => ({ ...filled, ...current }));
+    setStorageFillStatus(
+      count === 0
+        ? 'Nothing more to fill.'
+        : `Filled ${count} ${count === 1 ? 'item from its' : 'items from their'} last count.`,
+    );
+  }
+
   function changeCountValue(itemId: string, value: string) {
     setCountDraft((current) => ({
       ...current,
@@ -694,6 +780,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       fillStatus: '',
     });
     setStorage(draft.storage);
+    setStorageFillStatus('');
     setStep(draft.step);
     setItemNotes(draft.itemNotes);
     cups.restore(draft.cups);
@@ -800,6 +887,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     setNotes('');
     setCountDraft({ values: {}, fillState: {}, fillStatus: '' });
     setStorage({});
+    setStorageFillStatus('');
     setStep('counter');
     setItemNotes({});
     cups.clear();
@@ -1251,49 +1339,26 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
             {step === 'counter' &&
               phase === 'open' &&
               (lastClosingCount ? (
-                <div className="staff-fill-source">
-                  <div className="staff-fill-source-banner">
-                    <div className="staff-fill-source-copy">
-                      <strong>Fill from the last closing count</strong>
-                      <span>
-                        Closing count for{' '}
-                        {formatBusinessDate(lastClosingCount.businessDate)}, submitted
-                        by {lastClosingCount.submittedByNameSnapshot}.
-                      </span>
-                      {recordingAnother && (
-                        <span>
-                          Filling still uses the last closing count, not that
-                          opening count.
-                        </span>
-                      )}
-                      <span className="staff-fill-rule">
-                        Fills only untouched empty fields. Values you entered are kept.
-                      </span>
-                      {countedByStaff.length > 0 && (
-                        <span>
-                          Count these yourself: {itemNames(countedByStaff)}.
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      className="staff-inventory-button secondary"
-                      disabled={isSubmitting}
-                      onClick={fillAllFromLastClosing}
-                    >
-                      Fill all except cups and lids
-                    </button>
-                  </div>
-                  <p
-                    className={`staff-fill-status${
-                      fillStatus ? ' staff-inventory-message success' : ''
-                    }`}
-                    role="status"
-                    aria-live="polite"
-                  >
-                    {fillStatus}
-                  </p>
-                </div>
+                <FillBanner
+                  title="Fill from the last closing count"
+                  action="Fill counter except cups and lids"
+                  status={fillStatus}
+                  disabled={isSubmitting}
+                  onFill={fillAllFromLastClosing}
+                >
+                  <span>
+                    Closing count for{' '}
+                    {formatBusinessDate(lastClosingCount.businessDate)}, submitted
+                    by {lastClosingCount.submittedByNameSnapshot}.
+                  </span>
+                  {recordingAnother && (
+                    <span>
+                      Filling still uses the last closing count, not that
+                      opening count.
+                    </span>
+                  )}
+                  <FillRules countedByStaff={countedByStaff} />
+                </FillBanner>
               ) : (
                 <p className="staff-inventory-message staff-fill-no-source">
                   No previous closing count. There is nothing to fill from yet, so
@@ -1393,6 +1458,30 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   ? ' If an item has levels, choose how full the open one is.'
                   : ' For unopened packs, count every one, also those at the counter.')}
             </CountListTop>
+            {step === 'storage' &&
+              phase === 'open' &&
+              storageToFill.length > 0 &&
+              (storageWithoutLast.length < storageToFill.length ? (
+                <FillBanner
+                  title="Fill from the last count"
+                  action="Fill storage except cups and lids"
+                  status={storageFillStatus}
+                  disabled={isSubmitting}
+                  onFill={fillStorageFromLastCount}
+                >
+                  <FillRules countedByStaff={countedByStaff} />
+                  {storageWithoutLast.length > 0 && (
+                    <span>
+                      Nothing to fill from yet, so count these too:{' '}
+                      {itemNames(storageWithoutLast)}.
+                    </span>
+                  )}
+                </FillBanner>
+              ) : (
+                <p className="staff-inventory-message staff-fill-no-source">
+                  Nothing to fill from yet, so count the storage by hand.
+                </p>
+              ))}
             {/* Below the steps, so that they stay in place without it. */}
             {step === 'counter' && asksLevel && (
               <LevelViewSwitch value={levelView} onChange={setLevelView} />

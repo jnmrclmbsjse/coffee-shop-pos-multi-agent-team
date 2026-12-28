@@ -261,7 +261,7 @@ export function useCupChecks({
     if (news.length > 0) setAnnouncement(news.join('. '));
   }
 
-  // After a button such as "Still 100", and for a count that was continued.
+  // After a button such as "Same as last count: 100", and for a count that was continued.
   // While a box has the focus, its number may not be complete.
   useEffect(() => {
     ask(items.filter((item) => !isTyping(item)));
