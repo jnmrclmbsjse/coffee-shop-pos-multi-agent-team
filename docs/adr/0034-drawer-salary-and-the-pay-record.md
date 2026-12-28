@@ -1,0 +1,120 @@
+# ADR 0034: Salary from the drawer and the pay record
+
+- **Status:** Proposed
+- **Date:** 2026-12-28
+- **Extends:** ADR 0014 (pay adjustments), ADR 0023 (saving once per request) and
+  ADR 0032 (a Salary expense names a person).
+- **Amends:** ADR 0014 §1, which said that no pay adjustment has a unique
+  constraint. A link to a drawer entry now has one.
+
+## Context
+
+Staff sometimes take pay out of the drawer. The entry names the person since ADR
+0032, but the pay record knew nothing about it. The owner had to remember it and
+add an Advance by hand, or the person was paid twice.
+
+The owner decided: the entry is shown beside the person's pay, and counts as
+already paid only after a tap on Confirm. Rent stays an ordinary expense.
+
+## Decision
+
+### Confirm makes an ordinary Advance
+
+Confirm adds one `ADVANCE` for the same amount and business date, described as
+"From the drawer, 27 Dec". The pay calculation and the payslip are not changed:
+they subtract an Advance already. Until Confirm, no pay figure moves.
+
+Compensation still depends on the cash entries in one direction only. Cash
+entries, and what staff see of them, know nothing about pay.
+
+### One Advance for the money, not for the row
+
+A correction is a new row that points at the row it corrects, so one taking of
+money can have several rows. The Advance holds two links:
+
+- `drawer_entry_id`: **the first row**. It is unique, and a trigger refuses a row
+  that is itself a correction. Two confirms at once, or a Confirm after a
+  correction, therefore cannot make a second Advance, whatever the server does.
+- `drawer_confirmed_entry_id`: the version the owner saw and confirmed.
+
+This is the first trigger in the database. A unique index alone cannot see that
+two rows are versions of the same entry.
+
+Confirm locks the business day, as recording and correcting do. A correction at
+the same moment comes either before it, and Confirm is refused, or after it, and
+the change is reported.
+
+The link is on the Advance itself. When the owner deletes the Advance, the link
+goes with it, and the entry waits for an answer again.
+
+### When a confirmed entry is corrected
+
+Corrections are possible only while the business day is open. The Advance never
+changes by itself. The page shows what the drawer says now and what was
+confirmed, for another amount, another person, another category, or an entry that
+is no longer an expense. The owner can:
+
+| The owner does | What follows |
+|---|---|
+| Cancel the Advance | It is deleted, as in Adjustments. If the entry is still salary, it returns to the list with its new amount and person, ready to confirm |
+| Keep the Advance | The message goes away. The next correction asks again |
+| Edit the Advance in Adjustments to the new amount | The two agree, so the message goes away |
+
+A correction of the words only is not reported.
+
+### "Not salary" is asked first, and has no undo
+
+It takes the entry off the list and changes nothing else. A question before it is
+simpler than a second list of hidden entries with an undo. After a wrong answer,
+the owner adds an Advance by hand, as before this change.
+
+Answers are stored in `drawer_salary_answers`, one row for one version of an
+entry. A corrected entry is therefore asked about again.
+
+### Cases that needed a choice
+
+- **A pay period that was already paid.** The app does not record that a period
+  was paid or finalised (ADR 0014 §4), so nothing can be refused. The Advance
+  always gets the date of the drawer entry. When the period has ended, the
+  question says that a payslip that was already paid will no longer match, and
+  how to take the money off a later pay instead.
+- **A person who is no longer active.** Can be confirmed, because an Advance can
+  be added for a former staff member today. The list says "No longer active".
+- **Entries of the open day.** Listed and can be confirmed, marked "Day still
+  open". Waiting for the close would hide today's money from the owner.
+- **Entries from before ADR 0032**, with typed words and no person. Never listed.
+  Nobody guesses the person from the words. The owner adds an Advance by hand
+  where one is missing.
+- **An Advance for the same person within 3 days.** Shown as a warning with its
+  amount, date and words, because it may be the same money. It does not block
+  Confirm. Advances from the drawer are included, because staff can also record
+  one taking twice.
+
+### Requests
+
+Confirm needs a request ID and is remembered in `client_requests`. A repeat is
+answered before any other check, also after a correction or after the day closed.
+If the Advance was deleted since, the answer is `SAVED_ENTRY_REMOVED`.
+
+"Not salary" and "Keep" set a value, so they need no ID. A repeat gives the same
+result.
+
+| Refusal, all `409` | When |
+|---|---|
+| `DRAWER_SALARY_ALREADY_CONFIRMED` | The money is an Advance already |
+| `DRAWER_ENTRY_CHANGED` | The page showed an older version of the entry |
+| `DRAWER_ENTRY_NOT_SALARY` | It is another expense, or the owner said "Not salary" |
+| `DRAWER_SALARY_NOT_CONFIRMED` | "Keep" was sent, but there is no Advance |
+
+All routes are for administrators only.
+
+## Consequences
+
+- An Advance can still be edited and deleted freely in Adjustments. The link does
+  not lock it.
+- A cash entry with an Advance or an answer cannot be deleted from the database.
+  The app has no way to delete one.
+- After a rollback, the previous version keeps every Advance and ignores the
+  links. An entry confirmed before the rollback is still known as confirmed when
+  the new version returns.
+- If the app ever records that a period was paid, Confirm needs a rule for it.

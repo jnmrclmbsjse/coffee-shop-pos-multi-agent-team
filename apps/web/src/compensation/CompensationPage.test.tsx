@@ -24,6 +24,8 @@ const api = vi.hoisted(() => ({
   adjustRemove: vi.fn(),
   adjustUpdate: vi.fn(),
   create: vi.fn(),
+  drawerConfirm: vi.fn(),
+  drawerList: vi.fn(),
   gross: vi.fn(),
   remove: vi.fn(),
   list: vi.fn(),
@@ -52,6 +54,12 @@ vi.mock('./api', async (importOriginal) => {
     updateCompensationAdjustment: api.adjustUpdate,
   };
 });
+
+vi.mock('../drawer-salary/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../drawer-salary/api')>()),
+  confirmDrawerSalary: api.drawerConfirm,
+  listDrawerSalaries: api.drawerList,
+}));
 
 vi.mock('../staff/api', () => ({ listStaffMembers: api.listStaff }));
 
@@ -277,6 +285,7 @@ describe('CompensationPage', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-08-15T04:00:00.000Z'));
     Object.values(api).forEach((mock) => mock.mockReset());
+    api.drawerList.mockResolvedValue([]);
     image.toPng.mockReset();
     image.toPng.mockResolvedValue('data:image/png;base64,payslip');
   });
@@ -1674,5 +1683,53 @@ describe('CompensationPage', () => {
     expect(await screen.findByText('Access denied')).toBeInTheDocument();
     expect(screen.getByText('You do not have permission to view staff compensation adjustments.')).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: /Compensation adjustments/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the pay lists and the drawer list in step', async () => {
+    api.drawerList.mockResolvedValue([
+      {
+        status: 'UNCONFIRMED',
+        id: 'drawer-1',
+        businessDate: '2026-08-14',
+        dayIsOpen: false,
+        amountCents: cents(50_000),
+        description: '',
+        recordedByName: null,
+        staffMemberId: 'staff-1',
+        staffMemberName: 'Mara Santos',
+        staffMemberIsActive: true,
+        nearbyAdvances: [],
+      },
+    ]);
+    api.payslip.mockResolvedValue({ netPayableCents: cents(100_000) });
+    renderPage([entry], []);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Adjustments' }));
+    await user.click(
+      await screen.findByRole('button', { name: /^Confirm ₱500\.00/ }),
+    );
+
+    const advance = {
+      ...adjustment,
+      kind: CompensationAdjustmentKind.ADVANCE,
+      description: 'From the drawer, 14 Aug',
+    };
+    api.drawerConfirm.mockResolvedValue({ id: advance.id });
+    api.drawerList.mockResolvedValue([]);
+    api.adjustList.mockResolvedValue([advance]);
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm' }),
+    );
+    const remove = await screen.findByRole('button', {
+      name: /Delete From the drawer, 14 Aug/,
+    });
+
+    const loads = api.drawerList.mock.calls.length;
+    api.adjustRemove.mockResolvedValue(undefined);
+    await user.click(remove);
+    await user.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    await waitFor(() =>
+      expect(api.drawerList.mock.calls.length).toBeGreaterThan(loads),
+    );
   });
 });

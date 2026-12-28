@@ -146,4 +146,16 @@ describe('Route access', () => {
 
     expect(staff.sort()).toEqual(STAFF);
   });
+
+  it('keeps salary from the drawer for administrators only', () => {
+    expect(
+      routes
+        .filter(({ route }) => route.includes('/drawer-salaries'))
+        .map(({ route, roles }) => [route, roles]),
+    ).toEqual([
+      ['GET /drawer-salaries', [Role.ADMIN]],
+      ['POST /drawer-salaries/:id/confirm', [Role.ADMIN]],
+      ['PUT /drawer-salaries/:id/answer', [Role.ADMIN]],
+    ]);
+  });
 });

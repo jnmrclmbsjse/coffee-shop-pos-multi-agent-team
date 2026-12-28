@@ -16,6 +16,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { Icon, LoadingRows, Notice } from '../catalog/components';
+import { DrawerSalary } from '../drawer-salary/DrawerSalary';
 import { formatBusinessDate, formatMoney, shopDate } from '../reporting/format';
 import { listStaffMembers } from '../staff/api';
 import {
@@ -172,6 +173,10 @@ export function CompensationPage() {
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<StaffCompensationEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // Raised when pay changed here, and when it changed in the drawer list.
+  const [payVersion, setPayVersion] = useState(0);
+  const [drawerVersion, setDrawerVersion] = useState(0);
+  const payChanged = () => setPayVersion((version) => version + 1);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const firstFieldRef = useRef<HTMLSelectElement>(null);
   const editSalaryRef = useRef<HTMLInputElement>(null);
@@ -541,6 +546,7 @@ export function CompensationPage() {
       setEntries((current) => [...current.filter((entry) => entry.id !== saved.id), saved].sort(
         (left, right) => right.workDate.localeCompare(left.workDate) || left.staffMemberDisplayName.localeCompare(right.staffMemberDisplayName),
       ));
+      payChanged();
       setAllEntries((current) => [
         ...(current ?? []).filter((entry) => entry.id !== saved.id),
         saved,
@@ -578,6 +584,7 @@ export function CompensationPage() {
     try {
       await deleteCompensationEntry(deleteTarget.id);
       setEntries((current) => current.filter((entry) => entry.id !== deleteTarget.id));
+      payChanged();
       setAllEntries((current) =>
         (current ?? []).filter((entry) => entry.id !== deleteTarget.id),
       );
@@ -643,6 +650,10 @@ export function CompensationPage() {
           Payslips
         </button>
       </nav>
+      <DrawerSalary
+        payVersion={payVersion}
+        onPayChanged={() => setDrawerVersion((version) => version + 1)}
+      />
       {section === 'records' && notice && <Notice tone="success" title="Compensation records updated"><p>{notice}</p></Notice>}
       {pageError && <Notice tone="danger" title="Compensation unavailable"><p>{pageError}</p></Notice>}
 
@@ -664,9 +675,10 @@ export function CompensationPage() {
           </table>
         </div>
       </section> : section === 'adjustments' ? (
-        <AdjustmentsView staff={staff} initialRange={initialRange} />
+        <AdjustmentsView key={drawerVersion} staff={staff} initialRange={initialRange} onChanged={payChanged} />
       ) : (
         <PayslipView
+          key={drawerVersion}
           staff={staff}
           staffMemberIdsWithEntries={staffMemberIdsWithEntries}
           initialRange={initialRange}

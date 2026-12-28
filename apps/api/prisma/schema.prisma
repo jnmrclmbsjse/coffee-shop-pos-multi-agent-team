@@ -93,6 +93,11 @@ enum CompensationAdjustmentKind {
   BONUS
 }
 
+enum DrawerSalaryAnswer {
+  NOT_SALARY
+  KEEP_ADVANCE
+}
+
 enum EmploymentType {
   REGULAR
   PROBATIONARY
@@ -144,6 +149,7 @@ model User {
   employmentTypeChanges          StaffEmploymentTypeChange[]    @relation("StaffEmploymentTypeChangedBy")
   updatedStaffCustomFieldValues  StaffCustomFieldValue[]        @relation("StaffCustomFieldValueUpdatedBy")
   updatedScheduleWeeks           ScheduleWeek[]                  @relation("ScheduleWeekUpdatedBy")
+  drawerSalaryAnswers DrawerSalaryAnswerRecord[]
 
   @@map("users")
 }
@@ -380,9 +386,27 @@ model StaffCompensationAdjustment {
   location        Location?                  @relation(fields: [locationId], references: [id], onDelete: Restrict)
   createdByUser   User                       @relation("CompensationAdjustmentCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
   updatedByUser   User                       @relation("CompensationAdjustmentUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  // The first entry of the drawer money, never a correction of it (ADR 0034).
+  drawerEntryId          String?       @unique @map("drawer_entry_id") @db.Uuid
+  // The version of that entry that the owner confirmed.
+  drawerConfirmedEntryId String?       @map("drawer_confirmed_entry_id") @db.Uuid
+  drawerEntry            CashMovement? @relation("AdvanceDrawerEntry", fields: [drawerEntryId], references: [id], onDelete: Restrict)
+  drawerConfirmedEntry   CashMovement? @relation("AdvanceConfirmedEntry", fields: [drawerConfirmedEntryId], references: [id], onDelete: Restrict)
 
   @@index([staffMemberId, effectiveDate])
   @@map("staff_compensation_adjustments")
+}
+
+model DrawerSalaryAnswerRecord {
+  cashMovementId   String             @map("cash_movement_id") @db.Uuid
+  answer           DrawerSalaryAnswer
+  answeredByUserId String             @map("answered_by_user_id") @db.Uuid
+  answeredAt       DateTime           @default(now()) @map("answered_at")
+  cashMovement     CashMovement       @relation(fields: [cashMovementId], references: [id], onDelete: Restrict)
+  answeredByUser   User               @relation(fields: [answeredByUserId], references: [id], onDelete: Restrict)
+
+  @@id([cashMovementId, answer])
+  @@map("drawer_salary_answers")
 }
 
 model JournalLedger {
@@ -707,6 +731,9 @@ model CashMovement {
   salaryStaffMember       StaffMember?     @relation("CashMovementSalaryStaff", fields: [salaryStaffMemberId], references: [id], onDelete: Restrict)
   amendsCashMovement      CashMovement?    @relation("CashMovementAmendment", fields: [amendsCashMovementId], references: [id], onDelete: Restrict)
   amendedBy               CashMovement?    @relation("CashMovementAmendment")
+  advance                 StaffCompensationAdjustment?  @relation("AdvanceDrawerEntry")
+  confirmedAdvances       StaffCompensationAdjustment[] @relation("AdvanceConfirmedEntry")
+  drawerSalaryAnswers     DrawerSalaryAnswerRecord[]
 
   @@index([tradingDayId, recordedAt])
   @@map("cash_movements")

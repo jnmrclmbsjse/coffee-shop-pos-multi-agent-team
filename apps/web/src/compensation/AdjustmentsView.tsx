@@ -45,6 +45,7 @@ type DraftErrors = Partial<Record<DraftField, string>>;
 interface AdjustmentsViewProps {
   staff: StaffMember[];
   initialRange: { from: string; to: string };
+  onChanged?: () => void;
 }
 
 const EMPTY_DRAFT: AdjustmentDraft = {
@@ -109,7 +110,7 @@ function isInScope(
     && (!to || adjustment.effectiveDate <= to);
 }
 
-export function AdjustmentsView({ staff, initialRange }: AdjustmentsViewProps) {
+export function AdjustmentsView({ staff, initialRange, onChanged }: AdjustmentsViewProps) {
   const [adjustments, setAdjustments] = useState<StaffCompensationAdjustment[]>([]);
   const [allAdjustments, setAllAdjustments] = useState<StaffCompensationAdjustment[] | null>(null);
   const [staffMemberId, setStaffMemberId] = useState('');
@@ -300,6 +301,7 @@ export function AdjustmentsView({ staff, initialRange }: AdjustmentsViewProps) {
         saved,
       ]));
       setDraft(null);
+      onChanged?.();
       setNotice(`${adjustmentKindLabel(saved.kind)} “${saved.description}” was ${draft.id ? 'updated' : 'added'} for ${saved.staffMemberDisplayName}.`);
       requestAnimationFrame(() => previousFocusRef.current?.focus());
     } catch (error) {
@@ -330,6 +332,7 @@ export function AdjustmentsView({ staff, initialRange }: AdjustmentsViewProps) {
       );
       setNotice(`${adjustmentKindLabel(deleteTarget.kind)} “${deleteTarget.description}” was permanently deleted.`);
       setDeleteTarget(null);
+      onChanged?.();
       requestAnimationFrame(() => previousFocusRef.current?.focus());
     } catch (error) {
       setDeleteTarget(null);
