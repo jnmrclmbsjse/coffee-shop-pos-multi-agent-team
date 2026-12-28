@@ -4,7 +4,9 @@ export interface SaveFailure {
 }
 
 /** The server said no, so it stored nothing. After any other error it may have. */
-export function isRefusal(error: unknown): boolean {
+export function isRefusal(
+  error: unknown,
+): error is Error & { status: number } {
   const status =
     error instanceof Error && 'status' in error ? error.status : undefined;
   return typeof status === 'number' && status >= 400 && status < 500;
@@ -20,8 +22,8 @@ function reasonOf(error: unknown): string {
 }
 
 /**
- * For a save without a save ID, where a second try could store it twice.
- * `refused` replaces the server's own words.
+ * For a save without a save ID, where a second try could store it twice unless
+ * `isRepeatSafe`. `refused` replaces the server's own words.
  */
 export function saveFailure(
   error: unknown,
@@ -29,8 +31,14 @@ export function saveFailure(
   {
     refused = reasonOf(error),
     isPlural = false,
+    isRepeatSafe = false,
     place = 'the list',
-  }: { refused?: string; isPlural?: boolean; place?: string } = {},
+  }: {
+    refused?: string;
+    isPlural?: boolean;
+    isRepeatSafe?: boolean;
+    place?: string;
+  } = {},
 ): SaveFailure {
   const label = labelOf(what);
   if (isRefusal(error)) return { title: `${label} not saved`, text: refused };
@@ -41,8 +49,10 @@ export function saveFailure(
     title: `${label} not confirmed`,
     text:
       `We could not confirm that the ${what} ${was} saved. ` +
-      `${It} may already be saved. When the connection is back, ` +
-      `reload the page and check ${place} before you save ${it} again.`,
+      (isRepeatSafe
+        ? 'Your changes are still here. Save again: nothing is saved twice.'
+        : `${It} may already be saved. When the connection is back, ` +
+          `reload the page and check ${place} before you save ${it} again.`),
   };
 }
 

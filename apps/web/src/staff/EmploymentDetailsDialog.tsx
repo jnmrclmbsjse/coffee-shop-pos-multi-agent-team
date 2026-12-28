@@ -257,6 +257,7 @@ export function EmploymentDetailsDialog({
     setSaving(true);
     setError('');
     setFieldErrors({});
+    let isRepeatSafe = false;
     try {
       const input: Record<string, unknown> = {};
       for (const key of [
@@ -280,7 +281,10 @@ export function EmploymentDetailsDialog({
       // The server erases a number that is sent empty, so only Remove does that.
       for (const key of changing) if (ids[key]?.trim()) input[key] = ids[key];
       for (const key of removingIds) input[key] = null;
+      isRepeatSafe = input.employmentTypeEffectiveDate === undefined;
       await updateStaffEmployment(member.id, input);
+      // The type is stored now, so a repeat does not change it again.
+      isRepeatSafe = true;
       await saveStaffCustomFieldValues(
         member.id,
         details.customFields.map((field) => ({
@@ -302,7 +306,8 @@ export function EmploymentDetailsDialog({
         setError(
           saveFailure(caught, 'employment details', {
             isPlural: true,
-            place: 'them',
+            isRepeatSafe,
+            place: `the details of ${member.displayName}`,
           }).text,
         );
     } finally {
@@ -342,6 +347,7 @@ export function EmploymentDetailsDialog({
       setRateErrors({
         amount: saveFailure(caught, 'commission rate', {
           refused: 'The commission rate could not be saved.',
+          isRepeatSafe: true,
         }).text,
       });
     } finally {

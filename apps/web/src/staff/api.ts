@@ -27,14 +27,22 @@ export class StaffApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await sessionFetch(path, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...init?.headers,
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+  options?: { isRepeatSafe?: boolean },
+): Promise<T> {
+  const response = await sessionFetch(
+    path,
+    {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...init?.headers,
+      },
     },
-  });
+    options,
+  );
 
   if (!response.ok) {
     let messages = ['The staff roster could not be updated. Try again.'];
@@ -66,9 +74,28 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function getStaffEmployment(id: string): Promise<StaffEmploymentDetails> { return request(`/staff/${id}/employment`); }
-export function updateStaffEmployment(id: string, input: UpdateStaffEmploymentDetailsInput): Promise<StaffEmploymentDetails> { return request(`/staff/${id}/employment`, { method: 'PUT', body: JSON.stringify(input) }); }
+export function updateStaffEmployment(
+  id: string,
+  input: UpdateStaffEmploymentDetailsInput,
+): Promise<StaffEmploymentDetails> {
+  return request(
+    `/staff/${id}/employment`,
+    { method: 'PUT', body: JSON.stringify(input) },
+    // Two saves of a new type at the same time can add two rows to its history.
+    { isRepeatSafe: input.employmentTypeEffectiveDate === undefined },
+  );
+}
 export function revealStaffGovernmentIds(id: string): Promise<StaffGovernmentIds> { return request(`/staff/${id}/employment/government-ids`); }
-export function saveStaffCustomFieldValues(id: string, values: Array<{ definitionId: string; value: string }>): Promise<void> { return request(`/staff/${id}/custom-fields`, { method: 'PUT', body: JSON.stringify({ values }) }); }
+export function saveStaffCustomFieldValues(
+  id: string,
+  values: Array<{ definitionId: string; value: string }>,
+): Promise<void> {
+  return request(
+    `/staff/${id}/custom-fields`,
+    { method: 'PUT', body: JSON.stringify({ values }) },
+    { isRepeatSafe: true },
+  );
+}
 export function listStaffCustomFields(includeArchived = false): Promise<StaffCustomFieldDefinition[]> { return request(`/staff/custom-fields?includeArchived=${includeArchived}`); }
 export function createStaffCustomField(input: CreateStaffCustomFieldDefinitionInput): Promise<StaffCustomFieldDefinition> { return request('/staff/custom-fields', { method: 'POST', body: JSON.stringify(input) }); }
 export function updateStaffCustomField(id: string, input: UpdateStaffCustomFieldDefinitionInput): Promise<StaffCustomFieldDefinition> { return request(`/staff/custom-fields/${id}`, { method: 'PATCH', body: JSON.stringify(input) }); }

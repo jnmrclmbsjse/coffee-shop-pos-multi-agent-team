@@ -394,7 +394,7 @@ describe('SchedulePage', () => {
       const dialog = screen.getByRole('dialog', { name: 'Save and copy?' });
       expect(dialog).toHaveAccessibleDescription(/^This week has changes/);
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-        'Check the internet connection, then save again.',
+        'Save again: nothing is saved twice.',
       );
       // Said once: the page behind stays quiet while the window is open.
       expect(screen.queryByText('Schedule not saved')).not.toBeInTheDocument();
@@ -686,13 +686,13 @@ describe('SchedulePage', () => {
       'no connection',
       new TypeError('Failed to fetch'),
       'Schedule not confirmed',
-      'We could not confirm that this week was saved. Your changes are still here. Check the internet connection, then save again.',
+      'We could not confirm that this week was saved. Your changes are still here. Save again: nothing is saved twice.',
     ],
     [
       'a server fault',
       new ScheduleApiError(500, 'Internal server error'),
       'Schedule not confirmed',
-      'We could not confirm that this week was saved. Your changes are still here. The shop system has a problem. Wait a moment, then save again.',
+      'We could not confirm that this week was saved. Your changes are still here. Save again: nothing is saved twice.',
     ],
     [
       'a refused week',

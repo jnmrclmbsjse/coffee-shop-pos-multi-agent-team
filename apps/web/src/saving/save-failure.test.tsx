@@ -1,12 +1,21 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import { cents, JournalSuggestionKind, type StaffMember } from '@coffee-shop/shared';
+import {
+  cents,
+  EmploymentType,
+  JournalSuggestionKind,
+  type ScheduleWeekView,
+  type StaffEmploymentDetails,
+  type StaffMember,
+} from '@coffee-shop/shared';
 import { CategoriesPage } from '../catalog/CategoriesPage';
 import { CompensationPage } from '../compensation/CompensationPage';
 import { InventoryPage } from '../inventory/InventoryPage';
 import { JournalPage } from '../journal/JournalPage';
 import { CustomFieldsDialog } from '../staff/CustomFieldsDialog';
+import { SchedulePage } from '../scheduling/SchedulePage';
+import { EmploymentDetailsDialog } from '../staff/EmploymentDetailsDialog';
 import { StaffAccountDialog } from '../staff/StaffAccountDialog';
 import { StaffCredentialDialog } from '../staff/StaffCredentialDialog';
 import { StaffMemberDialog } from '../staff/StaffMemberDialog';
@@ -61,7 +70,40 @@ const READS: Record<string, unknown> = {
   ],
   '/journal/ledgers/rent/rate': { rentPercentBasisPoints: 1_000 },
   '/staff': [mara],
+  '/staff/staff-1/employment': {
+    staffMemberId: 'staff-1',
+    startDate: null,
+    trainingEndDate: null,
+    probationEndDate: null,
+    thirdMonthReviewDate: null,
+    regularizationDate: null,
+    employmentType: EmploymentType.REGULAR,
+    endDate: null,
+    separationReason: null,
+    birthDate: null,
+    contactNumber: null,
+    emergencyContactName: null,
+    emergencyContactNumber: null,
+    governmentIds: {
+      sssNumber: { isSet: false, last4: null },
+      philhealthNumber: { isSet: false, last4: null },
+      pagibigNumber: { isSet: false, last4: null },
+      tinNumber: { isSet: false, last4: null },
+    },
+    typeHistory: [],
+    customFields: [],
+  } satisfies StaffEmploymentDetails,
 };
+const week: ScheduleWeekView = {
+  weekStartDate: '2026-10-25',
+  source: 'SAVED',
+  copiedFromWeekStartDate: null,
+  editable: true,
+  days: [{ date: '2026-10-25', eventNote: null, shifts: [], dayOff: [] }],
+};
+
+const readOf = (path: string) =>
+  path.startsWith('/scheduling/weeks/') ? week : (READS[path] ?? []);
 
 type Answer = () => Promise<Response>;
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -100,7 +142,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url, init) =>
     (init?.method ?? 'GET') === 'GET'
-      ? json(READS[new URL(String(url)).pathname] ?? [])
+      ? json(readOf(new URL(String(url)).pathname))
       : answerSave(),
   );
   vi.stubGlobal('fetch', fetchMock);
@@ -271,6 +313,64 @@ describe('a save that may be stored', () => {
     confirm.mockClear();
     confirmLeave();
     expect(confirm).not.toHaveBeenCalledWith(SAVING_WARNING);
+  });
+
+  async function openEmployment() {
+    render(
+      <EmploymentDetailsDialog member={mara} onClose={vi.fn()} onSaved={vi.fn()} />,
+    );
+    await pass(0);
+  }
+  const AGAIN = 'Your changes are still here. Save again: nothing is saved twice.';
+
+  it.each([
+    ['TheSchedule', 'that this week was saved.', async () => {
+      render(
+        <MemoryRouter>
+          <SchedulePage />
+        </MemoryRouter>,
+      );
+      await pass(0);
+      await press('Save week');
+    }],
+    ['EmploymentDetails', 'that the employment details were saved.', async () => {
+      await openEmployment();
+      type(/^Contact number/, '0917');
+      await press(/^Save/);
+    }],
+    ['ACommissionRate', 'that the commission rate was saved.', async () => {
+      await openEmployment();
+      type(/^Rate/, '20');
+      await press('Add rate');
+    }],
+  ] as [string, string, () => Promise<void>][])(
+    'RepeatSafeSave_Of%s_StopsAfter10SecondsAndCanBeRepeated',
+    async (_name, text, save) => {
+      answerSave = () => new Promise(() => undefined);
+      await save();
+      await pass(9_900);
+      expect(screen.queryByText(/could not confirm/)).toBeNull();
+      await pass(200);
+      expect(screen.getByText(new RegExp(text))).toHaveTextContent(AGAIN);
+      expect(writes()).toHaveLength(1);
+    },
+  );
+
+  it('EmploymentDetails_WithANewType_KeepWaiting', async () => {
+    // A second save at the same time could add the change to the history twice.
+    answerSave = breaksOff;
+    await openEmployment();
+    type(/^Employment type/, EmploymentType.PART_TIME);
+    await press(/^Save/);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'reload the page and check the details of Mara Santos before you save them again',
+    );
+
+    answerSave = () => new Promise(() => undefined);
+    await press(/^Save/);
+    await pass(60_000);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(writes()).toHaveLength(2);
   });
 
   it('Save_ThatIsRefused_SaysNotSavedWithTheReason', async () => {

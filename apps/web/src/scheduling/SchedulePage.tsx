@@ -62,15 +62,6 @@ function peopleIn(week: ScheduleWeekView | null): SchedulePerson[] {
   );
 }
 
-/** The server's own words only when it refused the week. */
-function whatToDo(error: unknown) {
-  if (!(error instanceof ScheduleApiError))
-    return 'Check the internet connection, then save again.';
-  if (error.status >= 500)
-    return 'The shop system has a problem. Wait a moment, then save again.';
-  return error.message;
-}
-
 /** `key` is a day's date, or WEEK_COPY_KEY for the whole week. */
 function messageFor(week: ScheduleWeekView, key: string) {
   const day = week.days.find((item) => item.date === key);
@@ -366,14 +357,14 @@ export function SchedulePage() {
       if (isRefusal(caught))
         setError(
           isHere
-            ? `Your changes are still here. ${whatToDo(caught)}`
+            ? `Your changes are still here. ${caught.message}`
             : `The week of ${date} was not saved. Open that week and make the changes again.`,
         );
       else {
         setIsUnconfirmed(true);
         setError(
           isHere
-            ? `We could not confirm that this week was saved. Your changes are still here. ${whatToDo(caught)}`
+            ? 'We could not confirm that this week was saved. Your changes are still here. Save again: nothing is saved twice.'
             : `We could not confirm that the week of ${date} was saved. Open that week and check your changes.`,
         );
       }
