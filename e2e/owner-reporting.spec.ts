@@ -460,11 +460,11 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     // variance reason and the last cell reads its sr-only placeholder.
     expect(rows).toEqual([
       [DAY_OPEN, 'Open', '₱450.00', '₱400.00', '₱850.00', '₱30.00', '₱1,500.00', '₱0.00', '₱0.00', '₱25.00', '₱0.00', '₱1,955.00', '—', '—', '—No reason recorded'],
-      [DAY_NO_COUNT, 'Closed', '₱130.00', '₱0.00', '₱130.00', '₱0.00', '₱500.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱630.00', '—', '—', '—No reason recorded'],
-      [DAY_TWO_COUNTS, 'Closed', '₱200.00', '₱100.00', '₱300.00', '₱10.00', '₱1,000.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱1,210.00', '₱1,240.00', 'Over₱30.00', '—No reason recorded'],
-      [DAY_ZERO_COUNT, 'Closed', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '—No reason recorded'],
-      [DAY_FLOAT_ONLY, 'Closed', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱2,000.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱2,000.00', '₱1,950.00', 'Short−₱50.00', '—No reason recorded'],
-      [DAY_BOUNDARY, 'Closed', '₱500.00', '₱300.00', '₱800.00', '₱20.00', '₱1,000.00', '₱0.00', '₱0.00', '₱50.00', '₱0.00', '₱1,470.00', '₱1,470.00', '₱0.00', '—No reason recorded'],
+      [DAY_NO_COUNT, 'ClosedClosing record', '₱130.00', '₱0.00', '₱130.00', '₱0.00', '₱500.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱630.00', '—', '—', '—No reason recorded'],
+      [DAY_TWO_COUNTS, 'ClosedClosing record', '₱200.00', '₱100.00', '₱300.00', '₱10.00', '₱1,000.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱1,210.00', '₱1,240.00', 'Over₱30.00', '—No reason recorded'],
+      [DAY_ZERO_COUNT, 'ClosedClosing record', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '—No reason recorded'],
+      [DAY_FLOAT_ONLY, 'ClosedClosing record', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱2,000.00', '₱0.00', '₱0.00', '₱0.00', '₱0.00', '₱2,000.00', '₱1,950.00', 'Short−₱50.00', '—No reason recorded'],
+      [DAY_BOUNDARY, 'ClosedClosing record', '₱500.00', '₱300.00', '₱800.00', '₱20.00', '₱1,000.00', '₱0.00', '₱0.00', '₱50.00', '₱0.00', '₱1,470.00', '₱1,470.00', '₱0.00', '—No reason recorded'],
     ]);
 
     // Calendar dates without a trading day produce no row.
@@ -503,13 +503,13 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     const rows = await tableRows(page.getByRole('table', { name: 'Product sales' }));
 
     expect(rows).toEqual([
-      [product('alphaLarge'), '3', '₱900.00'],
-      [product('beta'), '2', '₱500.00'],
-      [product('delta'), '4', '₱350.00'],
-      [product('gamma'), '1', '₱250.00'],
+      [product('alphaLarge'), '3', '0', '₱900.00'],
+      [product('beta'), '2', '0', '₱500.00'],
+      [product('delta'), '4', '0', '₱350.00'],
+      [product('gamma'), '1', '0', '₱250.00'],
       // Equal revenue falls back to alphabetical base-product name.
-      [product('epsilon'), '1', '₱40.00'],
-      [product('zeta'), '1', '₱40.00'],
+      [product('epsilon'), '1', '0', '₱40.00'],
+      [product('zeta'), '1', '0', '₱40.00'],
     ]);
   });
 
@@ -545,8 +545,8 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     // range, so the original day's figures are untouched by it.
     const products = await tableRows(page.getByRole('table', { name: 'Product sales' }));
     expect(products).toEqual([
-      [product('gamma'), '1', '₱200.00'],
-      [product('beta'), '1', '₱100.00'],
+      [product('gamma'), '1', '0', '₱200.00'],
+      [product('beta'), '1', '0', '₱100.00'],
     ]);
   });
 
@@ -694,7 +694,7 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     }
   });
 
-  test('crit 12: both screens are read-only and issue no non-GET request', async ({
+  test('crit 12: looking and exporting on both screens issue no non-GET request', async ({
     page,
   }) => {
     const writes: string[] = [];
@@ -708,14 +708,16 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     await expect(page.locator('.reporting-page')).toContainText('Read-only');
 
     await gotoReports(page);
-    // Filtering and exporting are the only controls.
+    // Filtering, exporting and the closing record of each closed day are the
+    // only controls. A day is reopened from inside its closing record.
     await expect(page.locator('.reporting-page').getByRole('button')).toHaveText([
       'Apply range',
       'Export CSV',
+      ...Array<string>(5).fill('Closing record'),
       'Qty sold',
+      'Cups',
       'Revenue↓',
     ]);
-    await expect(page.locator('.reporting-page')).toContainText('Read-only');
 
     await applyRange(page, DAY_FLOAT_ONLY, DAY_TWO_COUNTS);
     await Promise.all([
@@ -927,7 +929,7 @@ test.describe('owner reporting — story #411 product sales scope', () => {
     const panel = productSalesPanel(page);
     const products = page.getByRole('table', { name: 'Product sales' });
     expect(await tableRows(products)).toEqual([
-      [product('alphaLarge'), '2', '₱200.00'],
+      [product('alphaLarge'), '2', '0', '₱200.00'],
     ]);
     await panel.getByRole('button', { name: /Qty sold/ }).click();
     await expect(panel.getByRole('columnheader', { name: /Qty sold/ })).toHaveAttribute(
@@ -944,12 +946,12 @@ test.describe('owner reporting — story #411 product sales scope', () => {
 
     const allTimeRows = await tableRows(products);
     expect(allTimeRows).toEqual([
-      [product('beta'), '5', '₱500.00'],
-      [sameName[2]!.productName, '3', '₱300.00'],
-      [sameName[3]!.productName, '3', '₱600.00'],
-      [product('alphaLarge'), '2', '₱200.00'],
-      [sameName[1]!.productName, '2', '₱400.00'],
-      [sameName[0]!.productName, '1', '₱400.00'],
+      [product('beta'), '5', '0', '₱500.00'],
+      [sameName[2]!.productName, '3', '0', '₱300.00'],
+      [sameName[3]!.productName, '3', '0', '₱600.00'],
+      [product('alphaLarge'), '2', '0', '₱200.00'],
+      [sameName[1]!.productName, '2', '0', '₱400.00'],
+      [sameName[0]!.productName, '1', '0', '₱400.00'],
     ]);
     await expect(panel.locator('.report-pagination')).toHaveCount(0);
 
@@ -987,7 +989,7 @@ test.describe('owner reporting — story #411 product sales scope', () => {
     await expect(panel.getByText('No sales in this range.')).toBeVisible();
     await applyRange(page, selectedDate, selectedDate);
     expect(await tableRows(products)).toEqual([
-      [product('alphaLarge'), '2', '₱200.00'],
+      [product('alphaLarge'), '2', '0', '₱200.00'],
     ]);
     await expect(panel.getByRole('columnheader', { name: /Qty sold/ })).toHaveAttribute(
       'aria-sort',
@@ -1011,11 +1013,11 @@ test.describe('owner reporting — story #411 product sales scope', () => {
     await panel.getByRole('button', { name: /Revenue/ }).click();
     const rows = await tableRows(page.getByRole('table', { name: 'Product sales' }));
     expect(rows.slice(0, 5)).toEqual([
-      [sameName[3]!.productName, '3', '₱600.00'],
-      [product('beta'), '5', '₱500.00'],
-      [sameName[0]!.productName, '1', '₱400.00'],
-      [sameName[1]!.productName, '2', '₱400.00'],
-      [sameName[2]!.productName, '3', '₱300.00'],
+      [sameName[3]!.productName, '3', '0', '₱600.00'],
+      [product('beta'), '5', '0', '₱500.00'],
+      [sameName[0]!.productName, '1', '0', '₱400.00'],
+      [sameName[1]!.productName, '2', '0', '₱400.00'],
+      [sameName[2]!.productName, '3', '0', '₱300.00'],
     ]);
     expect(await tableRows(page.getByRole('table', { name: 'Daily reconciliation' })))
       .toEqual(reconciliationBefore);

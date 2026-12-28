@@ -424,7 +424,8 @@ async function closeDayThroughUi(page: Page, actualCash: string): Promise<void> 
   await page.getByRole('button', { name: 'Close day' }).click();
   const confirmation = page.getByRole('dialog');
   await expect(confirmation).toBeVisible();
-  await confirmation.getByRole('button', { name: 'Close day anyway' }).click();
+  // "Close day anyway" when something does not balance.
+  await confirmation.getByRole('button', { name: /^Close day/ }).click();
   await expect(page.locator('.staff-close-success')).toBeVisible();
 }
 
@@ -1002,7 +1003,8 @@ test('a two-link chain is effective at its tail, and the close summary, daily re
     await admin.page.reload();
     await applyRange(admin.page, date, date);
     const closedRow = await reportRow(admin.page, date);
-    expect(closedRow[1]).toBe('Closed');
+    // The status, then the button for the closings of the day.
+    expect(closedRow[1]).toBe('ClosedClosing record');
     expect(closedRow[7]).toBe(money(7_500));
     expect(closedRow[11]).toBe(money(7_500));
     expect(closedRow[12]).toBe(money(7_500)); // Actual cash

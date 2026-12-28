@@ -926,7 +926,7 @@ test('requires a non-negative actual cash count and a closing staff member', asy
   page,
 }) => {
   const date = businessDate(12);
-  seedFullDay(date);
+  seedFullDay(date, { withParkedOrder: false });
 
   await signInAsStaff(page);
   await gotoScreen(page, '/pos/close');
@@ -1042,10 +1042,11 @@ test('closes with a non-zero discrepancy and no reason given', async ({
   });
 });
 
-test('records the closing result, including a discrepancy reason, and cannot be reopened', async ({
+test('records the closing result, including a discrepancy reason, and staff cannot reopen it', async ({
   page,
 }) => {
-  const date = businessDate(15);
+  // Inside the days that staff can still open, so only the closing refuses it.
+  const date = businessDate(5);
   const seeded = seedFullDay(date, { withParkedOrder: false });
   seedCounts(date, { closing: true });
   const overBy = 2_500;
@@ -1118,7 +1119,7 @@ test('records the closing result, including a discrepancy reason, and cannot be 
     closings[0]!.lines.find((line) => line.itemName === items.cup.name),
   ).toMatchObject({ expectedQty: 112, actualQty: 110, varianceQty: -2 });
 
-  // No reopen affordance anywhere, on either screen.
+  // Only an administrator can reopen a day, in Reports. Staff never see it.
   for (const path of ['/pos/close', '/pos/open']) {
     await gotoScreen(page, path);
     await expect(page.getByRole('button', { name: /reopen/i })).toHaveCount(0);
