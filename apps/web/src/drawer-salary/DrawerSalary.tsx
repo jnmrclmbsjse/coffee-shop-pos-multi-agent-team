@@ -276,14 +276,16 @@ export function DrawerSalary({
             does not change.
           </p>
         </div>
-        {changed.length > 0 && (
-          <Badge tone="danger">
-            {changed.length} changed after you confirmed
-          </Badge>
-        )}
-        {unconfirmed.length > 0 && (
-          <Badge tone="warning">{unconfirmed.length} not confirmed yet</Badge>
-        )}
+        <div className="drawer-salary-badges">
+          {changed.length > 0 && (
+            <Badge tone="danger">
+              {changed.length} changed after you confirmed
+            </Badge>
+          )}
+          {unconfirmed.length > 0 && (
+            <Badge tone="warning">{unconfirmed.length} not confirmed yet</Badge>
+          )}
+        </div>
       </header>
 
       {message && (

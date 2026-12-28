@@ -54,6 +54,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Only a name of an item may break inside a word. */
+.stock-gaps td {
+  overflow-wrap: break-word;
+}
+
 .stock-gaps thead th {
   color: var(--ink-soft);
   font-size: 13px;

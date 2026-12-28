@@ -387,15 +387,17 @@ function RestockLists({
       {old?.all && buy.length > 0 && (
         <p className="restock-old-count">{old.words}</p>
       )}
-      <nav
-        className="restock-links"
-        aria-label={forOwner ? 'Parts of the Buy list' : 'Restock lists'}
-      >
-        {!forOwner && link('restock-refill', 'Refill', refill)}
-        {link('restock-buy', 'Buy', buy)}
-        {oldRows.length > 0 && link('restock-old', 'Count again', oldRows)}
-        {unknown.length > 0 && link('restock-unknown', 'Cannot tell', unknown)}
-      </nav>
+      {(!forOwner || oldRows.length > 0 || unknown.length > 0) && (
+        <nav
+          className="restock-links"
+          aria-label={forOwner ? 'Parts of the Buy list' : 'Restock lists'}
+        >
+          {!forOwner && link('restock-refill', 'Refill', refill)}
+          {link('restock-buy', 'Buy', buy)}
+          {oldRows.length > 0 && link('restock-old', 'Count again', oldRows)}
+          {unknown.length > 0 && link('restock-unknown', 'Cannot tell', unknown)}
+        </nav>
+      )}
       {!forOwner && (
         <RestockSection
           id="restock-refill"

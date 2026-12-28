@@ -485,8 +485,9 @@ export function RecipeSection({
             {saved.length === 0 ? 'No recipe yet' : 'No ingredients'}
           </strong>
           <p>
-            When this drink is sold, the suggestions for all ingredients may be
-            too high. Tick its ingredients now. You can enter the amounts later.
+            When this drink is sold, the suggested stock counts of all
+            ingredients may be too high. Press Add ingredient and tick what this
+            drink uses. You can enter the amounts later.
           </p>
         </div>
       ) : (
