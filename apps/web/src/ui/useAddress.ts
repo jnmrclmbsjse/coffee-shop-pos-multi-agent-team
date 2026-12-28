@@ -21,6 +21,9 @@ let lastChange = 0;
  * The router can show an address after a newer change was made. Each change
  * therefore carries a number, and an older one of our own does not replace the
  * latest copy. Any other address does: a link, Back or Forward.
+ *
+ * A page that was left changes nothing, or it would pull the person back. That
+ * is also true while the next page is still being drawn.
  */
 export function useAddress() {
   const [params, setParams] = useSearchParams();
@@ -35,11 +38,21 @@ export function useAddress() {
     // `location` is new for every address shown, also when the text is the same.
   }, [location]);
 
+  /** The browser's own path while this page is open. Null once it is gone. */
+  const openPath = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    openPath.current = window.location.pathname;
+    return () => {
+      openPath.current = null;
+    };
+  }, [location.pathname]);
+
   const setParamsRef = useRef(setParams);
   setParamsRef.current = setParams;
 
   const update = useCallback(
     (changes: Record<string, string | number | undefined>) => {
+      if (window.location.pathname !== openPath.current) return;
       const next = new URLSearchParams(latest.current);
       for (const [name, value] of Object.entries(changes)) {
         if (value === undefined || value === '') next.delete(name);
