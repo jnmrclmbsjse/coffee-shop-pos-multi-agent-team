@@ -12,8 +12,8 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { Notice } from '../catalog/components';
+import { saveFailure, type SaveFailure } from '../saving/save-failure';
 import {
-  JournalApiError,
   getJournalSuggestionRate,
   updateJournalSuggestionRate,
 } from './api';
@@ -76,7 +76,7 @@ export function SuggestionSettingsDialog({
   const [errors, setErrors] = useState<RateErrors>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [formError, setFormError] = useState('');
+  const [formError, setFormError] = useState<SaveFailure | null>(null);
   const [saving, setSaving] = useState(false);
   const dialogRef = useRef<HTMLElement>(null);
 
@@ -113,7 +113,7 @@ export function SuggestionSettingsDialog({
   function change(field: keyof RateDraft, value: string) {
     setDraft((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
-    setFormError('');
+    setFormError(null);
   }
 
   function validate(): { errors: RateErrors; input?: UpdateJournalSuggestionRateInput } {
@@ -167,15 +167,16 @@ export function SuggestionSettingsDialog({
     }
 
     setSaving(true);
-    setFormError('');
+    setFormError(null);
     try {
       await updateJournalSuggestionRate(ledger.id, input);
       onSaved(ledger.name);
     } catch (error) {
       setFormError(
-        error instanceof JournalApiError
-          ? error.messages.join(' ')
-          : 'The suggestion settings could not be saved. Try again.',
+        saveFailure(error, 'settings', {
+          isPlural: true,
+          place: 'the settings',
+        }),
       );
     } finally {
       setSaving(false);
@@ -228,8 +229,8 @@ export function SuggestionSettingsDialog({
             </Notice>
           )}
           {formError && (
-            <Notice tone="danger" title="Settings not saved">
-              <p>{formError}</p>
+            <Notice tone="danger" title={formError.title}>
+              <p>{formError.text}</p>
             </Notice>
           )}
 

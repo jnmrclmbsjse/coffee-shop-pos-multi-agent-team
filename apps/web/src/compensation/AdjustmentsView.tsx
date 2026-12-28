@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { Icon, LoadingRows, Notice } from '../catalog/components';
 import { formatBusinessDate, formatMoney, shopDate } from '../reporting/format';
+import { deleteFailure, saveFailure, type SaveFailure } from '../saving/save-failure';
 import {
   CompensationApiError,
   createCompensationAdjustment,
@@ -55,10 +56,6 @@ const EMPTY_DRAFT: AdjustmentDraft = {
   description: '',
   amount: '',
 };
-
-function errorText(error: unknown, fallback: string): string {
-  return error instanceof CompensationApiError ? error.messages.join(' ') : fallback;
-}
 
 function trapDialogFocus(event: ReactKeyboardEvent<HTMLElement>) {
   if (event.key !== 'Tab') return;
@@ -121,7 +118,8 @@ export function AdjustmentsView({ staff, initialRange }: AdjustmentsViewProps) {
   const [notice, setNotice] = useState('');
   const [draft, setDraft] = useState<AdjustmentDraft | null>(null);
   const [errors, setErrors] = useState<DraftErrors>({});
-  const [modalError, setModalError] = useState('');
+  const [modalError, setModalError] = useState<SaveFailure | null>(null);
+  const [deleteError, setDeleteError] = useState<SaveFailure | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<StaffCompensationAdjustment | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -185,7 +183,7 @@ export function AdjustmentsView({ staff, initialRange }: AdjustmentsViewProps) {
     rememberFocus();
     setDraft({ ...EMPTY_DRAFT, effectiveDate: shopDate() });
     setErrors({});
-    setModalError('');
+    setModalError(null);
     setNotice('');
   }
 
@@ -201,7 +199,7 @@ export function AdjustmentsView({ staff, initialRange }: AdjustmentsViewProps) {
       amount: amountForInput(adjustment.amountCents),
     });
     setErrors({});
-    setModalError('');
+    setModalError(null);
     setNotice('');
   }
 
@@ -209,7 +207,7 @@ export function AdjustmentsView({ staff, initialRange }: AdjustmentsViewProps) {
     if (saving) return;
     setDraft(null);
     setErrors({});
-    setModalError('');
+    setModalError(null);
     requestAnimationFrame(() => previousFocusRef.current?.focus());
   }
 
@@ -236,7 +234,7 @@ export function AdjustmentsView({ staff, initialRange }: AdjustmentsViewProps) {
         return next;
       });
     }
-    setModalError('');
+    setModalError(null);
   }
 
   function changeKind(kind: CompensationAdjustmentKind) {
@@ -276,8 +274,9 @@ export function AdjustmentsView({ staff, initialRange }: AdjustmentsViewProps) {
     }
 
     setSaving(true);
-    setModalError('');
+    setModalError(null);
     setNotice('');
+    setDeleteError(null);
     try {
       const editable = {
         effectiveDate: draft.effectiveDate,
@@ -309,9 +308,9 @@ export function AdjustmentsView({ staff, initialRange }: AdjustmentsViewProps) {
       } else if (error instanceof CompensationApiError) {
         const serverErrors = serverValidationErrors(error);
         if (Object.keys(serverErrors).length) setErrors(serverErrors);
-        else setModalError(errorText(error, 'The adjustment could not be saved. Try again.'));
+        else setModalError(saveFailure(error, 'adjustment'));
       } else {
-        setModalError('The adjustment could not be saved. Try again.');
+        setModalError(saveFailure(error, 'adjustment'));
       }
     } finally {
       setSaving(false);
@@ -321,7 +320,7 @@ export function AdjustmentsView({ staff, initialRange }: AdjustmentsViewProps) {
   async function confirmDelete() {
     if (!deleteTarget || deleting) return;
     setDeleting(true);
-    setPageError('');
+    setPageError(''); setDeleteError(null);
     try {
       await deleteCompensationAdjustment(deleteTarget.id);
       setAdjustments((current) => current.filter((adjustment) => adjustment.id !== deleteTarget.id));
@@ -334,7 +333,7 @@ export function AdjustmentsView({ staff, initialRange }: AdjustmentsViewProps) {
     } catch (error) {
       setDeleteTarget(null);
       if (error instanceof CompensationApiError && error.status === 403) setAccessDenied(true);
-      else setPageError(errorText(error, 'The adjustment could not be deleted. Try again.'));
+      else setDeleteError(deleteFailure(error, 'adjustment'));
     } finally {
       setDeleting(false);
     }
@@ -354,6 +353,7 @@ export function AdjustmentsView({ staff, initialRange }: AdjustmentsViewProps) {
     <>
       {notice && <Notice tone="success" title="Compensation adjustments updated"><p>{notice}</p></Notice>}
       {pageError && <Notice tone="danger" title="Compensation unavailable"><p>{pageError}</p></Notice>}
+      {deleteError && <Notice tone="danger" title={deleteError.title}><p>{deleteError.text}</p></Notice>}
       <section className="catalog-panel" aria-labelledby="adjustments-heading">
         <div className="compensation-panel-head">
           <div>
@@ -402,7 +402,7 @@ export function AdjustmentsView({ staff, initialRange }: AdjustmentsViewProps) {
         <header className="inventory-modal-head"><div><h2 id="adjustment-dialog-title">{draft.id ? 'Edit adjustment' : 'Add adjustment'}</h2><p>{draft.id ? 'Update this standalone dated item.' : 'Record a standalone dated compensation item.'}</p></div><button className="catalog-button small" type="button" aria-label="Close adjustment editor" disabled={saving} onClick={closeEditor}>Close</button></header>
         <form noValidate onSubmit={saveAdjustment}>
           {Object.keys(errors).length > 0 && <div className="staff-account-error-list" role="alert" aria-labelledby="adjustment-errors-title"><strong id="adjustment-errors-title">Fix the following</strong><ul>{Object.entries(errors).map(([field, message]) => <li key={field}><a href={`#adjustment-${field}`}>{message}</a></li>)}</ul></div>}
-          {modalError && <Notice tone="danger" title="Adjustment not saved"><p>{modalError}</p></Notice>}
+          {modalError && <Notice tone="danger" title={modalError.title}><p>{modalError.text}</p></Notice>}
           {draft.id ? <dl className="compensation-fixed-context"><div><dt>Staff member</dt><dd>{draft.staffMemberDisplayName}</dd></div><div><dt>Kind</dt><dd>{adjustmentKindLabel(draft.kind)}</dd></div></dl> : <div className="inventory-modal-grid">
             <label className="catalog-field"><span className="catalog-field-label">Staff member</span><select ref={firstFieldRef} id="adjustment-staffMemberId" value={draft.staffMemberId} aria-invalid={Boolean(errors.staffMemberId)} aria-describedby={errors.staffMemberId ? 'adjustment-staffMemberId-error' : undefined} onChange={(event) => changeDraft('staffMemberId', event.target.value)}><option value="">Choose active staff</option>{activeStaff.map((member) => <option key={member.id} value={member.id}>{member.displayName}</option>)}</select>{errors.staffMemberId && <span className="catalog-field-error" id="adjustment-staffMemberId-error">{errors.staffMemberId}</span>}</label>
             <fieldset className="adjustment-kind-field"><legend>Kind</legend><div className="adjustment-kind-control">{Object.values(CompensationAdjustmentKind).map((kind) => <button key={kind} type="button" aria-pressed={draft.kind === kind} onClick={() => changeKind(kind)}>{adjustmentKindLabel(kind)}</button>)}</div></fieldset>

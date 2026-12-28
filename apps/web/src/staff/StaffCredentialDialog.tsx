@@ -10,6 +10,7 @@ import type {
   UpdateStaffCredentialsResponse,
 } from '@coffee-shop/shared';
 import { Notice } from '../catalog/components';
+import { isRefusal } from '../saving/save-failure';
 import { StaffApiError, updateStaffCredentials } from './api';
 
 type CredentialField = 'password' | 'pin';
@@ -216,6 +217,14 @@ export function StaffCredentialDialog({
         setRefusal({
           title: 'Access denied',
           message: 'No credentials were changed. Administrator access is required to replace a staff password or PIN.',
+        });
+      } else if (!isRefusal(error)) {
+        const replaced = [draft.password && 'password', draft.pin && 'PIN']
+          .filter(Boolean)
+          .join(' and ');
+        setRefusal({
+          title: 'Changes not confirmed',
+          message: `We could not confirm that the new ${replaced} ${draft.password && draft.pin ? 'were' : 'was'} saved. The old one may not work any more. When the connection is back, sign in with the new ${replaced} to check.`,
         });
       } else {
         setRefusal({

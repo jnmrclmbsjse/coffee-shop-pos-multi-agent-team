@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Icon, LoadingRows, Notice } from '../catalog/components';
 import { MoneyValue } from '../reporting/MoneyValue';
 import { formatBusinessDate, formatMoney, shopDate } from '../reporting/format';
+import { deleteFailure, saveFailure, type SaveFailure } from '../saving/save-failure';
 import {
   JournalApiError,
   createJournalDeposit,
@@ -83,12 +84,6 @@ const EMPTY_LEDGER_DRAFT: LedgerDraft = {
   startingBalance: '',
 };
 
-function apiMessage(error: unknown, fallback: string): string {
-  return error instanceof JournalApiError
-    ? error.messages.join(' ')
-    : fallback;
-}
-
 function activityRows(
   detail: JournalLedgerDetail | null,
   missingDays: JournalMissingDay[] | null,
@@ -148,7 +143,8 @@ export function JournalPage() {
   const [ledgerErrors, setLedgerErrors] = useState<LedgerErrors>({});
   const [entryDraft, setEntryDraft] = useState<EntryDraft | null>(null);
   const [entryErrors, setEntryErrors] = useState<EntryErrors>({});
-  const [modalError, setModalError] = useState('');
+  const [modalError, setModalError] = useState<SaveFailure | null>(null);
+  const [deleteError, setDeleteError] = useState<SaveFailure | null>(null);
   const [conflict, setConflict] = useState('');
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
@@ -283,7 +279,7 @@ export function JournalPage() {
     rememberFocus();
     setLedgerDraft({ ...EMPTY_LEDGER_DRAFT, startDate: shopDate() });
     setLedgerErrors({});
-    setModalError('');
+    setModalError(null);
     setConflict('');
   }
 
@@ -297,7 +293,7 @@ export function JournalPage() {
       startingBalance: amountForInput(detail.startingBalanceCents),
     });
     setLedgerErrors({});
-    setModalError('');
+    setModalError(null);
     setConflict('');
     setNotice('');
   }
@@ -306,7 +302,7 @@ export function JournalPage() {
     if (saving) return;
     setLedgerDraft(null);
     setLedgerErrors({});
-    setModalError('');
+    setModalError(null);
     setConflict('');
     returnFocus();
   }
@@ -345,7 +341,7 @@ export function JournalPage() {
       amountSource: 'suggested',
     });
     setEntryErrors({});
-    setModalError('');
+    setModalError(null);
     setConflict('');
   }
 
@@ -400,7 +396,7 @@ export function JournalPage() {
       amountSource: 'manual',
     });
     setEntryErrors({});
-    setModalError('');
+    setModalError(null);
     setConflict('');
   }
 
@@ -415,7 +411,7 @@ export function JournalPage() {
       amountSource: 'manual',
     });
     setEntryErrors({});
-    setModalError('');
+    setModalError(null);
     setConflict('');
   }
 
@@ -423,7 +419,7 @@ export function JournalPage() {
     if (saving) return;
     setEntryDraft(null);
     setEntryErrors({});
-    setModalError('');
+    setModalError(null);
     setConflict('');
     returnFocus();
   }
@@ -510,7 +506,7 @@ export function JournalPage() {
             allowNegative: true,
           }).cents;
     setSaving(true);
-    setModalError('');
+    setModalError(null);
     setConflict('');
     if (ledgerDraft.id) {
       await saveLedgerEdit(ledgerDraft.id, balance ?? cents(0));
@@ -532,7 +528,7 @@ export function JournalPage() {
           `A ledger named “${ledgerDraft.name.trim()}” already exists. Names must be unique, regardless of letter case.`,
         );
       } else {
-        setModalError(apiMessage(error, 'The ledger could not be added. Try again.'));
+        setModalError(saveFailure(error, 'ledger'));
       }
     } finally {
       setSaving(false);
@@ -567,7 +563,7 @@ export function JournalPage() {
           document.getElementById('journal-ledger-startDate')?.focus(),
         );
       } else {
-        setModalError(apiMessage(error, 'The ledger could not be updated. Try again.'));
+        setModalError(saveFailure(error, 'ledger'));
       }
     } finally {
       setSaving(false);
@@ -610,9 +606,10 @@ export function JournalPage() {
       { allowZero: entryDraft.kind === 'deposit' },
     ).cents!;
     setSaving(true);
-    setModalError('');
+    setModalError(null);
     setConflict('');
     setNotice('');
+    setDeleteError(null);
     try {
       if (entryDraft.kind === 'deposit') {
         const input = {
@@ -655,12 +652,7 @@ export function JournalPage() {
           date: 'Choose a closed business day on or after the ledger start date.',
         });
       } else {
-        setModalError(
-          apiMessage(
-            error,
-            `The ${entryDraft.kind} could not be saved. Try again.`,
-          ),
-        );
+        setModalError(saveFailure(error, entryDraft.kind));
       }
     } finally {
       setSaving(false);
@@ -671,6 +663,7 @@ export function JournalPage() {
     if (!deleteTarget || deleting) return;
     setDeleting(true);
     setPageError('');
+    setDeleteError(null);
     try {
       if (deleteTarget.kind === 'deposit') {
         await deleteJournalDeposit(deleteTarget.entry.id);
@@ -684,9 +677,7 @@ export function JournalPage() {
       returnFocus();
     } catch (error) {
       setDeleteTarget(null);
-      setPageError(
-        apiMessage(error, 'The Journal entry could not be deleted. Try again.'),
-      );
+      setDeleteError(deleteFailure(error, deleteTarget.kind));
     } finally {
       setDeleting(false);
     }
@@ -753,6 +744,11 @@ export function JournalPage() {
           >
             Try again
           </button>
+        </Notice>
+      )}
+      {deleteError && (
+        <Notice tone="danger" title={deleteError.title}>
+          <p>{deleteError.text}</p>
         </Notice>
       )}
 
@@ -1156,7 +1152,7 @@ export function JournalPage() {
             </header>
             <form noValidate onSubmit={saveLedger}>
               {conflict && <Notice tone="danger" title="Ledger not added"><p>{conflict}</p></Notice>}
-              {modalError && <Notice tone="danger" title={ledgerDraft.id ? 'Ledger not updated' : 'Ledger not added'}><p>{modalError}</p></Notice>}
+              {modalError && <Notice tone="danger" title={modalError.title}><p>{modalError.text}</p></Notice>}
               {!ledgerDraft.id && <div className="catalog-field journal-field-wide">
                 <label htmlFor="journal-ledger-name">Ledger name <span aria-hidden="true">*</span></label>
                 <input id="journal-ledger-name" value={ledgerDraft.name} disabled={saving} aria-invalid={Boolean(ledgerErrors.name)} aria-describedby={ledgerErrors.name ? 'journal-ledger-name-error journal-ledger-name-help' : 'journal-ledger-name-help'} onChange={(event) => {
@@ -1218,7 +1214,7 @@ export function JournalPage() {
             </header>
             <form noValidate onSubmit={saveEntry}>
               {conflict && <Notice tone="danger" title="Deposit not saved"><p>{conflict}</p></Notice>}
-              {modalError && <Notice tone="danger" title={`${entryDraft.kind === 'deposit' ? 'Deposit' : 'Withdrawal'} not saved`}><p>{modalError}</p></Notice>}
+              {modalError && <Notice tone="danger" title={modalError.title}><p>{modalError.text}</p></Notice>}
               <div className="inventory-modal-grid">
                 <div className="catalog-field">
                   <label htmlFor="journal-entry-date">{entryDraft.kind === 'deposit' ? 'Business day' : 'Withdrawal date'} <span aria-hidden="true">*</span></label>

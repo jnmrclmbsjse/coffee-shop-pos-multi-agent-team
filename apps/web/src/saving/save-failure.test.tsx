@@ -1,0 +1,215 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cents, JournalSuggestionKind, type StaffMember } from '@coffee-shop/shared';
+import { CompensationPage } from '../compensation/CompensationPage';
+import { JournalPage } from '../journal/JournalPage';
+import { StaffCredentialDialog } from '../staff/StaffCredentialDialog';
+
+const mara: StaffMember = {
+  id: 'staff-1',
+  displayName: 'Mara Santos',
+  isActive: true,
+  baseSalaryCents: null,
+  locationId: null,
+  hasAccount: true,
+  accountUsername: 'mara.login',
+  createdAt: '2026-07-25T00:00:00.000Z',
+  updatedAt: '2026-07-25T00:00:00.000Z',
+  employmentType: null,
+  nextMilestone: null,
+};
+const rent = {
+  id: 'rent',
+  name: 'Rent',
+  startDate: '2026-09-01',
+  startingBalanceCents: cents(0),
+  balanceCents: cents(0),
+  suggestionKind: JournalSuggestionKind.RENT_PERCENT_OF_ROUNDED_GROSS,
+  isBuiltIn: true,
+  locationId: null,
+  createdAt: '2026-09-01T00:00:00.000Z',
+};
+const withdrawal = {
+  id: 'withdrawal-1',
+  ledgerId: 'rent',
+  withdrawnOn: '2026-09-30',
+  amountCents: cents(15_000),
+  note: null,
+  locationId: null,
+  recordedByUserId: 'admin-1',
+  recordedAt: '2026-09-30T10:00:00.000Z',
+  updatedByUserId: 'admin-1',
+  updatedAt: '2026-09-30T10:00:00.000Z',
+};
+const READS: Record<string, unknown> = {
+  '/journal/ledgers': [rent],
+  '/journal/ledgers/rent': { ...rent, deposits: [], withdrawals: [withdrawal] },
+  '/journal/ledgers/rent/missing-days': [
+    {
+      businessDate: '2026-10-03',
+      grossSalesCents: cents(780_000),
+      suggestedAmountCents: cents(80_000),
+    },
+  ],
+  '/journal/ledgers/rent/rate': { rentPercentBasisPoints: 1_000 },
+  '/staff': [mara],
+};
+
+type Answer = () => Promise<Response>;
+const json = (body: unknown, status = 200) => Response.json(body, { status });
+
+/** The server saves, and then its reply breaks off. */
+const breaksOff: Answer = async () =>
+  new Response(
+    new ReadableStream({
+      start(body) {
+        body.enqueue(new TextEncoder().encode('{"id":'));
+        body.error(new TypeError('connection lost'));
+      },
+    }),
+    { status: 201 },
+  );
+/** The server saves, and a proxy stops waiting for its reply. */
+const timesOut: Answer = () =>
+  new Promise((resolve) =>
+    setTimeout(() => resolve(new Response('Gateway Timeout', { status: 504 })), 30_000),
+  );
+
+const fetchMock = vi.fn<typeof fetch>();
+let answerSave: Answer;
+
+const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+async function press(name: string | RegExp, within_: HTMLElement = document.body) {
+  fireEvent.click(within(within_).getAllByRole('button', { name })[0]!);
+  await pass(0);
+}
+function type(label: string | RegExp, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(async (url, init) =>
+    (init?.method ?? 'GET') === 'GET'
+      ? json(READS[new URL(String(url)).pathname] ?? [])
+      : answerSave(),
+  );
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+async function openJournal() {
+  render(<JournalPage />);
+  await pass(0);
+}
+async function openCompensation() {
+  render(<CompensationPage />);
+  await pass(0);
+}
+
+const SAVES: [string, string, () => Promise<void>][] = [
+  ['AWithdrawal', 'Withdrawal not confirmed', async () => {
+    await openJournal();
+    await press('Record withdrawal');
+    type(/^Amount/, '100');
+    await press('Save withdrawal');
+  }],
+  ['ALedger', 'Ledger not confirmed', async () => {
+    await openJournal();
+    await press('Add ledger');
+    type(/name/i, 'Repairs');
+    type(/^Start date/, '2026-10-01');
+    await press('Add ledger', screen.getByRole('dialog'));
+  }],
+  ['DepositsTogether', 'Deposits not confirmed', async () => {
+    await openJournal();
+    await press('Bulk add');
+    await press('Save selected deposits');
+  }],
+  ['SuggestionSettings', 'Settings not confirmed', async () => {
+    await openJournal();
+    await press('Suggestion settings');
+    await press('Save settings');
+  }],
+  ['AnAdjustment', 'Adjustment not confirmed', async () => {
+    await openCompensation();
+    await press('Adjustments');
+    await press(/Add adjustment/);
+    fireEvent.change(
+      within(screen.getByRole('dialog')).getByLabelText(/Staff member/),
+      { target: { value: 'staff-1' } },
+    );
+    type('Amount', '450');
+    type('Description', 'Transport');
+    await press('Add adjustment', screen.getByRole('dialog'));
+  }],
+  ['ADailyRecordWithLoad', 'Daily record not confirmed', async () => {
+    await openCompensation();
+    await press('Add daily record');
+    fireEvent.change(
+      within(screen.getByRole('dialog')).getByLabelText(/Staff member/),
+      { target: { value: 'staff-1' } },
+    );
+    await pass(0);
+    type(/Salary amount/, '500');
+    type(/^Commission amount/, '0');
+    type(/Personal commission/, '0');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Include load allowance/ }));
+    type('Load allowance amount', '50');
+    await press('Add record');
+  }],
+  ['APassword', 'Changes not confirmed', async () => {
+    render(
+      <StaffCredentialDialog member={mara} onClose={vi.fn()} onUpdated={vi.fn()} />,
+    );
+    type('New password', 'typed');
+    await press('Save credential changes');
+  }],
+];
+
+const writes = () =>
+  fetchMock.mock.calls.filter(([, init]) => (init?.method ?? 'GET') !== 'GET');
+
+describe('a save that may be stored', () => {
+  it.each(
+    SAVES.flatMap(([name, title, save]) => [
+      [`${name}WhoseReplyBreaksOff`, title, save, breaksOff] as const,
+      [`${name}WithA504After30Seconds`, title, save, timesOut] as const,
+    ]),
+  )('Save_Of%s_IsNotConfirmed', async (_name, title, save, answer) => {
+    answerSave = answer;
+    await save();
+    await pass(30_000);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(title);
+    expect(alert).toHaveTextContent('We could not confirm that');
+    expect(alert).not.toHaveTextContent(/not saved|try again|nothing|refused/i);
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('Save_ThatIsRefused_SaysNotSavedWithTheReason', async () => {
+    answerSave = async () => json({ message: 'This ledger is closed.' }, 422);
+    await SAVES[0]![2]();
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Withdrawal not saved');
+    expect(alert).toHaveTextContent('This ledger is closed.');
+  });
+
+  it.each([
+    ['LosesItsReply', breaksOff, /^Withdrawal may be deleted.*could not confirm that the withdrawal was deleted/],
+    ['IsRefused', async () => json({ message: 'Not allowed.' }, 422), /^Withdrawal not deleted.*Not allowed\.$/],
+  ])('Delete_That%s_SaysWhatIsKnown', async (_name, answer, text) => {
+    answerSave = answer;
+    await openJournal();
+    await press(/^Delete/);
+    await press('Delete withdrawal', screen.getByRole('dialog'));
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/try again/i);
+  });
+});

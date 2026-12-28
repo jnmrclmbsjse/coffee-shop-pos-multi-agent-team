@@ -18,6 +18,7 @@ import {
 import { Icon, LoadingRows, Notice } from '../catalog/components';
 import { formatBusinessDate, formatMoney, shopDate } from '../reporting/format';
 import { listStaffMembers } from '../staff/api';
+import { deleteFailure, saveFailure, type SaveFailure } from '../saving/save-failure';
 import {
   CompensationApiError,
   createCompensationEntry,
@@ -95,10 +96,6 @@ function trapDialogFocus(event: ReactKeyboardEvent<HTMLElement>) {
   }
 }
 
-function errorText(error: unknown, fallback: string): string {
-  return error instanceof CompensationApiError ? error.messages.join(' ') : fallback;
-}
-
 function serverValidationErrors(error: CompensationApiError): DraftErrors {
   if (error.status !== 400) return {};
   const messages = error.messages.join(' ').toLowerCase();
@@ -150,7 +147,8 @@ export function CompensationPage() {
   const [notice, setNotice] = useState('');
   const [draft, setDraft] = useState<EntryDraft | null>(null);
   const [errors, setErrors] = useState<DraftErrors>({});
-  const [modalError, setModalError] = useState('');
+  const [modalError, setModalError] = useState<SaveFailure | null>(null);
+  const [deleteError, setDeleteError] = useState<SaveFailure | null>(null);
   const [conflict, setConflict] = useState('');
   const [gross, setGross] = useState<GrossState | null>(null);
   const [suggestionDirty, setSuggestionDirty] = useState<SuggestionFlags>({
@@ -348,7 +346,7 @@ export function CompensationPage() {
     setDuplicateLoadAllowance(false);
     setCommissionBeforeSplit(null);
     setDraft({ ...EMPTY_DRAFT, workDate: shopDate() });
-    setErrors({}); setModalError(''); setConflict('');
+    setErrors({}); setModalError(null); setConflict('');
   }
 
   function openEdit(entry: StaffCompensationEntry, preserveFocus = false) {
@@ -368,12 +366,12 @@ export function CompensationPage() {
     setSuggestionDirty({ salary: false, commission: false, personalCommission: false });
     setSuggestionSource({ salary: false, commission: false, personalCommission: false });
     setDuplicateLoadAllowance(false);
-    setErrors({}); setModalError(''); setConflict('');
+    setErrors({}); setModalError(null); setConflict('');
   }
 
   function closeEditor() {
     if (saving) return;
-    setDraft(null); setErrors({}); setModalError(''); setConflict('');
+    setDraft(null); setErrors({}); setModalError(null); setConflict('');
     setGross(null);
     setDuplicateLoadAllowance(false);
     requestAnimationFrame(() => previousFocusRef.current?.focus());
@@ -458,7 +456,7 @@ export function CompensationPage() {
       delete next[field];
       return next;
     });
-    setModalError(''); setConflict('');
+    setModalError(null); setConflict('');
   }
 
   function toggleLoadAllowance(checked: boolean) {
@@ -474,7 +472,7 @@ export function CompensationPage() {
       return next;
     });
     setDuplicateLoadAllowance(false);
-    setModalError('');
+    setModalError(null);
     setConflict('');
     requestAnimationFrame(() => {
       if (checked) loadAllowanceAmountRef.current?.focus();
@@ -522,7 +520,8 @@ export function CompensationPage() {
       });
       return;
     }
-    setSaving(true); setModalError(''); setConflict(''); setNotice('');
+    setSaving(true); setModalError(null); setConflict(''); setNotice('');
+    setDeleteError(null);
     try {
       const amounts = { salaryCents: salaryResult.cents!, commissionCents: commissionResult.cents!, personalCommissionCents: personalCommissionResult.cents! };
       const loadAllowanceResult = draft.includeLoadAllowance
@@ -558,23 +557,16 @@ export function CompensationPage() {
       } else if (error instanceof CompensationApiError) {
         const serverErrors = serverValidationErrors(error);
         if (Object.keys(serverErrors).length) setErrors(serverErrors);
-        else setModalError(
-          draft.includeLoadAllowance
-            ? 'Nothing was recorded. The daily record and the load allowance are saved together, so neither was saved. Try again.'
-            : errorText(
-                error,
-                'The daily record could not be saved. Try again.',
-              ),
-        );
-      } else setModalError(draft.includeLoadAllowance
-        ? 'Nothing was recorded. The daily record and the load allowance are saved together, so neither was saved. Try again.'
-        : 'The daily record could not be saved. Try again.');
+        else setModalError(saveFailure(error, 'daily record', draft.includeLoadAllowance
+          ? { refused: 'Nothing was recorded. The daily record and the load allowance are saved together, so neither was saved. Try again.' }
+          : {}));
+      } else setModalError(saveFailure(error, 'daily record'));
     } finally { setSaving(false); }
   }
 
   async function confirmDelete() {
     if (!deleteTarget || deleting) return;
-    setDeleting(true); setPageError('');
+    setDeleting(true); setPageError(''); setDeleteError(null);
     try {
       await deleteCompensationEntry(deleteTarget.id);
       setEntries((current) => current.filter((entry) => entry.id !== deleteTarget.id));
@@ -585,7 +577,7 @@ export function CompensationPage() {
       setDeleteTarget(null);
       requestAnimationFrame(() => previousFocusRef.current?.focus());
     } catch (error) {
-      setPageError(errorText(error, 'The daily record could not be deleted. Try again.'));
+      setDeleteError(deleteFailure(error, 'daily record'));
       setDeleteTarget(null);
     } finally { setDeleting(false); }
   }
@@ -645,6 +637,7 @@ export function CompensationPage() {
       </nav>
       {section === 'records' && notice && <Notice tone="success" title="Compensation records updated"><p>{notice}</p></Notice>}
       {pageError && <Notice tone="danger" title="Compensation unavailable"><p>{pageError}</p></Notice>}
+      {deleteError && <Notice tone="danger" title={deleteError.title}><p>{deleteError.text}</p></Notice>}
 
       {section === 'records' ? <section className="catalog-panel" aria-labelledby="records-heading">
         <h2 className="sr-only" id="records-heading">Daily compensation records</h2>
@@ -731,8 +724,8 @@ export function CompensationPage() {
                 </div>
               )}
               {modalError && (
-                <Notice tone="danger" title="Daily record not saved">
-                  <p>{modalError}</p>
+                <Notice tone="danger" title={modalError.title}>
+                  <p>{modalError.text}</p>
                 </Notice>
               )}
               {conflict && (

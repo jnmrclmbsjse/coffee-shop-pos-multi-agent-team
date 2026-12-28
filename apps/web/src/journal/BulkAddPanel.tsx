@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { Notice } from '../catalog/components';
 import { formatBusinessDate, formatMoney } from '../reporting/format';
+import { saveFailure, type SaveFailure } from '../saving/save-failure';
 import { JournalApiError, createJournalDepositsBulk } from './api';
 import { amountForInput, currencyToCents } from './domain';
 
@@ -176,7 +177,7 @@ export function BulkAddPanel({
 }) {
   const [rows, setRows] = useState<BulkRowStates>({});
   const [errors, setErrors] = useState<BulkRowErrors>({});
-  const [formError, setFormError] = useState('');
+  const [formError, setFormError] = useState<SaveFailure | null>(null);
   const [conflict, setConflict] = useState('');
   const [saving, setSaving] = useState(false);
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -193,7 +194,7 @@ export function BulkAddPanel({
       return { ...current, [businessDate]: { ...row, selected } };
     });
     setConflict('');
-    setFormError('');
+    setFormError(null);
   }, []);
 
   const changeAmount = useCallback((businessDate: string, amount: string) => {
@@ -209,7 +210,7 @@ export function BulkAddPanel({
       return next;
     });
     setConflict('');
-    setFormError('');
+    setFormError(null);
   }, []);
 
   const useSuggestion = useCallback(
@@ -270,17 +271,20 @@ export function BulkAddPanel({
       return next;
     });
     setConflict('');
-    setFormError('');
+    setFormError(null);
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
     setConflict('');
-    setFormError('');
+    setFormError(null);
 
     if (selectedDays.length === 0) {
-      setFormError('Tick at least one business day to save.');
+      setFormError({
+        title: 'Deposits not saved',
+        text: 'Tick at least one business day to save.',
+      });
       return;
     }
 
@@ -331,11 +335,7 @@ export function BulkAddPanel({
         );
         onRefresh();
       } else {
-        setFormError(
-          error instanceof JournalApiError
-            ? error.messages.join(' ')
-            : 'The selected deposits could not be saved. Try again.',
-        );
+        setFormError(saveFailure(error, 'deposits', { isPlural: true }));
       }
     } finally {
       setSaving(false);
@@ -382,8 +382,8 @@ export function BulkAddPanel({
         </Notice>
       )}
       {formError && (
-        <Notice tone="danger" title="Deposits not saved">
-          <p>{formError}</p>
+        <Notice tone="danger" title={formError.title}>
+          <p>{formError.text}</p>
         </Notice>
       )}
 
