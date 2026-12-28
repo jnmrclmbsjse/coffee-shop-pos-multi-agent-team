@@ -104,6 +104,10 @@ const LIMITED: [string, Send][] = [
   ['a staff sign-in', () => auth.staffPasswordLogin(save({}))],
   ['a PIN', () => auth.staffPinLogin(save({}))],
   ['signing out', () => auth.logout()],
+  // The server stores a repeat of these once, without an ID.
+  ['a commission rate', () => compensation.saveStaffCommissionRate('staff-1', save({}))],
+  ['a schedule week', () => scheduling.saveScheduleWeek('2026-12-28', save({}))],
+  ['employment details', () => staff.updateStaffEmployment('staff-1', save({}))],
 ];
 
 const WAITING: [string, Send][] = [
@@ -113,12 +117,18 @@ const WAITING: [string, Send][] = [
   ['a ledger', () => journal.createJournalLedger(save({}))],
   ['a pay entry', () => compensation.createCompensationEntry(save({}))],
   ['a pay adjustment', () => compensation.createCompensationAdjustment(save({}))],
-  ['a commission rate', () => compensation.saveStaffCommissionRate('staff-1', save({}))],
   ['a category', () => catalog.createCategory(save({}))],
   ['a product', () => catalog.createProduct(save({}))],
   ['a staff member', () => staff.createStaffMember(save({}))],
   ['a staff account', () => staff.createStaffAccount('staff-1', save({}))],
-  ['a schedule week', () => scheduling.saveScheduleWeek('2026-12-28', save({}))],
+  [
+    'a new employment type',
+    () =>
+      staff.updateStaffEmployment(
+        'staff-1',
+        save({ employmentTypeEffectiveDate: '2026-12-28' }),
+      ),
+  ],
   ['cancelling an Advance', () => compensation.deleteCompensationAdjustment('advance-1')],
   ['a stock category', () => inventory.createStockCategory(save({}))],
   ['a stock item', () => inventory.createInventoryItem(save({}))],
