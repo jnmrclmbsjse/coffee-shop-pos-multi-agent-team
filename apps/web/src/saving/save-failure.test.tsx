@@ -321,7 +321,7 @@ describe('a save that may be stored', () => {
     );
     await pass(0);
   }
-  const AGAIN = 'Your changes are still here. Save again: nothing is saved twice.';
+  const AGAIN = /Save again.*: nothing is saved twice\./;
 
   it.each([
     ['TheSchedule', 'that this week was saved.', async () => {
@@ -338,7 +338,7 @@ describe('a save that may be stored', () => {
       type(/^Contact number/, '0917');
       await press(/^Save/);
     }],
-    ['ACommissionRate', 'that the commission rate was saved.', async () => {
+    ['ACommissionRate', 'that the rate from .* was saved.', async () => {
       await openEmployment();
       type(/^Rate/, '20');
       await press('Add rate');

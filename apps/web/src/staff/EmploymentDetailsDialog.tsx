@@ -9,7 +9,7 @@ import {
 } from '@coffee-shop/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { shopDate } from '../reporting/format';
-import { deleteFailure, saveFailure } from '../saving/save-failure';
+import { deleteFailure, isRefusal, saveFailure } from '../saving/save-failure';
 import { currencyToCents, formatCommissionRate } from '../compensation/money';
 import {
   deleteStaffCommissionRate,
@@ -158,6 +158,13 @@ export function EmploymentDetailsDialog({
     new Set(),
   );
   const [rates, setRates] = useState<StaffCommissionRate[]>([]);
+  /** Start dates of saves without a clear answer, until the list is read. */
+  const [ratesInDoubt, setRatesInDoubt] = useState<string[]>([]);
+  /** Why there is no list. Empty when `rates` is what the server has. */
+  const [ratesError, setRatesError] = useState('');
+  const [readingRates, setReadingRates] = useState(false);
+  /** A save of the type had no answer, so `details` can have an old type. */
+  const [typeInDoubt, setTypeInDoubt] = useState(false);
   const [rateDate, setRateDate] = useState(shopDate());
   const [rateAmount, setRateAmount] = useState('');
   const [error, setError] = useState('');
@@ -251,6 +258,10 @@ export function EmploymentDetailsDialog({
     setError('');
   }
 
+  const showsTypeDate =
+    details !== null &&
+    (typeInDoubt || draft.employmentType !== (details.employmentType ?? ''));
+
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!details || saving) return;
@@ -275,16 +286,30 @@ export function EmploymentDetailsDialog({
       ] as const)
         input[key] = draft[key] || null;
       input.employmentType = draft.employmentType || null;
-      if (draft.employmentType !== (details.employmentType ?? ''))
+      const setsType = draft.employmentType !== '' && showsTypeDate;
+      if (setsType)
         input.employmentTypeEffectiveDate =
           draft.employmentTypeEffectiveDate || shopDate();
       // The server erases a number that is sent empty, so only Remove does that.
       for (const key of changing) if (ids[key]?.trim()) input[key] = ids[key];
       for (const key of removingIds) input[key] = null;
       isRepeatSafe = input.employmentTypeEffectiveDate === undefined;
-      await updateStaffEmployment(member.id, input);
+      let stored: StaffEmploymentDetails;
+      try {
+        stored = await updateStaffEmployment(member.id, input);
+      } catch (problem) {
+        if (setsType && !isRefusal(problem)) setTypeInDoubt(true);
+        throw problem;
+      }
       // The type is stored now, so a repeat does not change it again.
       isRepeatSafe = true;
+      setTypeInDoubt(false);
+      // The next save compares with this. The fields are not saved yet.
+      setDetails({ ...stored, customFields: details.customFields });
+      setIds(EMPTY_IDS);
+      setRevealed(false);
+      setChanging(new Set());
+      setRemovingIds(new Set());
       await saveStaffCustomFieldValues(
         member.id,
         details.customFields.map((field) => ({
@@ -317,7 +342,7 @@ export function EmploymentDetailsDialog({
 
   async function addRate(event: FormEvent) {
     event.preventDefault();
-    if (addingRate) return;
+    if (addingRate || readingRates) return;
     const parsed = currencyToCents(rateAmount, 'Rate');
     const refused = {
       date: rateDate ? undefined : 'Choose a start date.',
@@ -334,6 +359,14 @@ export function EmploymentDetailsDialog({
         effectiveFrom: rateDate,
         ratePerBandCents: parsed.cents!,
       });
+      setRateAmount('');
+      // The server has one rate for each date, so this one is clear now.
+      const inDoubt = ratesInDoubt.filter((date) => date !== rateDate);
+      setRatesInDoubt(inDoubt);
+      if (inDoubt.length > 0 || ratesError) {
+        await readRates(`The rate from ${formatDate(rateDate)} is saved. `);
+        return;
+      }
       setRates((current) =>
         [
           ...current.filter(
@@ -342,16 +375,29 @@ export function EmploymentDetailsDialog({
           saved,
         ].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom)),
       );
-      setRateAmount('');
     } catch (caught) {
-      setRateErrors({
-        amount: saveFailure(caught, 'commission rate', {
-          refused: 'The commission rate could not be saved.',
-          isRepeatSafe: true,
-        }).text,
-      });
+      if (isRefusal(caught)) {
+        setRateErrors({ amount: 'The commission rate could not be saved.' });
+        if (ratesInDoubt.length > 0) await readRates();
+      } else {
+        setRatesInDoubt((dates) => [...new Set([...dates, rateDate])]);
+      }
     } finally {
       setAddingRate(false);
+    }
+  }
+
+  /** Only this list can show whether a save without an answer was stored. */
+  async function readRates(saved = '') {
+    setReadingRates(true);
+    try {
+      setRates(await listStaffCommissionRates(member.id));
+      setRatesError('');
+      setRatesInDoubt([]);
+    } catch {
+      setRatesError(`${saved}The rates could not be loaded.`);
+    } finally {
+      setReadingRates(false);
     }
   }
 
@@ -491,7 +537,7 @@ export function EmploymentDetailsDialog({
                 EMPLOYMENT_TYPE_LABELS[type],
               ]),
             )}
-            {draft.employmentType !== (details.employmentType ?? '') &&
+            {showsTypeDate &&
               textField('employmentTypeEffectiveDate', 'Type change date')}
             {textField('startDate', 'Start date')}
             {textField('trainingEndDate', 'End of training')}
@@ -592,48 +638,71 @@ export function EmploymentDetailsDialog({
       <section className="employment-section">
         <h3>Personal commission</h3>
         <p>
-          Current rate:{' '}
-          {currentRate
-            ? `${formatCommissionRate(currentRate.ratePerBandCents)} per ₱1,000`
-            : 'No personal rate'}
-          . Rates are saved on their own.
+          {!ratesError &&
+            `Current rate: ${
+              currentRate
+                ? `${formatCommissionRate(currentRate.ratePerBandCents)} per ₱1,000`
+                : 'No personal rate'
+            }. `}
+          Rates are saved on their own.
         </p>
-        <DataTable
-          label="Personal commission rates"
-          rows={rates}
-          rowKey={(rate) => rate.id}
-          columns={[
-            {
-              key: 'date',
-              heading: 'Start date',
-              cell: (rate) => formatDate(rate.effectiveFrom),
-            },
-            {
-              key: 'rate',
-              heading: 'Rate',
-              numeric: true,
-              cell: (rate) =>
-                `${formatCommissionRate(rate.ratePerBandCents)} per ₱1,000`,
-            },
-            {
-              key: 'actions',
-              heading: <span className="sr-only">Actions</span>,
-              cell: (rate) => (
-                <div className="ui-row-actions">
-                  <Button
-                    aria-label={`Remove the rate from ${formatDate(rate.effectiveFrom)}`}
-                    onClick={() => {
-                      setRemoveError('');
-                      setRateToRemove(rate);
-                    }}
-                  >
-                    Remove
-                  </Button>
-                </div>
-              ),
-            },
-          ]}
-        />
+        {ratesInDoubt.length > 0 && (
+          <Notice tone="danger" title="Commission rate not confirmed">
+            <p>
+              We could not confirm that the rate from{' '}
+              {ratesInDoubt.map(formatDate).join(' or ')} was saved. It may
+              already be saved. Save again with the same start date: nothing is
+              saved twice.
+            </p>
+          </Notice>
+        )}
+        {ratesError ? (
+          <Notice tone="danger" title={ratesError}>
+            <div>
+              <Button busy={readingRates} onClick={() => void readRates()}>
+                Try again
+              </Button>
+            </div>
+          </Notice>
+        ) : (
+          <DataTable
+            label="Personal commission rates"
+            rows={rates}
+            rowKey={(rate) => rate.id}
+            columns={[
+              {
+                key: 'date',
+                heading: 'Start date',
+                cell: (rate) => formatDate(rate.effectiveFrom),
+              },
+              {
+                key: 'rate',
+                heading: 'Rate',
+                numeric: true,
+                cell: (rate) =>
+                  `${formatCommissionRate(rate.ratePerBandCents)} per ₱1,000`,
+              },
+              {
+                key: 'actions',
+                heading: <span className="sr-only">Actions</span>,
+                cell: (rate) => (
+                  <div className="ui-row-actions">
+                    <Button
+                      aria-label={`Remove the rate from ${formatDate(rate.effectiveFrom)}`}
+                      busy={addingRate || readingRates}
+                      onClick={() => {
+                        setRemoveError('');
+                        setRateToRemove(rate);
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                ),
+              },
+            ]}
+          />
+        )}
         <form className="employment-rate-form" noValidate onSubmit={addRate}>
           <Field
             id="employment-rateDate"

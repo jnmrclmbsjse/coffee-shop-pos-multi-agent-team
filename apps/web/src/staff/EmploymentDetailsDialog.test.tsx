@@ -3,9 +3,10 @@ import {
   type StaffEmploymentDetails,
   type StaffMember,
 } from '@coffee-shop/shared';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CompensationApiError } from '../compensation/api';
 import { EmploymentDetailsDialog } from './EmploymentDetailsDialog';
 
 const api = vi.hoisted(() => ({
@@ -15,6 +16,7 @@ const api = vi.hoisted(() => ({
   saveFields: vi.fn(),
   rates: vi.fn(),
   deleteRate: vi.fn(),
+  saveRate: vi.fn(),
 }));
 
 vi.mock('./api', async (importOriginal) => ({
@@ -28,6 +30,7 @@ vi.mock('../compensation/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../compensation/api')>()),
   listStaffCommissionRates: api.rates,
   deleteStaffCommissionRate: api.deleteRate,
+  saveStaffCommissionRate: api.saveRate,
 }));
 
 const member: StaffMember = {
@@ -73,6 +76,9 @@ describe('EmploymentDetailsDialog', () => {
     vi.clearAllMocks();
     api.get.mockResolvedValue(details);
     api.rates.mockResolvedValue([]);
+    api.save.mockReset().mockResolvedValue(details);
+    api.saveFields.mockReset().mockResolvedValue(undefined);
+    api.saveRate.mockReset();
     api.reveal.mockResolvedValue({
       sssNumber: '1234567890',
       philhealthNumber: null,
@@ -128,10 +134,10 @@ describe('EmploymentDetailsDialog', () => {
       const save = await openWindow();
       await press('Change SSS number');
       if (typed) await userEvent.type(screen.getByLabelText('SSS number'), typed);
-      expect(await save()).not.toHaveProperty('sssNumber');
       expect(
         screen.getByText('Leave empty to keep the number ending in 7890.'),
       ).toBeInTheDocument();
+      expect(await save()).not.toHaveProperty('sssNumber');
     });
 
     it('GovernmentId_ShownThenEmptied_IsKept', async () => {
@@ -220,6 +226,186 @@ describe('EmploymentDetailsDialog', () => {
 
     await userEvent.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  const lost = new TypeError('Failed to fetch');
+  const press = (name: string) =>
+    userEvent.click(screen.getByRole('button', { name }));
+
+  describe('an employment type that is changed twice', () => {
+    async function openAndChooseTrainee() {
+      const onSaved = vi.fn();
+      render(
+        <EmploymentDetailsDialog member={member} onClose={vi.fn()} onSaved={onSaved} />,
+      );
+      await screen.findByDisplayValue('•••• 7890');
+      choose(EmploymentType.TRAINEE);
+      return onSaved;
+    }
+    const choose = (type: EmploymentType) =>
+      fireEvent.change(screen.getByLabelText('Employment type'), {
+        target: { value: type },
+      });
+    const sentTypes = () =>
+      api.save.mock.calls.map(([, input]) => [
+        input.employmentType,
+        Boolean(input.employmentTypeEffectiveDate),
+      ]);
+
+    it('EmploymentType_SetBackAfterItWasStored_IsAChangeWithItsOwnDate', async () => {
+      const history = {
+        id: 'change-1',
+        employmentType: EmploymentType.TRAINEE,
+        effectiveDate: '2026-10-05',
+        changedAt: '2026-10-05T00:00:00.000Z',
+        changedBy: { id: 'admin', username: 'admin', displayName: 'Ana' },
+      };
+      api.save.mockResolvedValueOnce({
+        ...details,
+        employmentType: EmploymentType.TRAINEE,
+        typeHistory: [history],
+      });
+      api.saveFields.mockRejectedValueOnce(lost);
+      const onSaved = await openAndChooseTrainee();
+      await press('Save employment details');
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Save again: nothing is saved twice.',
+      );
+      expect(screen.getByText(/Trainee · by Ana/)).toBeInTheDocument();
+      expect(screen.queryByLabelText('Type change date')).toBeNull();
+
+      choose(EmploymentType.REGULAR);
+      expect(screen.getByLabelText('Type change date')).toBeInTheDocument();
+      await press('Save employment details');
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(sentTypes()).toEqual([
+        [EmploymentType.TRAINEE, true],
+        [EmploymentType.REGULAR, true],
+      ]);
+    });
+
+    it('EmploymentType_SetBackAfterNoAnswer_IsSentAsAChange', async () => {
+      api.save.mockRejectedValue(lost);
+      await openAndChooseTrainee();
+      await press('Save employment details');
+      await screen.findByRole('alert');
+      expect(screen.getByText('No type changes recorded.')).toBeInTheDocument();
+      choose(EmploymentType.REGULAR);
+      expect(screen.getByLabelText('Type change date')).toBeInTheDocument();
+      await press('Save employment details');
+      await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
+      expect(sentTypes()[1]).toEqual([EmploymentType.REGULAR, true]);
+      expect(await screen.findByRole('alert')).not.toHaveTextContent('saved twice');
+    });
+
+    it('GovernmentId_StoredBeforeTheFieldsFailed_ShowsTheStoredNumber', async () => {
+      api.save.mockResolvedValueOnce({
+        ...details,
+        governmentIds: { ...details.governmentIds, sssNumber: { isSet: false, last4: null } },
+      });
+      api.saveFields.mockRejectedValueOnce(lost);
+      render(
+        <EmploymentDetailsDialog member={member} onClose={vi.fn()} onSaved={vi.fn()} />,
+      );
+      await screen.findByDisplayValue('•••• 7890');
+      await press('Change SSS number');
+      await press('Remove SSS number');
+      await press('Save employment details');
+      await screen.findByRole('alert');
+      expect(screen.getByLabelText('SSS number')).toHaveValue('');
+      expect(screen.queryByText('This number is removed when you save.')).toBeNull();
+    });
+  });
+
+  describe('a commission rate whose answer is lost', () => {
+    const rate = (effectiveFrom: string, ratePerBandCents: number) => ({
+      id: `rate-${effectiveFrom}`,
+      staffMemberId: member.id,
+      effectiveFrom,
+      ratePerBandCents,
+    });
+    const march = rate('2026-03-01', 2_000);
+    const april = rate('2026-04-01', 2_500);
+    const NOT_CONFIRMED =
+      'We could not confirm that the rate from 1 Mar 2026 was saved.';
+    const form = () =>
+      within(document.querySelector<HTMLElement>('.employment-rate-form')!);
+    const setDate = (value: string) =>
+      fireEvent.change(form().getByLabelText('Start date'), { target: { value } });
+    const add = async (date: string, amount: string) => {
+      setDate(date);
+      fireEvent.change(form().getByLabelText(/^Rate/), { target: { value: amount } });
+      await press('Add rate');
+    };
+    const table = () => screen.queryByRole('table', { name: 'Personal commission rates' });
+
+    async function loseMarch() {
+      render(
+        <EmploymentDetailsDialog member={member} onClose={vi.fn()} onSaved={vi.fn()} />,
+      );
+      await screen.findByDisplayValue('•••• 7890');
+      api.saveRate.mockRejectedValueOnce(lost);
+      await add('2026-03-01', '20');
+      expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+      expect(api.rates).toHaveBeenCalledTimes(1);
+    }
+
+    it('Rate_OnAnotherDateAfterwards_ReadsTheListOfTheServer', async () => {
+      await loseMarch();
+      setDate('2026-04-01');
+      expect(screen.getByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+
+      api.saveRate.mockResolvedValueOnce(april);
+      let answer!: (rates: unknown[]) => void;
+      api.rates.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      await add('2026-04-01', '25');
+      await waitFor(() => expect(api.rates).toHaveBeenCalledTimes(2));
+      expect(screen.getByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+
+      await act(async () => answer([march, april]));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(table()).toHaveTextContent('1 Mar 2026');
+      expect(table()).toHaveTextContent('1 Apr 2026');
+    });
+
+    it('Rates_ThatCannotBeRead_AreAFailureAndNotAnEmptyList', async () => {
+      await loseMarch();
+      api.saveRate.mockResolvedValueOnce(april);
+      api.rates.mockRejectedValueOnce(lost);
+      await add('2026-04-01', '25');
+      expect(
+        await screen.findByText(
+          'The rate from 1 Apr 2026 is saved. The rates could not be loaded.',
+        ),
+      ).toBeVisible();
+      expect(screen.getByText(new RegExp(NOT_CONFIRMED))).toBeVisible();
+      expect(table()).toBeNull();
+      expect(screen.queryByText(/No personal rate/)).toBeNull();
+
+      api.rates.mockResolvedValueOnce([april]);
+      await press('Try again');
+      expect(await screen.findByText('1 Apr 2026')).toBeVisible();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(table()).not.toHaveTextContent('1 Mar 2026');
+    });
+
+    it('Rate_SavedAgainOnItsDate_IsClear', async () => {
+      await loseMarch();
+      api.saveRate.mockResolvedValueOnce(march);
+      await press('Add rate');
+      await waitFor(() => expect(table()).toHaveTextContent('1 Mar 2026'));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('Rate_RefusedAfterwards_KeepsTheDoubtUntilTheListIsRead', async () => {
+      await loseMarch();
+      api.saveRate.mockRejectedValueOnce(new CompensationApiError(400, ['No.']));
+      api.rates.mockRejectedValueOnce(lost);
+      await add('2026-04-01', '25');
+      expect(await screen.findByText('The rates could not be loaded.')).toBeVisible();
+      expect(screen.getByText(new RegExp(NOT_CONFIRMED))).toBeVisible();
+      expect(screen.queryByText(/is saved\./)).toBeNull();
+    });
   });
 
   it('CommissionRate_WhenRemoved_AsksInAWindow', async () => {
