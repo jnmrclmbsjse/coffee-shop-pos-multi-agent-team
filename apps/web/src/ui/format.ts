@@ -62,17 +62,18 @@ export function formatDay(isoDate: string): string {
   return `${part('weekday')} ${part('day')} ${part('month')}`;
 }
 
+/** `7:10 PM` in shop time, where the day is already on the screen. */
+export function formatTime(timestamp: string): string {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return timestamp;
+  const part = parts(date, { hour: 'numeric', minute: '2-digit', hour12: true });
+  return `${part('hour')}:${part('minute')} ${part('dayPeriod').toUpperCase()}`;
+}
+
 /** `27 Dec 2026, 7:10 PM` in shop time. */
 export function formatDateTime(timestamp: string): string {
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return timestamp;
-  const part = parts(date, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  });
-  return `${part('day')} ${part('month')} ${part('year')}, ${part('hour')}:${part('minute')} ${part('dayPeriod').toUpperCase()}`;
+  const part = parts(date, { day: 'numeric', month: 'short', year: 'numeric' });
+  return `${part('day')} ${part('month')} ${part('year')}, ${formatTime(timestamp)}`;
 }

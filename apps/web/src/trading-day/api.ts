@@ -23,14 +23,22 @@ export class TradingDayApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await sessionFetch(path, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...init?.headers,
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+  options?: { handleUnauthorized?: boolean },
+): Promise<T> {
+  const response = await sessionFetch(
+    path,
+    {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...init?.headers,
+      },
     },
-  });
+    options,
+  );
 
   if (!response.ok) {
     let messages = ['The business day request could not be completed. Try again.'];
@@ -65,6 +73,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function getCurrentBusinessDay(): Promise<CurrentOpenBusinessDay> {
   return request('/trading-day/current');
+}
+
+/**
+ * An expired session does not sign the person out here, so a form they are
+ * filling in is not lost. A changed password or PIN still does.
+ */
+export function refreshCurrentBusinessDay(): Promise<CurrentOpenBusinessDay> {
+  return request('/trading-day/current', undefined, {
+    handleUnauthorized: false,
+  });
 }
 
 export function getClosingSummary(): Promise<TradingDayClosingSummary> {

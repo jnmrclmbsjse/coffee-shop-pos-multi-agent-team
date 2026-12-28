@@ -13,6 +13,7 @@ import {
   type SubmittedStockCountLine,
 } from '@coffee-shop/shared';
 import { Button } from '../ui/Button';
+import { Field } from '../ui/Field';
 import { itemSelectLabel } from './count-steps';
 import {
   countWords,
@@ -280,22 +281,29 @@ function GapReasons({
         )}
       </div>
       {isOther && (
-        <div className="cup-gap-words">
-          <label htmlFor={wordsId}>
-            Write a few words (needed for Other)
-            <span className="sr-only"> about {label}</span>
-          </label>
-          <input
-            id={wordsId}
-            type="text"
-            value={answer.words}
-            maxLength={WORDS_MAX_LENGTH}
-            disabled={disabled}
-            onChange={(event) =>
-              onAnswer({ ...answer, words: event.target.value })
-            }
-          />
-        </div>
+        <Field
+          id={wordsId}
+          className="cup-gap-words"
+          label={
+            <>
+              Write a few words (needed for Other)
+              <span className="sr-only"> about {label}</span>
+            </>
+          }
+        >
+          {(control) => (
+            <input
+              {...control}
+              type="text"
+              value={answer.words}
+              maxLength={WORDS_MAX_LENGTH}
+              disabled={disabled}
+              onChange={(event) =>
+                onAnswer({ ...answer, words: event.target.value })
+              }
+            />
+          )}
+        </Field>
       )}
       {answer.reason !== null && (
         <Button

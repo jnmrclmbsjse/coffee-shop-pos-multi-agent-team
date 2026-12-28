@@ -267,6 +267,109 @@ async function hasPageOverflow(page: Page): Promise<boolean> {
   });
 }
 
+// ---- POS text and target sizes ----------------------------------------------
+
+/** Visible text under 14px and controls under 44px, as readable lines. */
+async function tooSmall(area: Locator): Promise<string[]> {
+  return area.evaluate((root) => {
+    const found: string[] = [];
+    const seen = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      // Screen-reader text is a 1px box.
+      return box.width > 1 && box.height > 1 && element.checkVisibility();
+    };
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const parent = walker.currentNode.parentElement!;
+      const text = walker.currentNode.textContent!.trim();
+      if (!text || !seen(parent)) continue;
+      const size = Number.parseFloat(getComputedStyle(parent).fontSize);
+      if (size < 14) found.push(`${size}px text "${text.slice(0, 40)}"`);
+    }
+    for (const control of root.querySelectorAll(
+      'a[href], button, input, select, textarea',
+    )) {
+      if (!seen(control)) continue;
+      const { width, height } = control.getBoundingClientRect();
+      if (Math.min(width, height) < 43.5) {
+        const name = control.textContent || control.getAttribute('name');
+        found.push(`${Math.round(width)}x${Math.round(height)} "${name}"`);
+      }
+    }
+    return found;
+  });
+}
+
+const IPAD_SIZES = [
+  { width: 1180, height: 734 },
+  { width: 820, height: 1106 },
+];
+
+/** Opening, Restock, Deliveries & Wastage and Closing join when they are redesigned. */
+const SIZED_POS_ROUTES = [
+  '/pos/order',
+  '/pos/orders',
+  '/pos/cash',
+  '/pos/open',
+  '/pos/close',
+];
+
+test.describe('POS screens at the iPad size', () => {
+  test('OrderHistory_WhenItCannotLoad_KeepsItsPartsTogether', async ({ page }) => {
+    resetBusinessDayWorld();
+    openDay();
+    await signInAsStaff(page);
+    await page.setViewportSize({ width: 820, height: 1106 });
+    await page.route('**/staff-order-ledger/**', (route) => route.abort());
+    await gotoStaff(page, '/pos/orders');
+    await expect(
+      page.getByText('Order history could not be loaded. Try again.'),
+    ).toBeVisible();
+
+    const heights = await page
+      .locator('.staff-order-filters')
+      .evaluate((element) => ({
+        box: element.getBoundingClientRect().height,
+        content: Array.from(element.children)
+          .filter((child) => !child.matches('.sr-only'))
+          .reduce(
+            (bottom, child) =>
+              Math.max(bottom, child.getBoundingClientRect().bottom),
+            0,
+          ) - element.getBoundingClientRect().top,
+      }));
+    expect(heights.box - heights.content).toBeLessThanOrEqual(24);
+  });
+
+  for (const dayIsOpen of [true, false]) {
+    test(`PosScreens_AtIpadSize_MeetTextAndTargetSizes, day ${
+      dayIsOpen ? 'open' : 'closed'
+    }`, async ({ page }) => {
+      resetBusinessDayWorld();
+      if (dayIsOpen) openDay();
+      await signInAsStaff(page);
+
+      for (const size of IPAD_SIZES) {
+        await page.setViewportSize(size);
+        for (const route of SIZED_POS_ROUTES) {
+          await gotoStaff(page, route);
+          const main = page.locator('#staff-main');
+          await expect(main).toBeVisible();
+          await page.waitForLoadState('networkidle');
+          await expect(main.locator('.staff-inventory-loading')).toHaveCount(0);
+          expect(
+            await tooSmall(main),
+            `${route} at ${size.width}px`,
+          ).toEqual([]);
+          expect(await hasPageOverflow(page), `${route} scrolls sideways`).toBe(
+            false,
+          );
+        }
+      }
+    });
+  }
+});
+
 // ---- staff strip: destination set, order and reachability -------------------
 
 test.describe('staff POS strip — one coherent navigation experience', () => {
@@ -323,7 +426,8 @@ test.describe('staff POS strip — one coherent navigation experience', () => {
       ['Take Order', '/pos/order'],
     ] as const) {
       await staffNavItem(page, label).click();
-      await expect(page).toHaveURL(new RegExp(`${path.replace('/', '\\/')}$`));
+      // Order History adds its business day to the address once it knows it.
+      await expect(page).toHaveURL(new RegExp(`${path}(\\?day=[^&]+)?$`));
       await expect(staffNavItem(page, label)).toHaveAttribute(
         'aria-current',
         'page',
@@ -582,7 +686,8 @@ test.describe('staff POS shell — keyboard and assistive-technology access', ()
     // and reachable as the first stop after the skip link.
     await gotoStaff(page, '/pos');
     await staffNavItem(page, 'Order History').click();
-    await expect(page).toHaveURL(/\/pos\/orders$/);
+    // The page adds its business day to the address as soon as it knows it.
+    await expect(page).toHaveURL(/\/pos\/orders(\?day=[^&]+)?$/);
     await expect(page.locator('main#staff-main')).toBeVisible();
     await expect(staffNav(page)).toHaveCount(1);
   });

@@ -1,0 +1,171 @@
+/*
+ * Charge, completed and void windows. Order History uses the void window too,
+ * on the POS and in the admin, so these rules stand apart from take-order.css.
+ */
+
+.order-window-error,
+.order-window-note {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  color: var(--danger);
+  background: var(--danger-surface);
+  font-size: 14px;
+}
+
+.order-window-note {
+  border-color: var(--border);
+  color: var(--ink-soft);
+  background: var(--surface-subtle);
+}
+
+.order-window-note p {
+  margin: var(--space-1) 0 0;
+}
+
+.void-order-note {
+  margin: 0;
+  font-size: 14px;
+}
+
+.payment-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.payment-panel,
+.payment-change-owed {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.payment-split-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-4);
+}
+
+.payment-split-grid > p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.payment-split-grid > .is-error {
+  color: var(--danger);
+  font-weight: 650;
+}
+
+.payment-summary {
+  margin: 0;
+}
+
+.payment-summary > div,
+.payment-online-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+}
+
+.payment-summary > div {
+  padding: var(--space-2) 0;
+}
+
+.payment-summary > div + div {
+  border-top: 1px solid var(--border);
+}
+
+.payment-summary dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.payment-summary > .is-change {
+  font-size: 22px;
+  font-weight: 650;
+}
+
+.payment-summary > .is-owed,
+.payment-summary > .is-short {
+  color: var(--danger);
+}
+
+.payment-online-summary p {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.payment-change-owed > label {
+  min-height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  cursor: pointer;
+}
+
+.payment-change-owed input[type='checkbox'] {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  flex: none;
+  place-items: center;
+  margin: 0;
+  border: 2px solid var(--muted);
+  border-radius: var(--radius-sm);
+  appearance: none;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.payment-change-owed input[type='checkbox']::before {
+  width: 14px;
+  height: 14px;
+  background: var(--on-accent);
+  clip-path: polygon(14% 47%, 0 62%, 38% 97%, 100% 20%, 85% 7%, 37% 68%);
+  content: '';
+}
+
+.payment-change-owed input[type='checkbox']:checked {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+}
+
+.payment-change-owed input[type='checkbox']:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.payment-change-owed small {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.payment-tip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(140px, 0.6fr);
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) 0 0;
+  border-top: 1px solid var(--border);
+}
+
+.payment-tip h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.payment-tip p {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}

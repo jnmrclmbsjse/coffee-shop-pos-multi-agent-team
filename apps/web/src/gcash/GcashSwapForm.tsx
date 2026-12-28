@@ -30,6 +30,7 @@ import {
 import { useSaveId } from '../inventory/saving';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
+import { MoneyInput } from '../ui/MoneyInput';
 import { formatMoney } from '../ui/format';
 import { ChoiceCards } from './ChoiceCards';
 import { LateButton } from './LateButton';
@@ -153,7 +154,7 @@ export function GcashSwapForm(props: GcashSwapFormProps) {
   return (
     <div className="expense-form">
       <div
-        className={`staff-inventory-message ${done.tone}`}
+        className={`pos-note ${done.tone === 'error' ? 'is-danger' : 'is-success'}`}
         role={done.tone === 'error' ? 'alert' : 'status'}
       >
         <p tabIndex={-1} ref={doneRef}>
@@ -382,7 +383,7 @@ function SwapFields({
   }
 
   const problem = formError && (
-    <p className="staff-inventory-message error" role="alert">
+    <p className="pos-note is-danger" role="alert">
       {formError}
     </p>
   );
@@ -481,11 +482,8 @@ function SwapFields({
         error={errors.amount}
       >
         {(control) => (
-          <input
+          <MoneyInput
             {...control}
-            type="text"
-            inputMode="decimal"
-            autoComplete="off"
             placeholder="0.00"
             value={amount}
             disabled={saving}

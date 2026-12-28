@@ -777,7 +777,8 @@ test('a till signed out by a new password says why, and its order is still there
   await staffSignIn(staffPage, fixture.username, 'live session pass 2');
   await expect(staffPage).toHaveURL(/\/pos(\/order)?$/);
   await staffPage.goto('/pos/order');
-  await staffPage.getByRole('button', { name: 'Resume' }).click();
+  await staffPage.getByRole('button', { name: 'Parked (1)' }).click();
+  await dialog(staffPage).getByRole('button', { name: /^Resume/ }).click();
   await expect(currentOrder.getByRole('article')).toContainText(espresso);
   await staffContext.close();
 });
@@ -830,7 +831,7 @@ test('a cashier chosen by PIN enters the new PIN; the till stays signed in', asy
 
   await choose('3690');
   await expect(dialog(staffPage).getByRole('alert')).toBeVisible();
-  await dialog(staffPage).getByRole('button', { name: 'Close cashier selection' }).click();
+  await dialog(staffPage).getByRole('button', { name: 'Close', exact: true }).click();
   await choose('9630');
   await expect(indicator).toContainText(cashier.member.displayName);
   await staffContext.close();
