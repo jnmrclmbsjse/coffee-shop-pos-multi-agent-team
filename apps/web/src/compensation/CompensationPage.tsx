@@ -12,6 +12,7 @@ import { Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Tabs, useTab } from '../ui/Tabs';
+import { useAddressOpened } from '../ui/use-address-opened';
 import { AdjustmentsView } from './AdjustmentsView';
 import { deleteCompensationEntry, listCompensationEntries } from './api';
 import {
@@ -41,12 +42,13 @@ export function compensationDefaultRange(now = new Date()): {
 
 /**
  * `?from=` and `?to=` hold the dates once they are changed. A link can also open
- * the pay period that holds its `?day=`.
+ * the pay period that holds its `?day=`. `?dates=all` says they were cleared.
  */
 function rangeInAddress(params: URLSearchParams): CompensationDateRange {
   const from = params.get('from');
   const to = params.get('to');
   const day = params.get('day');
+  if (params.get('dates') === 'all') return { from: '', to: '' };
   if (isDate(from) || isDate(to)) {
     return { from: isDate(from) ? from : '', to: isDate(to) ? to : '' };
   }
@@ -61,6 +63,12 @@ export function CompensationPage() {
   ]);
   /** The three tabs share the dates, so the address stays true. */
   const [range, setRange] = useState(() => rangeInAddress(params));
+  /** The tabs copy the dates when they open, so a link opens them again. */
+  const [opened, setOpened] = useState(0);
+  useAddressOpened(() => {
+    setRange(rangeInAddress(params));
+    setOpened((count) => count + 1);
+  });
   const [entries, setEntries] = useState<StaffCompensationEntry[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [staffMemberId, setStaffMemberId] = useState('');
@@ -87,7 +95,12 @@ export function CompensationPage() {
 
   function changeRange(next: CompensationDateRange) {
     setRange({ from: next.from, to: next.to });
-    updateAddress({ day: undefined, from: next.from, to: next.to });
+    updateAddress({
+      day: undefined,
+      dates: next.from || next.to ? undefined : 'all',
+      from: next.from,
+      to: next.to,
+    });
   }
 
   function setFilter(next: CompensationFilter) {
@@ -358,6 +371,7 @@ export function CompensationPage() {
       )}
       {section === 'adjustments' && (
         <AdjustmentsView
+          key={opened}
           staff={staff}
           initialRange={range}
           onRangeChange={changeRange}
@@ -368,6 +382,7 @@ export function CompensationPage() {
       )}
       {section === 'payslips' && (
         <PayslipView
+          key={opened}
           staff={staff}
           initialRange={
             from && to && !datesRefused ? range : compensationDefaultRange()

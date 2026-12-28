@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cents,
@@ -319,6 +319,54 @@ describe('daily inventory report page', () => {
     expect(screen.getByText(/It is not the same as a count of zero/)).toBeInTheDocument();
   });
 
+  it('ReportDay_IsInTheAddressAndFollowsIt', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(dailyReport()));
+    function Address() {
+      return <output>{useLocation().search}</output>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/reports/daily-inventory?date=2026-07-20']}>
+        <Link to="/reports/daily-inventory">Menu</Link>
+        <DailyInventoryReportPage />
+        <Address />
+      </MemoryRouter>,
+    );
+    const day = screen.getByLabelText('Business date');
+    expect(day).toHaveValue('2026-07-20');
+    fireEvent.change(day, { target: { value: '2026-07-21' } });
+    expect(document.querySelector('output')).toHaveTextContent('?date=2026-07-21');
+    fireEvent.click(screen.getByRole('link', { name: 'Menu' }));
+    expect(day).toHaveValue('2026-07-26');
+    await waitFor(() =>
+      expect(String(fetchMock.mock.calls.at(-1)![0])).toContain('2026-07-26'),
+    );
+  });
+
+  it.each([
+    ['nowhere', null, true],
+    ['for an item', 4, false],
+  ])(
+    'RestockCount_WithStorageCounted_SaysWhenItIsTheCounterOnly (%s)',
+    async (_where, storageQuarters, says) => {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse(
+          dailyReport({
+            restock: {
+              ...dailyReport().restock,
+              rows: [restockRow({ storageQuarters })],
+            },
+          }),
+        ),
+      );
+      renderPage();
+      await screen.findByRole('table', { name: /Items below their restock/ });
+      const note = screen.queryByText(
+        /Storage was not counted, so the amounts are the counter only\./,
+      );
+      expect(Boolean(note)).toBe(says);
+    },
+  );
+
   describe('once cups and lids are counted in two places', () => {
     const full = { counterQty: 40, storageQty: 100, totalQty: 140 };
     const half = { counterQty: 30, storageQty: null, totalQty: null };
@@ -404,6 +452,45 @@ describe('daily inventory report page', () => {
         /^Half counted ?Counter not counted · Storage 60$/,
       );
       expect(cell('Variance')).toHaveTextContent(/^Needs counter and storage$/);
+    });
+
+    it('CupReport_WithOnlyTheStartMissing_AsksForAnEarlierFullCount', async () => {
+      const cell = await cellsOf(
+        both({
+          openingCount: half,
+          openingQty: null,
+          startingPoint: null,
+          expectedQty: null,
+          varianceQty: null,
+        }),
+      );
+      expect(cell('Actual closing')).toHaveTextContent(/^120/);
+      expect(cell('Variance')).toHaveTextContent(
+        /^Needs an earlier full count$/,
+      );
+    });
+
+    it('CupReport_OnAStorageDay_ExplainsTheWordsItShows', async () => {
+      const cell = await cellsOf(
+        both({
+          openingCount: null,
+          openingQty: null,
+          startingPoint: null,
+          expectedQty: null,
+          closingCount: null,
+          actualQty: null,
+          varianceQty: null,
+        }),
+      );
+      expect(cell('Opening')).toHaveTextContent(/^Not counted$/);
+      expect(cell('Expected closing')).toHaveTextContent(/^No full count yet$/);
+      expect(cell('Actual closing')).toHaveTextContent(/^Not counted$/);
+      expect(cell('Variance')).toHaveTextContent(/^Needs counter and storage$/);
+      const note = document.querySelector('.report-footnote')!;
+      for (const words of ['Not counted', 'Half counted', 'No full count yet']) {
+        expect(within(note as HTMLElement).getByText(words)).toBeVisible();
+      }
+      expect(note).not.toHaveTextContent('Unavailable');
     });
 
     it('CupReport_BeforeStorageWasCounted_KeepsTheOldWords', async () => {

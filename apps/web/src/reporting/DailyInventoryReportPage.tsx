@@ -4,10 +4,12 @@ import { Link } from 'react-router-dom';
 import { EmptyState } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import { FilterBar, ResultCount } from '../ui/FilterBar';
-import { formatDate } from '../ui/format';
+import { formatDate, isDate } from '../ui/format';
 import { Loading, Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
+import { useAddressOpened } from '../ui/use-address-opened';
+import { useAddress } from '../ui/useAddress';
 import { getDailyInventoryReport } from './api';
 import {
   CountNotesPanel,
@@ -17,8 +19,17 @@ import {
 } from './components';
 import { formatLocation, shopDate } from './format';
 
+function dayInAddress(params: URLSearchParams): string {
+  const date = params.get('date');
+  return isDate(date) ? date : shopDate();
+}
+
 export function DailyInventoryReportPage() {
-  const [requestedDate, setRequestedDate] = useState(() => shopDate());
+  const [params, updateAddress] = useAddress();
+  const [requestedDate, setRequestedDate] = useState(() =>
+    dayInAddress(params),
+  );
+  useAddressOpened(() => setRequestedDate(dayInAddress(params)));
   const [report, setReport] = useState<DailyInventoryReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
@@ -75,7 +86,11 @@ export function DailyInventoryReportPage() {
               {...control}
               type="date"
               value={requestedDate}
-              onChange={(event) => setRequestedDate(event.target.value)}
+              onChange={(event) => {
+                const date = event.target.value;
+                setRequestedDate(date);
+                if (date) updateAddress({ date });
+              }}
             />
           )}
         </Field>

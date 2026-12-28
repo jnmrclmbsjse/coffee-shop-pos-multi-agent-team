@@ -9,7 +9,7 @@ import {
 } from '@coffee-shop/shared';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CompensationPage,
@@ -1994,6 +1994,54 @@ describe('CompensationPage', () => {
     await user.click(screen.getByRole('button', { name: 'Next cutoff' }));
     expect(address).toHaveTextContent('from=2026-08-16&to=2026-08-31');
   });
+
+  it('CompensationDates_WhenCleared_StayClearedAfterAReload', async () => {
+    api.list.mockResolvedValue([entry]);
+    api.adjustList.mockResolvedValue([adjustment]);
+    api.listStaff.mockResolvedValue(staff);
+    let search = '';
+    function Address() {
+      search = useLocation().search;
+      return null;
+    }
+    const open = () =>
+      render(
+        <MemoryRouter initialEntries={[`/compensation${search}`]}>
+          <Link to="/compensation">Menu</Link>
+          <CompensationPage />
+          <Address />
+        </MemoryRouter>,
+      );
+    const user = userEvent.setup();
+    const first = open();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    first.unmount();
+    open();
+    expect(screen.getByLabelText('From')).toHaveValue('');
+    expect(screen.getByLabelText('To')).toHaveValue('');
+
+    // The menu link has no dates, so the page opens as it does the first time.
+    await user.click(screen.getByRole('link', { name: 'Menu' }));
+    expect(screen.getByLabelText('From')).toHaveValue('2026-08-01');
+  });
+
+  it.each(['adjustments', 'payslips'])(
+    'CompensationTab_WhenALinkOpensOtherDates_FollowsThem (%s)',
+    async (tab) => {
+      api.list.mockResolvedValue([entry]);
+      api.adjustList.mockResolvedValue([adjustment]);
+      api.listStaff.mockResolvedValue(staff);
+      render(
+        <MemoryRouter initialEntries={[`/compensation?tab=${tab}`]}>
+          <Link to={`/compensation?tab=${tab}&day=2026-07-20`}>July</Link>
+          <CompensationPage />
+        </MemoryRouter>,
+      );
+      expect(screen.getByLabelText('From')).toHaveValue('2026-08-01');
+      await userEvent.click(screen.getByRole('link', { name: 'July' }));
+      expect(screen.getByLabelText('From')).toHaveValue('2026-07-16');
+    },
+  );
 
   it('Adjustments_AmountComesBeforeItsDescription', async () => {
     renderPage([entry], [adjustment], staff, undefined, '/compensation?tab=adjustments');

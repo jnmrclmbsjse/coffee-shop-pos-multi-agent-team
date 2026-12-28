@@ -608,13 +608,13 @@ export function PayslipView({
                   <tbody>
                     {summary.salaryTotalCents !== 0 && (
                       <tr>
-                        <td>Salary<span>Selected inclusive range</span></td>
+                        <td>Salary<span>For this pay period</span></td>
                         <td>{formatMoney(summary.salaryTotalCents)}</td>
                       </tr>
                     )}
                     {summary.commissionTotalCents !== 0 && (
                       <tr>
-                        <td>Commission<span>Selected inclusive range</span></td>
+                        <td>Commission<span>For this pay period</span></td>
                         <td>{formatMoney(summary.commissionTotalCents)}</td>
                       </tr>
                     )}

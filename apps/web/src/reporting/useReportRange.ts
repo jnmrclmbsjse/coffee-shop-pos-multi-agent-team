@@ -1,10 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { isDate } from '../ui/format';
+import { useAddressOpened } from '../ui/use-address-opened';
 import type { useAddress } from '../ui/useAddress';
 import { rangeError, reportingDefaultRange } from './format';
 
 /** Long enough to type a year without asking for each digit's report. */
 const TYPING_PAUSE_MS = 300;
+
+function rangeInAddress(params: URLSearchParams) {
+  const from = params.get('from');
+  const to = params.get('to');
+  return isDate(from) && isDate(to) && !rangeError(from, to)
+    ? { from, to }
+    : reportingDefaultRange();
+}
 
 /**
  * A report that follows its two dates. It loads when both are valid, and a
@@ -17,14 +26,12 @@ export function useReportRange<Report>(
   load: (from: string, to: string) => Promise<Report>,
   failure: string,
 ) {
-  const [range, setRange] = useState(() => {
-    const from = params.get('from');
-    const to = params.get('to');
-    return isDate(from) && isDate(to) && !rangeError(from, to)
-      ? { from, to }
-      : reportingDefaultRange();
-  });
+  const [range, setRange] = useState(() => rangeInAddress(params));
   const latestRange = useRef(range);
+  useAddressOpened(() => {
+    latestRange.current = rangeInAddress(params);
+    setRange(latestRange.current);
+  });
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

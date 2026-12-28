@@ -119,7 +119,7 @@ export function ReconciliationTable({ rows }: { rows: DailyReconciliation[] }) {
   return (
     <Panel
       title="Daily reconciliation"
-      help="Newest day first. Open Details for tips, cash float, cash in and out, and the reason for a variance. The CSV file starts with the oldest day and does not include the cash float. The reason is as staff entered it at closing. The cash figures reflect current records."
+      help="Newest day first. Open Details for tips, cash float, cash in and out, and the reason for a variance. Cash figures include corrections made while the day was open. The CSV file starts with the oldest day and leaves out the cash float."
     >
       <DataTable
         label="Daily reconciliation"
@@ -401,13 +401,19 @@ function ScopeToggle({
   );
 }
 
-function UnavailableCount({ reason }: { reason: string }) {
+function UnavailableCount({
+  reason,
+  words = 'Unavailable',
+}: {
+  reason: string;
+  words?: string;
+}) {
   return (
     <span
       className="report-unavailable"
-      aria-label={`Unavailable: ${reason}. No count was taken; this is not a count of zero.`}
+      aria-label={`${words}: ${reason}. No count was taken; this is not a count of zero.`}
     >
-      Unavailable
+      {words}
     </span>
   );
 }
@@ -461,6 +467,9 @@ function PackagingCount({
   reason: string;
 }) {
   const isHalf = value === null && count != null && count.totalQty === null;
+  if (countsStorage(row) && !count && value === null) {
+    return <UnavailableCount words="Not counted" reason={reason} />;
+  }
   if (!countsStorage(row) || !count || (!isHalf && count.totalQty !== value)) {
     return <OptionalCount value={value} reason={reason} />;
   }
@@ -511,9 +520,18 @@ function ExpectedClosing({
 
 function PackagingVariance({ row }: { row: PackagingReconciliationRow }) {
   if (row.varianceQty === null) {
-    return countsStorage(row) && row.closingCount ? (
-      <span className="report-unavailable">Needs counter and storage</span>
-    ) : (
+    if (countsStorage(row)) {
+      const onlyStartMissing =
+        row.expectedQty === null && row.closingCount?.totalQty != null;
+      return (
+        <span className="report-unavailable">
+          {onlyStartMissing
+            ? 'Needs an earlier full count'
+            : 'Needs counter and storage'}
+        </span>
+      );
+    }
+    return (
       <UnavailableCount reason="variance cannot be calculated without both opening and closing counts" />
     );
   }
@@ -631,14 +649,19 @@ export function PackagingReconciliationTable({
       />
       {rows.length > 0 && (
         <p className="report-footnote">
-          <strong>Unavailable</strong> means no count was taken. It is not the
-          same as a count of zero. Expected closing and variance are also
-          Unavailable when a required count is missing.
-          {hasStorage && (
+          {hasStorage ? (
             <>
-              {' '}
-              <strong>Half counted</strong> means that only the counter or only
-              the storage was counted.
+              <strong>Not counted</strong> means no count was taken. It is not
+              the same as a count of zero. <strong>Half counted</strong> means
+              that only the counter or only the storage was counted.{' '}
+              <strong>No full count yet</strong> means that no earlier count has
+              both, so Variance cannot be given.
+            </>
+          ) : (
+            <>
+              <strong>Unavailable</strong> means no count was taken. It is not
+              the same as a count of zero. Expected closing and variance are
+              also Unavailable when a required count is missing.
             </>
           )}
         </p>
@@ -839,6 +862,8 @@ export function RestockNeedsPanel({
         <>
           <p className="restock-copy">
             This list uses the {phase} count submitted on {submittedAt}.
+            {!hasStorage &&
+              ' Storage was not counted, so the amounts are the counter only.'}
           </p>
           <p className="restock-copy">
             {showAll

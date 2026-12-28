@@ -8,7 +8,7 @@ import {
 } from '@testing-library/react';
 import { cents, type SalesRangeReport } from '@coffee-shop/shared';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { BrowserRouter, Link, MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExpensesReportPage } from './ExpensesReportPage';
 import { DashboardPage } from './DashboardPage';
@@ -268,7 +268,7 @@ describe('reporting pages', () => {
     ).toHaveTextContent('₱820.00');
     expect(
       screen.getByText(
-        'Newest day first. Open Details for tips, cash float, cash in and out, and the reason for a variance. The CSV file starts with the oldest day and does not include the cash float. The reason is as staff entered it at closing. The cash figures reflect current records.',
+        'Newest day first. Open Details for tips, cash float, cash in and out, and the reason for a variance. Cash figures include corrections made while the day was open. The CSV file starts with the oldest day and leaves out the cash float.',
       ),
     ).toBeInTheDocument();
   });
@@ -585,6 +585,46 @@ describe('reporting pages', () => {
     change('To', '2026-07-26');
     expect(address).toHaveTextContent('?from=2026-07-20&to=2026-07-26');
     await screen.findByRole('table', { name: 'Daily reconciliation' });
+  });
+
+  it('ReportRange_ChangedAfterALinkWasPressed_DoesNotPullBack', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(report));
+    window.history.pushState(null, '', '/reports');
+    render(
+      <BrowserRouter>
+        <ReportsPage />
+      </BrowserRouter>,
+    );
+    // The browser has moved on and this page is still drawn.
+    window.history.pushState(null, '', '/reports/expenses');
+    fireEvent.change(screen.getByLabelText('From'), {
+      target: { value: '2026-06-01' },
+    });
+    expect(window.location.pathname).toBe('/reports/expenses');
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('ReportRange_WhenALinkOpensThisPageAgain_FollowsTheAddress', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(report));
+    render(
+      <MemoryRouter initialEntries={['/reports?from=2026-07-01&to=2026-07-15']}>
+        <Link to="/reports">Menu</Link>
+        <Link to="/reports?from=2026-06-01&to=2026-06-02">June</Link>
+        <ReportsPage />
+      </MemoryRouter>,
+    );
+    const dates = () => [
+      (screen.getByLabelText('From') as HTMLInputElement).value,
+      (screen.getByLabelText('To') as HTMLInputElement).value,
+    ];
+    fireEvent.change(screen.getByLabelText('To'), {
+      target: { value: '2026-07-14' },
+    });
+    expect(dates()).toEqual(['2026-07-01', '2026-07-14']);
+    fireEvent.click(screen.getByRole('link', { name: 'June' }));
+    expect(dates()).toEqual(['2026-06-01', '2026-06-02']);
+    fireEvent.click(screen.getByRole('link', { name: 'Menu' }));
+    expect(dates()).toEqual(['2026-07-13', '2026-07-26']);
   });
 
   it('ReportRange_ForOneDay_NamesTheDayOnce', async () => {
