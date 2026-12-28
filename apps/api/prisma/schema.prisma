@@ -55,6 +55,12 @@ enum Role {
   STAFF
 }
 
+enum StockBaseUnit {
+  PIECE
+  ML
+  G
+}
+
 enum CountMethod {
   QUANTITY
   LEVEL
@@ -97,6 +103,11 @@ enum CompensationAdjustmentKind {
   ADVANCE
   ALLOWANCE
   BONUS
+}
+
+enum DrawerSalaryAnswer {
+  NOT_SALARY
+  KEEP_ADVANCE
 }
 
 enum EmploymentType {
@@ -151,6 +162,7 @@ model User {
   employmentTypeChanges          StaffEmploymentTypeChange[]    @relation("StaffEmploymentTypeChangedBy")
   updatedStaffCustomFieldValues  StaffCustomFieldValue[]        @relation("StaffCustomFieldValueUpdatedBy")
   updatedScheduleWeeks           ScheduleWeek[]                  @relation("ScheduleWeekUpdatedBy")
+  drawerSalaryAnswers DrawerSalaryAnswerRecord[]
 
   @@map("users")
 }
@@ -387,9 +399,27 @@ model StaffCompensationAdjustment {
   location        Location?                  @relation(fields: [locationId], references: [id], onDelete: Restrict)
   createdByUser   User                       @relation("CompensationAdjustmentCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
   updatedByUser   User                       @relation("CompensationAdjustmentUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  // The first entry of the drawer money, never a correction of it (ADR 0034).
+  drawerEntryId          String?       @unique @map("drawer_entry_id") @db.Uuid
+  // The version of that entry that the owner confirmed.
+  drawerConfirmedEntryId String?       @map("drawer_confirmed_entry_id") @db.Uuid
+  drawerEntry            CashMovement? @relation("AdvanceDrawerEntry", fields: [drawerEntryId], references: [id], onDelete: Restrict)
+  drawerConfirmedEntry   CashMovement? @relation("AdvanceConfirmedEntry", fields: [drawerConfirmedEntryId], references: [id], onDelete: Restrict)
 
   @@index([staffMemberId, effectiveDate])
   @@map("staff_compensation_adjustments")
+}
+
+model DrawerSalaryAnswerRecord {
+  cashMovementId   String             @map("cash_movement_id") @db.Uuid
+  answer           DrawerSalaryAnswer
+  answeredByUserId String             @map("answered_by_user_id") @db.Uuid
+  answeredAt       DateTime           @default(now()) @map("answered_at")
+  cashMovement     CashMovement       @relation(fields: [cashMovementId], references: [id], onDelete: Restrict)
+  answeredByUser   User               @relation(fields: [answeredByUserId], references: [id], onDelete: Restrict)
+
+  @@id([cashMovementId, answer])
+  @@map("drawer_salary_answers")
 }
 
 model JournalLedger {
@@ -546,6 +576,16 @@ model InventoryItem {
   critical           Boolean          @default(false)
   reconciled         Boolean          @default(false)
   active             Boolean          @default(true)
+  // Item sizes, in whole base units (ADR 0033). The database checks which
+  // combinations are possible. A how-full item always counts unopened packs and
+  // the open one, so the two switches only matter for a counted item.
+  baseUnit            StockBaseUnit? @map("base_unit")
+  fullSize            Int?           @map("full_size")
+  packName            String?        @map("pack_name")
+  packSize            Int?           @map("pack_size")
+  storageByPack       Boolean        @default(false) @map("storage_by_pack")
+  openOneMeasured     Boolean        @default(false) @map("open_one_measured")
+  buyWhenStorageBelow Int?           @map("buy_when_storage_below")
   createdAt          DateTime         @default(now()) @map("created_at")
   updatedAt          DateTime         @updatedAt @map("updated_at")
   category           StockCategory    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
@@ -586,6 +626,9 @@ model StockCount {
   businessDate             DateTime         @map("business_date") @db.Date
   phase                    StockCountPhase
   recordedAt               DateTime         @default(now()) @map("recorded_at")
+  // Sales and deliveries up to this time are already in the count. A correction
+  // keeps the time of the count it corrects (ADR 0030).
+  cutOffAt                 DateTime         @default(now()) @map("cut_off_at")
   submittedByStaffMemberId String           @map("submitted_by_staff_member_id") @db.Uuid
   submittedByNameSnapshot  String           @map("submitted_by_name_snapshot")
   shiftLeadStaffMemberId   String?          @map("shift_lead_staff_member_id") @db.Uuid
@@ -613,6 +656,23 @@ model StockCountLine {
   inventoryItemId String        @map("inventory_item_id") @db.Uuid
   quantity        Int?
   level           StockLevel?
+  // How full the open one is, for an item counted by number that asks for it.
+  openLevel       StockLevel?   @map("open_level")
+  // Quarters of a unit in storage: 5 is one and a quarter. Null is not counted.
+  storageQuarters Int?          @map("storage_quarters")
+  // How this line was counted, and the sizes of the item at that time. A total of
+  // a past day is read with these, never with the sizes of today. All are null on
+  // a line from before they were saved.
+  storageByPack   Boolean?       @map("storage_by_pack")
+  openOneMeasured Boolean?       @map("open_one_measured")
+  baseUnit        StockBaseUnit? @map("base_unit")
+  fullSize        Int?           @map("full_size")
+  packName        String?        @map("pack_name")
+  packSize        Int?           @map("pack_size")
+  // The exact counter amount behind an accepted suggestion, in 240ths of a base
+  // unit, and the size of a full one at that time.
+  acceptedCounterParts BigInt?   @map("accepted_counter_parts")
+  acceptedFullSize     Int?      @map("accepted_full_size")
   // Note about THIS item during the count — "lid cracked, 3 unusable". Distinct
   // from StockCount.notes, which is about the session as a whole. Immutable for
   // the same reason: a correction is a new count, carrying its own notes.
@@ -634,6 +694,8 @@ model StockMovement {
   inventoryItemId         String        @map("inventory_item_id") @db.Uuid
   type                    MovementType
   quantity                Int
+  // What quantity is in. Null means in the unit of the item, one by one.
+  baseUnit                StockBaseUnit? @map("base_unit")
   recordedByStaffMemberId String?       @map("recorded_by_staff_member_id") @db.Uuid
   recordedByNameSnapshot  String?       @map("recorded_by_name_snapshot")
   reason                  String?
@@ -715,6 +777,9 @@ model CashMovement {
   salaryStaffMember       StaffMember?     @relation("CashMovementSalaryStaff", fields: [salaryStaffMemberId], references: [id], onDelete: Restrict)
   amendsCashMovement      CashMovement?    @relation("CashMovementAmendment", fields: [amendsCashMovementId], references: [id], onDelete: Restrict)
   amendedBy               CashMovement?    @relation("CashMovementAmendment")
+  advance                 StaffCompensationAdjustment?  @relation("AdvanceDrawerEntry")
+  confirmedAdvances       StaffCompensationAdjustment[] @relation("AdvanceConfirmedEntry")
+  drawerSalaryAnswers     DrawerSalaryAnswerRecord[]
 
   @@index([tradingDayId, recordedAt])
   @@map("cash_movements")

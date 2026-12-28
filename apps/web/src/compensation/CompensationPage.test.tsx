@@ -6,6 +6,7 @@ import {
   type StaffCompensationAdjustment,
   type StaffCompensationEntry,
   type StaffMember,
+  type UnconfirmedDrawerSalary,
 } from '@coffee-shop/shared';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -24,6 +25,8 @@ const api = vi.hoisted(() => ({
   adjustRemove: vi.fn(),
   adjustUpdate: vi.fn(),
   create: vi.fn(),
+  drawerConfirm: vi.fn(),
+  drawerList: vi.fn(),
   gross: vi.fn(),
   remove: vi.fn(),
   list: vi.fn(),
@@ -52,6 +55,12 @@ vi.mock('./api', async (importOriginal) => {
     updateCompensationAdjustment: api.adjustUpdate,
   };
 });
+
+vi.mock('../drawer-salary/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../drawer-salary/api')>()),
+  confirmDrawerSalary: api.drawerConfirm,
+  listDrawerSalaries: api.drawerList,
+}));
 
 vi.mock('../staff/api', () => ({ listStaffMembers: api.listStaff }));
 
@@ -272,11 +281,34 @@ describe('compensationDefaultRange', () => {
   });
 });
 
+const drawerSalary: UnconfirmedDrawerSalary = {
+  status: 'UNCONFIRMED',
+  id: 'drawer-1',
+  businessDate: '2026-08-14',
+  dayIsOpen: false,
+  amountCents: cents(50_000),
+  description: '',
+  recordedByName: null,
+  staffMemberId: 'staff-1',
+  staffMemberName: 'Mara Santos',
+  staffMemberIsActive: true,
+  nearbyAdvances: [],
+};
+
+/** The window ignores its main button for the first half second. */
+async function confirmInWindow(user: ReturnType<typeof userEvent.setup>) {
+  vi.advanceTimersByTime(500);
+  await user.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm' }),
+  );
+}
+
 describe('CompensationPage', () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-08-15T04:00:00.000Z'));
     Object.values(api).forEach((mock) => mock.mockReset());
+    api.drawerList.mockResolvedValue([]);
     image.toPng.mockReset();
     image.toPng.mockResolvedValue('data:image/png;base64,payslip');
   });
@@ -1674,5 +1706,147 @@ describe('CompensationPage', () => {
     expect(await screen.findByText('Access denied')).toBeInTheDocument();
     expect(screen.getByText('You do not have permission to view staff compensation adjustments.')).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: /Compensation adjustments/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the pay lists and the drawer list in step', async () => {
+    api.drawerList.mockResolvedValue([drawerSalary]);
+    api.payslip.mockResolvedValue({ netPayableCents: cents(100_000) });
+    renderPage([entry], []);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Adjustments' }));
+    await screen.findByRole('option', { name: 'Mara Santos' });
+    await user.selectOptions(screen.getByLabelText('Staff member'), 'staff-1');
+    await user.click(screen.getByRole('button', { name: 'Next cutoff' }));
+    await user.click(
+      await screen.findByRole('button', { name: /^Confirm ₱500\.00/ }),
+    );
+
+    const advance = {
+      ...adjustment,
+      kind: CompensationAdjustmentKind.ADVANCE,
+      description: 'From the drawer, 14 Aug',
+    };
+    api.drawerConfirm.mockResolvedValue({ id: advance.id });
+    api.drawerList.mockResolvedValue([]);
+    api.adjustList.mockResolvedValue([advance]);
+    await confirmInWindow(user);
+    const remove = await screen.findByRole('button', {
+      name: /Delete From the drawer, 14 Aug/,
+    });
+    expect(screen.getByLabelText('Staff member')).toHaveValue('staff-1');
+    expect(screen.getByLabelText('From')).toHaveValue('2026-08-16');
+
+    const loads = api.drawerList.mock.calls.length;
+    api.adjustRemove.mockResolvedValue(undefined);
+    await user.click(remove);
+    await user.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    await waitFor(() =>
+      expect(api.drawerList.mock.calls.length).toBeGreaterThan(loads),
+    );
+  });
+
+  it('generates the open payslip again after Confirm, for the same person and dates', async () => {
+    api.drawerList.mockResolvedValue([
+      { ...drawerSalary, staffMemberId: 'staff-2', staffMemberName: 'Omar Diaz' },
+    ]);
+    const omarPayslip = {
+      ...payslip,
+      staffMember: { id: 'staff-2', displayName: 'Omar Diaz' },
+    };
+    api.payslip.mockResolvedValue(omarPayslip);
+    renderPage([{ ...entry, staffMemberId: 'staff-2' }], []);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Payslips' }));
+    await screen.findByRole('option', { name: /^Omar Diaz/ });
+    await user.selectOptions(screen.getByLabelText(/^Staff member/), 'staff-2');
+    await user.click(screen.getByRole('button', { name: 'Previous cutoff' }));
+    await user.click(screen.getByRole('button', { name: 'Generate payslip' }));
+    await screen.findByRole('button', { name: 'Download PNG' });
+
+    api.drawerConfirm.mockResolvedValue({ id: 'advance-1' });
+    api.drawerList.mockResolvedValue([]);
+    api.payslip.mockClear();
+    api.payslip.mockResolvedValue({
+      ...omarPayslip,
+      netPayableCents: cents(4_321),
+    });
+    await user.click(screen.getByRole('button', { name: /^Confirm ₱500\.00/ }));
+    await confirmInWindow(user);
+
+    expect(await screen.findByText('₱43.21')).toBeVisible();
+    expect(api.payslip.mock.calls).toContainEqual([
+      { staffMemberId: 'staff-2', from: '2026-07-16', to: '2026-07-31' },
+    ]);
+    expect(screen.getByLabelText(/^Staff member/)).toHaveValue('staff-2');
+    expect(screen.getByLabelText('Start date')).toHaveValue('2026-07-16');
+    expect(screen.getByLabelText('End date')).toHaveValue('2026-07-31');
+  });
+
+  it('does not make a payslip after Confirm when none is open', async () => {
+    api.drawerList.mockResolvedValue([drawerSalary]);
+    api.payslip.mockResolvedValue(payslip);
+    renderPage([entry], []);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Payslips' }));
+    api.drawerConfirm.mockResolvedValue({ id: 'advance-1' });
+    await user.click(
+      await screen.findByRole('button', { name: /^Confirm ₱500\.00/ }),
+    );
+    api.drawerList.mockResolvedValue([]);
+    await confirmInWindow(user);
+    await screen.findByText(/counts as already paid/);
+    expect(screen.queryByRole('button', { name: 'Download PNG' })).toBeNull();
+  });
+
+  it('says on the payslip, but not in its picture, what is not confirmed', async () => {
+    api.drawerList.mockResolvedValue([
+      drawerSalary,
+      { ...drawerSalary, id: 'drawer-2', businessDate: '2026-09-01' },
+      {
+        ...drawerSalary,
+        id: 'drawer-3',
+        staffMemberId: 'staff-2',
+        staffMemberName: 'Omar Diaz',
+      },
+    ]);
+    api.payslip.mockResolvedValue(payslip);
+    renderPage([entry], []);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Payslips' }));
+    await screen.findByRole('option', { name: 'Mara Santos' });
+    await user.click(screen.getByRole('button', { name: 'Generate payslip' }));
+
+    const note = await screen.findByText(
+      '₱500.00 taken from the drawer is not confirmed for Mara Santos.',
+    );
+    const download = screen.getByRole('button', { name: 'Download PNG' });
+    const picture = document.getElementById('payslip-capture-node')!;
+    expect(picture).toContainElement(download);
+    expect(picture).not.toContainElement(note);
+    expect(
+      note.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('says on the payslip, but not in its picture, that the drawer was not checked', async () => {
+    api.drawerList.mockRejectedValue(new TypeError('Failed to fetch'));
+    api.payslip.mockResolvedValue(payslip);
+    renderPage([entry], []);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Payslips' }));
+    await screen.findByRole('option', { name: 'Mara Santos' });
+    await user.click(screen.getByRole('button', { name: 'Generate payslip' }));
+
+    const note = await screen.findByText(
+      'Could not check the drawer for Mara Santos.',
+    );
+    expect(
+      document.getElementById('payslip-capture-node'),
+    ).not.toContainElement(note);
+
+    api.drawerList.mockResolvedValue([]);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(note).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'Compensation' })).toHaveFocus();
   });
 });

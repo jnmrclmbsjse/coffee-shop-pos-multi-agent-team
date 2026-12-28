@@ -72,7 +72,6 @@ const STAFF_DESTINATIONS = [
  */
 const REQUIRES_OPEN_DAY = new Set<string>([
   'Opening',
-  'Restock',
   'Deliveries & Wastage',
   'Cash & Expenses',
   'Closing',

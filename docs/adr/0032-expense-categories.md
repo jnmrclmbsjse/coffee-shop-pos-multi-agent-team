@@ -67,9 +67,9 @@ typed any.
 
 ### Salary links to a person
 
-`salary_staff_member_id` is a real link, with a copy of the name. Pay does not
-change: nothing in Compensation reads it yet. Rent is an ordinary category without
-a link to the Journal.
+`salary_staff_member_id` is a real link, with a copy of the name. The entry alone
+does not change pay: the owner confirms it first (ADR 0034). Rent is an ordinary
+category without a link to the Journal.
 
 ### A page from before the release
 

@@ -1,5 +1,7 @@
 import 'reflect-metadata';
+import { ForbiddenException, type ExecutionContext } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { Reflector } from '@nestjs/core';
 import { Role } from '@coffee-shop/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ROLES_KEY } from '../auth/roles.decorator';
@@ -52,5 +54,18 @@ describe('staff inventory operation controllers', () => {
     expect(
       Object.getOwnPropertyNames(StockMovementsController.prototype),
     ).not.toEqual(expect.arrayContaining(['update', 'remove']));
+  });
+
+  it('refuses staff on the history of deliveries, and lets the owner in', () => {
+    const guard = new RolesGuard(new Reflector());
+    const as = (role: Role) =>
+      ({
+        getHandler: () => StockMovementsController.prototype.history,
+        getClass: () => StockMovementsController,
+        switchToHttp: () => ({ getRequest: () => ({ user: { role } }) }),
+      }) as unknown as ExecutionContext;
+
+    expect(() => guard.canActivate(as(Role.STAFF))).toThrow(ForbiddenException);
+    expect(guard.canActivate(as(Role.ADMIN))).toBe(true);
   });
 });
