@@ -344,6 +344,23 @@ describe.each([
     expect(saves[1]!.inventoryItemId).toBe('cold');
   });
 
+  it('adds the unit when the category is the same too', async () => {
+    items = [
+      item('beans-bag', 'Beans', 'Coffee', { unit: 'bag' }),
+      item('beans-box', 'Beans', 'Coffee', { unit: 'box' }),
+    ];
+    const user = await open();
+    await user.click(field());
+    expect(
+      screen
+        .getAllByRole('option')
+        .filter((row) => row.closest('[role="listbox"]'))
+        .map((row) => row.textContent),
+    ).toEqual(['BeansCoffee · bag', 'BeansCoffee · box']);
+    await user.click(screen.getByRole('option', { name: /box$/ }));
+    expect(field()).toHaveValue('Beans (Coffee, box)');
+  });
+
   it('does not offer an item that is switched off, and recovers when it was just switched off', async () => {
     if (isOwner) {
       items = ITEMS.map((one) => (one === milk ? { ...one, active: false } : one));

@@ -225,7 +225,7 @@ export function SearchSelect({
     } else if (event.key === 'Tab') {
       if (marked) take(marked);
     } else if (event.key === 'Escape' && open) {
-      event.stopPropagation();
+      // The window around it waits: see Dialog.
       setState('closed');
     }
   }
