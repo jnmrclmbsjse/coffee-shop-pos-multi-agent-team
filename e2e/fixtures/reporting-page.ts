@@ -2,8 +2,8 @@ import type { Page } from '@playwright/test';
 
 /**
  * Every daily reconciliation row on screen with the fields from its details:
- * date, status, cash sales, online sales, gross, tips, cash float, cash in,
- * cash out, cash expenses, outstanding change, expected cash, actual cash,
+ * date, status, cash sales, online sales, gross, tips, cash float, cash
+ * added, cash taken, cash expenses, outstanding change, expected cash, actual cash,
  * variance, variance reason. The details are closed again afterwards.
  */
 export async function reconciliationRows(page: Page): Promise<string[][]> {
@@ -30,8 +30,8 @@ export async function reconciliationRows(page: Page): Promise<string[][]> {
         ...cells.slice(0, 5),
         fact('Tips'),
         fact('Cash float'),
-        fact('Cash in'),
-        fact('Cash out'),
+        fact('Cash added to drawer'),
+        fact('Cash taken from drawer'),
         fact('Cash expenses'),
         fact('Outstanding change'),
         ...cells.slice(5, 8),
