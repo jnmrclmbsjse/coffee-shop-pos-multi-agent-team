@@ -5,12 +5,18 @@ import {
 } from '@coffee-shop/shared';
 import { useRef, useState, type FormEvent } from 'react';
 import { shopDate } from '../reporting/format';
-import { saveFailure, type SaveFailure } from '../saving/save-failure';
+import {
+  isRefusal,
+  newEntryFailure,
+  saveFailure,
+  type SaveFailure,
+} from '../saving/save-failure';
 import { AmountInput } from '../ui/AmountInput';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { ErrorSummary } from '../ui/ErrorSummary';
 import { Field } from '../ui/Field';
+import { formatDate } from '../ui/format';
 import { Notice } from '../ui/Notice';
 import { useMounted } from '../ui/use-mounted';
 import {
@@ -22,6 +28,7 @@ import { adjustmentDescriptionPresets, adjustmentKindLabel } from './domain';
 import type { LateResult } from './EntryDialog';
 import { adjustmentAmountToCents, amountForInput } from './money';
 import { StaffOptions } from './StaffOptions';
+import { useDaySave } from './use-day-save';
 
 interface AdjustmentDraft {
   id?: string;
@@ -80,6 +87,14 @@ export function savedAdjustmentText(
   return `${adjustmentKindLabel(saved.kind)} “${saved.description}” was ${updated ? 'updated' : 'added'} for ${saved.staffMemberDisplayName}.`;
 }
 
+/** An edit can move the entry, so it can be on the old day or the new one. */
+function daysOf(
+  { effectiveDate: before }: StaffCompensationAdjustment,
+  { effectiveDate: after }: AdjustmentDraft,
+): string {
+  return [...new Set([before, after])].map(formatDate).join(' or ');
+}
+
 export function AdjustmentDialog({
   adjustment,
   staff,
@@ -87,6 +102,7 @@ export function AdjustmentDialog({
   onSaved,
   onDenied,
   onLate,
+  onCheckList,
 }: {
   /** Null adds a new one. */
   adjustment: StaffCompensationAdjustment | null;
@@ -95,6 +111,8 @@ export function AdjustmentDialog({
   onSaved: (saved: StaffCompensationAdjustment) => void;
   onDenied: () => void;
   onLate: (result: LateResult) => void;
+  /** The list on the page may be old: nobody knows whether this was saved. */
+  onCheckList: () => void;
 }) {
   const mounted = useMounted();
   const [draft, setDraft] = useState<AdjustmentDraft>(() =>
@@ -113,6 +131,7 @@ export function AdjustmentDialog({
   const [errors, setErrors] = useState<DraftErrors>({});
   const [modalError, setModalError] = useState<SaveFailure | null>(null);
   const [saving, setSaving] = useState(false);
+  const daySave = useDaySave();
   const staffRef = useRef<HTMLSelectElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
   const amountResult = adjustmentAmountToCents(draft.amount);
@@ -126,7 +145,8 @@ export function AdjustmentDialog({
       delete next[field];
       return next;
     });
-    setModalError(null);
+    // An earlier try can still be saved, so that stays said.
+    if (!daySave.isPending()) setModalError(null);
   }
 
   function showErrors(next: DraftErrors) {
@@ -162,6 +182,7 @@ export function AdjustmentDialog({
       return;
     }
 
+    const isRetry = daySave.isPending();
     setSaving(true);
     setModalError(null);
     try {
@@ -173,6 +194,7 @@ export function AdjustmentDialog({
       const saved = draft.id
         ? await updateCompensationAdjustment(draft.id, editable)
         : await createCompensationAdjustment({
+            clientGeneratedId: daySave.idFor(draft.effectiveDate),
             staffMemberId: draft.staffMemberId,
             kind: draft.kind,
             ...editable,
@@ -189,6 +211,7 @@ export function AdjustmentDialog({
       setSaving(false);
       if (
         mounted.current &&
+        !isRetry &&
         error instanceof CompensationApiError &&
         error.status === 403
       ) {
@@ -196,10 +219,21 @@ export function AdjustmentDialog({
         return;
       }
       const serverErrors =
-        error instanceof CompensationApiError
+        error instanceof CompensationApiError && !isRetry
           ? serverValidationErrors(error)
           : {};
-      const failure = saveFailure(error, 'adjustment');
+      const failure = draft.id
+        ? saveFailure(error, 'adjustment', {
+            place: `the adjustments for ${daysOf(adjustment!, draft)}`,
+          })
+        : newEntryFailure(error, 'adjustment', {
+            isRetry,
+            isWindowOpen: mounted.current,
+            place: `the adjustments for ${daySave.daysText()}`,
+          });
+      const isRefused = isRefusal(error);
+      if (!isRefused || isRetry) onCheckList();
+      if (isRefused && !isRetry) daySave.renew();
       if (!mounted.current) {
         onLate({
           tone: 'danger',

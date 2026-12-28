@@ -135,7 +135,11 @@ export function CompensationPage() {
   function reportLate(result: LateResult) {
     setLate(result);
     if (result.tone !== 'success') return;
-    // Either tab can have read its list before the save was done.
+    readAgain();
+  }
+
+  /** Either tab can have read its list before the save was done. */
+  function readAgain() {
     setLateSaves((count) => count + 1);
     payChanged();
   }
@@ -461,6 +465,7 @@ export function CompensationPage() {
           version={drawerVersion + lateSaves}
           onChanged={payChanged}
           onLate={reportLate}
+          onCheckList={readAgain}
         />
       )}
       {section === 'payslips' && (
@@ -489,6 +494,7 @@ export function CompensationPage() {
           onClose={() => setEditing(null)}
           onSaved={reportSaved}
           onLate={reportLate}
+          onCheckList={readAgain}
         />
       )}
       {deleteTarget && (

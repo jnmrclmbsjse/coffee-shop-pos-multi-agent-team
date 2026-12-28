@@ -752,6 +752,7 @@ describe('CompensationPage', () => {
 
     await waitFor(() =>
       expect(api.create).toHaveBeenCalledWith({
+        clientGeneratedId: expect.any(String),
         staffMemberId: 'staff-1',
         workDate: '2026-08-15',
         salaryCents: cents(50_000),
@@ -830,6 +831,7 @@ describe('CompensationPage', () => {
 
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
     expect(api.create).toHaveBeenCalledWith({
+      clientGeneratedId: expect.any(String),
       staffMemberId: 'staff-1',
       workDate: '2026-08-15',
       salaryCents: cents(7),
@@ -1694,6 +1696,7 @@ describe('CompensationPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Add adjustment' }));
 
     await waitFor(() => expect(api.adjustCreate).toHaveBeenCalledWith({
+      clientGeneratedId: expect.any(String),
       staffMemberId: 'staff-1',
       kind,
       effectiveDate: '2026-08-15',
@@ -1725,7 +1728,13 @@ describe('CompensationPage', () => {
     await user.click(within(secondDialog).getByRole('button', { name: 'Add adjustment' }));
     await waitFor(() => expect(api.adjustCreate).toHaveBeenCalledTimes(2));
 
-    expect(api.adjustCreate.mock.calls[0]![0]).toEqual(api.adjustCreate.mock.calls[1]![0]);
+    const [first, second] = api.adjustCreate.mock.calls.map(([input]) => input);
+    // Two entries with the same values are two saves.
+    expect(first.clientGeneratedId).not.toBe(second.clientGeneratedId);
+    expect({ ...first, clientGeneratedId: '' }).toEqual({
+      ...second,
+      clientGeneratedId: '',
+    });
     const table = screen.getByRole('table', { name: 'Compensation adjustments table' });
     expect(within(table).getAllByText('Transportation allowance')).toHaveLength(2);
     expect(screen.queryByText(/duplicate|already exists/i)).not.toBeInTheDocument();
@@ -2242,6 +2251,33 @@ describe('CompensationPage', () => {
       const alert = screen.getByRole('alert');
       expect(alert).toHaveTextContent(title);
       expect(alert).not.toHaveTextContent(/not saved|try again/i);
+      expect(alert).toHaveTextContent('for 14 Aug 2026 before you save it again');
+    });
+
+    it('NewAdjustment_WithoutAnAnswer_DoesNotNameTheClosedWindow', async () => {
+      const go = renderHistory(RECORDS, ADJUSTMENTS);
+      let settle!: (error: Error) => void;
+      api.adjustCreate.mockReturnValue(
+        new Promise((_ok, no) => {
+          settle = no;
+        }),
+      );
+      const { user, dialog } = await openAdjustmentForm();
+      await within(dialog).findByRole('option', { name: 'Mara Santos' });
+      await user.selectOptions(
+        within(dialog).getByLabelText(/Staff member/),
+        'staff-1',
+      );
+      await user.type(within(dialog).getByLabelText(/^Description/), 'Meals');
+      await user.type(within(dialog).getByLabelText('Amount'), '450');
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Add adjustment' }),
+      );
+      go(-1);
+      await act(async () => settle(new TypeError('Failed to fetch')));
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'We could not confirm that this adjustment was saved. Check the adjustments for 15 Aug 2026 before you record it again.',
+      );
     });
 
     it('Adjustment_WhenSaved_SaysSoAndLoadsTheListAgain', async () => {
@@ -2309,6 +2345,162 @@ describe('CompensationPage', () => {
         expect(screen.getByRole('alert')).toHaveTextContent(/not deleted/);
         expect(screen.getByRole('alert')).toHaveTextContent('Not allowed.');
       }
+    });
+  });
+
+  describe('a new entry whose answer is lost', () => {
+    const lost = new TypeError('Failed to fetch');
+    const refused = (reason: string, words: string) =>
+      new CompensationApiError(409, [words], undefined, reason);
+    const FORMS = [
+      {
+        what: 'adjustment',
+        create: () => api.adjustCreate,
+        list: () => api.adjustList,
+        saved: adjustment,
+        button: 'Add adjustment',
+        day: 'Effective date',
+        amount: 'Amount',
+        place: 'the adjustments for',
+        open: async () => {
+          const form = await openAdjustmentForm();
+          await form.user.type(
+            within(form.dialog).getByLabelText(/^Description/),
+            'Meals',
+          );
+          return form;
+        },
+      },
+      {
+        what: 'daily record',
+        create: () => api.create,
+        list: () => api.list,
+        saved: entry,
+        button: 'Add record',
+        day: /Work date/,
+        amount: /Salary amount/,
+        place: 'the daily records for',
+        open: openAddForm,
+      },
+    ];
+    const startOf = (what: string) =>
+      `We could not confirm that this ${what} was saved.`;
+    const AGAIN =
+      'You can save it again in this window: it will not be recorded twice. If you close the window, check';
+
+    async function fillAndSave(form: (typeof FORMS)[number]) {
+      renderPage();
+      const { user, dialog } = await form.open();
+      await within(dialog).findByRole('option', { name: 'Mara Santos' });
+      await user.selectOptions(
+        within(dialog).getByLabelText(/Staff member/),
+        'staff-1',
+      );
+      await setDay(dialog, form, '2026-08-05');
+      await user.type(within(dialog).getByLabelText(form.amount), '450');
+      const save = () =>
+        user.click(within(dialog).getByRole('button', { name: form.button }));
+      await save();
+      return { user, dialog, save };
+    }
+    async function setDay(
+      dialog: HTMLElement,
+      form: (typeof FORMS)[number],
+      day: string,
+    ) {
+      fireEvent.change(within(dialog).getByLabelText(form.day), {
+        target: { value: day },
+      });
+      if (form.what === 'daily record') {
+        await waitFor(() =>
+          expect(within(dialog).getByLabelText(/^Commission amount/)).toHaveValue(
+            '0.00',
+          ),
+        );
+      }
+    }
+    const idsOf = (form: (typeof FORMS)[number]) =>
+      form
+        .create()
+        .mock.calls.map(([input]) => input.clientGeneratedId as string);
+
+    it.each(FORMS)('Repeat_OfA_$what_IsTheSameSave', async (form) => {
+      form.create().mockRejectedValueOnce(lost).mockResolvedValue(form.saved);
+      const { dialog, save } = await fillAndSave(form);
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        `${startOf(form.what)} ${AGAIN} ${form.place} 5 Aug 2026 before you record it again.`,
+      );
+      expect(within(dialog).getByRole('alert')).not.toHaveTextContent(
+        /not saved|try again/i,
+      );
+
+      await save();
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      const [first, second] = idsOf(form);
+      expect(first).toMatch(/^[0-9a-f-]{36}$/);
+      expect(second).toBe(first);
+      expect(form.create().mock.calls[1]).toEqual(form.create().mock.calls[0]);
+    });
+
+    it.each(FORMS)('Repeat_OfA_$what_OnAnotherDay_NamesBothDays', async (form) => {
+      form.create().mockRejectedValue(lost);
+      const { dialog, save } = await fillAndSave(form);
+      await within(dialog).findByRole('alert');
+      await setDay(dialog, form, '2026-08-06');
+      // The first try can still be saved, so that stays said.
+      expect(within(dialog).getByRole('alert')).toHaveTextContent('5 Aug 2026');
+      await save();
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        `${form.place} 5 Aug 2026 or 6 Aug 2026 before`,
+      );
+      expect(new Set(idsOf(form)).size).toBe(1);
+    });
+
+    it.each(FORMS)('Repeat_OfA_$what_WithOtherValues_SaysTheFirstWasSaved', async (form) => {
+      form
+        .create()
+        .mockRejectedValueOnce(lost)
+        .mockRejectedValue(
+          refused('ALREADY_SAVED_DIFFERENTLY', 'Saved with different values.'),
+        );
+      const { user, dialog, save } = await fillAndSave(form);
+      await within(dialog).findByRole('alert');
+      await user.type(within(dialog).getByLabelText(form.amount), '0');
+      const listed = form.list().mock.calls.length;
+      await save();
+      const alert = await within(dialog).findByRole('alert');
+      expect(alert).toHaveTextContent('Your first try was saved');
+      expect(alert).toHaveTextContent(
+        `Close this window and edit it in ${form.place} 5 Aug 2026.`,
+      );
+      expect(alert).not.toHaveTextContent('already has a record');
+      expect(form.list().mock.calls.length).toBeGreaterThan(listed);
+    });
+
+    it.each(FORMS)('Repeat_OfA_$what_RemovedSince_SaysTheWordsOfTheServer', async (form) => {
+      const words = 'This entry was already saved, and it was removed since.';
+      form
+        .create()
+        .mockRejectedValueOnce(lost)
+        .mockRejectedValue(refused('SAVED_ENTRY_REMOVED', words));
+      const { dialog, save } = await fillAndSave(form);
+      await within(dialog).findByRole('alert');
+      await save();
+      expect(await within(dialog).findByText(words)).toBeVisible();
+      expect(within(dialog).getByRole('alert')).not.toHaveTextContent(
+        'already has a record',
+      );
+    });
+
+    it.each(FORMS)('Refused_$what_IsAnotherSaveNextTime', async (form) => {
+      form
+        .create()
+        .mockRejectedValue(new CompensationApiError(422, ['Not allowed.']));
+      const { dialog, save } = await fillAndSave(form);
+      expect(await within(dialog).findByText('Not allowed.')).toBeVisible();
+      await save();
+      await waitFor(() => expect(idsOf(form)).toHaveLength(2));
+      expect(new Set(idsOf(form)).size).toBe(2);
     });
   });
 

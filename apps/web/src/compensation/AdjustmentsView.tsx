@@ -58,6 +58,7 @@ export function AdjustmentsView({
   version,
   onChanged,
   onLate,
+  onCheckList,
 }: {
   /** Goes up when a link, Back or Forward opens this page again. */
   opened: number;
@@ -72,6 +73,7 @@ export function AdjustmentsView({
   version: number;
   onChanged: () => void;
   onLate: (result: LateResult) => void;
+  onCheckList: () => void;
 }) {
   const mounted = useMounted();
   const [adjustments, setAdjustments] = useState<StaffCompensationAdjustment[]>(
@@ -388,6 +390,7 @@ export function AdjustmentsView({
           onClose={closeWindow}
           onSaved={reportSaved}
           onLate={onLate}
+          onCheckList={onCheckList}
           onDenied={() => {
             closeWindow();
             setAccessDenied(true);

@@ -9,7 +9,12 @@ import {
 } from '@coffee-shop/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { shopDate } from '../reporting/format';
-import { saveFailure, type SaveFailure } from '../saving/save-failure';
+import {
+  isRefusal,
+  newEntryFailure,
+  saveFailure,
+  type SaveFailure,
+} from '../saving/save-failure';
 import { AmountInput } from '../ui/AmountInput';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
@@ -32,6 +37,7 @@ import {
   formatCommissionRate,
 } from './money';
 import { StaffOptions } from './StaffOptions';
+import { useDaySave } from './use-day-save';
 
 /** What a save or delete ended with after its window was closed by Back. */
 export interface LateResult {
@@ -153,6 +159,7 @@ export function EntryDialog({
   onClose,
   onSaved,
   onLate,
+  onCheckList,
 }: {
   /** Null adds a new record. */
   entry: StaffCompensationEntry | null;
@@ -165,6 +172,8 @@ export function EntryDialog({
   onClose: () => void;
   onSaved: (saved: StaffCompensationEntry, message: string) => void;
   onLate: (result: LateResult) => void;
+  /** The list on the page may be old: nobody knows whether this was saved. */
+  onCheckList: () => void;
 }) {
   const mounted = useMounted();
   const [draft, setDraft] = useState<EntryDraft>(() =>
@@ -187,6 +196,7 @@ export function EntryDialog({
     string | null
   >(null);
   const [saving, setSaving] = useState(false);
+  const daySave = useDaySave();
   const staffRef = useRef<HTMLSelectElement>(null);
   const salaryRef = useRef<HTMLInputElement>(null);
   const loadAllowanceCheckboxRef = useRef<HTMLInputElement>(null);
@@ -336,6 +346,7 @@ export function EntryDialog({
     setSuggestionSource(NO_SUGGESTIONS);
     setCommissionBeforeSplit(null);
     setDraft(draftOf(found));
+    daySave.renew();
     setErrors({});
     setModalError(null);
     setConflict('');
@@ -426,7 +437,8 @@ export function EntryDialog({
       delete next[field];
       return next;
     });
-    setModalError(null);
+    // An earlier try can still be saved, so that stays said.
+    if (!daySave.isPending()) setModalError(null);
     setConflict('');
     setPressedEarly(false);
   }
@@ -444,7 +456,7 @@ export function EntryDialog({
       return next;
     });
     setDuplicateLoadAllowance(false);
-    setModalError(null);
+    if (!daySave.isPending()) setModalError(null);
     setConflict('');
     requestAnimationFrame(() => {
       if (checked) loadAllowanceAmountRef.current?.focus();
@@ -501,6 +513,7 @@ export function EntryDialog({
       showErrors(nextErrors);
       return;
     }
+    const isRetry = daySave.isPending();
     setSaving(true);
     setModalError(null);
     setConflict('');
@@ -516,6 +529,7 @@ export function EntryDialog({
       const saved = draft.id
         ? await updateCompensationEntry(draft.id, amounts)
         : await createCompensationEntry({
+            clientGeneratedId: daySave.idFor(draft.workDate),
             staffMemberId: draft.staffMemberId,
             workDate: draft.workDate,
             ...amounts,
@@ -533,23 +547,33 @@ export function EntryDialog({
     } catch (error) {
       setSaving(false);
       const conflictText =
-        error instanceof CompensationApiError && error.status === 409
+        error instanceof CompensationApiError &&
+        error.status === 409 &&
+        error.reason !== 'ALREADY_SAVED_DIFFERENTLY' &&
+        error.reason !== 'SAVED_ENTRY_REMOVED'
           ? `Nothing was changed. ${draft.staffMemberDisplayName} already has a record for ${formatDate(draft.workDate)}.${draft.includeLoadAllowance ? ' No load allowance was recorded either.' : ''}`
           : '';
       const serverErrors =
-        error instanceof CompensationApiError
+        error instanceof CompensationApiError && !isRetry
           ? serverValidationErrors(error)
           : {};
-      const failure = saveFailure(
-        error,
-        'daily record',
-        draft.includeLoadAllowance
-          ? {
+      const isRefused = isRefusal(error);
+      const failure = draft.id
+        ? saveFailure(error, 'daily record', {
+            place: `the daily records for ${formatDate(draft.workDate)}`,
+          })
+        : draft.includeLoadAllowance && isRefused && !isRetry
+          ? saveFailure(error, 'daily record', {
               refused:
                 'Nothing was recorded. The daily record and the load allowance are saved together, so neither was saved. Try again.',
-            }
-          : {},
-      );
+            })
+          : newEntryFailure(error, 'daily record', {
+              isRetry,
+              isWindowOpen: mounted.current,
+              place: `the daily records for ${daySave.daysText()}`,
+            });
+      if (!isRefused || isRetry) onCheckList();
+      if (isRefused && !isRetry) daySave.renew();
       if (!mounted.current) {
         onLate({
           tone: 'danger',
