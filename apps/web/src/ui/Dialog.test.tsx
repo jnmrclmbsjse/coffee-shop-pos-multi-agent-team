@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState, type FormEvent } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -189,6 +189,76 @@ describe('Dialog', () => {
     expect(document.body).toHaveFocus();
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('Dialog_WhileSaving_LocksItsFieldsAndGivesFocusBack', async () => {
+    function Saving() {
+      const [busy, setBusy] = useState(false);
+      return (
+        <Dialog
+          title="Edit shift"
+          busy={busy}
+          onClose={() => undefined}
+          onSubmit={(event) => {
+            event.preventDefault();
+            setBusy(true);
+          }}
+        >
+          <Field label="Start">{(control) => <input {...control} />}</Field>
+          <button type="button" onClick={() => setBusy(false)}>
+            Refuse
+          </button>
+        </Dialog>
+      );
+    }
+    render(<Saving />);
+    const input = screen.getByLabelText('Start');
+    await userEvent.type(input, '9{Enter}');
+    expect(input.closest('[inert]')).not.toBeNull();
+    expect(input).not.toHaveFocus();
+    expect(screen.getByRole('dialog')).toHaveFocus();
+
+    fireEvent.click(screen.getByText('Refuse'));
+    expect(input.closest('[inert]')).toBeNull();
+    expect(input).toHaveFocus();
+  });
+
+  it('Dialog_WhenEscIsHeld_ClosesOnlyTheTopWindow', async () => {
+    function Two() {
+      const [open, setOpen] = useState(2);
+      return (
+        <>
+          {open > 0 && <Dialog title="First" onClose={() => setOpen(0)} />}
+          {open > 1 && <Dialog title="Second" onClose={() => setOpen(1)} />}
+        </>
+      );
+    }
+    render(<Two />);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    fireEvent.keyDown(document.body, { key: 'Escape', repeat: true });
+    expect(screen.queryByRole('dialog', { name: 'Second' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'First' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('Dialog_WhenFocusFellToThePage_TabGoesBackInside', async () => {
+    render(
+      <>
+        <Example />
+        <button type="button">Behind</button>
+      </>,
+    );
+    await openWindow();
+    for (const [shift, name] of [
+      [false, 'Close'],
+      [true, 'Save'],
+    ] as const) {
+      act(() => (document.activeElement as HTMLElement).blur());
+      expect(document.body).toHaveFocus();
+      await userEvent.tab({ shift });
+      expect(screen.getByRole('button', { name })).toHaveFocus();
+    }
   });
 
   it('Dialog_OpenOnFirstRender_KeepsItsPlaceAndItsText', async () => {

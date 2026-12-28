@@ -321,6 +321,8 @@ describe('catalog management pages', () => {
         .focus();
       await user.keyboard(key);
       await screen.findByText('Size order saved.');
+      // The page gives focus back to the handle in the next frame.
+      await new Promise((resolve) => requestAnimationFrame(resolve));
     };
 
     await user.type(large, 'r');
