@@ -72,7 +72,7 @@ Link names do not change. Every link has its own icon.
 | Staff | Status is a switch with its word beside it. Username and Password are marked as required. |
 | Password and PIN | One Show button per field. Showing one hides the other. The button says "Save password or PIN". Before the save, the window says that a new password or PIN signs out the tills that use the account, at their next action. After the save, it says so again. No text says "credentials". |
 | Government ID | Shows the last characters only. Change then Save with nothing typed keeps the number. "Remove" clears it when the window is saved, says so first, and can be undone until then. |
-| Compensation | The three tabs share their dates. A link, Back or Forward to this page sets the dates again and clears the chosen person. A window that is open stays, with what was typed. Payslip dates look like every other date. The button is "Download payslip". |
+| Compensation | The three tabs share their dates. A link, Back or Forward to this page sets the dates again and clears the chosen person. On the same tab, a window that is open stays, with what was typed. When Back or Forward changes the tab, the window closes. A save or delete that was still running then reports its result above the tab that is open. Payslip dates look like every other date. The button is "Download payslip". |
 | Journal | One ledger at a time, with Activity and Bulk add tabs. A suggestion is marked as suggested until it is saved. The balance changes only when a deposit or withdrawal is saved. "Refresh list" in Bulk add also reads the ledger again. A refresh that fails keeps the rows and the typed amounts. A row that was not typed over follows a new suggestion. |
 | Reports | The title is "Reports" on every tab. The dates stay in the address. |
 
@@ -89,7 +89,7 @@ A day counts either the counter only, or the counter and storage. The page never
 | One place counted | Actual says "Half counted". |
 | Closing counted in full, no full count before it | Variance says "Needs an earlier full count". |
 | No other difference can be given | Variance says "Needs counter and storage". |
-| Note under the table | Explains the words that the table uses on that day: "Not counted", "Half counted" and "No full count yet", or "Unavailable" when only the counter is counted. On a storage day, "Unavailable" and its explanation show only when the day was closed without a full count and one was saved later. |
+| Note under the table | Explains the words that the table uses on that day: "Not counted", "Half counted" and "No full count yet", or "Unavailable" when only the counter is counted. On a storage day, "Unavailable" and its explanation show only when the day was closed without a full count and one was saved later. Actual and Variance both say it. |
 | Start is an earlier count | "From 150, closing count of 24 Jul 2026". |
 | Restock needs | The total, then both places. An item with sizes shows its storage in packs. When no storage was counted, the text above the table says "Storage was not counted separately." |
 
