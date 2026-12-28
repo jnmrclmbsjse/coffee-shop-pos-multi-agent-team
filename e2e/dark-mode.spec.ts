@@ -541,7 +541,10 @@ test('SaveWithoutAnAnswer_CanBeRead, dark', async ({ page }) => {
     .getByRole('button')
     .first();
   await size.click();
-  await page.getByRole('button', { name: /^Edit(?! sold out)/ }).click();
+  await page
+    .getByRole('complementary')
+    .getByRole('button', { name: /^Edit/ })
+    .click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('checkbox').first().check();
   await lose();
