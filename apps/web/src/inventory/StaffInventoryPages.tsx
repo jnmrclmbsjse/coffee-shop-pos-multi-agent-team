@@ -29,7 +29,11 @@ import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
-import { formatDate, formatDateTime } from '../ui/format';
+import {
+  formatDate,
+  formatDateTime,
+  formatDayAndMonth,
+} from '../ui/format';
 import {
   MOVEMENT_LABELS,
   MovementCorrectionDialog,
@@ -50,7 +54,7 @@ import {
   decideCountDraft,
   isStoredByPack,
   lastStorageQuartersOf,
-  keepSameStorageUnit,
+  keepRightStorage,
   openKey,
   readCountDraft,
   writeCountDraft,
@@ -438,6 +442,11 @@ function CountItemIdentity({ item }: { item: CountSheetItem }) {
   );
 }
 
+const lastCounted = (item: CountSheetItem) =>
+  lastStorageQuartersOf(item) !== null && item.lastStorageDate
+    ? ` (last count ${formatDayAndMonth(item.lastStorageDate)})`
+    : ' (no last count)';
+
 function FillBanner({
   title,
   action,
@@ -482,15 +491,23 @@ function FillBanner({
   );
 }
 
-function FillRules({ countedByStaff }: { countedByStaff: CountSheetItem[] }) {
+/** What to count by hand, then what the button does. */
+function FillRules({
+  countedByStaff,
+  children,
+}: {
+  countedByStaff: CountSheetItem[];
+  children?: ReactNode;
+}) {
   return (
     <>
-      <span className="staff-fill-rule">
-        Fills only untouched empty fields. Values you entered are kept.
-      </span>
       {countedByStaff.length > 0 && (
         <span>Count these yourself: {itemNames(countedByStaff)}.</span>
       )}
+      {children}
+      <span className="staff-fill-rule">
+        Fills only untouched empty fields. Values you entered are kept.
+      </span>
     </>
   );
 }
@@ -513,6 +530,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   });
   const { values, fillState, fillStatus } = countDraft;
   const [storage, setStorage] = useState<CountDraft>({});
+  const [filledStorage, setFilledStorage] = useState<string[]>([]);
   const [storageFillStatus, setStorageFillStatus] = useState('');
   const { step, setStep, goTo, goToNext, goOnWithReturn, listTopRef } =
     useCountSteps(phase, sheet?.items ?? []);
@@ -712,25 +730,41 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     });
   }
 
-  // When staff correct a count, an empty box keeps the saved storage.
-  const storageToFill = (sheet?.items ?? []).filter(
-    ({ id, reconciled }) =>
-      !reconciled && (correctedLines.get(id)?.storageQuarters ?? null) === null,
+  // Not older than the last closing count, and not from this day itself.
+  const isFreshStorage = (item: CountSheetItem) => {
+    const today = sheet?.businessDay.businessDate;
+    if (!lastClosingCount || !today || !item.lastStorageDate) return false;
+    return (
+      lastStorageQuartersOf(item) !== null &&
+      item.lastStorageDate >= lastClosingCount.businessDate &&
+      item.lastStorageDate < today
+    );
+  };
+  const notCompared = (sheet?.items ?? []).filter(
+    ({ reconciled }) => !reconciled,
   );
-  const storageWithoutLast = storageToFill.filter(
-    (item) => lastStorageQuartersOf(item) === null,
+  // When staff correct a count, an empty box keeps the saved storage.
+  const withoutSavedStorage = notCompared.filter(
+    ({ id }) => (correctedLines.get(id)?.storageQuarters ?? null) === null,
+  );
+  const storageToFill = withoutSavedStorage.filter(isFreshStorage);
+  const storageToCount = withoutSavedStorage.filter(
+    (item) => !isFreshStorage(item),
   );
 
   function fillStorageFromLastCount() {
     const filled: CountDraft = {};
     for (const item of storageToFill) {
-      const quarters = lastStorageQuartersOf(item);
       // An empty text is a box that a person cleared.
-      if (quarters === null || storage[item.id] !== undefined) continue;
-      filled[item.id] = String(quarters / STORAGE_QUARTERS_PER_UNIT);
+      if (storage[item.id] !== undefined) continue;
+      filled[item.id] = String(
+        lastStorageQuartersOf(item)! / STORAGE_QUARTERS_PER_UNIT,
+      );
     }
-    const count = Object.keys(filled).length;
+    const ids = Object.keys(filled);
+    const count = ids.length;
     setStorage((current) => ({ ...filled, ...current }));
+    setFilledStorage((current) => [...current, ...ids]);
     setStorageFillStatus(
       count === 0
         ? 'Nothing more to fill.'
@@ -780,6 +814,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       fillStatus: '',
     });
     setStorage(draft.storage);
+    setFilledStorage(draft.filledStorage);
     setStorageFillStatus('');
     setStep(draft.step);
     setItemNotes(draft.itemNotes);
@@ -822,6 +857,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
         values,
         storage,
         packItems,
+        filledStorage,
         step,
         fillState,
         itemNotes,
@@ -845,6 +881,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     notes,
     values,
     storage,
+    filledStorage,
     step,
     fillState,
     itemNotes,
@@ -887,6 +924,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     setNotes('');
     setCountDraft({ values: {}, fillState: {}, fillStatus: '' });
     setStorage({});
+    setFilledStorage([]);
     setStorageFillStatus('');
     setStep('counter');
     setItemNotes({});
@@ -897,12 +935,17 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   /** Shows a newly loaded sheet around the numbers that staff typed. */
   function showSheet(current: CountSheet, shownDate: string | null) {
     const typedDate = typedFor ?? shownDate;
-    if (current.businessDay.businessDate !== shownDate) cups.forgetExpected();
+    if (current.businessDay.businessDate !== shownDate) {
+      cups.forgetExpected();
+      setStorageFillStatus('');
+    }
     setTypedFor(
       typedDate === current.businessDay.businessDate ? null : typedDate,
     );
     setSheet(current);
-    setStorage((typed) => keepSameStorageUnit(typed, current.items, packItems));
+    setStorage((typed) =>
+      keepRightStorage(typed, current.items, packItems, filledStorage),
+    );
     setRecordingAnother(current.submittedCount !== null);
   }
 
@@ -1460,8 +1503,8 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
             </CountListTop>
             {step === 'storage' &&
               phase === 'open' &&
-              storageToFill.length > 0 &&
-              (storageWithoutLast.length < storageToFill.length ? (
+              withoutSavedStorage.length > 0 &&
+              (storageToFill.length > 0 ? (
                 <FillBanner
                   title="Fill from the last count"
                   action="Fill storage except cups and lids"
@@ -1469,17 +1512,24 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   disabled={isSubmitting}
                   onFill={fillStorageFromLastCount}
                 >
-                  <FillRules countedByStaff={countedByStaff} />
-                  {storageWithoutLast.length > 0 && (
-                    <span>
-                      Nothing to fill from yet, so count these too:{' '}
-                      {itemNames(storageWithoutLast)}.
-                    </span>
-                  )}
+                  <FillRules countedByStaff={countedByStaff}>
+                    {storageToCount.length > 0 && (
+                      <span>
+                        Count these too: {itemNames(storageToCount, lastCounted)}.
+                      </span>
+                    )}
+                    {withoutSavedStorage.length < notCompared.length && (
+                      <span>Items with a saved storage count keep it.</span>
+                    )}
+                  </FillRules>
+                  <span>
+                    Change a number if stock came in or went out since then.
+                  </span>
                 </FillBanner>
               ) : (
                 <p className="staff-inventory-message staff-fill-no-source">
-                  Nothing to fill from yet, so count the storage by hand.
+                  Nothing to fill from the last count, so count the storage by
+                  hand.
                 </p>
               ))}
             {/* Below the steps, so that they stay in place without it. */}
@@ -1542,10 +1592,14 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                               phase={phase}
                               item={item}
                               value={storage[item.id] ?? ''}
+                              isFilled={filledStorage.includes(item.id)}
                               savedLine={savedLine}
                               error={answerError('storage', item.id)}
                               disabled={isSubmitting}
                               onChange={(value) => {
+                                setFilledStorage((current) =>
+                                  current.filter((id) => id !== item.id),
+                                );
                                 setStorage((current) => ({
                                   ...current,
                                   [item.id]: value,

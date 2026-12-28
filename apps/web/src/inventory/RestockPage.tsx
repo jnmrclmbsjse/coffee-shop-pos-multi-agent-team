@@ -376,9 +376,10 @@ function RestockLists({
     <>
       <p className="restock-source">
         From the {result.selectedPhase === 'close' ? 'closing' : 'opening'}{' '}
-        count of {formatDateTime(result.selectedCountRecordedAt!)}. This list is
-        only to read and saves nothing. Sales, deliveries and refills change it
-        only at the next count.
+        count of {formatDateTime(result.selectedCountRecordedAt!)}.{' '}
+        {forOwner
+          ? 'Sales, deliveries and refills change an item only when it is counted again.'
+          : 'This list is only to read. Record deliveries in Deliveries & Wastage. An item changes here when it is counted again.'}
       </p>
       {old?.all && buy.length > 0 && (
         <p className="restock-old-count">{old.words}</p>

@@ -88,6 +88,16 @@ const savedCount = (
   lines,
 });
 
+const closingOf = (
+  businessDate: string,
+  lines: SubmittedStockCount['lines'] = [],
+): SubmittedStockCount => ({
+  ...savedCount(lines),
+  id: 'closing-1',
+  businessDate,
+  phase: 'close',
+});
+
 const sheet = (changes: Partial<CountSheet> = {}): CountSheet => ({
   phase: 'open',
   businessDay: {
@@ -100,7 +110,7 @@ const sheet = (changes: Partial<CountSheet> = {}): CountSheet => ({
   },
   items: [napkins, beans, milk, straws, cup],
   submittedCount: null,
-  lastClosingCount: null,
+  lastClosingCount: closingOf('2026-07-29'),
   ...changes,
 });
 
@@ -175,7 +185,7 @@ describe('filling the storage of the opening count', () => {
       screen.getByText('Count these yourself: Cup 16 oz.'),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Nothing to fill from yet, so count these too: Straws.'),
+      screen.getByText('Count these too: Straws (no last count).'),
     ).toBeInTheDocument();
     await user.click(fill());
 
@@ -191,7 +201,7 @@ describe('filling the storage of the opening count', () => {
     // Cups and lids keep the one tap of their own.
     expect(
       screen.getByRole('button', {
-        name: 'Same as last count: 100 for Cup · 16 oz',
+        name: 'Use 100, the last count, for Cup · 16 oz',
       }),
     ).toBeInTheDocument();
   });
@@ -288,7 +298,180 @@ describe('filling the storage of the opening count', () => {
 
     expect(napkinsBox()).toHaveValue(null);
     expect(screen.getByText('Saved: 2')).toBeInTheDocument();
+    expect(
+      screen.getByText('Items with a saved storage count keep it.'),
+    ).toBeInTheDocument();
     expect(beansBox()).toHaveValue(2.75);
+  });
+
+  it('fills only what was counted at the last closing or after it', async () => {
+    const { user } = await openStorage(
+      sheet({
+        lastClosingCount: closingOf('2026-07-26'),
+        items: [
+          { ...napkins, lastStorageDate: '2026-07-26' },
+          { ...beans, lastStorageDate: '2026-07-27' },
+          { ...milk, lastStorageDate: '2026-07-09' },
+          // From a closing count of today, so not what was there at opening.
+          {
+            ...straws,
+            lastStorageQuarters: 12,
+            lastStorageDate: '2026-07-30',
+          },
+          { ...straws, id: 'tea', name: 'Tea' },
+        ],
+      }),
+    );
+    await user.click(fill());
+
+    expect(napkinsBox()).toHaveValue(6);
+    expect(beansBox()).toHaveValue(2.75);
+    expect(milkBox()).toHaveValue(null);
+    expect(strawsBox()).toHaveValue(null);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Filled 2 items from their last count.',
+    );
+    expect(
+      screen.getByText(
+        'Count these too: Milk (last count 9 Jul), Straws (last count 30 Jul), Tea (no last count).',
+      ),
+    ).toBeInTheDocument();
+    // One item at a time, an old amount can still be used: its date is there.
+    expect(screen.getByText('Last count, 9 Jul: 2¼ cases')).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Use 2¼ cases, the last count, for Milk',
+      }),
+    );
+    expect(milkBox()).toHaveValue(2.25);
+  });
+
+  it.each([
+    ['there is no closing count', { lastClosingCount: null }],
+    [
+      'every amount is too old',
+      { lastClosingCount: closingOf('2026-07-29'), items: [
+        { ...napkins, lastStorageDate: '2026-07-28' },
+      ] },
+    ],
+  ])('offers nothing when %s', async (_, changes) => {
+    await openStorage(sheet(changes));
+
+    expect(
+      screen.getByText(
+        'Nothing to fill from the last count, so count the storage by hand.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: FILL }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('names what to count before the rules', async () => {
+    await openStorage();
+
+    expect(
+      [...document.querySelectorAll('.staff-fill-source-copy > *')].map(
+        (line) => line.textContent,
+      ),
+    ).toEqual([
+      'Fill from the last count',
+      'Count these yourself: Cup 16 oz.',
+      'Count these too: Straws (no last count).',
+      'Fills only untouched empty fields. Values you entered are kept.',
+      'Change a number if stock came in or went out since then.',
+    ]);
+  });
+
+  it('marks a filled box until a person changes it, also after a reload', async () => {
+    const { page, user } = await openStorage();
+    const marks = () => screen.queryAllByText('From last count').length;
+    await user.click(fill());
+    expect(marks()).toBe(3);
+    expect(napkinsBox()).toHaveAccessibleDescription('From last count');
+
+    await user.click(
+      screen.getByRole('button', { name: 'A quarter pack more for Beans' }),
+    );
+    expect(marks()).toBe(2);
+    expect(beansBox()).not.toHaveAccessibleDescription();
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Use 2¾, the last count, for Beans',
+      }),
+    );
+    expect(marks()).toBe(2);
+    page.unmount();
+
+    await open(sheet());
+    await screen.findByLabelText(/^Storage for Napkins/);
+    expect(marks()).toBe(2);
+  });
+
+  it('drops a filled amount when the item becomes a cup or lid', async () => {
+    const { page, user } = await openStorage();
+    await user.type(beansBox(), '1');
+    await user.click(fill());
+    page.unmount();
+
+    const compared = [napkins, beans, milk].map((item) => ({
+      ...item,
+      reconciled: true,
+    }));
+    await open(sheet({ items: compared }));
+    expect(await screen.findByLabelText(/^Storage for Napkins/)).toHaveValue(
+      null,
+    );
+    expect(milkBox()).toHaveValue(null);
+    // A person typed this one.
+    expect(beansBox()).toHaveValue(1);
+  });
+
+  it('reads a draft from before the marks', async () => {
+    const { page, user } = await openStorage();
+    await user.click(fill());
+    page.unmount();
+    const key = 'ucm.stock-count.open.v1';
+    const { filledStorage, ...older } = JSON.parse(
+      window.localStorage.getItem(key)!,
+    ) as Record<string, unknown>;
+    expect(filledStorage).toEqual(['napkins', 'beans', 'milk']);
+    window.localStorage.setItem(key, JSON.stringify(older));
+
+    await open(sheet());
+    expect(await screen.findByLabelText(/^Storage for Napkins/)).toHaveValue(6);
+    expect(screen.queryByText('From last count')).not.toBeInTheDocument();
+  });
+
+  it('forgets what it filled when another day is open', async () => {
+    const { user } = await openStorage();
+    await user.click(fill());
+    expect(screen.getByText(/^Filled 3 items/)).toBeInTheDocument();
+    const nextDay = sheet({
+      lastClosingCount: closingOf('2026-07-30'),
+      items: [{ ...napkins, lastStorageQuarters: 20, lastStorageDate: '2026-07-30' }],
+    });
+    nextDay.businessDay = { ...sheet().businessDay, businessDate: '2026-07-31' };
+    fetchMock.mockImplementation(async (url, init) =>
+      init?.method === 'POST'
+        ? json(409, {
+            code: 'OTHER_DAY_OPEN',
+            message: 'The open day is now 31 Jul 2026.',
+          })
+        : new URL(String(url)).pathname.endsWith('-sheet')
+          ? json(200, nextDay)
+          : json(500, {}),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Submit opening count' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Submit anyway' }));
+    await screen.findByText(/The open day is now 31 Jul 2026/);
+
+    // The number stays, but it is not the last count of this day.
+    expect(napkinsBox()).toHaveValue(6);
+    expect(screen.queryByText(/^Filled/)).not.toBeInTheDocument();
+    expect(screen.queryByText('From last count')).not.toBeInTheDocument();
   });
 
   it('says so when no item has a last count', async () => {
@@ -296,7 +479,7 @@ describe('filling the storage of the opening count', () => {
 
     expect(
       screen.getByText(
-        'Nothing to fill from yet, so count the storage by hand.',
+        'Nothing to fill from the last count, so count the storage by hand.',
       ),
     ).toBeInTheDocument();
     expect(
@@ -305,21 +488,17 @@ describe('filling the storage of the opening count', () => {
   });
 
   it('is only in the storage step of the opening count', async () => {
-    const lastClosingCount = {
-      ...savedCount([
-        {
-          inventoryItemId: 'beans',
-          itemName: 'Beans',
-          quantity: null,
-          level: StockLevel.HALF,
-          storageQuarters: null,
-          totalQuantity: null,
-          notes: null,
-        },
-      ]),
-      businessDate: '2026-07-29',
-      phase: 'close' as const,
-    };
+    const lastClosingCount = closingOf('2026-07-29', [
+      {
+        inventoryItemId: 'beans',
+        itemName: 'Beans',
+        quantity: null,
+        level: StockLevel.HALF,
+        storageQuarters: null,
+        totalQuantity: null,
+        notes: null,
+      },
+    ]);
     const { page, user } = await open(sheet({ lastClosingCount }));
     await user.click(
       await screen.findByRole('button', {
@@ -339,7 +518,7 @@ describe('filling the storage of the opening count', () => {
     expect(screen.queryByRole('button', { name: /^Fill/ })).toBeNull();
     expect(screen.queryByText(/^Nothing to fill/)).toBeNull();
     expect(
-      screen.getByRole('button', { name: 'Same as last count: 6 for Napkins' }),
+      screen.getByRole('button', { name: 'Use 6, the last count, for Napkins' }),
     ).toBeInTheDocument();
   });
 });

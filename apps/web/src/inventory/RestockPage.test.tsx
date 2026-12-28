@@ -637,7 +637,7 @@ describe('Restock', () => {
 
     expect(
       await screen.findByText(
-        'From the closing count of 30 Jul 2026, 8:05 PM. This list is only to read and saves nothing. Sales, deliveries and refills change it only at the next count.',
+        'From the closing count of 30 Jul 2026, 8:05 PM. This list is only to read. Record deliveries in Deliveries & Wastage. An item changes here when it is counted again.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByText(/^Last counted Thu 30 Jul$/)).toBeInTheDocument();

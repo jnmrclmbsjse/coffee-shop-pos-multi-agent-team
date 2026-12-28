@@ -39,6 +39,13 @@ often made before the last sale.
     storage of every item from its last count, except cups and lids. It fills
     only untouched empty boxes. Storage seldom changes overnight. The closing
     count has no such button: it stays item by item.
+    - An amount is filled only when it was counted on or after the day of the
+      last closing count, and before the day of this count. An older amount would
+      count as today's. Staff can still use it for one item, with its date beside
+      it. Without a closing count there is no button.
+    - A correction does not fill an item with a saved storage answer.
+    - **Known limit:** a delivery or wastage after the last count is not in the
+      filled amount. The page asks staff to change the number.
 
 ### The cut-off time
 

@@ -1245,14 +1245,14 @@ describe('staff inventory screens', () => {
       expect(screen.getByText('3 left')).toBeInTheDocument();
       // Never counted before, so there is nothing to repeat.
       expect(
-        screen.queryByRole('button', { name: /^Same as last count: .* for Napkins/ }),
+        screen.queryByRole('button', { name: /^Use .*, the last count, for Napkins/ }),
       ).not.toBeInTheDocument();
 
       await user.click(
-        screen.getByRole('button', { name: 'Same as last count: 100 for Cup · 16 oz' }),
+        screen.getByRole('button', { name: 'Use 100, the last count, for Cup · 16 oz' }),
       );
       await user.click(
-        screen.getByRole('button', { name: 'Same as last count: 2¾ for Coffee beans' }),
+        screen.getByRole('button', { name: 'Use 2¾, the last count, for Coffee beans' }),
       );
 
       expect(screen.getByLabelText('Storage for Cup · 16 oz')).toHaveValue(100);

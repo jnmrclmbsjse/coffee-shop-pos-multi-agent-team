@@ -277,7 +277,7 @@ for (const [width, height] of [
       for (const name of names) {
         const row = rows.filter({ hasText: name });
         const next = await nextTo(name);
-        const still = row.getByRole('button', { name: /^Same as last count: 100/ });
+        const still = row.getByRole('button', { name: /^Use 100, the last count,/ });
         await still.scrollIntoViewIfNeeded();
         const before = (await next.boundingBox())!;
         await still.click();
@@ -483,7 +483,7 @@ test('"Next" and "Go back" open the reasons below the steps, and a double tap ch
   }
   await page.getByRole('button', { name: '2. Storage', exact: true }).click();
   for (const still of await page
-    .getByRole('button', { name: /^Same as last count: / })
+    .getByRole('button', { name: /, the last count, for / })
     .all()) {
     await still.click();
   }

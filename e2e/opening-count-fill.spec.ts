@@ -503,6 +503,8 @@ test('fills the counter, then the storage, and Restock can tell what to do', asy
 
   await page.reload();
   await expect(storage(stock.beans)).toHaveValue('6');
+  await expect(row(page, stock.beans)).toContainText('From last count');
+  await expect(row(page, stock.milk)).not.toContainText('From last count');
   await storage(stock.cup).fill('200');
   await page.getByRole('button', { name: 'Submit opening count' }).click();
   await page.getByRole('button', { name: 'Submit anyway' }).click();
@@ -511,7 +513,7 @@ test('fills the counter, then the storage, and Restock can tell what to do', asy
 
   await page.goto('/pos/restock');
   await expect(page.locator('.restock-source')).toContainText(
-    'This list is only to read and saves nothing.',
+    'This list is only to read.',
   );
   const notCounted = page
     .locator('.restock-reason')
