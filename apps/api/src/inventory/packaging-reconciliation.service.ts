@@ -25,10 +25,10 @@ import {
   latestStockCountCorrection,
   type MovementRecord,
   movementSelect,
+  readStockChanges,
   type SaleLineRecord,
   saleLineSelect,
   soldBy,
-  stockChangesBetween,
 } from './stock-changes';
 
 export interface PackagingReconciliationTradingDay {
@@ -420,10 +420,9 @@ export class PackagingReconciliationService {
 
     const changes = new Map<string, StockChanges>();
     for (const { start, ids } of groups.values()) {
-      const { movements, saleLines } = await stockChangesBetween(client, {
+      const changesAfter = await readStockChanges(client, {
         tradingDay,
-        start,
-        endsAt,
+        starts: [start],
         saleLines: {
           OR: [
             { productVariant: { cupInventoryItemId: { in: ids } } },
@@ -431,6 +430,7 @@ export class PackagingReconciliationService {
           ],
         },
       });
+      const { movements, saleLines } = changesAfter(start, endsAt);
       for (const [itemId, change] of this.stockChanges(
         ids,
         movements,

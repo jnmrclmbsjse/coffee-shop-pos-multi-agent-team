@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type GuideDayResult,
@@ -39,6 +40,7 @@ const row = (
   drinks: [],
   counted: answers(165, StockLevel.HALF),
   state: 'COUNTED',
+  missingPlace: null,
   gapParts: toStockParts(-110),
   isGap: true,
   startedOn: '2026-12-26',
@@ -61,6 +63,21 @@ const withoutNumber = (reason: IngredientGuideRow['reason'], drinks: string[] = 
   startedOn: null,
 });
 
+const day = (
+  index: number,
+  amount: number | null,
+  isGap: boolean | null,
+): GuideDayResult => ({
+  ...bottle,
+  businessDate: DATES[index]!,
+  gapParts: amount === null ? null : toStockParts(amount),
+  isGap,
+  mayBeTooHigh: false,
+});
+/** A gap on each of the first days, one after the other. */
+const gapsOn = (...amounts: number[]) =>
+  amounts.map((amount, index) => day(index, amount, true));
+
 const report = (
   rows: IngredientGuideRow[],
   rest: Partial<IngredientGuideReport> = {},
@@ -77,9 +94,13 @@ const answer = (body: unknown, status = 200) =>
     status,
     headers: { 'Content-Type': 'application/json' },
   });
+const renderPanel = () =>
+  render(<IngredientGuidePanel businessDate="2026-12-27" />, {
+    wrapper: MemoryRouter,
+  });
 const show = async (body: IngredientGuideReport) => {
   vi.mocked(fetch).mockResolvedValue(answer(body));
-  render(<IngredientGuidePanel businessDate="2026-12-27" />);
+  renderPanel();
   await vi.waitFor(() =>
     expect(screen.queryByText('Loading ingredients…')).not.toBeInTheDocument(),
   );
@@ -102,8 +123,8 @@ describe('IngredientGuidePanel', () => {
       screen.getByRole('table', { name: 'Ingredients: expected and counted' }),
     ).toBeInTheDocument();
     expect(cells('Condensed milk').slice(0, 3)).toEqual([
-      'Three-quarters275 ml in total',
       'Half165 ml in total',
+      'Three-quarters275 ml in total',
       'About ⅓ bottle short (110 ml)',
     ]);
     expect(vi.mocked(fetch).mock.calls[0]![0]).toContain(
@@ -166,17 +187,17 @@ describe('IngredientGuidePanel', () => {
       ]),
     );
 
-    expect(cells('Condensed milk')[0]).toBe(
+    expect(cells('Condensed milk')[1]).toBe(
       'Three-quarters2 cans in storage935 ml in total',
     );
     expect(cells('Milk').slice(0, 3)).toEqual([
-      '2 cartons, open one: Half2 cartons in storage4,500 ml in total',
       '6 cartons, open one: Empty6,000 ml in total',
+      '2 cartons, open one: Half2 cartons in storage4,500 ml in total',
       'About 1½ cartons over (1,500 ml)',
     ]);
     expect(cells('Straws').slice(0, 3)).toEqual([
-      '50 pieces',
       '47 pieces',
+      '50 pieces',
       '3 pieces short',
     ]);
   });
@@ -188,18 +209,41 @@ describe('IngredientGuidePanel', () => {
     expect(rowOf('Condensed milk').querySelector('.ingredient-guide-gap')).toBeNull();
   });
 
-  it('puts gaps first', async () => {
+  it('puts gaps first, the largest share of the expected amount on top', async () => {
+    const pieces = (total: number) => ({
+      unit: 'pcs',
+      baseUnit: StockBaseUnit.PIECE,
+      fullSize: 1,
+      packName: null,
+      packSize: null,
+      expected: { ...answers(total, StockLevel.FULL), quantity: total, level: null },
+    });
     await show(
       report([
         row('Alpha', same),
         row('Bravo', withoutNumber('SIZE_MISSING')),
-        row('Charlie', { gapParts: toStockParts(-90) }),
-        row('Delta', { gapParts: toStockParts(300) }),
+        // 4 of 200 is less to worry about than half a bottle.
+        row('Charlie', { ...pieces(200), gapParts: toStockParts(-4) }),
+        row('Delta', { gapParts: toStockParts(-110) }),
+        // Nearly nothing was expected, so one full bottle is the measure.
+        row('Echo', {
+          expected: answers(1, StockLevel.EMPTY),
+          gapParts: toStockParts(100),
+        }),
+        row('Foxtrot', { ...same, recent: gapsOn(-110, -110) }),
       ]),
     );
     expect(
       screen.getAllByRole('rowheader').map((cell) => cell.textContent),
-    ).toEqual(['Delta', 'Charlie', 'Bravo', 'Alpha']);
+    ).toEqual(['Delta', 'Echo', 'Charlie', 'Foxtrot', 'Bravo', 'Alpha']);
+  });
+
+  it('links each item to the page where its size is', async () => {
+    await show(report([row('Condensed milk')]));
+    expect(screen.getByRole('link', { name: 'Condensed milk' })).toHaveAttribute(
+      'href',
+      '/inventory/items/Condensed%20milk/edit',
+    );
   });
 
   it('calls an amount without a count an estimate, never zero', async () => {
@@ -214,6 +258,14 @@ describe('IngredientGuidePanel', () => {
         }),
         row('Beans', {
           state: 'HALF_COUNTED',
+          missingPlace: 'STORAGE',
+          counted: null,
+          gapParts: null,
+          isGap: null,
+        }),
+        row('Cocoa', {
+          state: 'HALF_COUNTED',
+          missingPlace: 'COUNTER',
           counted: null,
           gapParts: null,
           isGap: null,
@@ -221,19 +273,20 @@ describe('IngredientGuidePanel', () => {
       ]),
     );
     expect(cells('Condensed milk').slice(0, 4)).toEqual([
-      'Three-quarters275 ml in total',
       'Not counted',
+      'Three-quarters275 ml in total',
       'Not known',
       'Estimate. Last counted Fri 25 Dec.',
     ]);
-    expect(cells('Beans')[1]).toBe('Half counted');
+    expect(cells('Beans')[0]).toBe('Storage not counted');
+    expect(cells('Cocoa')[0]).toBe('Counter not counted');
   });
 
-  it('says why a number may be too high, or is not there', async () => {
+  it('says why a number is not there, and where to fix it', async () => {
     await show(
       report([
-        row('Condensed milk', { drinks: ['Bagel', 'Croissant'] }),
         row('Beans', withoutNumber('AMOUNT_MISSING', ['Mocha'])),
+        row('Cocoa', withoutNumber('AMOUNT_MISSING', ['Latte', 'Mocha'])),
         row('Honey', withoutNumber('UNIT_CHANGED', ['A', 'B', 'C', 'D', 'E'])),
         row('Oat milk', withoutNumber('SIZE_MISSING')),
         row('Matcha', withoutNumber('NO_STARTING_POINT')),
@@ -241,18 +294,61 @@ describe('IngredientGuidePanel', () => {
         row('Syrup', withoutNumber('AMOUNT_TOO_LARGE')),
       ]),
     );
-    expect(cells('Condensed milk')[3]).toBe(
-      'May be too high. No ingredient list for Bagel, Croissant.',
+    expect(cells('Beans')[1]).toBe('No number');
+    expect(cells('Beans')[3]).toBe(
+      'The recipe of Mocha has no amount for this item. Add it on the product page.',
     );
-    expect(cells('Beans')[0]).toBe('No number');
-    expect(cells('Beans')[3]).toBe('The amount is missing in the recipe of Mocha.');
+    expect(cells('Cocoa')[3]).toBe(
+      'The recipes of Latte, Mocha have no amount for this item. Add it on the product pages.',
+    );
     expect(cells('Honey')[3]).toBe(
-      'The unit of this item changed. Enter the amount again for A, B, C and 2 more.',
+      'The unit of this item changed. Enter the amount again on the product pages of A, B, C and 2 more.',
     );
-    expect(cells('Oat milk')[3]).toBe('The size of this item is missing.');
-    expect(cells('Matcha')[3]).toBe('Starts after the first full count.');
-    expect(cells('Sugar')[3]).toMatch(/entered in another unit/);
+    expect(cells('Oat milk')[3]).toBe('No size entered. Add it on the item page.');
+    expect(cells('Matcha')[3]).toBe(
+      'Starts after staff count the counter and storage once.',
+    );
+    expect(cells('Sugar')[3]).toBe(
+      'New stock or wastage was entered in a unit this item does not use. Check Deliveries.',
+    );
     expect(cells('Syrup')[3]).toMatch(/too large/);
+  });
+
+  describe('products without a recipe', () => {
+    it('names the ones that all numbers share once, above the table', async () => {
+      await show(
+        report([
+          row('Condensed milk', { drinks: ['Croissant'] }),
+          row('Beans', { drinks: ['Croissant', 'Tuna melt'] }),
+          // Its number is missing for another reason.
+          row('Cocoa', withoutNumber('AMOUNT_MISSING', ['Mocha'])),
+        ]),
+      );
+      const warning = screen.getByText(
+        'Expected amounts may be too high, so a shortage may be smaller than shown. Sold without a recipe: Croissant.',
+      );
+      expect(
+        warning.compareDocumentPosition(screen.getByRole('table')) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(cells('Condensed milk')[3]).toBe('');
+      expect(cells('Beans')[3]).toBe(
+        'Expected may be too high. No recipe for Tuna melt.',
+      );
+    });
+
+    it('keeps the warning on the row when another number is without it', async () => {
+      await show(
+        report([
+          row('Condensed milk', { drinks: ['Croissant'] }),
+          row('Beans'),
+        ]),
+      );
+      expect(screen.queryByText(/^Expected amounts may be/)).not.toBeInTheDocument();
+      expect(cells('Condensed milk')[3]).toBe(
+        'Expected may be too high. No recipe for Croissant.',
+      );
+    });
   });
 
   it('keeps a gap of the morning, and says when recipes used too much', async () => {
@@ -265,26 +361,14 @@ describe('IngredientGuidePanel', () => {
         }),
       ]),
     );
-    expect(cells('Condensed milk')[0]).toBe('Empty');
+    expect(cells('Condensed milk')[1]).toBe('Empty');
     expect(cells('Condensed milk')[3]).toBe(
       'The recipes used 20 ml more than there was.At opening: about ½ bottle short (165 ml).',
     );
   });
 
-  describe('the last 7 days', () => {
-    const day = (
-      index: number,
-      amount: number | null,
-      isGap: boolean | null,
-    ): GuideDayResult => ({
-      ...bottle,
-      businessDate: DATES[index]!,
-      gapParts: amount === null ? null : toStockParts(amount),
-      isGap,
-      mayBeTooHigh: false,
-    });
-
-    it('shows whether the same difference comes back', async () => {
+  describe('the last 7 days open', () => {
+    it('counts only the days that were compared, and lists each day', async () => {
       await show(
         report(
           [
@@ -307,10 +391,10 @@ describe('IngredientGuidePanel', () => {
         ),
       );
       const cell = within(rowOf('Condensed milk'));
-      await userEvent.click(cell.getByText('Short on 3 of 7 days'));
+      await userEvent.click(cell.getByText('Short on 3 of 4 days compared'));
 
       expect(cell.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-        'Mon 21 DecBefore the guide started',
+        'Mon 21 DecBefore these figures started',
         'Tue 22 DecAbout ⅓ bottle short (110 ml)',
         'Wed 23 DecNo clear difference (20 ml less)',
         'Thu 24 DecAbout ½ bottle short (165 ml)',
@@ -318,23 +402,60 @@ describe('IngredientGuidePanel', () => {
         'Sat 26 DecNot saved',
         'Sun 27 DecAbout ⅓ bottle short (110 ml)',
       ]);
+      expect(rowOf('Condensed milk').querySelector('summary')).toHaveTextContent(
+        'Last 7 days open, Condensed milk:',
+      );
       expect(
-        cell.getByText('The same difference comes back. Check the recipe.'),
+        screen.getByText('− short, + over, = no clear difference, · not compared'),
       ).toBeInTheDocument();
     });
 
-    it('gives no advice when the days differ', async () => {
+    it.each([
+      [[-110, 110, -110, -165], 'Short on 3, over on 1 of 4 days compared'],
+      [[110], 'Over on 1 of 1 day compared'],
+      [[], 'No days compared yet'],
+    ])('says %j in words', async (amounts, words) => {
+      await show(report([row('Condensed milk', { recent: gapsOn(...amounts) })]));
+      expect(screen.getByText(words)).toBeInTheDocument();
+    });
+
+    it('says how often there was no clear difference', async () => {
       await show(
         report([
-          row('Condensed milk', {
-            recent: [day(1, -110, true), day(2, 110, true), day(6, -110, true)],
-          }),
-          row('Beans', { ...same, recent: [day(6, -20, false)] }),
+          row('Condensed milk', { recent: [day(6, -20, false)] }),
+          row('Beans', { recent: [day(5, 9, false), day(6, -20, false)] }),
         ]),
       );
-      expect(screen.getByText('Short on 2, over on 1 of 7 days')).toBeInTheDocument();
-      expect(screen.getByText('No clear difference in 7 days')).toBeInTheDocument();
-      expect(screen.queryByText(/Check the recipe/)).not.toBeInTheDocument();
+      expect(
+        screen.getByText('No clear difference on 1 day compared'),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText('No clear difference on 2 days compared'),
+      ).toBeInTheDocument();
+    });
+
+    it('gives advice in the note when all gaps go one way', async () => {
+      await show(
+        report([
+          row('Condensed milk', { recent: gapsOn(-110, -20, -165) }),
+          row('Beans', { ...same, recent: gapsOn(110, 165) }),
+          row('Cocoa', { recent: gapsOn(-110, 110, -110) }),
+          row('Honey', { recent: gapsOn(-110) }),
+          row('Syrup', {
+            ...withoutNumber('SIZE_MISSING'),
+            recent: gapsOn(-110, -110),
+          }),
+        ]),
+      );
+      expect(cells('Condensed milk')[3]).toBe(
+        'Short on 3 days. Check the recipe, and that wastage was entered.',
+      );
+      expect(cells('Beans')[3]).toBe(
+        'Over on 2 days. Check the recipe, and that new stock was entered.',
+      );
+      expect(cells('Cocoa')[3]).toBe('');
+      expect(cells('Honey')[3]).toBe('');
+      expect(cells('Syrup')[3]).toMatch(/^No size entered\..*Short on 2 days\./);
     });
   });
 
@@ -342,7 +463,7 @@ describe('IngredientGuidePanel', () => {
     it.each([
       ['DAY_OPEN', 'The figures are saved when the day is closed.'],
       ['NO_DAY', 'The shop was not open on this day.'],
-      ['BEFORE_GUIDE', 'This day was closed before the guide started.'],
+      ['BEFORE_GUIDE', 'This day was closed before the app kept these figures.'],
     ] as const)('explains %s', async (state, words) => {
       await show(report([], { state }));
       expect(screen.getByText(words)).toBeInTheDocument();
@@ -352,7 +473,7 @@ describe('IngredientGuidePanel', () => {
     it('shows a failed save as a problem', async () => {
       await show(report([], { state: 'NOT_SAVED' }));
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'The figures of this day could not be saved. The closing itself is saved.',
+        'The figures of this day could not be saved. The closing itself is saved. You do not need to do anything. The next closed day is worked out from the last count.',
       );
     });
 
@@ -364,6 +485,10 @@ describe('IngredientGuidePanel', () => {
         ]),
       );
       expect(screen.getByText(/^No recipes yet\./)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Products' })).toHaveAttribute(
+        'href',
+        '/catalog/products',
+      );
       expect(screen.queryByRole('table')).not.toBeInTheDocument();
     });
 
@@ -383,12 +508,15 @@ describe('IngredientGuidePanel', () => {
       vi.mocked(fetch)
         .mockResolvedValueOnce(answer({ message: 'no' }, 500))
         .mockResolvedValueOnce(answer(report([row('Condensed milk')])));
-      render(<IngredientGuidePanel businessDate="2026-12-27" />);
-      expect(screen.getByText('Loading ingredients…')).toBeInTheDocument();
+      renderPanel();
+      expect(screen.getByRole('status')).toHaveTextContent('Loading ingredients…');
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'The ingredients could not be loaded.',
       );
       await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(
+        screen.getByRole('heading', { name: 'Ingredients: expected and counted' }),
+      ).toHaveFocus();
       expect(await screen.findByRole('table')).toBeInTheDocument();
     });
   });

@@ -122,6 +122,14 @@ export class IngredientGuideReportService {
   }
 }
 
+const NO_ANSWERS = {
+  quantity: null,
+  level: null,
+  openLevel: null,
+  openOneMeasured: null,
+  storageQuarters: null,
+};
+
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 
 function stateOf({
@@ -168,18 +176,25 @@ function expectedOf(line: GuideLine): IngredientGuideRow['expected'] {
       };
 }
 
-function countState({ stockCountLine }: GuideLine): IngredientGuideRow['state'] {
-  if (stockCountLine === null) return 'NOT_COUNTED';
+function countState({
+  stockCountLine,
+}: GuideLine): Pick<IngredientGuideRow, 'state' | 'missingPlace'> {
   const { quantity, level, openLevel, openOneMeasured, storageQuarters } =
-    stockCountLine;
+    stockCountLine ?? NO_ANSWERS;
+  if ((quantity ?? level ?? openLevel ?? storageQuarters) === null) {
+    return { state: 'NOT_COUNTED', missingPlace: null };
+  }
   const isCounterDone =
     level !== null ||
     (quantity !== null && (!openOneMeasured || openLevel !== null));
-  return isCounterDone && storageQuarters !== null ? 'COUNTED' : 'HALF_COUNTED';
+  if (!isCounterDone) return { state: 'HALF_COUNTED', missingPlace: 'COUNTER' };
+  return storageQuarters === null
+    ? { state: 'HALF_COUNTED', missingPlace: 'STORAGE' }
+    : { state: 'COUNTED', missingPlace: null };
 }
 
 function countedOf(line: GuideLine): GuideAnswers | null {
-  if (countState(line) !== 'COUNTED') return null;
+  if (countState(line).state !== 'COUNTED') return null;
   const { quantity, level, openLevel, storageQuarters, storageByPack } =
     line.stockCountLine!;
   return {
@@ -204,7 +219,7 @@ function toRow(
     reason: line.noNumberReason as NoGuideReason | null,
     drinks: line.drinks,
     counted: countedOf(line),
-    state: countState(line),
+    ...countState(line),
     gapParts: gapPartsOf(line),
     isGap: line.isGap,
     startedOn: line.startedOn && isoDate(line.startedOn),

@@ -318,6 +318,8 @@ export interface IngredientGuideRow extends GuideLineSizes {
   /** Null unless every place was counted. */
   counted: GuideAnswers | null;
   state: 'COUNTED' | 'HALF_COUNTED' | 'NOT_COUNTED';
+  /** The place without an answer, for a half counted item. */
+  missingPlace: 'COUNTER' | 'STORAGE' | null;
   gapParts: number | null;
   isGap: boolean | null;
   /** The day of the full count that the number starts from. */

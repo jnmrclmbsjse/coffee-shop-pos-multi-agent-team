@@ -32,8 +32,12 @@ units, so an earlier day cannot be worked out again later.
 - **Right after Close Day, in the same request, in a transaction of its own.** A
   count can only be saved or corrected while its day is open. So at closing, every
   correction is known, and one record holds the whole day.
-- It never stops the closing. The day is closed first. The guide gives up after 5
-  seconds, or after 2 seconds of waiting for a connection. An error goes to the log.
+- It never stops the closing. The day is closed first. The guide waits at most 1
+  second for a connection and works for at most 4 seconds. One query may take 2
+  seconds, and the last one can still run when the time is over. So the longest wait
+  is 7 seconds. An error goes to the log.
+- Sales, new stock and wastage are read once, from the oldest starting point. The
+  number of queries does not grow with the number of starting points.
 - A failed save is not silent. The database marks each new closing with
   `keeps_ingredient_guide`, without help from the app. Marked, but no figures: the
   owner reads "The figures of this day could not be saved". Days that were closed
@@ -63,7 +67,10 @@ units, so an earlier day cannot be worked out again later.
   One difference: the saved amount can be below zero, when staff counted a pack more
   in storage than the exact total allows. Together with storage it never is.
 - It is used only while unit, full size and pack size are the same. After a change
-  the level counts: a full bottle stays a full bottle, and no gap appears.
+  the level counts: a full bottle stays a full bottle, and the change itself makes no
+  gap. One case still does, once: new stock that was saved with the old pack size
+  after the last count. It was saved as 720 ml, and the 2 cans are counted as 800 ml.
+  The next count is right again.
 - An opening count is compared too. Its gap is a note on the row, "At opening".
   Without it, whatever went missing at night would disappear.
 - A start older than 31 days is not used.
@@ -84,14 +91,15 @@ units, so an earlier day cannot be worked out again later.
 - A table on the daily inventory report: expected, counted, the difference in
   bottles or bags and in ml or g, a note, and the last 7 closed days.
 - Two gaps or more in 7 days, all in one direction, give the advice to check the
-  recipe. A small mistake in a recipe shows only every few days, so more would hide
-  it.
+  recipe and the entries of wastage or new stock. A small mistake in a recipe shows
+  only every few days, so more would hide it.
 - **Not counted** is never zero. The expected amount is then an estimate, with the
   day of the last full count.
 - **No number** always has a reason: a missing size, no full count yet, a missing
   amount in a recipe, a changed unit, or an entry in another unit.
 - **May be too high** shows when a product without an ingredient list was sold. It
-  stays while the exact amount goes on, and ends after a new start.
+  stays while the exact amount goes on, and ends after a new start. Products that
+  every number shares are named once, above the table.
 - `GET /inventory/ingredient-guide` is for administrators only.
 
 ## Open question
@@ -103,7 +111,8 @@ this, `ingredientsOfDrinks` in `packages/shared`.
 ## Consequences
 
 - Close Day answers a little later, because it waits for the guide. At worst that
-  is 7 seconds.
+  is 7 seconds. In a trial with 30 starting points and 250 sales a day for a month it
+  took 1.2 seconds.
 - If the server stops between the closing and the guide, that day has no figures.
   The next day still works, from the last count. Its exact amount is then lost, and
   it starts from the level that staff chose.
@@ -111,5 +120,5 @@ this, `ingredientsOfDrinks` in `packages/shared`.
   saved". That is true, and the counts are not touched.
 - The levels are rough. A difference below one step can be real, and the 7 days
   show whether it grows.
-- Close Day reads all recipes and the sales since each start. For one shop that is
-  small. With more branches it should be measured.
+- Close Day reads all recipes, and at most a month of sales. With more branches this
+  should be measured again.

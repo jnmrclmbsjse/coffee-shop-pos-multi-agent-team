@@ -69,39 +69,61 @@ export function differenceWords(
     : `${picture} ${direction} (${exact})`;
 }
 
+/** `Latte`, or `A, B, C and 2 more` */
 function drinkNames(drinks: string[]): string {
   const shown = drinks.slice(0, 3).join(', ');
   return drinks.length > 3 ? `${shown} and ${drinks.length - 3} more` : shown;
 }
 
-const REASONS: Record<NoGuideReason, (drinks: string) => string> = {
-  SIZE_MISSING: () => 'The size of this item is missing.',
+const REASONS: Record<
+  NoGuideReason,
+  (drinks: string, plural: '' | 's') => string
+> = {
+  SIZE_MISSING: () => 'No size entered. Add it on the item page.',
   NOT_IN_RECIPE: () => 'In no recipe.',
-  NO_STARTING_POINT: () => 'Starts after the first full count.',
-  AMOUNT_MISSING: (drinks) =>
-    `The amount is missing in the recipe of ${drinks}.`,
-  UNIT_CHANGED: (drinks) =>
-    `The unit of this item changed. Enter the amount again for ${drinks}.`,
-  MOVEMENT_UNIT: () => 'New stock or wastage was entered in another unit.',
+  NO_STARTING_POINT: () =>
+    'Starts after staff count the counter and storage once.',
+  AMOUNT_MISSING: (drinks, plural) =>
+    `The recipe${plural} of ${drinks} ${plural ? 'have' : 'has'} no amount for this item. Add it on the product page${plural}.`,
+  UNIT_CHANGED: (drinks, plural) =>
+    `The unit of this item changed. Enter the amount again on the product page${plural} of ${drinks}.`,
+  MOVEMENT_UNIT: () =>
+    'New stock or wastage was entered in a unit this item does not use. Check Deliveries.',
   AMOUNT_TOO_LARGE: () =>
     'An amount is too large to be right. Check the counts and new stock.',
 };
 
+/** The products without a recipe that stand behind every expected amount. */
+export function sharedWithoutRecipe(rows: IngredientGuideRow[]): string[] {
+  const [first, ...others] = rows.filter(({ expected }) => expected !== null);
+  return (first?.drinks ?? []).filter((name) =>
+    others.every(({ drinks }) => drinks.includes(name)),
+  );
+}
+
 /** What the owner has to know about the numbers of one item. */
-export function noteWords(row: IngredientGuideRow): string[] {
-  if (row.reason !== null) return [REASONS[row.reason](drinkNames(row.drinks))];
+export function noteWords(
+  row: IngredientGuideRow,
+  shared: string[],
+  advice: string | null,
+): string[] {
   const { expected, openingGapParts } = row;
-  return [
-    row.state !== 'COUNTED' &&
-      `Estimate. Last counted ${formatDay(row.startedOn!)}.`,
-    row.drinks.length > 0 &&
-      `May be too high. No ingredient list for ${drinkNames(row.drinks)}.`,
-    expected !== null &&
-      expected.parts < 0 &&
-      `The recipes used ${exactWords(-expected.parts, row)} more than there was.`,
-    row.openingIsGap &&
-      `At opening: ${differenceWords(openingGapParts!, true, row).replace(/^About/, 'about')}.`,
-  ].filter((note) => typeof note === 'string');
+  const extra = row.drinks.filter((name) => !shared.includes(name));
+  const notes =
+    row.reason !== null
+      ? [REASONS[row.reason](drinkNames(row.drinks), row.drinks.length > 1 ? 's' : '')]
+      : [
+          row.state !== 'COUNTED' &&
+            `Estimate. Last counted ${formatDay(row.startedOn!)}.`,
+          extra.length > 0 &&
+            `Expected may be too high. No recipe for ${drinkNames(extra)}.`,
+          expected !== null &&
+            expected.parts < 0 &&
+            `The recipes used ${exactWords(-expected.parts, row)} more than there was.`,
+          row.openingIsGap &&
+            `At opening: ${differenceWords(openingGapParts!, true, row).replace(/^About/, 'about')}.`,
+        ];
+  return [...notes, advice].filter((note) => typeof note === 'string');
 }
 
 export type DayMark = 'short' | 'over' | 'same' | 'none';
@@ -114,7 +136,7 @@ export function dayMark(day: GuideDayResult | undefined): DayMark {
 
 const DAY_STATES: Record<GuideDayState, string> = {
   SAVED: 'Not compared',
-  BEFORE_GUIDE: 'Before the guide started',
+  BEFORE_GUIDE: 'Before these figures started',
   NOT_SAVED: 'Not saved',
 };
 
@@ -127,21 +149,34 @@ export function dayWords(
     : differenceWords(day.gapParts!, day.isGap, day);
 }
 
-/** `Short on 5 of 7 days` */
+const countOf = (marks: DayMark[], mark: DayMark) =>
+  marks.filter((one) => one === mark).length;
+
+/** `Short on 3, over on 1 of 5 days compared` */
 export function weekWords(marks: DayMark[]): string {
-  const count = (mark: DayMark) => marks.filter((one) => one === mark).length;
-  const [short, over] = [count('short'), count('over')];
-  const days = `${marks.length} ${marks.length === 1 ? 'day' : 'days'}`;
-  if (short > 0 && over > 0) return `Short on ${short}, over on ${over} of ${days}`;
-  if (short > 0) return `Short on ${short} of ${days}`;
-  if (over > 0) return `Over on ${over} of ${days}`;
-  return count('same') > 0
-    ? `No clear difference in ${days}`
-    : `Not compared in ${days}`;
+  const short = countOf(marks, 'short');
+  const over = countOf(marks, 'over');
+  const compared = marks.length - countOf(marks, 'none');
+  if (compared === 0) return 'No days compared yet';
+  const days = `${compared} ${compared === 1 ? 'day' : 'days'} compared`;
+  if (short + over === 0) return `No clear difference on ${days}`;
+  if (over === 0) return `Short on ${short} of ${days}`;
+  if (short === 0) return `Over on ${over} of ${days}`;
+  return `Short on ${short}, over on ${over} of ${days}`;
 }
 
-/** A small mistake in a recipe needs some days until it can be seen. */
-export function comesBack(marks: DayMark[]): boolean {
-  const gaps = marks.filter((mark) => mark === 'short' || mark === 'over');
-  return gaps.length >= 2 && new Set(gaps).size === 1;
+/**
+ * Two gaps or more, all in one direction. A small mistake in a recipe needs some
+ * days until it can be seen, so more would hide it.
+ */
+export function adviceWords(marks: DayMark[]): string | null {
+  const short = countOf(marks, 'short');
+  const over = countOf(marks, 'over');
+  if (short >= 2 && over === 0) {
+    return `Short on ${short} days. Check the recipe, and that wastage was entered.`;
+  }
+  if (over >= 2 && short === 0) {
+    return `Over on ${over} days. Check the recipe, and that new stock was entered.`;
+  }
+  return null;
 }

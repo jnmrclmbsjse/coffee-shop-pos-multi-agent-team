@@ -279,21 +279,25 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
     time: Date,
     type: MovementType,
     quantity: number,
-    inventoryItemId = bottleId,
+    corrects?: string,
   ) => {
-    const saved = await movements.create({
+    const input = {
       clientGeneratedId: randomUUID(),
-      inventoryItemId,
+      inventoryItemId: bottleId,
       type,
       quantity,
       baseUnit: 'ML',
       recordedByStaffMemberId: staffId,
       reason: 'Supplier',
-    } as CreateStockMovementDto);
+    } as CreateStockMovementDto;
+    const saved = corrects
+      ? await movements.correct(corrects, input)
+      : await movements.create(input);
     await prisma.stockMovement.update({
       where: { id: saved.id },
       data: { recordedAt: time },
     });
+    return saved.id;
   };
 
   /** Only the closing itself, without the figures of the guide. */
@@ -638,6 +642,7 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
       await closeDay(half, at(1, '20:30'));
       expect(await rowOf(half, bagId)).toMatchObject({
         state: 'HALF_COUNTED',
+        missingPlace: 'STORAGE',
         counted: null,
         isGap: null,
       });
@@ -682,6 +687,87 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
     expect(expectedOf(row)).toBe(1020);
     expect(units(row.gapParts)).toBe(-30);
     expect(row.isGap).toBe(false);
+  });
+
+  it('counts a corrected delivery or wastage once, at the time of the first entry', async () => {
+    await fullNight();
+    const day = await startDay(1);
+    const delivery = await moveAt(at(1, '09:00'), MovementType.DELIVERY, 7200);
+    const wastage = await moveAt(at(1, '10:00'), MovementType.WASTAGE, 600);
+    await countAt(at(1, '20:00'), 'close', [level(bottleId, 'THREE_QUARTERS', 2)]);
+    // Both are corrected after the count.
+    await moveAt(at(1, '20:10'), MovementType.DELIVERY, 720, delivery);
+    await moveAt(at(1, '20:15'), MovementType.WASTAGE, 60, wastage);
+    await closeDay(day, at(1, '20:30'));
+
+    expect(expectedOf(await rowOf(day))).toBe(1020);
+    const saved = await prisma.ingredientGuideLine.findFirstOrThrow({
+      where: { inventoryItemId: bottleId, expectedParts: { not: null } },
+    });
+    expect(units(Number(saved.newStockParts))).toBe(720);
+    expect(units(Number(saved.wastageParts))).toBe(60);
+  });
+
+  it('reads the changes once, however many days the items start from', async () => {
+    const itemIds = [bottleId, bagId];
+    for (const name of ['Honey', 'Cocoa', 'Sugar', 'Syrup']) {
+      itemIds.push(await addItem({ name, critical: false }));
+    }
+    await saveRecipe(-20, Object.fromEntries(itemIds.map((id) => [id, 10])));
+
+    const counting = new PrismaService({
+      datasources: { db: { url: testDatabaseUrl } },
+      log: [{ emit: 'event', level: 'query' }],
+    });
+    let reads = 0;
+    (
+      counting as unknown as {
+        $on: (event: 'query', run: (event: Prisma.QueryEvent) => void) => void;
+      }
+    ).$on('query', ({ query }) => {
+      // The event of a COMMIT can come after the answer.
+      if (/^\s*SELECT/i.test(query)) reads += 1;
+    });
+    const counted = new IngredientGuideService(counting, new RecipesService(counting));
+    const readsFor = async (day: OpenTradingDay, time: Date) => {
+      const closingId = await closeOnly(day, time);
+      reads = 0;
+      await counted.saveForClosing(closingId);
+      return reads;
+    };
+
+    try {
+      const first = await startDay(0);
+      await countAt(at(0, '20:00'), 'close', itemIds.map((id) => level(id, 'FULL')));
+      await closeDay(first, at(0, '20:30'));
+      const second = await startDay(1);
+      await saleAt(at(1, '12:00'), 1);
+      const withOneStart = await readsFor(second, at(1, '20:30'));
+
+      // Each day another item gets a full count, so every item has its own start.
+      for (const [index, id] of itemIds.entries()) {
+        const day = await startDay(index + 2);
+        await saleAt(at(index + 2, '12:00'), 1);
+        await countAt(at(index + 2, '20:00'), 'close', [level(id, 'FULL')]);
+        await saleAt(at(index + 2, '20:10'), 2);
+        await closeDay(day, at(index + 2, '20:30'));
+      }
+      const last = await startDay(8);
+      await saleAt(at(8, '12:00'), 1);
+      expect(await readsFor(last, at(8, '20:30'))).toBe(withOneStart);
+
+      const rows = (await reports.getForDay(last)).rows;
+      const left = itemIds.map((id) =>
+        expectedOf(rows.find(({ inventoryItemId }) => inventoryItemId === id)!),
+      );
+      // Counted on day 2 to 7. After that, 10 for each drink. The first three
+      // counts agreed with the guide, so their exact amounts went on.
+      expect(left).toEqual([
+        340 - 180, 950 - 150, 280 - 120, 360 - 90, 360 - 60, 360 - 30,
+      ]);
+    } finally {
+      await counting.$disconnect();
+    }
   });
 
   it('Suggestion_SmallSalesAcceptedForTenDays_StillGoesDown', async () => {
@@ -875,6 +961,30 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
   });
 
   describe('when the figures are not there', () => {
+    it('gives up in time when many queries are slow', async () => {
+      await fullNight();
+      const day = await startDay(1);
+      const closingId = await closeOnly(day, at(1, '20:30'));
+      jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      const slow = new IngredientGuideService(prisma, {
+        versionsOf: async (
+          _ids: string[],
+          _options: object,
+          client: Prisma.TransactionClient,
+        ) => {
+          for (let query = 0; query < 10; query += 1) {
+            await client.$executeRaw`SELECT pg_sleep(1.5)`;
+          }
+          return new Map();
+        },
+      } as unknown as RecipesService);
+      const started = Date.now();
+      await slow.saveForClosing(closingId);
+
+      expect(Date.now() - started).toBeLessThan(7000);
+      expect((await reports.getForDay(day)).state).toBe('NOT_SAVED');
+    }, 20_000);
+
     it('does not throw, logs it, and tells the owner', async () => {
       await fullNight();
       const day = await startDay(1);
@@ -1012,6 +1122,44 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
         body.rows.find(({ inventoryItemId }) => inventoryItemId === bagId),
       ).toMatchObject({ itemName: 'Coffee beans', reason: 'NOT_IN_RECIPE' });
     });
+
+    it('saves the figures once when four requests close the day together', async () => {
+      const { id } = await openRealDay();
+      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      const closed = await Promise.all([close(), close(), close(), close()]);
+
+      expect(closed.map(({ status }) => status)).toEqual([201, 201, 201, 201]);
+      expect(new Set(closed.map(({ body }) => body.id)).size).toBe(1);
+      expect(
+        await prisma.ingredientGuide.count({
+          where: { dayClosing: { tradingDayId: id } },
+        }),
+      ).toBe(1);
+      expect(log).not.toHaveBeenCalled();
+    });
+
+    it('closes the day when a query is too slow', async () => {
+      await openRealDay();
+      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      jest
+        .spyOn(app.get(RecipesService, { strict: false }), 'versionsOf')
+        .mockImplementation(async (_ids, _options, client) => {
+          await (client as Prisma.TransactionClient)
+            .$executeRaw`SELECT pg_sleep(4)`;
+          return new Map();
+        });
+      const started = Date.now();
+
+      expect((await close()).status).toBe(201);
+      expect(Date.now() - started).toBeLessThan(3500);
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining('were not saved'),
+        expect.stringContaining('statement timeout'),
+      );
+      expect((await send('GET', path, Role.ADMIN)).body).toMatchObject({
+        state: 'NOT_SAVED',
+      });
+    }, 20_000);
 
     it('closes the day when the figures cannot be saved', async () => {
       await openRealDay();

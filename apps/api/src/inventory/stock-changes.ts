@@ -211,25 +211,39 @@ async function dayEnds(
   );
 }
 
+/** The time from which something counts: the cut-off of a count. */
+export interface ChangesStart {
+  businessDate: Date;
+  cutOffAt: Date;
+}
+
+export interface StockChanges {
+  movements: MovementRecord[];
+  saleLines: DatedSaleLine[];
+}
+
 /**
- * Deliveries, wastage and sold drinks after `start`, up to `endsAt`, or up to the
- * end of the day without it.
+ * Reads everything up to the end of the day once, from the oldest of `starts`.
+ * The answer gives the deliveries, wastage and sold drinks after one start, up to
+ * `endsAt`, or up to the end of the day without it.
  */
-export async function stockChangesBetween(
+export async function readStockChanges(
   client: Client,
   {
     tradingDay: { locationId, businessDate: lastDate },
-    start,
-    endsAt,
+    starts,
     saleLines: whereSaleLine = {},
   }: {
     tradingDay: { locationId: string | null; businessDate: Date };
-    start: { businessDate: Date; cutOffAt: Date };
-    endsAt: Date | null;
+    starts: ChangesStart[];
     saleLines?: Prisma.SaleLineWhereInput;
   },
-): Promise<{ movements: MovementRecord[]; saleLines: DatedSaleLine[] }> {
-  const businessDate = { gte: start.businessDate, lte: lastDate };
+): Promise<(start: ChangesStart, endsAt: Date | null) => StockChanges> {
+  if (starts.length === 0) throw new Error('Stock changes need a start');
+  const businessDate = {
+    gte: earliest(...starts.map((start) => start.businessDate))!,
+    lte: lastDate,
+  };
   const [movements, saleLines, ends] = await Promise.all([
     client.stockMovement.findMany({
       where: { locationId, businessDate },
@@ -239,7 +253,7 @@ export async function stockChangesBetween(
       where: {
         sale: {
           ...soldBy(lastDate),
-          completedAt: { gt: start.cutOffAt },
+          completedAt: { gt: earliest(...starts.map((start) => start.cutOffAt))! },
           tradingDay: { locationId, businessDate },
         },
         ...whereSaleLine,
@@ -248,25 +262,38 @@ export async function stockChangesBetween(
     }),
     dayEnds(locationId, businessDate, client),
   ]);
-  const inWindow = (time: Date) =>
-    time > start.cutOffAt && (endsAt === null || time <= endsAt);
+  const movedAt = effectiveMovements(movements).map((movement) => {
+    const day = ends.get(movement.businessDate.getTime());
+    const dayOverAt = earliest(
+      day?.firstClosedAt ?? null,
+      day?.nextDayOpenedAt ?? null,
+    );
+    return { movement, time: happenedAt(movement.recordedAt, dayOverAt, day) };
+  });
+  const soldAt = saleLines.map((line) => {
+    const day = ends.get(line.sale.tradingDay.businessDate.getTime());
+    // A day that is opened again the same evening can still sell a drink
+    // after its closing count, so only the next day ends it for sales.
+    const dayOverAt = day?.nextDayOpenedAt ?? null;
+    return { line, time: happenedAt(line.sale.completedAt!, dayOverAt, day) };
+  });
 
-  return {
-    movements: effectiveMovements(movements).filter((movement) => {
-      const day = ends.get(movement.businessDate.getTime());
-      const dayOverAt = earliest(
-        day?.firstClosedAt ?? null,
-        day?.nextDayOpenedAt ?? null,
-      );
-      return inWindow(happenedAt(movement.recordedAt, dayOverAt, day));
-    }),
-    saleLines: saleLines.filter(({ sale }) => {
-      const day = ends.get(sale.tradingDay.businessDate.getTime());
-      // A day that is opened again the same evening can still sell a drink
-      // after its closing count, so only the next day ends it for sales.
-      return inWindow(
-        happenedAt(sale.completedAt!, day?.nextDayOpenedAt ?? null, day),
-      );
-    }),
+  return (start, endsAt) => {
+    const inWindow = (date: Date, time: Date) =>
+      date >= start.businessDate &&
+      time > start.cutOffAt &&
+      (endsAt === null || time <= endsAt);
+    return {
+      movements: movedAt
+        .filter(({ movement, time }) => inWindow(movement.businessDate, time))
+        .map(({ movement }) => movement),
+      saleLines: soldAt
+        .filter(
+          ({ line: { sale }, time }) =>
+            sale.completedAt! > start.cutOffAt &&
+            inWindow(sale.tradingDay.businessDate, time),
+        )
+        .map(({ line }) => line),
+    };
   };
 }

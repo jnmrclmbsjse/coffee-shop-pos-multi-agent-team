@@ -17,6 +17,7 @@ import type {
   RecipeItem,
   RecipeVersion,
   SavedCount,
+  SoldDrink,
   StockBaseUnit,
 } from '@coffee-shop/shared';
 import { MovementType, Prisma, StockCountPhase } from '@prisma/client';
@@ -37,12 +38,18 @@ import {
 } from './saved-count-line';
 import {
   latestStockCountCorrection,
-  stockChangesBetween,
+  readStockChanges,
+  type StockChanges,
 } from './stock-changes';
 
-/** Staff wait for the answer of Close Day, so this gives up before they do. */
-const LONGEST_WAIT_MS = 2000;
-const LONGEST_SAVE_MS = 5000;
+/**
+ * Staff wait for the answer of Close Day. After the time for the whole save, a
+ * query that is running still ends by itself, so the three together are the
+ * longest wait: 7 seconds.
+ */
+const LONGEST_WAIT_MS = 1000;
+const LONGEST_SAVE_MS = 4000;
+const LONGEST_QUERY_MS = 2000;
 
 /** An estimate after more days without a count is worth nothing. */
 const OLDEST_START_DAYS = 31;
@@ -110,6 +117,20 @@ interface ChangesSinceCount {
   withoutList: string[];
 }
 
+/** One count, with the starting points of its items. */
+interface Comparison {
+  /** Null for a day without a closing count. */
+  count: GuideCount | null;
+  ingredients: Ingredient[];
+  startLines: NewestCountedLine[];
+  carriedOn: CarriedOn;
+}
+
+type ChangesOf = (
+  start: NewestCountedLine,
+  endsAt: Date | null,
+) => ChangesSinceCount;
+
 /**
  * What should have been left of each ingredient, worked out once when a day is
  * closed (ADR 0038). Only the owner sees it. Staff do nothing for it.
@@ -155,7 +176,7 @@ export class IngredientGuideService {
   ): Promise<void> {
     // Prisma stops waiting after its timeout, but the query would go on.
     await transaction.$executeRaw(
-      Prisma.sql`SELECT set_config('statement_timeout', ${String(LONGEST_SAVE_MS)}, true)`,
+      Prisma.sql`SELECT set_config('statement_timeout', ${String(LONGEST_QUERY_MS)}, true)`,
     );
     const { keepsIngredientGuide, ingredientGuide, tradingDay } =
       await transaction.dayClosing.findUniqueOrThrow({
@@ -198,22 +219,30 @@ export class IngredientGuideService {
     );
 
     // The morning has its own gap, and the day starts from there.
-    const morning =
+    const hasMorning =
       opening !== null &&
-      (closing === null || opening.cutOffAt < closing.cutOffAt)
-        ? await this.compare(client, day, catalogue, ingredients, {
-            phase: StockCountPhase.OPEN,
-            count: opening,
-            carriedOn: new Map(),
-          })
-        : [];
-    const openingLines = morning.filter(({ isGap }) => isGap !== null);
-    const evening = await this.compare(client, day, catalogue, ingredients, {
-      phase: StockCountPhase.CLOSE,
-      count: closing,
-      carriedOn: toCarriedOn(openingLines),
-    });
-    return [...openingLines, ...evening];
+      (closing === null || opening.cutOffAt < closing.cutOffAt);
+    const morning = hasMorning
+      ? await this.findStarts(client, day, opening, ingredients.filter(({ id }) =>
+          opening.lines.some(({ inventoryItemId }) => inventoryItemId === id),
+        ))
+      : null;
+    const evening = await this.findStarts(client, day, closing, ingredients);
+    const changesOf = await this.readChanges(client, day, catalogue, [
+      ...(morning === null ? [] : [morning]),
+      evening,
+    ]);
+
+    const openingLines =
+      morning === null
+        ? []
+        : this.compare(catalogue, changesOf, morning, new Map()).filter(
+            ({ isGap }) => isGap !== null,
+          );
+    return [
+      ...openingLines,
+      ...this.compare(catalogue, changesOf, evening, toCarriedOn(openingLines)),
+    ];
   }
 
   private async loadCatalogue(
@@ -280,56 +309,49 @@ export class IngredientGuideService {
     };
   }
 
-  /** Every ingredient, or for an opening count the ones that it has. */
-  private async compare(
+  /** The newest full count of each item before the count that is compared. */
+  private async findStarts(
     client: Prisma.TransactionClient,
     day: GuideDay,
-    catalogue: Catalogue,
+    count: GuideCount | null,
     ingredients: Ingredient[],
-    {
-      phase,
-      count,
-      carriedOn,
-    }: {
-      phase: StockCountPhase;
-      count: GuideCount | null;
-      carriedOn: CarriedOn;
-    },
-  ): Promise<GuideLineData[]> {
-    const countLines = new Map(
-      count?.lines.map((line) => [line.inventoryItemId, line]),
-    );
-    const compared =
-      phase === StockCountPhase.OPEN
-        ? ingredients.filter(({ id }) => countLines.has(id))
-        : ingredients;
+  ): Promise<Comparison> {
     const startLines = await newestCountedLines(client, {
       locationId: day.locationId,
-      itemIds: compared.map(({ id }) => id),
+      itemIds: ingredients.map(({ id }) => id),
       businessDate: { upTo: day.businessDate },
       since: daysBefore(day.businessDate, OLDEST_START_DAYS),
       cutOffBefore: count?.cutOffAt,
       needs: 'ALL_ASKED',
     });
-    const carried = new Map([
-      ...(await this.loadCarriedOn(client, startLines)),
-      ...carriedOn,
-    ]);
+    return {
+      count,
+      ingredients,
+      startLines,
+      carriedOn: await this.loadCarriedOn(client, startLines),
+    };
+  }
+
+  private compare(
+    catalogue: Catalogue,
+    changesOf: ChangesOf,
+    { count, ingredients, startLines, carriedOn }: Comparison,
+    carriedToday: CarriedOn,
+  ): GuideLineData[] {
+    const phase = count?.phase ?? StockCountPhase.CLOSE;
+    const countLines = new Map(
+      count?.lines.map((line) => [line.inventoryItemId, line]),
+    );
+    const carried = new Map([...carriedOn, ...carriedToday]);
     const startOf = new Map(
       startLines.map((line) => [line.inventoryItemId, line]),
     );
-    const changesOf = await this.changesAfter(
-      client,
-      day,
-      catalogue,
-      startLines,
-      count?.cutOffAt ?? null,
-    );
+    const endsAt = count?.cutOffAt ?? null;
 
-    return compared.map(({ id, name, item }) => {
+    return ingredients.map(({ id, name, item }) => {
       const startLine = startOf.get(id);
       const countLine = countLines.get(id);
-      const changes = startLine && changesOf.get(countTime(startLine))!;
+      const changes = startLine && changesOf(startLine, endsAt);
       const line = ingredientLine(item, {
         isInRecipe: catalogue.inRecipe.has(id),
         start: startLine ? toStart(item, startLine, carried) : null,
@@ -370,48 +392,68 @@ export class IngredientGuideService {
     return toCarriedOn([...newest.values()]);
   }
 
-  /** What happened after each starting point. Items of one count share it. */
-  private async changesAfter(
+  /**
+   * What happened after each starting point. The database is read once for all of
+   * them, and the items of one count share the answer.
+   */
+  private async readChanges(
     client: Prisma.TransactionClient,
     day: GuideDay,
-    { versionsOf, otherSizesOf, recipeItems }: Catalogue,
-    startLines: NewestCountedLine[],
-    endsAt: Date | null,
-  ): Promise<Map<string, ChangesSinceCount>> {
-    const starts = new Map(startLines.map((line) => [countTime(line), line]));
-    const changes = new Map<string, ChangesSinceCount>();
-    for (const [key, start] of starts) {
-      const { movements, saleLines } = await stockChangesBetween(client, {
-        tradingDay: day,
-        start,
-        endsAt,
-      });
-      const movementsOf = new Map<string, GuideMovement[]>();
-      for (const { inventoryItemId, type, quantity, baseUnit } of movements) {
-        movementsOf.set(inventoryItemId, [
-          ...(movementsOf.get(inventoryItemId) ?? []),
-          {
-            isNewStock: type === MovementType.DELIVERY,
-            quantity,
-            baseUnit: baseUnit as StockBaseUnit | null,
-          },
-        ]);
-      }
-      const drinks = saleLines.map((line) => ({
-        productName: line.productNameSnapshot,
-        businessDate: isoDate(line.sale.tradingDay.businessDate),
-        quantity: line.quantity,
-        servings: line.packagingServingsSnapshot,
-        versions: versionsOf.get(line.productVariantId) ?? [],
-        otherSizes: otherSizesOf.get(line.productVariantId)!,
-      }));
-      changes.set(key, {
-        movementsOf,
-        ...ingredientsOfDrinks(drinks, recipeItems),
-      });
+    catalogue: Catalogue,
+    comparisons: Comparison[],
+  ): Promise<ChangesOf> {
+    const starts = comparisons.flatMap(({ startLines }) => startLines);
+    if (starts.length === 0) {
+      return () => {
+        throw new Error('No item has a starting point');
+      };
     }
-    return changes;
+    const changesAfter = await readStockChanges(client, {
+      tradingDay: day,
+      starts,
+    });
+    const known = new Map<string, ChangesSinceCount>();
+    return (start, endsAt) => {
+      const key = `${countTime(start)} ${endsAt?.toISOString()}`;
+      const changes =
+        known.get(key) ?? toChanges(changesAfter(start, endsAt), catalogue);
+      known.set(key, changes);
+      return changes;
+    };
   }
+}
+
+function toChanges(
+  { movements, saleLines }: StockChanges,
+  { versionsOf, otherSizesOf, recipeItems }: Catalogue,
+): ChangesSinceCount {
+  const movementsOf = new Map<string, GuideMovement[]>();
+  for (const { inventoryItemId, type, quantity, baseUnit } of movements) {
+    const ofItem = movementsOf.get(inventoryItemId) ?? [];
+    ofItem.push({
+      isNewStock: type === MovementType.DELIVERY,
+      quantity,
+      baseUnit: baseUnit as StockBaseUnit | null,
+    });
+    movementsOf.set(inventoryItemId, ofItem);
+  }
+  // The same drink on the same day has the same recipe, so it is looked up once.
+  const drinks = new Map<string, SoldDrink>();
+  for (const line of saleLines) {
+    const businessDate = isoDate(line.sale.tradingDay.businessDate);
+    const servings = line.packagingServingsSnapshot;
+    const productName = line.productNameSnapshot;
+    const key = [line.productVariantId, businessDate, servings, productName].join();
+    drinks.set(key, {
+      productName,
+      businessDate,
+      quantity: (drinks.get(key)?.quantity ?? 0) + line.quantity,
+      servings,
+      versions: versionsOf.get(line.productVariantId) ?? [],
+      otherSizes: otherSizesOf.get(line.productVariantId)!,
+    });
+  }
+  return { movementsOf, ...ingredientsOfDrinks([...drinks.values()], recipeItems) };
 }
 
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);

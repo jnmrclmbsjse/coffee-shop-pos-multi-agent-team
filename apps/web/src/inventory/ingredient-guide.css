@@ -46,12 +46,16 @@
   border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .ingredient-guide thead th {
   color: var(--ink-soft);
   font-size: 13px;
+}
+
+.ingredient-guide a {
+  color: var(--focus);
 }
 
 .ingredient-guide-answer,
@@ -72,8 +76,11 @@
 }
 
 .ingredient-guide-days summary {
+  /* Holds the .sr-only text. */
+  position: relative;
   min-height: 44px;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .ingredient-guide-strip {
@@ -83,6 +90,7 @@
 
 .ingredient-guide-days summary > :last-child {
   display: block;
+  white-space: normal;
 }
 
 .ingredient-guide-strip span {
@@ -113,7 +121,7 @@
   grid-template-columns: 80px minmax(0, 1fr);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 1179px) {
   .ingredient-guide {
     padding: var(--space-4);
   }
