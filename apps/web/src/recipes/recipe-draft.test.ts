@@ -53,6 +53,7 @@ const recipe = (sizes: Record<string, RecipeLine[] | null>): ProductRecipe => ({
   saveId: 'save-1',
   startsOn: '2026-12-27',
   nextStartsOn: '2026-12-29',
+  usesNoIngredients: false,
   sizes: Object.entries(sizes).map(([name, lines]) => ({
     id: `latte-${name}`,
     name,

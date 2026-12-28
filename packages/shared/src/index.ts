@@ -2,6 +2,7 @@ export * from './alerts.js';
 export * from './auth.js';
 export * from './day-reopening.js';
 export * from './domain.js';
+export * from './ingredient-guide.js';
 export * from './item-sizes.js';
 export * from './money.js';
 export * from './recipes.js';

@@ -12,17 +12,24 @@ import type {
 import {
   CountMethod,
   MovementType,
-  OrderStatus,
   Prisma,
-  SaleKind,
   StockBaseUnit,
   StockCountPhase,
   TradingDayStatus,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { lateClosingEnds } from '../trading-day/shop-date';
 import { newestCountedLines } from './newest-counted-lines';
 import { linePieces, savedLineSelect } from './saved-count-line';
+import {
+  effectiveMovements,
+  latestStockCountCorrection,
+  type MovementRecord,
+  movementSelect,
+  readStockChanges,
+  type SaleLineRecord,
+  saleLineSelect,
+  soldBy,
+} from './stock-changes';
 
 export interface PackagingReconciliationTradingDay {
   id: string;
@@ -50,36 +57,6 @@ const countSelect = {
 
 type CountRecord = Prisma.StockCountGetPayload<{
   select: typeof countSelect;
-}>;
-
-const movementSelect = {
-  id: true,
-  businessDate: true,
-  inventoryItemId: true,
-  type: true,
-  quantity: true,
-  baseUnit: true,
-  recordedAt: true,
-  correctsStockMovementId: true,
-} satisfies Prisma.StockMovementSelect;
-
-type MovementRecord = Prisma.StockMovementGetPayload<{
-  select: typeof movementSelect;
-}>;
-
-const saleLineSelect = {
-  quantity: true,
-  packagingServingsSnapshot: true,
-  productVariant: {
-    select: {
-      cupInventoryItemId: true,
-      lidInventoryItemId: true,
-    },
-  },
-} satisfies Prisma.SaleLineSelect;
-
-type SaleLineRecord = Prisma.SaleLineGetPayload<{
-  select: typeof saleLineSelect;
 }>;
 
 /** The amount an item starts from, and when it was counted. */
@@ -115,101 +92,6 @@ function expectedPieces(
 
 const gapInPieces = (actualQty: number | null, expectedQty: number | null) =>
   stockPieces(stockGapParts(pieceParts(actualQty), pieceParts(expectedQty)));
-
-/** When a business day ended, to place entries that were added to it later. */
-interface DayEnd {
-  firstClosedAt: Date | null;
-  nextDayOpenedAt: Date | null;
-  closingCutOffAt: Date | null;
-}
-
-interface CorrectableStockCount {
-  id: string;
-  phase: StockCountPhase;
-  recordedAt: Date;
-  correctsStockCountId: string | null;
-}
-
-export function latestStockCountCorrection<
-  T extends CorrectableStockCount,
->(counts: T[], phase: StockCountPhase): T | null {
-  const phaseCounts = counts.filter((count) => count.phase === phase);
-  const correctedIds = new Set(
-    phaseCounts.flatMap((count) =>
-      count.correctsStockCountId === null
-        ? []
-        : [count.correctsStockCountId],
-    ),
-  );
-  const chainLeaves = phaseCounts.filter(
-    (count) => !correctedIds.has(count.id),
-  );
-
-  chainLeaves.sort(
-    (left, right) =>
-      right.recordedAt.getTime() - left.recordedAt.getTime() ||
-      right.id.localeCompare(left.id),
-  );
-  return chainLeaves[0] || null;
-}
-
-/**
- * The newest row of each entry. A correction is recorded later than the entry
- * it replaces, but it happened when the first entry was recorded.
- */
-function effectiveMovements(movements: MovementRecord[]): MovementRecord[] {
-  const byId = new Map(movements.map((movement) => [movement.id, movement]));
-  const correctedIds = new Set(
-    movements.map(({ correctsStockMovementId }) => correctsStockMovementId),
-  );
-  return movements
-    .filter(({ id }) => !correctedIds.has(id))
-    .map((newest) => {
-      let first = newest;
-      while (first.correctsStockMovementId !== null) {
-        first = byId.get(first.correctsStockMovementId)!;
-      }
-      return { ...newest, recordedAt: first.recordedAt };
-    });
-}
-
-function earliest(...times: (Date | null)[]): Date | null {
-  const known = times.filter((time) => time !== null);
-  return known.length === 0
-    ? null
-    : new Date(Math.min(...known.map((time) => time.getTime())));
-}
-
-/**
- * An entry added after its day was over, because the day was opened again, is
- * about something that happened before that day's closing count.
- */
-function happenedAt(
-  recordedAt: Date,
-  dayOverAt: Date | null,
-  day: DayEnd | undefined,
-): Date {
-  if (dayOverAt === null || recordedAt <= dayOverAt) return recordedAt;
-  return day?.closingCutOffAt ?? dayOverAt;
-}
-
-/**
- * A day that is opened again the same evening can still sell a drink after its
- * closing count. The next morning a sale for it is one that was forgotten.
- */
-function salesEndAt(
-  { businessDate }: { businessDate: Date },
-  day: DayEnd | undefined,
-): Date | null {
-  const firstClosedAt = day?.firstClosedAt ?? null;
-  const eveningEndsAt = lateClosingEnds(businessDate);
-  return earliest(
-    day?.nextDayOpenedAt ?? null,
-    firstClosedAt && firstClosedAt > eveningEndsAt
-      ? firstClosedAt
-      : firstClosedAt && eveningEndsAt,
-  );
-}
 
 /**
  * Compares what should be left of each cup and lid with what was counted
@@ -305,7 +187,7 @@ export class PackagingReconciliationService {
         where: {
           sale: {
             tradingDayId: tradingDay.id,
-            ...this.soldBy(businessDate),
+            ...soldBy(businessDate),
           },
         },
         select: saleLineSelect,
@@ -470,23 +352,6 @@ export class PackagingReconciliationService {
   }
 
   /**
-   * Completed sales, without the ones cancelled by the end of this business
-   * day. A later cancellation must not change an earlier day.
-   */
-  private soldBy(businessDate: Date): Prisma.SaleWhereInput {
-    return {
-      status: OrderStatus.COMPLETED,
-      kind: SaleKind.PURCHASE,
-      corrections: {
-        none: {
-          kind: SaleKind.VOID,
-          tradingDay: { businessDate: { lte: businessDate } },
-        },
-      },
-    };
-  }
-
-  /**
    * The opening count, when both places were counted before `endsAt`, the time
    * of the count that is compared.
    * Otherwise the newest count of an earlier day with both.
@@ -555,123 +420,26 @@ export class PackagingReconciliationService {
 
     const changes = new Map<string, StockChanges>();
     for (const { start, ids } of groups.values()) {
-      const businessDate = {
-        gte: start.businessDate,
-        lte: tradingDay.businessDate,
-      };
-      const [movements, saleLines, dayEnds] = await Promise.all([
-        client.stockMovement.findMany({
-          where: { locationId: tradingDay.locationId, businessDate },
-          select: movementSelect,
-        }),
-        client.saleLine.findMany({
-          where: {
-            sale: {
-              ...this.soldBy(tradingDay.businessDate),
-              completedAt: { gt: start.cutOffAt },
-              tradingDay: { locationId: tradingDay.locationId, businessDate },
-            },
-            OR: [
-              { productVariant: { cupInventoryItemId: { in: ids } } },
-              { productVariant: { lidInventoryItemId: { in: ids } } },
-            ],
-          },
-          select: {
-            ...saleLineSelect,
-            sale: {
-              select: {
-                completedAt: true,
-                tradingDay: { select: { businessDate: true } },
-              },
-            },
-          },
-        }),
-        this.dayEnds(tradingDay.locationId, businessDate, client),
-      ]);
-      const inWindow = (time: Date) =>
-        time > start.cutOffAt && (endsAt === null || time <= endsAt);
-
-      const movementsInWindow = effectiveMovements(movements).filter(
-        (movement) => {
-          const day = dayEnds.get(movement.businessDate.getTime());
-          const dayOverAt = earliest(
-            day?.firstClosedAt ?? null,
-            day?.nextDayOpenedAt ?? null,
-          );
-          return inWindow(happenedAt(movement.recordedAt, dayOverAt, day));
+      const changesAfter = await readStockChanges(client, {
+        tradingDay,
+        starts: [start],
+        saleLines: {
+          OR: [
+            { productVariant: { cupInventoryItemId: { in: ids } } },
+            { productVariant: { lidInventoryItemId: { in: ids } } },
+          ],
         },
-      );
-      const saleLinesInWindow = saleLines.filter(({ sale }) => {
-        const day = dayEnds.get(sale.tradingDay.businessDate.getTime());
-        return inWindow(
-          happenedAt(sale.completedAt!, salesEndAt(sale.tradingDay, day), day),
-        );
       });
+      const { movements, saleLines } = changesAfter(start, endsAt);
       for (const [itemId, change] of this.stockChanges(
         ids,
-        movementsInWindow,
-        saleLinesInWindow,
+        movements,
+        saleLines,
       )) {
         changes.set(itemId, change);
       }
     }
     return changes;
-  }
-
-  private async dayEnds(
-    locationId: string | null,
-    businessDate: { gte: Date; lte: Date },
-    client: PackagingReconciliationClient,
-  ): Promise<Map<number, DayEnd>> {
-    const [days, dayAfter, closings, counts] = await Promise.all([
-      client.tradingDay.findMany({
-        where: { locationId, businessDate },
-        orderBy: { businessDate: 'asc' },
-        select: { id: true, businessDate: true, openedAt: true },
-      }),
-      client.tradingDay.findFirst({
-        where: { locationId, businessDate: { gt: businessDate.lte } },
-        orderBy: { businessDate: 'asc' },
-        select: { openedAt: true },
-      }),
-      client.dayClosing.findMany({
-        where: { tradingDay: { locationId, businessDate } },
-        select: { tradingDayId: true, closedAt: true },
-      }),
-      client.stockCount.findMany({
-        where: { locationId, businessDate, phase: StockCountPhase.CLOSE },
-        select: {
-          id: true,
-          phase: true,
-          businessDate: true,
-          recordedAt: true,
-          cutOffAt: true,
-          correctsStockCountId: true,
-        },
-      }),
-    ]);
-
-    return new Map(
-      days.map((day, index) => {
-        const time = day.businessDate.getTime();
-        const closingCount = latestStockCountCorrection(
-          counts.filter((count) => count.businessDate.getTime() === time),
-          StockCountPhase.CLOSE,
-        );
-        return [
-          time,
-          {
-            firstClosedAt: earliest(
-              ...closings
-                .filter(({ tradingDayId }) => tradingDayId === day.id)
-                .map(({ closedAt }) => closedAt),
-            ),
-            nextDayOpenedAt: (days[index + 1] ?? dayAfter)?.openedAt ?? null,
-            closingCutOffAt: closingCount?.cutOffAt ?? null,
-          },
-        ];
-      }),
-    );
   }
 
   private stockChanges(

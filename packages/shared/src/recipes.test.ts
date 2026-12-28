@@ -52,7 +52,8 @@ const version = (
   number: number,
   startsOn: string,
   lines: RecipeLine[],
-): RecipeVersion => ({ number, startsOn, lines });
+  usesNoIngredients = false,
+): RecipeVersion => ({ number, startsOn, lines, usesNoIngredients });
 const sold = (changes: Partial<SoldLine> = {}): SoldLine => ({
   businessDate: '2026-12-27',
   quantity: 2,
@@ -112,6 +113,18 @@ describe('The recipe that was valid on a business date', () => {
 describe('The ingredients that one sold line used', () => {
   const used = (lines: RecipeLine[], line = sold()) =>
     ingredientsUsed(line, [version(1, '2026-12-01', lines)], [], items);
+
+  it('keeps "uses no ingredients" apart from "nobody made a list"', () => {
+    const marked = version(2, '2026-12-27', [], true);
+    const on = (businessDate: string, versions = [marked]) =>
+      ingredientsUsed(sold({ businessDate }), versions, [], items);
+
+    expect(on('2026-12-27')).toEqual({ status: 'USES_NO_INGREDIENTS' });
+    expect(on('2026-12-26')).toEqual({ status: 'NO_INGREDIENT_LIST' });
+    expect(on('2026-12-28', [version(3, '2026-12-28', []), marked])).toEqual({
+      status: 'NO_INGREDIENT_LIST',
+    });
+  });
 
   it('Expected_BuyOneTakeOne_UsesEveryServing', () => {
     expect(used([ml('condensed', 35)], sold({ servings: 2 }))).toEqual({

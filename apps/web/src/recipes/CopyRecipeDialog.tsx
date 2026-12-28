@@ -14,7 +14,7 @@ export function CopyRecipeDialog({
   onCopy: (source: ProductRecipe) => void;
   onClose: () => void;
 }) {
-  const [drinks, setDrinks] = useState<RecipeTask[] | null>(null);
+  const [products, setProducts] = useState<RecipeTask[] | null>(null);
   const [chosen, setChosen] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -24,13 +24,13 @@ export function CopyRecipeDialog({
     listRecipeTasks()
       .then((tasks) => {
         if (!open) return;
-        setDrinks(
+        setProducts(
           tasks.filter((task) => task.canCopy && task.productId !== productId),
         );
       })
       .catch(() => {
         if (open) {
-          setError('The other drinks could not be loaded. Close this and try again.');
+          setError('The other products could not be loaded. Close this and try again.');
         }
       });
     return () => {
@@ -40,7 +40,7 @@ export function CopyRecipeDialog({
 
   async function copy() {
     if (chosen === '') {
-      setError('Choose a drink.');
+      setError('Choose a product.');
       return;
     }
     setLoading(true);
@@ -55,7 +55,7 @@ export function CopyRecipeDialog({
 
   return (
     <Dialog
-      title="Copy from another drink"
+      title="Copy from another product"
       description="Adds its ingredients, and its amounts for sizes with the same name. What you already entered stays."
       busy={loading}
       onClose={onClose}
@@ -70,21 +70,21 @@ export function CopyRecipeDialog({
             kind="primary"
             type="submit"
             busy={loading}
-            disabled={!drinks?.length}
+            disabled={!products?.length}
           >
             {loading ? 'Copying…' : 'Copy'}
           </Button>
         </>
       }
     >
-      {drinks?.length === 0 ? (
-        <p className="recipe-quiet">No other drink has a recipe yet.</p>
+      {products?.length === 0 ? (
+        <p className="recipe-quiet">No other product has a recipe yet.</p>
       ) : (
-        <Field label="Drink" error={error}>
+        <Field label="Product" error={error}>
           {(control) => (
             <select
               {...control}
-              disabled={drinks === null}
+              disabled={products === null}
               value={chosen}
               onChange={(event) => {
                 setChosen(event.target.value);
@@ -92,11 +92,11 @@ export function CopyRecipeDialog({
               }}
             >
               <option value="">
-                {drinks === null && !error ? 'Loading…' : 'Choose a drink'}
+                {products === null && !error ? 'Loading…' : 'Choose a product'}
               </option>
-              {drinks?.map((drink) => (
-                <option key={drink.productId} value={drink.productId}>
-                  {drink.productName}
+              {products?.map((product) => (
+                <option key={product.productId} value={product.productId}>
+                  {product.productName}
                 </option>
               ))}
             </select>

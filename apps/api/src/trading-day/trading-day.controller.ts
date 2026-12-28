@@ -26,6 +26,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { DayReopeningService } from './day-reopening.service';
+import { IngredientGuideService } from '../inventory/ingredient-guide.service';
 import {
   AmendCashMovementDto,
   CloseBusinessDayDto,
@@ -42,6 +43,7 @@ export class TradingDayController {
   constructor(
     private readonly tradingDayService: TradingDayService,
     private readonly dayReopeningService: DayReopeningService,
+    private readonly ingredientGuide: IngredientGuideService,
   ) {}
 
   @Get('current')
@@ -77,8 +79,11 @@ export class TradingDayController {
   }
 
   @Post('close')
-  close(@Body() input: CloseBusinessDayDto): Promise<DayClosing> {
-    return this.tradingDayService.close(input);
+  async close(@Body() input: CloseBusinessDayDto): Promise<DayClosing> {
+    const closing = await this.tradingDayService.close(input);
+    // After the day is closed, so it can never stop that (ADR 0038).
+    await this.ingredientGuide.saveForClosing(closing.id);
+    return closing;
   }
 
   @Post(':id/reopen')

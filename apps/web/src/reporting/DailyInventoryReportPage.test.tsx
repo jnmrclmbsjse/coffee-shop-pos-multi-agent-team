@@ -89,6 +89,9 @@ function dailyReport(
   };
 }
 
+vi.mock('../inventory/IngredientGuidePanel', () => ({
+  IngredientGuidePanel: () => <p>Ingredients</p>,
+}));
 vi.mock('../inventory/StockGapsPanel', () => ({ StockGapsPanel: () => null }));
 
 describe('daily inventory report page', () => {
@@ -871,6 +874,8 @@ describe('daily inventory report page', () => {
     expect(screen.getByText(/was opened, but it has no counts/)).toHaveTextContent(
       'The business day for 26 Jul 2026 at UCM Coffee Studio was opened',
     );
+    // The estimates, or that they could not be saved.
+    expect(screen.getByText('Ingredients')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
@@ -905,6 +910,7 @@ describe('daily inventory report page', () => {
     expect(screen.getByText(/No business day was opened/)).toHaveTextContent(
       'No business day was opened for 26 Jul 2026 at UCM Coffee Studio',
     );
+    expect(screen.queryByText('Ingredients')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 

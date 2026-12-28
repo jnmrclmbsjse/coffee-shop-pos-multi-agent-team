@@ -1,12 +1,15 @@
 import {
-  CountMethod,
+  MEASURE_WORD,
+  type MeasuredItem,
+  sizeOfOne,
   StockBaseUnit,
-  type StockItemSizes,
   type StockMovementHistoryEntry,
   type StockMovementListItem,
 } from '@coffee-shop/shared';
 import { formatDate, formatDateTime } from '../ui/format';
 import { packWord } from './stock-words';
+
+export { sizeOfOne, type MeasuredItem };
 
 const NUMBER = new Intl.NumberFormat('en-PH', { maximumFractionDigits: 2 });
 
@@ -51,27 +54,6 @@ export function amountUnit(
   itemUnit: string | undefined,
 ): string | undefined {
   return baseUnit ? UNIT_OF_BASE[baseUnit] : itemUnit;
-}
-
-export type MeasuredItem = Partial<StockItemSizes> & {
-  unit?: string;
-  countMethod?: CountMethod;
-};
-
-const MEASURE_WORD =
-  '(?:mls?|cl|l|g|kgs?|kilos?|oz|lbs?|(?:milli)?lit(?:er|re)s?|(?:kilo)?grams?)';
-const MEASURE = new RegExp(`^${MEASURE_WORD}$`, 'i');
-
-/**
- * What one carton, bag or cup holds. Null when it is not known, and for an item
- * that is itself counted in ml or g.
- */
-export function sizeOfOne(item: MeasuredItem | undefined): number | null {
-  if (!item?.baseUnit || !item.unit || MEASURE.test(item.unit)) return null;
-  const isPiece =
-    item.baseUnit === StockBaseUnit.PIECE &&
-    item.countMethod !== CountMethod.LEVEL;
-  return item.fullSize ?? (isPiece ? 1 : null);
 }
 
 export interface EntryPack {

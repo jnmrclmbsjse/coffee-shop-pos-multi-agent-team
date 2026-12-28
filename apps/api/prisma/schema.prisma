@@ -108,6 +108,17 @@ enum StockGapReason {
   OTHER
 }
 
+// Why an ingredient has no expected amount (ADR 0038).
+enum NoGuideReason {
+  SIZE_MISSING
+  NOT_IN_RECIPE
+  NO_STARTING_POINT
+  AMOUNT_MISSING
+  UNIT_CHANGED
+  MOVEMENT_UNIT
+  AMOUNT_TOO_LARGE
+}
+
 enum CashMovementKind {
   CASH_IN
   CASH_OUT
@@ -209,6 +220,7 @@ model Location {
   staffCommissionRates    StaffCommissionRate[]
   staffEmploymentProfiles StaffEmploymentProfile[]
   scheduleWeeks           ScheduleWeek[]
+  ingredientGuides        IngredientGuide[]
 
   @@map("locations")
 }
@@ -622,6 +634,7 @@ model InventoryItem {
   cupProductVariants ProductVariant[] @relation("VariantCupInventoryItem")
   lidProductVariants ProductVariant[] @relation("VariantLidInventoryItem")
   recipeLines        RecipeLine[]
+  guideLines         IngredientGuideLine[]
 
   @@index([categoryId])
   @@map("inventory_items")
@@ -637,6 +650,8 @@ model RecipeSave {
   // 1 for the first save of the drink. Two owners cannot both save number 4.
   number            Int
   startsOn          DateTime        @map("starts_on") @db.Date
+  // The owner said so. Then no size has a line.
+  usesNoIngredients Boolean         @default(false) @map("uses_no_ingredients")
   savedByUserId     String          @map("saved_by_user_id") @db.Uuid
   savedAt           DateTime        @default(now()) @map("saved_at")
   product           Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
@@ -765,6 +780,7 @@ model StockCountLine {
   gapReasonNotes     String?         @map("gap_reason_notes") @db.Text
   stockCount      StockCount    @relation(fields: [stockCountId], references: [id], onDelete: Restrict)
   inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  guideLines      IngredientGuideLine[]
 
   @@unique([stockCountId, inventoryItemId])
   @@map("stock_count_lines")
@@ -945,9 +961,13 @@ model DayClosing {
   tradingDay             TradingDay       @relation(fields: [tradingDayId], references: [id], onDelete: Restrict)
   cashCount              CashCount        @relation(fields: [cashCountId], references: [id], onDelete: Restrict)
   closedByStaffMember    StaffMember      @relation("DayClosingClosedBy", fields: [closedByStaffMemberId], references: [id], onDelete: Restrict)
+  // False for a day that was closed before the guide existed. The database sets
+  // it, so a closing without saved figures is always seen (ADR 0038).
+  keepsIngredientGuide   Boolean          @default(true) @map("keeps_ingredient_guide")
   lines                  DayClosingLine[]
   // Set once an admin reopened the day after this closing.
   reopening              DayReopening?
+  ingredientGuide        IngredientGuide?
 
   @@unique([tradingDayId, closingNumber])
   @@map("day_closings")
@@ -968,6 +988,65 @@ model DayReopening {
 
   @@index([tradingDayId])
   @@map("day_reopenings")
+}
+
+// What should have been left of each ingredient, saved once when the day is
+// closed and never changed (ADR 0038).
+model IngredientGuide {
+  id           String                @id @default(uuid()) @db.Uuid
+  dayClosingId String                @unique @map("day_closing_id") @db.Uuid
+  locationId   String?               @map("location_id") @db.Uuid
+  recordedAt   DateTime              @default(now()) @map("recorded_at")
+  // It says nothing without its closing, so it goes with it.
+  dayClosing   DayClosing            @relation(fields: [dayClosingId], references: [id], onDelete: Cascade)
+  location     Location?             @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  lines        IngredientGuideLine[]
+
+  @@map("ingredient_guides")
+}
+
+model IngredientGuideLine {
+  id                 String          @id @default(uuid()) @db.Uuid
+  ingredientGuideId  String          @map("ingredient_guide_id") @db.Uuid
+  phase              StockCountPhase
+  inventoryItemId    String          @map("inventory_item_id") @db.Uuid
+  itemNameSnapshot   String          @map("item_name_snapshot")
+  // The answers of staff. Null when the count does not have this item.
+  stockCountLineId   String?         @map("stock_count_line_id") @db.Uuid
+  // The sizes that every amount below was worked out with.
+  unit               String
+  baseUnit           StockBaseUnit?  @map("base_unit")
+  fullSize           Int?            @map("full_size")
+  packName           String?         @map("pack_name")
+  packSize           Int?            @map("pack_size")
+  storageByPack      Boolean         @map("storage_by_pack")
+  // Amounts are whole 240ths of a base unit. Expected can be below zero.
+  startingParts      BigInt?         @map("starting_parts")
+  startedOn          DateTime?       @map("started_on") @db.Date
+  newStockParts      BigInt?         @map("new_stock_parts")
+  wastageParts       BigInt?         @map("wastage_parts")
+  usedParts          BigInt?         @map("used_parts")
+  expectedParts      BigInt?         @map("expected_parts")
+  noNumberReason     NoGuideReason?  @map("no_number_reason")
+  // Drinks without an ingredient list, or without the amount of this item.
+  drinks             String[]        @default([])
+  // The nearest answers, as the count screen would suggest them.
+  suggestedQuantity  Int?            @map("suggested_quantity")
+  suggestedLevel     StockLevel?     @map("suggested_level")
+  suggestedStorageQuarters Int?      @map("suggested_storage_quarters")
+  countedParts       BigInt?         @map("counted_parts")
+  isGap              Boolean?        @map("is_gap")
+  // The exact counter amount that the next day starts from. Null after a gap:
+  // the next day then starts from the answer of staff.
+  carriedCounterParts BigInt?        @map("carried_counter_parts")
+  ingredientGuide    IngredientGuide @relation(fields: [ingredientGuideId], references: [id], onDelete: Cascade)
+  inventoryItem      InventoryItem   @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
+  stockCountLine     StockCountLine? @relation(fields: [stockCountLineId], references: [id], onDelete: Cascade)
+
+  @@unique([ingredientGuideId, phase, inventoryItemId])
+  @@index([inventoryItemId])
+  @@index([stockCountLineId])
+  @@map("ingredient_guide_lines")
 }
 
 model DayClosingLine {

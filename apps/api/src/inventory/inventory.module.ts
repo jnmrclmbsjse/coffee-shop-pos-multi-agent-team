@@ -1,8 +1,12 @@
 import { forwardRef, Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
+import { RecipesModule } from '../recipes/recipes.module';
 import { TradingDayModule } from '../trading-day/trading-day.module';
 import { BuyListController } from './buy-list.controller';
 import { ExpectedAmountsService } from './expected-amounts.service';
+import { IngredientGuideController } from './ingredient-guide.controller';
+import { IngredientGuideReportService } from './ingredient-guide-report.service';
+import { IngredientGuideService } from './ingredient-guide.service';
 import { InventoryItemsController } from './inventory-items.controller';
 import { InventoryItemsService } from './inventory-items.service';
 import { PackagingReconciliationService } from './packaging-reconciliation.service';
@@ -19,9 +23,10 @@ import { StockMovementsService } from './stock-movements.service';
 
 /** Manual open/close stock counts. This is not a live inventory ledger. */
 @Module({
-  imports: [AuthModule, forwardRef(() => TradingDayModule)],
+  imports: [AuthModule, RecipesModule, forwardRef(() => TradingDayModule)],
   controllers: [
     BuyListController,
+    IngredientGuideController,
     InventoryItemsController,
     RestockController,
     StockCategoriesController,
@@ -31,6 +36,8 @@ import { StockMovementsService } from './stock-movements.service';
   ],
   providers: [
     ExpectedAmountsService,
+    IngredientGuideReportService,
+    IngredientGuideService,
     InventoryItemsService,
     PackagingReconciliationService,
     RestockService,
@@ -39,6 +46,11 @@ import { StockMovementsService } from './stock-movements.service';
     StockGapsService,
     StockMovementsService,
   ],
-  exports: [PackagingReconciliationService, RestockService, StockGapsService],
+  exports: [
+    IngredientGuideService,
+    PackagingReconciliationService,
+    RestockService,
+    StockGapsService,
+  ],
 })
 export class InventoryModule {}

@@ -180,6 +180,14 @@ describe('Route access', () => {
     ).toEqual(owner.map((route) => [route, [Role.ADMIN]]));
   });
 
+  it('keeps the guide for ingredients for the owner', () => {
+    expect(
+      routes
+        .filter(({ route }) => route.includes('/ingredient-guide'))
+        .map(({ route, roles }) => [route, roles]),
+    ).toEqual([['GET /inventory/ingredient-guide', [Role.ADMIN]]]);
+  });
+
   it('keeps every owner alert for administrators', () => {
     expect(
       routes
