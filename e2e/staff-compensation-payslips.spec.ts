@@ -315,7 +315,12 @@ test.describe('Access to compensation (story #309)', () => {
     await expect(
       page.getByRole('heading', { name: 'Compensation', level: 1 }),
     ).toBeVisible();
-    await expect(page.locator('.compensation-table')).toBeVisible();
+    // Without records there is no table, and an earlier spec can delete them all.
+    await expect(
+      page
+        .locator('.compensation-table')
+        .or(page.getByRole('heading', { name: 'No compensation records yet' })),
+    ).toBeVisible();
     await payslipsTab(page).click();
     await expect(
       page.getByRole('heading', { name: 'Generate payslip' }),
