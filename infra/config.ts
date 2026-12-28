@@ -41,11 +41,11 @@ export const ssmParamPath = infraConfig.get("ssmParamPath") ?? "/coffee-shop-pos
 // "allow-read" lets the Infra workflow read the ORIGIN_VERIFY_SECRET parameter.
 // "send-header" also lets CloudFront send it to the server. The workflow cannot
 // read the parameter in the same run that allows it (infra/DEPLOYMENT.md §7).
-const originVerifySetting = process.env.ORIGIN_VERIFY ?? "";
-if (!["", "allow-read", "send-header"].includes(originVerifySetting)) {
-  throw new Error("ORIGIN_VERIFY must be allow-read, send-header or empty.");
+const originVerifySetting = process.env.ORIGIN_VERIFY || "no-header";
+if (!["no-header", "allow-read", "send-header"].includes(originVerifySetting)) {
+  throw new Error("ORIGIN_VERIFY must be no-header, allow-read, send-header or empty.");
 }
-export const originVerifyReadable = originVerifySetting !== "";
+export const originVerifyReadable = originVerifySetting !== "no-header";
 export const originVerify = originVerifySetting === "send-header";
 export const originVerifyParameter = `${ssmParamPath}/ORIGIN_VERIFY_SECRET`;
 

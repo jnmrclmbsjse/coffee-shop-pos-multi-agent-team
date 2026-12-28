@@ -10,7 +10,7 @@
 # And these repository secrets (a variable also works for the first):
 #   AWS_INFRA_ROLE_ARN  githubInfraRoleArn output
 #   PULUMI_ACCESS_TOKEN  a Pulumi Cloud access token (app.pulumi.com/account/tokens)
-#   ORIGIN_VERIFY        optional, see infra/DEPLOYMENT.md §7 (origin check)
+#   ORIGIN_VERIFY        no-header at first, see infra/DEPLOYMENT.md §7 (origin check)
 name: Infra
 
 on:

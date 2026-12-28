@@ -145,7 +145,7 @@ const readableByInfra = (resources) =>
     .filter((resource) => resource.includes("/prod/"));
 
 test("CloudFront sends the header only when ORIGIN_VERIFY says so", async () => {
-  for (const setting of [undefined, "", "allow-read"]) {
+  for (const setting of [undefined, "", "no-header", "allow-read"]) {
     const { resources } = await build(setting);
     assert.equal(resources["app-distribution"].inputs.origins[0].customHeaders, undefined);
   }
@@ -155,7 +155,7 @@ test("CloudFront sends the header only when ORIGIN_VERIFY says so", async () => 
 });
 
 test("the Infra role may read the secret only when ORIGIN_VERIFY is set", async () => {
-  for (const setting of [undefined, ""]) {
+  for (const setting of [undefined, "", "no-header"]) {
     const { resources } = await build(setting);
     assert.deepEqual(readableByInfra(resources), []);
   }

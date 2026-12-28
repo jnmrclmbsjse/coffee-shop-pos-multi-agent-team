@@ -620,15 +620,16 @@ To set up the secret, or to change it, work after closing and in this order:
 
 To change a secret that CloudFront already sends, skip step 3.
 
-Keep the repository secret as long as the check is on. Without it, the next `up`
-removes the header, and nginx then refuses everyone. To stop using the header,
-set `ORIGIN_VERIFY_ENFORCE` to `off` and deploy first.
+Keep the repository secret at `send-header` as long as the check is on. With
+`no-header` or `allow-read`, or without it, the next `up` removes the header, and
+nginx then refuses everyone. To stop using the header, set `ORIGIN_VERIFY_ENFORCE` to `off`
+and deploy first.
 
 **Change the infrastructure (owner only; agent may prepare the pull request).**
-Merging a change in `infra/` applies nothing. The first time, run it once without
-the `ORIGIN_VERIFY` secret, and read that plan with extra care: `protect` only
-guards the server, its address and the buckets fully from the second `up`. After
-closing:
+Merging a change in `infra/` applies nothing. Before the first run, create the
+repository secret `ORIGIN_VERIFY` with the value `no-header`, so that the run log
+does not show its value. Read the first plan with extra care: `protect` only guards the
+server, its address and the buckets fully from the second `up`. After closing:
 
 1. Run the **Infra** workflow with `preview`, and read the plan. The run stops by
    itself when the plan would delete or replace the server, its address or a
