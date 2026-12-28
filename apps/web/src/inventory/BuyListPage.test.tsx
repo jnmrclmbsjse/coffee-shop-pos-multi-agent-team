@@ -106,6 +106,9 @@ describe('Buy list', () => {
     open();
 
     expect(await section(/^Buy/)).toHaveTextContent('Buy 2 packs');
+    expect(document.querySelector('.restock-source')).toHaveTextContent(
+      /^From the closing count of .*[AP]M\. Sales, deliveries and refills change an item only when it is counted again\.$/,
+    );
     // Restock hides the cups that staff did not count today. This does not.
     expect(String(fetchMock.mock.calls[0]![0])).toMatch(
       /\/inventory\/buy-list$/,
