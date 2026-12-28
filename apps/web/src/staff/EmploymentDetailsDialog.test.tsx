@@ -161,7 +161,7 @@ describe('EmploymentDetailsDialog', () => {
         }),
       );
       await act(
-        () => new Promise((resolve) => requestAnimationFrame(() => resolve())),
+        () => new Promise((resolve) => requestAnimationFrame(resolve)),
       );
       expect(field).toHaveValue('0987654321');
       expect(phone).toHaveFocus();
