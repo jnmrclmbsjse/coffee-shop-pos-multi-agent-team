@@ -435,6 +435,14 @@ describe('closing rules', () => {
     });
   });
 
+  it('CashTips_BelowZero_ShowOnlyTheMinusSign', async () => {
+    summaries = [summary({ cashTipsCents: -2_000 })];
+    open();
+    const tips = (await screen.findByText(/Cash tips/)).closest('div')!;
+    expect(tips).toHaveTextContent('−₱20.00');
+    expect(tips).not.toHaveTextContent('+−');
+  });
+
   it('LastClosedDay_AfterAReload_ShowsTheSizeOfEachCup', async () => {
     summaries = [NO_DAY];
     latest = {

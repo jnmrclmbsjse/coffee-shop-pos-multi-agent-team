@@ -616,7 +616,8 @@ function moneyTerm(
   direction?: 'plus' | 'minus',
 ): string {
   if (value === null) return '— unavailable';
-  const sign = direction === 'plus' ? '+' : direction === 'minus' ? '−' : '';
+  // Tips go below zero when a tip of an earlier day was given back.
+  const sign = direction === 'plus' && value >= 0 ? '+' : direction === 'minus' ? '−' : '';
   return `${sign}${formatMoney(value)}`;
 }
 

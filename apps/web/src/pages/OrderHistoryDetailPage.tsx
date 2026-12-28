@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import type {
   LineDiscountKind,
+  Order,
   OrderHistoryDetailWithVoid,
 } from '@coffee-shop/shared';
 import {
@@ -18,10 +19,8 @@ import {
   formatTimestamp,
 } from '../reporting/orderHistoryFormat';
 import { formatBusinessDate, formatMoney } from '../reporting/format';
-import { getDeviceId } from '../auth/device';
-import { OrderCaptureApiError, voidOrder } from '../orders/api';
-import { VoidOrderDialog } from '../orders/OrderSettlementDialogs';
-import { VoidRecord } from '../orders/VoidRecord';
+import { VoidOrderDialog } from '../orders/VoidOrderDialog';
+import { VoidRecord, voidedTipText } from '../orders/VoidRecord';
 import { REMOVED_LABEL } from './OrderStatusBadge';
 
 function StatusBadge({ order }: { order: OrderHistoryDetailWithVoid }) {
@@ -64,21 +63,13 @@ export function OrderHistoryDetailPage() {
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
   const [voidDialogOpen, setVoidDialogOpen] = useState(false);
-  const [isVoiding, setIsVoiding] = useState(false);
-  const [voidError, setVoidError] = useState<string | null>(null);
   const [voidMessage, setVoidMessage] = useState('');
-  // Reused across retries so a void whose response was lost replays.
-  const voidClientGeneratedIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setPageError('');
-    // The route can reuse this component for another order; a void ID carried
-    // over would replay the previous order's void instead of voiding this one.
-    voidClientGeneratedIdRef.current = null;
     setVoidDialogOpen(false);
-    setVoidError(null);
     setVoidMessage('');
     void getOrderHistoryDetail(id)
       .then((result) => {
@@ -105,54 +96,27 @@ export function OrderHistoryDetailPage() {
   }, [id]);
 
   const backTo = `/order-history${location.search}`;
+  const tipText = order && voidedTipText(order);
   const isUnpaid = order?.status === 'Parked' || order?.removedUnpaid;
 
-  const closeVoidDialog = useCallback(() => {
-    setVoidError(null);
+  function showVoided(correction: Order, message: string) {
+    setOrder(
+      (current) =>
+        current && {
+          ...current,
+          status: 'Void',
+          voidReason: correction.voidReason,
+          voidedAt: correction.recordedAt,
+          voidedByName: correction.cashierNameSnapshot,
+          tipReturnedCents: current.tipCents,
+          changeSettledAt:
+            current.changeOwedCents > 0
+              ? (current.changeSettledAt ?? correction.recordedAt)
+              : null,
+        },
+    );
     setVoidDialogOpen(false);
-  }, []);
-
-  async function confirmVoid(reason: string) {
-    if (!order || isVoiding) return;
-    const voidClientGeneratedId =
-      voidClientGeneratedIdRef.current ?? globalThis.crypto.randomUUID();
-    voidClientGeneratedIdRef.current = voidClientGeneratedId;
-    setIsVoiding(true);
-    setVoidError(null);
-    try {
-      const correction = await voidOrder(order.clientGeneratedId, {
-        clientGeneratedId: voidClientGeneratedId,
-        deviceId: getDeviceId(),
-        voidReason: reason,
-      });
-      setOrder((current) =>
-        current && current.id === order.id
-          ? {
-              ...current,
-              status: 'Void',
-              voidReason: correction.voidReason ?? reason,
-              voidedAt: correction.recordedAt,
-              voidedByName: correction.cashierNameSnapshot,
-              changeSettledAt:
-                current.changeOwedCents > 0
-                  ? (current.changeSettledAt ?? correction.recordedAt)
-                  : null,
-            }
-          : current,
-      );
-      setVoidDialogOpen(false);
-      setVoidMessage(
-        `Order ${order.dayOrderNumber} marked void. Enter a new order for any correction.`,
-      );
-    } catch (error) {
-      setVoidError(
-        error instanceof OrderCaptureApiError
-          ? error.message
-          : 'The order could not be voided. Try again.',
-      );
-    } finally {
-      setIsVoiding(false);
-    }
+    setVoidMessage(message);
   }
 
   return (
@@ -180,10 +144,7 @@ export function OrderHistoryDetailPage() {
                 <button
                   type="button"
                   className="catalog-button danger"
-                  onClick={() => {
-                    setVoidError(null);
-                    setVoidDialogOpen(true);
-                  }}
+                  onClick={() => setVoidDialogOpen(true)}
                 >
                   Void order
                 </button>
@@ -367,6 +328,7 @@ export function OrderHistoryDetailPage() {
                   <p>
                     <VoidRecord order={order} />
                   </p>
+                  {tipText && <p>{tipText}</p>}
                   {order.voidReason && <p>{order.voidReason}</p>}
                 </div>
               )}
@@ -380,12 +342,15 @@ export function OrderHistoryDetailPage() {
       {order && voidDialogOpen &&
         createPortal(
           <VoidOrderDialog
+            key={order.id}
             order={order}
-            isSaving={isVoiding}
-            serverError={voidError}
+            businessDate={order.businessDay}
             note="The void is recorded on the business day that is open now."
-            onClose={closeVoidDialog}
-            onConfirm={confirmVoid}
+            onClose={(notice = '') => {
+              setVoidDialogOpen(false);
+              setVoidMessage(notice);
+            }}
+            onVoided={showVoided}
           />,
           document.body,
         )}

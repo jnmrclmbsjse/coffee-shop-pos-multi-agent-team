@@ -35,13 +35,9 @@ import {
   removeOrderLine,
   updateOrder,
   updateOrderLine,
-  voidOrder,
 } from './api';
-import {
-  ChargeSheet,
-  CompletedOrderDialog,
-  VoidOrderDialog,
-} from './OrderSettlementDialogs';
+import { ChargeSheet, CompletedOrderDialog } from './OrderSettlementDialogs';
+import { VoidOrderDialog } from './VoidOrderDialog';
 import { EditItemDialog } from './EditItemDialog';
 import { OrderPanel } from './OrderPanel';
 import { lineSummary } from './orderText';
@@ -171,7 +167,6 @@ export function TakeOrderPage() {
   const completionInFlightRef = useRef(false);
   const completionIdRef = useRef<string | null>(null);
   const paymentIsUnknownRef = useRef(false);
-  const voidClientGeneratedIdRef = useRef<string | null>(null);
   // Queued changes read these, because they can run before the page renders.
   const draftRef = useRef<Draft | null>(null);
   const customerNameRef = useRef('');
@@ -191,6 +186,9 @@ export function TakeOrderPage() {
   const [editError, setEditError] = useState<string | null>(null);
   const [openWindow, setOpenWindow] = useState<OrderWindow>(null);
   const [voidRecord, setVoidRecord] = useState<Order | null>(null);
+  const [handBackCents, setHandBackCents] = useState(0);
+  /** Kept until the next order: the order may be void, nobody knows yet. */
+  const [voidNotice, setVoidNotice] = useState<string | null>(null);
   const [settlementError, setSettlementError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -287,7 +285,6 @@ export function TakeOrderPage() {
     setSettlementError(null);
     completionIdRef.current = null;
     paymentIsUnknownRef.current = false;
-    voidClientGeneratedIdRef.current = null;
   };
 
   const clearMaybePaid = (clientId: string) => {
@@ -807,34 +804,10 @@ export function TakeOrderPage() {
     if ((await checkPayment(order)) !== 'paid') setOpenWindow(null);
   };
 
-  const voidCurrentOrder = async (reason: string) => {
-    if (!order || pendingAction !== null) return;
-    const voidClientGeneratedId =
-      voidClientGeneratedIdRef.current ?? newClientGeneratedId();
-    voidClientGeneratedIdRef.current = voidClientGeneratedId;
-    setPendingAction('void-order');
-    setSettlementError(null);
-    try {
-      const correction = await voidOrder(order.clientGeneratedId, {
-        clientGeneratedId: voidClientGeneratedId,
-        deviceId: deviceIdRef.current!,
-        voidReason: reason,
-      });
-      setVoidRecord(correction);
-      setOpenWindow('completed');
-      setMessage(
-        `Order #${order.dayOrderNumber} marked void. Enter a new order for any correction.`,
-      );
-    } catch (error) {
-      setSettlementError(orderErrorMessage(error));
-    } finally {
-      setPendingAction(null);
-    }
-  };
-
   const startNewOrder = () => {
     clearDraft(false);
-    setErrorMessage(null);
+    setErrorMessage(voidNotice);
+    setVoidNotice(null);
     setMessage('New walk-in order ready.');
   };
 
@@ -1029,12 +1002,10 @@ export function TakeOrderPage() {
           order={order}
           fallbackFocusRef={orderHeadingRef}
           voidReason={voidRecord?.voidReason ?? null}
+          handBackCents={handBackCents}
           onClose={() => setOpenWindow(null)}
           onStartNewOrder={startNewOrder}
-          onVoid={() => {
-            setSettlementError(null);
-            setOpenWindow('void');
-          }}
+          onVoid={() => setOpenWindow('void')}
         />
       )}
 
@@ -1042,13 +1013,17 @@ export function TakeOrderPage() {
         <VoidOrderDialog
           order={order}
           fallbackFocusRef={orderHeadingRef}
-          isSaving={pendingAction === 'void-order'}
-          serverError={settlementError}
-          onClose={() => {
-            setSettlementError(null);
+          onClose={(notice) => {
+            setVoidNotice(notice ?? null);
             setOpenWindow('completed');
           }}
-          onConfirm={voidCurrentOrder}
+          onVoided={(correction, voidedMessage, cashCents) => {
+            setVoidRecord(correction);
+            setHandBackCents(cashCents);
+            setVoidNotice(null);
+            setMessage(voidedMessage);
+            setOpenWindow('completed');
+          }}
         />
       )}
     </main>

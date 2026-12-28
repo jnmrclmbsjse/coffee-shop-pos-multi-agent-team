@@ -839,10 +839,12 @@ describe('Take Order workspace', () => {
     await startOrder();
     mocks.completeOrder.mockResolvedValueOnce(completed);
     mocks.voidOrder.mockResolvedValueOnce(correction);
+    mocks.getOrder.mockResolvedValue({ ...completed, cashTipCents: cents(2_000) });
     await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
     await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
 
+    await screen.findByText('Hand back ₱170.00 in cash');
     await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Enter a reason');
     expect(mocks.voidOrder).not.toHaveBeenCalled();
@@ -855,6 +857,26 @@ describe('Take Order workspace', () => {
     );
     expect(await screen.findByRole('heading', { name: 'Order #12 is void' })).toBeInTheDocument();
     expect(screen.getByText(/original remains visible as void/i)).toBeInTheDocument();
+    expect(screen.getByText('Hand back in cash').parentElement).toHaveTextContent('₱170.00');
+    expect(screen.queryByText('Change due')).not.toBeInTheDocument();
+  });
+
+  it('says that an order may be void, also after a new order is started', async () => {
+    const completed = completedOrder({ clientGeneratedId: 'may-be-void' });
+    await startOrder();
+    mocks.completeOrder.mockResolvedValueOnce(completed);
+    mocks.getOrder.mockResolvedValue(completed);
+    mocks.voidOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
+    await screen.findByText('Hand back ₱150.00 in cash');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Reason for void' }), 'Wrong drink');
+    await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
+    await screen.findByText(/could not confirm that this order was voided/);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Start new order' }));
+    expect(await screen.findByText(/Order #12 may already be void/)).toBeInTheDocument();
   });
 
   it('includes change still owed in the refund when the order is voided', async () => {
@@ -865,6 +887,7 @@ describe('Take Order workspace', () => {
     });
     await startOrder();
     mocks.completeOrder.mockResolvedValueOnce(completed);
+    mocks.getOrder.mockResolvedValue(completed);
     mocks.voidOrder.mockResolvedValueOnce(
       completedOrder({
         kind: 'VOID',
@@ -876,11 +899,7 @@ describe('Take Order workspace', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
 
-    expect(
-      screen.getByText(
-        'This customer is still owed ₱30.00 change. Hand it back together with the refund.',
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Hand back ₱180.00 in cash')).toBeInTheDocument();
 
     await userEvent.type(screen.getByRole('textbox', { name: 'Reason for void' }), 'Wrong drink');
     await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));

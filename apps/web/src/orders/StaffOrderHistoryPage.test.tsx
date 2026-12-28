@@ -674,6 +674,15 @@ describe('staff order history page', () => {
         if (path.startsWith('/reporting/staff-order-ledger/')) {
           return response(200, ledger(orders));
         }
+        if (path === `/orders/${completed.clientGeneratedId}`) {
+          const [shown] = orders;
+          return response(200, {
+            cashTipCents: shown!.tipCents,
+            changeOwedCents: shown!.changeOwedCents,
+            changeSettledAt: shown!.changeSettledAt,
+            payments: [{ method: 'CASH', amountCents: 15_000 }],
+          });
+        }
         if (
           onVoid &&
           path === `/orders/${completed.clientGeneratedId}/void` &&
@@ -694,6 +703,7 @@ describe('staff order history page', () => {
       await userEvent.click(voidButton);
       const dialog = await screen.findByRole('dialog', { name: 'Void this order?' });
       expect(within(dialog).getByRole('button', { name: /^Void/ })).toHaveClass('is-danger');
+      await within(dialog).findByText(/^Hand back ₱/);
       return { card, dialog };
     }
 
@@ -746,7 +756,7 @@ describe('staff order history page', () => {
         .not.toBeInTheDocument();
       expect(
         screen.getByText(
-          'Order #9 marked void. Enter a new order for any correction.',
+          'Order #9 marked void. Hand back ₱150.00 in cash. Enter a new order for any correction.',
         ),
       ).toBeInTheDocument();
     });
@@ -760,9 +770,7 @@ describe('staff order history page', () => {
       const { card, dialog } = await openVoidDialog();
       expect(within(card).getByText('Change still owed')).toBeInTheDocument();
       expect(
-        within(dialog).getByText(
-          'This customer is still owed ₱30.00 change. Hand it back together with the refund.',
-        ),
+        within(dialog).getByText('Hand back ₱180.00 in cash'),
       ).toBeInTheDocument();
 
       await userEvent.type(
@@ -823,6 +831,40 @@ describe('staff order history page', () => {
       });
       expect(bodies).toHaveLength(2);
       expect(bodies[1]!.clientGeneratedId).toBe(bodies[0]!.clientGeneratedId);
+    });
+
+    it('says where the tip went, at once and for an older void', async () => {
+      serveLedger(
+        [
+          { ...completed, tipCents: cents(2_000) },
+          order({
+            id: 'old-void',
+            dayOrderNumber: 4,
+            status: 'Void',
+            voidReason: 'Duplicate',
+            tipCents: cents(2_000),
+            tipReturnedCents: cents(0),
+          }),
+        ],
+        () => response(201, { voidReason: 'Wrong drink' }),
+      );
+
+      renderPage();
+      const { card, dialog } = await openVoidDialog();
+      expect(
+        screen.getByText(
+          'Cash tip ₱20.00, not returned. This order was voided before tips were given back.',
+        ),
+      ).toBeInTheDocument();
+      expect(within(card).queryByText(/Cash tip/)).not.toBeInTheDocument();
+      expect(within(dialog).getByText('Hand back ₱170.00 in cash')).toBeInTheDocument();
+      await userEvent.type(within(dialog).getByLabelText('Reason for void'), 'Late');
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Void completed order' }),
+      );
+      expect(
+        await within(card).findByText('Cash tip ₱20.00, returned with the void'),
+      ).toBeInTheDocument();
     });
 
     it('offers void only on completed orders', async () => {
@@ -891,6 +933,26 @@ describe('staff order history page', () => {
       expect(await within(dialog).findByText(refusal)).toBeInTheDocument();
       expect(within(card).getByText('Completed', { selector: '.ui-badge' }))
         .toBeInTheDocument();
+    });
+
+    it('loads the orders again when the window closes without an answer', async () => {
+      serveLedger([completed], () => {
+        throw new TypeError('Failed to fetch');
+      });
+
+      renderPage();
+      const { dialog } = await openVoidDialog();
+      await userEvent.type(within(dialog).getByLabelText('Reason for void'), 'Late');
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Void completed order' }),
+      );
+      await within(dialog).findByText(/could not confirm that this order was voided/);
+      const loads = () =>
+        fetchMock.mock.calls.filter(([url]) => String(url).includes('staff-order-ledger'));
+      const before = loads().length;
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(await screen.findByText(/Order #9 may already be void/)).toBeInTheDocument();
+      await waitFor(() => expect(loads()).toHaveLength(before + 1));
     });
   });
 
