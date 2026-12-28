@@ -199,7 +199,7 @@ The three Take Order phases share one value score, 7. Journal and stock counts s
 | The other POS screens match | none yet | none yet | no | Open Day, Close Day, Cash & Expenses and Order History are built, on the same branch and with the same evidence as the row above. Restock and Deliveries & Wastage are not in it. |
 | One Menu button on every POS screen | none yet | none yet | no | Built on top of the two rows above. The second reviews are done, and it now has the last fixes of the Take Order row. The full check and the browser tests must run again on them. The Menu with an open day was looked at in WebKit, the engine of Safari. Not yet checked with no open day or no connection there, or on a real iPad. [Before and after pictures](before-after/5-pos-menu.html). |
 | The owner pages match: page parts, grouped menu, sales, menu and stock, Journal and team | none yet | none yet | no | Built. The code and UX reviews are done. It comes after the change that signs tills out when a password or PIN changes. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/6-admin-pages.html). |
-| Dark mode for the POS and the owner pages | none yet | none yet | no | Built on top of the two rows above. The browser tests check every POS and owner screen in both modes. No code or UX review yet. Not yet checked in Safari or on a real iPad. [Light and dark pictures](before-after/7-dark-mode.html). |
+| Dark mode for the POS and the owner pages | none yet | none yet | no | Built on top of the two rows above. The browser tests check every POS and owner screen in both modes. The code and UX reviews are done. Not yet checked in Safari or on a real iPad. [Light and dark pictures](before-after/7-dark-mode.html). |
 
 ### Dark mode
 
