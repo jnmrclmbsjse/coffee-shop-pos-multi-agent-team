@@ -1,0 +1,319 @@
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { openPosMenu } from './fixtures/pos-menu';
+import { shopToday } from './fixtures/reporting-seed';
+import {
+  openOrderDay,
+  resetOrderWorld,
+  seedOrderStaff,
+  seedShopCategory,
+} from './fixtures/take-order';
+import {
+  THEMES,
+  expectTheme,
+  faintParts,
+  rememberTheme,
+  showTheme,
+  type Theme,
+} from './fixtures/theme';
+
+const RUN = `${Date.now().toString(36)}${Math.floor(Math.random() * 10_000)}`;
+const API = process.env.E2E_API_URL ?? 'http://localhost:3000';
+
+const POS_SCREENS = [
+  'order',
+  'orders',
+  'opening',
+  'closing',
+  'restock',
+  'movements',
+  'cash',
+  'open',
+  'close',
+];
+const OWNER_SCREENS = [
+  'dashboard',
+  'order-history',
+  'reports',
+  'reports/expenses',
+  'reports/daily-inventory',
+  'catalog/categories',
+  'catalog/products',
+  'catalog/products/new',
+  'inventory',
+  'inventory/items/new',
+  'buy-list',
+  'deliveries',
+  'staff',
+  'schedule',
+  'compensation',
+  'journal',
+];
+
+let shop: ReturnType<typeof seedShopCategory>;
+let openerId: string;
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(() => {
+  shop = seedShopCategory(RUN);
+  openerId = seedOrderStaff(`QA Theme Opener ${RUN}`).id;
+  resetOrderWorld();
+  openOrderDay({ businessDate: shopToday(), openedByStaffMemberId: openerId });
+});
+
+async function signInAsStaff(page: Page): Promise<void> {
+  await page.goto('/staff/sign-in');
+  await page.getByRole('button', { name: 'Use Username and Password' }).click();
+  await expect(page.locator('#staff-username')).toBeFocused();
+  await page
+    .locator('#staff-username')
+    .fill(process.env.E2E_STAFF_USERNAME ?? 'staff');
+  await page
+    .locator('#staff-password')
+    .fill(process.env.E2E_STAFF_PASSWORD ?? 'replace-before-seeding');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/pos(\/order)?$/);
+}
+
+async function signInAsAdmin(page: Page): Promise<void> {
+  await page.goto('/sign-in');
+  await page
+    .locator('#username')
+    .fill(process.env.E2E_ADMIN_USERNAME ?? 'admin');
+  await page
+    .locator('#password')
+    .fill(process.env.E2E_ADMIN_PASSWORD ?? 'replace-before-seeding');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+}
+
+/** Polled, because colours fade for a moment and lists arrive late. */
+async function expectReadable(page: Page, theme: Theme, where: string) {
+  await expectTheme(page, theme);
+  await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
+  // The light control borders are under 3:1: see UI-SPEC.md, "Dark mode".
+  await expect
+    .poll(() => faintParts(page, { edges: theme === 'dark' }), {
+      message: `${where}, ${theme}`,
+    })
+    .toEqual([]);
+}
+
+const pageColour = (page: Page) =>
+  page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+
+for (const theme of THEMES) {
+  test(`PosScreens_CanBeRead, ${theme}`, async ({ page }) => {
+    test.setTimeout(180_000);
+    await rememberTheme(page, theme);
+    await page.goto('/staff/sign-in');
+    await expectReadable(page, theme, 'staff sign-in');
+    await signInAsStaff(page);
+    for (const screen of POS_SCREENS) {
+      await page.goto(`/pos/${screen}`);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expectReadable(page, theme, `/pos/${screen}`);
+    }
+    await openPosMenu(page);
+    await expectReadable(page, theme, 'Menu');
+  });
+
+  test(`PaymentWindow_CanBeRead, ${theme}`, async ({ page }) => {
+    await rememberTheme(page, theme);
+    await signInAsStaff(page);
+    await page.goto('/pos/order');
+    await page.getByRole('button', { name: shop.categoryName }).click();
+    await page
+      .locator('.take-order-product')
+      .first()
+      .getByRole('button')
+      .first()
+      .click();
+    await expectReadable(page, theme, 'an order with a drink');
+    await page.getByRole('button', { name: /^Charge ₱[1-9]/ }).click();
+    await page.getByLabel('Cash received (optional)').fill('1');
+    await expectReadable(page, theme, 'payment, too little cash');
+    await page.getByLabel('Cash received (optional)').fill('2000');
+    await page.route('**/complete', (route) => route.abort(), { times: 1 });
+    await page.getByRole('button', { name: 'Complete cash payment' }).click();
+    await expect(page.getByRole('alert')).toContainText(
+      'It will not charge twice.',
+    );
+    await expectReadable(page, theme, 'payment without a reply');
+    await page.route(/\/orders\/[0-9a-f-]{36}$/, (route) => route.abort(), {
+      times: 1,
+    });
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByText(/may already be paid/)).toBeVisible();
+    await expectReadable(page, theme, 'the payment warning');
+  });
+
+  test(`OwnerScreens_CanBeRead, ${theme}`, async ({ page }) => {
+    test.setTimeout(240_000);
+    await rememberTheme(page, theme);
+    await page.goto('/sign-in');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expectReadable(page, theme, 'owner sign-in with errors');
+    await signInAsAdmin(page);
+    for (const screen of OWNER_SCREENS) {
+      await page.goto(`/${screen}`);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expectReadable(page, theme, `/${screen}`);
+    }
+    await page.goto('/catalog/categories');
+    await page.getByRole('button', { name: 'Create category' }).first().click();
+    await page.getByRole('button', { name: 'Save category' }).click();
+    await expectReadable(page, theme, 'category window with an error');
+  });
+}
+
+test('ThemeChoice_InTheTillMenu_IsRemembered', async ({ page }) => {
+  await signInAsStaff(page);
+  await expectTheme(page, 'light');
+  const light = await pageColour(page);
+  const menu = await openPosMenu(page);
+  await expect(menu.getByRole('radio', { name: 'Light' })).toBeChecked();
+  await menu.getByRole('radio', { name: 'Dark' }).check();
+  await expectTheme(page, 'dark');
+
+  await page.reload();
+  await expectTheme(page, 'dark');
+  expect(await pageColour(page)).not.toBe(light);
+  // Native fields, scroll bars and the browser bar follow.
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
+    'content',
+    (await page.locator('meta[name="theme-color"]').getAttribute('data-dark'))!,
+  );
+  await page.goto('/sign-in');
+  await expectTheme(page, 'dark');
+});
+
+test('ThemeChoice_InTheOwnerArea_ReachesAnotherTab', async ({ page }) => {
+  await signInAsAdmin(page);
+  const other = await page.context().newPage();
+  await other.goto('/reports');
+  await expectTheme(other, 'light');
+
+  await page.getByRole('button', { name: 'Appearance' }).click();
+  await page.getByRole('dialog').getByRole('radio', { name: 'Dark' }).check();
+  await expectTheme(page, 'dark');
+  await expectTheme(other, 'dark');
+});
+
+test('Automatic_WhenTheDeviceChanges_ChangesTheOpenPage', async ({ page }) => {
+  const deviceIsDark = () =>
+    page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await rememberTheme(page, 'automatic');
+  await page.goto('/staff/sign-in');
+  expect(await deviceIsDark()).toBe(true);
+  await expectTheme(page, 'dark');
+
+  await page.emulateMedia({ colorScheme: 'light' });
+  expect(await deviceIsDark()).toBe(false);
+  await expectTheme(page, 'light');
+});
+
+test('Light_OnADarkDevice_StaysLight', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/staff/sign-in');
+  await expect(
+    page.getByRole('button', { name: 'Use Username and Password' }),
+  ).toBeVisible();
+  await expectTheme(page, 'light');
+});
+
+test('Dark_BeforeTheAppStarts_IsAlreadyDark', async ({ page }) => {
+  await rememberTheme(page, 'dark');
+  // The app itself never arrives, so only the first paint is left.
+  await page.route(/\/(src\/main\.tsx|assets\/index-.*\.js)/, (route) =>
+    route.abort(),
+  );
+  await page.goto('/staff/sign-in');
+  await expect(page.locator('#root')).toBeEmpty();
+  await expectTheme(page, 'dark');
+  const brightest = await page.evaluate(
+    async (source) => {
+      const image = new Image();
+      image.src = source;
+      await image.decode();
+      const context = new OffscreenCanvas(1, 1).getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      return Math.max(...context.getImageData(0, 0, 1, 1).data.slice(0, 3));
+    },
+    `data:image/png;base64,${(await page.screenshot()).toString('base64')}`,
+  );
+  expect(brightest).toBeLessThan(60);
+});
+
+test('Print_FromDarkMode_IsLight', async ({ page }) => {
+  await page.goto('/staff/sign-in');
+  await expect(page.locator('#root')).not.toBeEmpty();
+  const light = await pageColour(page);
+  await showTheme(page, 'dark');
+  expect(await pageColour(page)).not.toBe(light);
+  await page.emulateMedia({ media: 'print' });
+  await expect.poll(() => pageColour(page)).toBe(light);
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+});
+
+test('PayslipPicture_FromDarkMode_IsWhite', async ({ page }) => {
+  await rememberTheme(page, 'dark');
+  await signInAsAdmin(page);
+  const name = `QA Theme Payslip ${RUN}`;
+  const member = (await (
+    await page.request.post(`${API}/staff`, {
+      data: { displayName: name, isActive: true },
+    })
+  ).json()) as { id: string };
+  const entry = await page.request.post(`${API}/compensation/entries`, {
+    data: {
+      staffMemberId: member.id,
+      workDate: '2026-06-03',
+      salaryCents: 60000,
+      commissionCents: 0,
+    },
+  });
+  expect(entry.ok()).toBe(true);
+
+  await page.goto('/compensation');
+  await page.getByRole('button', { name: 'Payslips', exact: true }).click();
+  const form = page.locator('.payslip-filter form');
+  // The page picks the first name by itself; an earlier choice would be lost.
+  await expect(form.locator('select')).not.toHaveValue('');
+  await form.locator('select').selectOption({ label: name });
+  await form.locator('input[type="date"]').first().fill('2026-06-01');
+  await form.locator('input[type="date"]').nth(1).fill('2026-06-15');
+  await form.getByRole('button', { name: 'Generate payslip' }).click();
+  await expectTheme(page, 'dark');
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download payslip' }).click(),
+  ]);
+  const bytes = readFileSync(await download.path());
+  const share = await page.evaluate(
+    async (source) => {
+      const image = new Image();
+      image.src = source;
+      await image.decode();
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      let white = 0;
+      let ink = 0;
+      for (let index = 0; index < data.length; index += 4) {
+        const brightest = Math.max(...data.slice(index, index + 3));
+        if (brightest > 235) white += 1;
+        if (brightest < 90) ink += 1;
+      }
+      return { white: white / (data.length / 4), ink: ink / (data.length / 4) };
+    },
+    `data:image/png;base64,${bytes.toString('base64')}`,
+  );
+  expect(share.white).toBeGreaterThan(0.85);
+  expect(share.ink).toBeGreaterThan(0.002);
+});

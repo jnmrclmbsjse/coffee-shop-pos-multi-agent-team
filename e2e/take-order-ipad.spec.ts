@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { contrast } from './fixtures/contrast';
 import { choosePosScreen, openPosMenu } from './fixtures/pos-menu';
 import { shopToday } from './fixtures/reporting-seed';
+import { THEMES, showTheme } from './fixtures/theme';
 import {
   openOrderDay,
   readOrders,
@@ -380,13 +381,24 @@ test('ChangeOwedBox_InEveryState_HasAClearEdge', async ({ page }) => {
   await order(page).getByRole('button', { name: /^Charge ₱[1-9]/ }).tap();
   await page.getByLabel('Cash received (optional)').fill('200');
   const box = page.getByRole('checkbox', { name: /Record change still owed/ });
-  expect(await contrast(box, 'edge')).toBeGreaterThanOrEqual(3);
+  for (const theme of THEMES) {
+    await showTheme(page, theme);
+    await expect.poll(() => contrast(box, 'edge')).toBeGreaterThanOrEqual(3);
+  }
   await page.getByText('Record change still owed').tap();
   await expect(box).toBeChecked();
-  expect(await contrast(box, 'edge')).toBeGreaterThanOrEqual(3);
+  for (const theme of THEMES) {
+    await showTheme(page, theme);
+    await expect.poll(() => contrast(box, 'edge')).toBeGreaterThanOrEqual(3);
+  }
 });
 
 test('Placeholders_CanBeRead', async ({ page }) => {
   const name = page.getByLabel('Customer name (optional)');
-  expect(await contrast(name, '::placeholder')).toBeGreaterThanOrEqual(4.5);
+  for (const theme of THEMES) {
+    await showTheme(page, theme);
+    await expect
+      .poll(() => contrast(name, '::placeholder'))
+      .toBeGreaterThanOrEqual(4.5);
+  }
 });
