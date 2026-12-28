@@ -1,6 +1,10 @@
 import type { StockBaseUnit, StockItemSizes } from './item-sizes.js';
 import type { MoneyCents } from './money.js';
-import type { NoRestockReason, StockAmount } from './stock-guide.js';
+import type {
+  BuyAmount,
+  NoRestockReason,
+  StockAmount,
+} from './stock-guide.js';
 
 export interface Product {
   id: string;
@@ -857,6 +861,10 @@ export interface RestockTask extends StockAmount {
   status: RestockStatus;
 }
 
+export interface RestockBuyTask extends BuyAmount {
+  status: RestockStatus;
+}
+
 export interface RestockStatusRow extends Partial<StockItemSizes> {
   inventoryItemId: string;
   itemName: string;
@@ -877,7 +885,9 @@ export interface RestockStatusRow extends Partial<StockItemSizes> {
   countedPhase?: StockCountPhase;
   // What to take from storage, and what to buy. An item can need both.
   refill?: RestockTask | null;
-  buy?: RestockTask | null;
+  buy?: RestockBuyTask | null;
+  // STORAGE_LOW: only the owner's storage limit asks for it.
+  buyReason?: 'BELOW_TARGET' | 'STORAGE_LOW' | null;
   // Why the counter and the storage cannot be added up. `buy` can still be set
   // by the owner's storage limit.
   reason?: NoRestockReason | null;
@@ -885,7 +895,8 @@ export interface RestockStatusRow extends Partial<StockItemSizes> {
   // level-valued par. Exactly one side is populated, matching countMethod.
   par: number | null;
   parLevel: StockLevel | null;
-  // The worse of `refill` and `buy`. With a `reason`, the counter against par.
+  // The worse of `refill` and `buy`. With a `reason`, or without a target, the
+  // counter counts too.
   status: RestockStatus;
   // The counter's note about this item on the count this row came from.
   notes: string | null;

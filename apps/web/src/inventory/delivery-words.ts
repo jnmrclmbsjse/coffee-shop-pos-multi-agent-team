@@ -1,18 +1,16 @@
 import {
+  CountMethod,
   StockBaseUnit,
   type StockItemSizes,
   type StockMovementHistoryEntry,
   type StockMovementListItem,
 } from '@coffee-shop/shared';
 import { formatDate, formatDateTime } from '../ui/format';
-import { baseUnitWord, packWord } from './stock-words';
+import { packWord } from './stock-words';
 
 const NUMBER = new Intl.NumberFormat('en-PH', { maximumFractionDigits: 2 });
 
-/**
- * Bigger than any delivery, so it is a typing mistake. The same as the @Max of
- * `quantity` in the API's CreateStockMovementDto.
- */
+/** For a count. A delivery has `largestMovementAmount`. */
 export const LARGEST_AMOUNT = 1_000_000;
 
 /** A whole number of 1 or more, or null. */
@@ -55,35 +53,89 @@ export function amountUnit(
   return baseUnit ? UNIT_OF_BASE[baseUnit] : itemUnit;
 }
 
+export type MeasuredItem = Partial<StockItemSizes> & {
+  unit?: string;
+  countMethod?: CountMethod;
+};
+
+const MEASURE = /^(ml|cl|l|g|kg|oz|lbs?|(milli)?lit(er|re)s?|(kilo)?grams?)$/i;
+
+/**
+ * What one carton, bag or cup holds. Null when it is not known, and for an item
+ * that is itself counted in ml or g.
+ */
+function sizeOfOne(item: MeasuredItem | undefined): number | null {
+  if (!item?.baseUnit || !item.unit || MEASURE.test(item.unit)) return null;
+  const isPiece =
+    item.baseUnit === StockBaseUnit.PIECE &&
+    item.countMethod !== CountMethod.LEVEL;
+  return item.fullSize ?? (isPiece ? 1 : null);
+}
+
 export interface ItemPack {
   packName: string | null;
-  packSize: number;
   baseUnit: StockBaseUnit;
+  /** In ml, g or pieces. */
+  packSize: number;
+  /** The same in `sizeUnit`: 12 cartons, or 12,500 ml when it does not divide. */
+  size: number;
+  sizeUnit: string;
+  /** What one of `sizeUnit` holds, in ml, g or pieces. */
+  sizeOfUnit: number;
+  /** A sealed bag of an item that is counted in bags. */
+  isOneItem: boolean;
 }
 
 /** The pack of an item, when the owner entered its size. */
-export function packOf(
-  item: Partial<StockItemSizes> | undefined,
-): ItemPack | null {
-  return item?.packSize && item.baseUnit
-    ? {
-        packName: item.packName ?? null,
-        packSize: item.packSize,
-        baseUnit: item.baseUnit,
-      }
-    : null;
+export function packOf(item: MeasuredItem | undefined): ItemPack | null {
+  if (!item?.packSize || !item.baseUnit) return null;
+  const { packSize, baseUnit } = item;
+  const one = sizeOfOne(item);
+  const inItems = one !== null && packSize > one && packSize % one === 0;
+  return {
+    packName: item.packName ?? null,
+    baseUnit,
+    packSize,
+    size: inItems ? packSize / one : packSize,
+    sizeUnit: inItems ? item.unit! : UNIT_OF_BASE[baseUnit],
+    sizeOfUnit: inItems ? one : 1,
+    isOneItem: packSize === one,
+  };
 }
 
-/** `4 packs of 50`, or `2 cases of 12,000 ml`. */
+/** `24 cartons` for 24,000 ml, or `24,500 ml` when it does not divide. */
+export function savedAmountWords(
+  quantity: number,
+  baseUnit: StockBaseUnit | null | undefined,
+  item: MeasuredItem | undefined,
+): string {
+  const one = item?.baseUnit === baseUnit ? sizeOfOne(item) : null;
+  return baseUnit && one !== null && quantity % one === 0
+    ? amountWords(quantity / one, item!.unit)
+    : amountWords(quantity, amountUnit(baseUnit, item?.unit));
+}
+
+/** `2 cases of 12 cartons = 24 cartons`. `size` is what was typed. */
+export function enteredWords(
+  packs: number,
+  size: number,
+  pack: ItemPack | null,
+  item: MeasuredItem | undefined,
+): string {
+  const words = packWords(packs, size, pack);
+  if (pack?.isOneItem && size === pack.size) return words;
+  const total = packs * size * (pack?.sizeOfUnit ?? 1);
+  return `${words} = ${savedAmountWords(total, pack?.baseUnit, item)}`;
+}
+
+/** `4 packs of 50`, or `2 cases of 12 cartons`. */
 export function packWords(
   packs: number,
   packSize: number,
   pack: ItemPack | null = null,
 ): string {
-  const unit =
-    pack && pack.baseUnit !== StockBaseUnit.PIECE
-      ? ` ${baseUnitWord(pack.baseUnit, packSize)}`
-      : '';
+  const word = pack ? unitWord(pack.sizeUnit, packSize) : 'pieces';
+  const unit = /^pieces?$/.test(word) ? '' : ` ${word}`;
   return `${NUMBER.format(packs)} ${packWord(pack?.packName, packs)} of ${NUMBER.format(packSize)}${unit}`;
 }
 

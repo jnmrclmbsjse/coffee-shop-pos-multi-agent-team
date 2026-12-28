@@ -112,7 +112,7 @@ function need(
   target: Parameters<typeof restockNeed>[2],
 ) {
   const result = restockNeed(item, saved(answers), target);
-  if (result.status !== 'KNOWN') throw new Error(result.reason);
+  if (result.status !== 'KNOWN') throw new Error(JSON.stringify(result));
   return result;
 }
 function suggested(item: SizedItem, overrides: Partial<StockChanges>) {
@@ -671,7 +671,7 @@ describe('target and restock', () => {
 
     expect(answer(10, 9)).toMatchObject({
       totalParts: toStockParts(122.5),
-      refill: { quantity: 2.25, unit: 'PACK' },
+      refill: { quantity: 110, unit: 'ITEM' },
       buy: null,
     });
     expect(answer(10, 4)).toMatchObject({
@@ -767,6 +767,156 @@ describe('target and restock', () => {
         threeQuarters,
       ),
     ).toEqual({ status: 'NONE', reason: 'SIZE_MISSING', buy: null });
+  });
+
+  describe('without a size or a storage count', () => {
+    const noSize = { ...bag, fullSize: null, packName: null, packSize: null };
+    const answer = (
+      level: StockLevel | null,
+      storageQuarters: number | null,
+      changes: Partial<SizedItem> = {},
+      target: Parameters<typeof restockNeed>[2] = threeQuarters,
+    ) =>
+      restockNeed(
+        { ...noSize, ...changes },
+        saved({ level, storageQuarters }),
+        target,
+      );
+
+    it('says buy when nothing is left', () => {
+      expect(answer(StockLevel.EMPTY, 0)).toEqual({
+        status: 'COUNTER_ONLY',
+        counterEmpty: true,
+        refill: null,
+        buy: { quantity: null, unit: 'PACK' },
+      });
+      expect(
+        answer(StockLevel.EMPTY, 0, { buyWhenStorageBelow: 3 }),
+      ).toMatchObject({ buy: { quantity: 3, unit: 'PACK' } });
+    });
+
+    it('says refill when the counter is empty and storage has some', () => {
+      expect(answer(StockLevel.EMPTY, 8)).toEqual({
+        status: 'COUNTER_ONLY',
+        counterEmpty: true,
+        refill: { quantity: 1, unit: 'PACK' },
+        buy: null,
+      });
+      expect(answer(StockLevel.EMPTY, 2)).toMatchObject({
+        refill: { quantity: 0.5, unit: 'PACK' },
+      });
+      expect(
+        answer(StockLevel.EMPTY, 8, { buyWhenStorageBelow: 3 }),
+      ).toMatchObject({
+        refill: { quantity: 1, unit: 'PACK' },
+        buy: { quantity: 1, unit: 'PACK' },
+      });
+    });
+
+    it.each([8, 0, null])(
+      'says enough when the counter alone reaches the target, storage %s',
+      (storageQuarters) => {
+        for (const level of [StockLevel.THREE_QUARTERS, StockLevel.FULL]) {
+          expect(answer(level, storageQuarters)).toEqual({
+            status: 'COUNTER_ONLY',
+            counterEmpty: false,
+            refill: null,
+            buy: null,
+          });
+        }
+      },
+    );
+
+    it('still says buy at the target when storage is below the limit', () => {
+      expect(
+        answer(StockLevel.FULL, 4, { buyWhenStorageBelow: 3 }),
+      ).toMatchObject({
+        status: 'COUNTER_ONLY',
+        buy: { quantity: 2, unit: 'PACK' },
+      });
+    });
+
+    it('does not guess between empty and the target, or without a target', () => {
+      const unknown = { status: 'NONE', reason: 'SIZE_MISSING', buy: null };
+
+      expect(answer(StockLevel.HALF, 8)).toEqual(unknown);
+      expect(answer(StockLevel.EMPTY, 0, {}, null)).toEqual(unknown);
+      expect(answer(StockLevel.EMPTY, null)).toMatchObject({ status: 'NONE' });
+      expect(answer(null, 8)).toMatchObject({ status: 'NONE' });
+    });
+
+    it('knows it for counted items too', () => {
+      const count = (
+        item: SizedItem,
+        quantity: number,
+        level: StockLevel | null,
+        storageQuarters: number | null,
+      ) =>
+        restockNeed(
+          item,
+          saved({ quantity, level, storageQuarters }),
+          pieces(4),
+        );
+
+      expect(count(cups, 4, null, null)).toMatchObject({
+        status: 'COUNTER_ONLY',
+        buy: null,
+      });
+      expect(count(cups, 0, null, null)).toMatchObject({ status: 'NONE' });
+      // The full ones alone reach the target.
+      expect(count(milk, 4, null, 0)).toMatchObject({
+        status: 'COUNTER_ONLY',
+      });
+      // Storage counted in cartons is not said in packs.
+      const noCartonSize = { ...milk, fullSize: null, openOneMeasured: false };
+      expect(
+        restockNeed(
+          noCartonSize,
+          { ...saved({ quantity: 0, level: null, storageQuarters: 24 }), storageByPack: false },
+          pieces(4),
+        ),
+      ).toMatchObject({ refill: { quantity: 4, unit: 'ITEM' }, buy: null });
+      // Nobody said how full the open one is, so it may not be empty.
+      expect(count(milk, 0, null, 0)).toMatchObject({ status: 'NONE' });
+    });
+  });
+
+  it('takes only what the counter needs, in the unit of the counter', () => {
+    const cartons: SizedItem = {
+      ...milk,
+      packName: 'case',
+      packSize: 12_000,
+      storageByPack: true,
+    };
+    const refill = (
+      quantity: number,
+      level: StockLevel,
+      storageQuarters: number,
+      item = cartons,
+    ) =>
+      need(
+        item,
+        { quantity, level, storageQuarters, storageByPack: true },
+        pieces(20),
+      ).refill;
+
+    expect(refill(19, StockLevel.HALF, 12)).toEqual({
+      quantity: 1,
+      unit: 'ITEM',
+    });
+    // Whole cases are said as cases.
+    expect(refill(8, StockLevel.EMPTY, 12)).toEqual({
+      quantity: 1,
+      unit: 'PACK',
+    });
+    // All of it is said the way storage was counted.
+    expect(refill(1, StockLevel.EMPTY, 5)).toEqual({
+      quantity: 1.25,
+      unit: 'PACK',
+    });
+    expect(
+      refill(19, StockLevel.HALF, 12, { ...cartons, packSize: 12_500 }),
+    ).toEqual({ quantity: 1, unit: 'PACK' });
   });
 
   it('still says buy when storage is low and the total is not known', () => {

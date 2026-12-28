@@ -2,7 +2,11 @@ import type { RefObject } from 'react';
 import type { StockMovementListItem } from '@coffee-shop/shared';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
-import { amountUnit, amountWords, recordedTime } from './delivery-words';
+import {
+  recordedTime,
+  savedAmountWords,
+  type MeasuredItem,
+} from './delivery-words';
 import './RepeatDeliveryDialog.css';
 
 /** The answer after "Do not save", the close button or Esc. */
@@ -18,7 +22,7 @@ export function NotSavedMessage() {
 /** Asked by the owner's page and by the POS, before a delivery is saved twice. */
 export function RepeatDeliveryDialog({
   itemLabel,
-  unit,
+  item,
   entered,
   repeats,
   error,
@@ -28,7 +32,7 @@ export function RepeatDeliveryDialog({
   onSave,
 }: {
   itemLabel: string;
-  unit: string;
+  item: MeasuredItem;
   /** The amount that the person is saving. */
   entered: string;
   repeats: StockMovementListItem[];
@@ -66,7 +70,7 @@ export function RepeatDeliveryDialog({
           <li key={repeat.id}>
             This item already has a delivery of{' '}
             <strong>
-              {amountWords(repeat.quantity, amountUnit(repeat.baseUnit, unit))}
+              {savedAmountWords(repeat.quantity, repeat.baseUnit, item)}
             </strong>{' '}
             at{' '}
             {recordedTime(repeat)}

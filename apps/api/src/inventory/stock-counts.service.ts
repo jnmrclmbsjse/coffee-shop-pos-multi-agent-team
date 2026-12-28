@@ -123,6 +123,26 @@ const countsCounter = (line: SubmitStockCountLineDto) =>
   (line.openLevel ?? null) !== null;
 
 /**
+ * What a correction can bring along. An answer by the other count method, or an
+ * open one that is not asked for, does not fit beside the new answer.
+ */
+function keptAnswers<Line extends CountLineAnswers>(
+  earlier: Line | undefined,
+  // No method: the stored line has no counter answer, so nothing was kept.
+  method: CountMethod | null,
+  keepsOpenOne: boolean,
+): Line | undefined {
+  if (earlier === undefined) return undefined;
+  const isOtherMethod =
+    (earlier.quantity !== null && method !== CountMethod.QUANTITY) ||
+    (earlier.level !== null && method !== CountMethod.LEVEL) ||
+    // Pieces in storage are not the packs of a how-full item.
+    (earlier.storageByPack === false && method === CountMethod.LEVEL);
+  if (isOtherMethod) return undefined;
+  return keepsOpenOne ? earlier : { ...earlier, openLevel: null };
+}
+
+/**
  * The answers to store. Readers use only the latest count in a chain, so a
  * correction brings along every answer it does not give: whole items, and the
  * counter or the storage of an item. The note belongs to the counter.
@@ -161,7 +181,11 @@ function linesToStore(
   );
   const given = input.map((line): CountLineValues => {
     const item = items.get(line.inventoryItemId)!;
-    const earlier = corrected.get(line.inventoryItemId);
+    const earlier = keptAnswers(
+      corrected.get(line.inventoryItemId),
+      item.countMethod,
+      !item.reconciled,
+    );
     corrected.delete(line.inventoryItemId);
     const answers = mergeAnswers(line, earlier);
     const isLevel = item.countMethod === CountMethod.LEVEL;
@@ -169,10 +193,14 @@ function linesToStore(
     return {
       ...answers,
       storageByPack: isLevel || answers.storageByPack,
+      // Today's question decides: a page or a count from before it was switched
+      // off must not leave the item without a total.
       openOneMeasured:
         isLevel ||
-        line.openLevel !== undefined ||
-        (earlier?.openOneMeasured ?? false),
+        answers.openLevel !== null ||
+        (item.openOneMeasured &&
+          (line.openLevel !== undefined ||
+            (earlier?.openOneMeasured ?? false))),
       baseUnit: item.baseUnit,
       fullSize: item.fullSize,
       packName: item.packName,
@@ -195,10 +223,24 @@ function isSameCount(
   const expected = new Map<string, CountLineAnswers>(
     stored.corrects?.lines.map((line) => [line.inventoryItemId, line]),
   );
+  const storedById = new Map(
+    stored.lines.map((line) => [line.inventoryItemId, line]),
+  );
   for (const line of input.lines) {
+    const saved = storedById.get(line.inventoryItemId);
+    let method: CountMethod | null = null;
+    if (saved?.level != null) method = CountMethod.LEVEL;
+    else if (saved?.quantity != null) method = CountMethod.QUANTITY;
     expected.set(
       line.inventoryItemId,
-      mergeAnswers(line, expected.get(line.inventoryItemId)),
+      mergeAnswers(
+        line,
+        keptAnswers(
+          expected.get(line.inventoryItemId),
+          method,
+          saved?.openOneMeasured !== false,
+        ),
+      ),
     );
   }
   return (

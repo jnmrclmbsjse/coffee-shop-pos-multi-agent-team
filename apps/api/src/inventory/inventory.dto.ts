@@ -15,13 +15,16 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateBy,
   ValidateIf,
   ValidateNested,
   IsIn,
+  type ValidationArguments,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import {
   CountMethod,
+  largestMovementAmount,
   MovementType,
   StockBaseUnit,
   StockLevel,
@@ -334,6 +337,9 @@ export class SubmitStockCountDto implements SubmitStockCountInput {
   lines!: SubmitStockCountLineDto[];
 }
 
+const largestAmount = (entry: ValidationArguments | undefined) =>
+  largestMovementAmount((entry!.object as CreateStockMovementDto).baseUnit);
+
 export class CreateStockMovementDto
   implements CreateStockMovementInput
 {
@@ -349,8 +355,13 @@ export class CreateStockMovementDto
 
   @IsInt()
   @Min(0, { message: 'quantity must be zero or greater' })
-  @Max(1_000_000, {
-    message: 'This amount is too large. The most for one entry is 1,000,000.',
+  @ValidateBy({
+    name: 'maxMovementAmount',
+    validator: {
+      validate: (value: unknown, entry) => Number(value) <= largestAmount(entry),
+      defaultMessage: (entry) =>
+        `This amount is too large. The most for one entry is ${largestAmount(entry).toLocaleString('en-PH')}.`,
+    },
   })
   quantity!: number;
 

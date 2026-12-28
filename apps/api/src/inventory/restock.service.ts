@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type {
   RestockAnswer,
+  RestockBuyTask,
   RestockStatus,
   RestockStatusResult,
   RestockStatusRow,
@@ -299,6 +300,7 @@ export class RestockService {
     const answer = restockNeed(sizes, counted, target);
     const refill = refillTask(answer, line, par);
     const buy = buyTask(answer, sizes, counted, par);
+    const hasTarget = (isLevel ? par?.parLevel : par?.parQty) != null;
 
     return {
       inventoryItemId: item.id,
@@ -320,13 +322,16 @@ export class RestockService {
       countedPhase: toPhase(count.phase),
       refill,
       buy,
+      buyReason:
+        buy &&
+        (shortageStatus(answer, sizes, par) ? 'BELOW_TARGET' : 'STORAGE_LOW'),
       reason: answer.status === 'NONE' ? answer.reason : null,
       par: isLevel ? null : (par?.parQty ?? null),
       parLevel: isLevel
         ? ((par?.parLevel ?? null) as SharedStockLevel | null)
         : null,
       status:
-        answer.status === 'NONE'
+        answer.status === 'NONE' || !hasTarget
           ? worse(counterStatus(line, par), buy?.status ?? null)
           : worse(refill?.status ?? null, buy?.status ?? null),
       notes: line.notes,
@@ -361,6 +366,12 @@ function counterStatus(
   return quantity === null ? null : quantityRestockStatus(quantity, par);
 }
 
+const counterIsEmpty = ({
+  quantity,
+  openLevel,
+}: Pick<RestockLineRecord, 'quantity' | 'openLevel'>) =>
+  quantity === 0 && (openLevel ?? StockLevel.EMPTY) === StockLevel.EMPTY;
+
 /** The owner's low and urgent limits only rank a row that is already listed. */
 function refillTask(
   answer: RestockAnswer,
@@ -372,9 +383,9 @@ function refillTask(
     ...answer.refill,
     // A how-full item is only refilled when its open one is empty.
     status:
-      line.level === null
-        ? worse(counterStatus(line, par), 'BELOW_PAR')
-        : 'URGENT',
+      line.level !== null || counterIsEmpty(line)
+        ? 'URGENT'
+        : worse(counterStatus(line, par), 'BELOW_PAR'),
   };
 }
 
@@ -383,10 +394,29 @@ function buyTask(
   item: SizedItem,
   counted: SavedCount,
   par: RestockPar | null,
-): RestockTask | null {
+): RestockBuyTask | null {
   if (answer.buy === null) return null;
-  if (answer.status === 'NONE') return { ...answer.buy, status: 'LOW' };
+  return {
+    ...answer.buy,
+    status: worse(
+      shortageStatus(answer, item, par),
+      storageIsLow(item, counted) ? 'LOW' : null,
+    ),
+  };
+}
 
+/** Null when the owner's storage limit is the only reason to buy. */
+function shortageStatus(
+  answer: RestockAnswer,
+  item: SizedItem,
+  par: RestockPar | null,
+): RestockStatus | null {
+  if (answer.status === 'NONE') return null;
+  if (answer.status === 'COUNTER_ONLY') {
+    return answer.counterEmpty && answer.refill === null ? 'URGENT' : null;
+  }
+  if (!answer.belowTarget) return null;
+  if (answer.totalParts === 0) return 'URGENT';
   const fullSize = item.fullSize ?? 1;
   const total =
     item.countMethod === SharedCountMethod.LEVEL
@@ -398,11 +428,5 @@ function buyTask(
           quantity: answer.totalParts / (fullSize * PARTS_PER_BASE_UNIT),
           level: null,
         };
-  return {
-    ...answer.buy,
-    status: worse(
-      answer.belowTarget ? worse(counterStatus(total, par), 'BELOW_PAR') : null,
-      storageIsLow(item, counted) ? 'LOW' : null,
-    ),
-  };
+  return worse(counterStatus(total, par), 'BELOW_PAR');
 }

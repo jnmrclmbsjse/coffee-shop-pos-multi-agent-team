@@ -15,6 +15,7 @@ import {
   OrderStatus,
   Prisma,
   SaleKind,
+  StockBaseUnit,
   StockCountPhase,
   TradingDayStatus,
 } from '@prisma/client';
@@ -56,6 +57,7 @@ const movementSelect = {
   inventoryItemId: true,
   type: true,
   quantity: true,
+  baseUnit: true,
   recordedAt: true,
   correctsStockMovementId: true,
 } satisfies Prisma.StockMovementSelect;
@@ -623,7 +625,9 @@ export class PackagingReconciliationService {
       if (change !== undefined) change[kind] += quantity;
     };
 
-    for (const { inventoryItemId, type, quantity } of movements) {
+    for (const { inventoryItemId, type, quantity, baseUnit } of movements) {
+      // From before the item was compared: 24,000 ml are not 24,000 cups.
+      if (baseUnit && baseUnit !== StockBaseUnit.PIECE) continue;
       add(
         inventoryItemId,
         type === MovementType.DELIVERY ? 'deliveriesQty' : 'wastageQty',

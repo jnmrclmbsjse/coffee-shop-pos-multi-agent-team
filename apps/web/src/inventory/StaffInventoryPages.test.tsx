@@ -1272,14 +1272,14 @@ describe('staff inventory screens', () => {
         name: 'A quarter pack less for Coffee beans',
       });
 
-      expect(less).toBeDisabled();
+      expect(less).toHaveAttribute('aria-disabled', 'true');
       await user.click(more);
       await user.click(more);
       expect(packs).toHaveValue(0.5);
       await user.click(less);
       await user.click(less);
       expect(packs).toHaveValue(0);
-      expect(less).toBeDisabled();
+      expect(less).toHaveAttribute('aria-disabled', 'true');
     });
 
     it('jumps to the first empty item, then on to the storage', async () => {

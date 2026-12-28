@@ -5,6 +5,8 @@ import {
 } from '@coffee-shop/shared';
 import { useId } from 'react';
 import { Field } from '../ui/Field';
+import { unitWord } from './delivery-words';
+import { packWord } from './stock-words';
 import type { ItemCounting, ItemSizesForm } from './use-item-sizes';
 import './item-sizes.css';
 
@@ -21,10 +23,14 @@ const UNIT_IN_LABEL: Record<StockBaseUnit | '', string> = {
   '': '',
 };
 
-function missingText(missing: MissingSize[], pack: string): string {
+const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+
+/** Always there and below the fields, so nothing moves while the owner types. */
+function sizesNote(missing: MissingSize[], pack: string): string {
+  if (missing.length === 0) return 'Storage counts toward the target.';
   const amounts = [
-    missing.includes('FULL_SIZE') && 'how much a full one holds',
-    missing.includes('PACK_SIZE') && `how much one ${pack} holds`,
+    missing.includes('FULL_SIZE') && 'how much the open one holds',
+    missing.includes('PACK_SIZE') && `how much one unopened ${pack} holds`,
   ].filter(Boolean);
   return [
     'Storage does not count toward the target yet.',
@@ -48,7 +54,9 @@ export function ItemSizeFields({
   const asked = sizes.questions(item);
   const { isLevel } = asked;
   const unit = UNIT_IN_LABEL[draft.baseUnit];
-  const pack = draft.packName.trim() || 'pack';
+  const pack = packWord(draft.packName.trim(), 1);
+  const packs = packWord(draft.packName.trim(), 2);
+  const units = unitWord(item.unit.trim() || 'pcs');
   const missing = sizes.missing(item);
 
   const numberField = (
@@ -73,9 +81,6 @@ export function ItemSizeFields({
 
   return (
     <div className="item-sizes">
-      {missing.length > 0 && (
-        <p className="item-sizes-missing">{missingText(missing, pack)}</p>
-      )}
       <div className="item-sizes-grid">
         <Field label="Measured in" error={errors.baseUnit}>
           {(control) => (
@@ -98,12 +103,12 @@ export function ItemSizeFields({
         {asked.asksFullSize &&
           numberField(
             errors.fullSize,
-            `A full one holds${unit}`,
+            isLevel
+              ? `The open one, when full, holds${unit}`
+              : `One full ${unitWord(item.unit.trim() || 'pcs', 1)} holds${unit}`,
             draft.fullSize,
             (fullSize) => set({ fullSize }),
-            isLevel
-              ? 'How much does a full bottle hold? Example: 360 ml'
-              : 'How much does one hold when it is full? Example: 1,000 ml',
+            isLevel ? 'Example: 360 ml' : 'Example: 1,000 ml',
           )}
       </div>
       <div className="item-sizes-grid">
@@ -124,16 +129,19 @@ export function ItemSizeFields({
         </Field>
         {numberField(
           errors.packSize,
-          `One ${pack} holds${unit}`,
+          `One unopened ${pack} holds${unit}`,
           draft.packSize,
           (packSize) => set({ packSize }),
+          isLevel
+            ? 'Often the same number.'
+            : 'Example: 12,000 ml for 12 cartons of 1,000 ml',
         )}
       </div>
 
       {!asked.isCounted ? (
         <p className="item-sizes-note">
           {isLevel
-            ? 'Staff count unopened packs in storage, in quarter steps.'
+            ? `Staff count unopened ${packs.toLowerCase()} in storage, in quarter steps.`
             : 'Staff count these in pieces, at the counter and in storage. Sales are compared with that number.'}
         </p>
       ) : (
@@ -158,11 +166,11 @@ export function ItemSizeFields({
             <legend>Count storage by</legend>
             {(
               [
-                [false, 'Pieces', 'The same as at the counter.'],
-                [true, 'Packs', 'In quarter steps.'],
+                [false, capital(units), 'The same as at the counter.'],
+                [true, capital(packs), 'In quarter steps.'],
               ] as const
             ).map(([byPack, title, help]) => (
-              <label className="item-sizes-choice" key={title}>
+              <label className="item-sizes-choice" key={String(byPack)}>
                 <input
                   type="radio"
                   name={radioName}
@@ -182,7 +190,7 @@ export function ItemSizeFields({
       <div className="item-sizes-grid">
         {numberField(
           errors.buyWhenStorageBelow,
-          `Buy more when storage is below (${asked.counting === 'PIECES' ? 'pieces' : 'packs'})`,
+          `Buy more when storage is below (${(asked.counting === 'PIECES' ? units : packs).toLowerCase()})`,
           asked.limit,
           (limit) => set({ limit, limitFor: asked.counting }),
           asked.limitCleared
@@ -190,6 +198,12 @@ export function ItemSizeFields({
             : 'Optional',
         )}
       </div>
+      <p
+        className={`item-sizes-status${missing.length > 0 ? ' is-missing' : ''}`}
+        aria-live="polite"
+      >
+        {sizesNote(missing, pack)}
+      </p>
     </div>
   );
 }

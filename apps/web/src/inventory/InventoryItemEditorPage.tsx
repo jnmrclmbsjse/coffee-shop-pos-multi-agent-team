@@ -304,7 +304,7 @@ export function InventoryItemEditorPage() {
       !sizeInput
     ) {
       nextErrors.summary ??=
-        'Review the highlighted item and par-level fields before saving.';
+        'Check the marked fields before saving.';
       setErrors(nextErrors);
       requestAnimationFrame(() => validationRef.current?.focus());
       return null;
@@ -369,7 +369,7 @@ export function InventoryItemEditorPage() {
       if (parErrors.normal || parErrors.peak) {
         setErrors({
           ...parErrors,
-          summary: 'Review the highlighted item and par-level fields before saving.',
+          summary: 'Check the marked fields before saving.',
         });
         requestAnimationFrame(() => validationRef.current?.focus());
         return;
@@ -564,7 +564,10 @@ export function InventoryItemEditorPage() {
         <section className="form-section" aria-labelledby="item-sizes-heading">
           <div className="section-heading">
             <h2 id="item-sizes-heading">Sizes and storage</h2>
-            <p>So that spare stock counts toward the target. All optional.</p>
+            <p>
+              So that spare stock counts toward the target. Without these,
+              Restock often cannot tell what to buy.
+            </p>
           </div>
           <ItemSizeFields sizes={sizes} item={draft} />
         </section>

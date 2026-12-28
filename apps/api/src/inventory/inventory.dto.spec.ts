@@ -225,6 +225,16 @@ describe('Deliveries and wastage', () => {
       'This amount is too large. The most for one entry is 1,000,000.',
       { quantity: 1_000_001 },
     ],
+    [
+      'This amount is too large. The most for one entry is 1,000,000.',
+      { quantity: 1_000_001, baseUnit: 'PIECE' },
+    ],
+    [null, { quantity: 1_008_000, baseUnit: 'ML' }],
+    [null, { quantity: 100_000_000, baseUnit: 'G' }],
+    [
+      'This amount is too large. The most for one entry is 100,000,000.',
+      { quantity: 100_000_001, baseUnit: 'G' },
+    ],
     [null, { businessDate: '2026-12-28' }],
     ['businessDate must be a valid date', { businessDate: '2026-02-31' }],
     [null, { seenDeliveryIds: Array(200).fill(randomUUID()) }],

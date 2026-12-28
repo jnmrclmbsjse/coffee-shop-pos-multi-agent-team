@@ -732,7 +732,9 @@ test.describe('Restock status follows the saved level target for the day type (#
       await countRow.getByText('One-third', { exact: true }).click();
       await expect(countRow.getByLabel('One-third', { exact: true })).toBeChecked();
       await staffPage.getByRole('button', { name: '2. Storage', exact: true }).click();
-      await staffPage.getByLabel(`Unopened packs for ${name}`).fill('0');
+      await staffPage
+        .getByLabel(new RegExp(`^Unopened (packs|bags) for ${name}`))
+        .fill('0');
       await staffPage.getByRole('button', { name: 'Submit closing count' }).click();
       await staffPage.getByRole('button', { name: 'Submit anyway' }).click();
       await expect(staffPage.getByText('Count submitted')).toBeVisible();
@@ -750,13 +752,11 @@ test.describe('Restock status follows the saved level target for the day type (#
       // open day is Normal, so the target is the Normal one (Full). One-third is
       // below Full, so the row keeps its fixed band: Low.
       let row = await restockRow();
-      await expect(row.getByRole('definition')).toHaveText([
-        'One-third',
-        '0 bags',
-        'Full',
-      ]);
+      await expect(row.locator('.restock-item-facts')).toHaveText(
+        'Counter One-third · Storage 0 bags · Target Full',
+      );
       await expect(row).toContainText('Low');
-      await expect(row).toContainText('Buy 1 bag of 1,000 g');
+      await expect(row).toContainText('Buy 1 bag');
 
       // Flip the Normal-day target to the opposite end of the scale. Restock
       // must follow it: One-third is at or above Empty, so the item has Enough.
@@ -771,11 +771,9 @@ test.describe('Restock status follows the saved level target for the day type (#
 
       row = await restockRow();
       await staffPage.getByText('1 item has enough').click();
-      await expect(row.getByRole('definition')).toHaveText([
-        'One-third',
-        '0 bags',
-        'Empty',
-      ]);
+      await expect(row.locator('.restock-item-facts')).toHaveText(
+        'Counter One-third · Storage 0 bags · Target Empty',
+      );
     } finally {
       await staffContext.close();
     }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import {
   closeOpenBusinessDays,
@@ -149,7 +150,7 @@ test('half a bag and two sealed bags are not below target', async ({ page }) => 
   await choose(items.milk, 'Half');
   await look(page, 'count-counter');
   await page.getByRole('button', { name: '2. Storage', exact: true }).click();
-  await page.getByLabel(`Unopened packs for ${items.beans.name}`).fill('2');
+  await page.getByLabel(`Unopened bags for ${items.beans.name}`).fill('2');
   await page.getByLabel(`Unopened packs for ${items.syrup.name}`).fill('1');
   await page.getByLabel(`Cases in storage for ${items.milk.name}`).fill('1');
   await page
@@ -169,17 +170,21 @@ test('half a bag and two sealed bags are not below target', async ({ page }) => 
 
   const milkToRefill = list(page, /^Refill/).getByRole('listitem');
   await expect(milkToRefill).toContainText(items.milk.name);
-  await expect(milkToRefill).toContainText('Take 1¼ cases from storage');
+  await expect(milkToRefill).toContainText(
+    'Take 1¼ cases from storage. That is all of it. Also on the Buy list.',
+  );
   const milkToBuy = list(page, /^Buy/).getByRole('listitem');
-  await expect(milkToBuy).toContainText('Buy 1 case of 12,000 ml');
+  await expect(milkToBuy).toContainText(
+    'Buy 1 case (12 cartons), after using what is in storage.',
+  );
   await expect(list(page, /^Cannot tell yet/)).toContainText(
-    'The owner must enter its size first.',
+    `Ask the owner to enter these in Inventory: ${items.syrup.name}`,
   );
   await look(page, 'restock-open-day');
 
   closeOpenBusinessDays();
   await page.reload();
-  await expect(milkToBuy).toContainText('Buy 1 case of 12,000 ml');
+  await expect(milkToBuy).toContainText('Buy 1 case (12 cartons)');
   await expect(page.locator('.restock-source')).toContainText(
     'From the closing count of',
   );
@@ -192,32 +197,56 @@ test('a delivery by pack is saved exactly, from the POS and by the owner', async
 }) => {
   await signInAsStaff(page);
   await page.goto('/pos/movements');
-  await page.locator('#movement-item').selectOption(items.milk.id);
-  await page.getByRole('radio', { name: 'Cases' }).check();
-  await page.getByLabel('How many cases').fill('2');
-  await expect(
-    page.getByText('2 cases of 12,000 ml = 24,000 ml'),
-  ).toBeVisible();
+  for (const size of Object.values(SCREENS)) {
+    await page.setViewportSize(size);
+    await page.locator('#movement-item').selectOption('');
+    const places = async () => {
+      const top = (selector: string) =>
+        page
+          .locator(selector)
+          .evaluate((element) =>
+            // From the form: the page itself slides in when it opens.
+            Math.round(
+              element.getBoundingClientRect().top -
+                element.closest('form')!.getBoundingClientRect().top,
+            ),
+          );
+      return [
+        await top('#movement-quantity'),
+        await top('.staff-inventory-actions button[type="submit"]'),
+      ];
+    };
+    const before = await places();
+    await page.locator('#movement-item').selectOption(items.milk.id);
+    await expect(page.getByRole('radio', { name: 'Cases' })).toBeChecked();
+    expect(await places()).toEqual(before);
+    await page.getByLabel('How many cases').fill('2');
+    await expect(
+      page.getByText('2 cases of 12 cartons = 24 cartons'),
+    ).toBeVisible();
+    expect(await places()).toEqual(before);
+  }
   await look(page, 'delivery-pos');
   await page.getByRole('button', { name: 'Record movement' }).click();
   await expect(page.getByText('Movement recorded.', { exact: false })).toBeVisible();
   await expect(
     page.locator('.staff-movement-table-section tbody tr'),
-  ).toContainText('24,000 ml');
+  ).toContainText('24 cartons');
 
   const owner = await (await browser.newContext()).newPage();
   await signInAsOwner(owner);
   await owner.goto('/deliveries');
   const openDay = owner.getByRole('region', { name: /^Open day/ });
   await openDay.getByLabel('Item').selectOption(items.milk.id);
-  await expect(openDay.getByLabel('In one pack (ml)')).toHaveValue('12000');
+  await expect(openDay.getByLabel('In one pack (cartons)')).toHaveValue('12');
   await openDay.getByLabel('How many packs').fill('2');
   await look(owner, 'delivery-owner');
   await owner.getByRole('button', { name: 'Save delivery' }).click();
   const question = owner.getByRole('dialog', {
     name: 'Is this the same delivery?',
   });
-  await expect(question).toContainText('a delivery of 24,000 ml');
+  await expect(question).toContainText('a delivery of 24 cartons');
+  await look(owner, 'delivery-repeat');
   await question.getByRole('button', { name: 'Save as another delivery' }).click();
   await expect(openDay.getByRole('listitem')).toHaveCount(2);
   expect(readStockMovements().map(({ quantity }) => quantity)).toEqual([
@@ -229,14 +258,121 @@ test('a delivery by pack is saved exactly, from the POS and by the owner', async
 test('the owner enters the size of an item on its page', async ({ page }) => {
   await signInAsOwner(page);
   await page.goto(`/inventory/items/${items.syrup.id}/edit`);
+  await expect(page.locator('.item-sizes-status')).toContainText(
+    'Storage does not count toward the target yet.',
+  );
+  await look(page, 'size-form-empty');
+  const packName = page.getByLabel('Pack name');
+  const top = () =>
+    packName.evaluate((element) =>
+      Math.round(
+        element.getBoundingClientRect().top -
+          element.closest('form')!.getBoundingClientRect().top,
+      ),
+    );
+  const before = await top();
   await page.getByLabel('Measured in').selectOption('ML');
-  await page.getByLabel('A full one holds (ml)').fill('750');
-  await page.getByLabel('Pack name').fill('bottle');
-  await page.getByLabel('One bottle holds (ml)').fill('750');
+  await page.getByLabel('The open one, when full, holds (ml)').fill('750');
+  await packName.fill('bottle');
+  await page.getByLabel('One unopened bottle holds (ml)').fill('750');
+  await expect(page.locator('.item-sizes-status')).toHaveText(
+    'Storage counts toward the target.',
+  );
+  expect(await top()).toBe(before);
   await look(page, 'size-form');
   await page.getByRole('button', { name: 'Save stock item' }).click();
   await expect(page).toHaveURL(/\/inventory(\?|$)/);
 
   await page.goto(`/inventory/items/${items.syrup.id}/edit`);
-  await expect(page.getByLabel('One bottle holds (ml)')).toHaveValue('750');
+  await expect(page.getByLabel('One unopened bottle holds (ml)')).toHaveValue('750');
+});
+
+test('30 items are readable, and an empty one is never missing from Buy', async ({
+  page,
+}) => {
+  const syrups = ['Vanilla', 'Caramel', 'Hazelnut', 'Chocolate', 'Matcha', 'Cocoa',
+    'Brown sugar', 'Strawberry', 'Blueberry', 'Cream', 'Espresso', 'Decaf',
+    'Cinnamon', 'Honey', 'Condensed milk'];
+  const cups = ['PET cup 12oz', 'PET cup 16oz', 'PET cup 22oz', 'Hot cup 8oz',
+    'Hot cup 12oz', 'Dome lid', 'Flat lid', 'Hot lid', 'Thin straw', 'Wide straw',
+    'Napkin', 'Carry bag', 'Stirrer', 'Cup sleeve', 'Paper bag'];
+  const lines = JSON.parse(
+    runPrisma(`
+      const category = await prisma.stockCategory.create({
+        data: { name: ${JSON.stringify(`QA Thirty ${TAG}`)}, sortWeight: 990000 },
+      });
+      const lines = [];
+      const add = async (name, unit, countMethod, sizes, target, line) => {
+        const { id } = await prisma.inventoryItem.create({
+          data: {
+            sku: name + ${JSON.stringify(TAG)}, name, unit, countMethod,
+            categoryId: category.id, critical: false, reconciled: false, ...sizes,
+            parLevels: {
+              create: ['NORMAL', 'PEAK'].map((dayType) => ({ dayType, ...target })),
+            },
+          },
+        });
+        lines.push({ inventoryItemId: id, ...line });
+      };
+      for (const [index, name] of ${JSON.stringify(syrups)}.entries()) {
+        const level = index < 4 ? 'EMPTY' : index < 7 ? 'LOW' : index < 9 ? 'HALF' : 'FULL';
+        await add(name, 'bottle', 'LEVEL', {}, { parLevel: 'THREE_QUARTERS' },
+          { level, storageQuarters: index < 2 ? 0 : 8 });
+      }
+      for (const [index, name] of ${JSON.stringify(cups)}.entries()) {
+        await add(name, 'pcs', 'QUANTITY',
+          { baseUnit: 'PIECE', packName: 'sleeve', packSize: 50 }, { parQty: 100 },
+          { quantity: index < 9 ? 20 : 150, storageQuarters: index < 6 ? 80 : 800 });
+      }
+      process.stdout.write(JSON.stringify(lines));
+    `),
+  ) as object[];
+  await signInAsStaff(page);
+  const status = await page.evaluate(
+    async ([api, body]) => {
+      const reply = await fetch(`${api}/inventory/counts`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+      return reply.status;
+    },
+    [
+      process.env.E2E_API_URL ?? 'http://localhost:3000',
+      JSON.stringify({
+        clientGeneratedId: randomUUID(),
+        phase: 'close',
+        submittedByStaffMemberId: maya.id,
+        lines,
+      }),
+    ] as const,
+  );
+  expect(status).toBe(201);
+  await page.setViewportSize(SCREENS.ipad);
+  await page.goto('/pos/restock');
+
+  const links = page.getByRole('navigation', { name: 'Restock lists' }).getByRole('link');
+  await expect(links).toHaveText(['Refill 11', 'Buy 8', 'Cannot tell 5']);
+  for (const link of await links.all()) {
+    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  const vanilla = list(page, /^Buy/).getByRole('listitem').filter({ hasText: 'Vanilla' });
+  await expect(vanilla).toContainText('Urgent');
+  await expect(vanilla).toContainText('Buy more. There is none left.');
+  expect((await vanilla.boundingBox())!.height).toBeLessThanOrEqual(72);
+
+  await expect(list(page, /^Buy/)).toContainText('Buy 2 sleeves of 50, after');
+
+  await links.nth(1).click();
+  const heading = page.getByRole('heading', { name: /^Buy/ });
+  await expect(heading).toBeFocused();
+  const header = (await page.locator('.staff-workspace-header').boundingBox())!;
+  const top = (await heading.boundingBox())!.y;
+  expect(top).toBeGreaterThanOrEqual(header.y + header.height);
+  expect(top).toBeLessThan(header.y + header.height + 60);
+  if (PICTURES) {
+    await page.screenshot({ path: `${PICTURES}/restock-30-items-buy-ipad.png` });
+  }
+  await look(page, 'restock-30-items');
 });

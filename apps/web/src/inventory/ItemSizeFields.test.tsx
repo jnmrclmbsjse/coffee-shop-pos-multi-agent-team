@@ -34,7 +34,7 @@ function Editor({
 }) {
   const [countMethod, setCountMethod] = useState(startsAs);
   const sizes = useItemSizes();
-  const item = { countMethod, reconciled };
+  const item = { countMethod, reconciled, unit: 'carton' };
   return (
     <form
       noValidate
@@ -87,10 +87,10 @@ describe('ItemSizeFields', () => {
     const { user, onSave, save } = await show(null);
 
     await user.selectOptions(field('Measured in'), 'ml');
-    await user.type(field('A full one holds (ml)'), '1,360');
+    await user.type(field('The open one, when full, holds (ml)'), '1,360');
     await user.type(field('Pack name'), ' can ');
-    await user.type(field('One can holds (ml)'), '355');
-    await user.type(field('Buy more when storage is below (packs)'), '2');
+    await user.type(field('One unopened can holds (ml)'), '355');
+    await user.type(field('Buy more when storage is below (cans)'), '2');
     await save();
 
     expect(onSave).toHaveBeenCalledWith({
@@ -99,12 +99,20 @@ describe('ItemSizeFields', () => {
     });
   });
 
+  it('says that both sizes are often the same', async () => {
+    await show(bottle);
+
+    expect(field('One unopened can holds (ml)')).toHaveAccessibleDescription(
+      'Often the same number.',
+    );
+  });
+
   it('shows the saved sizes and does not call them changed', async () => {
     const { user } = await show(bottle);
 
     expect(field('Measured in')).toHaveValue('ML');
-    expect(field('A full one holds (ml)')).toHaveValue('360');
-    expect(field('One can holds (ml)')).toHaveValue('355');
+    expect(field('The open one, when full, holds (ml)')).toHaveValue('360');
+    expect(field('One unopened can holds (ml)')).toHaveValue('355');
     expect(screen.getByText('Not changed')).toBeVisible();
 
     await user.type(field('Pack name'), 's');
@@ -124,20 +132,24 @@ describe('ItemSizeFields', () => {
     const hint = () => screen.queryByText(/does not count toward the target/);
 
     expect(hint()).toHaveTextContent(
-      'Storage does not count toward the target yet. Choose what it is measured in. Enter how much a full one holds and how much one pack holds.',
+      'Storage does not count toward the target yet. Choose what it is measured in. Enter how much the open one holds and how much one unopened pack holds.',
     );
     await user.selectOptions(field('Measured in'), 'g');
-    await user.type(field('A full one holds (g)'), '1000');
+    await user.type(field('The open one, when full, holds (g)'), '1000');
     await user.type(field('Pack name'), 'bag');
-    expect(hint()).toHaveTextContent('yet. Enter how much one bag holds.');
-    await user.type(field('One bag holds (g)'), '1000');
+    expect(hint()).toHaveTextContent('yet. Enter how much one unopened bag holds.');
+    await user.type(field('One unopened bag holds (g)'), '1000');
     expect(hint()).not.toBeInTheDocument();
+    // The note keeps its place, so the fields do not move.
+    expect(
+      screen.getByText('Storage counts toward the target.'),
+    ).toBeInTheDocument();
   });
 
   it('shows each problem at its own field and saves nothing', async () => {
     const { user, onSave, save } = await show(null);
 
-    await user.type(field('A full one holds'), '1.5');
+    await user.type(field('The open one, when full, holds'), '1.5');
     await user.type(field('Pack name'), 'can');
     await save();
 
@@ -145,35 +157,35 @@ describe('ItemSizeFields', () => {
     expect(field('Measured in')).toHaveAccessibleDescription(
       'Choose what this item is measured in.',
     );
-    expect(field('A full one holds')).toHaveAccessibleDescription(
+    expect(field('The open one, when full, holds')).toHaveAccessibleDescription(
       /Enter a whole number from 1 to 1,000,000\./,
     );
-    expect(field('One can holds')).toHaveAccessibleDescription(
-      'Enter how much one pack holds.',
+    expect(field('One unopened can holds')).toHaveAccessibleDescription(
+      'Often the same number. Enter how much one pack holds.',
     );
 
-    await user.type(field('One can holds'), '355');
-    expect(field('One can holds')).not.toBeInvalid();
+    await user.type(field('One unopened can holds'), '355');
+    expect(field('One unopened can holds')).not.toBeInvalid();
   });
 
   it('asks a counted item about packs and the open one only when it fits', async () => {
     const { user, onSave, save } = await show(null, CountMethod.QUANTITY);
 
-    expect(screen.queryByLabelText(/A full one holds/)).not.toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /^Pieces/ })).toBeChecked();
+    expect(screen.queryByLabelText(/^One full carton holds/)).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /^Cartons/ })).toBeChecked();
     expect(
-      field('Buy more when storage is below (pieces)'),
+      field('Buy more when storage is below (cartons)'),
     ).toBeInTheDocument();
 
     await user.selectOptions(field('Measured in'), 'ml');
-    await user.type(field('A full one holds (ml)'), '1000');
+    await user.type(field('One full carton holds (ml)'), '1000');
     await user.click(
       screen.getByRole('checkbox', { name: /Ask how full the open one is/ }),
     );
     await user.type(field('Pack name'), 'box');
-    await user.type(field('One box holds (ml)'), '12000');
-    await user.click(screen.getByRole('radio', { name: /^Packs/ }));
-    await user.type(field('Buy more when storage is below (packs)'), '1');
+    await user.type(field('One unopened box holds (ml)'), '12000');
+    await user.click(screen.getByRole('radio', { name: /^Boxes/ }));
+    await user.type(field('Buy more when storage is below (boxes)'), '1');
     await save();
 
     expect(onSave).toHaveBeenCalledWith({
@@ -191,7 +203,7 @@ describe('ItemSizeFields', () => {
     const { user, onSave, save } = await show(null, CountMethod.QUANTITY);
 
     await user.selectOptions(field('Measured in'), 'ml');
-    await user.type(field('A full one holds (ml)'), '1000');
+    await user.type(field('One full carton holds (ml)'), '1000');
     await user.selectOptions(field('Measured in'), 'Pieces');
     await save();
 
@@ -222,10 +234,10 @@ describe('ItemSizeFields', () => {
     const { user, onSave, save } = await show(bottle, CountMethod.QUANTITY);
     const cleared = /Storage is counted in another way now, so the old limit/;
 
-    expect(field('Buy more when storage is below (pieces)')).toHaveValue('2');
-    await user.click(screen.getByRole('radio', { name: /^Packs/ }));
+    expect(field('Buy more when storage is below (cartons)')).toHaveValue('2');
+    await user.click(screen.getByRole('radio', { name: /^Cans/ }));
 
-    const limit = field('Buy more when storage is below (packs)');
+    const limit = field('Buy more when storage is below (cans)');
     expect(limit).toHaveValue('');
     expect(limit).toHaveAccessibleDescription(cleared);
     await save();

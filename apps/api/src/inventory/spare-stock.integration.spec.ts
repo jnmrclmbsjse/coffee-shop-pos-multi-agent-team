@@ -427,6 +427,154 @@ describeWithDatabase('Spare stock against Postgres', () => {
       });
     });
 
+    const levelAnswer = {
+      level: StockLevel.HALF,
+      storageQuarters: 9,
+      notes: 'Old bag',
+    };
+    const numberAnswer = {
+      quantity: 3,
+      openLevel: StockLevel.HALF,
+      storageQuarters: 400,
+      notes: 'Old box',
+    };
+    const { LEVEL, QUANTITY } = CountMethod;
+    type Answer = Partial<SubmitStockCountLineInput>;
+    it.each<[string, CountMethod, Answer, Answer, object]>([
+      [
+        'a number after a level',
+        LEVEL,
+        levelAnswer,
+        { quantity: 4 },
+        { quantity: 4, openOneMeasured: false },
+      ],
+      [
+        'a level after a number',
+        QUANTITY,
+        numberAnswer,
+        { level: StockLevel.LOW },
+        { level: StockLevel.LOW, openOneMeasured: true },
+      ],
+      [
+        'only storage after a level',
+        LEVEL,
+        levelAnswer,
+        { storageQuarters: 8 },
+        { storageQuarters: 8, storageByPack: false, openOneMeasured: false },
+      ],
+      [
+        'only storage after a number',
+        QUANTITY,
+        numberAnswer,
+        { storageQuarters: 8 },
+        { storageQuarters: 8, storageByPack: true, openOneMeasured: true },
+      ],
+      [
+        'a level after pieces in storage',
+        QUANTITY,
+        { storageQuarters: 400 },
+        { level: StockLevel.LOW },
+        { level: StockLevel.LOW, openOneMeasured: true },
+      ],
+    ])('starts again when the count method changed: %s', async (
+      _name,
+      before,
+      firstAnswer,
+      secondAnswer,
+      stored,
+    ) => {
+      const item = await addItem('Syrup', before);
+      const first = await count('close', [
+        { inventoryItemId: item, ...firstAnswer },
+      ]);
+      if (firstAnswer.notes) await accept(first.id, item);
+      await prisma.inventoryItem.update({
+        where: { id: item },
+        data: { countMethod: before === LEVEL ? QUANTITY : LEVEL },
+      });
+      const body = input(
+        'close',
+        [{ inventoryItemId: item, ...secondAnswer }],
+        first.id,
+      );
+      const second = await counts.submit(body);
+
+      expect(await storedLine(second.id, item)).toMatchObject({
+        quantity: null,
+        level: null,
+        openLevel: null,
+        storageQuarters: null,
+        acceptedCounterParts: null,
+        notes: null,
+        ...stored,
+      });
+      expect(await counts.submit(body)).toEqual(second);
+    });
+
+    it('never saves that a compared cup was asked how full it is', async () => {
+      const cup = await addItem('Cup', CountMethod.QUANTITY, {
+        ...NO_ITEM_SIZES,
+        baseUnit: StockBaseUnit.PIECE,
+        fullSize: 1,
+        openOneMeasured: true,
+      });
+      const first = await count('close', [
+        {
+          inventoryItemId: cup,
+          quantity: 9,
+          openLevel: StockLevel.HALF,
+          storageQuarters: 8,
+        },
+      ]);
+      await prisma.inventoryItem.update({
+        where: { id: cup },
+        data: { reconciled: true, openOneMeasured: false },
+      });
+      const body = input(
+        'close',
+        [{ inventoryItemId: cup, quantity: 10, openLevel: null }],
+        first.id,
+      );
+      const second = await counts.submit(body);
+
+      expect(second.lines[0]).toMatchObject({ totalQuantity: 12 });
+      expect(await storedLine(second.id, cup)).toMatchObject({
+        openLevel: null,
+        openOneMeasured: false,
+      });
+      expect(await counts.submit(body)).toEqual(second);
+    });
+
+    it.each([
+      [null, 12, false],
+      // An answer that staff gave still counts.
+      [StockLevel.HALF, 12.5, true],
+    ])('has a total when the open one (%s) is no longer asked for', async (
+      openLevel,
+      totalQuantity,
+      openOneMeasured,
+    ) => {
+      const milk = await addItem('Milk', CountMethod.QUANTITY, {
+        ...milkCases,
+        storageByPack: false,
+      });
+      const first = await count('close', [
+        { inventoryItemId: milk, quantity: 9, openLevel, storageQuarters: 8 },
+      ]);
+      await resize(milk, { openOneMeasured: false });
+      const second = await count(
+        'close',
+        [{ inventoryItemId: milk, quantity: 10 }],
+        first.id,
+      );
+
+      expect(second.lines[0]).toMatchObject({ totalQuantity });
+      expect(await storedLine(second.id, milk)).toMatchObject({
+        openLevel,
+        openOneMeasured,
+      });
+    });
+
     it('answers a retry after a size change with the saved count', async () => {
       const straws = await addItem('Straw', CountMethod.QUANTITY, strawPacks);
       const body = input('close', [
@@ -627,7 +775,7 @@ describeWithDatabase('Spare stock against Postgres', () => {
         { parQty: 50 },
       );
       await count('close', [
-        bags(noSize, StockLevel.EMPTY, 8),
+        bags(noSize, StockLevel.LOW, 8),
         { inventoryItemId: half, quantity: 10 },
         { inventoryItemId: onlyStorage, storageQuarters: 40 },
       ]);
@@ -652,6 +800,94 @@ describeWithDatabase('Spare stock against Postgres', () => {
       const report = await restock.getStatusForDay(openDay!);
       expect(rowOf(report, onlyStorage)).toBeUndefined();
       expect(rowOf(report, half)).toBeDefined();
+    });
+
+    it('says what to do about an empty item without a size', async () => {
+      const addSyrup = (name: string) =>
+        addItem(name, CountMethod.LEVEL, NO_ITEM_SIZES, threeQuarters);
+      const gone = await addSyrup('Vanilla');
+      const inStorage = await addSyrup('Caramel');
+      const enough = await addSyrup('Matcha');
+      const milk = await addItem('Milk', CountMethod.QUANTITY, NO_ITEM_SIZES, {
+        parQty: 20,
+      });
+      await count('close', [
+        bags(gone, StockLevel.EMPTY, 0),
+        bags(inStorage, StockLevel.EMPTY, 8),
+        { inventoryItemId: enough, level: StockLevel.FULL },
+        { inventoryItemId: milk, quantity: 0, storageQuarters: 0 },
+      ]);
+      const result = await restock.getStatus();
+
+      expect(rowOf(result, gone)).toMatchObject({
+        refill: null,
+        buy: { status: 'URGENT', quantity: null, unit: 'PACK' },
+        buyReason: 'BELOW_TARGET',
+        reason: null,
+        status: 'URGENT',
+      });
+      expect(rowOf(result, inStorage)).toMatchObject({
+        refill: { status: 'URGENT', quantity: 1, unit: 'PACK' },
+        buy: null,
+        reason: null,
+        status: 'URGENT',
+      });
+      expect(rowOf(result, enough)).toMatchObject({
+        refill: null,
+        buy: null,
+        reason: null,
+        status: 'ENOUGH',
+      });
+      expect(rowOf(result, milk)).toMatchObject({
+        buy: { status: 'URGENT', quantity: 20, unit: 'ITEM' },
+      });
+    });
+
+    it('ranks an item without a target by the counter', async () => {
+      const empty = await addItem('Beans', CountMethod.LEVEL, bag);
+      const full = await addItem('Syrup', CountMethod.LEVEL, bag);
+      await count('close', [
+        bags(empty, StockLevel.EMPTY, 8),
+        bags(full, StockLevel.FULL, 8),
+      ]);
+      const result = await restock.getStatus();
+
+      expect(rowOf(result, empty)).toMatchObject({
+        refill: null,
+        buy: null,
+        reason: null,
+        status: 'URGENT',
+      });
+      expect(rowOf(result, full)).toMatchObject({ status: 'ENOUGH' });
+    });
+
+    it('says whether the total or only the storage limit asks to buy', async () => {
+      const lowStorage = { ...bag, buyWhenStorageBelow: 3 };
+      const add = (
+        name: string,
+        sizes: StockItemSizes,
+        parLevel = StockLevel.THREE_QUARTERS,
+      ) => addItem(name, CountMethod.LEVEL, sizes, { parLevel });
+      const onlyLimit = await add('Beans', lowStorage);
+      const both = await add('Decaf', lowStorage);
+      const noSize = await add('Syrup', {
+        ...NO_ITEM_SIZES,
+        buyWhenStorageBelow: 3,
+      });
+      const enough = await add('Sugar', bag);
+      await count('close', [
+        bags(onlyLimit, StockLevel.HALF, 8),
+        bags(both, StockLevel.HALF, 0),
+        bags(noSize, StockLevel.HALF, 5),
+        bags(enough, StockLevel.FULL, 0),
+      ]);
+      const result = await restock.getStatus();
+
+      expect(
+        [onlyLimit, both, noSize, enough].map(
+          (id) => rowOf(result, id)!.buyReason,
+        ),
+      ).toEqual(['STORAGE_LOW', 'BELOW_TARGET', 'STORAGE_LOW', null]);
     });
 
     it('still says buy when storage is below the limit of the owner', async () => {
@@ -863,6 +1099,49 @@ describeWithDatabase('Spare stock against Postgres', () => {
           repeats: [{ quantity: 24_000, baseUnit: 'ML' }],
         },
       });
+    });
+
+    it('is not a number of cups when the item is compared later', async () => {
+      const cup = await addItem('Cup', CountMethod.QUANTITY);
+      const line = { inventoryItemId: cup, storageQuarters: 0 };
+      await countAt(at(0, '08:00'), 'open', [{ ...line, quantity: 10 }]);
+      const amounts: [number, StockBaseUnit | null][] = [
+        [24_000, StockBaseUnit.ML],
+        [5, null],
+        [2, StockBaseUnit.PIECE],
+      ];
+      const seenDeliveryIds: string[] = [];
+      for (const [quantity, baseUnit] of amounts) {
+        await resize(cup, { ...NO_ITEM_SIZES, baseUnit });
+        const { id } = await movements.create(
+          delivery(cup, { quantity, baseUnit, seenDeliveryIds }),
+        );
+        seenDeliveryIds.push(id);
+      }
+      await prisma.stockMovement.updateMany({
+        where: { inventoryItemId: cup },
+        data: { recordedAt: at(0, '10:00') },
+      });
+      await prisma.inventoryItem.update({
+        where: { id: cup },
+        data: { reconciled: true },
+      });
+      await countAt(at(0, '20:00'), 'close', [{ ...line, quantity: 17 }]);
+      const row = (
+        await new PackagingReconciliationService(prisma).getForTradingDay(
+          openDay!,
+        )
+      ).find(({ inventoryItemId }) => inventoryItemId === cup);
+
+      expect(row).toMatchObject({ expectedQty: 17, varianceQty: 0 });
+    });
+
+    it('keeps 84 cases of 12,000 ml', async () => {
+      const milk = await addItem('Milk', CountMethod.QUANTITY, milkCases);
+
+      expect(
+        await movements.create(delivery(milk, { quantity: 1_008_000 })),
+      ).toMatchObject({ quantity: 1_008_000, baseUnit: 'ML' });
     });
 
     it('keeps the unit when an older page corrects the amount', async () => {

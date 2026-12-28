@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  largestMovementAmount,
   MovementType,
   type InventoryItem,
   type StockMovementList,
@@ -10,14 +11,13 @@ import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
 import { InventoryApiError, createStockMovement } from './api';
 import {
-  LARGEST_AMOUNT,
   LONGEST_REASON,
-  amountUnit,
-  amountWords,
+  enteredWords,
   itemLabel,
   packOf,
   packWords,
   parseAmount,
+  savedAmountWords,
   unitWord,
 } from './delivery-words';
 import { MOVEMENT_LABELS } from './MovementCorrectionDialog';
@@ -40,7 +40,7 @@ const ENTER_BY_LABELS: Record<EnterBy, string> = {
 };
 
 const REASON_MAX_LENGTH = 80;
-const NOT_WHOLE = 'Enter a whole number, 1 or more.';
+const NOT_AN_AMOUNT = 'Enter 1 or more.';
 const TOO_LARGE = 'This is too large. Check the numbers.';
 
 type Message =
@@ -129,21 +129,21 @@ export function DeliveryForm({
   const item = items.find(({ id }) => id === draft.itemId);
   // Only the size of a pack tells what the packs are in.
   const pack = enterBy === 'packs' ? packOf(item) : null;
-  const unit = amountUnit(pack?.baseUnit, item?.unit);
+  const packUnit = pack?.sizeUnit ?? item?.unit;
   const packs = parseAmount(draft.packs);
   const packSize = parseAmount(draft.packSize);
   const total =
     enterBy === 'total'
       ? parseAmount(draft.amount)
       : packs !== null && packSize !== null
-        ? packs * packSize
+        ? packs * packSize * (pack?.sizeOfUnit ?? 1)
         : null;
+  const amount =
+    total === null ? '' : savedAmountWords(total, pack?.baseUnit, item);
   const entered =
-    total === null
-      ? ''
-      : enterBy === 'packs'
-        ? `${packWords(packs!, packSize!, pack)} = ${amountWords(total, unit)}`
-        : amountWords(total, unit);
+    total !== null && enterBy === 'packs'
+      ? enteredWords(packs!, packSize!, pack, item)
+      : amount;
   const reason = [
     total !== null && enterBy === 'packs' && packWords(packs!, packSize!, pack),
     draft.reason.trim(),
@@ -165,7 +165,10 @@ export function DeliveryForm({
   function changeItem(itemId: string) {
     const next = packOf(items.find(({ id }) => id === itemId));
     let { packSize: size } = draft;
-    if (next) size = String(next.packSize);
+    if (next) {
+      size = String(next.size);
+      if (!saving) setEnterBy('packs');
+    }
     else if (packOf(item)) size = '';
     change({ itemId, packSize: size });
   }
@@ -174,10 +177,10 @@ export function DeliveryForm({
     const found: FieldErrors = {};
     if (!item) found.item = 'Choose an item.';
     if (enterBy === 'packs') {
-      if (packs === null) found.packs = NOT_WHOLE;
-      if (packSize === null) found.packSize = NOT_WHOLE;
-    } else if (total === null) found.amount = NOT_WHOLE;
-    if (total !== null && total > LARGEST_AMOUNT) {
+      if (packs === null) found.packs = NOT_AN_AMOUNT;
+      if (packSize === null) found.packSize = NOT_AN_AMOUNT;
+    } else if (total === null) found.amount = NOT_AN_AMOUNT;
+    if (total !== null && total > largestMovementAmount(pack?.baseUnit)) {
       found[enterBy === 'packs' ? 'packSize' : 'amount'] = TOO_LARGE;
     }
     if (reason.length > LONGEST_REASON) {
@@ -218,7 +221,7 @@ export function DeliveryForm({
       setMessage({
         tone: 'saved',
         title: `${MOVEMENT_LABELS[draft.type]} saved`,
-        text: `${amountWords(total, unit)} of ${itemLabel(item)}. You can record the next one.`,
+        text: `${amount} of ${itemLabel(item)}. You can record the next one.`,
       });
       onSaved(saved);
       // The next line of the receipt starts with its item. The message stays in
@@ -362,7 +365,9 @@ export function DeliveryForm({
             </Field>
             <Field
               label={
-                unit ? `In one pack (${unitWord(unit)})` : 'In one pack'
+                packUnit
+                  ? `In one pack (${unitWord(packUnit)})`
+                  : 'In one pack'
               }
               required
               error={errors.packSize}
@@ -445,7 +450,7 @@ export function DeliveryForm({
       {repeats && item && (
         <RepeatDeliveryDialog
           itemLabel={itemLabel(item)}
-          unit={item.unit}
+          item={item}
           entered={entered}
           repeats={repeats}
           error={message?.tone === 'error' ? message.title : ''}

@@ -8,6 +8,7 @@ import {
 } from 'react';
 import {
   CountMethod,
+  largestMovementAmount,
   MovementType,
   StockLevel,
   type CountSheet,
@@ -55,12 +56,13 @@ import {
   type StoredCountDraft,
 } from './count-draft';
 import {
-  LARGEST_AMOUNT,
   LONGEST_REASON,
-  amountUnit,
   amountWords,
+  enteredWords,
   packOf,
   packWords,
+  savedAmountWords,
+  unitWord,
 } from './delivery-words';
 import { MovementAmountFields } from './MovementAmountFields';
 import {
@@ -1443,7 +1445,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                         </Field>
                         <span>
                           {item.openOneMeasured
-                            ? 'full ones at the counter'
+                            ? `full ${unitWord(item.unit)} at the counter`
                             : 'at the counter'}
                         </span>
                       </div>
@@ -1489,6 +1491,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                           phase={phase}
                           itemId={item.id}
                           name={itemSelectLabel(item)}
+                          unit={item.unit}
                           value={values[openKey(item.id)]}
                           disabled={isSubmitting}
                           onChange={(level) => {
@@ -1861,14 +1864,13 @@ export function StockMovementsPage() {
   const pack = draft.byPack ? packOf(draftItem) : null;
   const movementQuantity = Number(draft.quantity) * (pack?.packSize ?? 1);
   const packText =
-    pack && packWords(Number(draft.quantity), pack.packSize, pack);
+    pack && packWords(Number(draft.quantity), pack.size, pack);
   const movementReason = [packText, draft.reason.trim()]
     .filter(Boolean)
     .join(', ');
-  const enteredAmount = amountWords(
-    movementQuantity,
-    amountUnit(pack?.baseUnit, draftItem?.unit),
-  );
+  const enteredAmount = pack
+    ? enteredWords(Number(draft.quantity), pack.size, pack, draftItem)
+    : amountWords(movementQuantity, draftItem?.unit);
 
   function updateDraft(patch: Partial<MovementDraft>) {
     const next = { ...draft, ...patch };
@@ -1944,7 +1946,9 @@ export function StockMovementsPage() {
       return;
     }
     if (draft.quantity === '') {
-      setFormError('Enter the total amount and try again.');
+      setFormError(
+        pack ? 'Enter 1 or more.' : 'Enter the total amount and try again.',
+      );
       return;
     }
     const quantity = Number(draft.quantity);
@@ -1954,10 +1958,10 @@ export function StockMovementsPage() {
     }
 
     if (pack && quantity === 0) {
-      setFormError('Enter one pack or more.');
+      setFormError('Enter 1 or more.');
       return;
     }
-    if (quantity * (pack?.packSize ?? 1) > LARGEST_AMOUNT) {
+    if (movementQuantity > largestMovementAmount(pack?.baseUnit)) {
       setFormError('This is too large. Check the number.');
       return;
     }
@@ -2133,13 +2137,17 @@ export function StockMovementsPage() {
                     required
                     value={draft.itemId}
                     disabled={isSubmitting}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      const nextItem = items.find(
+                        ({ id }) => id === event.target.value,
+                      );
                       updateDraft({
                         itemId: event.target.value,
+                        byPack: packOf(nextItem) !== null,
                         // 2 cases of one item are not 2 of the next.
-                        ...(pack ? { byPack: false, quantity: '' } : {}),
-                      })
-                    }
+                        ...(pack || packOf(nextItem) ? { quantity: '' } : {}),
+                      });
+                    }}
                   >
                     <option value="">Select item</option>
                     {items.map((item) => (
@@ -2286,9 +2294,13 @@ export function StockMovementsPage() {
                             <td>{MOVEMENT_LABELS[movement.type]}</td>
                             <td className="staff-number-cell">
                               {movement.baseUnit
-                                ? amountWords(
+                                ? savedAmountWords(
                                     movement.quantity,
-                                    amountUnit(movement.baseUnit, undefined),
+                                    movement.baseUnit,
+                                    items.find(
+                                      ({ id }) =>
+                                        id === movement.inventoryItemId,
+                                    ),
                                   )
                                 : movement.quantity}
                             </td>
@@ -2328,8 +2340,8 @@ export function StockMovementsPage() {
       {repeats && draftItem && (
         <RepeatDeliveryDialog
           itemLabel={itemSelectLabel(draftItem)}
-          unit={draftItem.unit}
-          entered={packText ? `${packText} = ${enteredAmount}` : enteredAmount}
+          item={draftItem}
+          entered={enteredAmount}
           repeats={repeats}
           error={formError}
           saving={isSubmitting}
@@ -2352,7 +2364,7 @@ export function StockMovementsPage() {
           )}
           movementLabel={entryItemLabel(correcting)}
           itemLabel={itemSelectLabel}
-          itemUnit={(itemId) => items.find(({ id }) => id === itemId)?.unit}
+          measuredItem={(itemId) => items.find(({ id }) => id === itemId)}
           returnFocusRef={returnFocusRef}
           onCancel={() => setCorrecting(null)}
           onDone={(outcome) => finishCorrection(outcome, correcting.id)}

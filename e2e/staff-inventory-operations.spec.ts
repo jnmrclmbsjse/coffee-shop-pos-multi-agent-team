@@ -302,17 +302,18 @@ async function chooseMovementType(
   await expect(page.getByLabel(label, { exact: true })).toBeChecked();
 }
 
+/** One for each counted item. "Cannot tell yet" has names only. */
 function restockRows(page: Page): Locator {
-  return page.locator('.restock-item');
+  return page.locator('.restock-item, .restock-reason > span');
 }
 
 function restockRow(page: Page, item: SeededItem): Locator {
   return restockRows(page).filter({ hasText: item.name });
 }
 
-/** At the counter, in storage, and the target. */
-function restockFacts(page: Page, item: SeededItem): Locator {
-  return restockRow(page, item).getByRole('definition');
+/** A reason why the app cannot tell, with the names of the items. */
+function restockReason(page: Page, title: string): Locator {
+  return page.locator('.restock-reason').filter({ hasText: title });
 }
 
 function movementRows(page: Page): Locator {
@@ -673,7 +674,9 @@ test.describe('submitted counts are immutable (#108)', () => {
     await submitSeededClosingCount(page);
 
     await gotoScreen(page, '/pos/restock');
-    await expect(restockFacts(page, items.beans).first()).toHaveText('2 kg');
+    await expect(restockReason(page, 'Storage not counted')).toContainText(
+      items.beans.name,
+    );
 
     // Record the correction as a brand-new sheet.
     await gotoScreen(page, '/pos/closing');
@@ -683,7 +686,7 @@ test.describe('submitted counts are immutable (#108)', () => {
     await page.getByLabel('Submitted by').selectOption({
       label: staff.bruno.displayName,
     });
-    await setQuantity(page, items.beans, '9');
+    await setQuantity(page, items.beans, '12');
     await submitWithGaps(page, 'closing');
     await expect(page.getByText('Count submitted')).toBeVisible();
 
@@ -703,7 +706,7 @@ test.describe('submitted counts are immutable (#108)', () => {
     expect([...counts[1].lines].sort(byName)).toEqual(
       counts[0].lines
         .map((line) =>
-          line.itemName === items.beans.name ? { ...line, quantity: 9 } : line,
+          line.itemName === items.beans.name ? { ...line, quantity: 12 } : line,
         )
         .sort(byName),
     );
@@ -711,7 +714,10 @@ test.describe('submitted counts are immutable (#108)', () => {
     // The corrected figure is the one that appears afterwards.
     await gotoScreen(page, '/pos/restock');
     await expect(restockRows(page)).toHaveCount(counts[0].lines.length);
-    await expect(restockFacts(page, items.beans).first()).toHaveText('9 kg');
+    await page.getByText(/items? ha(s|ve) enough$/).click();
+    await expect(restockRow(page, items.beans)).toContainText(
+      'Counter 12 · Storage not counted · Target 10',
+    );
   });
 
   test('an unfinished count is still there after a reload and a visit to another page', async ({
@@ -1193,7 +1199,7 @@ test.describe('restock (#108)', () => {
     ).toContainText('Buy 30 pieces');
     await expect(
       buy.getByRole('listitem').filter({ hasText: items.milk.name }),
-    ).toContainText('Below target');
+    ).toContainText('Counter 5 · Storage 0 · Target 20');
   });
 
   test('never guesses: says what is missing for each item', async ({ page }) => {
@@ -1202,24 +1208,18 @@ test.describe('restock (#108)', () => {
     await gotoScreen(page, '/pos/restock');
 
     await expect(restockRows(page)).toHaveCount(7);
-    await expect(section(page, /^Refill/)).toContainText('Nothing to refill.');
-    await expect(section(page, /^Buy/)).toContainText('Nothing to buy.');
-    await expect(restockRow(page, items.beans)).toContainText(
-      'Storage was not counted.',
+    await expect(section(page, /^Refill/)).toContainText(
+      'Nothing to refill among the items we can check.',
     );
-    await expect(restockFacts(page, items.beans)).toHaveText([
-      '2 kg',
-      'Not counted',
-      '10 kg',
-    ]);
-    await expect(restockRow(page, items.sanitizer)).toContainText(
-      'The owner must enter its size first.',
+    await expect(section(page, /^Buy/)).toContainText(
+      'Nothing to buy among the items we can check.',
     );
-    await expect(restockFacts(page, items.sanitizer)).toHaveText([
-      'One-third',
-      'Not counted',
-      'Not set',
-    ]);
+    await expect(restockReason(page, 'Storage not counted')).toContainText(
+      items.beans.name,
+    );
+    await expect(restockReason(page, 'Size missing')).toContainText(
+      items.sanitizer.name,
+    );
     // Left blank is not counted, and not zero.
     await expect(restockRow(page, items.napkins)).toHaveCount(0);
   });
@@ -1251,7 +1251,7 @@ test.describe('restock (#108)', () => {
     await gotoScreen(page, '/pos/restock');
 
     await expect(section(page, /^Buy/)).toContainText('Buy 15 L');
-    await expect(restockRow(page, items.milk)).toContainText('Counted today');
+    await expect(restockRow(page, items.milk)).not.toContainText('Last counted');
   });
 });
 

@@ -57,7 +57,7 @@ const entry = (
   baseUnit: StockBaseUnit.ML,
   recordedByStaffMemberId: null,
   recordedByNameSnapshot: 'Maya',
-  reason: '2 cases of 12,000 ml',
+  reason: '2 cases of 12 cartons',
   recordedAt: '2026-07-30T02:00:00.000Z',
   correctsStockMovementId: null,
   correctedByStockMovementId: null,
@@ -164,7 +164,7 @@ describe.each([
     const user = await open();
     await fill(user, '2');
     expect(
-      screen.getByText('2 cases of 12,000 ml = 24,000 ml'),
+      screen.getByText('2 cases of 12 cartons = 24 cartons'),
     ).toBeInTheDocument();
     await user.click(saveButton());
 
@@ -173,17 +173,87 @@ describe.each([
         inventoryItemId: 'milk',
         quantity: 24_000,
         baseUnit: 'ML',
-        reason: '2 cases of 12,000 ml',
+        reason: '2 cases of 12 cartons',
       }),
     ]);
-    expect(await screen.findAllByText('24,000 ml')).not.toHaveLength(0);
+    expect(await screen.findAllByText('24 cartons')).not.toHaveLength(0);
+  });
+
+  it('saves 84 cases, and refuses what is too large for the server', async () => {
+    const user = await open();
+    await fill(user, '8334');
+    await user.click(saveButton());
+    expect(screen.getByText(/^This is too large\./)).toBeInTheDocument();
+    expect(saves).toEqual([]);
+
+    const packs = screen.getByLabelText(
+      isOwner ? /^How many packs/ : /^How many cases/,
+    );
+    await user.clear(packs);
+    await user.type(packs, '84');
+    await user.click(saveButton());
+    expect(saves).toEqual([
+      expect.objectContaining({ quantity: 1_008_000, baseUnit: 'ML' }),
+    ]);
+  });
+
+  it('starts on packs when the size is known', async () => {
+    const user = await open();
+    const packs = () =>
+      screen.getByRole('radio', { name: isOwner ? 'Packs' : /^(Cases|Packs)/ });
+    await user.click(
+      screen.getByRole('radio', {
+        name: isOwner ? 'Total amount' : 'Single units',
+      }),
+    );
+    await user.selectOptions(screen.getByLabelText(/^Item \*/), 'milk');
+    expect(packs()).toBeChecked();
+    if (isOwner) {
+      expect(screen.getByLabelText(/^In one pack \(cartons\)/)).toHaveValue(12);
+    } else {
+      await user.selectOptions(screen.getByLabelText(/^Item \*/), 'straws');
+      expect(packs()).toBeDisabled();
+      expect(screen.getByRole('radio', { name: 'Pieces' })).toBeChecked();
+    }
+  });
+
+  it('says to enter 1 or more', async () => {
+    const user = await open();
+    await user.selectOptions(screen.getByLabelText(/^Item \*/), 'milk');
+    await user.click(saveButton());
+    expect(screen.getByText('Enter 1 or more.')).toBeInTheDocument();
+
+    await fill(user, '0');
+    await user.click(saveButton());
+    expect(screen.getByText('Enter 1 or more.')).toBeInTheDocument();
+    expect(saves).toEqual([]);
+  });
+
+  it('fixes a delivery of 84 cases', async () => {
+    today = [entry({ quantity: 1_008_000 })];
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: /^(Fix|Correct)/ }));
+    const dialog = within(
+      screen.getByRole('dialog', { name: 'Fix this entry' }),
+    );
+    const amount = dialog.getByLabelText(/^Total amount/);
+    expect(amount).toHaveAccessibleDescription(/^This is 1,008 cartons\./);
+    await user.clear(amount);
+    await user.type(amount, '1020000');
+    await user.click(dialog.getByRole('button', { name: 'Save correction' }));
+
+    expect(saves[0]).toMatchObject({ quantity: 1_020_000, baseUnit: 'ML' });
   });
 
   it('saves wastage by the single one without a pack unit', async () => {
     const user = await open();
     await user.selectOptions(screen.getByLabelText(/^Item \*/), 'milk');
     await user.click(screen.getByRole('radio', { name: 'Wastage' }));
-    await user.click(screen.getByRole('radio', { name: 'Total amount' }));
+    await user.click(
+      screen.getByRole('radio', {
+        name: isOwner ? 'Total amount' : 'Cartons',
+      }),
+    );
     await user.type(
       screen.getByRole('spinbutton', { name: /mount \(cartons\)/ }),
       '1',
@@ -212,10 +282,10 @@ describe.each([
       name: 'Is this the same delivery?',
     });
 
-    expect(within(dialog).getByText('24,000 ml')).toBeInTheDocument();
+    expect(within(dialog).getByText('24 cartons')).toBeInTheDocument();
     expect(within(dialog).getByText('6 cartons')).toBeInTheDocument();
     expect(
-      within(dialog).getByText('2 cases of 12,000 ml = 24,000 ml'),
+      within(dialog).getByText('2 cases of 12 cartons = 24 cartons'),
     ).toBeInTheDocument();
     await user.click(
       within(dialog).getByRole('button', { name: 'Save as another delivery' }),
@@ -267,7 +337,7 @@ describe.each([
     await user.clear(amount());
     await user.type(amount(), '12000');
     expect(
-      dialog.getByText(/This still says “2 cases of 12,000 ml”/),
+      dialog.getByText(/This still says “2 cases of 12 cartons”/),
     ).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Save correction' }));
     expect(saves[0]).toMatchObject({ quantity: 12_000, baseUnit: 'ML' });

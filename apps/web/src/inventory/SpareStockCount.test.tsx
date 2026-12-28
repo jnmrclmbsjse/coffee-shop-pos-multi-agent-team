@@ -144,7 +144,7 @@ describe('counting packs and the open one', () => {
   const full = () => screen.getByLabelText(/^Quantity for Milk/);
   const half = () =>
     within(
-      screen.getByRole('group', { name: 'How full the open one is for Milk' }),
+      screen.getByRole('group', { name: 'How full is the open carton? (Milk)' }),
     ).getByRole('radio', { name: 'Half' });
   async function submit(user: ReturnType<typeof userEvent.setup>) {
     await user.click(screen.getByRole('button', { name: /^Submit closing/ }));
@@ -178,6 +178,46 @@ describe('counting packs and the open one', () => {
     expect(await screen.findByText('9 cartons, open one: Half')).toBeVisible();
     expect(screen.getByText('2¼ cases')).toBeVisible();
     expect(screen.getByText('36.5 cartons')).toBeVisible();
+  });
+
+  it('names the carton and the case in the words of the owner', async () => {
+    const beans: CountSheetItem = {
+      ...straws,
+      id: 'beans',
+      name: 'Beans',
+      unit: 'bag',
+      countMethod: CountMethod.LEVEL,
+      packName: 'bag',
+    };
+    const user = await open(sheet({ items: [milk, beans] }));
+    expect(screen.getByText('full cartons at the counter')).toBeVisible();
+    expect(
+      screen.getByRole('group', { name: 'How full is the open carton? (Milk)' }),
+    ).toHaveAccessibleDescription('Choose Empty if none is open.');
+
+    await user.click(screen.getByRole('button', { name: '2. Storage' }));
+    expect(screen.getByLabelText('Unopened bags for Beans')).toBeVisible();
+    expect(screen.getByText('unopened bags')).toBeVisible();
+  });
+
+  it('keeps the focus on "a quarter less" at zero', async () => {
+    const user = await open(sheet());
+    await user.click(screen.getByRole('button', { name: '2. Storage' }));
+    const amount = screen.getByLabelText('Cases in storage for Milk');
+    const less = screen.getByRole('button', {
+      name: 'A quarter case less for Milk',
+    });
+    await user.click(less);
+    // Nothing was counted yet, so this must not save a zero.
+    expect(amount).toHaveValue(null);
+
+    await user.type(amount, '0.25');
+    await user.click(less);
+    expect(amount).toHaveValue(0);
+    expect(less).toHaveFocus();
+    expect(less).toHaveAttribute('aria-disabled', 'true');
+    await user.click(less);
+    expect(amount).toHaveValue(0);
   });
 
   it('says that the open one was asked for when it stays empty', async () => {
@@ -225,7 +265,7 @@ describe('counting packs and the open one', () => {
     await user.click(
       within(
         screen.getByRole('group', {
-          name: 'How full the open one is for Milk',
+          name: 'How full is the open carton? (Milk)',
         }),
       ).getByRole('radio', { name: 'Quarter' }),
     );

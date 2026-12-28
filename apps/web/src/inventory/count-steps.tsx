@@ -13,7 +13,7 @@ import {
   type StockCountPhase,
   type SubmittedStockCount,
 } from '@coffee-shop/shared';
-import { Button } from '../ui/Button';
+import { Button, buttonClass } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { formatStockLevel } from '../reporting/format';
 import { formatDate } from '../ui/format';
@@ -376,8 +376,9 @@ export function StorageControl({
   const isLevel = item.countMethod === CountMethod.LEVEL;
   const name = itemSelectLabel(item);
   const byPack = isStoredByPack(item);
-  const pack = byPack ? packWord(item.packName, 1).toLowerCase() : 'pack';
-  const packs = byPack ? packWord(item.packName, 2) : 'packs';
+  const packName = byPack || isLevel ? item.packName : null;
+  const pack = packWord(packName, 1).toLowerCase();
+  const packs = packWord(packName, 2);
   // An older server does not send it.
   const lastStorageQuarters =
     (byPack ? item.lastStoragePackQuarters : item.lastStorageQuarters) ?? null;
@@ -392,14 +393,22 @@ export function StorageControl({
   const setQuarters = (next: number) =>
     onChange(String(next / STORAGE_QUARTERS_PER_UNIT));
   const isTypedWrong = !isBlank(value) && quarters === null;
+  const isNoStep = (change: 1 | -1) => change < 0 && !quarters;
   const quarterButton = (change: 1 | -1, label: string, action: string) => (
-    <Button
+    <button
+      type="button"
+      className={buttonClass()}
       aria-label={`${action} for ${name}`}
-      disabled={disabled || isTypedWrong || (change < 0 && !quarters)}
-      onClick={() => setQuarters(Math.max(0, (quarters ?? 0) + change))}
+      disabled={disabled || isTypedWrong}
+      // At zero, `disabled` would lose the keyboard focus. Button sets this for
+      // `busy` only.
+      aria-disabled={isNoStep(change) || undefined}
+      onClick={() => {
+        if (!isNoStep(change)) setQuarters((quarters ?? 0) + change);
+      }}
     >
       {label}
-    </Button>
+    </button>
   );
   return (
     <CountAnswer
@@ -412,7 +421,7 @@ export function StorageControl({
         <div className="staff-inventory-field">
           <label htmlFor={inputId}>
             {isLevel
-              ? 'Unopened packs'
+              ? `Unopened ${packs.toLowerCase()}`
               : byPack
                 ? `${packs.charAt(0).toUpperCase()}${packs.slice(1)} in storage`
                 : 'Storage'}{' '}
@@ -448,7 +457,7 @@ export function StorageControl({
         )}
         <span>
           {isLevel
-            ? 'unopened packs'
+            ? `unopened ${packs.toLowerCase()}`
             : byPack
               ? `${packs} in storage`
               : 'in storage'}
@@ -520,7 +529,9 @@ export function SavedPlaces({
         'Not counted',
       )}
       {place(
-        isLevel ? 'Unopened packs' : 'Storage',
+        isLevel
+          ? `Unopened ${packWord(item.packName, 2).toLowerCase()}`
+          : 'Storage',
         storageQuarters === null
           ? null
           : line?.storageByPack && !isLevel
