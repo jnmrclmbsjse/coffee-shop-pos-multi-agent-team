@@ -69,7 +69,7 @@ export function DeliveriesPage() {
     document.title = 'Deliveries and wastage · UCM Coffee Studio';
   }, []);
 
-  const loadPage = useCallback(async () => {
+  const loadPage = useCallback(async (): Promise<StockMovementList | null> => {
     const load = ++latestLoad.current;
     setFailed(false);
     try {
@@ -77,12 +77,15 @@ export function DeliveriesPage() {
         listStockMovements(),
         listInventoryItems({}),
       ]);
-      if (load !== latestLoad.current) return;
+      if (load !== latestLoad.current) return list;
       isLoaded.current = true;
       setCurrent(list);
+      setCheckedAt(Date.now());
       setItems([...allItems].sort(byLabel));
+      return list;
     } catch {
       if (load === latestLoad.current) setFailed(true);
+      return null;
     }
   }, []);
 
@@ -93,8 +96,10 @@ export function DeliveriesPage() {
   const reload = useCallback(async (
     isUnwanted: () => boolean = () => false,
   ): Promise<StockMovementList | null> => {
-    const load = ++latestLoad.current;
     setHistoryVersion((version) => version + 1);
+    // A read of the day alone would throw away the items on their way.
+    if (!isLoaded.current) return loadPage();
+    const load = ++latestLoad.current;
     let list: StockMovementList | null = null;
     try {
       list = await listStockMovements();
@@ -103,10 +108,13 @@ export function DeliveriesPage() {
     }
     if (load === latestLoad.current && !isUnwanted()) {
       setListIsOld(list === null);
-      if (list) setCurrent(list);
+      if (list) {
+        setCurrent(list);
+        setCheckedAt(Date.now());
+      }
     }
     return list;
-  }, []);
+  }, [loadPage]);
 
   useEffect(() => {
     isFixing.current = fixing !== null;
@@ -123,7 +131,6 @@ export function DeliveriesPage() {
     setChecking(true);
     const list = await reload();
     setChecking(false);
-    setCheckedAt(list && Date.now());
     // The button is about to go.
     if (list?.businessDay.isOpen) dayRef.current?.focus();
   }
@@ -182,7 +189,9 @@ export function DeliveriesPage() {
             tone="danger"
             title="The list could not be loaded again, so it may be out of date."
           >
-            <Button onClick={() => void reload()}>Try again</Button>
+            <Button busy={checking} onClick={() => void checkAgain()}>
+              Try again
+            </Button>
           </Notice>
         )}
       </div>

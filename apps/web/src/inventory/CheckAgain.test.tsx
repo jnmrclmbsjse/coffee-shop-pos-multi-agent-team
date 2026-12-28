@@ -55,6 +55,10 @@ let isOffline: boolean;
 /** Holds the answers back until it is resolved. */
 let gate: Promise<void> | null;
 let reads: number;
+let sent: { businessDate?: string }[];
+let day: string;
+let isHistoryOffline: boolean;
+let refusal: object;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -65,14 +69,24 @@ beforeEach(() => {
   isOffline = false;
   gate = null;
   reads = 0;
-  vi.stubGlobal('fetch', async (input: string) => {
+  sent = [];
+  day = '2026-12-28';
+  isHistoryOffline = false;
+  refusal = { message: 'Not saved.' };
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
     const { pathname } = new URL(input);
+    if (init?.method === 'POST') {
+      sent.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify(refusal), { status: 409 });
+    }
     reads += 1;
-    await gate;
-    if (isOffline) throw new TypeError('Failed to fetch');
+    if (!pathname.endsWith('/history')) await gate;
+    if (isOffline || (isHistoryOffline && pathname.endsWith('/history'))) {
+      throw new TypeError('Failed to fetch');
+    }
     const businessDay = {
       isOpen,
-      businessDate: isOpen ? '2026-12-28' : null,
+      businessDate: isOpen ? day : null,
       dayType: DayType.NORMAL,
     };
     const answer = pathname.endsWith('/history')
@@ -145,7 +159,7 @@ async function comeBack(seconds = 61) {
 describe.each([
   ['the owner', <DeliveriesPage key="owner" />, /^How many/],
   ['staff', <StockMovementsPage key="staff" />, /^Total amount/],
-])('Deliveries left open, for %s', (_who, page, amount) => {
+])('Deliveries left open, for %s', (who, page, amount) => {
   const noDay = () => screen.queryByText('No business day is open.');
   const field = () =>
     within(document.querySelector<HTMLElement>('.delivery-form')!).getByRole(
@@ -153,6 +167,12 @@ describe.each([
       { name: 'Item' },
     );
   const today = () => document.querySelector('.delivery-today');
+  const tryAgain = () =>
+    within(
+      screen
+        .getByText(/could not be loaded again/)
+        .closest<HTMLElement>('[role="alert"]')!,
+    ).getByRole('button', { name: 'Try again' });
 
   it('shows the day that staff opened when the person comes back', async () => {
     show(page);
@@ -170,8 +190,9 @@ describe.each([
     const user = userEvent.setup();
     show(page);
     const button = await screen.findByRole('button', { name: 'Check again' });
+    vi.setSystemTime(new Date('2026-12-28T01:05:00.000Z'));
     await user.click(button);
-    expect(await screen.findByText(/^Checked at 9:00\sAM\.$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Checked at 9:05\sAM\.$/)).toBeInTheDocument();
     expect(noDay()).toBeInTheDocument();
 
     isOpen = true;
@@ -179,6 +200,60 @@ describe.each([
     await waitFor(() => expect(noDay()).toBeNull());
     expect(field()).toBeEnabled();
     // The button is gone, so the keyboard goes to the day.
+    expect(document.body).not.toHaveFocus();
+  });
+
+  it('says when it was read, also on coming back', async () => {
+    show(page);
+    expect(await screen.findByText(/^Checked at 9:00\sAM\.$/)).toBeInTheDocument();
+    await comeBack(600);
+    expect(await screen.findByText(/^Checked at 9:10\sAM\.$/)).toBeInTheDocument();
+    isOffline = true;
+    await comeBack(600);
+    expect(await screen.findByText(/could not be loaded again/)).toBeInTheDocument();
+    expect(screen.getByText(/^Checked at 9:10\sAM\.$/)).toBeInTheDocument();
+  });
+
+  it('sends the new day after a tap on Wastage and back', async () => {
+    isOpen = true;
+    const user = userEvent.setup();
+    show(page);
+    await waitFor(() => expect(today()).not.toBeNull());
+    const type = within(document.querySelector<HTMLElement>('.delivery-form')!);
+    await user.click(type.getByRole('radio', { name: 'Wastage' }));
+    await user.click(type.getByRole('radio', { name: 'Delivery' }));
+
+    day = '2026-12-29';
+    movements = [delivery];
+    await comeBack();
+    await waitFor(() => expect(today()).toHaveTextContent('Added 40 pieces'));
+    await user.type(field(), 'Straws{Enter}');
+    await user.type(screen.getByLabelText(amount), '4');
+    const size = screen.queryByLabelText(/^In one/);
+    if (size) await user.type(size, '5');
+    await user.click(screen.getByRole('button', { name: /^(Save delivery|Record movement)$/ }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.businessDate).toBe('2026-12-29');
+  });
+
+  it('can read an old list again, but not while something is typed', async () => {
+    isOpen = true;
+    const user = userEvent.setup();
+    show(page);
+    await waitFor(() => expect(today()).not.toBeNull());
+    isOffline = true;
+    await comeBack();
+    const message = await screen.findByText(/could not be loaded again/);
+    isOffline = false;
+    movements = [delivery];
+    if (who === 'staff') {
+      await user.type(screen.getByLabelText(amount), '4');
+      expect(tryAgain()).toBeDisabled();
+      await user.clear(screen.getByLabelText(amount));
+    }
+    await user.click(tryAgain());
+    await waitFor(() => expect(today()).toHaveTextContent('Added 40 pieces'));
+    expect(message).not.toBeInTheDocument();
     expect(document.body).not.toHaveFocus();
   });
 
@@ -231,6 +306,46 @@ describe.each([
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(screen.getByLabelText(amount)).toHaveValue(4);
   });
+});
+
+it('loads the open day when only the history is tried again on a slow line', async () => {
+  isOpen = true;
+  isHistoryOffline = true;
+  let release = () => {};
+  gate = new Promise((resolve) => (release = resolve));
+  const user = userEvent.setup();
+  show(<DeliveriesPage />);
+  const retry = await screen.findByRole('button', { name: 'Try again' });
+  isHistoryOffline = false;
+  await user.click(retry);
+  await act(async () => release());
+  await waitFor(() =>
+    expect(document.querySelector('.delivery-form')).not.toBeNull(),
+  );
+  expect(screen.queryByText('Loading the open day…')).toBeNull();
+});
+
+it('checks again after the day closed under a typed movement', async () => {
+  isOpen = true;
+  const user = userEvent.setup();
+  show(<StockMovementsPage />);
+  await user.type(await screen.findByRole('combobox', { name: 'Item' }), 'Straws{Enter}');
+  await user.type(screen.getByLabelText(/^Total amount/), '4');
+  await user.selectOptions(screen.getByLabelText(/^Recorded by/), 'maya');
+  refusal = {
+    code: 'OTHER_DAY_OPEN',
+    message: 'The open day is now 29 Dec 2026.',
+    openBusinessDate: '2026-12-29',
+  };
+  isOpen = false;
+  await user.click(screen.getByRole('button', { name: 'Record movement' }));
+  await screen.findByText('No business day is open.');
+
+  isOpen = true;
+  await user.click(screen.getByRole('button', { name: 'Check again' }));
+  await waitFor(() =>
+    expect(document.querySelector('.delivery-form')).not.toBeNull(),
+  );
 });
 
 describe.each([
