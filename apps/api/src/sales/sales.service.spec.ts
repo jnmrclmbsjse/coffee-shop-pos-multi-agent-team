@@ -5,6 +5,7 @@ import {
 import type { AuthService } from '../auth/auth.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { CashierSelectionService } from './cashier-selection.service';
+import { pinMark } from '../auth/credentials-mark';
 import {
   CASHIER_UNAVAILABLE_MESSAGE,
   SalesService,
@@ -94,11 +95,13 @@ describe('SalesService active cashier selection', () => {
       locationId,
       staffMemberId,
       selectedByUserId,
+      pinMark: pinMark(null),
     });
   });
 
   it('re-derives the PIN requirement and authorizes before inserting', async () => {
     const { prisma, authService, cashierSelectionService } = createDependencies();
+    authService.authorizeCashierPin.mockResolvedValue('mark-of-checked-pin');
     prisma.staffMember.findUnique.mockResolvedValue(
       member({ user: { pinHash: 'configured-hash' } }),
     );
@@ -123,6 +126,10 @@ describe('SalesService active cashier selection', () => {
     );
     expect(authService.authorizeCashierPin.mock.invocationCallOrder[0]).toBeLessThan(
       cashierSelectionService.appendSelection.mock.invocationCallOrder[0]!,
+    );
+    // The PIN that was checked, even when it is replaced in the meantime.
+    expect(cashierSelectionService.appendSelection).toHaveBeenCalledWith(
+      expect.objectContaining({ pinMark: 'mark-of-checked-pin' }),
     );
   });
 
@@ -224,6 +231,7 @@ describe('SalesService active cashier selection', () => {
       locationId: null,
       staffMemberId: null,
       selectedByUserId,
+      pinMark: null,
     });
   });
 });

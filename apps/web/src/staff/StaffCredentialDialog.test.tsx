@@ -60,6 +60,9 @@ function credentialRequest(fetchMock: ReturnType<typeof vi.fn<typeof fetch>>) {
   );
 }
 
+const CHOOSE_AGAIN =
+  'If this person is the active cashier on another till, choose them there again with the new PIN.';
+
 describe('StaffCredentialDialog', () => {
   const fetchMock = vi.fn<typeof fetch>();
 
@@ -100,6 +103,7 @@ describe('StaffCredentialDialog', () => {
     expect(within(dialog).queryByLabelText('New PIN')).not.toBeInTheDocument();
     expect(dialog).not.toHaveTextContent(' exact password ');
     expect(dialog).toHaveTextContent('Tills signed in with this account are signed out at their next action.');
+    expect(dialog).not.toHaveTextContent(CHOOSE_AGAIN);
   });
 
   it('updates only the PIN and omits the blank password', async () => {
@@ -120,6 +124,7 @@ describe('StaffCredentialDialog', () => {
       pin: '2048',
     });
     expect(dialog).not.toHaveTextContent('2048');
+    expect(dialog).toHaveTextContent(CHOOSE_AGAIN);
   });
 
   it('updates password and PIN together in one request', async () => {
@@ -145,6 +150,7 @@ describe('StaffCredentialDialog', () => {
     });
     expect(dialog).not.toHaveTextContent('new-pass');
     expect(dialog).not.toHaveTextContent('7319');
+    expect(dialog).toHaveTextContent(CHOOSE_AGAIN);
   });
 
   it('refuses both blank fields at form level without calling the API', async () => {
