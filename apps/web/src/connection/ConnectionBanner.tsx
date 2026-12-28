@@ -15,7 +15,7 @@ export function ConnectionBanner() {
       {notice === 'saveIsWaiting' && (
         <p>
           <strong>Still saving.</strong> Do not save again yet. If this stays,
-          reload and check the list.
+          reload and check.
         </p>
       )}
     </div>

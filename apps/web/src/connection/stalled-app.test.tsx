@@ -315,7 +315,7 @@ describe('the notice about the connection', () => {
     expect(notice).toBeEmptyDOMElement();
     await pass(1);
     expect(notice).toHaveTextContent(
-      'Still saving. Do not save again yet. If this stays, reload and check the list.',
+      'Still saving. Do not save again yet. If this stays, reload and check.',
     );
     await pass(20_000);
     expect(notice).toBeEmptyDOMElement();
