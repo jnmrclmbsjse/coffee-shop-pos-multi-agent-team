@@ -319,6 +319,36 @@ test('ThemeChoice_InTheOwnerArea_ReachesAnotherTab', async ({ page }) => {
   await expectTheme(other, 'dark');
 });
 
+test('AppearanceButton_BesideSignOut_LeavesRoomForBoth', async ({ page }) => {
+  await signInAsAdmin(page);
+  const button = page.getByRole('button', { name: 'Appearance' });
+  const signOut = page.getByRole('button', { name: 'Sign out' });
+  const words = signOut.getByText('Sign out');
+  for (const [width, height, hasWord] of [
+    [1180, 820, false],
+    [820, 1180, true],
+    [375, 812, false],
+    [430, 1010, false],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const size = `${width}x${height}`;
+    await expect(button.getByText('Appearance'), size).toBeVisible({
+      visible: hasWord,
+    });
+    if (width > 760)
+      expect(
+        await words.evaluate((part) => part.scrollWidth - part.clientWidth),
+        size,
+      ).toBeLessThanOrEqual(0);
+    const [one, two] = [
+      await button.boundingBox(),
+      await signOut.boundingBox(),
+    ];
+    if (hasWord) expect(one!.x, size).toBe(two!.x);
+    else expect(one!.y, size).toBe(two!.y);
+  }
+});
+
 test('Automatic_WhenTheDeviceChanges_ChangesTheOpenPage', async ({ page }) => {
   const deviceIsDark = () =>
     page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);

@@ -612,9 +612,28 @@ textarea {
 
 /* Beside Sign out: a row of its own would hide the last menu link. */
 .admin-appearance {
+  width: var(--touch-min);
   align-self: start;
-  gap: var(--space-1);
-  padding: 0 var(--space-2);
+  padding: 0;
+}
+
+.admin-appearance > span {
+  display: none;
+}
+
+/* A tall window has room for that row, and for the word. */
+@media (min-height: 1000px) {
+  .admin-sidebar-user {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-appearance {
+    width: 100%;
+  }
+
+  .admin-appearance > span {
+    display: inline;
+  }
 }
 
 .admin-sign-out,
@@ -831,7 +850,6 @@ textarea {
   .admin-appearance {
     width: var(--touch-min);
     align-self: center;
-    padding: 0;
   }
 
   .admin-appearance > span {
