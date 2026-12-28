@@ -167,6 +167,8 @@ export class AlertsService {
     const lines = await this.prisma.dayClosingLine.findMany({
       where: {
         dayClosing: {
+          // The newest closing, when a day was opened and closed again.
+          reopening: { is: null },
           tradingDay: {
             businessDate: { gte: new Date(from), lte: new Date(to) },
           },

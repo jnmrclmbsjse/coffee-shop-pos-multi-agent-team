@@ -456,6 +456,48 @@ describeWithDatabase('Owner alerts against Postgres', () => {
       });
     });
 
+    it('goes by the newest closing of a day that was opened and closed again', async () => {
+      const { id, cashCountId, closingNumber, ...first } =
+        await closeWithCup('2031-03-13');
+      const reopeningId = randomUUID();
+      await prisma.dayReopening.create({
+        data: {
+          id: reopeningId,
+          tradingDayId: first.tradingDayId,
+          dayClosingId: id,
+          reopenedByUserId: adminId,
+          reopenedByNameSnapshot: 'Owner',
+          reason: 'This item is not a cup',
+          reopenedAt: new Date('2031-03-13T14:00:00.000Z'),
+        },
+      });
+      try {
+        const cash = await prisma.cashCount.create({
+          data: {
+            tradingDayId: first.tradingDayId,
+            countedCents: first.actualCashCents,
+            countedByStaffMemberId: mayaId,
+          },
+        });
+        await prisma.dayClosing.create({
+          data: {
+            ...first,
+            cashCountId: cash.id,
+            closingNumber: closingNumber + 1,
+            closedAt: new Date('2031-03-13T15:00:00.000Z'),
+          },
+        });
+        expect(cashCountId).not.toBe(cash.id);
+        await expect(alerts.getCups()).resolves.toEqual({ days: [] });
+      } finally {
+        // A reopening refuses deletion, so its triggers are off for this alone.
+        await prisma.$transaction(async (transaction) => {
+          await transaction.$executeRaw`SET LOCAL session_replication_role = 'replica'`;
+          await transaction.dayReopening.delete({ where: { id: reopeningId } });
+        });
+      }
+    });
+
     it('leaves out the days before an old item became a cup to compare', async () => {
       await closedDay('2031-03-12', 0);
       await closedDay('2031-03-13', 0);
