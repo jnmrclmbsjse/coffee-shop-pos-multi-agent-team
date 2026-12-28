@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import {
   type StockMovementHistoryEntry,
   type StockMovementListItem,
 } from '@coffee-shop/shared';
+import { lateRouter } from '../ui/late-router';
 import { DeliveriesPage } from './DeliveriesPage';
 
 const cupId = 'f82df0bd-a75b-4e8d-9f93-54dc8bc24446';
@@ -823,6 +824,29 @@ describe('Deliveries and wastage', () => {
       expect(await screen.findByLabelText('Item')).toHaveValue(milkId);
       expect(shop.historyQueries.at(-1)).toBe(
         `?inventoryItemId=${milkId}&type=DELIVERY`,
+      );
+    });
+
+    it('keeps every filter when the address comes later than the next choice', async () => {
+      const { LateRouter, showNext, waiting } = lateRouter('/deliveries');
+      render(<DeliveriesPage />, { wrapper: LateRouter });
+      await screen.findByText('No deliveries or wastage yet.');
+      const filters = within(screen.getByRole('region', { name: 'History' }));
+      const choose = (label: string, value: string) =>
+        fireEvent.change(filters.getByLabelText(label), { target: { value } });
+
+      choose('To', '2026-12-27');
+      choose('Item', milkId);
+      showNext();
+      choose('Type', MovementType.DELIVERY);
+      expect(waiting().at(-1)).toBe(`?to=2026-12-27&item=${milkId}&type=DELIVERY`);
+
+      showNext();
+      showNext();
+      expect(filters.getByLabelText('Item')).toHaveValue(milkId);
+      expect(filters.getByLabelText('Type')).toHaveValue(MovementType.DELIVERY);
+      await waitFor(() =>
+        expect(shop.historyQueries.at(-1)).toContain(`inventoryItemId=${milkId}`),
       );
     });
 

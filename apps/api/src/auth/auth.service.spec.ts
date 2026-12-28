@@ -20,6 +20,7 @@ import {
   INVALID_STAFF_CREDENTIALS_MESSAGE,
 } from './auth.constants';
 import { AuthService } from './auth.service';
+import { credentialsMark, pinMark } from './credentials-mark';
 
 const TEST_PASSWORD_HASH =
   '$argon2id$v=19$m=65536,p=4,t=3$WQAvow9WK1zaZ2KAjyd5Hg$qNiDlWcAQzybL0Ovv4oQdRQXsJGInrxk+AaC0MEkes4';
@@ -133,7 +134,7 @@ describe('AuthService', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(
       service.authorizeCashierPin(linkedMember.id, '4826', CLIENT),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(pinMark(foundUser.pinHash));
   });
 
   it('authenticates an administrator and signs a cookie-safe token payload', async () => {
@@ -155,9 +156,32 @@ describe('AuthService', () => {
       sub: '09571f7f-3bc4-4211-b22f-1f165323f9de',
       username: 'admin',
       role: Role.ADMIN,
+      credentials: credentialsMark(user(Role.ADMIN)),
     });
     expect(result.response.user.role).toBe(Role.ADMIN);
     expect(appendSelection).not.toHaveBeenCalled();
+  });
+
+  it('puts nothing in a token that reveals a stored hash', async () => {
+    const usersService = {
+      findByUsername: jest.fn().mockResolvedValue(user(Role.STAFF)),
+      findLinkedStaffMember: jest.fn().mockResolvedValue(null),
+    } as unknown as UsersService;
+    const service = new AuthService(
+      usersService,
+      jwtService,
+      throttleMock() as unknown as AuthAttemptThrottleService,
+      cashierSelectionService,
+    );
+
+    await service.staffPasswordLogin('staff', ' Exact Pass ', 'device-1', CLIENT);
+
+    const signed = JSON.stringify(signAsync.mock.calls);
+    for (const hash of [TEST_PASSWORD_HASH, TEST_PIN_HASH]) {
+      const [salt, digest] = hash.split('$').slice(-2);
+      expect(signed).not.toContain(salt);
+      expect(signed).not.toContain(digest);
+    }
   });
 
   it.each([
@@ -222,6 +246,7 @@ describe('AuthService', () => {
       username: 'staff',
       displayName: 'Casey Barista',
       role: Role.STAFF,
+      credentials: credentialsMark(foundUser),
     });
     expect(result).toEqual({
       response: {
@@ -241,6 +266,7 @@ describe('AuthService', () => {
       locationId: '56fe72cc-5c03-466c-bd87-7c5d2d732bbe',
       staffMemberId: '9e55c455-879c-4ea8-8365-433e0e2cf4a3',
       selectedByUserId: foundUser.id,
+      pinMark: pinMark(foundUser.pinHash),
     });
   });
 
@@ -264,6 +290,7 @@ describe('AuthService', () => {
       locationId: null,
       staffMemberId: null,
       selectedByUserId: foundUser.id,
+      pinMark: null,
     });
   });
 
@@ -363,6 +390,7 @@ describe('AuthService', () => {
       locationId: '56fe72cc-5c03-466c-bd87-7c5d2d732bbe',
       staffMemberId: '9e55c455-879c-4ea8-8365-433e0e2cf4a3',
       selectedByUserId: foundUser.id,
+      pinMark: pinMark(foundUser.pinHash),
     });
   });
 
@@ -648,7 +676,7 @@ describe('AuthService', () => {
         '1234',
         CLIENT,
       ),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(pinMark(TEST_PIN_HASH));
     expect(throttle.succeeded).toHaveBeenCalledWith('user-key', ORIGIN);
     expect(signAsync).not.toHaveBeenCalled();
   });

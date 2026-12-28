@@ -16,6 +16,7 @@ import {
   type JournalWithdrawal,
   type MoneyCents,
   suggestChairDepositCents,
+  suggestGcashDeposit,
   suggestRentDepositCents,
 } from '@coffee-shop/shared';
 import { Prisma } from '@prisma/client';
@@ -26,7 +27,11 @@ import {
   saveRequestOnce,
 } from '../client-requests/client-requests';
 import { PrismaService } from '../prisma/prisma.service';
-import { ReportingService, shopDate } from '../reporting/reporting.service';
+import {
+  type ClosedGcashDay,
+  ReportingService,
+  shopDate,
+} from '../reporting/reporting.service';
 import type {
   BulkCreateJournalDepositsDto,
   CreateJournalDepositDto,
@@ -35,11 +40,18 @@ import type {
   JournalDepositRowDto,
   UpdateJournalDepositDto,
   UpdateJournalLedgerDto,
+  UpdateJournalSuggestionDto,
   UpdateJournalSuggestionRateDto,
   UpdateJournalWithdrawalDto,
 } from './journal.dto';
 
 const ISO_DATE_LENGTH = 10;
+
+/** These suggestions have no percentage or amount that the owner can set. */
+const KINDS_WITHOUT_RATE: readonly string[] = [
+  JournalSuggestionKind.NONE,
+  JournalSuggestionKind.ONLINE_SALES,
+];
 
 const ledgerActivityInclude = {
   deposits: {
@@ -281,9 +293,32 @@ export class JournalService {
     }
   }
 
+  /** Saved deposits stay as they are: a suggestion is never stored. */
+  async updateSuggestion(
+    id: string,
+    input: UpdateJournalSuggestionDto,
+  ): Promise<JournalLedgerBalance> {
+    const ledger = await this.requireLedger(id);
+    if (!KINDS_WITHOUT_RATE.includes(ledger.suggestionKind)) {
+      throw new BadRequestException({
+        message: `${ledger.name} has its own rule for suggestions`,
+        field: 'suggestionKind',
+        reason: 'LEDGER_HAS_ITS_OWN_RULE',
+      });
+    }
+
+    return this.toLedgerBalance(
+      await this.prisma.journalLedger.update({
+        where: { id },
+        data: { suggestionKind: input.suggestionKind },
+        include: ledgerActivityInclude,
+      }),
+    );
+  }
+
   async getRate(ledgerId: string): Promise<JournalSuggestionRate | null> {
     const ledger = await this.requireLedger(ledgerId);
-    if (ledger.suggestionKind === JournalSuggestionKind.NONE) {
+    if (KINDS_WITHOUT_RATE.includes(ledger.suggestionKind)) {
       return null;
     }
 
@@ -325,13 +360,22 @@ export class JournalService {
       return [];
     }
 
-    const [closedDays, recorded, rates] = await Promise.all([
-      this.reportingService.getClosedDailyGross(from, to),
+    const [closedDays, recorded, rates]: [
+      ReadonlyArray<
+        | ClosedGcashDay
+        | Pick<ClosedGcashDay, 'businessDate' | 'grossSalesCents'>
+      >,
+      { businessDate: Date }[],
+      SuggestionRateRecord[],
+    ] = await Promise.all([
+      ledger.suggestionKind === JournalSuggestionKind.ONLINE_SALES
+        ? this.reportingService.getClosedDailyGcash(from, to)
+        : this.reportingService.getClosedDailyGross(from, to),
       this.prisma.journalDeposit.findMany({
         where: { ledgerId },
         select: { businessDate: true },
       }),
-      ledger.suggestionKind === JournalSuggestionKind.NONE
+      KINDS_WITHOUT_RATE.includes(ledger.suggestionKind)
         ? Promise.resolve([] as SuggestionRateRecord[])
         : this.prisma.journalSuggestionRate.findMany({
             where: { ledgerId },
@@ -348,15 +392,37 @@ export class JournalService {
     return closedDays
       .filter((day) => !recordedDates.has(day.businessDate))
       .sort((left, right) => left.businessDate.localeCompare(right.businessDate))
-      .map((day) => ({
-        businessDate: day.businessDate,
-        grossSalesCents: day.grossSalesCents,
-        suggestedAmountCents: this.suggestFor(
-          ledger.suggestionKind,
-          day.grossSalesCents,
-          this.rateInForceFor(rates, day.businessDate),
-        ),
-      }));
+      .map((day) =>
+        'sentCents' in day
+          ? this.toGcashMissingDay(day)
+          : {
+              businessDate: day.businessDate,
+              grossSalesCents: day.grossSalesCents,
+              suggestedAmountCents: this.suggestFor(
+                ledger.suggestionKind,
+                day.grossSalesCents,
+                this.rateInForceFor(rates, day.businessDate),
+              ),
+            },
+      );
+  }
+
+  private toGcashMissingDay({
+    businessDate,
+    grossSalesCents,
+    ...gcash
+  }: ClosedGcashDay): JournalMissingDay {
+    const { suggestedCents, shortfallCents } = suggestGcashDeposit(
+      gcash.onlineSalesCents,
+      gcash.receivedCents,
+      gcash.sentCents,
+    );
+    return {
+      businessDate,
+      grossSalesCents,
+      suggestedAmountCents: suggestedCents,
+      gcash: { ...gcash, shortfallCents },
+    };
   }
 
   async createDepositsBulk(
@@ -663,9 +729,12 @@ export class JournalService {
     chairAmountCents: number | null;
     chairThresholdCents: number | null;
   } {
-    if (ledger.suggestionKind === JournalSuggestionKind.NONE) {
+    if (KINDS_WITHOUT_RATE.includes(ledger.suggestionKind)) {
       throw new BadRequestException({
-        message: `${ledger.name} is a fully manual ledger and has no suggestion rate`,
+        message:
+          ledger.suggestionKind === JournalSuggestionKind.ONLINE_SALES
+            ? `${ledger.name} suggests from online sales and has no suggestion rate`
+            : `${ledger.name} is a fully manual ledger and has no suggestion rate`,
         field: 'ledgerId',
         reason: 'LEDGER_HAS_NO_SUGGESTION_RATE',
       });

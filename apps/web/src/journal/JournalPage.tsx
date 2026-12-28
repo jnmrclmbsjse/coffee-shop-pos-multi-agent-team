@@ -26,10 +26,23 @@ import {
   updateJournalWithdrawal,
   type JournalLedgerDetail,
 } from './api';
+import {
+  gcashSources,
+  isShort,
+  shortfallText,
+  useOwnDays,
+} from '../gcash/bulk-total';
+import { WithdrawalsToDo, useWithdrawalsToDo } from '../gcash/WithdrawalsToDo';
 import { BulkAddPanel } from './BulkAddPanel';
 import { SuggestionSettingsDialog } from './SuggestionSettingsDialog';
 import { trapDialogFocus } from '../ui/Dialog';
-import { amountForInput, currencyToCents } from './domain';
+import { useSaveId } from '../inventory/saving';
+import {
+  amountForInput,
+  currencyToCents,
+  entryProblem,
+  refusalOf,
+} from './domain';
 
 type EntryKind = 'deposit' | 'withdrawal';
 type Section = 'activity' | 'bulk';
@@ -136,19 +149,32 @@ export function JournalPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
   const [detailRequest, setDetailRequest] = useState(0);
+  // An answer that comes late must not replace a newer one, or show another ledger.
+  const detailLoads = useRef(0);
+  const refreshes = useRef(0);
   const [section, setSection] = useState<Section>('activity');
-  const [missingDays, setMissingDays] = useState<JournalMissingDay[] | null>(null);
+  const [loadedDays, setMissingDays] = useState<JournalMissingDay[] | null>(null);
   const [missingDaysLoading, setMissingDaysLoading] = useState(false);
+  const missingDays = useOwnDays(
+    selectedLedgerId,
+    loadedDays,
+    missingDaysLoading,
+  );
+  const todo = useWithdrawalsToDo(selectedLedgerId, missingDays);
   const [missingDaysError, setMissingDaysError] = useState('');
   const [missingDaysRequest, setMissingDaysRequest] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
+  /** The title of the message, or empty when the page is up to date. */
+  const [refreshFailed, setRefreshFailed] = useState('');
   const [ledgerDraft, setLedgerDraft] = useState<LedgerDraft | null>(null);
   const [ledgerErrors, setLedgerErrors] = useState<LedgerErrors>({});
   const [entryDraft, setEntryDraft] = useState<EntryDraft | null>(null);
+  const withdrawalSaveId = useSaveId();
   const [entryErrors, setEntryErrors] = useState<EntryErrors>({});
   const [modalError, setModalError] = useState('');
+  const [entryErrorTitle, setEntryErrorTitle] = useState('');
   const [conflict, setConflict] = useState('');
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
@@ -166,11 +192,10 @@ export function JournalPage() {
     () => ledgers.find((ledger) => ledger.id === selectedLedgerId) ?? null,
     [ledgers, selectedLedgerId],
   );
-  // ADR 0018 §4: a fully manual ledger has no rate and `PUT` refuses it, so the
-  // settings affordance is not offered for one at all.
-  const canEditRate =
+  const hasRate =
     selectedLedger !== null &&
-    selectedLedger.suggestionKind !== JournalSuggestionKind.NONE;
+    selectedLedger.suggestionKind !== JournalSuggestionKind.NONE &&
+    selectedLedger.suggestionKind !== JournalSuggestionKind.ONLINE_SALES;
 
   async function loadLedgers(preferredId?: string) {
     setLoading(true);
@@ -197,6 +222,7 @@ export function JournalPage() {
   }, []);
 
   useEffect(() => {
+    detailLoads.current += 1;
     if (!selectedLedgerId) {
       setDetail(null);
       return;
@@ -271,6 +297,8 @@ export function JournalPage() {
 
   function returnFocus() {
     requestAnimationFrame(() => {
+      // The reminder waited for the window to close, and now has the focus.
+      if (document.activeElement?.closest('.gcash-todo')) return;
       if (previousFocusRef.current?.isConnected) {
         previousFocusRef.current.focus();
       } else {
@@ -353,6 +381,8 @@ export function JournalPage() {
     if (!entryDraft) return;
     setEntryErrors((current) => ({ ...current, date: undefined }));
     setConflict('');
+    // An earlier try of this withdrawal can still be saved, so that stays said.
+    if (withdrawalSaveId.pending() === null) setModalError('');
     if (entryDraft.kind !== 'deposit' || entryDraft.amountSource === 'manual') {
       setEntryDraft({ ...entryDraft, date });
       return;
@@ -421,6 +451,7 @@ export function JournalPage() {
 
   function closeEntryEditor() {
     if (saving) return;
+    withdrawalSaveId.renew();
     setEntryDraft(null);
     setEntryErrors({});
     setModalError('');
@@ -441,14 +472,29 @@ export function JournalPage() {
     returnFocus();
   }
 
-  async function refreshSelectedLedger() {
+  /** Runs after a save, so a failure here never says that the save failed. */
+  async function refreshSelectedLedger(
+    failedTitle = 'Saved, but this page could not be loaded again',
+  ) {
     if (!selectedLedgerId) return;
-    const [nextLedgers, nextDetail] = await Promise.all([
-      listJournalLedgers(),
-      getJournalLedger(selectedLedgerId),
-    ]);
-    setLedgers(nextLedgers);
-    setDetail(nextDetail);
+    const refresh = ++refreshes.current;
+    const detailLoad = detailLoads.current;
+    setRefreshFailed('');
+    try {
+      const [nextLedgers, nextDetail] = await Promise.all([
+        listJournalLedgers(),
+        getJournalLedger(selectedLedgerId),
+      ]);
+      if (refresh !== refreshes.current) return;
+      setLedgers(nextLedgers);
+      if (detailLoad === detailLoads.current) {
+        // A bulk save can end after the owner chose another ledger.
+        setDetail((shown) => (shown?.id === nextDetail.id ? nextDetail : shown));
+      }
+    } catch {
+      if (refresh !== refreshes.current) return;
+      setRefreshFailed(failedTitle);
+    }
     // Recorded-ness has changed, so which days are still missing has too.
     refreshMissingDays();
   }
@@ -609,6 +655,7 @@ export function JournalPage() {
       entryDraft.kind === 'deposit' ? 'Deposit amount' : 'Withdrawal amount',
       { allowZero: entryDraft.kind === 'deposit' },
     ).cents!;
+    const isRetry = withdrawalSaveId.pending() !== null;
     setSaving(true);
     setModalError('');
     setConflict('');
@@ -629,38 +676,50 @@ export function JournalPage() {
           note: entryDraft.note.trim() || null,
         };
         if (entryDraft.id) await updateJournalWithdrawal(entryDraft.id, input);
-        else await createJournalWithdrawal(detail.id, input);
+        else {
+          await createJournalWithdrawal(detail.id, {
+            clientGeneratedId: withdrawalSaveId.current(),
+            ...input,
+          });
+          withdrawalSaveId.renew();
+        }
       }
       const action = entryDraft.id ? 'updated' : 'recorded';
       const label = entryDraft.kind === 'deposit' ? 'Deposit' : 'Withdrawal';
+      const isShortDeposit =
+        depositSuggestion !== null &&
+        !entryDraft.id &&
+        isShort(depositSuggestion);
       setEntryDraft(null);
-      await refreshSelectedLedger();
       setNotice(`${label} ${formatMoney(amount)} was ${action}.`);
-      returnFocus();
+      if (isShortDeposit) todo.add([depositSuggestion]);
+      await refreshSelectedLedger();
+      if (!isShortDeposit) returnFocus();
     } catch (error) {
-      if (
-        entryDraft.kind === 'deposit' &&
-        error instanceof JournalApiError &&
-        error.status === 409
-      ) {
+      const refusal = refusalOf(error);
+      if (entryDraft.kind === 'deposit' && refusal?.status === 409) {
         setConflict(
           `${detail.name} already has a deposit for ${formatBusinessDate(entryDraft.date)}. The existing deposit was not changed.`,
         );
-      } else if (
-        error instanceof JournalApiError &&
-        error.status === 400 &&
-        error.field === 'businessDate'
-      ) {
+      } else if (refusal?.status === 400 && refusal.field === 'businessDate') {
         setEntryErrors({
           date: 'Choose a closed business day on or after the ledger start date.',
         });
       } else {
-        setModalError(
-          apiMessage(
-            error,
-            `The ${entryDraft.kind} could not be saved. Try again.`,
-          ),
-        );
+        const problem = entryProblem(error, {
+          kind: entryDraft.kind,
+          isEdit: entryDraft.id !== undefined,
+          isRetry,
+        });
+        setEntryErrorTitle(problem.title);
+        setModalError(problem.text);
+        if (refusal && !isRetry) withdrawalSaveId.renew();
+        if (!refusal && depositSuggestion && !entryDraft.id) {
+          todo.addUnconfirmed([depositSuggestion]);
+        }
+      }
+      if (!refusal || refusal.status === 409) {
+        void refreshSelectedLedger('This page could not be loaded again');
       }
     } finally {
       setSaving(false);
@@ -679,14 +738,23 @@ export function JournalPage() {
       }
       const label = deleteTarget.kind === 'deposit' ? 'Deposit' : 'Withdrawal';
       setDeleteTarget(null);
-      await refreshSelectedLedger();
+      await refreshSelectedLedger(
+        'Done, but this page could not be loaded again',
+      );
       setNotice(`${label} was deleted.`);
       returnFocus();
     } catch (error) {
       setDeleteTarget(null);
-      setPageError(
-        apiMessage(error, 'The Journal entry could not be deleted. Try again.'),
-      );
+      if (refusalOf(error)) {
+        setPageError(
+          apiMessage(error, 'The Journal entry could not be deleted. Try again.'),
+        );
+      } else {
+        setPageError(
+          'We could not confirm that this entry was deleted. Check the list before you try again.',
+        );
+        void refreshSelectedLedger('This page could not be loaded again');
+      }
     } finally {
       setDeleting(false);
     }
@@ -718,7 +786,7 @@ export function JournalPage() {
           <p>Track set-aside funds across closed business days.</p>
         </div>
         <div className="journal-page-actions">
-          {canEditRate && (
+          {selectedLedger && (
             <button
               className="catalog-button"
               type="button"
@@ -741,6 +809,27 @@ export function JournalPage() {
       {notice && (
         <Notice tone="success" title="Journal updated">
           <p>{notice}</p>
+        </Notice>
+      )}
+      <WithdrawalsToDo
+        todo={todo}
+        isWindowOpen={Boolean(
+          ledgerDraft || entryDraft || deleteTarget || settingsOpen,
+        )}
+        onDone={() =>
+          workspaceHeadingRef.current?.focus({ preventScroll: true })
+        }
+      />
+      {refreshFailed && (
+        <Notice tone="danger" title={refreshFailed}>
+          <p>The balance and activity below may be out of date.</p>
+          <button
+            className="catalog-button small"
+            type="button"
+            onClick={() => void refreshSelectedLedger(refreshFailed)}
+          >
+            Try again
+          </button>
         </Notice>
       )}
       {pageError && (
@@ -791,6 +880,7 @@ export function JournalPage() {
                   key={ledger.id}
                   onClick={() => {
                     setNotice('');
+                    setRefreshFailed('');
                     setSelectedLedgerId(ledger.id);
                   }}
                 >
@@ -820,7 +910,8 @@ export function JournalPage() {
                 <strong>A ₱0.00 suggestion</strong>
                 <span>
                   A real suggestion, offered when the day's gross is below the
-                  threshold. Nothing is recorded until it is saved.
+                  threshold. For GCash, it means that no more came in than went
+                  out. Nothing is recorded until it is saved.
                 </span>
               </p>
               <p>
@@ -924,13 +1015,19 @@ export function JournalPage() {
                     days={missingDays}
                     loading={missingDaysLoading}
                     loadError={missingDaysError}
-                    onRefresh={refreshMissingDays}
-                    onSaved={(savedCount) => {
+                    onRefresh={() =>
+                      void refreshSelectedLedger(
+                        'This page could not be loaded again',
+                      )
+                    }
+                    onSaved={(savedCount, shortDays) => {
                       setNotice(
                         `${savedCount} ${savedCount === 1 ? 'deposit was' : 'deposits were'} recorded.`,
                       );
+                      todo.add(shortDays);
                       void refreshSelectedLedger();
                     }}
+                    onUnconfirmed={todo.addUnconfirmed}
                   />
                 ) : (
                   <>
@@ -962,7 +1059,27 @@ export function JournalPage() {
                     </div>
                   </div>
 
-                  {activity.length === 0 ? (
+                  {missingDaysError && (
+                    <Notice tone="danger" title="Missing days could not be loaded">
+                      <p>{missingDaysError}</p>
+                      <button
+                        className="catalog-button small"
+                        type="button"
+                        onClick={refreshMissingDays}
+                      >
+                        Try again
+                      </button>
+                    </Notice>
+                  )}
+                  {activity.length === 0 && missingDays === null ? (
+                    !missingDaysError && (
+                      <div className="journal-state-panel" aria-live="polite">
+                        <span className="spinner spinner-dark" aria-hidden="true" />
+                        <h3>Loading business days</h3>
+                        <p>Getting closed days with no recorded deposit.</p>
+                      </div>
+                    )
+                  ) : activity.length === 0 ? (
                     <div className="catalog-empty journal-empty">
                       <Icon name="document" />
                       <h3>No activity yet</h3>
@@ -1032,10 +1149,16 @@ export function JournalPage() {
                                           suggested, not saved
                                         </span>
                                       )}
+                                      {isShort(row.day) && (
+                                        <span className="gcash-shortfall">
+                                          {shortfallText(row.day)}
+                                        </span>
+                                      )}
                                     </td>
                                     <td className="journal-note">
                                       <span className="journal-no-note">
-                                        Gross {formatMoney(row.day.grossSalesCents)}
+                                        {gcashSources(row.day) ??
+                                          `Gross ${formatMoney(row.day.grossSalesCents)}`}
                                       </span>
                                     </td>
                                     <td>Needs review</td>
@@ -1217,8 +1340,8 @@ export function JournalPage() {
               <button className="catalog-button small" type="button" disabled={saving} onClick={closeEntryEditor}>Close</button>
             </header>
             <form noValidate onSubmit={saveEntry}>
-              {conflict && <Notice tone="danger" title="Deposit not saved"><p>{conflict}</p></Notice>}
-              {modalError && <Notice tone="danger" title={`${entryDraft.kind === 'deposit' ? 'Deposit' : 'Withdrawal'} not saved`}><p>{modalError}</p></Notice>}
+              {conflict && <Notice tone="danger" title="Nothing was saved this time"><p>{conflict}</p></Notice>}
+              {modalError && <Notice tone="danger" title={entryErrorTitle}><p>{modalError}</p></Notice>}
               <div className="inventory-modal-grid">
                 <div className="catalog-field">
                   <label htmlFor="journal-entry-date">{entryDraft.kind === 'deposit' ? 'Business day' : 'Withdrawal date'} <span aria-hidden="true">*</span></label>
@@ -1251,6 +1374,16 @@ export function JournalPage() {
                       </span>
                     </p>
                   )}
+                  {depositSuggestion?.gcash && (
+                    <p className="gcash-day">
+                      {gcashSources(depositSuggestion)}
+                      {isShort(depositSuggestion) && (
+                        <span className="gcash-shortfall">
+                          {shortfallText(depositSuggestion)}
+                        </span>
+                      )}
+                    </p>
+                  )}
                   {entryDraft.kind === 'deposit' && depositSuggestion !== null && depositSuggestion.suggestedAmountCents === null && (
                     <p className="journal-no-suggestion">No suggestion available for this ledger.</p>
                   )}
@@ -1268,15 +1401,19 @@ export function JournalPage() {
         </div>
       )}
 
-      {settingsOpen && selectedLedger && canEditRate && (
+      {settingsOpen && selectedLedger && (
         <SuggestionSettingsDialog
           ledger={selectedLedger}
           onClose={closeSettings}
           onSaved={(ledgerName) => {
             setSettingsOpen(false);
             setNotice(
-              `${ledgerName} suggestion settings were saved. They apply to business days from today onward; earlier days keep the suggestion in force on the day itself.`,
+              hasRate
+                ? `${ledgerName} suggestion settings were saved. They apply to business days from today onward; earlier days keep the suggestion in force on the day itself.`
+                : `${ledgerName} suggestion settings were saved. They apply to every closed day without a deposit.`,
             );
+            // The saved kind decides what the settings show next time.
+            void loadLedgers(selectedLedgerId);
             // Earlier days keep their old suggestions and days from today onward
             // change, so the list must come back from the server.
             refreshMissingDays();

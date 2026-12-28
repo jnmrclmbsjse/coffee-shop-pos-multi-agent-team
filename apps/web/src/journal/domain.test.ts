@@ -1,9 +1,11 @@
 import { cents } from '@coffee-shop/shared';
 import { describe, expect, it } from 'vitest';
+import { JournalApiError } from './api';
 import {
   amountForInput,
   basisPointsForInput,
   currencyToCents,
+  entryProblem,
   percentToBasisPoints,
 } from './domain';
 
@@ -63,5 +65,17 @@ describe('percentToBasisPoints', () => {
     expect(percentToBasisPoints(basisPointsForInput(1250))).toEqual({
       basisPoints: 1250,
     });
+  });
+});
+
+describe('entryProblem', () => {
+  it('says why a withdrawal that was removed since is not saved again', () => {
+    const words = 'This entry was already saved, and it was removed since.';
+    expect(
+      entryProblem(
+        new JournalApiError(409, [words], undefined, 'SAVED_ENTRY_REMOVED'),
+        { kind: 'withdrawal', isEdit: false, isRetry: true },
+      ),
+    ).toEqual({ title: 'Withdrawal not saved', text: words });
   });
 });

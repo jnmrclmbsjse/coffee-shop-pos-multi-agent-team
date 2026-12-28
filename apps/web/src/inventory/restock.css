@@ -72,6 +72,12 @@
   color: var(--ink-soft);
 }
 
+.restock-old-count {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
 .restock-list {
   padding: 0;
   list-style: none;
@@ -116,6 +122,64 @@
   overflow-wrap: anywhere;
 }
 
+/*
+ * A line ends between two facts, so a drawing stays with its word. The dot of
+ * the fact that starts a line falls outside the edge, and is cut off there.
+ */
+.restock-item-facts {
+  overflow: hidden;
+}
+
+.restock-facts {
+  display: block;
+  margin-left: calc(-1 * var(--space-3));
+}
+
+.restock-fact {
+  position: relative;
+  display: inline-block;
+  padding-left: var(--space-3);
+}
+
+.restock-dot {
+  position: absolute;
+  left: 0;
+  width: var(--space-3);
+  text-align: center;
+}
+
+/* Room for the drawings, also when the line wraps. */
+.restock-item-facts:has(.level-drawing) {
+  line-height: 30px;
+}
+
+.restock-item-facts .level-value .level-drawing {
+  margin-block: 0;
+}
+
+.restock-item > .restock-item-link {
+  margin: 0;
+  font-size: 15px;
+}
+
+.restock-item-link a,
+.restock-reason a {
+  color: var(--focus);
+  font-weight: 650;
+  text-underline-offset: 3px;
+}
+
+.restock-item-link a {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Easier to tap, without more room between the lines. */
+.restock-reason a {
+  padding: var(--space-2) 0;
+}
+
 .restock-reason {
   font-size: 15px;
   line-height: 1.7;
@@ -137,5 +201,20 @@
   .restock-item-head > .restock-item-task {
     width: 100%;
     margin-left: 0;
+  }
+
+  .restock-reason > span {
+    display: block;
+  }
+
+  .restock-reason-comma {
+    display: none;
+  }
+
+  .restock-reason a {
+    min-height: var(--touch-min);
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
   }
 }

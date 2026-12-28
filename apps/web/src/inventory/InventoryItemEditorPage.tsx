@@ -24,6 +24,7 @@ import {
   type ParLevelInput,
 } from './api';
 import { ItemSizeFields } from './ItemSizeFields';
+import { LevelChoice } from './LevelChoice';
 import { useItemSizes } from './use-item-sizes';
 
 interface ParDraft {
@@ -61,17 +62,6 @@ const EMPTY_PAR: ParDraft = {
   lowThreshold: '',
   urgentThreshold: '',
 };
-
-const LEVEL_OPTIONS = [
-  [StockLevel.EMPTY, 'Empty'],
-  [StockLevel.LOW, 'Low'],
-  [StockLevel.QUARTER, 'Quarter'],
-  [StockLevel.ONE_THIRD, 'One-third'],
-  [StockLevel.HALF, 'Half'],
-  [StockLevel.TWO_THIRDS, 'Two-thirds'],
-  [StockLevel.THREE_QUARTERS, 'Three-quarters'],
-  [StockLevel.FULL, 'Full'],
-] as const;
 
 const STOCK_LEVELS = new Set<string>(Object.values(StockLevel));
 
@@ -697,24 +687,12 @@ function LevelParFields({
       <p className="level-scale-hint" id={hintId}>
         Choose one target from Empty to Full.
       </p>
-      <div className="level-scale-options">
-        {LEVEL_OPTIONS.map(([level, label]) => {
-          const id = `${idPrefix}-level-${level.toLowerCase()}`;
-          return (
-            <div className="level-radio-option" key={level}>
-              <input
-                id={id}
-                type="radio"
-                name={`${idPrefix}-par-level`}
-                value={level}
-                checked={value === level}
-                onChange={() => onChange(level)}
-              />
-              <label htmlFor={id}>{label}</label>
-            </div>
-          );
-        })}
-      </div>
+      <LevelChoice
+        idPrefix={`${idPrefix}-level`}
+        view="both"
+        value={value}
+        onChange={onChange}
+      />
       {error && (
         <p className="catalog-field-error level-scale-error" id={errorId} role="alert">
           {error}

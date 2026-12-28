@@ -1,11 +1,15 @@
 import {
   CountMethod,
+  reasonsForGap,
+  stockGap,
+  StockGapReason,
   StockLevel,
   STORAGE_QUARTERS_PER_UNIT,
   type CountSheet,
   type CountSheetItem,
   type StockCountPhase,
 } from '@coffee-shop/shared';
+import { NO_CUP_CHECKS, type StoredCupChecks } from './use-cup-checks';
 
 type ByItem = Record<string, string>;
 export type CountStep = 'counter' | 'storage';
@@ -59,6 +63,8 @@ export interface StoredCountDraft {
   step: CountStep;
   fillState: Record<string, 'filled' | 'touched'>;
   itemNotes: ByItem;
+  /** Expected numbers that were shown, and the reasons for a gap. */
+  cups: StoredCupChecks;
   /** Set once a save was sent, so a retry after a reload still saves once. */
   saveId: string | null;
   sentItemIds: string[];
@@ -66,6 +72,8 @@ export interface StoredCountDraft {
 }
 
 const storageKey = (phase: StockCountPhase) => `ucm.stock-count.${phase}.v1`;
+
+const isObject = (value: unknown) => typeof value === 'object' && value !== null;
 
 function isByItem(value: unknown): value is ByItem {
   return (
@@ -100,21 +108,30 @@ export function readCountDraft(
       window.localStorage.getItem(storageKey(phase)) ?? 'null',
     );
     if (!isStoredCountDraft(stored)) return null;
-    // A draft from before storage was counted has none of these.
+    // A draft from an earlier version has only some of these.
     return {
       ...stored,
       typedFor: typeof stored.typedFor === 'string' ? stored.typedFor : null,
       storage: isByItem(stored.storage) ? stored.storage : {},
       packItems: Array.isArray(stored.packItems) ? stored.packItems : [],
       step: stored.step === 'storage' ? 'storage' : 'counter',
+      cups: isObject(stored.cups?.expected) && isObject(stored.cups?.answers)
+        ? stored.cups
+        : NO_CUP_CHECKS,
     };
   } catch {
     return null;
   }
 }
 
-const countedPart = ({ values, storage, itemNotes, notes }: StoredCountDraft) =>
-  JSON.stringify([values, storage, itemNotes, notes]);
+const countedPart = ({
+  values,
+  storage,
+  itemNotes,
+  notes,
+  cups,
+}: StoredCountDraft) =>
+  JSON.stringify([values, storage, itemNotes, notes, cups.answers]);
 
 /**
  * False when the device refuses to store it: full, or private browsing.
@@ -180,6 +197,9 @@ function keepSheetItems(
       )
       .map((item) => item.id),
   );
+  const compared = new Set(
+    sheet.items.filter((item) => item.reconciled).map((item) => item.id),
+  );
   const keptValues = new Set([
     ...kept,
     ...sheet.items
@@ -200,6 +220,10 @@ function keepSheetItems(
     values: pick(draft.values, keptValues),
     fillState: pick(draft.fillState),
     itemNotes: pick(draft.itemNotes),
+    cups: {
+      expected: pick(draft.cups.expected, compared),
+      answers: pick(draft.cups.answers, compared),
+    },
   };
 }
 
@@ -223,6 +247,25 @@ function isInSavedCount(draft: StoredCountDraft, sheet: CountSheet): boolean {
       );
     });
   if (!isStorageSaved) return false;
+  const areReasonsSaved = Object.entries(draft.cups.answers).every(
+    ([itemId, { reason, words, isShort }]) => {
+      const line = lines.get(itemId);
+      const gapQty = stockGap(
+        line?.totalQuantity ?? null,
+        line?.expectedQuantity ?? null,
+      );
+      // A reason for another gap than the saved one was not sent, or not kept.
+      return (
+        reason === null ||
+        isShort !== (gapQty ?? 0) < 0 ||
+        !reasonsForGap(gapQty).includes(reason) ||
+        (line?.gapReason === reason &&
+          (reason !== StockGapReason.OTHER ||
+            words.trim() === (line.gapReasonNotes ?? '')))
+      );
+    },
+  );
+  if (!areReasonsSaved) return false;
   const typed = Object.entries(draft.values).filter(
     ([, value]) => value !== '',
   );
