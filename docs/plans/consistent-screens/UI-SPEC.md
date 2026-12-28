@@ -32,6 +32,14 @@ Shared parts use their POS size on every POS screen, including the cashier, Char
 
 Short records (one screen or less) open in a window. Long ones (product, inventory item) keep their own page.
 
+### No answer from the shop system
+
+- A request waits 10 seconds for its whole reply (`connection/fetch-answer.ts`). Then a page shows its load error, and a save counts as "not confirmed". A save that a repeat could double keeps waiting.
+- The notice says "No connection" while nothing answers, and "Still saving. Do not save again" while such a save waits. It goes by itself. On the POS it takes the place of the date in the header. On the admin pages it lies over the page title at the top. Nothing moves, and it covers no button.
+- The start screen shows "No connection" and "Try again" when the sign-in check gets no answer. It also goes on by itself.
+- `PageBoundary` shows "This page could not be shown", with "Try again" and a way back. The menu stays. `AppBoundary` is the last resort for the whole app.
+- A text after a save without an answer never says "not saved". It says "We could not confirm …", names the button to tap, and says that it will not count twice.
+
 ### Admin menu groups
 
 | Group | Links |
