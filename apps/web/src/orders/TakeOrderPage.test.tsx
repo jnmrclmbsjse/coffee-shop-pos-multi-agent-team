@@ -1428,6 +1428,8 @@ describe('Take Order workspace', () => {
       confirm.mockRestore();
     });
 
+    const ORDER_MARK = 'ucm.unconfirmed-save.v1.order';
+
     it('ReopenedPage_AfterAChangeWithoutAnAnswer_SaysSoUntilDismissed', async () => {
       const text =
         'Your last change to an order may not be saved. Open the order from Parked and check the items before you take payment.';
@@ -1438,13 +1440,24 @@ describe('Take Order workspace', () => {
       await userEvent.click(plus());
       await screen.findByText(NO_CONNECTION);
       expect({ ...window.sessionStorage }).toEqual({
-        'ucm.unconfirmed-save.v1.order': 'order',
+        [ORDER_MARK]: `order ${mocks.businessDay.openedAt}`,
       });
 
       view.unmount();
       renderPage();
       expect(await screen.findByRole('alert')).toHaveTextContent(text);
       await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it.each([
+      ['OnTheNextDay', 'order 2026-08-01T00:00:00.000Z'],
+      ['WithoutADay', 'order'],
+    ])('ReopenedPage_%s_SaysNothingAboutTheOldOrder', async (_when, mark) => {
+      window.sessionStorage.setItem(ORDER_MARK, mark);
+      renderPage();
+      await screen.findByRole('heading', { name: 'Signature Latte' });
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(window.sessionStorage).toHaveLength(0);
     });

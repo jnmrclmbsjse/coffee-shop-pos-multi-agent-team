@@ -62,9 +62,16 @@ const LEAVE_WARNING =
 /** After the page was closed or left, so only the list can tell. */
 const LEFT_UNCONFIRMED: Partial<Record<UnconfirmedKind, string>> = {
   entry:
-    'Your last entry may not be saved. Check the list before you record it again.',
+    'An earlier entry may not be saved. Check the list before you record it again.',
   correction:
-    'Your last correction may not be saved. Check the list before you correct the entry again.',
+    'An earlier correction may not be saved. Check the list before you correct the entry again.',
+};
+/** The list on the page does not have that day. */
+const LEFT_ON_EARLIER_DAY: Partial<Record<UnconfirmedKind, string>> = {
+  entry:
+    'An entry from an earlier day may not be saved. Do not record it again. Ask the owner to check that day.',
+  correction:
+    'A correction from an earlier day may not be saved. Ask the owner to check that day.',
 };
 const LEFT_BEFORE_CLOSE =
   'Your last entry may not be saved, and the day is closed now. Ask the owner to check that day.';
@@ -702,6 +709,7 @@ export function CashAndExpensesPage() {
   const { left, dismissLeft } = useUnconfirmedMark(
     'cash',
     isSaveUnknown ? (amendTarget ? 'correction' : 'entry') : null,
+    businessDay?.openedAt ?? null,
   );
   const signedInStaffMemberId = useSignedInStaffMemberId();
   const submitInFlight = useRef(false);
@@ -1145,7 +1153,11 @@ export function CashAndExpensesPage() {
         <div className="pos-stack">
           {left && (
             <div className="pos-note is-danger pos-stack" role="alert">
-              <p>{LEFT_UNCONFIRMED[left]}</p>
+              <p>
+                {left.openedAt === businessDay.openedAt
+                  ? LEFT_UNCONFIRMED[left.kind]
+                  : LEFT_ON_EARLIER_DAY[left.kind]}
+              </p>
               <div><Button onClick={dismissLeft}>Dismiss</Button></div>
             </div>
           )}

@@ -248,7 +248,7 @@ export function TakeOrderPage() {
   const togglingRef = useRef(new Set<string>());
   const lineEditRef = useRef<LineEdit | null>(null);
   /** When the day that this order belongs to was opened. */
-  const dayOpenedAtRef = useRef<string | null>(null);
+  const [dayOpenedAt, setDayOpenedAt] = useState<string | null>(null);
   const [categories, setCategories] = useState<CatalogCategorySummary[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [parkedOrders, setParkedOrders] = useState<Order[]>([]);
@@ -281,6 +281,7 @@ export function TakeOrderPage() {
       errorMessage === FIRST_ITEM_NOT_CONFIRMED_MESSAGE
       ? 'order'
       : null,
+    dayOpenedAt,
   );
 
   if (deviceIdRef.current === null) deviceIdRef.current = getDeviceId();
@@ -370,10 +371,11 @@ export function TakeOrderPage() {
   useEffect(() => {
     if (!businessDay?.isOpen || isBusy) return;
     const { openedAt } = businessDay;
-    const previous = dayOpenedAtRef.current;
-    dayOpenedAtRef.current = openedAt;
+    const previous = dayOpenedAt;
+    setDayOpenedAt(openedAt);
+    // The orders of another day are not in Parked.
+    if (left && left.openedAt !== openedAt) dismissLeft();
     if (previous === null || previous === openedAt) return;
-    dismissLeft();
     // Order numbers start again, so an old warning would name another order.
     setOrderWarnings((current) =>
       current.filter(

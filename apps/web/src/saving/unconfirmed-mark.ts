@@ -3,6 +3,12 @@ import { useEffect, useState } from 'react';
 type Page = 'cash' | 'order';
 export type UnconfirmedKind = 'entry' | 'correction' | 'order';
 
+export interface UnconfirmedMark {
+  kind: UnconfirmedKind;
+  /** When the day of the save was opened. Null when that is not known. */
+  openedAt: string | null;
+}
+
 const PAGES: Page[] = ['cash', 'order'];
 const KINDS: UnconfirmedKind[] = ['entry', 'correction', 'order'];
 const keyOf = (page: Page) => `ucm.unconfirmed-save.v1.${page}`;
@@ -16,9 +22,11 @@ function withStorage<T>(action: (storage: Storage) => T): T | null {
   }
 }
 
-function readMark(page: Page): UnconfirmedKind | null {
+function readMark(page: Page): UnconfirmedMark | null {
   const stored = withStorage((storage) => storage.getItem(keyOf(page)));
-  return KINDS.find((kind) => kind === stored) ?? null;
+  const [storedKind, openedAt] = stored?.split(' ') ?? [];
+  const kind = KINDS.find((known) => known === storedKind);
+  return kind ? { kind, openedAt: openedAt || null } : null;
 }
 
 /** After a sign-out that staff confirmed. */
@@ -31,17 +39,22 @@ export function clearUnconfirmedMarks() {
 /**
  * Remembers in this tab that a save has no answer, because Safari can reload
  * or close a page without asking. `left` is what an earlier visit left. The
- * mark has no amounts or names.
+ * mark has the kind and the day, and no amounts or names.
  */
-export function useUnconfirmedMark(page: Page, kind: UnconfirmedKind | null) {
+export function useUnconfirmedMark(
+  page: Page,
+  kind: UnconfirmedKind | null,
+  openedAt: string | null,
+) {
   const [left, setLeft] = useState(() => readMark(page));
-  const mark = kind ?? left;
+  const mark = kind ? { kind, openedAt } : left;
+  const text = mark && `${mark.kind} ${mark.openedAt ?? ''}`.trim();
   useEffect(() => {
     withStorage((storage) =>
-      mark
-        ? storage.setItem(keyOf(page), mark)
+      text
+        ? storage.setItem(keyOf(page), text)
         : storage.removeItem(keyOf(page)),
     );
-  }, [page, mark]);
+  }, [page, text]);
   return { left, dismissLeft: () => setLeft(null) };
 }

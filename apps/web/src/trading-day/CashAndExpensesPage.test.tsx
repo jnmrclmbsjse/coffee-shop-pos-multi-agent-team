@@ -1269,9 +1269,10 @@ describe('cash and expenses page', () => {
 
     describe('when the page is opened again', () => {
       const LEFT_ENTRY =
-        'Your last entry may not be saved. Check the list before you record it again.';
+        'An earlier entry may not be saved. Check the list before you record it again.';
       const LEFT_CORRECTION =
-        'Your last correction may not be saved. Check the list before you correct the entry again.';
+        'An earlier correction may not be saved. Check the list before you correct the entry again.';
+      const MARK = 'ucm.unconfirmed-save.v1.cash';
 
       it.each([
         ['Entry', LEFT_ENTRY],
@@ -1286,9 +1287,9 @@ describe('cash and expenses page', () => {
           await record(await fillRequiredFields());
         }
         await screen.findByText(/could not confirm/);
-        // The page and the kind of entry, and nothing of what was typed.
+        // The kind of entry and the day, and nothing of what was typed.
         expect({ ...window.sessionStorage }).toEqual({
-          'ucm.unconfirmed-save.v1.cash': what === 'Correction' ? 'correction' : 'entry',
+          [MARK]: `${what === 'Correction' ? 'correction' : 'entry'} ${openDay.openedAt}`,
         });
 
         cleanup();
@@ -1303,8 +1304,25 @@ describe('cash and expenses page', () => {
         expect(screen.queryByText(text)).not.toBeInTheDocument();
       });
 
+      it.each([
+        ['Entry_OfTheDayBefore', 'entry 2026-07-30T00:00:00.000Z',
+          'An entry from an earlier day may not be saved. Do not record it again. Ask the owner to check that day.'],
+        ['Correction_OfTheDayBefore', 'correction 2026-07-30T00:00:00.000Z',
+          'A correction from an earlier day may not be saved. Ask the owner to check that day.'],
+        ['Entry_WithoutADay', 'entry',
+          'An entry from an earlier day may not be saved. Do not record it again. Ask the owner to check that day.'],
+      ])('%s_SendsStaffToTheOwnerUntilDismissed', async (_what, mark, text) => {
+        window.sessionStorage.setItem(MARK, mark);
+        answerSaves([]);
+        renderPage();
+        expect(await screen.findByRole('alert')).toHaveTextContent(text);
+        await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(window.sessionStorage).toHaveLength(0);
+      });
+
       it('AnotherEntry_DoesNotClearTheReminder', async () => {
-        window.sessionStorage.setItem('ucm.unconfirmed-save.v1.cash', 'entry');
+        window.sessionStorage.setItem(MARK, `entry ${openDay.openedAt}`);
         answerSaves([() => response(201, movement())]);
         renderPage();
         await record(await fillRequiredFields());
@@ -1322,7 +1340,7 @@ describe('cash and expenses page', () => {
       });
 
       it('ClosedDay_SendsStaffToTheOwner', async () => {
-        window.sessionStorage.setItem('ucm.unconfirmed-save.v1.cash', 'entry');
+        window.sessionStorage.setItem(MARK, `entry ${openDay.openedAt}`);
         answerSaves([], () => null);
         renderPage();
         expect(
