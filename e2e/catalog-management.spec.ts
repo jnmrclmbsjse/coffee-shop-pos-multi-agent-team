@@ -218,9 +218,9 @@ test.describe('Catalog management (story #40)', () => {
     await createCategory(page, name, true);
 
     const row = categoryRow(page, name);
-    // Columns: name, a numeric stored weight, Active status, 0 products.
+    // Columns: name, a numeric sort number, Active on the menu, 0 products.
     await expect(row.getByText('Active', { exact: true })).toBeVisible();
-    await expect(row.locator('td[data-label="Stored weight"]')).toHaveText(/\d+/);
+    await expect(row.locator('td[data-label="Sort number"]')).toHaveText(/\d+/);
     await expect(row.locator('td[data-label="Products"]')).toHaveText('0');
 
     // Persist across reload.
@@ -363,13 +363,16 @@ test.describe('Catalog management (story #40)', () => {
     await expect(
       page.getByRole('columnheader', { name: 'Product name' }),
     ).toHaveAttribute('aria-sort', 'ascending');
-    const names = await page
-      .locator('tbody tr td[data-label="Product name"] strong')
-      .allInnerTexts();
-    const mine = names.filter((n) =>
-      [flatWhite, croissant, coldBrew].includes(n),
-    );
-    expect(mine).toEqual([...mine].sort((a, b) => a.localeCompare(b)));
+    // The server sorts, so the new order comes a moment after the click.
+    const mine = async () =>
+      (
+        await page
+          .locator('tbody tr td[data-label="Product name"] strong')
+          .allInnerTexts()
+      ).filter((n) => [flatWhite, croissant, coldBrew].includes(n));
+    await expect
+      .poll(mine)
+      .toEqual([flatWhite, croissant, coldBrew].sort((a, b) => a.localeCompare(b)));
   });
 
   // AC / edge: inactive product and sold-out-but-active product are represented

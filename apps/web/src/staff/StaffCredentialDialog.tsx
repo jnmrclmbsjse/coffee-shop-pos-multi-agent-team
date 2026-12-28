@@ -198,8 +198,9 @@ export function StaffCredentialDialog({
       title="Replace password or PIN"
       description={
         <>
-          Replace credentials for <strong>{member.displayName}</strong>. Login
-          account: <strong>{member.accountUsername}</strong>.
+          Replace the password or PIN of <strong>{member.displayName}</strong>.
+          Login account: <strong>{member.accountUsername}</strong>. Tills signed
+          in with this account are signed out at their next action.
         </>
       }
       busy={saving}

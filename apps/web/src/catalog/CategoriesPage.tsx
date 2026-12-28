@@ -293,7 +293,7 @@ export function CategoriesPage() {
             },
             {
               key: 'weight',
-              heading: 'Stored weight',
+              heading: 'Sort number',
               numeric: true,
               cell: (category) => category.sortWeight,
             },
@@ -305,7 +305,7 @@ export function CategoriesPage() {
             },
             {
               key: 'status',
-              heading: 'Status',
+              heading: 'On the menu',
               cell: (category) => (
                 <StateBadge
                   active={category.active}

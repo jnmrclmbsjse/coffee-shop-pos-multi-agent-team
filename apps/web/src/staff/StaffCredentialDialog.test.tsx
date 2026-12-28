@@ -87,6 +87,8 @@ describe('StaffCredentialDialog', () => {
     expect(password).toHaveAttribute('type', 'password');
     expect(pin).toHaveAttribute('type', 'password');
     expect(within(dialog).getByText('mara.login')).toBeInTheDocument();
+    // Said before the save too, so nobody is surprised by it.
+    expect(dialog).toHaveTextContent('Tills signed in with this account are signed out at their next action.');
     await user.type(password, ' exact password ');
     await user.click(
       within(dialog).getByRole('button', { name: 'Save password or PIN' }),
