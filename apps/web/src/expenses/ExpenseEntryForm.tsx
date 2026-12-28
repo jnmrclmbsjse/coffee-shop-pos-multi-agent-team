@@ -25,6 +25,7 @@ import { useReady } from '../gcash/use-ready';
 import { useSaveId } from '../inventory/saving';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
+import { MoneyInput } from '../ui/MoneyInput';
 import { formatMoney, formatPrice } from '../ui/format';
 import { ExpensesApiError, listExpenseCategories, saveExpense } from './api';
 import { AMOUNT_ERROR, SIGN_IN_AGAIN, isSavableAmount } from './expense-text';
@@ -152,7 +153,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
     return (
       <div className="expense-form">
         <div
-          className={`staff-inventory-message ${done.tone}`}
+          className={`pos-note ${done.tone === 'error' ? 'is-danger' : 'is-success'}`}
           role={done.tone === 'error' ? 'alert' : 'status'}
         >
           <p tabIndex={-1} ref={doneRef}>
@@ -185,7 +186,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
       <div className="expense-form gcash-opening" ref={openingRef}>
         {loadFailed ? (
           <>
-            <p className="staff-inventory-message error" role="alert">
+            <p className="pos-note is-danger" role="alert">
               The expense buttons could not be loaded.
             </p>
             <div className="expense-actions">
@@ -478,7 +479,7 @@ function EntryFields({
   }
 
   const problem = formError && (
-    <p className="staff-inventory-message error" role="alert">
+    <p className="pos-note is-danger" role="alert">
       {formError}
     </p>
   );
@@ -552,9 +553,9 @@ function EntryFields({
           >
             Back
           </Button>
-          <Button kind="primary" busy={saving} onClick={() => void save()}>
+          <LateButton kind="primary" busy={saving} onClick={() => void save()}>
             {saving ? 'Saving…' : 'Save correction'}
-          </Button>
+          </LateButton>
         </div>
       </section>
     );
@@ -663,11 +664,8 @@ function EntryFields({
         error={errors.amount}
       >
         {(control) => (
-          <input
+          <MoneyInput
             {...control}
-            type="text"
-            inputMode="decimal"
-            autoComplete="off"
             placeholder="0.00"
             value={amount}
             disabled={saving}

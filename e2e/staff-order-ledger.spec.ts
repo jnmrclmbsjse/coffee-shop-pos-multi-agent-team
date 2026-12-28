@@ -4,6 +4,11 @@ import {
   seedStaffOrderLedgerFixture,
   type StaffOrderLedgerFixture,
 } from './fixtures/staff-order-ledger';
+import {
+  choosePosScreen,
+  closePosMenu,
+  openPosMenu,
+} from './fixtures/pos-menu';
 
 /**
  * End-to-end coverage for story #142's staff, read-only business-day ledger.
@@ -106,13 +111,15 @@ test.describe('staff order history ledger (story #142, QA #148)', () => {
     const writes = trackMutatingRequests(page);
 
     await test.step('staff navigation reaches the ledger and defaults to the open day', async () => {
-      const historyLink = page.getByRole('link', { name: 'Order History' });
-      await expect(historyLink).toBeVisible();
-      await historyLink.click();
+      await choosePosScreen(page, 'Order History');
 
       await expect(page).toHaveURL(/\/pos\/orders(?:\?|$)/);
       await expect(page.getByRole('heading', { name: 'Order History' })).toBeVisible();
-      await expect(historyLink).toHaveAttribute('aria-current', 'page');
+      const menu = await openPosMenu(page);
+      await expect(
+        menu.getByRole('link', { name: 'Order History' }),
+      ).toHaveAttribute('aria-current', 'page');
+      await closePosMenu(page);
       await expect(
         page.getByRole('combobox', { name: 'Business day' }),
       ).toHaveValue(fixture.openDay.id);

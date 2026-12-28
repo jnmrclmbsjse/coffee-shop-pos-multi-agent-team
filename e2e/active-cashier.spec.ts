@@ -6,6 +6,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
+import { choosePosScreen } from './fixtures/pos-menu';
 
 /**
  * End-to-end coverage for story #165 — "Select the active cashier for order
@@ -67,7 +68,7 @@ const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'replace-before-seeding
 const API_BASE_URL = process.env.E2E_API_URL ?? 'http://localhost:3000';
 
 /** The single non-identifying failure the API returns for any refused PIN. */
-const GENERIC_PIN_FAILURE = 'Unable to authorize cashier.';
+const GENERIC_PIN_FAILURE = 'That did not work. Check the PIN and try again.';
 const NO_CASHIER_LABEL = 'No cashier selected';
 
 // ADR 0002 throttle policy, reused by cashier authorization (ADR 0007 §3).
@@ -171,11 +172,6 @@ function card(page: Page, displayName: string): Locator {
   return page.locator('.cashier-card').filter({ hasText: displayName });
 }
 
-/** The shell-level "Clear" button, shown only while a cashier is active. */
-function shellClear(page: Page): Locator {
-  return page.locator('.cashier-shell-clear');
-}
-
 function keypad(page: Page): Locator {
   return page.locator('.cashier-keypad');
 }
@@ -192,6 +188,13 @@ async function openPicker(page: Page): Promise<void> {
   // The roster load is asynchronous; wait for it to settle before asserting on
   // membership so an empty grid is never mistaken for "not offered".
   await expect(page.locator('.cashier-card-skeleton')).toHaveCount(0);
+}
+
+/** Clear the cashier from its window; it closes on success. */
+async function clearCashier(page: Page): Promise<void> {
+  await openPicker(page);
+  await dialog(page).getByRole('button', { name: 'Clear selection' }).click();
+  await expect(dialog(page)).toHaveCount(0);
 }
 
 /** Tap PIN digits on the on-screen keypad (no physical keyboard). */
@@ -345,14 +348,13 @@ test('AC3: the POS shows the active cashier by name, or that none is selected', 
   await signInAsStaff(page);
   await clearDefaultCashier(page);
 
-  await expect(indicator(page)).toContainText('Active cashier');
   await expect(indicatorName(page)).toHaveText(NO_CASHIER_LABEL);
 
   await selectPinFree(page, member.displayName);
-  await expect(indicatorName(page)).toHaveText(member.displayName);
+  await expect(indicator(page)).toHaveText(`Cashier: ${member.displayName}`);
 
   // The indicator is part of the POS shell, so it is consistent across screens.
-  await page.getByRole('link', { name: 'Order History' }).click();
+  await choosePosScreen(page, 'Order History');
   await expect(page).toHaveURL(/\/pos\/orders(?:\?|$)/);
   await expect(indicatorName(page)).toHaveText(member.displayName);
 });
@@ -471,7 +473,7 @@ test('AC8: cancelling PIN entry shows no unsuccessful-attempt error and activate
   await card(page, PIN_CASHIER).click();
   await expect(keypad(page)).toBeVisible();
   await tapPin(page, '12');
-  await keypad(page).getByRole('button', { name: 'Cancel' }).click();
+  await dialog(page).getByRole('button', { name: 'Back' }).click();
 
   // Back on the picker, with no error anywhere in the dialog.
   await expect(dialog(page).getByRole('heading', { name: 'Select cashier' })).toBeVisible();
@@ -509,7 +511,7 @@ test('AC9: a failed or cancelled attempt at another cashier leaves the previous 
   await expect(failure(page)).toHaveText(GENERIC_PIN_FAILURE);
 
   // Cancelled attempt.
-  await keypad(page).getByRole('button', { name: 'Cancel' }).click();
+  await dialog(page).getByRole('button', { name: 'Back' }).click();
   await dialog(page).getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog(page)).toHaveCount(0);
 
@@ -621,27 +623,23 @@ test('AC12: staff can clear the active cashier without entering a PIN', async ({
   await signInAsStaff(page);
   await selectPinFree(page, member.displayName);
 
-  // Clearing from the POS shell.
-  await expect(shellClear(page)).toBeVisible();
-  await shellClear(page).click();
+  await clearCashier(page);
   await expect(keypad(page)).toHaveCount(0);
   await expect(indicatorName(page)).toHaveText(NO_CASHIER_LABEL);
   expect(await serverActiveCashier(page)).toBeNull();
 
-  // Clearing from inside the picker, while a PIN-GATED cashier is active — the
+  // Clearing while a PIN-GATED cashier is active — the
   // gate protects claiming attribution, never giving it up (ADR 0007 §5).
   await attemptPinCashier(page, STAFF_PIN);
   await expect(indicatorName(page)).toHaveText(PIN_CASHIER);
 
-  await openPicker(page);
-  await dialog(page).getByRole('button', { name: 'Clear selection' }).click();
+  await clearCashier(page);
   await expect(keypad(page)).toHaveCount(0);
-  await expect(dialog(page)).toHaveCount(0);
   await expect(indicatorName(page)).toHaveText(NO_CASHIER_LABEL);
   expect(await serverActiveCashier(page)).toBeNull();
 
   // Service continues with nobody selected: the POS is still fully usable.
-  await page.getByRole('link', { name: 'Order History' }).click();
+  await choosePosScreen(page, 'Order History');
   await expect(page).toHaveURL(/\/pos\/orders(?:\?|$)/);
   await expect(indicatorName(page)).toHaveText(NO_CASHIER_LABEL);
 });
@@ -740,7 +738,7 @@ test('AC15: selecting on one device does not change the cashier on another', asy
     await expect(indicatorName(page)).toHaveText(first.displayName);
 
     // Clearing on the second device likewise leaves the first alone.
-    await shellClear(otherPage).click();
+    await clearCashier(otherPage);
     await expect(indicatorName(otherPage)).toHaveText(NO_CASHIER_LABEL);
     await page.reload();
     await expect(indicatorName(page)).toHaveText(first.displayName);

@@ -1890,7 +1890,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
 // ===========================================================================
 
 function staffLedgerCount(page: Page): Locator {
-  return page.locator('.staff-order-result-count');
+  return page.locator('.staff-order-ledger-region').getByRole('status');
 }
 
 function isStaffLedgerResponse(url: string): boolean {
@@ -1949,7 +1949,7 @@ test.describe('Staff order history gains no Service filter (story #465)', () => 
     await expect
       .poll(() =>
         filters
-          .locator('.staff-order-filter-grid label > span')
+          .locator('.staff-order-filter-row label')
           .evaluateAll((spans) =>
             spans.map((span) => (span.textContent ?? '').trim()),
           ),

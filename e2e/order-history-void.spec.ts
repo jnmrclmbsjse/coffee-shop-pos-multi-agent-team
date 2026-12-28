@@ -92,7 +92,7 @@ test.describe('voiding completed orders from Order History', () => {
         page.getByRole('combobox', { name: 'Business day' }),
       ).toHaveValue(fixture.openDayId);
       const card = orderCard(page, fixture.openOrder);
-      await expect(card.locator('.staff-order-status')).toHaveText('Completed');
+      await expect(card.locator('.ui-badge')).toHaveText('Completed');
 
       await card.getByRole('button', { name: 'Void order' }).click();
       const dialog = page.getByRole('dialog', { name: 'Void this order?' });
@@ -113,7 +113,7 @@ test.describe('voiding completed orders from Order History', () => {
       expect((await voided).status()).toBe(201);
 
       await expect(dialog).toHaveCount(0);
-      await expect(card.locator('.staff-order-status')).toHaveText('Void');
+      await expect(card.locator('.ui-badge')).toHaveText('Void');
       await expect(card).toContainText(`Void reason: ${reason}`);
       await expect(card.getByRole('button', { name: 'Void order' })).toHaveCount(0);
     });
@@ -125,7 +125,7 @@ test.describe('voiding completed orders from Order History', () => {
 
       await page.reload();
       const card = orderCard(page, fixture.openOrder);
-      await expect(card.locator('.staff-order-status')).toHaveText('Void');
+      await expect(card.locator('.ui-badge')).toHaveText('Void');
       await expect(card).toContainText(`Void reason: ${reason}`);
     });
 
@@ -135,7 +135,7 @@ test.describe('voiding completed orders from Order History', () => {
         page.getByRole('combobox', { name: 'Business day' }),
       ).toHaveValue(fixture.earlierDayId);
       const card = orderCard(page, fixture.earlierOrder);
-      await expect(card.locator('.staff-order-status')).toHaveText('Completed');
+      await expect(card.locator('.ui-badge')).toHaveText('Completed');
       await expect(
         page.getByRole('main').getByRole('button', { name: 'Void order' }),
       ).toHaveCount(0);
