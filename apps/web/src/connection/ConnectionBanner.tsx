@@ -14,9 +14,8 @@ export function ConnectionBanner() {
       )}
       {notice === 'saveIsWaiting' && (
         <p>
-          <strong>Still saving.</strong> The shop system has not replied yet. Do
-          not save again until it does. If this message stays, reload the page
-          and check the list before you save again.
+          <strong>Still saving.</strong> Do not save again yet. If this stays,
+          reload and check the list.
         </p>
       )}
     </div>

@@ -207,15 +207,18 @@ for (const stopsHalfWay of [false, true]) {
   });
 }
 
-async function expectNoButtonCovered(page: Page) {
+/** Buttons, the page title and the title of a window. */
+async function expectNothingCovered(page: Page) {
   for (const size of SIZES) {
     await page.setViewportSize(size);
     const covered = await page.locator('.connection-banner').evaluate((element) => {
       const area = element.getBoundingClientRect();
-      return Array.from(document.querySelectorAll<HTMLElement>('button, a, input, select'))
-        .filter((control) => {
-          const box = control.getBoundingClientRect();
-          const isOnTop = control.contains(
+      return Array.from(
+        document.querySelectorAll<HTMLElement>('button, a, input, select, h1, .ui-dialog h2'),
+      )
+        .filter((one) => {
+          const box = one.getBoundingClientRect();
+          const isOnTop = one.contains(
             document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2),
           );
           return (
@@ -223,7 +226,7 @@ async function expectNoButtonCovered(page: Page) {
             box.y < area.bottom && box.bottom > area.y
           );
         })
-        .map((control) => control.textContent);
+        .map((one) => one.textContent);
     });
     expect(covered, `at ${size.width}px`).toEqual([]);
   }
@@ -242,22 +245,32 @@ test('a slow save without a save ID is sent once, and the notice lets taps throu
   await page.getByRole('button', { name: 'Save category' }).click();
 
   const notice = page.locator('.connection-banner');
-  await expect(notice).toContainText('Do not save again until it does', AFTER_THE_LIMIT);
+  await expect(notice).toContainText('Do not save again yet', AFTER_THE_LIMIT);
   expect(held).toHaveLength(1);
-  await expectNoButtonCovered(page);
+  await expectNothingCovered(page);
   await held[0]!.continue();
   await expect(notice).toBeEmpty({ timeout: 10_000 });
 });
 
-test('the notice covers no button beside the page title', async ({ page }) => {
+test('the notice covers no button and no title, also over a tall window', async ({ page }) => {
   await signInAsAdmin(page);
-  await page.goto('/schedule');
-  await page.route(`${API}/scheduling/weeks/**`, (route) =>
+  await page.route(`${API}/**`, (route) =>
     route.request().method() === 'GET' ? route.continue() : undefined,
   );
-  await page.getByRole('button', { name: 'Save week' }).click();
-  await expect(page.locator('.connection-banner')).toContainText('Still saving', AFTER_THE_LIMIT);
-  await expectNoButtonCovered(page);
+  const notice = page.locator('.connection-banner');
+
+  await page.goto('/staff');
+  await page.getByRole('switch', { name: new RegExp(staff.lead!.displayName) }).click();
+  await expect(notice).toContainText('Still saving', AFTER_THE_LIMIT);
+  await expectNothingCovered(page);
+
+  await page.goto('/staff');
+  await page.getByRole('button', { name: `More actions for ${staff.lead!.displayName}` }).click();
+  await page.getByRole('menuitem', { name: 'Employment details' }).click();
+  await page.getByLabel(/^Employment type/).selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'Save employment details' }).click();
+  await expect(notice).toContainText('Still saving', AFTER_THE_LIMIT);
+  await expectNothingCovered(page);
 });
 
 test('a page that breaks keeps the menu', async ({ page }) => {

@@ -1,12 +1,13 @@
-/* Over the page title, between the menu and the page's own buttons. It takes no
-   room, so nothing moves, and taps go through it. */
+/* In the empty strip above the page title, which is as high as the page padding.
+   A window starts lower too, so its title stays free. It takes no room, so
+   nothing moves, and taps go through it. */
 .connection-banner {
   position: fixed;
   z-index: var(--z-modal);
-  top: var(--space-1);
+  top: 2px;
   left: 236px;
   width: max-content;
-  max-width: 312px;
+  max-width: calc(100vw - 236px - var(--space-2));
   pointer-events: none;
 }
 

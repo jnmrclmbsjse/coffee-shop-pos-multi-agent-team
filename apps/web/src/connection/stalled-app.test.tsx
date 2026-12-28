@@ -315,7 +315,7 @@ describe('the notice about the connection', () => {
     expect(notice).toBeEmptyDOMElement();
     await pass(1);
     expect(notice).toHaveTextContent(
-      'Still saving. The shop system has not replied yet. Do not save again until it does. If this message stays, reload the page and check the list before you save again.',
+      'Still saving. Do not save again yet. If this stays, reload and check the list.',
     );
     await pass(20_000);
     expect(notice).toBeEmptyDOMElement();
