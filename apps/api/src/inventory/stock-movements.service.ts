@@ -24,6 +24,7 @@ import {
   CreateStockMovementDto,
   StockMovementHistoryQueryDto,
 } from './inventory.dto';
+import { readableDate } from './readable-date';
 import { saveOnce } from './stock-save-replay';
 
 const movementInclude = {
@@ -40,16 +41,6 @@ const HISTORY_PAGE_SIZE = 25;
 type StockMovementRecord = Prisma.StockMovementGetPayload<{
   include: typeof movementInclude;
 }>;
-
-/** A date as staff read it, for example 28 Dec 2026. */
-function readableDate(date: Date): string {
-  return new Intl.DateTimeFormat('en-AU', {
-    dateStyle: 'medium',
-    timeZone: 'UTC',
-  })
-    .format(date)
-    .replace('Sept', 'Sep');
-}
 
 @Injectable()
 export class StockMovementsService {

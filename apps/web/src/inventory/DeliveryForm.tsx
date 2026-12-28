@@ -22,6 +22,7 @@ import { NotSavedMessage, RepeatDeliveryDialog } from './RepeatDeliveryDialog';
 import {
   errorMessages,
   isAlreadySaved,
+  isOtherDayOpen,
   isRefused,
   useSaveId,
   useTypedForDay,
@@ -236,8 +237,8 @@ export function DeliveryForm({
         return;
       }
       setRepeats(null);
-      if (error.reason === 'OTHER_DAY_OPEN') {
-        typedFor.forget();
+      if (isOtherDayOpen(error)) {
+        typedFor.remember(error.openBusinessDate);
         const list = await onReload();
         if (list?.businessDay.isOpen !== false) {
           showError(`This was not saved. ${error.message}`);

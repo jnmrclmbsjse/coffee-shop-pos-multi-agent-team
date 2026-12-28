@@ -385,6 +385,55 @@ describe('Deliveries and wastage', () => {
         expect(shop.saves[2]!.businessDate).toBe('2026-12-28');
       });
 
+      const otherDay = (day: string): Answer => [
+        409,
+        {
+          code: 'OTHER_DAY_OPEN',
+          message: `The open day is now ${day} Dec 2026.`,
+          openBusinessDate: `2026-12-${day}`,
+        },
+      ];
+
+      it('sends the day the owner was told of, also after a question left overnight', async () => {
+        const user = await openPage();
+        const answer = shop.onSave;
+        await fillPacks(user);
+        shop.onSave = () => otherDay('28');
+        shop.date = '2026-12-28';
+        await save(user);
+        await form().findByRole('alert');
+
+        shop.onSave = answer;
+        repeatOnce();
+        await save(user);
+        shop.date = '2026-12-29';
+        await user.click(await screen.findByRole('button', { name: 'Do not save' }));
+        await screen.findByRole('heading', { name: 'Open day: 29 Dec 2026' });
+        await save(user);
+
+        await waitFor(() => expect(shop.saves).toHaveLength(3));
+        expect(shop.saves.map(({ businessDate }) => businessDate)).toEqual([
+          '2026-12-27',
+          '2026-12-28',
+          '2026-12-28',
+        ]);
+      });
+
+      it('sends the day the owner was told of, although the page could not load it', async () => {
+        const user = await openPage();
+        const answer = shop.onSave;
+        await fillPacks(user);
+        shop.onSave = () => otherDay('28');
+        shop.onList = lost;
+        await save(user);
+        await form().findByRole('alert');
+
+        shop.onSave = answer;
+        await save(user);
+        await form().findByText('Delivery saved');
+        expect(shop.saves[1]!.businessDate).toBe('2026-12-28');
+      });
+
       it.each([
         ['after a save', async (user: ReturnType<typeof userEvent.setup>) => {
           await fillPacks(user);

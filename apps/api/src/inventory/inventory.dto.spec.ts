@@ -127,6 +127,59 @@ describe.each([
   });
 });
 
+describe('The business day of a count', () => {
+  const pipe = new ValidationPipe({ transform: true, whitelist: true });
+  const id = '56fe72cc-5c03-466c-bd87-7c5d2d732bbe';
+  const receive = (businessDate?: unknown) =>
+    pipe.transform(
+      {
+        businessDate,
+        phase: 'close',
+        submittedByStaffMemberId: id,
+        lines: [{ inventoryItemId: id, quantity: 1 }],
+      },
+      { type: 'body', metatype: SubmitStockCountDto },
+    );
+
+  it('is optional, for pages loaded before it existed', async () => {
+    await expect(receive()).resolves.toMatchObject({ phase: 'close' });
+    await expect(receive('2026-12-28')).resolves.toMatchObject({
+      businessDate: '2026-12-28',
+    });
+  });
+
+  it.each(['2026-02-31', '28/12/2026', 5])('refuses %s', async (date) => {
+    await expect(receive(date)).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('The storage amount of a count line', () => {
+  const pipe = new ValidationPipe({
+    transform: true,
+    whitelist: true,
+    forbidNonWhitelisted: true,
+  });
+  const id = '56fe72cc-5c03-466c-bd87-7c5d2d732bbe';
+  const receive = (storageQuarters: unknown) =>
+    pipe.transform(
+      {
+        phase: 'close',
+        submittedByStaffMemberId: id,
+        lines: [{ inventoryItemId: id, quantity: 1, storageQuarters }],
+      },
+      { type: 'body', metatype: SubmitStockCountDto },
+    ) as Promise<SubmitStockCountDto>;
+
+  it.each([0, 11, 400, undefined, null])('accepts %s', async (amount) => {
+    const { lines } = await receive(amount);
+    expect(lines[0]!.storageQuarters).toBe(amount);
+  });
+
+  it.each([-1, 0.25, '4', 2_147_483_648])('refuses %s', async (amount) => {
+    await expect(receive(amount)).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
 describe('Deliveries and wastage', () => {
   it.each<[string | null, object]>([
     [null, { quantity: 1_000_000 }],

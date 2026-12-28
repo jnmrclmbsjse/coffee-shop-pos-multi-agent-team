@@ -228,6 +228,13 @@ export class SubmitStockCountLineDto
   @IsEnum(StockLevel)
   level?: StockLevel;
 
+  // Quarters of a unit, as a whole number: 5 is one and a quarter.
+  @IsOptional()
+  @IsInt({ message: 'storageQuarters must be a whole number of quarters' })
+  @Min(0, { message: 'storageQuarters must be zero or greater' })
+  @Max(2_147_483_647, { message: 'storageQuarters is too large' })
+  storageQuarters?: number | null;
+
   // Same trim-to-null and cap as the session note, so a whitespace-only item
   // note is stored as absent rather than as a blank note.
   @IsOptional()
@@ -241,6 +248,11 @@ export class SubmitStockCountDto implements SubmitStockCountInput {
   @IsOptional()
   @IsUUID()
   clientGeneratedId?: string;
+
+  /** Left out by an older page, which then counts for the open day. */
+  @IsOptional()
+  @IsDateString({ strict: true }, { message: 'businessDate must be a valid date' })
+  businessDate?: string;
 
   @IsIn(['open', 'close'])
   phase!: 'open' | 'close';

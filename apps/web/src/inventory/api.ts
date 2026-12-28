@@ -54,6 +54,8 @@ export class InventoryApiError extends Error {
     readonly savedId?: string,
     /** With LIKELY_REPEAT: the deliveries that are already there. */
     readonly repeats?: StockMovementListItem[],
+    /** With OTHER_DAY_OPEN: the day that is open now. */
+    readonly openBusinessDate?: string,
   ) {
     super(messages[0] ?? 'Inventory request failed');
   }
@@ -74,6 +76,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let reason: string | undefined;
     let savedId: string | undefined;
     let repeats: StockMovementListItem[] | undefined;
+    let openBusinessDate: string | undefined;
     try {
       const body = (await response.json()) as {
         message?: unknown;
@@ -82,6 +85,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         code?: unknown;
         savedId?: unknown;
         repeats?: unknown;
+        openBusinessDate?: unknown;
       };
       if (Array.isArray(body.message)) {
         messages = body.message.filter(
@@ -98,6 +102,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       repeats = Array.isArray(body.repeats)
         ? (body.repeats as StockMovementListItem[])
         : undefined;
+      openBusinessDate =
+        typeof body.openBusinessDate === 'string'
+          ? body.openBusinessDate
+          : undefined;
     } catch {
       // Keep the generic message when the server does not return JSON.
     }
@@ -108,6 +116,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       reason,
       savedId,
       repeats,
+      openBusinessDate,
     );
   }
 

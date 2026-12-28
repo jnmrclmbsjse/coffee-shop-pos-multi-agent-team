@@ -21,6 +21,22 @@ export function isAlreadySaved(error: unknown): error is InventoryApiError {
   );
 }
 
+/** Another business day is open than the one on this page. Nothing was saved. */
+export function isOtherDayOpen(error: unknown): error is InventoryApiError {
+  return (
+    error instanceof InventoryApiError && error.reason === 'OTHER_DAY_OPEN'
+  );
+}
+
+/** This page is newer than the server, which does not know what it sent. */
+export function isServerOlder(error: unknown): boolean {
+  return (
+    error instanceof InventoryApiError &&
+    error.status === 400 &&
+    error.messages.some((message) => /property \S+ should not exist/.test(message))
+  );
+}
+
 /** The server answered and saved nothing. Without an answer, it may have. */
 export function isRefused(error: unknown): boolean {
   return error instanceof InventoryApiError && error.status < 500;
@@ -62,7 +78,11 @@ export function useTypedForDay(dayOnScreen: string | null) {
       ref.current = hasText ? (ref.current ?? dayOnScreen) : null;
     },
     current: () => (ref.current ??= dayOnScreen) ?? undefined,
-    /** After a save, and after the person was told about the new day. */
+    /** The person was told that this day is open, so the entry is now for it. */
+    remember: (openBusinessDate: string | undefined) => {
+      ref.current = openBusinessDate ?? null;
+    },
+    /** After a save. */
     forget: () => {
       ref.current = null;
     },
