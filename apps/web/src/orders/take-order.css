@@ -84,7 +84,14 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 var(--space-5) calc(var(--space-5) + var(--messages-height, 0px));
+  padding: 0 var(--space-5) var(--space-5);
+}
+
+/* So that the last product can be scrolled clear of the messages. */
+.take-order-product-scroll::after {
+  content: "";
+  display: block;
+  height: var(--messages-height);
 }
 
 .take-order-category + .take-order-category {
@@ -695,8 +702,11 @@
   }
 
   .take-order-product-scroll {
-    padding-bottom: var(--space-5);
     overflow: visible;
+  }
+
+  .take-order-product-scroll::after {
+    content: none;
   }
 
   /* Above the Charge row, which stays at the bottom of the screen. */

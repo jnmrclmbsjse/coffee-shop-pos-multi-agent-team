@@ -1379,7 +1379,10 @@ describe('Take Order workspace', () => {
     });
 
     it.each([
-      ['Paid', () => mocks.getOrder.mockResolvedValue({ ...completedOrder() })],
+      ['Paid', () => mocks.getOrder.mockResolvedValue({
+        ...second(),
+        status: OrderStatus.COMPLETED,
+      })],
       ['Gone', () => mocks.getOrder.mockRejectedValue(new OrderCaptureApiError(404, ['No']))],
     ])('Resume_OfAnOrderThatIs%s_ClearsOnlyItsWarning', async (_state, answer) => {
       renderPage();
@@ -1387,9 +1390,9 @@ describe('Take Order workspace', () => {
       await parkTwoUnconfirmed();
       answer();
       await userEvent.click(screen.getByRole('button', { name: 'Parked (2)' }));
-      await userEvent.click(screen.getByRole('button', { name: 'Resume order #12' }));
-      await waitFor(() => expect(screen.queryByText(CHECK_ORDER)).not.toBeInTheDocument());
-      expect(screen.getByText(CHECK_SECOND)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Resume order #13' }));
+      await waitFor(() => expect(screen.queryByText(CHECK_SECOND)).not.toBeInTheDocument());
+      expect(screen.getByText(CHECK_ORDER)).toBeInTheDocument();
     });
 
     it('NewDay_ClearsTheWarningsOfTheOldDay', async () => {
@@ -1397,7 +1400,8 @@ describe('Take Order workspace', () => {
       await screen.findByRole('heading', { name: 'Signature Latte' });
       await parkTwoUnconfirmed();
       changeDay(NEXT_DAY);
-      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('LeavingThePage_IsQuestionedOnlyWhileAChangeIsUnknown', async () => {
