@@ -405,6 +405,12 @@ describe('Restock', () => {
     ]);
   });
 
+  it('leaves the old counts to the owner', async () => {
+    show(result([straws, { ...straws, inventoryItemId: 'old', countedOn: '2026-07-01' }]));
+    await list(/^Buy/);
+    expect(document.body).not.toHaveTextContent(/old count|count again/i);
+  });
+
   it('names an item that was never counted', async () => {
     show(
       result([

@@ -12,7 +12,7 @@ import { formatStockLevel, shopDate } from '../reporting/format';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
-import { formatDateTime, formatDay } from '../ui/format';
+import { formatDateTime, formatDay, formatDayAndMonth } from '../ui/format';
 import { getBuyList, getRestockStatus } from './api';
 import { amountWords, packOf, packWords, type ItemPack } from './delivery-words';
 import {
@@ -20,6 +20,7 @@ import {
   hasTarget,
   isUnknown,
   itemName,
+  OLD_COUNT_WORDS,
   oldCount,
   restockLists,
 } from './restock-lists';
@@ -344,6 +345,7 @@ function RestockLists({
       ? `Nothing to ${what}.`
       : `Nothing to ${what} among the items we can check.`;
   const nothingToBuy = old?.all ? old.words : nothing('buy');
+  const oldRows = old && !old.all ? old.rows : [];
   const link = (id: string, words: string, items: RestockStatusRow[]) => (
     <a href={`#${id}`} onClick={goToList}>
       {words} {items.length}
@@ -357,7 +359,7 @@ function RestockLists({
         count of {formatDateTime(result.selectedCountRecordedAt!)}. Sales,
         deliveries and refills after this count are not included.
       </p>
-      {old && (!old.all || buy.length > 0) && (
+      {old?.all && buy.length > 0 && (
         <p className="restock-old-count">{old.words}</p>
       )}
       <nav
@@ -366,6 +368,7 @@ function RestockLists({
       >
         {!forOwner && link('restock-refill', 'Refill', refill)}
         {link('restock-buy', 'Buy', buy)}
+        {oldRows.length > 0 && link('restock-old', 'Count again', oldRows)}
         {unknown.length > 0 && link('restock-unknown', 'Cannot tell', unknown)}
       </nav>
       {!forOwner && (
@@ -415,6 +418,29 @@ function RestockLists({
           ))}
         </ul>
       </RestockSection>
+      {oldRows.length > 0 && (
+        <RestockSection
+          id="restock-old"
+          title="Count again"
+          description={`${oldRows.length === 1 ? 'This item was' : 'These items were'} ${OLD_COUNT_WORDS}.`}
+          rows={oldRows}
+        >
+          <ul className="restock-list">
+            <li className="restock-reason">
+              <strong>Old count ({oldRows.length}).</strong> Count{' '}
+              {oldRows.length === 1 ? 'this' : 'these'} again:{' '}
+              {oldRows.map((row, index) => (
+                <span key={row.inventoryItemId}>
+                  {itemName(row)} ({formatDayAndMonth(row.countedOn)})
+                  {index < oldRows.length - 1 && (
+                    <span className="restock-reason-comma">, </span>
+                  )}
+                </span>
+              ))}
+            </li>
+          </ul>
+        </RestockSection>
+      )}
       {unknown.length > 0 && (
         <RestockSection
           id="restock-unknown"

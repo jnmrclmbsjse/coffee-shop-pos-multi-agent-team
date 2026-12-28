@@ -559,7 +559,7 @@ describe('the words of each alert', () => {
 
     expect(buyItem(stock([...urgent(7), toBuy('Oats')]))?.lines).toEqual([
       'Urgent: A, B, C, D, E, and 2 more',
-      '1 more to buy',
+      '1 more to buy, not urgent',
     ]);
     expect(buyItem(stock(urgent(2)))?.lines).toEqual(['Urgent: A, B']);
   });
@@ -583,7 +583,7 @@ describe('the words of each alert', () => {
       ).toEqual(['Last stock count: 10 Dec. Count again.', 'Straws']);
     });
 
-    it('counts the items that were left out since, from the oldest day', () => {
+    it('counts the items that were left out since', () => {
       const rows = [
         counted('Oats', '2026-12-26'),
         counted('Tea', '2026-12-20'),
@@ -592,10 +592,10 @@ describe('the words of each alert', () => {
       ];
 
       expect(buyItem(stock(rows), '2026-12-27')?.lines).toEqual([
-        '3 items not counted since 10 Dec',
+        '3 items not counted for 3 days or more',
       ]);
       expect(buyItem(stock(rows.slice(0, 2)), '2026-12-27')?.lines).toEqual([
-        '1 item not counted since 20 Dec',
+        '1 item not counted for 3 days or more',
       ]);
     });
   });
@@ -695,6 +695,30 @@ describe('the words of each alert', () => {
     });
   });
 
+  it('keeps the shortage it opens in sight below many days without a count', () => {
+    const uncounted = ['22', '26', '25', '24', '23'].map((day) =>
+      cupsOn(day, { uncounted: 'DAY' }),
+    );
+
+    expect(
+      cupsItem({
+        days: [...uncounted, cupsOn('21', { items: [gap('Cup', -5)] })],
+      }),
+    ).toEqual({
+      lines: [
+        'Cups were not counted on 5 days, last on 26 Dec',
+        'Cup: 5 short on 21 Dec',
+      ],
+      to: '/reports/daily-inventory?date=2026-12-21',
+      action: 'Open 21 Dec',
+    });
+    expect(cupsItem({ days: uncounted })).toEqual({
+      lines: ['Cups were not counted on 5 days, last on 26 Dec'],
+      to: '/reports/daily-inventory?date=2026-12-26',
+      action: 'Open 26 Dec',
+    });
+  });
+
   it('says when cups were not counted, or cannot be compared', () => {
     expect(
       cupsItem({
@@ -711,8 +735,7 @@ describe('the words of each alert', () => {
         ],
       })?.lines,
     ).toEqual([
-      '25 Dec: cups were not counted',
-      '24 Dec: cups were not counted at closing',
+      'Cups were not counted at closing on 2 days, last on 25 Dec',
       'Lid: 1 short on 26 Dec',
       'Cup: not counted on 26 Dec',
       'Hot cup: half counted on 26 Dec',

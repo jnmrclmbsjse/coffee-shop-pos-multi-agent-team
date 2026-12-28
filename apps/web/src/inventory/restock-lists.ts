@@ -56,13 +56,15 @@ export function restockLists(rows: readonly RestockStatusRow[]) {
 }
 
 const OLD_COUNT_DAYS = 3;
+export const OLD_COUNT_WORDS = `not counted for ${OLD_COUNT_DAYS} days or more`;
+
+type CountedRow = RestockStatusRow & { countedOn: string };
 
 /** Set when the numbers are too old to say that nothing is needed. */
-export interface OldCount {
-  /** The whole count is old, not only some items. */
-  all: boolean;
-  words: string;
-}
+export type OldCount =
+  | { all: true; words: string }
+  /** Only some items, the oldest count first. */
+  | { all: false; rows: CountedRow[] };
 
 /** Calendar days, also when the shop was closed. */
 export function oldCount(
@@ -70,9 +72,15 @@ export function oldCount(
   today: string,
 ): OldCount | null {
   const oldestFine = shiftIsoDate(today, 1 - OLD_COUNT_DAYS);
-  const days = rows.flatMap(({ countedOn }) => countedOn ?? []).sort();
+  const counted = rows
+    .filter((row): row is CountedRow => row.countedOn !== undefined)
+    .sort(
+      (left, right) =>
+        left.countedOn.localeCompare(right.countedOn) ||
+        left.itemName.localeCompare(right.itemName),
+    );
   const newest =
-    days.at(-1) ??
+    counted.at(-1)?.countedOn ??
     (selectedCountRecordedAt && shopDate(new Date(selectedCountRecordedAt)));
   if (newest && newest < oldestFine) {
     return {
@@ -80,13 +88,8 @@ export function oldCount(
       words: `Last stock count: ${formatDayAndMonth(newest)}. Count again.`,
     };
   }
-  const old = days.filter((day) => day < oldestFine);
-  return old.length > 0
-    ? {
-        all: false,
-        words: `${old.length} ${old.length === 1 ? 'item' : 'items'} not counted since ${formatDayAndMonth(old[0]!)}`,
-      }
-    : null;
+  const old = counted.filter(({ countedOn }) => countedOn < oldestFine);
+  return old.length > 0 ? { all: false, rows: old } : null;
 }
 
 /** A server from before the two lists would make every item look enough. */

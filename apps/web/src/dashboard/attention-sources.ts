@@ -10,7 +10,12 @@ import {
   type SalaryAlert,
 } from '@coffee-shop/shared';
 import { getBuyList } from '../inventory/api';
-import { itemName, oldCount, restockLists } from '../inventory/restock-lists';
+import {
+  itemName,
+  OLD_COUNT_WORDS,
+  oldCount,
+  restockLists,
+} from '../inventory/restock-lists';
 import { shopDate } from '../reporting/format';
 import { formatDayAndMonth, formatMoney } from '../ui/format';
 import {
@@ -82,7 +87,7 @@ const itemCount = (count: number) =>
   count === 1 ? '1 item' : `${count} items`;
 
 function cupLines(day: CupsAlertDay) {
-  const { businessDate, uncounted, withoutNumber } = day;
+  const { businessDate, withoutNumber } = day;
   const date = formatDayAndMonth(businessDate);
   const line = (order: number, words: string, difference = 0) => ({
     businessDate,
@@ -101,10 +106,6 @@ function cupLines(day: CupsAlertDay) {
     const when = phase === 'open' ? `at opening on ${date}` : `on ${date}`;
     return line(order, `${item}: ${difference} ${direction} ${when}`, difference);
   });
-  if (uncounted) {
-    const when = uncounted === 'CLOSING' ? ' at closing' : '';
-    lines.push(line(0, `${date}: cups were not counted${when}`));
-  }
   if (withoutNumber > 0) {
     lines.push(
       line(4, `${date}: ${itemCount(withoutNumber)} cannot be checked yet`),
@@ -113,19 +114,38 @@ function cupLines(day: CupsAlertDay) {
   return lines;
 }
 
+/** One line for all days without a count, so that they never hide a shortage. */
+function uncountedLines(days: CupsAlertDay[]) {
+  const uncounted = days
+    .filter((day) => day.uncounted)
+    .sort((left, right) => right.businessDate.localeCompare(left.businessDate));
+  const [last] = uncounted;
+  if (!last) return [];
+  const { businessDate } = last;
+  const date = formatDayAndMonth(businessDate);
+  // A day without any count has no closing count either.
+  const when = uncounted.some((day) => day.uncounted === 'CLOSING')
+    ? ' at closing'
+    : '';
+  const words =
+    uncounted.length === 1
+      ? `${date}: cups were not counted${when}`
+      : `Cups were not counted${when} on ${uncounted.length} days, last on ${date}`;
+  return [{ businessDate, order: 0, difference: 0, words }];
+}
+
 /**
  * Days without a count first, then the largest shortage. The link opens the day
- * of the first gap: the report of a day without a count has none to show.
+ * of the first gap: the report of a day without a count has none to show. That
+ * gap is always one of the first two lines.
  */
 export function cupsItem({ days }: CupsAlert): AttentionItem | null {
-  const lines = days
-    .flatMap(cupLines)
-    .sort(
-      (left, right) =>
-        left.order - right.order ||
-        right.difference - left.difference ||
-        right.businessDate.localeCompare(left.businessDate),
-    );
+  const lines = [...uncountedLines(days), ...days.flatMap(cupLines)].sort(
+    (left, right) =>
+      left.order - right.order ||
+      right.difference - left.difference ||
+      right.businessDate.localeCompare(left.businessDate),
+  );
   const [first] = lines;
   if (!first) return null;
   const { businessDate } = lines.find(({ difference }) => difference) ?? first;
@@ -147,7 +167,7 @@ function buyLines(rows: RestockStatusRow[]): string[] {
   const named = (items: RestockStatusRow[], room: number) => {
     const names = items.slice(0, room).map(itemName);
     const more = items.length - names.length;
-    if (names.length === 0) return more > 0 ? `${more} more to buy` : '';
+    if (names.length === 0) return more > 0 ? `${more} more to buy, not urgent` : '';
     return [...names, ...(more > 0 ? [`and ${more} more`] : [])].join(', ');
   };
   const urgentNames = named(urgent, MAX_BUY_NAMES);
@@ -167,8 +187,11 @@ export function buyItem(
   }
   const { buy, unknown } = restockLists(result.rows);
   const old = oldCount(result, today);
+  const oldWords =
+    old &&
+    (old.all ? old.words : `${itemCount(old.rows.length)} ${OLD_COUNT_WORDS}`);
   const lines = [
-    ...(old ? [old.words] : []),
+    ...(oldWords ? [oldWords] : []),
     ...buyLines(buy),
     ...(unknown.length > 0
       ? [`Cannot tell yet for ${itemCount(unknown.length)}`]

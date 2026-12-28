@@ -4,7 +4,7 @@ import type { CupsAlertDay, StockGapsReport } from '@coffee-shop/shared';
  * What the owner should see of one closed day, from its saved gaps. Null when
  * there is nothing. `comparedIds` are the cups and lids that the closing of this
  * day compared. An item compared since then gets no line for this day. A shop
- * that compares none any more is not told that a day has no count.
+ * that compares none any more is not told that a day or an item has no count.
  *
  * An item that only the opening count skipped is left out: the closing count
  * then compares with the last full count before it, so nothing is lost.
@@ -37,6 +37,7 @@ export function cupsDay(
       .map((row) => ({ ...row, phase: 'open' as const })),
     ...(uncounted ? [] : closing)
       .filter(({ state, gapQty }) => state !== 'COUNTED' || gapQty)
+      .filter((row) => comparesNow || isCounted(row))
       .map((row) => ({ ...row, phase: 'close' as const })),
   ].map(({ itemName, size, phase, state, gapQty }) => ({
     itemName,

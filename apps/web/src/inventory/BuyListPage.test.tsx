@@ -187,22 +187,46 @@ describe('Buy list', () => {
     expect(buy).not.toHaveTextContent('Nothing to buy');
   });
 
-  it('says that some items are old, also with something to buy', async () => {
+  it('names each item with an old count and its day, the oldest first', async () => {
     reply(
       answer([
         row('Straws', {
           buy: { quantity: 2, unit: 'PACK', status: 'LOW' },
           buyReason: 'BELOW_TARGET',
         }),
-        row('Oats', { status: 'ENOUGH', countedOn: '2026-07-10' }),
+        row('Milk', { status: 'ENOUGH', countedOn: '2026-07-28' }),
+        row('Honey', { status: 'ENOUGH', countedOn: '2026-07-10' }),
+        row('Tea', { parLevel: null, countedOn: '2026-07-20' }),
+        row('Oats', { status: 'ENOUGH', countedOn: '2026-07-29' }),
       ]),
     );
     open();
 
-    await section(/^Buy/);
-    expect(
-      screen.getByText('1 item not counted since 10 Jul'),
-    ).toBeInTheDocument();
+    const again = await section(/^Count again/);
+    expect(within(again).getByRole('listitem')).toHaveTextContent(
+      /^Old count \(3\)\. Count these again: Honey \(10 Jul\), Tea \(20 Jul\), Milk \(28 Jul\)$/,
+    );
+    expect(screen.getByRole('link', { name: 'Count again 3' })).toHaveAttribute(
+      'href',
+      '#restock-old',
+    );
+  });
+
+  it('uses the words for one item with an old count', async () => {
+    reply(
+      answer([
+        row('Oats', { status: 'ENOUGH' }),
+        row('Honey', { status: 'ENOUGH', countedOn: '2026-07-10' }),
+      ]),
+    );
+    open();
+
+    expect(await section(/^Count again/)).toHaveTextContent(
+      'Old count (1). Count this again: Honey (10 Jul)',
+    );
+    expect(await section(/^Buy/)).toHaveTextContent(
+      'Nothing to buy among the items we can check.',
+    );
   });
 
   it('says when nothing was counted yet', async () => {

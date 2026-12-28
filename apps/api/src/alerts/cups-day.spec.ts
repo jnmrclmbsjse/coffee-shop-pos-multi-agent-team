@@ -126,6 +126,13 @@ describe('the cups and lids of one day', () => {
 
   it('asks for no count in a shop that compares no cups any more', () => {
     expect(cupsDay(report(), COMPARED, false)).toBeNull();
+    expect(
+      cupsDay(
+        report(count('close', row('Cup', skipped), row('Lid', skipped))),
+        COMPARED,
+        false,
+      ),
+    ).toBeNull();
   });
 
   it('counts the items without an expected number, never as clear', () => {
