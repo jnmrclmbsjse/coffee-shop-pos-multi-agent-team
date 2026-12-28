@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -20,6 +21,8 @@ interface MaybePaidOrders {
   /** The payment is known now. */
   clear: (clientGeneratedId: string) => void;
   isUnknown: (clientGeneratedId: string) => boolean;
+  /** False once this warning ended or a newer one took its place. */
+  isCurrent: (order: Order) => boolean;
   labelFor: (order: Order) => string;
   messageFor: (order: Order) => string;
 }
@@ -40,6 +43,8 @@ export function useMaybePaidOrders(): MaybePaidOrders {
  */
 export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
   const [entries, setEntries] = useState<{ order: Order; isDismissed: boolean }[]>([]);
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
   const [businessDates, setBusinessDates] = useState<Record<string, string>>({});
   const [attempt, setAttempt] = useState(0);
 
@@ -62,7 +67,8 @@ export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
       ...current.filter(
         (entry) => entry.order.clientGeneratedId !== order.clientGeneratedId,
       ),
-      { order, isDismissed: false },
+      // A copy, so that each warning can be told from an earlier one.
+      { order: { ...order }, isDismissed: false },
     ]);
   }, []);
   const orders = entries
@@ -101,6 +107,10 @@ export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
 
   const isUnknown = (clientGeneratedId: string) =>
     entries.some(({ order }) => order.clientGeneratedId === clientGeneratedId);
+  const isCurrent = useCallback(
+    (warned: Order) => entriesRef.current.some(({ order }) => order === warned),
+    [],
+  );
   const labelFor = (order: Order) => {
     const date = businessDates[order.tradingDayId];
     return `Order #${order.dayOrderNumber}${date ? ` of ${formatDay(date)}` : ''}`;
@@ -110,7 +120,16 @@ export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
 
   return (
     <MaybePaidOrdersContext.Provider
-      value={{ orders, warn, dismiss, clear, isUnknown, labelFor, messageFor }}
+      value={{
+        orders,
+        warn,
+        dismiss,
+        clear,
+        isUnknown,
+        isCurrent,
+        labelFor,
+        messageFor,
+      }}
     >
       {children}
     </MaybePaidOrdersContext.Provider>

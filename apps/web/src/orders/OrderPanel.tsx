@@ -55,6 +55,7 @@ export function OrderPanel({
   order,
   isVoid,
   dayIsClosed,
+  isChecking,
   busy,
   isAdding,
   headingRef,
@@ -77,6 +78,8 @@ export function OrderPanel({
   isVoid: boolean;
   /** The order can then be parked, but not changed or charged. */
   dayIsClosed: boolean;
+  /** The answer replaces the order, so nothing can change until it is here. */
+  isChecking: boolean;
   busy: boolean;
   /** The first item is still being saved. */
   isAdding: boolean;
@@ -97,7 +100,7 @@ export function OrderPanel({
   onStartNew: () => void;
 }) {
   const completed = order?.status === OrderStatus.COMPLETED;
-  const locked = completed || dayIsClosed;
+  const locked = completed || dayIsClosed || isChecking;
   const lines = order?.lines ?? [];
   const linesRef = useShowChangedLine(order);
   const addingIsSlow = useIsSlow(isAdding);
