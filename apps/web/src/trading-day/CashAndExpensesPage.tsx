@@ -174,7 +174,11 @@ function dayTypeLabel(day: CurrentOpenBusinessDay): string {
   return day.dayType === 'PEAK' ? 'Peak day' : 'Normal day';
 }
 
-function serverFieldErrors(messages: string[]): FieldErrors {
+function serverFieldErrors({
+  messages,
+  reason,
+}: TradingDayApiError): FieldErrors {
+  if (reason === 'AMOUNT_TOO_LARGE') return { amount: messages.join(' ') };
   const errors: FieldErrors = {};
   for (const message of messages) {
     if (message.startsWith('The amount')) {
@@ -1068,7 +1072,7 @@ export function CashAndExpensesPage() {
         setIsUnconfirmed(false);
         correctionSaveId.renew();
       }
-      const mappedErrors = serverFieldErrors(error.messages);
+      const mappedErrors = serverFieldErrors(error);
       if (error.status === 400 && Object.keys(mappedErrors).length > 0) {
         amendmentErrorFocus.current = mappedErrors;
         setAmendmentReview(null);
@@ -1194,8 +1198,8 @@ export function CashAndExpensesPage() {
         entrySaveId.renew();
       }
       if (isOtherDayRefusal(error, entryDay)) return;
-      const mappedErrors = serverFieldErrors(error.messages);
-      if (error.reason) {
+      const mappedErrors = serverFieldErrors(error);
+      if (error.reason && !mappedErrors.amount) {
         setFormMessage(error.messages.join(' '));
       } else if (Object.keys(mappedErrors).length > 0) {
         setFieldErrors(mappedErrors);

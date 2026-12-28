@@ -241,6 +241,26 @@ describe('ExpenseEntryForm', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('says only that the day is full when that is the answer to the second try', async () => {
+    const message =
+      'Not saved. The money out of the drawer on one day can be at most ₱10,000,000.00.';
+    saves = [
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+      () => reply(409, { message, reason: 'DAY_TOTAL_TOO_LARGE' }),
+    ];
+    await open();
+    await choose('Ice');
+    await user.type(amount(), '500');
+    await save();
+    expect(await screen.findByText(/could not confirm/)).toBeVisible();
+    await save();
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.queryByText(/could not confirm/)).not.toBeInTheDocument();
+    expect(amount()).toHaveValue('500');
+  });
+
   it('names the category on the save button', async () => {
     await open();
     expect(screen.getByRole('button', { name: 'Save expense' })).toBeVisible();

@@ -360,6 +360,21 @@ describe('GcashSwapForm', () => {
     expect(isBusy()).toBe(false);
   });
 
+  it('says only that the day is full when that is the answer to the second try', async () => {
+    const message =
+      'Not saved. The money out of the drawer on one day can be at most ₱10,000,000.00.';
+    saves = [lost, () => reply(409, { message, reason: 'DAY_TOTAL_TOO_LARGE' })];
+    open();
+    await choose(cash);
+    await user.type(amount(), '500');
+    await save();
+    expect(await screen.findByText(/could not confirm/)).toBeVisible();
+    await save();
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.queryByText(/could not confirm/)).not.toBeInTheDocument();
+    expect(isBusy()).toBe(false);
+  });
+
   it('shows the refusal of the server, or tells that the day was closed', async () => {
     saves = [
       refuse('GCASH_PURPOSE_NOT_ALLOWED'),
