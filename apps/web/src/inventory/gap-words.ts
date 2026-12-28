@@ -1,4 +1,4 @@
-import { StockGapReason } from '@coffee-shop/shared';
+import { StockGapReason, type StockCountPhase } from '@coffee-shop/shared';
 import { amountWords } from './delivery-words';
 
 export const GAP_REASON_LABELS: Record<StockGapReason, string> = {
@@ -13,6 +13,27 @@ export const GAP_REASON_LABELS: Record<StockGapReason, string> = {
   [StockGapReason.UNKNOWN]: 'I do not know',
   [StockGapReason.OTHER]: 'Other',
 };
+
+export const NUMBER_NOT_LOADED = 'Not asked. The number did not load.';
+
+/** The button that opens the reasons of an item. */
+export const cupGapId = (phase: StockCountPhase, itemId: string) =>
+  `${phase}-${itemId}-gap`;
+
+export const cupGapWordsId = (phase: StockCountPhase, itemId: string) =>
+  `${cupGapId(phase, itemId)}-words`;
+
+const SHOP_TIME = new Intl.DateTimeFormat('en-AU', {
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+  timeZone: 'Asia/Manila',
+});
+
+/** `6:02 pm` in shop time. */
+export function timeWords(timestamp: string): string {
+  return SHOP_TIME.format(new Date(timestamp)).replace(/\s/g, ' ');
+}
 
 const WHOLE_NUMBER = new Intl.NumberFormat('en-PH');
 

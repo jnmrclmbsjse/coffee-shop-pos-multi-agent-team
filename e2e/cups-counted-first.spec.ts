@@ -17,9 +17,11 @@ import {
  */
 
 const STAFF_USERNAME = process.env.E2E_STAFF_USERNAME ?? 'staff';
-const STAFF_PASSWORD = process.env.E2E_STAFF_PASSWORD ?? 'replace-before-seeding';
+const STAFF_PASSWORD =
+  process.env.E2E_STAFF_PASSWORD ?? 'replace-before-seeding';
 const ADMIN_USERNAME = process.env.E2E_ADMIN_USERNAME ?? 'admin';
-const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'replace-before-seeding';
+const ADMIN_PASSWORD =
+  process.env.E2E_ADMIN_PASSWORD ?? 'replace-before-seeding';
 
 const TAG = `cups-${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
 const DAY = '2027-07-01';
@@ -66,19 +68,19 @@ async function post(page: Page, url: string, data: unknown) {
   return (await response.json()) as Record<string, unknown>;
 }
 
-/** 130 cups and lids in the morning, then one order: 128 are expected. */
-async function countInTheMorningAndSell(page: Page, api: string) {
+/** Cups and lids in the morning, then one order that takes two of each. */
+async function countInTheMorningAndSell(page: Page, api: string, counter = 30) {
   await post(page, `${api}/inventory/counts`, {
     clientGeneratedId: randomUUID(),
     phase: 'open',
     submittedByStaffMemberId: staff.id,
     lines: [catalog.items.cup!, catalog.items.lid!].map(({ id }) => ({
       inventoryItemId: id,
-      quantity: 30,
+      quantity: counter,
       storageQuarters: 400,
     })),
   });
-  // Two drinks in one: this order takes two cups and two lids.
+  // Two drinks in one.
   const variant = Object.values(catalog.products).find(({ name }) =>
     name.startsWith('QA Buy One Take One'),
   )!.variants.regular!;
@@ -140,14 +142,13 @@ test('the expected number comes only after both answers, and the gap reaches the
   await page.getByRole('button', { name: '1. Counter', exact: true }).click();
   await page.getByLabel(`Quantity for ${cup.name}`).fill('26');
   await expect(row).toContainText('2 pieces short');
+  await row.getByRole('button', { name: /^Choose a reason/ }).click();
   await row.getByText('Cracked or damaged').click();
   await page.locator('#close-submitted-by').selectOption(staff.id);
   await page.getByRole('button', { name: 'Submit closing count' }).click();
   await page.getByRole('button', { name: 'Submit anyway' }).click();
   await expect(page.getByText('Count submitted')).toBeVisible();
-  await expect(
-    page.getByText('Reason: Cracked or damaged'),
-  ).toBeVisible();
+  await expect(page.getByText('Reason: Cracked or damaged')).toBeVisible();
 
   const gapsUrl = `${api}/inventory/gaps?businessDate=${DAY}`;
   expect((await page.request.get(gapsUrl)).status()).toBe(403);
@@ -172,6 +173,17 @@ test('the expected number comes only after both answers, and the gap reaches the
     reason: 'DAMAGED',
     firstQty: 127,
   });
+  // On the page of the daily inventory report.
+  await owner.goto('/reports/daily-inventory');
+  await owner.getByLabel('Business date').fill(DAY);
+  const gaps = owner.getByRole('table', { name: /^Closing count by/ });
+  await expect(gaps.getByRole('row', { name: cup.name })).toContainText(
+    /First count: 127 at \d+:\d\d [ap]m\. Changed to 126 after the expected number was shown\./,
+  );
+  await expect(
+    gaps.getByRole('row', { name: catalog.items.lid!.name }),
+  ).toContainText('Not counted');
+
   // Skipped, and not zero.
   expect(rowOf(catalog.items.lid!)).toMatchObject({
     state: 'NOT_COUNTED',
@@ -180,6 +192,64 @@ test('the expected number comes only after both answers, and the gap reaches the
   });
   await owner.context().close();
 });
+
+for (const [width, height] of [
+  [1180, 734],
+  [820, 1094],
+] as const) {
+  for (const loading of ['at once', 'after a delay', 'never'] as const) {
+    test(`the next row stays where it is, ${width} wide, number loads ${loading}`, async ({
+      page,
+      baseURL,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await signInAsStaff(page);
+      await countInTheMorningAndSell(page, apiOrigin(baseURL));
+      await page.route(
+        '**/inventory/counts/expected-amounts',
+        async (route) => {
+          if (loading === 'never') return route.abort();
+          if (loading === 'after a delay') await page.waitForTimeout(700);
+          return route.continue();
+        },
+      );
+      await page.goto('/pos/closing');
+      const names = [catalog.items.cup!.name, catalog.items.lid!.name];
+      for (const name of names) {
+        await page.getByLabel(`Quantity for ${name}`).fill('26');
+      }
+      await page
+        .getByRole('button', { name: '2. Storage', exact: true })
+        .click();
+      // Safari on the iPad does not hold the page still by itself.
+      await page.addStyleTag({
+        content: '* { overflow-anchor: none !important; }',
+      });
+
+      const rows = page.locator('.staff-count-row');
+      for (const name of names) {
+        const row = rows.filter({ hasText: name });
+        const index = (await rows.allInnerTexts()).findIndex((text) =>
+          text.includes(name),
+        );
+        const next = rows.nth(index + 1);
+        const still = row.getByRole('button', { name: /^Still 100/ });
+        await still.scrollIntoViewIfNeeded();
+        const before = (await next.boundingBox())!;
+        await still.click();
+        if (loading === 'after a delay') {
+          await expect(row).toContainText('Checking…');
+          expect(await next.boundingBox()).toEqual(before);
+        }
+        await expect(row).toContainText(
+          loading === 'never' ? 'not load' : '126 counted · 128 expected',
+        );
+        expect(await next.boundingBox()).toEqual(before);
+        await expect(row.getByRole('radio')).toHaveCount(0);
+      }
+    });
+  }
+}
 
 test('staff can submit when the expected number cannot be loaded', async ({
   page,
@@ -197,12 +267,194 @@ test('staff can submit when the expected number cannot be loaded', async ({
   await page.getByLabel(`Storage for ${cup.name}`).fill('100');
   await page.keyboard.press('Tab');
   await expect(
-    page.getByText('The expected number could not be loaded.'),
+    page
+      .locator('.cup-list-note')
+      .getByText('Expected numbers did not load. Keep counting'),
   ).toBeVisible();
   await page.locator('#close-submitted-by').selectOption(staff.id);
   await page.getByRole('button', { name: 'Submit closing count' }).click();
   await page.getByRole('button', { name: 'Submit anyway' }).click();
   await expect(page.getByText('Count submitted')).toBeVisible();
-  // The saved count has the number, and still no reason.
-  await expect(page.getByText('No reason given')).toBeVisible();
+  // The saved count has the number, but nobody asked for a reason.
+  await expect(
+    page.getByText('Not asked. The number did not load.'),
+  ).toBeVisible();
+});
+
+test('no answer for staff has the expected number before the count, Close Day included', async ({
+  page,
+  baseURL,
+}) => {
+  const api = apiOrigin(baseURL);
+  await signInAsStaff(page);
+  // 3,030 + 100 less 2: a number that nothing else has.
+  await countInTheMorningAndSell(page, api, 3030);
+  const { currentOpenBusinessDayId } = (await (
+    await page.request.get(`${api}/trading-day`)
+  ).json()) as { currentOpenBusinessDayId: string };
+
+  // Every route that staff can read, as in route-access.spec.ts.
+  const expectNowhere = async (amount: RegExp, dayId: string) => {
+    for (const path of [
+      '/auth/session',
+      '/catalog/categories',
+      '/catalog/products',
+      '/inventory/counts/closing-sheet',
+      '/inventory/counts/opening-sheet',
+      '/inventory/counts/staff',
+      '/inventory/movements',
+      '/inventory/restock',
+      '/orders/parked',
+      `/reporting/staff-order-ledger/${dayId}`,
+      '/staff/selectable',
+      '/trading-day',
+      '/trading-day/current',
+      '/trading-day/current/cash-movements',
+      '/trading-day/current/closing-summary',
+      '/trading-day/latest-closing',
+    ]) {
+      const response = await page.request.get(`${api}${path}`);
+      expect(response.ok(), path).toBe(true);
+      expect(await response.text(), path).not.toMatch(amount);
+    }
+  };
+  await expectNowhere(/\b3128\b/, currentOpenBusinessDayId);
+
+  const cup = catalog.items.cup!;
+  const row = page
+    .locator('.staff-packaging-table tbody tr')
+    .filter({ hasText: cup.name });
+  await page.goto('/pos/close');
+  await expect(row.locator('td')).toHaveText([
+    '— shown after the count',
+    '— no closing count',
+    '— needs closing count',
+  ]);
+
+  const count = (lines: object[]) =>
+    post(page, `${api}/inventory/counts`, {
+      clientGeneratedId: randomUUID(),
+      phase: 'close',
+      submittedByStaffMemberId: staff.id,
+      lines,
+    });
+  // The cup is skipped in a saved count, then counted.
+  await count([
+    { inventoryItemId: catalog.items.lid!.id, quantity: 1, storageQuarters: 4 },
+  ]);
+  await page.reload();
+  await expect(row.locator('td')).toHaveText([
+    '— shown after the count',
+    '— not in count',
+    '— needs closing count',
+  ]);
+  await count([
+    { inventoryItemId: cup.id, quantity: 3027, storageQuarters: 400 },
+  ]);
+  await page.reload();
+  await expect(row.locator('td')).toHaveText(['3,128', '3,127', '▾ Short 1']);
+
+  // The next opening count starts from last night's 3,127.
+  const closed = await post(page, `${api}/trading-day/close`, {
+    clientGeneratedId: randomUUID(),
+    actualCashCents: 100_000,
+    closedByStaffMemberId: staff.id,
+  });
+  expect(JSON.stringify(closed)).not.toMatch(/\b312[78]\b/);
+  await page.reload();
+  await expect(
+    page.getByRole('heading', { name: 'Last closed day' }),
+  ).toBeVisible();
+  await expect(row.locator('td')).toHaveText(['Short 1']);
+  await post(page, `${api}/trading-day/open`, {
+    businessDate: '2027-07-02',
+    dayType: 'NORMAL',
+    openingFloatCents: 100_000,
+    openedByStaffMemberId: staff.id,
+  });
+  const next = (await (
+    await page.request.get(`${api}/trading-day`)
+  ).json()) as {
+    currentOpenBusinessDayId: string;
+  };
+  expect(next.currentOpenBusinessDayId).not.toBe(currentOpenBusinessDayId);
+  await expectNowhere(/\b312[78]\b/, next.currentOpenBusinessDayId);
+});
+
+test('"Go back" shows the item name, and the words box, below the steps', async ({
+  page,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 1180, height: 734 });
+  await signInAsStaff(page);
+  await countInTheMorningAndSell(page, apiOrigin(baseURL));
+  // Items that other specs left would need a count too.
+  const own = new Set(Object.values(catalog.items).map(({ id }) => id));
+  await page.route('**/inventory/counts/closing-sheet', async (route) => {
+    const response = await route.fetch();
+    const sheet = (await response.json()) as { items: { id: string }[] };
+    await route.fulfill({
+      response,
+      json: { ...sheet, items: sheet.items.filter(({ id }) => own.has(id)) },
+    });
+  });
+  await page.goto('/pos/closing');
+  const cup = catalog.items.cup!;
+  // Everything is counted, so only the reasons are left.
+  await expect(page.locator('.staff-quantity-input').first()).toBeVisible();
+  for (const box of await page.locator('.staff-quantity-input').all()) {
+    await box.fill('26');
+  }
+  await page.getByRole('button', { name: '2. Storage', exact: true }).click();
+  for (const still of await page
+    .getByRole('button', { name: /^Still / })
+    .all()) {
+    await still.click();
+  }
+  for (const box of await page.locator('.staff-quantity-input').all()) {
+    if ((await box.inputValue()) === '') await box.fill('0');
+  }
+  await page.locator('#close-submitted-by').selectOption(staff.id);
+  const isBelowSteps = (selector: string) =>
+    page.evaluate((target) => {
+      const steps = document.querySelector('.staff-count-steps')!;
+      const element = document.querySelector(target)!;
+      const { top, bottom } = element.getBoundingClientRect();
+      return (
+        top >= steps.getBoundingClientRect().bottom &&
+        bottom <= window.innerHeight
+      );
+    }, selector);
+  const submit = page.getByRole('button', { name: 'Submit closing count' });
+
+  await submit.click();
+  await page
+    .getByRole('button', { name: 'Go back and choose a reason' })
+    .click();
+  await expect(page.locator(':focus')).toHaveText('Choose a reason');
+  await expect
+    .poll(() =>
+      isBelowSteps('.staff-count-row:has(:focus) .staff-count-item-name'),
+    )
+    .toBe(true);
+
+  // "Other" for the cup, a finished reason for the lid.
+  for (const [name, reason] of [
+    [catalog.items.lid!.name, 'I do not know'],
+    [cup.name, 'Other'],
+  ] as const) {
+    const row = page.locator('.staff-count-row').filter({ hasText: name });
+    await row.getByRole('button', { name: /^Choose a reason/ }).click();
+    if (reason === 'Other') {
+      await row.getByRole('button', { name: 'More…' }).click();
+    }
+    await row.getByText(reason, { exact: true }).click();
+    await row.getByRole('button', { name: /^Done/ }).click();
+  }
+  await submit.click();
+  await page
+    .getByRole('button', { name: 'Go back and write a few words' })
+    .click();
+  await expect(page.locator(':focus')).toHaveAttribute('id', /-words$/);
+  await expect.poll(() => isBelowSteps(':focus')).toBe(true);
 });

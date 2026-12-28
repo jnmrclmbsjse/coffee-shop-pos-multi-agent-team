@@ -25,11 +25,29 @@ count says nothing. So the number has to come after the count.
 - Only items that are compared with sales have an expected number. It is the one
   calculation of the cup check, `PackagingReconciliationService`.
 - The opening count works the same way. Once a count is saved, a request for that
-  count uses its cut-off time. So asking about the opening count in the evening
-  does not give the number for the evening.
+  count uses its cut-off time. So asking about a saved opening count in the
+  evening does not give the number for the evening. Without a saved opening
+  count it does. The owner sees that (see "The first answers are kept").
+- An item that is not compared any more gets no number. The other items of the
+  request still get theirs.
 - Last night's total of a cup or lid is not on the opening sheet any more,
   because it is close to the expected number. The last storage number stays: ADR
   0030 allows one tap to repeat it.
+
+### The Close Day screen
+
+- For a cup or lid that is not counted yet, the answer of `GET
+  /trading-day/current/closing-summary` has no expected number, and none of the
+  figures it is made of. It says `expectedAfterCount`, and the page shows "shown
+  after the count". This includes an item that a saved count skipped, or counted
+  in one place only.
+- "No opening count" stays for an item that has no expected number at all.
+- On a day that still compares the counter only (ADR 0030), the counter is the
+  whole count.
+- The last closed day (`GET /trading-day/latest-closing`, and the answer of `POST
+  /trading-day/close`) gives staff only the difference: "Short 2", "No
+  difference". Last night's total is nearly the next opening number.
+- What closing the day saves, the owner's report and the cash do not change.
 
 ### The first answers are kept
 
@@ -37,22 +55,43 @@ count says nothing. So the number has to come after the count.
   `shown_expected_amounts`: one row for each day, count (opening or closing) and
   item. The first one stays. A reload, "Start again", another device or a direct
   request does not replace it.
-- Nothing is kept when there was no number to show.
+- Nothing is kept when there was no number to show, or when the saved count
+  already shows the number of that item: a later guess is not a first count.
+- When staff saw a number and nobody saved that count, the owner's report says so
+  with the time: "Opening number seen 6:02 pm, no opening count saved".
 - The saved count line copies that first total (`first_total_quantity`). The
-  owner sees it when it is different from the saved count. Staff can change a
-  count at any time: a second look is often right.
+  owner sees it, with its time, when it is different from the saved count. Staff
+  can change a count at any time: a second look is often right.
+
+### The count screen does not move
+
+- Each cup or lid has one line of a fixed height from the start. It says what is
+  missing, then "Checking…", then the difference. When a number arrives late, the
+  next row stays under the finger of the person who counts.
+- The reasons open only after a tap on "Choose a reason". A chosen reason can be
+  removed.
+- One message above the list says that numbers did not load, or that there are
+  none yet. Its room is always there.
 
 ### What the count line keeps
 
 - `expected_quantity`: worked out again while saving. When a sale or a delivery
   moved it during the count, the saved gap uses the new number, and the page says
   so after saving. The browser's number is never used.
+- Working it out has a limit of 1.5 seconds, because tills wait for the same day
+  row. When it fails or takes longer, the count is saved in a second transaction
+  with the same client id, without its number and reasons. A correction then keeps
+  the numbers of the count that it corrects.
 - `gap_reason` and `gap_reason_notes`. The reasons are a fixed list, and a reason
   must fit "short" or "over". "Other" needs a few words.
 - The gap itself is not stored. It is counted minus expected.
 - Any difference asks for a reason. **Saving is always allowed**, also without a
   reason, and also when the number could not be loaded. The window before saving
-  lists the gaps without a reason.
+  lists the differences without a reason.
+- When the number did not reach staff, the screen and the owner's table say "Not
+  asked. The number did not load.", never "No reason given". A kept first answer
+  shows that the number was shown. An answer that arrived after staff had already
+  submitted counts as shown.
 - A reason that does not fit the final gap is left out, and the count is saved.
 - A half counted item has no gap and no reason. Staff do not get its number.
 
@@ -64,7 +103,7 @@ count says nothing. So the number has to come after the count.
   count shows the number.
 - When the gap stays the same, the reason stays. When it changes, the reason is
   removed and the page asks again.
-- A reason can be added alone, without counting again.
+- A reason can be added or removed alone, without counting again.
 
 ### Saving once
 
@@ -91,10 +130,8 @@ count says nothing. So the number has to come after the count.
 - The first value does not say who typed it, because the shop shares one login
   on the counter device. It also does not show intent: a typing mistake looks the same.
 - The number can still be worked out from the sales and the last count.
-- The close screen (`/pos/close`) shows the expected cups at any time, also
-  before the closing count. Its answer, `GET
-  /trading-day/current/closing-summary`, has the number too. This decision does
-  not change that screen. Until it does, the number can be read there first.
+- Staff see the figures of the closing count that they saved themselves, until the
+  day is closed. A person who remembers them knows nearly the next opening number.
 
 ## Consequences
 
@@ -102,7 +139,8 @@ count says nothing. So the number has to come after the count.
   and without a reason. Older counts have neither, and the table says "Not
   asked".
 - An older server does not know the new request. The page then says that the
-  number could not be loaded, and staff can submit.
+  numbers did not load, and staff can submit. When it refuses the reasons, the
+  page sends the count once more without them and says so.
 - An older app version leaves the reasons out of a correction. The reason stays
   when the gap stays.
 - The database only gets new columns, one type and one table.

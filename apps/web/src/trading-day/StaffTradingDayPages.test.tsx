@@ -119,8 +119,8 @@ function latestClosing(
         dayClosingId: 'closing-id',
         inventoryItemId: 'cup-id',
         itemNameSnapshot: '16 oz Cup',
-        expectedQty: 12,
-        actualQty: 11,
+        expectedQty: null,
+        actualQty: null,
         varianceQty: -1,
       },
     ],
@@ -380,6 +380,45 @@ describe('staff business-day pages', () => {
     expect(link).toHaveAttribute('href', '/pos/closing');
     expect(screen.getByText('— no closing count')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close day' })).toBeEnabled();
+  });
+
+  it('says that the expected cups are shown after the count', async () => {
+    fetchMock.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/trading-day/current/closing-summary') {
+        return response(
+          200,
+          closingSummary({
+            packaging: [
+              {
+                inventoryItemId: 'cup-id',
+                itemName: '16 oz Cup',
+                expectedQty: null,
+                actualQty: null,
+                varianceQty: null,
+                expectedAfterCount: true,
+              },
+            ],
+          }),
+        );
+      }
+      if (path === '/inventory/counts/staff') return response(200, activeStaff);
+      return response(500);
+    });
+
+    renderClosePage();
+
+    const row = (await screen.findByRole('rowheader', { name: '16 oz Cup' }))
+      .closest('tr')!;
+    expect(
+      within(row)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual([
+      '— shown after the count',
+      '— not in count',
+      '— needs closing count',
+    ]);
   });
 
   it('distinguishes unknown packaging quantities from a genuine zero', async () => {
@@ -980,17 +1019,26 @@ describe('staff business-day pages', () => {
     ]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
-    expect(screen.getByRole('rowheader', { name: '16 oz Cup' })).toBeInTheDocument();
+    const row = screen.getByRole('row', { name: /16 oz Cup/ });
+    expect(within(row).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
+      'Short 1',
+    ]);
     expect(screen.queryByRole('button', { name: 'Close day' })).not.toBeInTheDocument();
   });
 
-  it('labels missing packaging actuals as no closing count when none was recorded', async () => {
+  it('never shows the cup amounts of the last closed day, only the difference', async () => {
+    const [line] = latestClosing().lines;
     const closing = latestClosing({
-      lines: latestClosing().lines.map((line) => ({
-        ...line,
-        actualQty: null,
-        varianceQty: null,
-      })),
+      // As an older server sends it.
+      lines: [
+        { ...line!, expectedQty: 154, actualQty: 154, varianceQty: 0 },
+        {
+          ...line!,
+          inventoryItemId: 'lid-id',
+          itemNameSnapshot: 'Lid',
+          varianceQty: null,
+        },
+      ],
     });
     fetchMock.mockImplementation(async (url) => {
       const path = new URL(String(url)).pathname;
@@ -1010,8 +1058,9 @@ describe('staff business-day pages', () => {
     renderClosePage();
 
     const row = await screen.findByRole('row', { name: /16 oz Cup/ });
-    expect(within(row).getByText('— no closing count')).toBeInTheDocument();
-    expect(within(row).queryByText('— not in count')).not.toBeInTheDocument();
+    expect(row).toHaveTextContent('No difference');
+    expect(screen.getByRole('row', { name: /^Lid/ })).toHaveTextContent('Not compared');
+    expect(document.body).not.toHaveTextContent('154');
   });
 
   it('shows the confirmation and stored panel immediately after close', async () => {

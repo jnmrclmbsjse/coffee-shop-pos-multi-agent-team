@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode, type Ref } from 'react';
 import {
   stockGap,
   StockGapReason,
@@ -10,19 +10,24 @@ import { Button } from '../ui/Button';
 import { itemSelectLabel } from './count-steps';
 import {
   countWords,
+  cupGapId,
+  cupGapWordsId,
   GAP_REASON_LABELS,
   gapWords,
+  NUMBER_NOT_LOADED,
   reasonWords,
 } from './gap-words';
-import type { CupCheck, GapAnswer } from './use-cup-checks';
+import {
+  EXPECTED_FAILED,
+  NO_EXPECTED_YET,
+  type CupCheck,
+  type GapAnswer,
+} from './use-cup-checks';
 import './cup-gap.css';
 
-const REASONS_SHOWN = 3;
+const SHORT_REASONS_SHOWN = 3;
 /** The same as `gapReasonNotes` in the API's SubmitStockCountLineDto. */
 const WORDS_MAX_LENGTH = 500;
-
-export const cupGapId = (phase: StockCountPhase, itemId: string) =>
-  `${phase}-${itemId}-gap`;
 
 function Gap({ gapQty, unit }: { gapQty: number; unit: string }) {
   return (
@@ -32,59 +37,96 @@ function Gap({ gapQty, unit }: { gapQty: number; unit: string }) {
   );
 }
 
-/** Counted, expected and the gap of a cup or lid, with the reasons for it. */
+/**
+ * What to count in this step, above the list. A note about missing expected
+ * numbers uses room that is there from the start, so the list does not move.
+ */
+export function CountListTop({
+  topRef,
+  note,
+  disabled,
+  onAskAgain,
+  children,
+}: {
+  topRef: Ref<HTMLDivElement>;
+  note: string | null;
+  disabled: boolean;
+  onAskAgain: () => void;
+  children: ReactNode;
+}) {
+  const hasFailed = note === EXPECTED_FAILED;
+  return (
+    <div className="cup-list-top" ref={topRef}>
+      <div>
+        {!hasFailed && <p className="staff-count-hint">{children}</p>}
+        {note !== null && <p className="cup-list-note">{note}</p>}
+      </div>
+      {hasFailed && (
+        <Button disabled={disabled} onClick={onAskAgain}>
+          Try again
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Counted, expected and the gap of a cup or lid. The line is there from the
+ * start and keeps its height, so no other row moves when the number arrives.
+ */
 export function CupGap({
   phase,
   item,
   check,
+  listNote,
   disabled,
   onAnswer,
-  onAskAgain,
+  onShowReasons,
 }: {
   phase: StockCountPhase;
   item: CountSheetItem;
   /** Null until both places are answered. */
   check: CupCheck | null;
+  listNote: string | null;
   disabled: boolean;
   onAnswer: (answer: GapAnswer) => void;
-  onAskAgain: () => void;
+  onShowReasons: (shows: boolean) => void;
 }) {
-  if (check === null) return null;
-  const { countedQty, expectedQty, gapQty } = check;
-  if (expectedQty === undefined || expectedQty === null || gapQty === null) {
-    if (expectedQty === null) {
-      return (
-        <p className="cup-gap cup-gap-quiet">
-          No expected number yet. It starts after the first count with storage.
-        </p>
-      );
-    }
-    return check.couldNotLoad ? (
-      <div className="cup-gap cup-gap-line">
-        <p className="cup-gap-quiet">
-          The expected number could not be loaded. You can still submit.
-        </p>
-        <Button disabled={disabled} onClick={onAskAgain}>
-          Try again
-        </Button>
-      </div>
-    ) : null;
-  }
+  const id = cupGapId(phase, item.id);
+  const hasGap = check !== null && check.reasons.length > 0;
+  const reason = check?.answer.reason ?? null;
+  let action = 'Choose a reason';
+  if (check?.showsReasons) action = 'Done';
+  else if (reason !== null) action = 'Change reason';
   return (
-    <div className="cup-gap" id={cupGapId(phase, item.id)}>
-      <p className="cup-gap-line">
-        <span>
-          {countWords(countedQty)} counted · {countWords(expectedQty)} expected
-        </span>
-        <Gap gapQty={gapQty} unit={item.unit} />
-      </p>
-      {gapQty !== 0 && (
+    <div className="cup-gap">
+      <div className="cup-gap-line">
+        <div>
+          <GapStatus check={check} listNote={listNote} unit={item.unit} />
+          {hasGap && reason !== null && (
+            <p className="cup-gap-quiet cup-gap-chosen">
+              Reason: {GAP_REASON_LABELS[reason]}
+            </p>
+          )}
+        </div>
+        {hasGap && (
+          <Button
+            id={id}
+            aria-label={`${action} for ${itemSelectLabel(item)}`}
+            disabled={disabled}
+            onClick={() => onShowReasons(!check.showsReasons)}
+          >
+            {action}
+          </Button>
+        )}
+      </div>
+      {check?.showsReasons && (
         <GapReasons
           // "Short" and "over" have their own reasons.
-          key={gapQty < 0 ? 'short' : 'over'}
-          name={cupGapId(phase, item.id)}
-          label={itemSelectLabel(item)}
-          isShort={gapQty < 0}
+          key={check.gapQty! < 0 ? 'short' : 'over'}
+          phase={phase}
+          item={item}
+          isShort={check.gapQty! < 0}
           reasons={check.reasons}
           answer={check.answer}
           disabled={disabled}
@@ -95,17 +137,52 @@ export function CupGap({
   );
 }
 
+function GapStatus({
+  check,
+  listNote,
+  unit,
+}: {
+  check: CupCheck | null;
+  listNote: string | null;
+  unit: string;
+}) {
+  const quiet = (words: string) => <p className="cup-gap-quiet">{words}</p>;
+  if (check?.gapQty != null) {
+    return (
+      <p>
+        <span>
+          {countWords(check.countedQty)} counted ·{' '}
+          {countWords(check.expectedQty!)} expected
+        </span>{' '}
+        · <Gap gapQty={check.gapQty} unit={unit} />
+      </p>
+    );
+  }
+  if (check?.expectedQty === null) {
+    return quiet(
+      `${countWords(check.countedQty)} counted${listNote === NO_EXPECTED_YET ? '' : ' · no expected number yet'}`,
+    );
+  }
+  if (check?.couldNotLoad) {
+    return quiet(
+      `${countWords(check.countedQty)} counted · expected number did not load`,
+    );
+  }
+  if (check?.isLoading) return quiet('Checking…');
+  return quiet('Count both places to see the difference.');
+}
+
 function GapReasons({
-  name,
-  label,
+  phase,
+  item,
   isShort,
   reasons,
   answer,
   disabled,
   onAnswer,
 }: {
-  name: string;
-  label: string;
+  phase: StockCountPhase;
+  item: CountSheetItem;
   isShort: boolean;
   reasons: readonly StockGapReason[];
   answer: GapAnswer;
@@ -113,47 +190,70 @@ function GapReasons({
   onAnswer: (answer: GapAnswer) => void;
 }) {
   const [showsAll, setShowsAll] = useState(false);
-  const isOpen =
+  const name = cupGapId(phase, item.id);
+  const wordsId = cupGapWordsId(phase, item.id);
+  const label = itemSelectLabel(item);
+  const optionId = (reason: StockGapReason) => `${name}-${reason}`;
+  const isComplete =
+    !isShort ||
     showsAll ||
-    (answer.reason !== null && reasons.indexOf(answer.reason) >= REASONS_SHOWN);
+    (answer.reason !== null &&
+      reasons.indexOf(answer.reason) >= SHORT_REASONS_SHOWN);
+  const isOther = answer.reason === StockGapReason.OTHER;
+  const [asksForWords, setAsksForWords] = useState(false);
+
+  // The button that was tapped is gone, so the focus needs a new place.
+  useEffect(() => {
+    if (!showsAll) return;
+    document.getElementById(optionId(reasons[SHORT_REASONS_SHOWN]!))?.focus();
+  }, [showsAll]);
+  useEffect(() => {
+    if (asksForWords) document.getElementById(wordsId)?.focus();
+  }, [asksForWords]);
+
   return (
     <fieldset className="cup-gap-reasons">
       <legend>
-        <span aria-hidden="true">Why?</span>
+        What happened? Choose the closest reason.{' '}
         <span className="sr-only">
-          {`Why is ${label} ${isShort ? 'short' : 'over'}?`}
+          {`${label} is ${isShort ? 'short' : 'over'}.`}
         </span>
       </legend>
       <div className="cup-gap-options">
-        {(isOpen ? reasons : reasons.slice(0, REASONS_SHOWN)).map((reason) => {
-          const id = `${name}-${reason}`;
-          return (
+        {(isComplete ? reasons : reasons.slice(0, SHORT_REASONS_SHOWN)).map(
+          (reason) => (
             <div className="staff-radio-option" key={reason}>
               <input
-                id={id}
+                id={optionId(reason)}
                 type="radio"
                 name={name}
                 checked={answer.reason === reason}
                 disabled={disabled}
-                onChange={() => onAnswer({ ...answer, reason })}
+                onChange={() => {
+                  setAsksForWords(reason === StockGapReason.OTHER);
+                  onAnswer({ ...answer, reason });
+                }}
               />
-              <label htmlFor={id}>{GAP_REASON_LABELS[reason]}</label>
+              <label htmlFor={optionId(reason)}>
+                {GAP_REASON_LABELS[reason]}
+              </label>
             </div>
-          );
-        })}
-        {!isOpen && (
+          ),
+        )}
+        {!isComplete && (
           <Button disabled={disabled} onClick={() => setShowsAll(true)}>
             More…
           </Button>
         )}
       </div>
-      {answer.reason === StockGapReason.OTHER && (
+      {isOther && (
         <div className="cup-gap-words">
-          <label htmlFor={`${name}-words`}>
-            A few words<span className="sr-only"> about {label}</span>
+          <label htmlFor={wordsId}>
+            Write a few words (needed for Other)
+            <span className="sr-only"> about {label}</span>
           </label>
           <input
-            id={`${name}-words`}
+            id={wordsId}
             type="text"
             value={answer.words}
             maxLength={WORDS_MAX_LENGTH}
@@ -163,6 +263,19 @@ function GapReasons({
             }
           />
         </div>
+      )}
+      {answer.reason !== null && (
+        <Button
+          className="cup-gap-remove"
+          disabled={disabled}
+          onClick={() => {
+            setAsksForWords(false);
+            onAnswer({ reason: null, words: '' });
+            document.getElementById(name)?.focus({ preventScroll: true });
+          }}
+        >
+          Remove reason
+        </Button>
       )}
     </fieldset>
   );
@@ -176,21 +289,30 @@ export function SavedCupGap({
   item: CountSheetItem;
   line: SubmittedStockCountLine | undefined;
 }) {
-  const expectedQty = line?.expectedQuantity ?? null;
-  const gapQty = stockGap(line?.totalQuantity ?? null, expectedQty);
-  if (line === undefined || gapQty === null) return null;
+  if (line === undefined) return null;
+  const expectedQty = line.expectedQuantity ?? null;
+  const gapQty = stockGap(line.totalQuantity, expectedQty);
+  if (gapQty === null) {
+    // Staff saw a number before saving, so its absence needs a word.
+    return line.numberShown && line.totalQuantity !== null ? (
+      <div className="cup-gap">
+        <p className="cup-gap-quiet">The expected number did not load.</p>
+      </div>
+    ) : null;
+  }
+  let reason = 'No reason given';
+  if (line.gapReason) {
+    reason = `Reason: ${reasonWords(line.gapReason, line.gapReasonNotes)}`;
+  } else if (line.numberShown === false) {
+    reason = NUMBER_NOT_LOADED;
+  }
   return (
     <div className="cup-gap">
       <p>
-        {countWords(expectedQty!)} expected · <Gap gapQty={gapQty} unit={item.unit} />
+        {countWords(expectedQty!)} expected ·{' '}
+        <Gap gapQty={gapQty} unit={item.unit} />
       </p>
-      {gapQty !== 0 && (
-        <p className="cup-gap-quiet">
-          {line.gapReason
-            ? `Reason: ${reasonWords(line.gapReason, line.gapReasonNotes)}`
-            : 'No reason given'}
-        </p>
-      )}
+      {gapQty !== 0 && <p className="cup-gap-quiet">{reason}</p>}
     </div>
   );
 }

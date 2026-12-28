@@ -2,11 +2,18 @@ import { useEffect, useState } from 'react';
 import type {
   StockGapCount,
   StockGapRow,
+  StockGapSeen,
   StockGapsReport,
 } from '@coffee-shop/shared';
 import { Button } from '../ui/Button';
 import { getStockGaps } from './api';
-import { countWords, gapWords, reasonWords } from './gap-words';
+import {
+  countWords,
+  gapWords,
+  NUMBER_NOT_LOADED,
+  reasonWords,
+  timeWords,
+} from './gap-words';
 import './stock-gaps-panel.css';
 
 const items = (count: number, one: string, more: string) =>
@@ -20,6 +27,21 @@ const needsALook = (row: StockGapRow) =>
   (row.gapQty !== null && row.gapQty !== 0) ||
   row.laterExpectedQty !== null ||
   wasChanged(row);
+
+/** What the owner should see first comes first. */
+function rank(row: StockGapRow): number {
+  if (row.gapQty !== null && row.gapQty !== 0) return 0;
+  if (wasChanged(row) || row.laterExpectedQty !== null) return 1;
+  return row.state === 'HALF_COUNTED' ? 2 : 3;
+}
+
+const itemName = ({
+  itemName: name,
+  size,
+}: {
+  itemName: string;
+  size: string | null;
+}) => (size ? `${name} · ${size}` : name);
 
 /** The owner's table of gaps in cups and lids, for one business day. */
 export function StockGapsPanel({ businessDate }: { businessDate: string }) {
@@ -58,19 +80,52 @@ export function StockGapsPanel({ businessDate }: { businessDate: string }) {
             Try again
           </Button>
         </div>
-      ) : shown.report.counts.length === 0 ? (
-        <p>No count to compare on this day.</p>
       ) : (
-        shown.report.counts.map((count) => (
-          <GapsOfCount key={count.phase} count={count} />
-        ))
+        <>
+          {shown.report.seenWithoutCount.map((seen) => (
+            <SeenWithoutCount key={seen.phase} seen={seen} />
+          ))}
+          {shown.report.counts.map((count) => (
+            <GapsOfCount key={count.phase} count={count} />
+          ))}
+          {shown.report.counts.length === 0 && (
+            <p>No count to compare on this day.</p>
+          )}
+        </>
       )}
     </section>
   );
 }
 
+function SeenWithoutCount({
+  seen: { phase, items: seen },
+}: {
+  seen: StockGapSeen;
+}) {
+  const [name, count] =
+    phase === 'open' ? ['Opening', 'opening'] : ['Closing', 'closing'];
+  return (
+    <div className="stock-gaps-count">
+      <h3>
+        {name} number seen {timeWords(seen[0]!.seenAt)}, no {count} count saved
+      </h3>
+      <ul>
+        {seen.map((item) => (
+          <li key={item.inventoryItemId}>
+            {itemName(item)}: {countWords(item.firstQty)} typed at{' '}
+            {timeWords(item.seenAt)}, then the expected number{' '}
+            {countWords(item.expectedQty)} was shown.
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function GapsOfCount({ count }: { count: StockGapCount }) {
-  const rows = count.rows.filter(needsALook);
+  const rows = count.rows
+    .filter(needsALook)
+    .sort((one, other) => rank(one) - rank(other));
   const rest = count.rows.filter((row) => !needsALook(row));
   const withoutNumber = rest.filter((row) => row.expectedQty === null).length;
   const withoutGap = rest.length - withoutNumber;
@@ -130,19 +185,30 @@ function GapsOfCount({ count }: { count: StockGapCount }) {
   );
 }
 
+function firstCountWords(row: StockGapRow): string {
+  const first = `First count: ${countWords(row.firstQty!)}${row.firstSeenAt === null ? '' : ` at ${timeWords(row.firstSeenAt)}`}.`;
+  return row.countedQty === null
+    ? `${first} The expected number was shown, but this item was not saved.`
+    : `${first} Changed to ${countWords(row.countedQty)} after the expected number was shown. A second count is often right.`;
+}
+
+function reasonCell(row: StockGapRow): string {
+  if (row.reason !== null) return reasonWords(row.reason, row.reasonNotes);
+  if (row.state !== 'COUNTED') return 'Needs a count first';
+  if (row.gapQty === 0) return 'Not needed';
+  if (row.numberNotLoaded) return NUMBER_NOT_LOADED;
+  return row.reasonAsked ? 'No reason given' : 'Not asked';
+}
+
 function GapRow({ row }: { row: StockGapRow }) {
   const isSkipped = row.state !== 'COUNTED';
   const hasGap = row.gapQty !== null && row.gapQty !== 0;
   return (
     <tr role="row">
       <th role="rowheader" scope="row">
-        {row.size ? `${row.itemName} · ${row.size}` : row.itemName}
+        {itemName(row)}
         {wasChanged(row) && (
-          <span className="stock-gaps-note">
-            {row.countedQty === null
-              ? `Staff typed ${countWords(row.firstQty!)} and saw the expected number, but did not save this item.`
-              : `Staff first typed ${countWords(row.firstQty!)}, and changed it after seeing the expected number.`}
-          </span>
+          <span className="stock-gaps-note">{firstCountWords(row)}</span>
         )}
         {row.laterExpectedQty !== null && (
           <span className="stock-gaps-note">
@@ -167,7 +233,9 @@ function GapRow({ row }: { row: StockGapRow }) {
       <td role="cell" className="stock-gaps-number" data-label="Expected">
         {row.expectedQty === null
           ? 'No number yet'
-          : `${isSkipped ? 'About ' : ''}${countWords(row.expectedQty)}`}
+          : isSkipped
+            ? `About ${countWords(row.expectedQty)} (estimate)`
+            : countWords(row.expectedQty)}
       </td>
       <td role="cell" data-label="Gap">
         {row.gapQty === null ? (
@@ -179,13 +247,7 @@ function GapRow({ row }: { row: StockGapRow }) {
         )}
       </td>
       <td role="cell" data-label="Reason">
-        {row.reason !== null
-          ? reasonWords(row.reason, row.reasonNotes)
-          : row.gapQty === 0
-            ? 'Not needed'
-            : row.reasonAsked
-              ? 'No reason given'
-              : 'Not asked'}
+        {reasonCell(row)}
       </td>
     </tr>
   );

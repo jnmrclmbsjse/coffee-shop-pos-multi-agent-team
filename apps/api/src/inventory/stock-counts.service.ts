@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
 } from '@nestjs/common';
 import type {
   CountedBoxes,
@@ -34,6 +35,7 @@ import { newCutOff, refuseOtherDay } from './counted-day';
 import {
   type ExpectedForCount,
   ExpectedAmountsService,
+  ExpectedNotWorkedOut,
 } from './expected-amounts.service';
 import {
   SubmitStockCountDto,
@@ -109,7 +111,7 @@ function gapValues(
     null;
   const isSameGap = gap === stockGap(earlierTotal, earlierExpected);
   const answer =
-    given.gapReason == null && earlier && isSameGap ? earlier : given;
+    given.gapReason === undefined && earlier && isSameGap ? earlier : given;
   // A sale during the count can turn "short" into "over".
   const fits = reasonsForGap(gap).some((reason) => reason === answer.gapReason);
   return {
@@ -196,6 +198,8 @@ function isSameCount(
 
 @Injectable()
 export class StockCountsService {
+  private readonly logger = new Logger(StockCountsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly tradingDayService: TradingDayService,
@@ -234,8 +238,22 @@ export class StockCountsService {
     return this.toSubmittedCount(count);
   }
 
+  /** The count matters more than its comparison. */
   private async save(
     input: SubmitStockCountDto,
+  ): Promise<SubmittedStockCountRecord> {
+    try {
+      return await this.saveCount(input, true);
+    } catch (error) {
+      if (!(error instanceof ExpectedNotWorkedOut)) throw error;
+      this.logger.error(error.message, error.cause);
+      return this.saveCount(input, false);
+    }
+  }
+
+  private async saveCount(
+    input: SubmitStockCountDto,
+    withExpected: boolean,
   ): Promise<SubmittedStockCountRecord> {
     const openDay = await this.requireOpenDay();
     this.validateLineValues(input);
@@ -374,17 +392,28 @@ export class StockCountsService {
       } else {
         cutOffAt = await newCutOff(transaction, openDay);
       }
-      const shown = await this.expectedAmounts.forCount(
-        transaction,
-        openDay,
-        { phase: this.toPrismaPhase(input.phase), cutOffAt },
-        items
-          .filter(
-            (item) =>
-              item.reconciled && item.countMethod === CountMethod.QUANTITY,
+      const shown = withExpected
+        ? await this.expectedAmounts.forCount(
+            transaction,
+            openDay,
+            { phase: this.toPrismaPhase(input.phase), cutOffAt },
+            items
+              .filter(
+                (item) =>
+                  item.reconciled && item.countMethod === CountMethod.QUANTITY,
+              )
+              .map((item) => item.id),
           )
-          .map((item) => item.id),
-      );
+        : {
+            // A correction keeps the time of its count, so also its numbers.
+            expected: new Map(
+              correctedLines.map((line) => [
+                line.inventoryItemId,
+                line.expectedQuantity,
+              ]),
+            ),
+            firstTotals: new Map<string, number>(),
+          };
 
       return transaction.stockCount.create({
         data: {
@@ -672,6 +701,7 @@ export class StockCountsService {
         expectedQuantity: line.expectedQuantity,
         gapReason: line.gapReason as SharedStockGapReason | null,
         gapReasonNotes: line.gapReasonNotes,
+        numberShown: line.firstTotalQuantity !== null,
       })),
     };
   }

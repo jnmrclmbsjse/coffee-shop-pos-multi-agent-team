@@ -160,6 +160,16 @@ describe('cups and lids are counted first', () => {
     userEvent.click(screen.getByRole('button', { name }));
   const submit = () => press(/^Submit (opening|closing) count$/);
 
+  const chooseFor = (name = 'Cup · 16 oz') =>
+    press(`Choose a reason for ${name}`);
+  const offered = () =>
+    screen
+      .getAllByRole('radio')
+      .map((radio) => (radio as HTMLInputElement).labels![0]!.textContent);
+  /** What the screen reader is told. */
+  const announced = () =>
+    document.querySelector('.sr-only[aria-live="polite"]')!.textContent;
+
   /** Types both answers of the cup, then leaves the box. */
   async function countCup(atCounter: string, inStorage: string) {
     const user = userEvent.setup();
@@ -202,6 +212,9 @@ describe('cups and lids are counted first', () => {
     await press('2. Storage');
     expect(asked).toEqual([]);
     expect(document.body).not.toHaveTextContent('expected');
+    expect(
+      screen.getAllByText('Count both places to see the difference.'),
+    ).toHaveLength(2);
 
     // Not while the last number is still being typed.
     await user.type(storage(), '100');
@@ -221,12 +234,11 @@ describe('cups and lids are counted first', () => {
         ],
       },
     ]);
-    // For people who listen to the screen.
-    expect(
-      screen.getByText(
-        'Cup · 16 oz: 127 counted, 129 expected, 2 pieces short',
-      ),
-    ).toHaveAttribute('aria-live', 'polite');
+    expect(announced()).toBe(
+      'Cup · 16 oz: 127 counted, 129 expected, 2 pieces short',
+    );
+    // Reasons never open by themselves: staff may be tapping in the next row.
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
   });
 
   it('asks after "Still 100", which leaves no box to go out of', async () => {
@@ -239,7 +251,33 @@ describe('cups and lids are counted first', () => {
       await screen.findByText('129 counted · 129 expected'),
     ).toBeInTheDocument();
     expect(screen.getByText('No difference')).toBeInTheDocument();
-    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^Choose a reason/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('says that it is checking while the number is on its way', async () => {
+    answerAsk = () => new Promise(() => {});
+    await open(sheetWith([cup]));
+    await countCup('27', '100');
+    expect(screen.getByText('Checking…')).toBeInTheDocument();
+  });
+
+  it('announces every new gap, also when only the count changed', async () => {
+    await open(sheetWith([cup]));
+    await countCup('28', '100');
+    await screen.findByText('1 piece short');
+    await press('1. Counter');
+    const user = userEvent.setup();
+    await user.clear(counter());
+    await user.type(counter(), '27');
+    // Not for each key.
+    expect(announced()).toContain('1 piece short');
+    await user.tab();
+    expect(announced()).toBe(
+      'Cup · 16 oz: 127 counted, 129 expected, 2 pieces short',
+    );
+    expect(asked).toHaveLength(1);
   });
 
   it('asks after Return in the last box', async () => {
@@ -249,6 +287,7 @@ describe('cups and lids are counted first', () => {
     await press('2. Storage');
     await user.type(storage(), '100{Enter}');
     expect(await screen.findByText('2 pieces short')).toBeInTheDocument();
+    expect(announced()).toContain('2 pieces short');
     expect(posted).toEqual([]);
   });
 
@@ -262,6 +301,9 @@ describe('cups and lids are counted first', () => {
     await submit();
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(asked).toEqual([]);
+    expect(
+      screen.queryByText('Count both places to see the difference.'),
+    ).not.toBeInTheDocument();
     expect(posted[0]!.lines[0]).not.toHaveProperty('gapReason');
   });
 
@@ -278,62 +320,147 @@ describe('cups and lids are counted first', () => {
 
   it('works on the opening count too, and says why there is no number yet', async () => {
     expectedOf = {};
-    await open(sheetWith([cup], { phase: 'open' }));
+    await open(sheetWith([cup, lid], { phase: 'open' }));
+    fireEvent.change(counter('Lid'), { target: { value: '5' } });
+    await press('2. Storage');
+    fireEvent.change(storage('Lid'), { target: { value: '5' } });
     await countCup('27', '100');
-    expect(
-      await screen.findByText(
-        'No expected number yet. It starts after the first count with storage.',
-      ),
-    ).toBeInTheDocument();
+    // On the screen once, not in each row, and once for people who listen.
+    await waitFor(() =>
+      expect(
+        screen.getAllByText(
+          'No expected number yet. It starts after the first count with storage.',
+        ),
+      ).toHaveLength(2),
+    );
+    expect(screen.getByText('127 counted')).toBeInTheDocument();
     expect(asked[0]!.phase).toBe('open');
     await submit();
     await waitFor(() => expect(posted).toHaveLength(1));
   });
 
+  it('says it in the row when only one item has no number yet', async () => {
+    expectedOf = { 'cup-id': 129 };
+    await open(sheetWith([cup, lid]));
+    fireEvent.change(counter('Lid'), { target: { value: '5' } });
+    await press('2. Storage');
+    fireEvent.change(storage('Lid'), { target: { value: '5' } });
+    await countCup('27', '100');
+    expect(
+      await screen.findByText('10 counted · no expected number yet'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/It starts after the first count/),
+    ).not.toBeInTheDocument();
+  });
+
   it('offers reasons that fit "short", then the ones that fit "over"', async () => {
     await open(sheetWith([cup]));
     await countCup('27', '100');
-    const group = await screen.findByRole('group', {
-      name: 'Why is Cup · 16 oz short?',
+    await screen.findByText('2 pieces short');
+    await chooseFor();
+    const group = screen.getByRole('group', {
+      name: 'What happened? Choose the closest reason. Cup · 16 oz is short.',
     });
-    const offered = () =>
-      screen
-        .getAllByRole('radio')
-        .map((radio) => (radio as HTMLInputElement).labels![0]!.textContent);
     expect(offered()).toEqual([
       'Cracked or damaged',
-      'Extra given to a customer',
-      'Used by staff',
+      'Spilled or remade',
+      'I do not know',
     ]);
     await userEvent.click(within(group).getByRole('button', { name: 'More…' }));
     expect(offered()).toHaveLength(8);
     expect(offered()).not.toContain('New stock was not recorded');
+    expect(screen.getByLabelText('Extra given to a customer')).toHaveFocus();
     await userEvent.click(screen.getByLabelText('I do not know'));
 
     await countCup('31', '100');
     expect(await screen.findByText('2 pieces over')).toBeInTheDocument();
+    // They were opened for the cups that were short.
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    await chooseFor();
+    expect(offered()).toEqual([
+      'New stock was not recorded',
+      'Drink not made or cancelled',
+      'Earlier count was wrong',
+      'I do not know',
+      'Other',
+    ]);
     expect(
-      screen.getByRole('group', { name: 'Why is Cup · 16 oz over?' }),
-    ).toBeInTheDocument();
-    // "I do not know" was about the cups that were short.
+      screen.queryByRole('button', { name: 'More…' }),
+    ).not.toBeInTheDocument();
     for (const radio of screen.getAllByRole('radio')) {
       expect(radio).not.toBeChecked();
     }
-    await press('More…');
-    expect(offered()).toContain('New stock was not recorded');
-    expect(offered()).not.toContain('Cracked or damaged');
+  });
+
+  it('can close the reasons, change one and remove it again', async () => {
+    await open(sheetWith([cup]));
+    await countCup('27', '100');
+    await screen.findByText('2 pieces short');
+    await chooseFor();
+    await userEvent.click(screen.getByLabelText('Cracked or damaged'));
+    await press('Done for Cup · 16 oz');
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.getByText('Reason: Cracked or damaged')).toBeInTheDocument();
+    await press('Change reason for Cup · 16 oz');
+    await press('Remove reason');
+    for (const radio of screen.getAllByRole('radio')) {
+      expect(radio).not.toBeChecked();
+    }
+    expect(
+      screen.getByRole('button', { name: 'Done for Cup · 16 oz' }),
+    ).toHaveFocus();
+    await submit();
+    await userEvent.click(screen.getByRole('button', { name: 'Submit anyway' }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]!.lines[0]).not.toHaveProperty('gapReason');
+  });
+
+  it('counts the reasons that are left, and Next goes to each in turn', async () => {
+    await open(sheetWith([cup, lid]));
+    fireEvent.change(counter('Lid'), { target: { value: '5' } });
+    await press('2. Storage');
+    fireEvent.change(storage('Lid'), { target: { value: '5' } });
+    await countCup('27', '100');
+    expect(
+      await screen.findByText('All counted. 2 reasons left'),
+    ).toBeInTheDocument();
+    const choose = (name: string) =>
+      screen.getByRole('button', { name: `Choose a reason for ${name}` });
+    await press('Next');
+    const [first, second] =
+      document.activeElement === choose('Cup · 16 oz')
+        ? ['Cup · 16 oz', 'Lid']
+        : ['Lid', 'Cup · 16 oz'];
+    expect(choose(first!)).toHaveFocus();
+    await press('Next');
+    expect(choose(second!)).toHaveFocus();
+    await chooseFor(second);
+    await userEvent.click(screen.getByLabelText('I do not know'));
+    expect(screen.getByText('All counted. 1 reason left')).toBeInTheDocument();
+    await press('Next');
+    await waitFor(() => expect(choose(first!)).toHaveFocus());
+    await chooseFor(first);
+    await userEvent.click(screen.getAllByLabelText('I do not know')[0]!);
+    if (screen.queryByText('All counted') === null) {
+      await userEvent.click(screen.getAllByLabelText('I do not know')[1]!);
+    }
+    expect(screen.getByText('All counted')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
   });
 
   it('sends the reason, and the words of "Other"', async () => {
     await open(sheetWith([cup]));
     await countCup('27', '100');
     await screen.findByText('2 pieces short');
+    await chooseFor();
     await press('More…');
     await userEvent.click(screen.getByLabelText('Other'));
-    await userEvent.type(
-      screen.getByLabelText('A few words about Cup · 16 oz'),
-      ' Box was wet ',
+    const words = screen.getByLabelText(
+      'Write a few words (needed for Other) about Cup · 16 oz',
     );
+    expect(words).toHaveFocus();
+    await userEvent.type(words, ' Box was wet ');
     await submit();
 
     expect(await screen.findByText('Count submitted')).toBeInTheDocument();
@@ -357,16 +484,15 @@ describe('cups and lids are counted first', () => {
     await open(sheetWith([cup, lid, napkin]));
     await countCup('27', '100');
     await screen.findByText('2 pieces short');
-    await press('More…');
-    // "Other" without words is not a reason yet.
-    await userEvent.click(screen.getByLabelText('Other'));
     await submit();
 
     const window = screen.getByRole('dialog', {
-      name: '2 not counted, 1 gap without a reason',
+      name: '2 not counted, 1 difference without a reason',
     });
-    expect(window).toHaveTextContent('Gap without a reason (1): Cup 16 oz');
-    expect(window).toHaveTextContent('The owner sees the same list.');
+    expect(window).toHaveTextContent('No reason yet (1): Cup 16 oz');
+    expect(window).toHaveTextContent(
+      'You can still submit. You can add a reason later.',
+    );
     await userEvent.click(
       within(window).getByRole('button', { name: 'Submit anyway' }),
     );
@@ -382,11 +508,37 @@ describe('cups and lids are counted first', () => {
     await submit();
     await userEvent.click(
       within(
-        screen.getByRole('dialog', { name: '1 gap without a reason' }),
+        screen.getByRole('dialog', { name: '1 difference without a reason' }),
       ).getByRole('button', { name: 'Go back and choose a reason' }),
     );
     await waitFor(() =>
-      expect(screen.getByLabelText('Cracked or damaged')).toHaveFocus(),
+      expect(
+        screen.getByRole('button', { name: 'Choose a reason for Cup · 16 oz' }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it('goes back to the words that "Other" needs', async () => {
+    await open(sheetWith([cup]));
+    await countCup('27', '100');
+    await screen.findByText('2 pieces short');
+    await chooseFor();
+    await press('More…');
+    await userEvent.click(screen.getByLabelText('Other'));
+    await press('Done for Cup · 16 oz');
+    await submit();
+    const window = screen.getByRole('dialog', {
+      name: '1 difference without a reason',
+    });
+    expect(window).toHaveTextContent('Other needs a few words (1): Cup 16 oz');
+    expect(window).not.toHaveTextContent('No reason yet');
+    await userEvent.click(
+      within(window).getByRole('button', {
+        name: 'Go back and write a few words',
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText(/^Write a few words/)).toHaveFocus(),
     );
   });
 
@@ -403,7 +555,7 @@ describe('cups and lids are counted first', () => {
     expect(posted).toEqual([]);
     release();
     expect(
-      await screen.findByRole('dialog', { name: '1 gap without a reason' }),
+      await screen.findByRole('dialog', { name: '1 difference without a reason' }),
     ).toBeInTheDocument();
     expect(asked).toHaveLength(1);
   });
@@ -428,36 +580,126 @@ describe('cups and lids are counted first', () => {
     }
   });
 
-  it('can submit when the number cannot be loaded, and can try again', async () => {
+  it('says once that numbers did not load, and can try again', async () => {
     answerAsk = async () => response(500, {});
-    await open(sheetWith([cup]));
+    await open(sheetWith([cup, lid]));
+    fireEvent.change(counter('Lid'), { target: { value: '5' } });
+    await press('2. Storage');
+    fireEvent.change(storage('Lid'), { target: { value: '5' } });
     await countCup('27', '100');
+    const failed =
+      'Expected numbers did not load. Keep counting, you can still submit.';
+    await waitFor(() => expect(announced()).toBe(failed));
+    // On the screen once, and once for people who listen to it.
+    expect(screen.getAllByText(failed)).toHaveLength(2);
     expect(
-      await screen.findByText(
-        'The expected number could not be loaded. You can still submit.',
-      ),
+      await screen.findByText('127 counted · expected number did not load'),
     ).toBeInTheDocument();
     answerAsk = async () => null;
     await press('Try again');
     expect(await screen.findByText('2 pieces short')).toBeInTheDocument();
+    expect(await screen.findByText('40 pieces short')).toBeInTheDocument();
+    expect(screen.queryByText(failed)).not.toBeInTheDocument();
+  });
 
+  it('can submit when the number cannot be loaded, and says that nobody asked', async () => {
     answerAsk = async () => response(500, {});
-    await userEvent.click(screen.getByLabelText('Used by staff'));
+    answerSave = () => [
+      line(cup, 27, 100, { expectedQuantity: 129, numberShown: false }),
+    ];
+    await open(sheetWith([cup]));
+    await countCup('27', '100');
     await submit();
     await waitFor(() => expect(posted).toHaveLength(1));
+    expect(
+      await screen.findByText('Not asked. The number did not load.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('No reason given')).not.toBeInTheDocument();
   });
 
   it('says so when the number moved while staff counted', async () => {
     await open(sheetWith([cup]));
     await countCup('27', '100');
     await screen.findByText('2 pieces short');
+    await chooseFor();
     await userEvent.click(screen.getByLabelText('Cracked or damaged'));
     answerSave = () => [line(cup, 27, 100, { expectedQuantity: 126 })];
     await submit();
     expect(
       await screen.findByText(
-        'The expected number changed while you counted: Cup · 16 oz is now 1 piece over.',
+        'A sale or delivery was recorded while you counted. Cup 16 oz is now 1 piece over. To give a reason, tap Record another closing count. Your earlier reason was not kept.',
       ),
+    ).toBeInTheDocument();
+  });
+
+  it('asks for no reason when the moved gap kept the one it has', async () => {
+    await open(sheetWith([cup]));
+    await countCup('27', '100');
+    await screen.findByText('2 pieces short');
+    await chooseFor();
+    await userEvent.click(screen.getByLabelText('Cracked or damaged'));
+    answerSave = () => [
+      line(cup, 27, 100, {
+        expectedQuantity: 130,
+        gapReason: StockGapReason.DAMAGED,
+      }),
+    ];
+    await submit();
+    expect(
+      await screen.findByText(
+        'A sale or delivery was recorded while you counted. Cup 16 oz is now 3 pieces short.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says so when the server saved the count without its number', async () => {
+    await open(sheetWith([cup]));
+    await countCup('27', '100');
+    await screen.findByText('2 pieces short');
+    await chooseFor();
+    await userEvent.click(screen.getByLabelText('Cracked or damaged'));
+    answerSave = () => [line(cup, 27, 100, { numberShown: true })];
+    await submit();
+    expect(
+      await screen.findByText(
+        'Your count is saved, but your reasons were not kept.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('The expected number did not load.'),
+    ).toBeInTheDocument();
+  });
+
+  it('saves the count without its reasons on an older server', async () => {
+    await open(sheetWith([cup]));
+    await countCup('27', '100');
+    await screen.findByText('2 pieces short');
+    await chooseFor();
+    await userEvent.click(screen.getByLabelText('Cracked or damaged'));
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(init?.body).includes('gapReason')) {
+        posted.push(JSON.parse(String(init!.body)) as SubmitStockCountInput);
+        return response(400, {
+          message: ['lines.0.property gapReason should not exist'],
+        });
+      }
+      return answer(url, init);
+    });
+    await submit();
+    expect(await screen.findByText('Count submitted')).toBeInTheDocument();
+    expect(posted).toHaveLength(2);
+    expect(posted[1]!.clientGeneratedId).toBe(posted[0]!.clientGeneratedId);
+    expect(posted[1]!.lines).toEqual([
+      {
+        inventoryItemId: cup.id,
+        quantity: 27,
+        storageQuarters: 400,
+        notes: null,
+      },
+    ]);
+    expect(
+      screen.getByText('Your count is saved, but your reasons were not kept.'),
     ).toBeInTheDocument();
   });
 
@@ -465,12 +707,15 @@ describe('cups and lids are counted first', () => {
     const page = await open(sheetWith([cup]));
     await countCup('27', '100');
     await screen.findByText('2 pieces short');
-    await userEvent.click(screen.getByLabelText('Used by staff'));
+    await chooseFor();
+    await userEvent.click(screen.getByLabelText('I do not know'));
     page.unmount();
 
     await open(sheetWith([cup]));
     expect(await screen.findByText('2 pieces short')).toBeInTheDocument();
-    expect(screen.getByLabelText('Used by staff')).toBeChecked();
+    expect(screen.getByText('Reason: I do not know')).toBeInTheDocument();
+    // It is not news.
+    expect(announced()).toBe('');
     expect(asked).toHaveLength(1);
   });
 
@@ -478,7 +723,8 @@ describe('cups and lids are counted first', () => {
     await open(sheetWith([cup]));
     await countCup('27', '100');
     await screen.findByText('2 pieces short');
-    await userEvent.click(screen.getByLabelText('Used by staff'));
+    await chooseFor();
+    await userEvent.click(screen.getByLabelText('I do not know'));
 
     expectedOf = { 'cup-id': 127 };
     const nextDay = sheetWith([cup]);
@@ -517,11 +763,15 @@ describe('cups and lids are counted first', () => {
     it('shows the saved gap and reason, and asks only when the gap changes', async () => {
       await correct(explained);
       expect(screen.getByText('127 counted · 129 expected')).toBeInTheDocument();
-      expect(screen.getByLabelText('Cracked or damaged')).toBeChecked();
+      expect(
+        screen.getByText('Reason: Cracked or damaged'),
+      ).toBeInTheDocument();
 
       // Two cups moved to the counter. The gap stays.
       await countCup('29', '98');
-      expect(screen.getByLabelText('Cracked or damaged')).toBeChecked();
+      expect(
+        screen.getByText('Reason: Cracked or damaged'),
+      ).toBeInTheDocument();
       await submit();
       await waitFor(() => expect(posted).toHaveLength(1));
       expect(posted[0]!.lines[0]).toMatchObject({
@@ -534,10 +784,12 @@ describe('cups and lids are counted first', () => {
       await userEvent.type(counter(), '26');
       await userEvent.tab();
       expect(await screen.findByText('3 pieces short')).toBeInTheDocument();
-      expect(screen.getByLabelText('Cracked or damaged')).not.toBeChecked();
+      expect(
+        screen.queryByText('Reason: Cracked or damaged'),
+      ).not.toBeInTheDocument();
       await submit();
       expect(
-        screen.getByRole('dialog', { name: '1 gap without a reason' }),
+        screen.getByRole('dialog', { name: '1 difference without a reason' }),
       ).toBeInTheDocument();
     });
 
@@ -553,6 +805,8 @@ describe('cups and lids are counted first', () => {
       expect(
         screen.getByRole('button', { name: 'Submit closing count' }),
       ).toBeDisabled();
+      await chooseFor();
+      await press('More…');
       await userEvent.click(screen.getByLabelText('Used by staff'));
       await submit();
       await waitFor(() => expect(posted).toHaveLength(1));
@@ -566,6 +820,18 @@ describe('cups and lids are counted first', () => {
           },
         ],
       });
+    });
+
+    it('can take the saved reason away', async () => {
+      await correct(explained);
+      await press('Change reason for Cup · 16 oz');
+      await press('Remove reason');
+      await submit();
+      await press('Submit anyway');
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]!.lines).toEqual([
+        { inventoryItemId: cup.id, storageQuarters: 400, gapReason: null },
+      ]);
     });
 
     it('asks with the saved answer when only the other box is added', async () => {

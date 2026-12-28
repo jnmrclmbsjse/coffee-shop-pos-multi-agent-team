@@ -22,9 +22,11 @@ const row = (
   expectedQty: 129,
   gapQty: -2,
   reasonAsked: true,
+  numberNotLoaded: false,
   reason: null,
   reasonNotes: null,
   firstQty: null,
+  firstSeenAt: null,
   laterExpectedQty: null,
   ...rest,
 });
@@ -42,6 +44,7 @@ const report = (
       rows,
     },
   ],
+  seenWithoutCount: [],
 });
 
 const answer = (body: unknown, status = 200) =>
@@ -110,21 +113,28 @@ describe('StockGapsPanel', () => {
       ]),
     );
     expect(rowOf('Cup')).toHaveTextContent('Not counted');
-    expect(rowOf('Cup')).toHaveTextContent('About 129');
+    expect(rowOf('Cup')).toHaveTextContent('About 129 (estimate)');
     expect(rowOf('Lid')).toHaveTextContent('Half counted');
     expect(rowOf('Lid')).toHaveTextContent('Storage not counted');
     expect(rowOf('Sleeve')).toHaveTextContent('Counter not counted');
     expect(rowOf('Sleeve')).toHaveTextContent('No number yet');
     for (const name of ['Cup', 'Lid', 'Sleeve']) {
       expect(rowOf(name)).not.toHaveTextContent(/\b0\b/);
-      expect(rowOf(name)).toHaveTextContent('Not asked');
+      expect(rowOf(name)).toHaveTextContent('Needs a count first');
+      expect(rowOf(name)).not.toHaveTextContent('Not asked');
     }
   });
 
   it('shows the first value when it was changed', async () => {
     await show(
       report([
-        row('Cup', { countedQty: 129, gapQty: 0, firstQty: 127 }),
+        row('Cup', {
+          countedQty: 129,
+          gapQty: 0,
+          firstQty: 127,
+          firstSeenAt: '2026-12-27T10:02:00.000Z',
+        }),
+        row('Straw', { countedQty: 129, gapQty: 0, firstQty: 127 }),
         row('Lid', { countedQty: 50, expectedQty: 50, gapQty: 0, firstQty: 50 }),
         row('Sleeve', {
           state: 'NOT_COUNTED',
@@ -136,10 +146,11 @@ describe('StockGapsPanel', () => {
       ]),
     );
     expect(rowOf('Cup')).toHaveTextContent(
-      'Staff first typed 127, and changed it after seeing the expected number.',
+      'First count: 127 at 6:02 pm. Changed to 129 after the expected number was shown. A second count is often right.',
     );
+    expect(rowOf('Straw')).toHaveTextContent('First count: 127. Changed to 129');
     expect(rowOf('Sleeve')).toHaveTextContent(
-      'Staff typed 40 and saw the expected number, but did not save this item.',
+      'First count: 40. The expected number was shown, but this item was not saved.',
     );
     // The same value again is not a change.
     expect(screen.queryByRole('rowheader', { name: 'Lid' })).toBeNull();
@@ -157,6 +168,66 @@ describe('StockGapsPanel', () => {
     await show(report([row('Cup', { reasonAsked: false })]));
     expect(rowOf('Cup')).toHaveTextContent('Not asked');
     expect(rowOf('Cup')).not.toHaveTextContent('No reason given');
+  });
+
+  it('says that the number did not load, never that staff gave no reason', async () => {
+    await show(
+      report([row('Cup', { reasonAsked: false, numberNotLoaded: true })]),
+    );
+    expect(rowOf('Cup')).toHaveTextContent(
+      'Not asked. The number did not load.',
+    );
+    expect(rowOf('Cup')).not.toHaveTextContent('No reason given');
+  });
+
+  it('puts gaps first, then changed counts, half counted and not counted', async () => {
+    const skipped = { countedQty: null, gapQty: null, reasonAsked: false };
+    await show(
+      report([
+        row('A', { ...skipped, state: 'NOT_COUNTED' }),
+        row('B', {
+          ...skipped,
+          state: 'HALF_COUNTED',
+          missingPlace: 'STORAGE',
+        }),
+        row('C', { countedQty: 129, gapQty: 0, firstQty: 127 }),
+        row('D'),
+        row('E', { gapQty: 2 }),
+      ]),
+    );
+    expect(
+      screen.getAllByRole('rowheader').map((cell) => cell.textContent![0]),
+    ).toEqual(['D', 'E', 'C', 'B', 'A']);
+  });
+
+  it('shows a number that staff saw without saving a count', async () => {
+    await show({
+      businessDate: '2026-12-27',
+      counts: [],
+      seenWithoutCount: [
+        {
+          phase: 'open',
+          items: [
+            {
+              inventoryItemId: 'cup-id',
+              itemName: 'Cup',
+              size: '16 oz',
+              firstQty: 2,
+              expectedQty: 1154,
+              seenAt: '2026-12-27T10:02:00.000Z',
+            },
+          ],
+        },
+      ],
+    });
+    expect(
+      screen.getByRole('heading', {
+        name: 'Opening number seen 6:02 pm, no opening count saved',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('listitem')).toHaveTextContent(
+      'Cup · 16 oz: 2 typed at 6:02 pm, then the expected number 1,154 was shown.',
+    );
   });
 
   it('sums up what needs no look', async () => {
@@ -183,7 +254,7 @@ describe('StockGapsPanel', () => {
   });
 
   it('says so when there is no count', async () => {
-    await show({ businessDate: '2026-12-27', counts: [] });
+    await show({ businessDate: '2026-12-27', counts: [], seenWithoutCount: [] });
     expect(
       screen.getByText('No count to compare on this day.'),
     ).toBeInTheDocument();

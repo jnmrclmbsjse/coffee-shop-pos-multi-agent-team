@@ -794,7 +794,8 @@ test('warns that the closing count is missing, links to it, and still allows clo
   // A missing closing count is distinguishable from an item simply absent from
   // a count that was taken, and from a recorded zero.
   const cup = await packagingCells(page, items.cup.name);
-  expect(cup.expected).toBe('112');
+  // Staff see the expected number after they counted the item (ADR 0035).
+  expect(cup.expected).toBe('— shown after the count');
   expect(cup.actual).toBe('— no closing count');
   expect(cup.variance).toBe('— needs closing count');
 

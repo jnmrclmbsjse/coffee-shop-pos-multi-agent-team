@@ -1,15 +1,15 @@
 import { StockGapReason } from './domain.js';
 
-/** What staff can answer, in the order of the buttons. */
+/** What staff can answer, in the order of the buttons: the usual ones first. */
 export const STOCK_GAP_REASONS = {
   short: [
     StockGapReason.DAMAGED,
+    StockGapReason.SPILLED_OR_REMADE,
+    StockGapReason.UNKNOWN,
     StockGapReason.EXTRA_GIVEN,
     StockGapReason.USED_BY_STAFF,
-    StockGapReason.SPILLED_OR_REMADE,
     StockGapReason.ORDER_CHANGED,
     StockGapReason.EARLIER_COUNT_WRONG,
-    StockGapReason.UNKNOWN,
     StockGapReason.OTHER,
   ],
   over: [

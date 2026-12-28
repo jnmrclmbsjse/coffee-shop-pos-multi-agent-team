@@ -89,6 +89,8 @@ function dailyReport(
   };
 }
 
+vi.mock('../inventory/StockGapsPanel', () => ({ StockGapsPanel: () => null }));
+
 describe('daily inventory report page', () => {
   const fetchMock = vi.fn<typeof fetch>();
 

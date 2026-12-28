@@ -648,6 +648,8 @@ export interface StockCountLine {
   expectedQuantity?: number | null;
   gapReason?: StockGapReason | null;
   gapReasonNotes?: string | null;
+  // False when the expected number did not load, so nobody asked for a reason.
+  numberShown?: boolean;
 }
 
 export interface StockMovement {
@@ -710,9 +712,19 @@ export interface TradingDayClosingSummary {
   cashExpensesCents: MoneyCents | null;
   outstandingChangeCents: MoneyCents | null;
   expectedCashCents: MoneyCents | null;
-  packaging: PackagingReconciliationRow[];
+  packaging: ClosingPackagingRow[];
   hasClosingStockCount: boolean;
 }
+
+/** A cup or lid on the Close Day screen (ADR 0035). */
+export type ClosingPackagingRow = Partial<PackagingReconciliationRow> &
+  Pick<
+    PackagingReconciliationRow,
+    'inventoryItemId' | 'itemName' | 'expectedQty' | 'actualQty' | 'varianceQty'
+  > & {
+    /** There is an expected number. Staff see it once the item is counted. */
+    expectedAfterCount?: boolean;
+  };
 
 export interface InventoryStaffOption {
   id: string;
@@ -765,7 +777,8 @@ export interface SubmitStockCountLineInput {
   // Left out means "not counted". In a correction it keeps the saved answer.
   storageQuarters?: number | null;
   notes?: string | null;
-  // Only kept when the saved count has a gap that the reason fits.
+  // Only kept when the saved count has a gap that the reason fits. In a
+  // correction, null takes the saved reason away.
   gapReason?: StockGapReason | null;
   gapReasonNotes?: string | null;
 }
@@ -950,10 +963,14 @@ export interface StockGapRow {
   gapQty: number | null;
   // Staff saw the gap and were asked for a reason.
   reasonAsked: boolean;
+  // Staff never saw the gap, because the expected number did not load.
+  numberNotLoaded: boolean;
   reason: StockGapReason | null;
   reasonNotes: string | null;
   // Counter plus storage as first entered, when the expected number was shown.
   firstQty: number | null;
+  // Null when the first value is the total of a corrected count.
+  firstSeenAt: string | null;
   // Set when a sale or a delivery of the day was corrected after the count.
   laterExpectedQty: number | null;
 }
@@ -965,10 +982,25 @@ export interface StockGapCount {
   rows: StockGapRow[];
 }
 
+/** Expected numbers that staff saw for a count that nobody saved. */
+export interface StockGapSeen {
+  phase: StockCountPhase;
+  // The first one seen comes first.
+  items: {
+    inventoryItemId: string;
+    itemName: string;
+    size: string | null;
+    firstQty: number;
+    expectedQty: number;
+    seenAt: string;
+  }[];
+}
+
 /** The newest opening and closing count of a day, when there is one. */
 export interface StockGapsReport {
   businessDate: string;
   counts: StockGapCount[];
+  seenWithoutCount: StockGapSeen[];
 }
 
 export interface DailyInventoryItemNote {
@@ -1218,6 +1250,7 @@ export interface DayClosingLine {
   dayClosingId: string;
   inventoryItemId: string;
   itemNameSnapshot: string;
+  // Staff get only the difference, so these two are null for them.
   expectedQty: number | null;
   actualQty: number | null;
   varianceQty: number | null;

@@ -54,7 +54,7 @@ import {
   type CountStep,
   type StoredCountDraft,
 } from './count-draft';
-import { CupGap, cupGapId, SavedCupGap } from './CupGap';
+import { CountListTop, CupGap, SavedCupGap } from './CupGap';
 import { LARGEST_AMOUNT, amountWords, unitWord } from './delivery-words';
 import {
   answerErrorId,
@@ -72,6 +72,7 @@ import {
   useCountSteps,
   type WrongAnswer,
 } from './count-steps';
+import { cupGapId, cupGapWordsId } from './gap-words';
 import { useCupChecks } from './use-cup-checks';
 import {
   errorMessages,
@@ -321,15 +322,15 @@ function ReadOnlyCount({
   sheet,
   submitted,
   justSaved,
-  movedMessage,
+  savedMessage,
   onRecordAnother,
 }: {
   sheet: CountSheet;
   submitted: SubmittedStockCount;
   /** Shows staff at once that it was saved: they were at the bottom. */
   justSaved: boolean;
-  /** Expected numbers that changed during the count, or an empty string. */
-  movedMessage: string;
+  /** What is not as it was before saving, or an empty string. */
+  savedMessage: string;
   /** Left out while an unfinished count waits for a decision. */
   onRecordAnother?: () => void;
 }) {
@@ -364,9 +365,9 @@ function ReadOnlyCount({
           </button>
         )}
       </div>
-      {movedMessage && (
+      {savedMessage && (
         <p className="staff-inventory-message" role="status">
-          {movedMessage}
+          {savedMessage}
         </p>
       )}
       {submitted.notes !== null && (
@@ -461,7 +462,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [recordingAnother, setRecordingAnother] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
-  const [movedMessage, setMovedMessage] = useState('');
+  const [savedMessage, setSavedMessage] = useState('');
   // An unfinished count from this device, continued on this page.
   const [resumedAt, setResumedAt] = useState<string | null>(null);
   // One that waits, because another count was saved after it was started.
@@ -966,21 +967,30 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       const clientGeneratedId = saveId.current();
       // Before it is sent: a page that reloads now can still retry it safely.
       storeDraft();
-      const submitted = await submitStockCount({
-        clientGeneratedId,
-        businessDate: sheet.businessDay.businessDate ?? undefined,
-        phase,
-        submittedByStaffMemberId: submittedBy,
-        shiftLeadStaffMemberId: shiftLead || null,
-        notes: notes.trim() || null,
-        // "Record another count" corrects the count that was on screen, so the
-        // back office can label it a correction rather than a second count.
-        correctsStockCountId: recordingAnother
-          ? (sheet.submittedCount?.id ?? null)
-          : null,
-        lines,
+      const send = (sent: SubmitStockCountLineInput[]) =>
+        submitStockCount({
+          clientGeneratedId,
+          businessDate: sheet.businessDay.businessDate ?? undefined,
+          phase,
+          submittedByStaffMemberId: submittedBy,
+          shiftLeadStaffMemberId: shiftLead || null,
+          notes: notes.trim() || null,
+          // "Record another count" corrects the count that was on screen, so the
+          // back office can label it a correction rather than a second count.
+          correctsStockCountId: recordingAnother
+            ? (sheet.submittedCount?.id ?? null)
+            : null,
+          lines: sent,
+        });
+      const submitted = await send(lines).catch((error: unknown) => {
+        const hasReasons = lines.some((line) => line.gapReason !== undefined);
+        if (!isServerOlder(error) || !hasReasons || countLines.length === 0) {
+          throw error;
+        }
+        // It does not know the reasons yet. The count matters more.
+        return send(countLines);
       });
-      setMovedMessage(cups.movedMessage(submitted));
+      setSavedMessage(cups.savedMessage(submitted, lines));
       setSheet({ ...sheet, submittedCount: submitted });
       setRecordingAnother(false);
       setJustSaved(true);
@@ -1146,14 +1156,14 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
               sheet={sheet}
               submitted={submitted}
               justSaved={justSaved}
-              movedMessage={movedMessage}
+              savedMessage={savedMessage}
               onRecordAnother={
                 waitingDraft
                   ? undefined
                   : () => {
                       resetDraft();
                       setJustSaved(false);
-                      setMovedMessage('');
+                      setSavedMessage('');
                       setRecordingAnother(true);
                     }
               }
@@ -1317,11 +1327,17 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
             <CountStepBar
               step={step}
               missing={missing}
+              reasonsLeft={cups.gapsWithoutReason.length}
               disabled={isSubmitting}
               onStep={(value) => goTo(value, null)}
-              onNext={() => goToNext(missing)}
+              onNext={() => goToNext(missing, undefined, cups.gapsWithoutReason)}
             />
-            <p className="staff-count-hint" ref={listTopRef}>
+            <CountListTop
+              topRef={listTopRef}
+              note={cups.listNote}
+              disabled={isSubmitting}
+              onAskAgain={cups.askAgain}
+            >
               {step === 'counter'
                 ? 'Count what is at the counter.'
                 : 'Count what is in storage.'}
@@ -1329,7 +1345,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                 (step === 'counter'
                   ? ' If an item has levels, choose how full the open one is.'
                   : ' For unopened packs, count every one, also those at the counter.')}
-            </p>
+            </CountListTop>
             <div className="staff-count-groups">
               {countGroups.map((group) => (
                 <section
@@ -1349,14 +1365,15 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                       const fillable = isFillable(item.id);
                       const indicatorId = `${phase}-${item.id}-filled`;
                       const savedLine = correctedLines.get(item.id);
-                      const cupGap = (
+                      const cupGap = cups.isCompared(item) && (
                         <CupGap
                           phase={phase}
                           item={item}
                           check={cups.checkOf(item)}
+                          listNote={cups.listNote}
                           disabled={isSubmitting}
                           onAnswer={(answer) => cups.answer(item, answer)}
-                          onAskAgain={() => cups.askAgain(item)}
+                          onShowReasons={(shows) => cups.showReasons(item, shows)}
                         />
                       );
                       if (step === 'storage') {
@@ -1660,12 +1677,23 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
         <MissingAnswersDialog
           missing={missing}
           gapsWithoutReason={cups.gapsWithoutReason}
+          otherWithoutWords={cups.otherWithoutWords}
           countedAt={countTime}
           onGoBack={() => {
             setConfirmingMissing(false);
             if (missing.counter.length === 0 && missing.storage.length === 0) {
-              const { id } = cups.gapsWithoutReason[0]!;
-              goTo(step, id, cupGapId(phase, id));
+              const withoutWords = cups.otherWithoutWords;
+              const item =
+                cups.gapsWithoutReason.find(
+                  (gap) => !withoutWords.includes(gap),
+                ) ?? withoutWords[0]!;
+              const needsWords = withoutWords.includes(item);
+              if (needsWords) cups.showReasons(item, true);
+              goTo(
+                step,
+                item.id,
+                (needsWords ? cupGapWordsId : cupGapId)(phase, item.id),
+              );
               return;
             }
             const place = missing[step].length > 0 ? step : otherStep;
