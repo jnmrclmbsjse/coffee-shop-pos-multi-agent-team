@@ -76,7 +76,10 @@ database can hold, and then that day could not close. The limits are in
   either.
 - The day totals are checked under the day's row lock, for an entry, a
   correction, a payment, a void and change that is handed over. The refusal is
-  `409` with `reason: DAY_TOTAL_TOO_LARGE`.
+  `409` with `reason: DAY_TOTAL_TOO_LARGE`. Its text names the page where the
+  wrong amount is corrected or voided.
+- A void of an order from an earlier day is checked with its payments, its tip
+  and its unpaid change together.
 - A change that makes a total smaller is always accepted. A correction can keep
   an amount from before the limits, but not raise it.
 - A repeated request with the same id gets its stored answer first, also when it
@@ -84,6 +87,10 @@ database can hold, and then that day could not close. The limits are in
 - A day from before the limits can still hold totals that do not fit. Its closing
   is refused with `409`, `code: DAY_TOTAL_TOO_LARGE`, the total, and what to
   correct.
+- The float of an open day has no correction. When an old float is the cause, the
+  text asks for cash out with the reason "Wrong float", and how many times. An
+  entry is at most ₱1,000,000.00, so a day with much money in can need up to ten.
+  The rest of the wrong float shows as short.
 - A sum of cups or lids that does not fit is saved as not known. It never stops a
   closing.
 
