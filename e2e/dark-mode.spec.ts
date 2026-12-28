@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openBusinessDayDirect, seedStockCount } from './fixtures/business-day';
 import {
   resetInventoryOperations,
@@ -173,6 +173,86 @@ for (const theme of THEMES) {
   });
 }
 
+test('ItemList_WhenOpen_CanBeReadAndStandsOut, dark', async ({ page }) => {
+  const item = {
+    unit: 'pcs',
+    countMethod: 'QUANTITY',
+    critical: false,
+    par: null,
+  } as const;
+  seedInventoryItems(`${RUN}L`, {
+    one: { ...item, name: `QA Theme Straw ${RUN}` },
+    two: { ...item, name: `QA Theme Napkin ${RUN}` },
+  });
+  await rememberTheme(page, 'dark');
+  await signInAsStaff(page);
+  await page.goto('/pos/movements');
+  await expectItemListReadable(page, 'Deliveries & wastage');
+  await signInAsAdmin(page);
+  await page.goto('/deliveries');
+  await expectItemListReadable(page, 'Deliveries of the owner');
+});
+
+async function expectItemListReadable(page: Page, where: string) {
+  // The history under the form has an Item field too, and can load first.
+  const field = page.getByPlaceholder(/^(Choose an item|Select item)$/);
+  await expect(field).toBeEnabled();
+  await expectReadable(page, 'dark', `${where}, item list closed`);
+  await field.click();
+  const list = page.locator('.ui-search-popup').filter({ visible: true });
+  await expect(list.getByRole('option').first()).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expectReadable(page, 'dark', `${where}, item list`);
+  const [popup, box, shadow, line] = await list.evaluate((element) => {
+    const channel = (colour: string) => {
+      const context = new OffscreenCanvas(1, 1).getContext('2d')!;
+      context.fillStyle = colour;
+      context.fillRect(0, 0, 1, 1);
+      return context.getImageData(0, 0, 1, 1).data[1]!;
+    };
+    const style = getComputedStyle(element);
+    return [
+      style.backgroundColor,
+      getComputedStyle(element.closest('.ui-search')!).backgroundColor,
+      style.boxShadow.replace(/( -?[\d.]+px)+.*$/, ''),
+      getComputedStyle(element.querySelector('li + li')!).borderTopColor,
+    ].map(channel);
+  });
+  expect(popup, 'the list is lighter than the panel').toBeGreaterThan(box!);
+  expect(shadow, 'the shadow is dark').toBeLessThan(60);
+  expect(line! - popup!, 'a line between the items').toBeGreaterThan(15);
+  await field.fill('zz');
+  await expectReadable(page, 'dark', `${where}, no item matches`);
+
+  await field.fill('QA Theme');
+  await list.getByRole('option').first().click();
+  await field.click();
+  const chosen = list.locator('[aria-selected="true"]');
+  const other = list.locator('[aria-selected="false"]').first();
+  await other.hover();
+  await expectReadable(page, 'dark', `${where}, mouse on another item`);
+  const [, listGreen] = await fillOf(list);
+  expect((await fillOf(other))[1], 'item under the mouse').toBeGreaterThan(
+    listGreen,
+  );
+  expect((await fillOf(chosen))[1], 'chosen item').toBeGreaterThan(listGreen);
+  await chosen.hover();
+  await expectReadable(page, 'dark', `${where}, mouse on the chosen item`);
+  const [red, green] = await fillOf(chosen);
+  expect(green - red, 'the chosen item stays green').toBeGreaterThan(12);
+  await page.keyboard.press('Escape');
+}
+
+/** The red and the green of a fill. */
+const fillOf = (part: Locator) =>
+  part.evaluate((element) => {
+    const context = new OffscreenCanvas(1, 1).getContext('2d')!;
+    context.fillStyle = getComputedStyle(element).backgroundColor;
+    context.fillRect(0, 0, 1, 1);
+    const [red, green] = context.getImageData(0, 0, 1, 1).data;
+    return [red!, green!] as const;
+  });
+
 test('DayWithProblems_CanBeRead, dark', async ({ page }) => {
   test.setTimeout(120_000);
   const today = shopToday();
@@ -224,6 +304,20 @@ test('DayWithProblems_CanBeRead, dark', async ({ page }) => {
     await expect(page.getByText('Urgent').first()).toBeVisible();
     await expectReadable(page, 'dark', `/${screen} with an urgent item`);
   }
+
+  // The Dashboard warns about a day once it is closed.
+  await signInAsStaff(page);
+  await page.goto('/pos/close');
+  await page.locator('#actualCash').fill('990');
+  await page.getByRole('button', { name: 'Close day' }).click();
+  await expectReadable(page, 'dark', 'the question before the day closes');
+  await page.getByRole('button', { name: 'Close day anyway' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await signInAsAdmin(page);
+  const alerts = page.getByRole('region', { name: 'Needs your attention' });
+  await expect(alerts).toContainText('40 short');
+  await expect(alerts).toContainText('₱10.00 short');
+  await expectReadable(page, 'dark', 'Dashboard with alerts');
 });
 
 test('EmptyTickBox_InDarkMode_LooksReadyToUse', async ({ page }) => {

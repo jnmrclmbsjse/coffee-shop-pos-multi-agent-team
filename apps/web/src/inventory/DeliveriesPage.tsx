@@ -10,7 +10,8 @@ import { formatDate } from '../ui/format';
 import { listInventoryItems, listStockMovements } from './api';
 import { DeliveryForm } from './DeliveryForm';
 import { DeliveryHistory } from './DeliveryHistory';
-import { itemLabel, toChains } from './delivery-words';
+import { toChains } from './delivery-words';
+import { byLabel, labelIn } from './item-search';
 import {
   MovementCorrectionDialog,
   type CorrectionOutcome,
@@ -69,11 +70,7 @@ export function DeliveriesPage() {
       .then(([list, allItems]) => {
         if (!active) return;
         if (load === latestLoad.current) setCurrent(list);
-        setItems(
-          [...allItems].sort((a, b) =>
-            itemLabel(a).localeCompare(itemLabel(b)),
-          ),
-        );
+        setItems([...allItems].sort(byLabel));
       })
       .catch(() => {
         if (active) setFailed(true);
@@ -129,19 +126,6 @@ export function DeliveriesPage() {
             buy. It changes when an item is counted again, not after a
             delivery. Staff see the same entries on the POS.
           </p>
-          <a
-            className="delivery-to-history"
-            href="#delivery-history"
-            onClick={(event) => {
-              // A hash in the address would add a step to Back.
-              event.preventDefault();
-              const heading = document.getElementById('delivery-history');
-              heading?.scrollIntoView?.();
-              heading?.focus({ preventScroll: true });
-            }}
-          >
-            Go to history
-          </a>
         </div>
       </header>
 
@@ -173,11 +157,25 @@ export function DeliveriesPage() {
       </div>
 
       <section className="delivery-section" aria-labelledby="delivery-open-day">
-        <h2 id="delivery-open-day">
-          {current?.businessDay.businessDate
-            ? `Open day: ${formatDate(current.businessDay.businessDate)}`
-            : 'Open day'}
-        </h2>
+        <div className="delivery-day-head">
+          <h2 id="delivery-open-day">
+            {current?.businessDay.businessDate
+              ? `Open day: ${formatDate(current.businessDay.businessDate)}`
+              : 'Open day'}
+          </h2>
+          <a
+            href="#delivery-history"
+            onClick={(event) => {
+              // A hash in the address would add a step to Back.
+              event.preventDefault();
+              const heading = document.getElementById('delivery-history');
+              heading?.scrollIntoView?.();
+              heading?.focus({ preventScroll: true });
+            }}
+          >
+            Go to history
+          </a>
+        </div>
         {failed ? (
           <Notice tone="danger" title="The open day could not be loaded.">
             <Button
@@ -202,9 +200,10 @@ export function DeliveriesPage() {
             </p>
           </div>
         ) : (
-          <>
+          <div className="delivery-parts">
             <DeliveryForm
               items={items.filter(({ active }) => active)}
+              itemLabel={(item) => labelIn(items, item)}
               businessDate={current.businessDay.businessDate}
               onSaved={(movement) => {
                 setDayClosed(false);
@@ -226,20 +225,22 @@ export function DeliveriesPage() {
                 setDayClosed(true);
               }}
             />
-            <h3>Entries of this day</h3>
-            {entries.length === 0 ? (
-              <p className="delivery-quiet">
-                Nothing is recorded for this day yet.
-              </p>
-            ) : (
-              <MovementEntryList
-                label="Entries of the open day"
-                entries={entries}
-                items={items}
-                onFix={startFix}
-              />
-            )}
-          </>
+            <div className="delivery-today">
+              <h3>Entries of this day</h3>
+              {entries.length === 0 ? (
+                <p className="delivery-quiet">
+                  Nothing is recorded for this day yet.
+                </p>
+              ) : (
+                <MovementEntryList
+                  label="Entries of the open day"
+                  entries={entries}
+                  items={items}
+                  onFix={startFix}
+                />
+              )}
+            </div>
+          </div>
         )}
       </section>
 
@@ -256,7 +257,7 @@ export function DeliveriesPage() {
           movement={fixing}
           items={(items ?? []).filter(({ active }) => active)}
           movementLabel={entryItemLabel(fixing, items ?? [])}
-          itemLabel={itemLabel}
+          itemLabel={(item) => labelIn(items ?? [], item)}
           measuredItem={(itemId) => items?.find(({ id }) => id === itemId)}
           packsForEveryItem
           returnFocusRef={returnFocusRef}

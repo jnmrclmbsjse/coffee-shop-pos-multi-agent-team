@@ -63,9 +63,18 @@ export function formatDateRange(from: string, to: string): string {
     : `${start} to ${formatDate(to)}`;
 }
 
-/** `27 Dec`, for a day of the last weeks. */
+/** `27 Dec`, for a day of the last weeks. The two parts stay on one line. */
 export function formatDayAndMonth(isoDate: string): string {
-  return formatDate(isoDate).replace(/ \d{4}$/, '');
+  return formatDate(isoDate)
+    .replace(/ \d{4}$/, '')
+    .replace(' ', '\u00a0');
+}
+
+/** `27 Dec`, or `27 Dec 2025` when that is not the year of `today`. */
+export function formatDayNear(isoDate: string, today: string): string {
+  return isoDate.slice(0, 4) === today.slice(0, 4)
+    ? formatDayAndMonth(isoDate)
+    : formatDate(isoDate).replace(' ', '\u00a0');
 }
 
 /** `Sun 27 Dec`, for headers and day columns. */
@@ -76,11 +85,15 @@ export function formatDay(isoDate: string): string {
   return `${part('weekday')} ${part('day')} ${part('month')}`;
 }
 
-/** `7:10 PM` in shop time, where the day is already on the screen. */
+/** `7:10 PM` in shop time. */
 export function formatTime(timestamp: string): string {
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return timestamp;
-  const part = parts(date, { hour: 'numeric', minute: '2-digit', hour12: true });
+  const part = parts(date, {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
   return `${part('hour')}:${part('minute')} ${part('dayPeriod').toUpperCase()}`;
 }
 

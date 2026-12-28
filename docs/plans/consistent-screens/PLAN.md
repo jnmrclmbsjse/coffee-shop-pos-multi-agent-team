@@ -186,6 +186,8 @@ The work is three parts. Each part is worth having if the next never starts.
 
 The three Take Order phases share one value score, 7. Journal and stock counts share one, 4.
 
+One phase was added on 28 Dec 2026, after the owner used the pages: "Restock and Deliveries use the whole page", 8 points, value not scored. **This size is not yet reviewed.** It is not in the totals above.
+
 **Do the parts in this order.** The last part is mostly tidiness. It is reasonable to stop after "Sales, menu and stock pages match".
 
 ### Progress
@@ -199,7 +201,9 @@ The three Take Order phases share one value score, 7. Journal and stock counts s
 | The other POS screens match | none yet | none yet | no | Open Day, Close Day, Cash & Expenses and Order History are built, on the same branch and with the same evidence as the row above. Restock and Deliveries & Wastage are not in it. |
 | One Menu button on every POS screen | none yet | none yet | no | Built on top of the two rows above. The second reviews are done, and it now has the last fixes of the Take Order row. The full check and the browser tests must run again on them. The Menu with an open day was looked at in WebKit, the engine of Safari. Not yet checked with no open day or no connection there, or on a real iPad. [Before and after pictures](before-after/5-pos-menu.html). |
 | The owner pages match: page parts, grouped menu, sales, menu and stock, Journal and team | none yet | none yet | no | Built. The code and UX reviews are done. It comes after the change that signs tills out when a password or PIN changes. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/6-admin-pages.html). |
-| Dark mode for the POS and the owner pages | none yet | none yet | no | Built on top of the two rows above. The browser tests check every POS and owner screen in both modes. No code or UX review yet. Not yet checked in Safari or on a real iPad. [Light and dark pictures](before-after/7-dark-mode.html). |
+| The Dashboard is a page of widgets | none yet | none yet | no | Built on `feat/dashboard-widgets`. Design, test strategy and code reviewed on 28 Dec 2026, and every point is fixed. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/8-dashboard.html). |
+| Restock and Deliveries use the whole page | none yet | none yet | no | Built on `feat/stock-pages`, on top of the Menu and the owner pages. The code and UX reviews are done. The results of the full check and the browser run are in the pull request. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/9-restock-deliveries.html). |
+| Dark mode for the POS and the owner pages | none yet | none yet | no | Built on top of the rows above. The browser tests check every POS and owner screen in both modes. The code and UX reviews are done. Not yet checked in Safari or on a real iPad. [Light and dark pictures](before-after/7-dark-mode.html). |
 | The owner can close the side menu | none yet | none yet | no | Built on top of the dark mode. `e2e/owner-menu.spec.ts` passes in Chrome and in WebKit, the engine of Safari. On 28 Dec 2026 the code review approved version `4b32110` and the UX review approved version `bba4327`. The owner saw the pictures that day, kept the names under the icons, and asked for a small arrow in place of the shadow at the edge of the list. The UX review approved the arrow in version `fdd56294`. The code review asked for changes to it, and those are made. The results of the full check are in the pull request. Not yet checked on a real iPad. [Open and closed pictures](before-after/10-side-menu.html). |
 
 ### Dark mode
@@ -270,6 +274,50 @@ Existing tests:
 - `ui-consistency`, "distinct icons": takes Journal in too, because Journal has its own icon now.
 - `ui-consistency`, "44px touch targets": measures the width too when closed.
 - `ui-consistency`, "identifiable without colour": when closed, the bar at the left edge must prove it.
+
+### The Dashboard is a page of widgets
+
+The owner asked for this on 28 Dec 2026: the space was wasted, and widgets could use it better. The size is **8 points, a first estimate that is not yet reviewed**.
+
+**Scope**
+
+- The [Dashboard widgets](UI-SPEC.md#dashboard-widgets) contract: four widgets, their order and size at four widths, and their states.
+- Links open Reports and Daily inventory at the right part.
+- Out of scope: API or database changes, new kinds of figures, a chart library, and moving or hiding widgets.
+
+**Acceptance criteria**
+
+- [x] D1: at 1180 × 820, all six sales figures, and the heading and the whole first row of the attention widget, are on the first screen, also with six alerts and ₱123,456.00. The same is true at 1080 × 810.
+- [x] D2: at 1440 × 900, 1180 × 820, 820 × 1180 and 375 wide, nothing scrolls sideways or is cut off, no text is under 14 pixels, and no link or button is under 44 pixels. The same is true with a closed menu.
+- [x] D3: no row of alerts has a hole. Four alerts are 2 + 2, five are 3 + 2, and a single one has its action beside its words.
+- [x] D4: an alert shows its first three lines and a button with the number of the others. No line is lost, and the ₱ sum and the largest shortage stay in sight.
+- [x] D5: the Cash link lands on Daily reconciliation, and the Cups link on "Gaps in cups and lids", or on the message of a day without counts.
+- [x] D6: one failed widget says so, can be tried again, and leaves the others working.
+- [x] D7: every date on the page looks like `26 Dec`, with the two exceptions in the contract.
+- [x] D8: every figure, alert, link and focus rule of the old Dashboard is still there.
+- [x] D9: when a new read fails, the last figures and alerts stay and say from when they are. They do not stay on another day, also not while the new read is running, or without access.
+
+**Test strategy**
+
+| Case | Level | Spec path |
+| --- | --- | --- |
+| `ShowMore_WhenPressed_OpensLinesWithoutLeaving` | unit | `apps/web/src/dashboard/AttentionPanel.test.tsx` |
+| `AlertLines_AtTheFoldLimit_LoseNothing` (data-driven: 3, 4, 7 lines, two equal lines, cups with uncounted days) | unit | the same |
+| `CashAlert_WithManyUncountedDays_KeepsTheShortageInSight` | unit | the same |
+| `OpenFold_WhenAlertsAreCheckedAgain_StaysOpen` | unit | the same |
+| `SalesWidgets_WhenTheRequestFails_RecoverTogether` (data-driven: retry from each widget) | unit | `apps/web/src/reporting/ReportingPages.test.tsx` |
+| `SlowSales_WhileAlertsAnswer_HoldNothingBack` | unit | the same |
+| `ReportLinks_OnTheDashboard_CarryTheDatesOfTheirWidget` | unit | the same |
+| `LatestClosedDay_InAnotherYear_ShowsTheYear`, `SalesTrend_AcrossTwoMonths_NamesEachMonthOnce`, `SalesFigures_WhenTheOwnerComesBack_AreReadAgain` | unit | the same |
+| `Arrival_…` (six cases: once, reload, first page of a tab with reload and Back, second link and Back, moved on, no part) | unit | `apps/web/src/ui/use-arrival.test.tsx` (new) |
+| `SalesFigures_WhenANewReadFails_StayAndSayFromWhen`, `SalesFigures_WhenTheyCannotStay_GoAway` (another day, no access, signed out), `SalesFigures_OfYesterday_GoAwayBeforeTheNewAnswer`, `SalesFigures_AfterASlowAnswer_AreFromTheStartOfTheRead` | unit | `apps/web/src/reporting/ReportingPages.test.tsx` |
+| `Alert_WhenANewCheckFails_KeepsTheLastAnswer`, `Alert_WhenTheLastAnswerCannotStay_SaysItCouldNotCheck` (another day, no access, signed out, nothing to keep), `Alerts_OfYesterday_GoAwayBeforeTheNewAnswer`, `Alert_AfterASlowAnswer_IsFromTheStartOfTheCheck`, `WarningMark_With_…` | unit | `apps/web/src/dashboard/AttentionPanel.test.tsx` |
+| `CupsLink_ForADayWithoutCounts_LandsOnTheExplanation` | unit | `apps/web/src/reporting/DailyInventoryReportPage.test.tsx` |
+| D1 and D2 at the four sizes and at 1080 × 810, with one list open, and with the menu closed | end-to-end | `e2e/dashboard-alerts.spec.ts` |
+| D3: 5, 4 and 1 alerts at 1440, 5 at 820 | end-to-end | the same |
+| D5: both links, with a held gaps answer | end-to-end | the same |
+
+Existing tests that change: `e2e/owner-reporting.spec.ts` (the date helper and how the Dashboard parts are found, no amount), `e2e/dashboard-alerts.spec.ts` (a cell is found by its heading), and the texts and addresses in `AttentionPanel.test.tsx` and `ReportingPages.test.tsx`.
 
 ### Every button and colour reads correctly
 
@@ -352,6 +400,29 @@ Existing tests:
 - [ ] Staff and Compensation use the shared parts. Staff rows show one main action, with the rest in a menu.
 - [ ] The Compensation tab is in the address.
 
+### Restock and Deliveries use the whole page
+
+Added on 28 Dec 2026. 8 points, not yet reviewed. The owner said: "There is a wasted space on the right", "Let's make the item a searchable text box", and "Really needs UI improvement and consistency". The contract is in [UI-SPEC.md](UI-SPEC.md#restock).
+
+- [ ] Restock and the Buy list use the width: two parts side by side, short lines.
+- [ ] Deliveries & wastage: the form beside the entries of the day, for staff and the owner, from the same parts.
+- [ ] The item is a searchable text box, as a shared part.
+- [ ] Before and after pictures.
+
+**In scope:** the web pages only. **Not in scope:** the API, the database, the Opening and Closing counts, the rules of what can be saved, and the Item field in the "Fix this entry" window.
+
+**Acceptance criteria**
+
+- [ ] SP1: at 1440, 1180 and 820 wide, Refill and Buy start at the same height, and the lists reach the right edge of the page.
+- [ ] SP2: every fact that Restock shows today is still there.
+- [ ] SP3: at 1440 and 1180 wide, the entries of the day stand beside the form, for staff and the owner. At 820 and 375 they stand under it.
+- [ ] SP4: no page scrolls sideways at 1440, 1180, 820 and 375 wide.
+- [ ] SP5: on a phone, every field of the form has text of 16px or more, and every target is 44px or more.
+- [ ] SP6: an item can be found and chosen by keyboard, by touch and by paste. Text that is no item is never sent.
+- [ ] SP7: two items with the same name can be told apart in the list and after the choice.
+- [ ] SP8: for the same input, a saved delivery and a saved wastage are the same as before.
+- [ ] SP9: recording, wastage, Fix and a likely repeat work from start to end for staff and the owner.
+
 ### Old styles and records are cleared away
 
 - [ ] Remove style rules that no page uses, after a search proves it.
@@ -432,6 +503,8 @@ Browser tests do not run automatically today, and use Chrome only, while the sho
 | No "Apply range" | `owner-reporting`, `expenses-report`, `close-day-discrepancy-confirmation`, `cash-movement-amendments`, `ReportingPages.test.tsx`, `ExpensesReportPage.test.tsx` |
 | No "Read-only" label | `owner-reporting`, `order-history` |
 | Admin groups | `ui-consistency` |
+| Item is found by typing | `DeliveriesPage`, `DeliveryByPack` and `StaffInventoryPages` unit tests, `owner-deliveries`, `spare-stock`, `staff-inventory-operations`: they choose the item by typing. The amounts stay. The filters of the History check the shown name after Back. |
+| Staff entries are a list, not a table | `StaffInventoryPages.test.tsx`, `staff-inventory-operations`, `spare-stock`, `owner-deliveries`: "Added 77 pieces" for the quantity, one entry with its old one inside instead of two rows. |
 | Tables and windows | `staff-roster`, `staff-credential-rotation`, `inventory-management`, `compensation-pay-cutoffs`, `base-salary-and-suggestions` |
 
 ### Selling and counting on the iPad: cases
@@ -489,6 +562,28 @@ Browser tests do not run automatically today, and use Chrome only, while the sho
 
 - **End-to-end decision:** extend existing specs through `J4`. Reports, payslips and Journal keep their amount checks unchanged.
 - **Clean-up phase:** no new cases. The full set runs again after the old styles go.
+
+### Restock and Deliveries: cases
+
+| Layer | Name | Given / when / then | Spec path |
+| --- | --- | --- | --- |
+| unit | Item search by keyboard, tap and paste | Given items, when one is found with arrows and Enter, a tap, or pasted text, then exactly that item is chosen | `apps/web/src/ui/SearchSelect.test.tsx` (new) |
+| unit | Text that is no item | Given a chosen item, when its text changes and the form is saved, then nothing is sent and the field says why | `apps/web/src/ui/SearchSelect.test.tsx`, `apps/web/src/inventory/DeliveryItemSearch.test.tsx` (new) |
+| unit | `ItemSearch_WhileASaveRuns_KeepsTheSentItem`, `ItemSearch_AfterASave_IsEmpty` | Given a save, then the field shows the sent item, and after it is empty, closed and has the focus | `DeliveryItemSearch.test.tsx` |
+| unit | `SameItem_ChosenAgain_KeepsTheAmounts`, `OtherPackedItem_ChosenAfterAmount_FollowsTodaysRule` | Given an amount, when an item is chosen, then the rule of that screen holds | `DeliveryItemSearch.test.tsx` |
+| unit | `UnfinishedText_ThenSave_SendsNothing`, `EnterInItem_WithClosedList_DoesNotSend` | Given text that is no item, or a closed list, then no request is made | `DeliveryItemSearch.test.tsx` |
+| unit | `EqualNameAndSize_AfterASave_NamesTheCategory` | Given two items with one name and size, then the rows, the field, the message and the entry name the category | `DeliveryItemSearch.test.tsx` |
+| unit | `StaffForm_AfterSharing_KeepsItsRules` | Given each form, then its own rules for 0, the type after a save and the length of the reason hold | `DeliveryItemSearch.test.tsx` |
+| unit | `SaveDelivery_DoubleTapped_SendsOnce`, `LostReply_ThenAnotherItem_ShowsTheFirstSave`, `HistoryFilter_WithUnknownText_ReturnsToTheFilterInUse` | As the names say | `DeliveryItemSearch.test.tsx` |
+| unit | An item switched off meanwhile | Given a chosen item, when the server refuses it, then nothing is saved and the form asks for another | `DeliveryItemSearch.test.tsx` |
+| end-to-end | Layout at four widths | Given each page at 1440, 1180, 820 and 375 wide, then SP1, SP3, SP4 and SP5 hold | `e2e/stock-pages.spec.ts` (new) |
+| end-to-end | `ItemRow_DoubleTapped_KeepsTheType`, `RestockLink_WhenTapped_ShowsItsHeading` | By touch over "Wastage"; at 1180 and 375 | `e2e/stock-pages.spec.ts` |
+| end-to-end | Wastage by the owner between two items with one name | By touch, then the database has exactly that item | `e2e/stock-pages.spec.ts` |
+| end-to-end | Recording, Fix, a likely repeat and a lost reply | Staff and owner, as before, with the item found by typing | `e2e/owner-deliveries.spec.ts`, `e2e/staff-inventory-operations.spec.ts`, `e2e/spare-stock.spec.ts` |
+| end-to-end | Phone rules | At 375 the menu of the owner is under the page, and the payslip and an order use their phone layout | `e2e/ui-consistency.spec.ts`, `e2e/staff-compensation-payslips.spec.ts`, `e2e/order-history.spec.ts` |
+| manual | The list above the keyboard of a real iPad and phone | Given the shop's iPad in Safari, when the field is tapped, then the rows are above the keyboard | checklist in this file |
+
+- **End-to-end decision:** a new spec, because layout and the room of the list cannot be seen in unit tests. The amounts in the existing delivery specs stay as they are.
 
 ## Reviews of this plan
 

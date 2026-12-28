@@ -194,7 +194,7 @@ describe('Buy list', () => {
         buy.getByRole('link', { name: `Enter the size of ${name}` }),
       ).toHaveAttribute('href', `/inventory/items/${name}/edit`);
     }
-    expect(buy.getByText(/^Storage is below your limit\./)).toBeInTheDocument();
+    expect(buy.getByText(/^Storage is below your limit$/)).toBeInTheDocument();
     const unknown = await section(/^Cannot tell yet/);
     expect(unknown).toHaveTextContent('Enter the sizes of these: Matcha');
     expect(

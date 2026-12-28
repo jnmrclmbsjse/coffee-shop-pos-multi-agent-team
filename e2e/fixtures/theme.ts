@@ -101,7 +101,9 @@ export async function faintParts(
         box.width > 1 &&
         box.height > 1 &&
         element.checkVisibility({ visibilityProperty: true }) &&
-        !element.closest('.staff-skip-link:not(:focus)')
+        !element.closest('.staff-skip-link:not(:focus)') &&
+        // A menu link that does not fit whole is hidden: owner-menu.spec.ts.
+        !element.closest('.admin-sidebar nav [data-cut]:not(.admin-nav-group)')
       );
     };
     const name = (element: Element) =>
@@ -210,12 +212,14 @@ export async function faintParts(
 
     if (edges) {
       for (const control of root.querySelectorAll(
-        'button, input, select, textarea, a.ui-button, [role="switch"], :is(input[type="radio"], input[type="checkbox"]) + :is(span, label)',
+        'button, input, select, textarea, a.ui-button, .ui-amount, .ui-search, [role="switch"], :is(input[type="radio"], input[type="checkbox"]) + :is(span, label)',
       )) {
         const style = getComputedStyle(control);
         if (
           !isSeen(control) ||
-          control.matches(':disabled, :disabled + *, [aria-disabled="true"]') ||
+          control.matches(
+            ':disabled, :disabled + *, :has(> :disabled), [aria-disabled="true"]',
+          ) ||
           Number.parseFloat(style.borderBottomWidth) === 0 ||
           style.opacity === '0' ||
           /none|hidden/.test(style.borderBottomStyle) ||

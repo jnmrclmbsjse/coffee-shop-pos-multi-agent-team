@@ -9,6 +9,7 @@ import {
   type ComponentProps,
   type CSSProperties,
   type ReactNode,
+  type Ref,
 } from 'react';
 import { useMediaQuery } from './useMediaQuery';
 
@@ -422,14 +423,19 @@ export function LoadingRows({ columns = 5 }: { columns?: number }) {
 /** Nothing to show, and what to do about it. */
 export function EmptyState({
   title,
+  headingRef,
   children,
 }: {
   title: ReactNode;
+  /** For a page that moves the focus to this message. */
+  headingRef?: Ref<HTMLHeadingElement>;
   children?: ReactNode;
 }) {
   return (
     <div className="ui-empty">
-      <h2>{title}</h2>
+      <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
+        {title}
+      </h2>
       {children}
     </div>
   );

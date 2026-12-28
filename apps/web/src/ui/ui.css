@@ -30,6 +30,11 @@
   --ui-badge-text: 14px;
 }
 
+/* The owner reads the Dashboard at a glance. */
+.dashboard {
+  --ui-badge-text: 14px;
+}
+
 /* Button */
 
 .ui-button {
@@ -250,6 +255,199 @@ textarea.ui-control {
 .ui-field-error {
   color: var(--danger);
   font-weight: 600;
+}
+
+/* A text field that finds one item in a long list */
+
+.ui-search {
+  position: relative;
+  min-height: var(--ui-control-height);
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+  background: var(--surface);
+  font-size: var(--ui-control-text);
+}
+
+.ui-search:has(> input:focus-visible) {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 30%, transparent);
+}
+
+.ui-search:has(> [aria-invalid='true']) {
+  border-color: var(--danger);
+}
+
+.ui-search:has(> :disabled) {
+  color: var(--muted);
+  background: var(--surface-subtle);
+}
+
+.ui-search > input,
+.ui-search > input:focus-visible {
+  width: 100%;
+  min-width: 0;
+  flex: 1;
+  min-height: var(--ui-control-height);
+  /* Over the box's border, so the field itself is as tall as the box. */
+  margin-block: -1px;
+  padding: 0 0 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  outline: 0;
+  color: inherit;
+  background: transparent;
+  box-shadow: none;
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.ui-search-buttons {
+  display: flex;
+  flex: none;
+}
+
+.ui-search-buttons > button {
+  width: var(--touch-min);
+  height: var(--touch-min);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  background: transparent;
+  cursor: pointer;
+}
+
+.ui-search-buttons > button:last-child > svg {
+  transform: rotate(90deg);
+}
+
+.ui-search-buttons > button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+.ui-search-buttons > button:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.ui-search svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ui-search-popup {
+  position: absolute;
+  z-index: var(--z-modal);
+  top: calc(100% + var(--space-1));
+  right: 0;
+  left: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  box-shadow: 0 8px 24px color-mix(in oklab, var(--shadow-strong) 18%, transparent);
+}
+
+.ui-search-popup.is-above {
+  top: auto;
+  bottom: calc(100% + var(--space-1));
+}
+
+/* Still there for the second tap of a double tap. */
+.ui-search-popup.is-closing {
+  opacity: 0;
+}
+
+.ui-search-popup > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ui-search-popup li {
+  min-height: var(--touch-min);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  cursor: pointer;
+  font-size: var(--ui-control-text);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  touch-action: manipulation;
+}
+
+.ui-search-popup li + li {
+  border-top: 1px solid var(--raised-border);
+}
+
+.ui-search-popup li > span {
+  font-weight: 650;
+}
+
+.ui-search-popup li > small {
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.ui-search-popup li > svg {
+  margin-left: auto;
+  color: var(--focus);
+}
+
+.ui-search-popup li[aria-selected='true'] {
+  background: var(--raised-chosen);
+}
+
+@media (hover: hover) {
+  .ui-search-popup li:hover {
+    background: var(--raised-hover);
+  }
+
+  .ui-search-popup li[aria-selected='true']:hover {
+    background: var(--raised-chosen-hover);
+  }
+}
+
+/* The keyboard's place, which must not depend on colour. */
+.ui-search-popup li.is-marked {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.ui-search-popup > p {
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--ink-soft);
+  font-size: var(--ui-control-text);
+}
+
+.ui-search-popup > .ui-search-hint {
+  position: sticky;
+  top: 0;
+  border-bottom: 1px solid var(--raised-border);
+  background: var(--surface-raised);
+}
+
+/* The whole choice, when the field cuts it. */
+.ui-search-label {
+  margin: var(--space-1) 0 0;
+  color: var(--ink-soft);
+  font-size: var(--ui-label-text);
+  overflow-wrap: anywhere;
 }
 
 /* A peso amount */

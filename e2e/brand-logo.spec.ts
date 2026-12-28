@@ -160,6 +160,11 @@ interface LogoMetrics {
  * so the numbers all describe the same layout pass.
  */
 async function measure(logo: Locator): Promise<LogoMetrics> {
+  // A visible image can still be loading. A failed load also ends as complete,
+  // with no intrinsic size, so `expectDecoded` still catches a broken picture.
+  await expect
+    .poll(() => logo.evaluate((element) => (element as HTMLImageElement).complete))
+    .toBe(true);
   return logo.evaluate((element) => {
     const image = element as HTMLImageElement;
     const box = image.getBoundingClientRect();

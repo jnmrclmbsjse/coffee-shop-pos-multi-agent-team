@@ -272,10 +272,22 @@ async function signInAsAdmin(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/dashboard$/);
 }
 
+/** `27 Dec`, as the Dashboard writes a day of this year. */
+function dashboardDate(isoDate: string): string {
+  return isoDate.slice(0, 4) === TODAY.slice(0, 4)
+    ? trendDate(isoDate)
+    : adminDate(isoDate);
+}
+
+const trendDate = (isoDate: string) => adminDate(isoDate).replace(/ \d{4}$/, '');
+
 async function gotoDashboard(page: Page): Promise<void> {
   await page.goto('/dashboard');
   await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
-  await expect(page.locator('.ui-loading')).toHaveCount(0);
+  // The sales trend shows its values or its empty text once the answer is in.
+  await expect(
+    page.getByText('Read sales values').or(page.getByText('No sales trend data yet.')),
+  ).toBeVisible();
 }
 
 async function gotoReports(page: Page): Promise<void> {
@@ -354,18 +366,18 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     const rows = await tableRows(trend.getByRole('table', { name: 'Sales trend values' }));
 
     expect(rows).toEqual([
-      [adminDate(DAY_BOUNDARY), '₱500.00', '₱300.00', '₱800.00'],
-      [adminDate(DAY_FLOAT_ONLY), '₱0.00', '₱0.00', '₱0.00'],
-      [adminDate(DAY_ZERO_COUNT), '₱0.00', '₱0.00', '₱0.00'],
-      [adminDate(DAY_TWO_COUNTS), '₱200.00', '₱100.00', '₱300.00'],
-      [adminDate(DAY_NO_COUNT), '₱130.00', '₱0.00', '₱130.00'],
-      [adminDate(DAY_OPEN), '₱450.00', '₱400.00', '₱850.00'],
+      [trendDate(DAY_BOUNDARY), '₱500.00', '₱300.00', '₱800.00'],
+      [trendDate(DAY_FLOAT_ONLY), '₱0.00', '₱0.00', '₱0.00'],
+      [trendDate(DAY_ZERO_COUNT), '₱0.00', '₱0.00', '₱0.00'],
+      [trendDate(DAY_TWO_COUNTS), '₱200.00', '₱100.00', '₱300.00'],
+      [trendDate(DAY_NO_COUNT), '₱130.00', '₱0.00', '₱130.00'],
+      [trendDate(DAY_OPEN), '₱450.00', '₱400.00', '₱850.00'],
     ]);
 
     // Calendar dates inside the window with no trading day are omitted, and the
     // window starts on its inclusive lower bound.
-    expect(rows[0]![0]).toBe(adminDate(WINDOW_FROM));
-    expect(rows.map((row) => row[0])).not.toContain(adminDate(isoShift(TODAY, -12)));
+    expect(rows[0]![0]).toBe(trendDate(WINDOW_FROM));
+    expect(rows.map((row) => row[0])).not.toContain(trendDate(isoShift(TODAY, -12)));
   });
 
   test('crit 2: the dashboard summary reports the OPEN trading day, not the calendar date', async ({
@@ -373,16 +385,14 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
   }) => {
     await gotoDashboard(page);
 
-    const summary = page.locator('.trading-summary');
-    await expect(summary.getByRole('heading', { level: 2 })).toHaveText(
-      'Current trading day',
-    );
+    const summary = page.getByRole('region', { name: 'Current trading day' });
+    await expect(summary.getByRole('term')).toHaveCount(6);
     await expect(summary.locator('.ui-badge')).toHaveText('Open');
 
     // The business date is two days behind "now" and is what the screen reports.
     expect(DAY_OPEN).not.toBe(TODAY);
-    await expect(summary.locator('header')).toContainText(adminDate(DAY_OPEN));
-    await expect(summary.locator('header')).not.toContainText(adminDate(TODAY));
+    await expect(summary.locator('header')).toContainText(dashboardDate(DAY_OPEN));
+    await expect(summary.locator('header')).not.toContainText(dashboardDate(TODAY));
 
     await expect(metric(page, 'Completed orders')).toHaveText('3');
     await expect(metric(page, 'Gross sales')).toHaveText('₱850.00');
@@ -698,8 +708,13 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     });
 
     await gotoDashboard(page);
-    // No affordance to change anything on the dashboard.
-    await expect(page.locator('.ui-page').getByRole('button')).toHaveCount(0);
+    // No affordance to change anything on the dashboard. A long alert can unfold.
+    await expect(
+      page
+        .locator('.ui-page')
+        .getByRole('button')
+        .filter({ hasNotText: /^Show \d+ more/ }),
+    ).toHaveCount(0);
 
     await gotoReports(page);
     // Filtering and exporting are the only controls.
@@ -1085,12 +1100,9 @@ test.describe('owner reporting — no trading day open', () => {
     await signInAsAdmin(page);
     await gotoDashboard(page);
 
-    const summary = page.locator('.trading-summary');
-    await expect(summary.getByRole('heading', { level: 2 })).toHaveText(
-      'Latest closed trading day',
-    );
+    const summary = page.getByRole('region', { name: 'Latest closed trading day' });
     await expect(summary.locator('.ui-badge')).toHaveText('Closed');
-    await expect(summary.locator('header')).toContainText(adminDate(DAY_TWO_COUNTS));
+    await expect(summary.locator('header')).toContainText(dashboardDate(DAY_TWO_COUNTS));
     await expect(metric(page, 'Gross sales')).toHaveText('₱100.00');
     await expect(metric(page, 'Completed orders')).toHaveText('1');
   });
@@ -1112,10 +1124,11 @@ test.describe('owner reporting — no trading days at all', () => {
     await gotoDashboard(page);
 
     await expect(page.getByText('No trading day data yet.')).toBeVisible();
-    await expect(page.locator('.trading-summary')).toHaveCount(0);
-    await expect(page.locator('.report-metric')).toHaveCount(0);
+    await expect(
+      page.getByRole('region', { name: /trading day/i }).getByRole('term'),
+    ).toHaveCount(0);
     await expect(page.getByText('No sales trend data yet.')).toBeVisible();
-    await expect(page.getByText('No sales in this range.')).toBeVisible();
+    await expect(page.getByText('No sales in the last 14 dates.')).toBeVisible();
   });
 
   test('reports shows both empty states and zero totals', async ({ page }) => {

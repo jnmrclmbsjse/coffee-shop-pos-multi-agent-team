@@ -408,7 +408,8 @@ test.describe('staff POS menu — one coherent navigation experience', () => {
     ] as const) {
       await openPosMenu(page);
       await staffNavItem(page, label).click();
-      await expect(page).toHaveURL(new RegExp(`${path}(\\?|$)`));
+      // Order History adds its business day to the address once it knows it.
+      await expect(page).toHaveURL(new RegExp(`${path}(\\?day=[^&]+)?$`));
       await expect(posMenu(page)).toHaveCount(0);
       await openPosMenu(page);
       await expect(staffNavItem(page, label)).toHaveAttribute(
@@ -961,6 +962,24 @@ test.describe('mobile interaction resilience', () => {
             .filter(({ size }) => size < 16),
         );
       expect(undersized, `undersized form controls on ${route}`).toEqual([]);
+    }
+  });
+
+  test('OwnerPages_OnAPhone_HaveTheMenuBelowAndNoSidewaysScroll', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    for (const route of [
+      '/dashboard',
+      '/deliveries',
+      '/catalog/products',
+      '/compensation',
+    ]) {
+      await gotoAdmin(page, route);
+      await expect(page.locator('main h1'), route).toBeVisible();
+      expect(await hasPageOverflow(page), `page overflow on ${route}`).toBe(false);
+      const menu = (await page.locator('.admin-sidebar').boundingBox())!;
+      const main = (await page.locator('main').boundingBox())!;
+      expect(menu.y + menu.height, route).toBe(812);
+      expect([menu.x, menu.width, main.x, main.width], route).toEqual([0, 375, 0, 375]);
     }
   });
 
