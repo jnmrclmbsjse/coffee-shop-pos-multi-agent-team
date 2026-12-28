@@ -44,7 +44,7 @@ import {
 } from './OrderSettlementDialogs';
 import { EditItemDialog } from './EditItemDialog';
 import { OrderPanel } from './OrderPanel';
-import { lineSummary } from './orderText';
+import { lineSummary, voidErrorMessage } from './orderText';
 import { ParkedOrdersDialog } from './ParkedOrdersDialog';
 import { ProductList } from './ProductList';
 import { Button, buttonClass } from '../ui/Button';
@@ -829,7 +829,7 @@ export function TakeOrderPage() {
         `Order #${order.dayOrderNumber} marked void. Enter a new order for any correction.`,
       );
     } catch (error) {
-      setSettlementError(orderErrorMessage(error));
+      setSettlementError(voidErrorMessage(error));
     } finally {
       setPendingAction(null);
     }

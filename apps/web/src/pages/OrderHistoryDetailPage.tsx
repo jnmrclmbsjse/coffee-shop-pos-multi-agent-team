@@ -20,7 +20,8 @@ import {
 } from '../reporting/orderHistoryFormat';
 import { formatBusinessDate, formatMoney } from '../reporting/format';
 import { getDeviceId } from '../auth/device';
-import { OrderCaptureApiError, voidOrder } from '../orders/api';
+import { voidOrder } from '../orders/api';
+import { voidErrorMessage } from '../orders/orderText';
 import { VoidOrderDialog } from '../orders/OrderSettlementDialogs';
 
 function StatusBadge({ status }: { status: OrderHistoryStatus }) {
@@ -137,11 +138,7 @@ export function OrderHistoryDetailPage() {
         `Order ${order.dayOrderNumber} marked void. Enter a new order for any correction.`,
       );
     } catch (error) {
-      setVoidError(
-        error instanceof OrderCaptureApiError
-          ? error.message
-          : 'The order could not be voided. Try again.',
-      );
+      setVoidError(voidErrorMessage(error));
     } finally {
       setIsVoiding(false);
     }

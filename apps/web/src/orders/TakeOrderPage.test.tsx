@@ -856,6 +856,23 @@ describe('Take Order workspace', () => {
     expect(screen.getByText(/original remains visible as void/i)).toBeInTheDocument();
   });
 
+  it('Void_WithoutAnAnswer_SaysItIsNotConfirmed', async () => {
+    const completed = completedOrder();
+    await startOrder();
+    mocks.completeOrder.mockResolvedValueOnce(completed);
+    mocks.voidOrder.mockRejectedValue(new TypeError('offline'));
+    await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Reason for void' }), 'Twice');
+    await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
+    expect(
+      await screen.findByText(
+        'We could not confirm that the order was voided. Tap Void completed order again: it will not be voided twice.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('includes change still owed in the refund when the order is voided', async () => {
     const completed = completedOrder({
       cashReceivedCents: cents(20_000),

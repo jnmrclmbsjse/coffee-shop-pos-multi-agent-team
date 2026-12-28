@@ -84,6 +84,11 @@ function useDocumentTitle(title: string) {
   }, [title]);
 }
 
+/** The server said no. After any other error the change may be stored. */
+function isRefusal(error: unknown): error is TradingDayApiError {
+  return error instanceof TradingDayApiError && error.status < 500;
+}
+
 function apiMessages(error: unknown, fallback: string): string[] {
   if (error instanceof TradingDayApiError && error.messages.length > 0) {
     return error.messages;
@@ -323,8 +328,22 @@ export function OpenBusinessDayPage() {
       setDay(openedDay);
       setBusinessDay(openedDay);
     } catch (error) {
+      // An earlier try can have opened the day without a reply.
+      const current =
+        !isRefusal(error) || error.status === 409
+          ? await getCurrentBusinessDay().catch(() => null)
+          : null;
+      if (current?.isOpen) {
+        setDay(current);
+        setBusinessDay(current);
+        return;
+      }
       setFormMessages(
-        apiMessages(error, 'The business day could not be opened. Try again.'),
+        isRefusal(error)
+          ? error.messages
+          : [
+              'We could not confirm that the business day was opened. Tap Open day again: it will not be opened twice.',
+            ],
       );
     } finally {
       setIsSubmitting(false);
@@ -993,7 +1012,11 @@ export function CloseBusinessDayPage() {
       queueMicrotask(() => closeSuccessRef.current?.focus());
     } catch (error) {
       setFormMessages(
-        apiMessages(error, 'The business day could not be closed. Try again.'),
+        isRefusal(error)
+          ? error.messages
+          : [
+              'We could not confirm that the business day was closed. Tap Close day again: it will not be closed twice.',
+            ],
       );
       queueMicrotask(() => closeButtonRef.current?.focus());
     } finally {

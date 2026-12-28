@@ -343,6 +343,19 @@ describe('Order History pages', () => {
     );
   });
 
+  it('Void_WithoutAnAnswer_SaysItIsNotConfirmed', async () => {
+    const detailFetch = renderDetail(splitDetail);
+    await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
+    await userEvent.type(screen.getByLabelText('Reason for void'), 'Twice');
+    detailFetch.mockRejectedValue(new TypeError('offline'));
+    await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
+    expect(
+      await screen.findByText(
+        'We could not confirm that the order was voided. Tap Void completed order again: it will not be voided twice.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('shows preferences in canonical order followed by the note', async () => {
     renderDetail({
       ...splitDetail,

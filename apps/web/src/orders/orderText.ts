@@ -5,6 +5,16 @@ import {
   type Order,
 } from '@coffee-shop/shared';
 import { formatMoney } from '../ui/format';
+import { gotNoAnswer } from './api';
+
+const VOID_NOT_CONFIRMED_MESSAGE =
+  'We could not confirm that the order was voided. Tap Void completed order again: it will not be voided twice.';
+
+export function voidErrorMessage(error: unknown): string {
+  return gotNoAnswer(error) || !(error instanceof Error)
+    ? VOID_NOT_CONFIRMED_MESSAGE
+    : error.message;
+}
 
 export const DISCOUNT_LABELS: Record<LineDiscountKind, string> = {
   [LineDiscountKind.NONE]: 'None',

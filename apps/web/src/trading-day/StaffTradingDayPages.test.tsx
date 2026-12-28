@@ -282,6 +282,43 @@ describe('staff business-day pages', () => {
     ).toHaveLength(0);
   });
 
+  it.each([
+    ['WasStored', openDay, null],
+    [
+      'IsUnknown',
+      noOpenDay,
+      'We could not confirm that the business day was opened. Tap Open day again: it will not be opened twice.',
+    ],
+  ])('OpenDay_WithoutAnAnswerThat%s_ShowsTheTrueDay', async (_name, stored, message) => {
+    let current: object = noOpenDay;
+    fetchMock.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/trading-day/current') return response(200, current);
+      if (path === '/inventory/counts/staff') return response(200, activeStaff);
+      current = stored;
+      throw new TypeError('offline');
+    });
+    const user = userEvent.setup();
+    renderOpenPage();
+    await user.click(await screen.findByRole('radio', { name: 'Peak day' }));
+    await user.type(screen.getByLabelText('Opening cash float *'), '500');
+    await user.selectOptions(
+      screen.getByLabelText('Opened by *'),
+      activeStaff[0]!.id,
+    );
+    await user.click(screen.getByRole('button', { name: 'Open day' }));
+
+    if (message) {
+      expect(await screen.findByText(message)).toBeInTheDocument();
+    } else {
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('button', { name: 'Open day' }),
+        ).not.toBeInTheDocument(),
+      );
+    }
+  });
+
   it('submits integer cents once and disables opening while the request is in flight', async () => {
     let finishOpen: ((value: Response) => void) | undefined;
     fetchMock.mockImplementation(async (url, init) => {
@@ -884,7 +921,7 @@ describe('staff business-day pages', () => {
     await user.click(screen.getByRole('button', { name: 'Close day anyway' }));
     expect(
       await screen.findByText(
-        'The business day request could not be completed. Try again.',
+        'We could not confirm that the business day was closed. Tap Close day again: it will not be closed twice.',
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

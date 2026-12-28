@@ -616,6 +616,31 @@ describe('staff order history page', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('ChangeHandover_WithoutAnAnswer_SaysItIsNotConfirmed', async () => {
+    const owed = order({
+      id: '10000000-0000-4000-8000-000000000003',
+      dayOrderNumber: 10,
+      status: 'Completed',
+      changeOwedCents: cents(5_000),
+      changeSettled: false,
+    });
+    fetchMock.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/trading-day') return response(200, businessDays);
+      if (path.endsWith('/change-settlement')) throw new TypeError('offline');
+      return response(200, ledger([owed]));
+    });
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Confirm change handed over' }),
+    );
+    expect(
+      await screen.findByText(
+        'We could not confirm that the change was recorded. Tap Confirm change handed over again: it will not be recorded twice.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   describe('voiding from the ledger', () => {
     const completed = order({
       id: '10000000-0000-4000-8000-000000000002',
@@ -785,6 +810,27 @@ describe('staff order history page', () => {
       });
       expect(bodies).toHaveLength(2);
       expect(bodies[1]!.clientGeneratedId).toBe(bodies[0]!.clientGeneratedId);
+    });
+
+    it('Void_WithoutAnAnswer_SaysItIsNotConfirmedAndKeepsTheId', async () => {
+      const ids: unknown[] = [];
+      serveLedger([completed], (body) => {
+        ids.push(body.clientGeneratedId);
+        throw new TypeError('offline');
+      });
+      renderPage();
+      const { dialog } = await openVoidDialog();
+      await userEvent.type(within(dialog).getByLabelText('Reason for void'), 'Twice');
+      const confirm = within(dialog).getByRole('button', { name: 'Void completed order' });
+      await userEvent.click(confirm);
+      expect(
+        await within(dialog).findByText(
+          'We could not confirm that the order was voided. Tap Void completed order again: it will not be voided twice.',
+        ),
+      ).toBeInTheDocument();
+      await userEvent.click(confirm);
+      await waitFor(() => expect(ids).toHaveLength(2));
+      expect(ids[1]).toBe(ids[0]);
     });
 
     it('offers void only on completed orders', async () => {

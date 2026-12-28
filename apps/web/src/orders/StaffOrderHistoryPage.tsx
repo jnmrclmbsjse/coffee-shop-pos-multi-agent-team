@@ -31,11 +31,12 @@ import { Field } from '../ui/Field';
 import { formatDate, formatDateTime, formatMoney } from '../ui/format';
 import {
   getStaffOrderLedger,
+  gotNoAnswer,
   listBusinessDays,
-  OrderCaptureApiError,
   settleOrderChange,
   voidOrder,
 } from './api';
+import { voidErrorMessage } from './orderText';
 import {
   CHANGE_RETURNED_LABEL,
   VoidOrderDialog,
@@ -532,9 +533,9 @@ export function StaffOrderHistoryPage() {
       );
     } catch (error) {
       setSettlementError(
-        error instanceof OrderCaptureApiError
-          ? error.message
-          : 'Change handover could not be recorded. Try again.',
+        gotNoAnswer(error) || !(error instanceof Error)
+          ? 'We could not confirm that the change was recorded. Tap Confirm change handed over again: it will not be recorded twice.'
+          : error.message,
       );
     } finally {
       setSettlingOrderId(null);
@@ -578,11 +579,7 @@ export function StaffOrderHistoryPage() {
         `Order #${original.dayOrderNumber} marked void. Enter a new order for any correction.`,
       );
     } catch (error) {
-      setVoidError(
-        error instanceof OrderCaptureApiError
-          ? error.message
-          : 'The order could not be voided. Try again.',
-      );
+      setVoidError(voidErrorMessage(error));
     } finally {
       setIsVoiding(false);
     }

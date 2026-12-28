@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ActiveCashier, SelectableStaffMember } from '@coffee-shop/shared';
 import { getDeviceId } from '../auth/device';
-import { throttleMessage } from '../auth/sign-in-error';
+import { CANNOT_REACH_MESSAGE, throttleMessage } from '../auth/sign-in-error';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import {
@@ -34,7 +34,7 @@ function pinMessageFor(error: unknown): string {
 function messageFor(error: unknown): string {
   return error instanceof CashierApiError
     ? error.message
-    : 'Cashier selection could not be completed. Try again.';
+    : CANNOT_REACH_MESSAGE;
 }
 
 export function CashierControl() {
@@ -142,6 +142,11 @@ export function CashierControl() {
     resetAttempt();
   };
 
+  /** The choice may be stored, and orders take the cashier that is stored. */
+  const recheckAfterNoAnswer = (error: unknown) => {
+    if (!(error instanceof CashierApiError)) void recheckCashier();
+  };
+
   const chooseCashier = async (cashier: SelectableStaffMember) => {
     if (cashier.requiresPin) {
       setPendingCashier(cashier);
@@ -164,6 +169,7 @@ export function CashierControl() {
       setFailureMessage(message);
       setAnnouncement(message);
       setIsSubmitting(false);
+      recheckAfterNoAnswer(error);
     }
   };
 
@@ -197,6 +203,7 @@ export function CashierControl() {
         setAnnouncement(message);
       }
       setIsSubmitting(false);
+      recheckAfterNoAnswer(error);
     }
   };
 
@@ -217,6 +224,7 @@ export function CashierControl() {
       setFailureMessage(message);
       setAnnouncement(message);
       setIsSubmitting(false);
+      recheckAfterNoAnswer(error);
     }
   };
 
