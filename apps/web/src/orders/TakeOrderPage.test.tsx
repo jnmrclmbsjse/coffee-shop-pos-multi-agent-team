@@ -960,6 +960,50 @@ describe('Take Order workspace', () => {
     expect(screen.queryByText('Change due')).not.toBeInTheDocument();
   });
 
+  describe('when a business day arrives', () => {
+    const today = mocks.businessDay;
+    const NEXT = {
+      ...today,
+      id: 'next-day',
+      businessDate: '2026-08-03',
+      openedAt: '2026-08-03T00:00:00.000Z',
+    };
+
+    /** A page that is drawn and taken away again loses the tap on it. */
+    it.each<[string, (TillBusinessDay | null)[]]>([
+      ['the first day', [null, today]],
+      ['a day after no open day', [NO_OPEN_DAY, today]],
+      ['another day', [today, NEXT]],
+      ['the same day after it was closed', [today, NO_OPEN_DAY, today]],
+    ])('draws the page once for %s', async (_when, days) => {
+      const show = (day: TillBusinessDay | null) =>
+        changeDay(day as TillBusinessDay);
+      const last = days.at(-1)!;
+      mocks.businessDay = days[0] as TillBusinessDay;
+      view = render(page());
+      for (const day of days.slice(0, -1)) {
+        show(day);
+        await waitFor(() =>
+          expect(screen.queryByText('Loading Take Order') !== null).toBe(day === null),
+        );
+      }
+
+      let drawn = 0;
+      const observer = new MutationObserver((records) => {
+        drawn += records
+          .flatMap(({ addedNodes }) => [...addedNodes])
+          .filter(({ textContent }) => /Discard empty order/.test(textContent ?? ''))
+          .length;
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      show(last);
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      await waitFor(() => expect(drawn).toBeGreaterThan(0));
+      observer.disconnect();
+      expect(drawn).toBe(1);
+    });
+  });
+
   describe('a void that got no answer', () => {
     const MAY_BE_VOID =
       'Order #12 of Sun 2 Aug may already be void. Open Order History and check it. If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.';

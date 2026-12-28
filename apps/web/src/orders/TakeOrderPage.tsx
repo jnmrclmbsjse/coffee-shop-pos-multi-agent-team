@@ -352,7 +352,11 @@ export function TakeOrderPage() {
   /** The order that Close Day waits for. */
   const [closeDayOrderId, setCloseDayOrderId] = useState<string | null>(null);
   const [settlementError, setSettlementError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isRequesting, setIsRequesting] = useState(true);
+  const [requestedDayKey, setRequestedDayKey] = useState<string | null>(null);
+  /** True from the first drawing of a day, before its request starts. */
+  const isLoading =
+    isRequesting || (dayKey !== null && dayKey !== requestedDayKey);
   const [loadError, setLoadError] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
   const location = useLocation();
@@ -449,11 +453,12 @@ export function TakeOrderPage() {
   }, [message]);
 
   const loadWorkspace = useCallback(async () => {
+    setRequestedDayKey(dayKey);
     if (!businessDay?.isOpen) {
-      setIsLoading(false);
+      setIsRequesting(false);
       return;
     }
-    setIsLoading(true);
+    setIsRequesting(true);
     setLoadError(false);
     setErrorMessage(null);
     try {
@@ -471,7 +476,7 @@ export function TakeOrderPage() {
     } catch {
       setLoadError(true);
     } finally {
-      setIsLoading(false);
+      setIsRequesting(false);
     }
   }, [dayKey]);
 
