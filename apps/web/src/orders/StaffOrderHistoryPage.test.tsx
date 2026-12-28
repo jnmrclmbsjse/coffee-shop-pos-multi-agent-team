@@ -1130,6 +1130,53 @@ describe('staff order history page', () => {
       )).toBeInTheDocument();
       await waitFor(() => expect(loads()).toHaveLength(before + 1));
     });
+
+    it('shows the amount at the top of the card when that void was stored', async () => {
+      const lostVoid = { ...completed, id: 'lost-void', clientGeneratedId: 'lost-void' };
+      let isStored = false;
+      fetchMock.mockImplementation(async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (init?.method === 'POST') {
+          isStored = true;
+          throw new TypeError('Failed to fetch');
+        }
+        if (path === '/trading-day') return response(200, businessDays);
+        if (path.startsWith('/orders/')) {
+          return response(200, {
+            cashTipCents: 0,
+            changeOwedCents: 0,
+            changeSettledAt: null,
+            payments: [{ method: 'CASH', amountCents: 15_000 }],
+          });
+        }
+        return response(
+          200,
+          ledger([
+            isStored
+              ? {
+                  ...lostVoid,
+                  status: 'Void',
+                  voidReason: 'Late',
+                  voidedAt: '2026-07-31T12:30:00.000Z',
+                  cashBack: cashBack(15_000),
+                }
+              : lostVoid,
+          ]),
+        );
+      });
+      renderPage();
+      const { dialog } = await openVoidDialog();
+      await userEvent.type(within(dialog).getByLabelText('Reason for void'), 'Late');
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Void completed order' }),
+      );
+      await within(dialog).findByText(/could not confirm/);
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      const amount = await screen.findByText(
+        'Cash back for this void: ₱150.00 (payment). Hand it back once.',
+      );
+      expect(amount.closest('.staff-order-hand-back')).toBeInTheDocument();
+    });
   });
 
   it('shows a load error separately from empty results and retries', async () => {

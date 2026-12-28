@@ -243,7 +243,7 @@ export function StaffOrderCard({
   onVoid,
 }: {
   order: StaffOrderLedgerOrderWithVoid;
-  /** This page voided the order a moment ago. */
+  /** This page sent the void, so the amount goes to the top of the card. */
   isJustVoided?: boolean;
   isSettling?: boolean;
   onSettleChange?: (order: StaffOrderLedgerOrderWithVoid) => void;
@@ -428,6 +428,7 @@ export function StaffOrderHistoryPage() {
   const [voidTarget, setVoidTarget] = useState<StaffOrderLedgerOrderWithVoid | null>(
     null,
   );
+  /** Orders that this page sent a void for, also when it got no answer. */
   const [voidedHere, setVoidedHere] = useState<string[]>([]);
   // A void removes the button that opened the window.
   const voidHeadingRef = useRef<HTMLElement | null>(null);
@@ -603,7 +604,8 @@ export function StaffOrderHistoryPage() {
 
   function closeVoidDialog(notice?: string) {
     setVoidTarget(null);
-    if (!notice) return;
+    if (!notice || voidTarget === null) return;
+    setVoidedHere((current) => [...current, voidTarget.id]);
     setSettlementMessage(null);
     setSettlementError(notice);
     setLedgerAttempt((current) => current + 1);

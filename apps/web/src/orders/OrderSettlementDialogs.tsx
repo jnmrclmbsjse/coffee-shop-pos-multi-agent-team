@@ -486,7 +486,7 @@ export function CompletedOrderDialog({
         {(portions.online > 0 || isSplit) && <div><dt>Online payment</dt><dd>{formatMoney(portions.online)}</dd></div>}
         <div><dt>Cash tip (separate)</dt><dd>{formatMoney(order.cashTipCents)}</dd></div>
         {order.changeOwedCents > 0 && (
-          <div className="is-owed"><dt>{voidReason ? voidedChangeLabel(cashBack) : 'Change still owed'}</dt><dd>{formatMoney(order.changeOwedCents)}</dd></div>
+          <div className={voidReason ? undefined : 'is-owed'}><dt>{voidReason ? voidedChangeLabel(cashBack) : 'Change still owed'}</dt><dd>{formatMoney(order.changeOwedCents)}</dd></div>
         )}
         <div><dt>Cashier</dt><dd>{order.cashierNameSnapshot ?? 'No cashier attribution'}</dd></div>
       </dl>

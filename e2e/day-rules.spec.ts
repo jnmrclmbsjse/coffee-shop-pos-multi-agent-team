@@ -261,6 +261,21 @@ for (const [held, viewport] of [
       expect(readDayClosings()).toHaveLength(1);
     });
 
+    test('checking again after a close brings Close day into view', async ({ page }) => {
+      await signInAsStaff(page);
+      await page.goto('/pos/close');
+      await expect(closeButton(page)).toBeEnabled();
+      await page.route('**/trading-day/**', (route) => route.abort('connectionreset'));
+      await countAndClose(page, '1000');
+      const check = page.getByRole('button', { name: 'Check again' });
+      await expect(check).toBeInViewport({ ratio: 1 });
+      await page.unroute('**/trading-day/**');
+      await check.tap();
+      await expect(page.getByText(/^We could not confirm that the day was closed\. Check the figures/)).toBeInViewport({ ratio: 1 });
+      await expect(closeButton(page)).toBeInViewport({ ratio: 1 });
+      await expect(closeButton(page)).toBeFocused();
+    });
+
     test('an admin reopens a day, every till says so, and it closes again', async ({
       page,
       browser,
