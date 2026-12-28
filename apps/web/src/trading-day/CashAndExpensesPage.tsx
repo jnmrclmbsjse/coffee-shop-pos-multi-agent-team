@@ -82,6 +82,7 @@ import {
   getClosingSummary,
   listActiveTradingDayStaff,
   recordCashMovement,
+  gotNoAnswer,
 } from './api';
 import '../staff/pos-page.css';
 import './cash.css';
@@ -123,11 +124,6 @@ interface FieldErrors {
   amount?: string;
   reason?: string;
   recordedBy?: string;
-}
-
-/** The save may have reached the server, so it is not known if it is stored. */
-function isUnanswered(error: unknown): boolean {
-  return !(error instanceof TradingDayApiError) || error.status >= 500;
 }
 
 function hasSameValues(
@@ -1046,7 +1042,7 @@ export function CashAndExpensesPage() {
       }
       showRecorded();
     } catch (error) {
-      if (isUnanswered(error)) {
+      if (gotNoAnswer(error)) {
         const entry = hasWaitedEnough(error)
           ? undefined
           : (await findEntry(payload.clientGeneratedId)).entry;
@@ -1168,7 +1164,7 @@ export function CashAndExpensesPage() {
       setCashSummaryError(summaryResult.error);
       showRecorded(`It is now the first row in ${ledgerName}.`);
     } catch (error) {
-      if (isUnanswered(error)) {
+      if (gotNoAnswer(error)) {
         const entry = hasWaitedEnough(error)
           ? undefined
           : (await findEntry(payload.clientGeneratedId)).entry;
