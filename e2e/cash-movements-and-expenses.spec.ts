@@ -161,30 +161,35 @@ function openDay(offset: number, openingFloatCents = 0): SeededOpenDay {
   });
 }
 
-type EntryType = 'Cash in' | 'Cash out' | 'Expense';
+type EntryType = 'Add cash to drawer' | 'Take cash from drawer' | 'Expense';
 
 const KIND_VALUE: Record<EntryType, string> = {
-  'Cash in': 'CASH_IN',
-  'Cash out': 'CASH_OUT',
+  'Add cash to drawer': 'CASH_IN',
+  'Take cash from drawer': 'CASH_OUT',
   Expense: 'EXPENSE',
 };
 
 /**
- * The real radio input for one type. It is deliberately sr-only (the styled
- * `<span>` beside it is the visual control), so it is the thing to *assert*
+ * The real radio input for one type. It is transparent (the styled `<span>`
+ * beside it is the visual control), so it is the thing to *assert*
  * against — `chooseType` is the thing to click.
  */
 function typeRadio(page: Page, type: EntryType): Locator {
-  return page.locator(`input[name="kind"][value="${KIND_VALUE[type]}"]`);
+  return page.locator(
+    `.gcash-choices input[value="${KIND_VALUE[type]}"]`,
+  );
 }
 
 /** Select an entry type the way a user does: by pressing its label. */
 async function chooseType(page: Page, type: EntryType): Promise<void> {
-  await page
-    .locator('.staff-cash-type-options label')
-    .filter({ hasText: type })
-    .click();
-  await expect(typeRadio(page, type)).toBeChecked();
+  // Another choice counts only a moment after the last one.
+  await expect(async () => {
+    await page
+      .locator('.gcash-choices label')
+      .filter({ hasText: type })
+      .click();
+    await expect(typeRadio(page, type)).toBeChecked({ timeout: 100 });
+  }).toPass();
 }
 
 function amountField(page: Page): Locator {
@@ -203,11 +208,14 @@ function expenseForm(page: Page): Locator {
 async function chooseCategory(page: Page, name: string): Promise<void> {
   const choice = expenseForm(page).getByRole('radio', { name, exact: true });
   // The styled label is the control that a person taps.
-  await expenseForm(page)
-    .locator('.expense-choice-grid label')
-    .filter({ hasText: new RegExp(`^${name}$`) })
-    .click();
-  await expect(choice).toBeChecked();
+  // A form that just opened takes no choice for a moment.
+  await expect(async () => {
+    await expenseForm(page)
+      .locator('.expense-choice-grid label')
+      .filter({ hasText: new RegExp(`^${name}$`) })
+      .click();
+    await expect(choice).toBeChecked({ timeout: 100 });
+  }).toPass();
 }
 
 function recordedByField(page: Page): Locator {
@@ -371,6 +379,8 @@ test('names the business date the entry belongs to and offers no way to choose a
     cashPageDateLabel(businessDate(1)),
   );
 
+  await chooseType(page, 'Add cash to drawer');
+
   // No date control of any kind — not a picker, not a free-text date, not a
   // select. The criterion is that the date cannot be chosen at all.
   await expect(page.locator('input[type="date"]')).toHaveCount(0);
@@ -391,10 +401,12 @@ test('offers three mutually exclusive entry types and exposes the selected one p
   await signInAsStaff(page);
   await gotoCashScreen(page);
 
-  const radios = page.locator('input[name="kind"]');
-  await expect(radios).toHaveCount(3);
+  const radios = page.locator('.gcash-choices input');
+  await expect(radios).toHaveCount(4);
+  // Nothing is chosen for them.
+  await expect(page.locator('.gcash-choices input:checked')).toHaveCount(0);
 
-  for (const type of ['Cash in', 'Cash out', 'Expense'] as EntryType[]) {
+  for (const type of ['Add cash to drawer', 'Take cash from drawer', 'Expense'] as EntryType[]) {
     await chooseType(page, type);
 
     // Selected state is carried by the control itself, not by styling: this is
@@ -404,7 +416,7 @@ test('offers three mutually exclusive entry types and exposes the selected one p
     await expect(typeRadio(page, type)).toHaveRole('radio');
 
     // ...and every other type is deselected.
-    for (const other of ['Cash in', 'Cash out', 'Expense'] as EntryType[]) {
+    for (const other of ['Add cash to drawer', 'Take cash from drawer', 'Expense'] as EntryType[]) {
       if (other === type) continue;
       await expect(typeRadio(page, other)).not.toBeChecked();
     }
@@ -420,6 +432,7 @@ test('marks amount and reason as required programmatically, not only visually', 
   openDay(3);
   await signInAsStaff(page);
   await gotoCashScreen(page);
+  await chooseType(page, 'Add cash to drawer');
 
   for (const field of [amountField(page), reasonField(page)]) {
     await expect(field).toHaveAttribute('required', '');
@@ -469,7 +482,7 @@ test('rejects every invalid amount and reason without recording an entry', async
 
   for (const { amount, why } of invalidAmounts) {
     await fillEntry(page, {
-      type: 'Cash in',
+      type: 'Add cash to drawer',
       amount,
       reason: `Rejected because ${why}`,
     });
@@ -498,7 +511,7 @@ test('rejects every invalid amount and reason without recording an entry', async
   ];
 
   for (const { reason, why } of invalidReasons) {
-    await fillEntry(page, { type: 'Cash in', amount: '25.00', reason });
+    await fillEntry(page, { type: 'Add cash to drawer', amount: '25.00', reason });
     await recordButton(page).click();
 
     const error = page.locator('#cash-reason-error');
@@ -572,6 +585,8 @@ test('records an unattributed entry as "Unattributed" and an attributed one by n
   await signInAsStaff(page);
   await gotoCashScreen(page);
 
+  await chooseType(page, 'Add cash to drawer');
+
   // The picker arrives pre-filled with the signed-in staff member, and
   // attribution is still optional: "No one (Unattributed)" remains selectable.
   await expect(page.locator('#cash-recorded-by option:checked')).toHaveText(
@@ -584,7 +599,7 @@ test('records an unattributed entry as "Unattributed" and an attributed one by n
 
   // Choosing it records no staff member at all.
   await recordEntry(page, {
-    type: 'Cash in',
+    type: 'Add cash to drawer',
     amount: '120.00',
     reason: 'Float top-up',
     recordedBy: UNATTRIBUTED_OPTION,
@@ -600,7 +615,7 @@ test('records an unattributed entry as "Unattributed" and an attributed one by n
   );
 
   await recordEntry(page, {
-    type: 'Cash out',
+    type: 'Take cash from drawer',
     amount: '80.00',
     reason: 'Bank deposit',
     recordedBy: staff.bruno.displayName,
@@ -625,6 +640,7 @@ test('does not offer an inactive staff member for attribution', async ({
   openDay(7);
   await signInAsStaff(page);
   await gotoCashScreen(page);
+  await chooseType(page, 'Add cash to drawer');
 
   const options = await recordedByField(page).locator('option').allInnerTexts();
   expect(options).toContain(staff.ada.displayName);
@@ -659,7 +675,7 @@ test('offers the ready-made buttons only for Expense, with nothing chosen', asyn
   await signInAsStaff(page);
   await gotoCashScreen(page);
 
-  for (const type of ['Cash in', 'Cash out'] as EntryType[]) {
+  for (const type of ['Add cash to drawer', 'Take cash from drawer'] as EntryType[]) {
     await chooseType(page, type);
     await expect(expenseForm(page)).toHaveCount(0);
   }
@@ -788,7 +804,7 @@ test('asks who took a Salary, and keeps the person on the entry', async ({
   });
 });
 
-test('renders reason and category for an Expense that has one, and only the reason for Cash in and Cash out', async ({
+test('renders reason and category for an Expense that has one, and only the reason for the other two', async ({
   page,
 }) => {
   openDay(10);
@@ -796,12 +812,12 @@ test('renders reason and category for an Expense that has one, and only the reas
   await gotoCashScreen(page);
 
   await recordEntry(page, {
-    type: 'Cash in',
+    type: 'Add cash to drawer',
     amount: '100.00',
     reason: 'Owner float top-up',
   });
   await recordEntry(page, {
-    type: 'Cash out',
+    type: 'Take cash from drawer',
     amount: '60.00',
     reason: 'Petty cash to bank',
   });
@@ -819,7 +835,7 @@ test('renders reason and category for an Expense that has one, and only the reas
   expect(await detailText(page, 1)).toBe('Petty cash to bank');
   expect(await detailText(page, 2)).toBe('Owner float top-up');
 
-  // Cash in / Cash out details carry the reason and nothing else — no category
+  // The other two carry the reason and nothing else: no category
   // fragment leaks into a non-expense row.
   expect(await detailText(page, 1)).not.toContain('/');
   expect(await detailText(page, 2)).not.toContain('/');
@@ -861,7 +877,7 @@ test('lists a recorded entry with its type, amount, detail and staff member, new
   await gotoCashScreen(page);
 
   await recordEntry(page, {
-    type: 'Cash in',
+    type: 'Add cash to drawer',
     amount: '1000.00',
     reason: 'Opening top-up',
     recordedBy: staff.ada.displayName,
@@ -883,7 +899,7 @@ test('lists a recorded entry with its type, amount, detail and staff member, new
     by: staff.bruno.displayName,
   });
   expect(await ledgerRow(page, 1)).toEqual({
-    type: 'Cash in',
+    type: 'Add cash to drawer',
     amount: money(100_000),
     detail: 'Opening top-up',
     by: staff.ada.displayName,
@@ -1026,7 +1042,7 @@ test('offers no way to edit or delete a recorded entry, and a later entry leaves
   await expect(firstRow.locator('[contenteditable="true"]')).toHaveCount(0);
 
   await recordEntry(page, {
-    type: 'Cash out',
+    type: 'Take cash from drawer',
     amount: '15.00',
     reason: 'Second entry',
   });
@@ -1070,7 +1086,7 @@ test('keeps the staff name recorded at the time even after that member is rename
   await gotoCashScreen(page);
 
   await recordEntry(page, {
-    type: 'Cash out',
+    type: 'Take cash from drawer',
     amount: '90.00',
     reason: 'Change fund',
     recordedBy: originalName,
@@ -1121,8 +1137,8 @@ test('cash in increases and cash out and expense reduce expected drawer cash, ea
   await signInAsStaff(page);
   await gotoCashScreen(page);
 
-  await recordEntry(page, { type: 'Cash in', amount: '500.00', reason: 'Top-up' });
-  await recordEntry(page, { type: 'Cash out', amount: '150.00', reason: 'Deposit' });
+  await recordEntry(page, { type: 'Add cash to drawer', amount: '500.00', reason: 'Top-up' });
+  await recordEntry(page, { type: 'Take cash from drawer', amount: '150.00', reason: 'Deposit' });
   await recordEntry(page, {
     type: 'Expense',
     amount: '75.25',
@@ -1134,8 +1150,8 @@ test('cash in increases and cash out and expense reduce expected drawer cash, ea
   const summary = await cashSummary(page);
 
   expect(summary['Cash float']).toBe(money(openingFloatCents));
-  expect(summary['Cash in']).toBe(`+${money(50_000)}`);
-  expect(summary['Cash out']).toBe(`−${money(15_000)}`);
+  expect(summary['Cash added to drawer']).toBe(`+${money(50_000)}`);
+  expect(summary['Cash taken from drawer']).toBe(`−${money(15_000)}`);
   expect(summary['Expenses (cash)']).toBe(`−${money(7_525)}`);
 
   // Counted once each, in the right direction.
@@ -1153,7 +1169,7 @@ test('entries do not affect a different business day\'s expected cash', async ({
 
   await signInAsStaff(page);
   await gotoCashScreen(page);
-  await recordEntry(page, { type: 'Cash in', amount: '500.00', reason: 'Top-up' });
+  await recordEntry(page, { type: 'Add cash to drawer', amount: '500.00', reason: 'Top-up' });
   await recordEntry(page, {
     type: 'Expense',
     amount: '75.25',
@@ -1168,8 +1184,8 @@ test('entries do not affect a different business day\'s expected cash', async ({
   await gotoScreen(page, '/pos/close');
   const summary = await cashSummary(page);
 
-  expect(summary['Cash in']).toBe(`+${money(0)}`);
-  expect(summary['Cash out']).toBe(`−${money(0)}`);
+  expect(summary['Cash added to drawer']).toBe(`+${money(0)}`);
+  expect(summary['Cash taken from drawer']).toBe(`−${money(0)}`);
   expect(summary['Expenses (cash)']).toBe(`−${money(0)}`);
   await expect(page.locator('.staff-cash-summary .total dd')).toHaveText(
     money(openingFloatCents),
@@ -1194,7 +1210,7 @@ test('converts pesos to cents exactly at the boundary amounts', async ({ page })
 
   for (const { typed } of amounts) {
     await recordEntry(page, {
-      type: 'Cash in',
+      type: 'Add cash to drawer',
       amount: typed,
       reason: `Boundary ${typed}`,
     });
@@ -1212,7 +1228,7 @@ test('converts pesos to cents exactly at the boundary amounts', async ({ page })
   // The figure the drift would actually show up in.
   const total = amounts.reduce((sum, entry) => sum + entry.cents, 0);
   await gotoScreen(page, '/pos/close');
-  expect((await cashSummary(page))['Cash in']).toBe(`+${money(total)}`);
+  expect((await cashSummary(page))['Cash added to drawer']).toBe(`+${money(total)}`);
   await expect(page.locator('.staff-cash-summary .total dd')).toHaveText(
     money(openingFloatCents + total),
   );
@@ -1242,7 +1258,7 @@ test('tapping Record twice records exactly one entry', async ({ page }) => {
 
   await gotoCashScreen(page);
   await fillEntry(page, {
-    type: 'Cash out',
+    type: 'Take cash from drawer',
     amount: '42.00',
     reason: 'Double tap',
   });
@@ -1261,7 +1277,7 @@ test('tapping Record twice records exactly one entry', async ({ page }) => {
 
   await page.unroute((url) => url.pathname === '/trading-day/cash-movements');
   await gotoScreen(page, '/pos/close');
-  expect((await cashSummary(page))['Cash out']).toBe(`−${money(4_200)}`);
+  expect((await cashSummary(page))['Cash taken from drawer']).toBe(`−${money(4_200)}`);
   await expect(page.locator('.staff-cash-summary .total dd')).toHaveText(
     money(100_000 - 4_200),
   );
@@ -1288,7 +1304,7 @@ test('replaying the same submission records exactly one entry', async ({
 
   await gotoCashScreen(page);
   await recordEntry(page, {
-    type: 'Cash in',
+    type: 'Add cash to drawer',
     amount: '333.00',
     reason: 'Retried submission',
   });
@@ -1316,7 +1332,7 @@ test('replaying the same submission records exactly one entry', async ({
   await expect(ledgerRows(page)).toHaveCount(1);
 
   await gotoScreen(page, '/pos/close');
-  expect((await cashSummary(page))['Cash in']).toBe(`+${money(33_300)}`);
+  expect((await cashSummary(page))['Cash added to drawer']).toBe(`+${money(33_300)}`);
 });
 
 // ---------------------------------------------------------------------------

@@ -30,6 +30,7 @@ import {
   CreateJournalWithdrawalDto,
   UpdateJournalDepositDto,
   UpdateJournalLedgerDto,
+  UpdateJournalSuggestionDto,
   UpdateJournalSuggestionRateDto,
   UpdateJournalWithdrawalDto,
 } from './journal.dto';
@@ -69,6 +70,14 @@ export class JournalController {
     @Body() input: UpdateJournalLedgerDto,
   ): Promise<JournalLedgerBalance> {
     return this.journalService.updateLedger(id, input);
+  }
+
+  @Put('ledgers/:id/suggestion')
+  updateSuggestion(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: UpdateJournalSuggestionDto,
+  ): Promise<JournalLedgerBalance> {
+    return this.journalService.updateSuggestion(id, input);
   }
 
   @Get('ledgers/:id/rate')

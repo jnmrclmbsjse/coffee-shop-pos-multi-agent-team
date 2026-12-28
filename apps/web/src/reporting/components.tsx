@@ -171,8 +171,8 @@ export function ReconciliationTable({
                   <th scope="col" className="num">Gross</th>
                   <th scope="col" className="num">Tips</th>
                   <th scope="col" className="num">Cash float</th>
-                  <th scope="col" className="num">Cash in</th>
-                  <th scope="col" className="num">Cash out</th>
+                  <th scope="col" className="num">Cash added to drawer</th>
+                  <th scope="col" className="num">Cash taken from drawer</th>
                   <th scope="col" className="num">Cash expenses</th>
                   <th scope="col" className="num">Outstanding change</th>
                   <th scope="col" className="num">Expected cash</th>
