@@ -16,6 +16,7 @@ import type {
   ServiceType,
   SortDirection,
 } from '@coffee-shop/shared';
+import { AtMost } from '../request-fields';
 
 export class ReportingRangeQueryDto {
   @IsNotEmpty({ message: 'from is required' })
@@ -82,6 +83,7 @@ export class OrderHistoryListQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @AtMost()
   page = 1;
 
   @IsOptional()

@@ -89,7 +89,8 @@ model Product {
   over, which is a fact the shop already knows when it defines the product.
 - **Constrained `>= 1`** by a database check constraint, not application code
   alone. Zero or negative would make packaging usage vanish or run backwards,
-  and no valid product hands over less than one serving.
+  and no valid product hands over less than one serving. The API also refuses more
+  than 1,000, so the cups of a sale always fit the reports.
 - **It affects packaging only.** `packagingServings` is not a term in any price,
   discount, tax, or total; it does not multiply `unitPriceCents`, and it is not
   a quantity anywhere in Sales/Orders. A buy-one-take-one product is one unit

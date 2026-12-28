@@ -18,7 +18,12 @@ import {
   PaymentMethod,
   ServiceType,
 } from '@prisma/client';
+import { MAX_ORDER_PAYMENT_CENTS } from '@coffee-shop/shared';
 import { OptionalRequestId } from '../client-requests/request-id.decorator';
+import { AtMost, OptionalNotNull } from '../request-fields';
+
+// Two full lines of the dearest item still fit in the order total.
+const MAX_LINE_QUANTITY = 500;
 
 const nullableTrimmedString = ({ value }: { value: unknown }): unknown => {
   if (typeof value !== 'string') return value;
@@ -36,6 +41,7 @@ export class OrderLineInputDto {
   @IsOptional()
   @IsInt()
   @Min(1)
+  @AtMost(MAX_LINE_QUANTITY)
   quantity = 1;
 
   @IsOptional()
@@ -93,7 +99,7 @@ export class UpdateOrderDto {
   @MaxLength(255)
   customerName?: string | null;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsEnum(ServiceType)
   serviceType?: ServiceType;
 }
@@ -102,13 +108,14 @@ export class UpdateOrderLineDto {
   @IsOptional()
   @IsInt()
   @Min(1)
+  @AtMost(MAX_LINE_QUANTITY)
   quantity?: number;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsEnum(LineDiscountKind)
   discountKind?: LineDiscountKind;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsArray()
   @ArrayUnique()
   @IsEnum(LinePreference, { each: true })
@@ -132,6 +139,7 @@ export class PaymentDto {
 
   @IsInt()
   @Min(0)
+  @AtMost(MAX_ORDER_PAYMENT_CENTS)
   amountCents!: number;
 }
 
@@ -148,16 +156,19 @@ export class CompleteOrderDto {
   @IsOptional()
   @IsInt()
   @Min(0)
+  @AtMost(MAX_ORDER_PAYMENT_CENTS)
   cashReceivedCents?: number | null;
 
   @IsOptional()
   @IsInt()
   @Min(0)
+  @AtMost(MAX_ORDER_PAYMENT_CENTS)
   cashTipCents = 0;
 
   @IsOptional()
   @IsInt()
   @Min(0)
+  @AtMost(MAX_ORDER_PAYMENT_CENTS)
   changeOwedCents = 0;
 }
 
