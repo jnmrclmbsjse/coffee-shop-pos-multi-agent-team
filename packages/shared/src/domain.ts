@@ -690,7 +690,8 @@ export interface BusinessDayList {
 }
 
 export interface OpenBusinessDayInput {
-  businessDate: string;
+  /** Left out, the server opens its own date in the shop. */
+  businessDate?: string;
   dayType: DayType;
   openingFloatCents: MoneyCents;
   openedByStaffMemberId: string;
@@ -701,7 +702,19 @@ export interface CloseBusinessDayInput {
   actualCashCents: MoneyCents;
   varianceReason?: string | null;
   closedByStaffMemberId: string;
+  /** The figure on the screen when the person confirmed. */
+  expectedCashCents?: MoneyCents | null;
 }
+
+/** Tells the closing screen which refusal it received. */
+export const CloseRefusal = {
+  PARKED_ORDERS: 'PARKED_ORDERS',
+  EXPECTED_CASH_CHANGED: 'EXPECTED_CASH_CHANGED',
+  OTHER_DAY_OPEN: 'OTHER_DAY_OPEN',
+} as const;
+
+/** The refusal for a day that is too old to open, or in the future. */
+export const BUSINESS_DATE_OUT_OF_RANGE = 'BUSINESS_DATE_OUT_OF_RANGE';
 
 export interface TradingDayClosingSummary {
   isOpen: boolean;
@@ -1258,6 +1271,8 @@ export interface DayClosingLine {
   dayClosingId: string;
   inventoryItemId: string;
   itemNameSnapshot: string;
+  /** The item's size today: a closing does not keep a copy of it. */
+  size?: string | null;
   expectedQty: number | null;
   actualQty: number | null;
   varianceQty: number | null;

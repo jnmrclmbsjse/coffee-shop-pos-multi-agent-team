@@ -735,7 +735,7 @@ describeWithDatabase('Reopening a closed day', () => {
       voidReason: 'Customer left',
     });
     expect(
-      await refusal(close(FLOAT + PRICE, { expectedCashCents: FLOAT })),
+      await refusal(close(FLOAT + PRICE, { expectedCashCents: cents(FLOAT) })),
     ).toHaveProperty('code', 'EXPECTED_CASH_CHANGED');
     expect(
       await refusal(close(FLOAT + PRICE, { businessDate: TUESDAY })),
@@ -747,7 +747,7 @@ describeWithDatabase('Reopening a closed day', () => {
     });
 
     const closing = await close(FLOAT + PRICE, {
-      expectedCashCents: FLOAT + PRICE,
+      expectedCashCents: cents(FLOAT + PRICE),
       businessDate: MONDAY,
     });
     expect(closing.varianceCents).toBe(0);

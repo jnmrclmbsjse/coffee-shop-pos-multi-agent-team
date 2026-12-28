@@ -5,6 +5,7 @@ import type { Prisma } from '@prisma/client';
 export const dayClosingInclude = {
   lines: {
     orderBy: [{ itemNameSnapshot: 'asc' }, { inventoryItemId: 'asc' }],
+    include: { inventoryItem: { select: { size: true } } },
   },
 } satisfies Prisma.DayClosingInclude;
 
@@ -48,6 +49,7 @@ export function toDayClosing(record: DayClosingRecord): DayClosing {
       dayClosingId: line.dayClosingId,
       inventoryItemId: line.inventoryItemId,
       itemNameSnapshot: line.itemNameSnapshot,
+      size: line.inventoryItem.size,
       expectedQty: line.expectedQty,
       actualQty: line.actualQty,
       varianceQty: line.varianceQty,

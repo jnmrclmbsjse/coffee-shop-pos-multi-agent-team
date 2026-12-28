@@ -120,6 +120,7 @@ describe('TradingDayService', () => {
           dayClosingId: closeInput.clientGeneratedId,
           inventoryItemId: packagingRows[0]!.inventoryItemId,
           itemNameSnapshot: packagingRows[0]!.itemName,
+          inventoryItem: { size: '12oz' },
           expectedQty: 18,
           actualQty: 17,
           varianceQty: -1,
@@ -241,6 +242,7 @@ describe('TradingDayService', () => {
         lines: [
           expect.objectContaining({
             itemNameSnapshot: '12 oz cup',
+            size: '12oz',
             expectedQty: 18,
             actualQty: 17,
             varianceQty: -1,
@@ -1122,6 +1124,7 @@ describe('TradingDayService', () => {
             dayClosingId: closeInput.clientGeneratedId,
             inventoryItemId: packagingRows[0]!.inventoryItemId,
             itemNameSnapshot: '12 oz cup',
+            inventoryItem: { size: null },
             expectedQty: null,
             actualQty: null,
             varianceQty: null,

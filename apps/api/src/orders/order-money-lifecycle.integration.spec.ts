@@ -220,7 +220,8 @@ describeWithDatabase('Order money from payment to closing', () => {
   const close = (actualCashCents: number, expectedCashCents?: number) =>
     days.close({
       clientGeneratedId: randomUUID(),
-      expectedCashCents,
+      expectedCashCents:
+        expectedCashCents === undefined ? undefined : cents(expectedCashCents),
       actualCashCents: cents(actualCashCents),
       closedByStaffMemberId: staffId,
       varianceReason: null,

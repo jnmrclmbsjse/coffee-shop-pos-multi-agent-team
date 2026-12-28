@@ -5,7 +5,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { TradingDayStatus as SharedTradingDayStatus } from '@coffee-shop/shared';
+import {
+  ReopenRefusal,
+  TradingDayStatus as SharedTradingDayStatus,
+} from '@coffee-shop/shared';
 import type { DayClosingHistory, DayReopening } from '@coffee-shop/shared';
 import { Prisma, Role, TradingDayStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -19,13 +22,6 @@ import {
 import { reopenReasonProblem } from './reopen-reason';
 import { readableDate } from './shop-date';
 import { ReopenBusinessDayDto } from './trading-day.dto';
-
-/** Tells the admin screen which refusal it received. */
-export const ReopenRefusal = {
-  OTHER_DAY_OPEN: 'OTHER_DAY_OPEN',
-  DAY_ALREADY_OPEN: 'DAY_ALREADY_OPEN',
-  NO_CLOSING_RECORD: 'NO_CLOSING_RECORD',
-} as const;
 
 @Injectable()
 export class DayReopeningService {

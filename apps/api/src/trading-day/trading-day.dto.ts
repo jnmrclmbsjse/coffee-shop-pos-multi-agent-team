@@ -66,9 +66,7 @@ function IsReopenReason(): PropertyDecorator {
   };
 }
 
-export class OpenBusinessDayDto
-  implements Omit<OpenBusinessDayInput, 'businessDate'>
-{
+export class OpenBusinessDayDto implements OpenBusinessDayInput {
   /** Left out, the day opens for today in the shop's time zone. */
   @ValidateIf((input: OpenBusinessDayDto) => input.businessDate !== undefined)
   @IsNotEmpty({ message: 'businessDate must not be empty' })
@@ -114,7 +112,7 @@ export class CloseBusinessDayDto implements CloseBusinessDayInputWithScreen {
    */
   @IsOptional()
   @IsInt({ message: 'expectedCashCents must be an integer' })
-  expectedCashCents?: number | null;
+  expectedCashCents?: CloseBusinessDayInputWithScreen['expectedCashCents'];
 
   /**
    * The date of the day on that screen, checked in the same way. A reopened day

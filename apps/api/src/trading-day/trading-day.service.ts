@@ -6,8 +6,10 @@ import {
 } from '@nestjs/common';
 import {
   addMoney,
+  BUSINESS_DATE_OUT_OF_RANGE,
   calculateCashReconciliation,
   cents,
+  CloseRefusal,
   DayType as SharedDayType,
   CashMovementKind as SharedCashMovementKind,
   TradingDayStatus as SharedTradingDayStatus,
@@ -49,15 +51,6 @@ import {
   shiftIsoDate,
   shopDate,
 } from './shop-date';
-
-/** Tells the closing screen which refusal it received. */
-export const CloseRefusal = {
-  PARKED_ORDERS: 'PARKED_ORDERS',
-  EXPECTED_CASH_CHANGED: 'EXPECTED_CASH_CHANGED',
-  OTHER_DAY_OPEN: 'OTHER_DAY_OPEN',
-} as const;
-
-export const BUSINESS_DATE_OUT_OF_RANGE = 'BUSINESS_DATE_OUT_OF_RANGE';
 
 export interface OpenTradingDay {
   id: string;

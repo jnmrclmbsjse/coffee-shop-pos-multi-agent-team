@@ -16,6 +16,13 @@ export interface ReopenBusinessDayInput {
   reason: string;
 }
 
+/** Tells the admin screen which refusal it received. */
+export const ReopenRefusal = {
+  OTHER_DAY_OPEN: 'OTHER_DAY_OPEN',
+  DAY_ALREADY_OPEN: 'DAY_ALREADY_OPEN',
+  NO_CLOSING_RECORD: 'NO_CLOSING_RECORD',
+} as const;
+
 /** The permanent record of an administrator reopening a closed day. */
 export interface DayReopening {
   id: string;
@@ -46,7 +53,6 @@ export type TradingDayClosingSummaryWithReopening = TradingDayClosingSummary & {
 };
 
 export type CloseBusinessDayInputWithScreen = CloseBusinessDayInput & {
-  expectedCashCents?: number | null;
   businessDate?: string | null;
   reopeningId?: string | null;
 };
