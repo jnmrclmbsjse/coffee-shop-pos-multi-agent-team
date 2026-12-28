@@ -8,7 +8,7 @@ import {
 } from '@coffee-shop/shared';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ComponentProps } from 'react';
+import { type ComponentProps, StrictMode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InventoryApiError } from '../inventory/api';
@@ -738,6 +738,24 @@ describe('RecipeSection', () => {
     expect(amount('Full cream milk', 'Regular', 'g')).toHaveAccessibleDescription(
       'It was 35 ml. Enter it in g.',
     );
+  });
+
+  it('keeps what the owner typed when an older load answers late', async () => {
+    const answers: ((loaded: ProductRecipe) => void)[] = [];
+    vi.mocked(getRecipe).mockImplementation(
+      () => new Promise((resolve) => answers.push(resolve)),
+    );
+    const user = userEvent.setup();
+    // React loads twice here, as it does in development.
+    render(<StrictMode>{section()}</StrictMode>);
+    expect(answers).toHaveLength(2);
+    await act(async () => answers[1]!(recipe([ml('milk', 150)])));
+    await user.clear(amount('Full cream milk', 'Large'));
+    await user.type(amount('Full cream milk', 'Large'), '210');
+    await act(async () => answers[0]!(recipe([ml('milk', 150)])));
+
+    expect(amount('Full cream milk', 'Large')).toHaveValue('210');
+    expect(saveButton()).toBeEnabled();
   });
 
   it('copies from another drink, and says that nothing is saved yet', async () => {
