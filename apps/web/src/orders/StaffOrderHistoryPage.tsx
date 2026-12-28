@@ -375,6 +375,9 @@ function LoadError({ retry }: { retry: () => void }) {
 
 export function StaffOrderHistoryPage() {
   const [searchParams, updateParams] = useAddress();
+  // The address arrives a moment after a key is pressed. Until it does, the box
+  // shows this text, or a fast typist would lose letters.
+  const [typedSearch, setTypedSearch] = useState<string | null>(null);
   const [days, setDays] = useState<BusinessDayList | null>(null);
   const [ledger, setLedger] = useState<StaffOrderLedger | null>(null);
   const [loadedLedgerKey, setLoadedLedgerKey] = useState('');
@@ -412,6 +415,10 @@ export function StaffOrderHistoryPage() {
   const activeFilters = Boolean(
     filters.status || filters.paymentMethod || filters.search.trim(),
   );
+
+  useEffect(() => {
+    if (typedSearch === filters.search) setTypedSearch(null);
+  }, [typedSearch, filters.search]);
 
   useEffect(() => {
     document.title = 'Order History · UCM Coffee Studio';
@@ -489,6 +496,7 @@ export function StaffOrderHistoryPage() {
   }
 
   function clearFilters() {
+    setTypedSearch(null);
     updateParams({ status: undefined, payment: undefined, search: undefined });
   }
 
@@ -672,10 +680,12 @@ export function StaffOrderHistoryPage() {
                 type="search"
                 autoComplete="off"
                 placeholder="Search name or Walk-in"
-                value={filters.search}
-                onChange={(event) =>
-                  updateParams({ search: event.target.value || undefined })
-                }
+                value={typedSearch ?? filters.search}
+                onChange={(event) => {
+                  setTypedSearch(event.target.value);
+                  updateParams({ search: event.target.value });
+                }}
+                onBlur={() => setTypedSearch(null)}
               />
             )}
           </Field>

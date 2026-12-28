@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, NavigationType, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   LineDiscountKind,
@@ -238,10 +238,31 @@ describe('staff order history page', () => {
       expect(waiting().at(-1)).toBe('?day=day-open&search=Senior&status=Void');
     });
 
+    it('keeps every letter that is typed quickly', async () => {
+      const { showNext, waiting } = await openLate('/pos/orders?day=day-open');
+      const box = screen.getByRole('searchbox', { name: 'Customer name' });
+      await userEvent.type(box, 'Ana');
+      expect(box).toHaveValue('Ana');
+      expect(waiting().at(-1)).toBe('?day=day-open&search=Ana');
+      showNext();
+      expect(box).toHaveValue('Ana');
+      await userEvent.type(box, ' R');
+      expect(waiting().at(-1)).toBe('?day=day-open&search=Ana+R');
+    });
+
+    it('shows the text of an address that comes from Back', async () => {
+      const { showNext, showOutside } = await openLate('/pos/orders?day=day-open');
+      const box = screen.getByRole('searchbox', { name: 'Customer name' });
+      search('Ana');
+      showNext();
+      showOutside('/pos/orders?day=day-open&search=Leo', NavigationType.Pop);
+      expect(box).toHaveValue('Leo');
+    });
+
     it('clears every filter, and a choice after that does not bring one back', async () => {
       const { waiting } = await openLate('/pos/orders?day=day-open&status=Void');
       choose('Payment', 'Online');
-      fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
+      fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]!);
       expect(waiting().at(-1)).toBe('?day=day-open');
       choose('Payment', 'Cash');
       expect(waiting().at(-1)).toBe('?day=day-open&payment=Cash');
