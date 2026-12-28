@@ -17,6 +17,7 @@ import {
   type SeededStaff,
   type SeededVariant,
 } from './fixtures/business-day';
+import { headerDay } from './fixtures/pos-menu';
 
 /**
  * End-to-end coverage for story #123 — "Open and close the daily business day"
@@ -124,15 +125,6 @@ function businessDateLabel(isoDate: string): string {
   const [year, month, day] = isoDate.split('-').map(Number);
   const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
   return `${day} ${months[month! - 1]} ${year}`;
-}
-
-/** The business date exactly as the shared staff shell renders it. */
-function shellBusinessDateLabel(isoDate: string): string {
-  const [year, month, day] = isoDate.split('-').map(Number);
-  return new Intl.DateTimeFormat('en-PH', {
-    dateStyle: 'medium',
-    timeZone: 'Asia/Manila',
-  }).format(new Date(Date.UTC(year!, month! - 1, day)));
 }
 
 /** Money exactly as the screens render it (apps/web/src/reporting/format.ts). */
@@ -723,7 +715,7 @@ test('names the open business date and distinguishes unavailable expected, unava
 
   // The screen identifies the day being closed.
   const businessDayContext = page.getByLabel('Business day context');
-  await expect(businessDayContext).toContainText(shellBusinessDateLabel(date));
+  await expect(businessDayContext).toContainText(headerDay(date));
   await expect(businessDayContext).toContainText('Normal day');
 
   // Column headings are Expected / Actual / Var, per item.

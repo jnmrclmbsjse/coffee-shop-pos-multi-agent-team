@@ -22,6 +22,7 @@ import {
   seedOrderCatalog,
   type SeededOrderCatalog,
 } from './fixtures/take-order';
+import { expectSignedInAs } from './fixtures/pos-menu';
 import { shopToday } from './fixtures/reporting-seed';
 
 /**
@@ -239,10 +240,6 @@ function cashierCard(page: Page, displayName: string): Locator {
   return page.locator('.cashier-card').filter({ hasText: displayName });
 }
 
-function shellClear(page: Page): Locator {
-  return page.locator('.cashier-shell-clear');
-}
-
 function keypad(page: Page): Locator {
   return page.locator('.cashier-keypad');
 }
@@ -295,11 +292,6 @@ async function expectActiveCashier(
 async function expectNoActiveCashier(page: Page): Promise<void> {
   await expect(indicatorName(page)).toHaveText(NO_CASHIER_LABEL);
   expect(await serverActiveCashier(page)).toBeNull();
-}
-
-/** Who the POS shell says is signed in — the account, not the cashier. */
-function signedInAs(page: Page, displayName: string): Locator {
-  return page.getByText(`Signed in as ${displayName}`);
 }
 
 // ---- admin staff-page helpers ---------------------------------------------
@@ -414,7 +406,7 @@ test('provisioning: an admin creates an account from the staff page and the new 
   const staffContext = await browser.newContext();
   const staffPage = await staffContext.newPage();
   await staffSignIn(staffPage, username, password);
-  await expect(signedInAs(staffPage, member.displayName)).toBeVisible();
+  await expectSignedInAs(staffPage, member.displayName);
   await staffContext.close();
 });
 
@@ -613,7 +605,7 @@ test('provisioning: a username differing only by case is refused, and the one ac
   const staffContext = await browser.newContext();
   const staffPage = await staffContext.newPage();
   await staffSignIn(staffPage, username.toUpperCase(), password);
-  await expect(signedInAs(staffPage, jane.displayName)).toBeVisible();
+  await expectSignedInAs(staffPage, jane.displayName);
   await expectActiveCashier(staffPage, jane);
   await staffContext.close();
 });
@@ -740,7 +732,7 @@ test('privilege separation: a created staff account cannot reach an admin-only a
   const session = await page.request.get(`${API_BASE_URL}/auth/session`);
   expect(session.ok()).toBe(true);
   expect((await session.json()).user.role).toBe('STAFF');
-  await expect(signedInAs(page, member.displayName)).toBeVisible();
+  await expectSignedInAs(page, member.displayName);
 });
 
 // ---------------------------------------------------------------------------
@@ -761,7 +753,7 @@ test('default cashier: a linked active member becomes the cashier at sign-in wit
 
   await staffSignIn(page, username, password);
 
-  await expect(signedInAs(page, member.displayName)).toBeVisible();
+  await expectSignedInAs(page, member.displayName);
   await expectActiveCashier(page, member);
   await expect(dialog(page)).toHaveCount(0);
   await expect(keypad(page)).toHaveCount(0);
@@ -882,7 +874,7 @@ test('switching: staff can switch from the default cashier without changing the 
   await expectActiveCashier(page, colleague);
   // The identity in the shell, not just the cashier chip: the switch must not
   // have changed who is signed in.
-  await expect(signedInAs(page, member.displayName)).toBeVisible();
+  await expectSignedInAs(page, member.displayName);
   const session = await page.request.get(`${API_BASE_URL}/auth/session`);
   expect((await session.json()).user.username).toBe(username);
 });
@@ -938,10 +930,11 @@ test('clearing: the cashier can be cleared without signing the account out', asy
   await staffSignIn(page, username, 'clear-pass');
   await expectActiveCashier(page, member);
 
-  await shellClear(page).click();
+  await openPicker(page);
+  await dialog(page).getByRole('button', { name: 'Clear selection' }).click();
   await expectNoActiveCashier(page);
 
-  await expect(signedInAs(page, member.displayName)).toBeVisible();
+  await expectSignedInAs(page, member.displayName);
   await expect(page).toHaveURL(/\/pos(\/order)?$/);
   // The picker remains available after clearing.
   await openPicker(page);

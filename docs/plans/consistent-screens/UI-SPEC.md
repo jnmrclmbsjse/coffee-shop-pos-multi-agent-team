@@ -51,7 +51,7 @@ Upright layout applies at 900px wide and below.
 
 | Area | Contract |
 | --- | --- |
-| Header row | 64px, one row at every width: logo, title, Cashier, business date with day type, Menu. No-open-day, checking and connection-error states keep their current words and "Try again". |
+| Header row | 64px, one row: logo, title, Cashier, business date with day type, Menu. At 900px and below, a connection error takes a second row, so the title and the cashier stay readable. On a phone the cashier button shows only the name, on two lines if needed. No-open-day, checking and connection-error states keep their current words and "Try again". |
 | Cashier button | Shows the active cashier, or "No cashier selected". A load failure keeps "Refresh cashier". "Clear cashier" moves inside its window. |
 | Products | Two columns in landscape, one upright. The name may use two lines. Sizes at 56px; four or more sizes wrap to a second row. No "Available" text. |
 | Categories | Buttons at 48px beside the search. They scroll to the section, as today. "Free upsize eligible" stays on the section heading. |
