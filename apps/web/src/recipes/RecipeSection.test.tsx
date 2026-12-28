@@ -197,6 +197,13 @@ describe('RecipeSection', () => {
       expect(screen.getByText(today)).toBeVisible();
       await user.click(saveButton());
       expect(await screen.findByText(tomorrow)).toBeVisible();
+
+      await user.click(box());
+      expect(
+        screen.getByText(
+          'Changes will be used from tomorrow, 29 Dec 2026. Days before that do not change.',
+        ),
+      ).toBeVisible();
     });
 
     it.each([

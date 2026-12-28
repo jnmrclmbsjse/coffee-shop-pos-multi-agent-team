@@ -161,7 +161,7 @@ function Figures({ report }: { report: IngredientGuideReport }) {
           Expected amounts may be too high, so a shortage may be smaller than shown.
           Sold without a recipe: {shared.join(', ')}. In{' '}
           <Link to="/catalog/products?recipe=no-list">Products</Link>, add a recipe or
-          tick “This product uses no ingredients”.
+          tick “This product uses no ingredients”. Days already closed do not change.
         </p>
       )}
       {/* On a phone the rows are stacked, which would hide the table from

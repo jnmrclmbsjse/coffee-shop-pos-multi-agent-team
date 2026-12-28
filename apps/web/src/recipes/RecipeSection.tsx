@@ -425,6 +425,10 @@ export function RecipeSection({
               saveId: id,
               number,
               startsOn,
+              nextStartsOn:
+                startsOn > current.recipe.nextStartsOn
+                  ? startsOn
+                  : current.recipe.nextStartsOn,
               usesNoIngredients: usesNone,
             },
           },
@@ -725,7 +729,7 @@ export function RecipeSection({
       <p className="recipe-quiet">
         {usesNone
           ? 'Cups and lids still count. They come from the size settings above.'
-          : 'Amounts are for one product. Cup and lid come from the size settings above.'}
+          : 'Amounts are for one drink or piece. For “buy one, take one”, enter one drink only. Cup and lid come from the size settings above.'}
       </p>
 
       {dialog === 'add' && (

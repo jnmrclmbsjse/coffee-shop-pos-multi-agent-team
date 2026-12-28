@@ -326,7 +326,7 @@ describe('IngredientGuidePanel', () => {
       );
       const warning = screen.getByText(/^Expected amounts may be too high/);
       expect(warning).toHaveTextContent(
-        'Expected amounts may be too high, so a shortage may be smaller than shown. Sold without a recipe: Croissant. In Products, add a recipe or tick “This product uses no ingredients”.',
+        'Expected amounts may be too high, so a shortage may be smaller than shown. Sold without a recipe: Croissant. In Products, add a recipe or tick “This product uses no ingredients”. Days already closed do not change.',
       );
       expect(within(warning).getByRole('link', { name: 'Products' })).toHaveAttribute(
         'href',
