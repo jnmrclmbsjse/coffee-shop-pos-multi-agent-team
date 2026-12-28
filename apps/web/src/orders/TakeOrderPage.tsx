@@ -22,7 +22,10 @@ import {
   updateProductAvailability,
 } from '../catalog/api';
 import { StaffPageTitle } from '../staff/StaffPageTitle';
-import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
+import {
+  dayKeyOf,
+  useStaffWorkspaceBusinessDay,
+} from '../staff/StaffWorkspace';
 import {
   addOrderLine,
   completeOrder,
@@ -128,9 +131,14 @@ const PAYMENT_NO_REPLY_MESSAGE =
   'No reply from the shop system. The payment may already be saved. Tap Complete again to check. It will not charge twice.';
 const DAY_CLOSED_MESSAGE =
   'The business day has been closed. Open a business day before the next order.';
-/** Never for an order that may be paid: entering it again would charge twice. */
-const DAY_CLOSED_WITH_ORDER_MESSAGE =
-  'The business day has been closed, so this order cannot be changed or paid. Open a business day, then enter it again.';
+/** A day closes only without unpaid orders, so another till settled this one. */
+function dayClosedWithOrderMessage({ dayOrderNumber }: Order): string {
+  return `The business day has been closed. Check order #${dayOrderNumber} in Order History before you enter it again: it may already be paid.`;
+}
+
+function otherDayOrderMessage({ dayOrderNumber }: Order): string {
+  return `An earlier business day is open again, so this is a new order. Check order #${dayOrderNumber} in Order History before you enter it again: it may already be paid.`;
+}
 
 function maybePaidMessage(order: Order): string {
   return `Order #${order.dayOrderNumber} may already be paid, but this could not be checked. Check Order history before you collect payment again.`;
@@ -175,7 +183,9 @@ export function TakeOrderPage() {
     businessDay,
     businessDayLoadError,
     retryBusinessDay,
+    refreshBusinessDay,
   } = useStaffWorkspaceBusinessDay();
+  const dayKey = dayKeyOf(businessDay);
   const deviceIdRef = useRef<string | null>(null);
   const orderHeadingRef = useRef<HTMLHeadingElement>(null);
   const completionInFlightRef = useRef(false);
@@ -187,8 +197,8 @@ export function TakeOrderPage() {
   const serviceTypeRef = useRef(ServiceType.DINE_IN);
   const changesRef = useRef<Promise<unknown>>(Promise.resolve());
   const togglingRef = useRef(new Set<string>());
-  /** When the day that this order belongs to was opened. */
-  const dayOpenedAtRef = useRef<string | null>(null);
+  /** The open day that the order on the screen was last compared with. */
+  const dayKeyRef = useRef<string | null>(null);
   const [categories, setCategories] = useState<CatalogCategorySummary[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [parkedOrders, setParkedOrders] = useState<Order[]>([]);
@@ -285,7 +295,7 @@ export function TakeOrderPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [businessDay?.isOpen, businessDay?.openedAt]);
+  }, [dayKey]);
 
   useEffect(() => {
     void loadWorkspace();
@@ -344,22 +354,26 @@ export function TakeOrderPage() {
   // order is on the screen.
   useEffect(() => {
     if (!businessDay?.isOpen || isBusy) return;
-    const { openedAt } = businessDay;
-    const previous = dayOpenedAtRef.current;
-    dayOpenedAtRef.current = openedAt;
-    if (previous === null || previous === openedAt) return;
+    const { id, openedAt, reopening } = businessDay;
+    const previous = dayKeyRef.current;
+    dayKeyRef.current = dayKey;
+    if (previous === null || previous === dayKey) return;
     const current = draftRef.current!.order;
     // Paid, so it still shows the change due. Or started in the new day, before
     // this page knew about it.
     const isKept =
       current !== null &&
       (current.status === OrderStatus.COMPLETED ||
-        Date.parse(current.recordedAt) >= Date.parse(openedAt!));
+        (id
+          ? current.tradingDayId === id
+          : Date.parse(current.recordedAt) >= Date.parse(openedAt!)));
     if (isKept) return;
     const startEmpty = () => {
       clearDraft(false);
-      setOrderWarning(null);
-      if (current) setMessage('A new business day is open, so this is a new order.');
+      setOrderWarning(current && reopening ? otherDayOrderMessage(current) : null);
+      if (current && !reopening) {
+        setMessage('A new business day is open, so this is a new order.');
+      }
     };
     if (!current || !paymentIsUnknownRef.current) {
       startEmpty();
@@ -368,7 +382,17 @@ export function TakeOrderPage() {
     void checkPayment(current).then((payment) => {
       if (payment !== 'paid') startEmpty();
     });
-  }, [businessDay?.isOpen, businessDay?.openedAt, isBusy]);
+  }, [dayKey, isBusy]);
+
+  // Another till may have changed the day since the last look. Asked when the
+  // screen is ready for a new order, and again when one has started.
+  const hasOrder = order !== null;
+  const hadOrderRef = useRef(hasOrder);
+  useEffect(() => {
+    if (hadOrderRef.current === hasOrder) return;
+    hadOrderRef.current = hasOrder;
+    refreshBusinessDay();
+  }, [hasOrder, refreshBusinessDay]);
 
   const removeFromParkedList = (orderId: string) => {
     setParkedOrders((current) =>
@@ -746,7 +770,7 @@ export function TakeOrderPage() {
   const resumeOrder = async (parkedOrder: Order) => {
     if (isBusy) return;
     if (dayIsClosed) {
-      setErrorMessage(DAY_CLOSED_WITH_ORDER_MESSAGE);
+      setErrorMessage(dayClosedWithOrderMessage(parkedOrder));
       return;
     }
     const label = `Order #${parkedOrder.dayOrderNumber}`;
@@ -956,7 +980,7 @@ export function TakeOrderPage() {
                 <p role="status">
                   {order?.status === OrderStatus.PARKED &&
                   !paymentIsUnknownRef.current
-                    ? DAY_CLOSED_WITH_ORDER_MESSAGE
+                    ? dayClosedWithOrderMessage(order)
                     : DAY_CLOSED_MESSAGE}
                 </p>
               </div>

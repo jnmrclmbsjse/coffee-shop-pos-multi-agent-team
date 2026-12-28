@@ -670,6 +670,8 @@ export interface StockMovement {
 }
 
 export interface CurrentOpenBusinessDay {
+  /** Missing without an open day, and from an API older than the page. */
+  id?: string;
   isOpen: boolean;
   businessDate: string | null;
   dayType: DayType | null;

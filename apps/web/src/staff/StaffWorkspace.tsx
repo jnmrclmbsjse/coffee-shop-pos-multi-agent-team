@@ -7,7 +7,11 @@ import {
   useState,
 } from 'react';
 import { Outlet, useLocation, useNavigationType } from 'react-router-dom';
-import { DayType, type CurrentOpenBusinessDay } from '@coffee-shop/shared';
+import {
+  DayType,
+  type CurrentOpenBusinessDay,
+  type CurrentOpenBusinessDayWithReopening,
+} from '@coffee-shop/shared';
 import { CashierControl } from '../cashier/CashierControl';
 import { UcmLogo } from '../Logo';
 import {
@@ -16,9 +20,23 @@ import {
 } from '../trading-day/api';
 import { Button } from '../ui/Button';
 import { formatDay } from '../ui/format';
+import { OpenDayNotice } from './OpenDayNotice';
 import { isCurrentDestination, PosMenu } from './PosMenu';
 import { StaffTitleSlotContext } from './StaffPageTitle';
 import './pos-header.css';
+
+/** The answer to opening a day has no reopening: that day is new. */
+export type TillBusinessDay = CurrentOpenBusinessDay &
+  Partial<Pick<CurrentOpenBusinessDayWithReopening, 'reopening'>>;
+
+/**
+ * Changes when another day is open, and when the same day was closed and
+ * opened again. Null without an open day.
+ */
+export function dayKeyOf(day: TillBusinessDay | null): string | null {
+  if (!day?.isOpen) return null;
+  return [day.id, day.openedAt, day.reopening?.id].join();
+}
 
 const NO_OPEN_BUSINESS_DAY: CurrentOpenBusinessDay = {
   isOpen: false,
@@ -32,9 +50,11 @@ const NO_OPEN_BUSINESS_DAY: CurrentOpenBusinessDay = {
 const DAY_REFRESH_MS = 60_000;
 
 interface StaffWorkspaceContextValue {
-  businessDay: CurrentOpenBusinessDay | null;
+  businessDay: TillBusinessDay | null;
   businessDayLoadError: boolean;
   retryBusinessDay: () => void;
+  /** Asks again in the background. A failure keeps the last good answer. */
+  refreshBusinessDay: () => void;
   setBusinessDay: (businessDay: CurrentOpenBusinessDay) => void;
 }
 
@@ -140,6 +160,7 @@ export function useStaffWorkspaceBusinessDay() {
     businessDay: context?.businessDay ?? null,
     businessDayLoadError: context?.businessDayLoadError ?? false,
     retryBusinessDay: context?.retryBusinessDay ?? (() => undefined),
+    refreshBusinessDay: context?.refreshBusinessDay ?? (() => undefined),
     setBusinessDay: context?.setBusinessDay ?? ignoreBusinessDayChange,
     clearBusinessDay: () => context?.setBusinessDay(NO_OPEN_BUSINESS_DAY),
   };
@@ -152,7 +173,7 @@ export function StaffWorkspaceLayout() {
     '/pos/order',
   );
   const [businessDay, setBusinessDayState] =
-    useState<CurrentOpenBusinessDay | null>(null);
+    useState<TillBusinessDay | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [loadVersion, setLoadVersion] = useState(0);
   const dayChangesRef = useRef(0);
@@ -202,33 +223,34 @@ export function StaffWorkspaceLayout() {
     };
   }, [loadVersion, startDayRequest]);
 
+  const refreshBusinessDay = useCallback(() => {
+    if (document.hidden) return;
+    const { isWanted, markShown } = startDayRequest();
+    void refreshCurrentBusinessDay()
+      .then((day) => {
+        if (!isWanted()) return;
+        markShown();
+        setBusinessDayState((current) =>
+          JSON.stringify(current) === JSON.stringify(day) ? current : day,
+        );
+        setLoadError(false);
+      })
+      .catch(() => {
+        // Keep the last good status. The next refresh tries again.
+      });
+  }, [startDayRequest]);
+
   // Another tablet may open or close the day.
   useEffect(() => {
-    let active = true;
-    const refresh = () => {
-      if (document.hidden) return;
-      const { isWanted, markShown } = startDayRequest();
-      void refreshCurrentBusinessDay()
-        .then((day) => {
-          if (!active || !isWanted()) return;
-          markShown();
-          setBusinessDayState((current) =>
-            JSON.stringify(current) === JSON.stringify(day) ? current : day,
-          );
-          setLoadError(false);
-        })
-        .catch(() => {
-          // Keep the last good status. The next refresh tries again.
-        });
-    };
-    const timer = window.setInterval(refresh, DAY_REFRESH_MS);
-    document.addEventListener('visibilitychange', refresh);
+    const timer = window.setInterval(refreshBusinessDay, DAY_REFRESH_MS);
+    document.addEventListener('visibilitychange', refreshBusinessDay);
+    window.addEventListener('focus', refreshBusinessDay);
     return () => {
-      active = false;
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', refresh);
+      document.removeEventListener('visibilitychange', refreshBusinessDay);
+      window.removeEventListener('focus', refreshBusinessDay);
     };
-  }, [startDayRequest]);
+  }, [refreshBusinessDay]);
 
   // Back and Forward change the screen behind the menu. A filter in the address
   // does not, and a redirect only finishes the move that came before it.
@@ -246,6 +268,7 @@ export function StaffWorkspaceLayout() {
         businessDay,
         businessDayLoadError: loadError,
         retryBusinessDay,
+        refreshBusinessDay,
         setBusinessDay,
       }}
     >
@@ -274,6 +297,7 @@ export function StaffWorkspaceLayout() {
               Menu
             </Button>
           </div>
+          <OpenDayNotice day={businessDay} />
         </header>
         <div
           className={`staff-workspace-content${isFittedWorkspace ? ' is-fitted' : ''}`}

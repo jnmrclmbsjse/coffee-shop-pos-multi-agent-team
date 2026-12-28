@@ -733,6 +733,7 @@ export class TradingDayService {
     }
 
     return {
+      id: day.id,
       isOpen: day.status !== TradingDayStatus.CLOSED,
       businessDate: toDateOnly(day.businessDate),
       dayType: day.dayType as SharedDayType,

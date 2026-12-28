@@ -1,4 +1,5 @@
 import { useContext } from 'react';
+import { Role } from '@coffee-shop/shared';
 import { AuthContext } from './AuthContext';
 
 /**
@@ -10,6 +11,11 @@ import { AuthContext } from './AuthContext';
  */
 export function useSignedInStaffMemberId(): string | null {
   return useContext(AuthContext)?.user?.staffMemberId ?? null;
+}
+
+/** False without a session. The server decides what is allowed. */
+export function useIsAdmin(): boolean {
+  return useContext(AuthContext)?.user?.role === Role.ADMIN;
 }
 
 /**

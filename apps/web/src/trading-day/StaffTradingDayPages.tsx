@@ -23,6 +23,7 @@ import {
 } from '@coffee-shop/shared';
 import {
   defaultStaffSelection,
+  useIsAdmin,
   useSignedInStaffMemberId,
 } from '../auth/signed-in-staff';
 import { getClosingCountSheet } from '../inventory/api';
@@ -30,7 +31,10 @@ import { readCountDraft } from '../inventory/count-draft';
 import { listParkedOrders } from '../orders/api';
 import type { RemoveOrderOutcome } from '../orders/RemoveOrderDialog';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
-import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
+import {
+  dayKeyOf,
+  useStaffWorkspaceBusinessDay,
+} from '../staff/StaffWorkspace';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ChoiceGroup } from '../ui/ChoiceGroup';
@@ -49,6 +53,7 @@ import { useLeaveWarning } from '../ui/use-leave-warning';
 import {
   TradingDayApiError,
   closeBusinessDay,
+  getClosingHistory,
   getClosingSummary,
   getCurrentBusinessDay,
   getLatestClosing,
@@ -995,7 +1000,13 @@ function CloseDayDialog({
 
 export function CloseBusinessDayPage() {
   useDocumentTitle('Close business day');
-  const { clearBusinessDay, retryBusinessDay } = useStaffWorkspaceBusinessDay();
+  const { businessDay, clearBusinessDay, retryBusinessDay } =
+    useStaffWorkspaceBusinessDay();
+  const dayKey = dayKeyOf(businessDay);
+  const isAdmin = useIsAdmin();
+  const [firstCountedCents, setFirstCountedCents] = useState<MoneyCents | null>(
+    null,
+  );
   const [summary, setSummary] =
     useState<TradingDayClosingSummaryWithReopening | null>(null);
   const [unpaidOrders, setUnpaidOrders] = useState<UnpaidOrder[]>([]);
@@ -1150,6 +1161,38 @@ export function CloseBusinessDayPage() {
       cancelled = true;
     };
   }, [latestVersion, summary]);
+
+  // This page can show a closed day when a day opens on another till.
+  useEffect(() => {
+    if (dayKey === null || summary === null || summary.isOpen) return;
+    latestIsAnswerRef.current = false;
+    setClosedMessage(null);
+    setLatestClosing(null);
+    // The cash was counted for the close before.
+    setActualCash('');
+    setVarianceReason('');
+    setLoadVersion((version) => version + 1);
+  }, [dayKey]);
+
+  // Staff may not read the closings of a day.
+  const reopenedDayId =
+    isAdmin && summary?.isOpen && summary.reopeningId && businessDay?.id
+      ? businessDay.id
+      : null;
+  useEffect(() => {
+    setFirstCountedCents(null);
+    if (reopenedDayId === null) return;
+    let cancelled = false;
+    void getClosingHistory(reopenedDayId)
+      .then(({ closings }) => {
+        if (!cancelled) setFirstCountedCents(closings[0]?.actualCashCents ?? null);
+      })
+      // Only a reminder, so the day closes without it.
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [reopenedDayId]);
 
   useLeaveWarning(
     unconfirmed !== null,
@@ -1478,6 +1521,19 @@ export function CloseBusinessDayPage() {
             </aside>
           )}
 
+          {summary.reopeningId && summary.hasClosingStockCount && (
+            <aside
+              className="pos-note is-warning"
+              aria-label="Closing count of a reopened day"
+            >
+              <strong>Check the closing count of cups and lids.</strong>{' '}
+              <span>
+                The count from the first closing is used again unless you correct
+                it. <Link to="/pos/closing">Check the closing count.</Link>
+              </span>
+            </aside>
+          )}
+
           <div className="staff-close-layout">
             <PackagingSummary
               rows={packaging}
@@ -1505,6 +1561,11 @@ export function CloseBusinessDayPage() {
               <Field
                 id="actualCash"
                 label="Actual cash counted"
+                help={
+                  firstCountedCents === null
+                    ? undefined
+                    : `First counted: ${formatMoney(firstCountedCents)}`
+                }
                 required
                 error={fieldErrors.actualCash}
               >

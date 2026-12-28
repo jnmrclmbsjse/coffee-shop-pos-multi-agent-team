@@ -8,16 +8,18 @@ import { AuthContext } from './AuthContext';
  */
 export function SignedInAs({
   staffMemberId,
+  role = Role.STAFF,
   children,
 }: {
   staffMemberId: string | null;
+  role?: Role;
   children: ReactNode;
 }) {
   const user: AuthenticatedUser = {
     id: 'user-id',
     username: 'staff',
     displayName: 'Signed-in Staff',
-    role: Role.STAFF,
+    role,
     staffMemberId,
   };
 

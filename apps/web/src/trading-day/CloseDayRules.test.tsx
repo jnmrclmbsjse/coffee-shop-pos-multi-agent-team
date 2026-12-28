@@ -1,8 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Role } from '@coffee-shop/shared';
 import { SignedInAs } from '../auth/session-test-utils';
+import { StaffWorkspaceLayout } from '../staff/StaffWorkspace';
 import { CloseBusinessDayPage } from './StaffTradingDayPages';
 
 type Body = Record<string, unknown>;
@@ -66,6 +68,8 @@ let summaries: Array<unknown>;
 let parked: Array<unknown>;
 let closes: Answer[];
 let latest: unknown;
+/** What the header knows about the day. */
+let currentDay: Body;
 const fetchMock = vi.fn<typeof fetch>();
 
 function next<Value>(answers: Value[]): Value {
@@ -89,12 +93,14 @@ function Address() {
   );
 }
 
-function open() {
+function open(role = Role.STAFF) {
   render(
-    <SignedInAs staffMemberId={staff.id}>
+    <SignedInAs staffMemberId={staff.id} role={role}>
       <MemoryRouter initialEntries={['/pos/close']}>
         <Routes>
-          <Route path="/pos/close" element={<CloseBusinessDayPage />} />
+          <Route element={<StaffWorkspaceLayout />}>
+            <Route path="/pos/close" element={<CloseBusinessDayPage />} />
+          </Route>
           <Route path="*" element={<Address />} />
         </Routes>
       </MemoryRouter>
@@ -126,9 +132,14 @@ describe('closing rules', () => {
     parked = [[]];
     closes = [saved];
     latest = { closing: null };
+    currentDay = { isOpen: true, id: 'day-1', businessDate: DAY, openedAt: 'then', dayType: 'NORMAL' };
     fetchMock.mockImplementation(async (url, init) => {
       const { pathname } = new URL(String(url));
       switch (pathname) {
+        case '/trading-day/current':
+          return reply(200, currentDay);
+        case '/trading-day/day-1/closings':
+          return reply(200, { closings: [closing('first', { actualCashCents: 115_000 })] });
         case '/trading-day/current/closing-summary':
           return answer(next(summaries));
         case '/orders/parked':
@@ -432,6 +443,73 @@ describe('closing rules', () => {
       expect(
         await screen.findByText(/already closed on another till/),
       ).toBeInTheDocument();
+    });
+  });
+
+  describe('a reopened day', () => {
+    const FIRST = 'First counted: ₱1,150.00';
+    const closingsRead = () =>
+      fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/closings'));
+
+    beforeEach(() => {
+      summaries = [summary({ reopeningId: 'again' })];
+    });
+
+    it('Reopened_ForAnAdmin_ShowsWhatWasCountedFirst', async () => {
+      open(Role.ADMIN);
+      expect(await cash()).toHaveValue('');
+      await screen.findByText(FIRST);
+      expect(await cash()).toHaveAccessibleDescription(FIRST);
+    });
+
+    it('Reopened_ForStaff_DoesNotAskForTheFirstClosing', async () => {
+      open();
+      await screen.findByText('Check the closing count of cups and lids.');
+      expect(closingsRead()).toHaveLength(0);
+      expect(screen.queryByText(/First counted/)).not.toBeInTheDocument();
+    });
+
+    it('Reopened_AsksToCheckTheCupsAndLids', async () => {
+      open();
+      const note = await screen.findByRole('complementary', {
+        name: 'Closing count of a reopened day',
+      });
+      expect(note).toHaveTextContent(
+        'The count from the first closing is used again unless you correct it.',
+      );
+      expect(within(note).getByRole('link')).toHaveAttribute('href', '/pos/closing');
+    });
+
+    it('OrdinaryDay_ShowsNeither', async () => {
+      summaries = [summary()];
+      open(Role.ADMIN);
+      await cash();
+      expect(screen.queryByText(/Check the closing count/)).not.toBeInTheDocument();
+      expect(closingsRead()).toHaveLength(0);
+    });
+
+    it('Closed_ThenOpenAgain_StartsWithAnEmptyCountAndANewId', async () => {
+      summaries = [summary(), summary({ reopeningId: 'again' })];
+      open();
+      await countAndClose();
+      await screen.findByText('Business day closed.');
+      currentDay = {
+        ...currentDay,
+        reopening: {
+          id: 'again',
+          reopenedByName: 'Ana',
+          reason: 'Late expense',
+          reopenedAt: '2026-12-27T15:00:00.000Z',
+        },
+      };
+      act(() => void window.dispatchEvent(new Event('focus')));
+      expect(await cash()).toHaveValue('');
+      expect(screen.queryByText('Business day closed.')).not.toBeInTheDocument();
+      await countAndClose();
+      await screen.findByText('Business day closed.');
+      const [first, second] = sentCloses();
+      expect(second!.reopeningId).toBe('again');
+      expect(second!.clientGeneratedId).not.toBe(first!.clientGeneratedId);
     });
   });
 

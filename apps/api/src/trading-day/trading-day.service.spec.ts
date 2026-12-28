@@ -318,6 +318,7 @@ describe('TradingDayService', () => {
     prisma.tradingDay.findFirst.mockResolvedValue(day);
 
     await expect(service.getCurrentOpenDay()).resolves.toEqual({
+      id: day.id,
       isOpen: true,
       businessDate: '2026-07-23',
       dayType: 'PEAK',
