@@ -17,6 +17,7 @@ import {
   refreshCurrentBusinessDay,
 } from '../trading-day/api';
 import { Button } from '../ui/Button';
+import { PageBoundary } from '../ui/ErrorBoundary';
 import { formatDay } from '../ui/format';
 import { isCurrentDestination, PosMenu } from './PosMenu';
 import { StaffTitleSlotContext } from './StaffPageTitle';
@@ -32,6 +33,11 @@ const NO_OPEN_BUSINESS_DAY: CurrentOpenBusinessDay = {
 };
 
 const DAY_REFRESH_MS = 60_000;
+
+const WAYS_BACK = [
+  { to: '/pos/order', label: 'Take Order' },
+  { to: '/pos/orders', label: 'Order History' },
+];
 
 /** Shown in place of the day, so no button moves and none is covered. */
 const CONNECTION_TEXT: Record<NonNullable<ConnectionNotice>, [string, string]> = {
@@ -312,7 +318,9 @@ export function StaffWorkspaceLayout() {
           {/* Waits for its place in the header, so a title never moves. */}
           {titleSlot && (
             <StaffTitleSlotContext.Provider value={titleSlot}>
-              <Outlet />
+              <PageBoundary id="staff-main" waysBack={WAYS_BACK}>
+                <Outlet />
+              </PageBoundary>
             </StaffTitleSlotContext.Provider>
           )}
         </div>

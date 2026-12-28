@@ -1,0 +1,31 @@
+.broken-page {
+  min-height: 60vh;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6);
+  text-align: center;
+}
+
+.broken-page.is-whole-app {
+  min-height: 100dvh;
+}
+
+.broken-page h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.broken-page p {
+  max-width: 48ch;
+  margin: 0 0 var(--space-4);
+  color: var(--muted);
+}
+
+.broken-page > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}

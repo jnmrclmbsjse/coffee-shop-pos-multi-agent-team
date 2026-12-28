@@ -51,8 +51,13 @@ import { CashAndExpensesPage } from './trading-day/CashAndExpensesPage';
 import { StaffOrderHistoryPage } from './orders/StaffOrderHistoryPage';
 import { TakeOrderPage } from './orders/TakeOrderPage';
 import { SchedulePage } from './scheduling/SchedulePage';
+import { AppBoundary, PageBoundary } from './ui/ErrorBoundary';
 
 const DEFAULT_ADMIN_PATH = '/dashboard';
+const WAYS_BACK = [
+  { to: DEFAULT_ADMIN_PATH, label: 'Dashboard' },
+  { to: '/order-history', label: 'Order History' },
+];
 const INVALID_CREDENTIALS_MESSAGE = 'Invalid username or password.';
 
 const ADMIN_NAV_GROUPS = [
@@ -481,7 +486,9 @@ function AdminLayout() {
             Signed in as {auth.user?.username}
           </span>
         </header>
-        <Outlet />
+        <PageBoundary waysBack={WAYS_BACK}>
+          <Outlet />
+        </PageBoundary>
       </div>
     </div>
   );
@@ -591,9 +598,11 @@ export function AppRoutes() {
 
 export function App() {
   return (
-    <BrowserRouter>
-      <AppRoutes />
-    </BrowserRouter>
+    <AppBoundary>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </AppBoundary>
   );
 }
 
