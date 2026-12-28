@@ -12,6 +12,8 @@ export interface ClosingLineSeed {
     | 'TWO_THIRDS'
     | 'THREE_QUARTERS'
     | 'FULL';
+  /** In storage, in quarters: 6 bags are 24. */
+  storageQuarters?: number;
 }
 
 export interface ClosingCountSeed {
@@ -50,6 +52,7 @@ export function seedHistoricalClosingCount(input: ClosingCountSeed): string {
             inventoryItemId: line.inventoryItemId,
             quantity: line.quantity ?? null,
             level: line.level ?? null,
+            storageQuarters: line.storageQuarters ?? null,
           })),
         },
       },

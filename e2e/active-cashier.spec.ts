@@ -645,35 +645,39 @@ test('AC12: staff can clear the active cashier without entering a PIN', async ({
 });
 
 // ---------------------------------------------------------------------------
-// AC 13 — deactivating the active member does not clear the selection
+// AC 13 — a deactivated member stops being the active cashier
+//
+// #165 first kept the selection. #407 changed that: no new order may be
+// attributed to a deactivated member.
 // ---------------------------------------------------------------------------
 
-test('AC13: the active cashier stays active after being deactivated, but is no longer offered', async ({
+test('AC13: a deactivated active cashier is dropped from the till and is no longer offered', async ({
   page,
 }) => {
   const tag = newTag();
   const member = await createMember(`Departing ${tag}`);
   await signInAsStaff(page);
   await selectPinFree(page, member.displayName);
+  await expect(indicatorName(page)).toHaveText(member.displayName);
 
   await updateMember(member.id, { isActive: false });
+  // The till shows no cashier until the server answers, so wait for the answer.
+  const answer = page.waitForResponse(
+    (response) =>
+      response.url().includes('/sales/active-cashier') &&
+      response.request().method() === 'GET',
+  );
   await page.reload();
+  expect((await answer).ok()).toBe(true);
 
-  await expect(indicatorName(page)).toHaveText(member.displayName);
-  expect(await serverActiveCashier(page)).toEqual({
-    id: member.id,
-    displayName: member.displayName,
-  });
+  await expect(indicatorName(page)).toHaveText(NO_CASHIER_LABEL);
+  expect(await serverActiveCashier(page)).toBeNull();
 
   await openPicker(page);
   await expect(card(page, member.displayName)).toHaveCount(0);
   await expect(dialog(page).locator('.cashier-current-summary')).toContainText(
-    member.displayName,
+    NO_CASHIER_LABEL,
   );
-
-  // Staff can still explicitly clear it.
-  await dialog(page).getByRole('button', { name: 'Clear selection' }).click();
-  await expect(indicatorName(page)).toHaveText(NO_CASHIER_LABEL);
 });
 
 // ---------------------------------------------------------------------------

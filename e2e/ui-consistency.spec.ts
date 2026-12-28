@@ -65,7 +65,8 @@ const STAFF_DESTINATIONS = [
  * Destinations whose *existing* business prerequisite is an open business day.
  * The story requires the prerequisite to be preserved, not invented, so this
  * list mirrors what each screen already refused to do without an open day.
- * Close Day is not here: without an open day it shows the last closed day.
+ * `Close Day` is not one of them: without an open day it shows the last closed
+ * day (#402).
  */
 const REQUIRES_OPEN_DAY = new Set<string>([
   'Opening',
@@ -659,7 +660,8 @@ test.describe('staff POS shell — keyboard and assistive-technology access', ()
     // the first stop after the skip link.
     await gotoStaffMenu(page, '/pos');
     await staffNavItem(page, 'Order History').click();
-    await expect(page).toHaveURL(/\/pos\/orders$/);
+    // The page adds its business day to the address as soon as it knows it.
+    await expect(page).toHaveURL(/\/pos\/orders(\?day=[^&]+)?$/);
     await expect(page.locator('main#staff-main')).toBeVisible();
     await expect(posMenu(page)).toHaveCount(0);
   });
