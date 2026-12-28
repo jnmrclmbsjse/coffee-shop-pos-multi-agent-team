@@ -147,7 +147,12 @@ describe('staff roster page', () => {
     await user.type(rate, '20');
     await user.click(within(dialog).getByRole('button', { name: 'Add rate' }));
     await within(dialog).findByText(/could not confirm/);
+    const reads = () =>
+      fetchMock.mock.calls.filter(([url]) => new URL(String(url)).pathname === '/staff').length;
+    const before = reads();
     await user.click(within(dialog).getByRole('button', { name: button }));
+    // A part of the window can be saved, also after Cancel.
+    await waitFor(() => expect(reads()).toBe(before + 1));
 
     const notice = await screen.findByText(
       `${saved}The rate from 1 Jun 2026 is not confirmed. Open Employment details to check it.`,
