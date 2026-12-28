@@ -64,7 +64,7 @@ export function DailyInventoryReportPage() {
   return (
     <main className="ui-page daily-inventory-report-page">
       <PageHeader
-        title="Daily inventory report"
+        title="Reports"
         help="Reconcile packaging counts and review restock needs for one business day."
       />
       <ReportTypeNavigation />

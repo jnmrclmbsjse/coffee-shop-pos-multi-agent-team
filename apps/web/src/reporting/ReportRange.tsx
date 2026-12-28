@@ -78,7 +78,8 @@ export function ReportFailure({
 export function DateRangeLabel({ from, to }: { from: string; to: string }) {
   return (
     <strong>
-      {formatDate(from)} to {formatDate(to)}
+      {formatDate(from)}
+      {from !== to && ` to ${formatDate(to)}`}
     </strong>
   );
 }

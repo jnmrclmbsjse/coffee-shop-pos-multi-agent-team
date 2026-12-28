@@ -509,7 +509,7 @@ describe('staff authentication routes', () => {
       await screen.findByRole('link', { name: 'Take Order' }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole('heading', { name: 'Daily inventory report' }),
+      screen.queryByRole('heading', { name: 'Reports' }),
     ).not.toBeInTheDocument();
     expect(
       fetchMock.mock.calls.some(([url]) =>

@@ -120,7 +120,7 @@ export function rangeError(from: string, to: string): string {
     return 'Choose both a From date and a To date.';
   }
   if (from > to) {
-    return 'From date must be on or before To date.';
+    return 'The To date must be on or after the From date.';
   }
   return '';
 }

@@ -11,7 +11,7 @@ import { DateRangeLabel, ReportFailure, ReportRange } from './ReportRange';
 import { useReportRange } from './useReportRange';
 
 function categoryLabel(category: string | null): string {
-  return category ?? 'Uncategorized';
+  return category ?? 'Uncategorised';
 }
 
 export function ExpensesReportPage() {
@@ -27,8 +27,8 @@ export function ExpensesReportPage() {
   return (
     <main className="ui-page">
       <PageHeader
-        title="Expenses"
-        help="Review effective drawer expenses by category and entry."
+        title="Reports"
+        help="See what was paid from the cash drawer."
       />
       <ReportTypeNavigation />
       <ReportRange {...range} />
@@ -105,6 +105,12 @@ export function ExpensesReportPage() {
                       ),
                     },
                     {
+                      key: 'amount',
+                      heading: 'Amount',
+                      numeric: true,
+                      cell: (item) => formatMoney(item.amountCents),
+                    },
+                    {
                       key: 'recorded',
                       heading: 'Recorded',
                       cell: (item) => formatDateTime(item.recordedAt),
@@ -128,12 +134,6 @@ export function ExpensesReportPage() {
                       key: 'recordedBy',
                       heading: 'Recorded by',
                       cell: (item) => item.recordedByName ?? '—',
-                    },
-                    {
-                      key: 'amount',
-                      heading: 'Amount',
-                      numeric: true,
-                      cell: (item) => formatMoney(item.amountCents),
                     },
                   ]}
                 />

@@ -113,7 +113,7 @@ export function ReconciliationTable({ rows }: { rows: DailyReconciliation[] }) {
   return (
     <Panel
       title="Daily reconciliation"
-      help="Newest trading day first. Open Details for tips, drawer movements and the reason staff gave for a variance. The CSV export has every column, oldest day first."
+      help="Newest day first. Open Details for tips, cash float, cash in and out, and the reason for a variance. The CSV file starts with the oldest day and does not include the cash float. The reason is as staff entered it at closing. The cash figures reflect current records."
     >
       <DataTable
         label="Daily reconciliation"

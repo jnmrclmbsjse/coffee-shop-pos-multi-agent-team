@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -7,7 +8,7 @@ import {
 } from '@testing-library/react';
 import { cents, type SalesRangeReport } from '@coffee-shop/shared';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExpensesReportPage } from './ExpensesReportPage';
 import { DashboardPage } from './DashboardPage';
@@ -237,7 +238,11 @@ describe('reporting pages', () => {
     expect(
       details.getByText('Cash expenses').nextSibling,
     ).toHaveTextContent('₱820.00');
-    expect(screen.getByText(/Newest trading day first/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Newest day first. Open Details for tips, cash float, cash in and out, and the reason for a variance. The CSV file starts with the oldest day and does not include the cash float. The reason is as staff entered it at closing. The cash figures reflect current records.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('shows the variance reason staff recorded at close', async () => {
@@ -518,15 +523,51 @@ describe('reporting pages', () => {
       });
       await waitFor(() => expect(waiting.has('2026-06-10')).toBe(true));
 
-      waiting.get('2026-06-10')!();
+      await act(async () => waiting.get('2026-06-10')!());
       expect(await screen.findByText(/10 Jun 2026 to/)).toBeInTheDocument();
-      waiting.get('2026-06-01')!();
-      waiting.get('2026-07-13')!();
-      await vi.advanceTimersByTimeAsync(50);
+      await act(async () => {
+        waiting.get('2026-06-01')!();
+        waiting.get('2026-07-13')!();
+        await vi.advanceTimersByTimeAsync(50);
+      });
       expect(screen.getByText(/10 Jun 2026 to/)).toBeInTheDocument();
       expect(screen.queryByText('Updating…')).not.toBeInTheDocument();
     },
   );
+
+  it('ReportRange_WhenDatesChange_KeepsTheAddressCurrent', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(report));
+    function Address() {
+      return <output>{useLocation().search}</output>;
+    }
+    render(
+      <MemoryRouter
+        initialEntries={['/reports?from=2026-07-01&to=2026-07-15']}
+      >
+        <ReportsPage />
+        <Address />
+      </MemoryRouter>,
+    );
+    const address = document.querySelector('output');
+    const change = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    // Dates that are refused stay out of the address.
+    change('From', '2026-07-20');
+    expect(address).toHaveTextContent('?from=2026-07-01&to=2026-07-15');
+    change('To', '2026-07-26');
+    expect(address).toHaveTextContent('?from=2026-07-20&to=2026-07-26');
+    await screen.findByRole('table', { name: 'Daily reconciliation' });
+  });
+
+  it('ReportRange_ForOneDay_NamesTheDayOnce', async () => {
+    const day = { from: '2026-07-24', to: '2026-07-24' };
+    fetchMock.mockImplementation(async () => jsonResponse({ ...report, ...day }));
+    renderReportsPage();
+    await screen.findByRole('table', { name: 'Daily reconciliation' });
+    expect(document.querySelector('.ui-results')).toHaveTextContent(
+      /^Showing 24 Jul 2026$/,
+    );
+  });
 
   it('ReportExport_WhenDatesChange_UsesTheDatesOnScreen', async () => {
     fetchMock.mockImplementation(async () => jsonResponse(report));

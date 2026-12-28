@@ -79,8 +79,18 @@ describe('ExpensesReportPage', () => {
       name: 'Expenses by category',
     });
     expect(within(categories).getByText('Supplies')).toBeInTheDocument();
-    expect(within(categories).getByText('Uncategorized')).toBeInTheDocument();
+    expect(within(categories).getByText('Uncategorised')).toBeInTheDocument();
     const entries = screen.getByRole('table', { name: 'Expense entries' });
+    expect(
+      within(entries)
+        .getAllByRole('columnheader')
+        .slice(0, 2)
+        .map((heading) => heading.textContent),
+    ).toEqual(['Business date', 'Amount']);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Reports');
+    expect(
+      screen.getByText('See what was paid from the cash drawer.'),
+    ).toBeInTheDocument();
     expect(within(entries).getByText('Corrected paper cups')).toBeInTheDocument();
     expect(within(entries).getByText('Amended')).toBeInTheDocument();
     expect(within(entries).getByText('Open')).toBeInTheDocument();

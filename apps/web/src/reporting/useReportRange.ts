@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { isDate } from '../ui/format';
+import { useAddress } from '../ui/useAddress';
 import { rangeError, reportingDefaultRange } from './format';
 
 /** Long enough to type a year without asking for each digit's report. */
@@ -8,14 +8,14 @@ const TYPING_PAUSE_MS = 300;
 
 /**
  * A report that follows its two dates. It loads when both are valid, and a
- * slow reply for dates that are no longer on screen is ignored. A link can open
- * it on other dates with `?from=` and `?to=`.
+ * slow reply for dates that are no longer on screen is ignored. `?from=` and
+ * `?to=` hold the dates, so a link and a reload open the same report.
  */
 export function useReportRange<Report>(
   load: (from: string, to: string) => Promise<Report>,
   failure: string,
 ) {
-  const [params] = useSearchParams();
+  const [params, update] = useAddress();
   const [range, setRange] = useState(() => {
     const from = params.get('from');
     const to = params.get('to');
@@ -23,6 +23,7 @@ export function useReportRange<Report>(
       ? { from, to }
       : reportingDefaultRange();
   });
+  const latestRange = useRef(range);
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -64,11 +65,18 @@ export function useReportRange<Report>(
     };
   }, [attempt, failure, from, invalid, to]);
 
+  function change(part: Partial<typeof range>) {
+    const next = { ...latestRange.current, ...part };
+    latestRange.current = next;
+    setRange(next);
+    if (!rangeError(next.from, next.to)) update(next);
+  }
+
   return {
     from,
     to,
-    setFrom: (value: string) => setRange((now) => ({ ...now, from: value })),
-    setTo: (value: string) => setRange((now) => ({ ...now, to: value })),
+    setFrom: (value: string) => change({ from: value }),
+    setTo: (value: string) => change({ to: value }),
     invalid,
     report,
     loading,
