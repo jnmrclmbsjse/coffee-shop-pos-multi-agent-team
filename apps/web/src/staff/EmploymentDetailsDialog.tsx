@@ -378,7 +378,7 @@ export function EmploymentDetailsDialog({
   const rateFormRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (ratesInDoubt.length > 0 || ratesError)
-      rateFormRef.current?.scrollIntoView?.({ block: 'nearest' });
+      rateFormRef.current?.scrollIntoView?.({ block: 'center' });
   }, [ratesInDoubt, ratesError, readingRates]);
 
   async function addRate(event: FormEvent) {

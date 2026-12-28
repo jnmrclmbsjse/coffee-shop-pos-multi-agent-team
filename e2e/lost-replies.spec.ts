@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   countStoredAdjustmentsForStaff,
   countStoredEntriesForStaff,
@@ -218,3 +218,64 @@ test('an employment type that was stored first keeps its date, and the window sa
   await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
   await expect(page.getByText(`${person.displayName}'s employment details were saved.`)).toBeVisible();
 });
+
+for (const viewport of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }]) {
+  test(`a rate that never arrived is not called saved at ${viewport.width} px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/staff');
+    await page.getByLabel(/Search/).fill(person.displayName);
+    await page
+      .getByRole('row')
+      .filter({ hasText: person.displayName })
+      .getByRole('button')
+      .last()
+      .click();
+    await page.getByRole('menuitem', { name: 'Employment details' }).click();
+    const dialog = page.getByRole('dialog');
+    const form = dialog.locator('.employment-rate-form');
+    const add = form.getByRole('button', { name: 'Add rate' });
+    const addRate = async (date: string) => {
+      await form.getByLabel('Start date').fill(date);
+      await form.getByLabel(/^Rate/).fill('20');
+      await add.click();
+    };
+    /** The buttons of the window stay in view, and lie over what is below. */
+    const expectAboveTheButtons = async (item: Locator) => {
+      await expect(item).toBeInViewport({ ratio: 1 });
+      const bar = (await dialog.locator('.ui-dialog-actions').boundingBox())!;
+      const box = (await item.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
+    };
+    for (const month of [1, 2, 3, 4, 5]) {
+      const date = `2026-0${month}-01`;
+      await addRate(date);
+      await expect(dialog.getByRole('cell', { name: adminDate(date), exact: true })).toBeVisible();
+    }
+    const rates = `${API}/compensation/staff/*/commission-rates`;
+    await page.route(rates, (route) => route.abort());
+    await addRate('2026-07-01');
+    const message = dialog.getByText(
+      'We could not confirm that the rate from 1 Jul 2026 was saved. Tap Add rate again with the same start date: nothing is saved twice.',
+    );
+    await expectAboveTheButtons(message);
+    await expectAboveTheButtons(add);
+
+    // The next one is stored, but the list cannot be read.
+    await page.unroute(rates);
+    await page.route(rates, (route) =>
+      route.request().method() === 'GET' ? route.abort() : route.continue(),
+    );
+    await addRate('2026-06-01');
+    await expectAboveTheButtons(dialog.getByText(/The rates could not be loaded\.$/));
+    await expectAboveTheButtons(dialog.getByRole('button', { name: 'Try again' }));
+    await expectAboveTheButtons(message);
+    await expectAboveTheButtons(add);
+
+    await dialog.getByRole('button', { name: 'Save employment details' }).click();
+    const notice = page.locator('.ui-notice').filter({ hasText: 'is not confirmed' });
+    await expect(notice).toHaveText(
+      `${person.displayName}'s employment details were saved. The rate from 1 Jul 2026 is not confirmed. Open Employment details to check it.`,
+    );
+    await expect(notice).toHaveClass(/is-warning/);
+  });
+}
