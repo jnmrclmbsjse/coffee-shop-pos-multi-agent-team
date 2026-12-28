@@ -164,12 +164,15 @@ describe('cash and expenses page', () => {
   const fetchMock = vi.fn<typeof fetch>();
 
   beforeEach(() => {
+    // The open day of these tests is today.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-07-31T09:00:00Z') });
     fetchMock.mockReset();
     auth.logout.mockReset();
     vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });

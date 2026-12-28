@@ -30,6 +30,12 @@ export class TradingDayApiError extends Error {
   ) {
     super(messages[0] ?? 'The business day request failed.');
   }
+
+  /** The day that is open now, when that is why the server refused. */
+  get openBusinessDate(): string | null {
+    const date = this.details.openBusinessDate;
+    return typeof date === 'string' ? date : null;
+  }
 }
 
 /** The change may be stored: the server gave no clear answer. */

@@ -29,6 +29,12 @@ import {
   isSavableAmount,
 } from '../expenses/expense-text';
 import {
+  DayChangeNote,
+  inOtherDay,
+  isOtherDayRefusal,
+  type EntryDay,
+} from '../saving/entry-day';
+import {
   NOT_CONFIRMED_ID,
   bringIntoView,
   notConfirmedMessage,
@@ -125,6 +131,8 @@ interface GcashSwapFormProps {
   staff: InventoryStaffOption[];
   /** The entry to correct. Without it, the form records a new swap. */
   correcting?: CashMovement;
+  /** Where a new entry goes. A correction stays in the day of its entry. */
+  day?: EntryDay;
   /** The entries and totals are out of date. Load them behind this form. */
   onChanged: () => void;
   /** Loads the list again and looks for an entry in it. */
@@ -199,6 +207,7 @@ export function GcashSwapForm(props: GcashSwapFormProps) {
 function SwapFields({
   staff,
   correcting,
+  day,
   takesFocus,
   onChanged,
   findEntry,
@@ -324,7 +333,9 @@ function SwapFields({
   function showSaved(saved: CashMovement) {
     onDone({
       tone: 'success',
-      title: correcting ? 'Correction saved.' : 'Saved.',
+      title: correcting
+        ? 'Correction saved.'
+        : `Saved${inOtherDay(day?.businessDate)}.`,
       text: correcting
         ? `${savedText(saved)} The old entry stays in the list, but only the new one counts.`
         : savedText(saved),
@@ -340,6 +351,7 @@ function SwapFields({
       ...swap,
       description: note.trim() || null,
       recordedByStaffMemberId: recordedBy || null,
+      ...(day && { businessDate: day.businessDate }),
     };
     setSaving(true);
     setFormError('');
@@ -369,6 +381,11 @@ function SwapFields({
   function showProblem(error: unknown, isRetry: boolean) {
     if (!isRefusal(error)) {
       setUnconfirmed(true);
+      return;
+    }
+    if (isOtherDayRefusal(error, day)) {
+      setUnconfirmed(false);
+      saveId.renew();
       return;
     }
     // Any other refusal can come before the server looks for an earlier try.
@@ -584,6 +601,7 @@ function SwapFields({
       </Field>
 
       {!isProblemFirst && problem}
+      <DayChangeNote day={day} />
       <div className="expense-actions" ref={actionsRef}>
         {correcting && (
           <Button disabled={saving} onClick={leave}>

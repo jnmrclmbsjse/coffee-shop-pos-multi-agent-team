@@ -42,6 +42,13 @@ import {
   type TapPlace,
 } from '../gcash/use-ready';
 import {
+  DayChangeNote,
+  inOtherDay,
+  isOtherDayRefusal,
+  type DayChange,
+  type EntryDay,
+} from '../saving/entry-day';
+import {
   NOT_CONFIRMED_ID,
   bringIntoView,
   notConfirmedMessage,
@@ -53,11 +60,16 @@ import {
   type UnconfirmedKind,
 } from '../saving/unconfirmed-mark';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
-import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
+import {
+  dayKeyOf,
+  useStaffWorkspaceBusinessDay,
+  type TillBusinessDay,
+} from '../staff/StaffWorkspace';
 import { Badge } from '../ui/Badge';
 import { Button, buttonClass } from '../ui/Button';
 import { Field } from '../ui/Field';
 import { MoneyInput } from '../ui/MoneyInput';
+import { shopDate } from '../reporting/format';
 import { formatDate, formatMoney, formatTime } from '../ui/format';
 import { useLeaveWarning } from '../ui/use-leave-warning';
 import {
@@ -104,6 +116,10 @@ const SAVED_BEFORE_CLOSE =
   'This was saved before the day closed. Ask the owner to check that day.';
 const FIRST_TRY_SAVED_BEFORE_CLOSE =
   'Your first try was saved before the day closed, so your later change was not. Ask the owner to check that day.';
+
+const CORRECTION_NOT_KNOWN =
+  'We could not confirm the correction. Check the list before you correct this entry again.';
+const FOLLOW_RETRY_MS = 5_000;
 
 interface FieldErrors {
   amount?: string;
@@ -296,12 +312,15 @@ function movementLinkCopy(
 }
 
 function CashMovementLedger({
+  otherDay,
   movements,
   selectedMovementId,
   amendDisabled,
   amendDisabledBy,
   onAmend,
 }: {
+  /** The date of the entries, when that is not today. */
+  otherDay: string | null;
   movements: CashMovement[];
   selectedMovementId: string | null;
   amendDisabled: boolean;
@@ -315,7 +334,9 @@ function CashMovementLedger({
   return (
     <section className="staff-cash-ledger" aria-labelledby="cash-ledger-title">
       <div className="pos-panel-head">
-        <h2 id="cash-ledger-title">Today&apos;s entries</h2>
+        <h2 id="cash-ledger-title">
+          {otherDay ? `Entries of ${formatDate(otherDay)}` : "Today's entries"}
+        </h2>
         <Badge>{movements.length} {movements.length === 1 ? 'entry' : 'entries'}</Badge>
         <p className="pos-help">Newest recorded entry first. Every entry remains in the ledger.</p>
       </div>
@@ -682,6 +703,35 @@ function NoOpenDay({
   );
 }
 
+interface DayFigures {
+  day: TillBusinessDay;
+  movements: CashMovement[];
+  staff: InventoryStaffOption[];
+  summary: TradingDayClosingSummary | null;
+  summaryError: boolean;
+}
+
+/** The open day with its entries and totals. */
+async function readOpenDay(): Promise<DayFigures> {
+  const day = await getCurrentBusinessDay();
+  if (!day.isOpen) {
+    return { day, movements: [], staff: [], summary: null, summaryError: false };
+  }
+  const [ledger, staff, summary] = await Promise.all([
+    getCurrentCashMovements(),
+    listActiveTradingDayStaff(),
+    getClosingSummary().catch(() => null),
+  ]);
+  return {
+    // Another day can open between the two answers.
+    day: ledger.businessDay.openedAt === day.openedAt ? day : ledger.businessDay,
+    movements: ledger.movements,
+    staff,
+    summary,
+    summaryError: summary === null,
+  };
+}
+
 export function CashAndExpensesPage() {
   const { businessDay: tillDay, setBusinessDay: setWorkspaceBusinessDay } =
     useStaffWorkspaceBusinessDay();
@@ -693,6 +743,13 @@ export function CashAndExpensesPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
+  /** The till day that the page shows. The header can be ahead of it. */
+  const [shownDayKey, setShownDayKey] = useState<string | null>(null);
+  /** The day of the open form. It stays while no day is open. */
+  const [entryDate, setEntryDate] = useState<string | null>(null);
+  const [dayChange, setDayChange] = useState<DayChange | null>(null);
+  /** Asks for the open day without waiting for the header. */
+  const [followRequest, setFollowRequest] = useState(0);
   const [kind, setKind] = useState<EntryType | null>(null);
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
@@ -747,39 +804,32 @@ export function CashAndExpensesPage() {
     }
   }, [amendTarget, amendmentReview]);
 
+  function showDay({ day, movements, summary, summaryError }: DayFigures) {
+    setBusinessDay(day);
+    setWorkspaceBusinessDay(day);
+    setShownDayKey(dayKeyOf(day));
+    setMovements(movements);
+    setCashSummary(summary);
+    setCashSummaryError(summaryError);
+    setFollowRequest(0);
+    if (!day.isOpen) return;
+    setEntryDate(day.businessDate);
+    setClosedDuringSubmit(false);
+    setClosedDuringAmendment(false);
+  }
+
   useEffect(() => {
     let active = true;
     setIsLoading(true);
     setLoadError('');
-    void getCurrentBusinessDay()
-      .then(async (day) => {
+    void readOpenDay()
+      .then((figures) => {
         if (!active) return;
-        setBusinessDay(day);
-        setWorkspaceBusinessDay(day);
-        if (!day.isOpen) {
-          setMovements([]);
-          setStaff([]);
-          setRecordedBy('');
-          setCashSummary(null);
-          setCashSummaryError(false);
-          return;
-        }
-        const [ledger, activeStaff, summaryResult] = await Promise.all([
-          getCurrentCashMovements(),
-          listActiveTradingDayStaff(),
-          getClosingSummary()
-            .then((summary) => ({ summary, error: false }))
-            .catch(() => ({ summary: null, error: true })),
-        ]);
-        if (!active) return;
-        setBusinessDay(ledger.businessDay);
-        setWorkspaceBusinessDay(ledger.businessDay);
-        setMovements(ledger.movements);
-        setStaff(activeStaff);
-        setCashSummary(summaryResult.summary);
-        setCashSummaryError(summaryResult.error);
+        showDay(figures);
+        setDayChange(null);
+        setStaff(figures.staff);
         setRecordedBy(
-          defaultStaffSelection(activeStaff, signedInStaffMemberId),
+          defaultStaffSelection(figures.staff, signedInStaffMemberId),
         );
       })
       .catch(() => {
@@ -792,6 +842,73 @@ export function CashAndExpensesPage() {
       active = false;
     };
   }, [loadAttempt, setWorkspaceBusinessDay, signedInStaffMemberId]);
+
+  const isBehindTill = tillDay !== null && dayKeyOf(tillDay) !== shownDayKey;
+  const mustFollow =
+    !isLoading && !loadError && (isBehindTill || followRequest > 0);
+
+  // Another day can open on another till. An unconfirmed save stays with the
+  // day it was for, so the page follows after its answer.
+  useEffect(() => {
+    if (!mustFollow || isSaveUnknown) return;
+    let active = true;
+    let timer: number | undefined;
+    void readOpenDay()
+      .then((figures) => {
+        if (active) followDay(figures);
+      })
+      .catch(() => {
+        if (!active) return;
+        timer = window.setTimeout(
+          () => setFollowRequest((count) => count + 1),
+          FOLLOW_RETRY_MS,
+        );
+      });
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [mustFollow, isSaveUnknown, followRequest, amendTarget]);
+
+  /** Shows the day that is open now, and keeps what is typed. */
+  function followDay(figures: DayFigures) {
+    const { day, staff: activeStaff } = figures;
+    const isOtherDay = day.businessDate !== entryDate;
+    showDay(figures);
+    if (amendTarget && isOtherDay) loseCorrection();
+    if (!day.isOpen) return;
+    setStaff(activeStaff);
+    setRecordedBy((current) =>
+      activeStaff.some(({ id }) => id === current)
+        ? current
+        : defaultStaffSelection(activeStaff, signedInStaffMemberId),
+    );
+    if (isOtherDay) {
+      setSuccessMessage('');
+      setFormMessage((message) =>
+        message === CORRECTION_NOT_KNOWN
+          ? LEFT_ON_ANOTHER_DAY.correction!
+          : message,
+      );
+    }
+    setDayChange((change) =>
+      change || (isOtherDay && entryDate)
+        ? {
+            businessDate: day.businessDate!,
+            wasRefused: change?.wasRefused ?? false,
+          }
+        : null,
+    );
+  }
+
+  /** The entry to correct is in a day that is closed. */
+  function loseCorrection() {
+    resetAmendment();
+    setClosedDuringAmendment(true);
+    setFormMessage(
+      `${formatDate(entryDate!)} was closed before you confirmed. No correction was recorded.`,
+    );
+  }
 
   function changeKind(nextKind: EntryType, place: TapPlace) {
     if (!typeTapCounts(place)) return;
@@ -835,9 +952,7 @@ export function CashAndExpensesPage() {
 
   function leaveUnconfirmedCorrection() {
     resetAmendment();
-    setFormMessage(
-      'We could not confirm the correction. Check the list before you correct this entry again.',
-    );
+    setFormMessage(CORRECTION_NOT_KNOWN);
     void refreshEntries();
   }
 
@@ -1000,18 +1115,22 @@ export function CashAndExpensesPage() {
       amountCents,
       description: trimmedReason,
       ...(recordedBy ? { recordedByStaffMemberId: recordedBy } : {}),
+      ...(entryDate && { businessDate: entryDate }),
     };
     const startNextEntry = () => {
       setAmount('');
       setReason('');
       setRecordedBy(defaultStaffSelection(staff, signedInStaffMemberId));
       setFormMessage('');
+      setDayChange(null);
       setIsUnconfirmed(false);
       entrySaveId.renew();
     };
     const showRecorded = (where: string) => {
       startNextEntry();
-      setSuccessMessage(`Entry recorded. ${where}`);
+      setSuccessMessage(
+        `Entry recorded${inOtherDay(entryDate ?? undefined)}. ${where}`,
+      );
     };
     const showSavedDifferently = () => {
       startNextEntry();
@@ -1030,7 +1149,7 @@ export function CashAndExpensesPage() {
           return showSavedBeforeClose(false);
         }
         return showRecorded(isLoaded
-          ? 'It is in today\'s ledger.'
+          ? `It is in ${ledgerName}.`
           : 'The ledger could not be loaded again, so it may not show this entry yet.');
       }
       setMovements((current) => [
@@ -1042,12 +1161,12 @@ export function CashAndExpensesPage() {
         .catch(() => ({ summary: null, error: true }));
       setCashSummary(summaryResult.summary);
       setCashSummaryError(summaryResult.error);
-      showRecorded('It is now the first row in today\'s ledger.');
+      showRecorded(`It is now the first row in ${ledgerName}.`);
     } catch (error) {
       if (isUnanswered(error)) {
         const { entry } = await findEntry(payload.clientGeneratedId);
         if (entry && hasSameValues(entry, payload)) {
-          return showRecorded('It is in today\'s ledger.');
+          return showRecorded(`It is in ${ledgerName}.`);
         }
         if (entry) return showSavedDifferently();
         setIsUnconfirmed(true);
@@ -1066,6 +1185,7 @@ export function CashAndExpensesPage() {
         setIsUnconfirmed(false);
         entrySaveId.renew();
       }
+      if (isOtherDayRefusal(error, entryDay)) return;
       const mappedErrors = serverFieldErrors(error.messages);
       if (error.reason) {
         setFormMessage(error.messages.join(' '));
@@ -1092,9 +1212,16 @@ export function CashAndExpensesPage() {
       getCurrentCashMovements(),
       getClosingSummary(),
     ]);
-    if (ledger.status === 'fulfilled') setMovements(ledger.value.movements);
-    setCashSummary(summary.status === 'fulfilled' ? summary.value : null);
-    setCashSummaryError(summary.status === 'rejected');
+    const openDate =
+      ledger.status === 'fulfilled' && ledger.value.businessDay.businessDate;
+    if (openDate !== false && openDate !== entryDate) {
+      // These are not the entries of the day on the page.
+      setFollowRequest((count) => count + 1);
+    } else {
+      if (ledger.status === 'fulfilled') setMovements(ledger.value.movements);
+      setCashSummary(summary.status === 'fulfilled' ? summary.value : null);
+      setCashSummaryError(summary.status === 'rejected');
+    }
     return ledger.status === 'fulfilled' ? ledger.value.movements : null;
   }
 
@@ -1125,13 +1252,27 @@ export function CashAndExpensesPage() {
 
   function showDayClosed(duringAmendment: boolean) {
     setFormMessage('');
-    setClosedDuringSubmit(true);
-    setClosedDuringAmendment(duringAmendment);
-    resetAmendment();
-    setLoadAttempt((attempt) => attempt + 1);
+    if (duringAmendment) loseCorrection();
+    else setClosedDuringSubmit(true);
+    setFollowRequest((count) => count + 1);
   }
 
-  const messages = (
+  /** The same for the entry, the expense and the swap. */
+  const entryDay: EntryDay | undefined = entryDate
+    ? {
+        businessDate: entryDate,
+        change: dayChange,
+        onOtherDay: (businessDate) => {
+          setDayChange({ businessDate, wasRefused: true });
+          setFollowRequest((count) => count + 1);
+        },
+      }
+    : undefined;
+  const isToday = entryDate === shopDate();
+  const ledgerName = isToday ? "today's ledger" : 'the list';
+
+  // Without an open day, the panel above the hidden form says it.
+  const messages = businessDay?.isOpen && (
     <>
       {isUnconfirmed && !isSubmitting && <NotConfirmed button="Record entry" />}
       {!isUnconfirmed && formMessage && <div className="pos-note is-danger" role="alert" ref={bringIntoView}><p>{formMessage}</p></div>}
@@ -1160,14 +1301,25 @@ export function CashAndExpensesPage() {
           <div aria-hidden="true" />
           <div aria-hidden="true" />
         </div>
-      ) : !businessDay.isOpen ? (
-        <NoOpenDay
-          message={formMessage || (left ? LEFT_BEFORE_CLOSE : '')}
-          closedDuringSubmit={closedDuringSubmit}
-          closedDuringAmendment={closedDuringAmendment}
-        />
       ) : (
-        <div className="pos-stack">
+        <>
+        {!businessDay.isOpen && (
+          <NoOpenDay
+            message={
+              closedDuringAmendment
+                ? ''
+                : formMessage || (left ? LEFT_BEFORE_CLOSE : '')
+            }
+            closedDuringSubmit={closedDuringSubmit}
+            closedDuringAmendment={closedDuringAmendment}
+          />
+        )}
+        {entryDate && (
+        // Kept while no day is open, with what is typed for the next one.
+        <div
+          className="pos-stack"
+          style={businessDay.isOpen ? undefined : { display: 'none' }}
+        >
           {left && (
             <div className="pos-note is-danger pos-stack" role="alert">
               <p>
@@ -1183,7 +1335,7 @@ export function CashAndExpensesPage() {
           <section className="pos-note staff-cash-day-context" aria-labelledby="cash-day-context-title">
             <div>
               <span id="cash-day-context-title">This entry will be written to</span>
-              <strong>{formatDate(businessDay.businessDate!)}</strong>
+              <strong>{formatDate(entryDate)}</strong>
             </div>
             <Badge>{dayTypeLabel(businessDay)}</Badge>
           </section>
@@ -1352,6 +1504,7 @@ export function CashAndExpensesPage() {
 
                 <p className="pos-note"><strong>Permanent record.</strong> Check the amount and reason before recording. To fix a mistake, use Amend.</p>
                 {messages}
+                <DayChangeNote day={entryDay} />
                 <div className="pos-actions">
                   <Button kind="primary" type="submit" busy={isSubmitting}>
                     {isSubmitting ? 'Recording…' : 'Record entry'}
@@ -1364,8 +1517,10 @@ export function CashAndExpensesPage() {
               {kind === 'GCASH_SWAP' && (
                 <GcashSwapForm
                   staff={staff}
+                  day={entryDay}
                   onChanged={() => {
                     clearFormMessages();
+                    setDayChange(null);
                     void refreshEntries();
                   }}
                   findEntry={findEntry}
@@ -1377,8 +1532,10 @@ export function CashAndExpensesPage() {
               {kind === 'EXPENSE' && (
                 <ExpenseEntryForm
                   staff={staff}
+                  day={entryDay}
                   onChanged={() => {
                     clearFormMessages();
+                    setDayChange(null);
                     void refreshEntries();
                   }}
                   findEntry={findEntry}
@@ -1390,6 +1547,7 @@ export function CashAndExpensesPage() {
             </section>
             )}
             <CashMovementLedger
+              otherDay={isToday ? null : entryDate}
               movements={movements}
               selectedMovementId={amendTarget?.id ?? null}
               amendDisabled={isSubmitting || mustKeepForm}
@@ -1398,6 +1556,8 @@ export function CashAndExpensesPage() {
             />
           </div>
         </div>
+        )}
+        </>
       )}
     </main>
   );

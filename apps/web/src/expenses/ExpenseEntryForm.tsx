@@ -23,6 +23,12 @@ import { LateButton } from '../gcash/LateButton';
 import { entryTypeName, movementName } from '../gcash/entry-types';
 import { useReady } from '../gcash/use-ready';
 import {
+  DayChangeNote,
+  inOtherDay,
+  isOtherDayRefusal,
+  type EntryDay,
+} from '../saving/entry-day';
+import {
   NOT_CONFIRMED_ID,
   bringIntoView,
   notConfirmedMessage,
@@ -130,6 +136,8 @@ interface ExpenseEntryFormProps {
   staff: InventoryStaffOption[];
   /** The entry to correct. Without it, the form records a new expense. */
   correcting?: CashMovement;
+  /** Where a new entry goes. A correction stays in the day of its entry. */
+  day?: EntryDay;
   /**
    * The entries and totals on the page are out of date. Load them again without
    * taking this form off the page: it still shows what happened.
@@ -275,6 +283,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
 function EntryFields({
   staff,
   correcting,
+  day,
   categories,
   formRef,
   onChanged,
@@ -434,7 +443,9 @@ function EntryFields({
   function showSaved(saved: CashMovement) {
     onDone({
       tone: 'success',
-      title: correcting ? 'Correction saved.' : 'Saved.',
+      title: correcting
+        ? 'Correction saved.'
+        : `Saved${inOtherDay(day?.businessDate)}.`,
       text: [
         `${formatMoney(saved.amountCents)} for ${saved.category}`,
         saved.salaryStaffName && `, taken by ${saved.salaryStaffName}`,
@@ -460,6 +471,7 @@ function EntryFields({
       expenseCategoryId: category.id,
       salaryStaffMemberId: personName ? personId : null,
       recordedByStaffMemberId: recordedBy || null,
+      ...(day && { businessDate: day.businessDate }),
     };
     setSaving(true);
     setFormError('');
@@ -489,6 +501,11 @@ function EntryFields({
   function showProblem(error: unknown, isRetry: boolean) {
     if (!isRefusal(error)) {
       setUnconfirmed(true);
+      return;
+    }
+    if (isOtherDayRefusal(error, day)) {
+      setUnconfirmed(false);
+      saveId.renew();
       return;
     }
     // Any other refusal can come before the server looks for an earlier try.
@@ -794,6 +811,7 @@ function EntryFields({
       </Field>
 
       {!isProblemFirst && problem}
+      <DayChangeNote day={day} />
       <div className="expense-actions" ref={actionsRef}>
         {correcting && (
           <Button disabled={saving} onClick={leave}>
