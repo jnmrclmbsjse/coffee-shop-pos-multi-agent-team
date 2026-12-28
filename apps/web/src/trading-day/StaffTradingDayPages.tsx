@@ -509,7 +509,11 @@ function packagingActual(
 
 function packagingVariance(row: PackagingFigure): string {
   if (row.varianceQty === null) {
-    if (countsStorage(row)) return '— needs counter and storage';
+    if (countsStorage(row)) {
+      return row.expectedQty === null && row.actualQty !== null
+        ? '— no full count to compare'
+        : '— needs counter and storage';
+    }
     if (row.expectedQty === null && row.actualQty === null) {
       return '— needs both counts';
     }

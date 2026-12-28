@@ -753,7 +753,7 @@ describe('staff business-day pages', () => {
         actualQty: 85,
         closingCount: { counterQty: 35, storageQty: 50, totalQty: 85 },
       },
-      ['— no full count yet', '85', '— needs counter and storage'],
+      ['— no full count yet', '85', '— no full count to compare'],
     ],
     [
       'a closing count without storage',
