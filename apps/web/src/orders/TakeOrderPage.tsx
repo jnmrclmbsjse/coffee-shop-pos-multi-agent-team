@@ -22,6 +22,7 @@ import {
   listProducts,
   updateProductAvailability,
 } from '../catalog/api';
+import { useUnconfirmedMark } from '../saving/unconfirmed-mark';
 import { StaffPageTitle } from '../staff/StaffPageTitle';
 import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
 import {
@@ -136,6 +137,9 @@ const NO_CONNECTION_MESSAGE =
   'No reply from the shop system. Your last change may not be saved. Tap Try again before you take payment.';
 const LEAVE_WARNING =
   'Your last change to this order may not be saved yet. If you leave, open the order again from Parked and check the items before you take payment. Leave this page?';
+/** After the page was closed or left, so only the order can tell. */
+const LEFT_UNCONFIRMED_MESSAGE =
+  'Your last change to an order may not be saved. Open the order from Parked and check the items before you take payment.';
 const EDIT_NOT_CONFIRMED_MESSAGE =
   'We could not confirm that this change was saved. Tap Save line again: it will not be saved twice.';
 const REMOVAL_NOT_CONFIRMED_MESSAGE =
@@ -270,6 +274,14 @@ export function TakeOrderPage() {
     isRetrying: boolean;
   } | null>(null);
   useLeaveWarning(unsavedLines > 0, LEAVE_WARNING);
+  const { left, dismissLeft } = useUnconfirmedMark(
+    'order',
+    unsavedLines > 0 ||
+      orderWarnings.length > 0 ||
+      errorMessage === FIRST_ITEM_NOT_CONFIRMED_MESSAGE
+      ? 'order'
+      : null,
+  );
 
   if (deviceIdRef.current === null) deviceIdRef.current = getDeviceId();
   draftRef.current ??= newDraft();
@@ -361,6 +373,7 @@ export function TakeOrderPage() {
     const previous = dayOpenedAtRef.current;
     dayOpenedAtRef.current = openedAt;
     if (previous === null || previous === openedAt) return;
+    dismissLeft();
     // Order numbers start again, so an old warning would name another order.
     setOrderWarnings((current) =>
       current.filter(
@@ -1142,7 +1155,7 @@ export function TakeOrderPage() {
         onAdd={addVariant}
         onToggleAvailability={(product) => void toggleAvailability(product)}
         messages={
-          <div className="take-order-messages">
+          <>
             {dayIsClosed && (
               <div className="take-order-error">
                 <p role="status">
@@ -1167,6 +1180,12 @@ export function TakeOrderPage() {
                 </Button>
               </div>
             )}
+            {left && (
+              <div className="take-order-error">
+                <p role="alert">{LEFT_UNCONFIRMED_MESSAGE}</p>
+                <Button onClick={dismissLeft}>Dismiss</Button>
+              </div>
+            )}
             {!editedLine &&
               orderWarnings.map(({ clientId, text }) => (
                 <div className="take-order-error" key={clientId}>
@@ -1180,7 +1199,7 @@ export function TakeOrderPage() {
                 <Button onClick={() => setErrorMessage(null)}>Dismiss</Button>
               </div>
             )}
-          </div>
+          </>
         }
       />
 

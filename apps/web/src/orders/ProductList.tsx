@@ -1,4 +1,10 @@
-import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import type { CatalogCategorySummary, Product } from '@coffee-shop/shared';
 import { StaffPageTitle } from '../staff/StaffPageTitle';
 import { Button } from '../ui/Button';
@@ -89,9 +95,20 @@ export function ProductList({
   messages: ReactNode;
 }) {
   const editButtonRef = useRef<HTMLButtonElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const [messagesHeight, setMessagesHeight] = useState(0);
   const [search, setSearch] = useState('');
   const [chosenCategoryId, setChosenCategoryId] = useState<string | null>(null);
   const [editingSoldOut, setEditingSoldOut] = useState(false);
+
+  // The list ends with as much room, so the last product can clear them.
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) =>
+      setMessagesHeight(entry!.contentRect.height),
+    );
+    observer.observe(messagesRef.current!);
+    return () => observer.disconnect();
+  }, []);
 
   const activeCategoryId = chosenCategoryId ?? categories[0]?.id;
   const normalizedSearch = search.trim().toLocaleLowerCase('en-US');
@@ -165,7 +182,10 @@ export function ProductList({
         )}
       </div>
 
-      <div className="take-order-product-scroll">
+      <div
+        className="take-order-product-scroll"
+        style={{ '--messages-height': `${messagesHeight}px` } as CSSProperties}
+      >
         {categories.map((category) => {
           const categoryProducts = visibleProducts.filter(
             (product) => product.categoryId === category.id,
@@ -209,7 +229,9 @@ export function ProductList({
         )}
       </div>
 
-      {messages}
+      <div className="take-order-messages" ref={messagesRef}>
+        {messages}
+      </div>
     </section>
   );
 }

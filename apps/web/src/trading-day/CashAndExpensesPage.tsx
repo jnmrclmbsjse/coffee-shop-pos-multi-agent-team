@@ -31,6 +31,10 @@ import {
   useSaveId,
   type EntryLookup,
 } from '../saving/save-id';
+import {
+  useUnconfirmedMark,
+  type UnconfirmedKind,
+} from '../saving/unconfirmed-mark';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
 import { Badge } from '../ui/Badge';
@@ -55,6 +59,15 @@ import './cash.css';
 const MAX_AMOUNT_CENTS = 2_147_483_647;
 const LEAVE_WARNING =
   'This entry may not be saved yet. If you leave, check the list before you record it again. Leave this page?';
+/** After the page was closed or left, so only the list can tell. */
+const LEFT_UNCONFIRMED: Partial<Record<UnconfirmedKind, string>> = {
+  entry:
+    'Your last entry may not be saved. Check the list before you record it again.',
+  correction:
+    'Your last correction may not be saved. Check the list before you correct the entry again.',
+};
+const LEFT_BEFORE_CLOSE =
+  'Your last entry may not be saved, and the day is closed now. Ask the owner to check that day.';
 const FIRST_TRY_SAVED =
   'Your first try was saved, so your later change was not. Check the entry in the list. To change it, use Amend.';
 const SAVED_BEFORE_CLOSE =
@@ -684,7 +697,12 @@ export function CashAndExpensesPage() {
   const [isUnconfirmed, setIsUnconfirmed] = useState(false);
   // Another form would save the same thing again under another id.
   const mustKeepForm = expenseBusy || isUnconfirmed;
-  useLeaveWarning(mustKeepForm || isSubmitting, LEAVE_WARNING);
+  const isSaveUnknown = mustKeepForm || isSubmitting;
+  useLeaveWarning(isSaveUnknown, LEAVE_WARNING);
+  const { left, dismissLeft } = useUnconfirmedMark(
+    'cash',
+    isSaveUnknown ? (amendTarget ? 'correction' : 'entry') : null,
+  );
   const signedInStaffMemberId = useSignedInStaffMemberId();
   const submitInFlight = useRef(false);
   const entrySaveId = useSaveId();
@@ -1119,12 +1137,18 @@ export function CashAndExpensesPage() {
         </div>
       ) : !businessDay.isOpen ? (
         <NoOpenDay
-          message={formMessage}
+          message={formMessage || (left ? LEFT_BEFORE_CLOSE : '')}
           closedDuringSubmit={closedDuringSubmit}
           closedDuringAmendment={closedDuringAmendment}
         />
       ) : (
         <div className="pos-stack">
+          {left && (
+            <div className="pos-note is-danger pos-stack" role="alert">
+              <p>{LEFT_UNCONFIRMED[left]}</p>
+              <div><Button onClick={dismissLeft}>Dismiss</Button></div>
+            </div>
+          )}
           <section className="pos-note staff-cash-day-context" aria-labelledby="cash-day-context-title">
             <div>
               <span id="cash-day-context-title">This entry will be written to</span>

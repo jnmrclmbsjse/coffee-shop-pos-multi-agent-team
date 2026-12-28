@@ -1424,6 +1424,47 @@ describe('Take Order workspace', () => {
       confirm.mockRestore();
     });
 
+    it('ReopenedPage_AfterAChangeWithoutAnAnswer_SaysSoUntilDismissed', async () => {
+      const text =
+        'Your last change to an order may not be saved. Open the order from Parked and check the items before you take payment.';
+      await startOrder();
+      expect(window.sessionStorage).toHaveLength(0);
+      mocks.incrementOrderLine.mockRejectedValue(LOST);
+      mocks.getOrder.mockRejectedValue(LOST);
+      await userEvent.click(plus());
+      await screen.findByText(NO_CONNECTION);
+      expect({ ...window.sessionStorage }).toEqual({
+        'ucm.unconfirmed-save.v1.order': 'order',
+      });
+
+      view.unmount();
+      renderPage();
+      expect(await screen.findByRole('alert')).toHaveTextContent(text);
+      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it.each([
+      ['AfterADismissedWarning', async () => {
+        mocks.incrementOrderLine.mockRejectedValue(LOST);
+        mocks.getOrder.mockResolvedValue(order());
+        await userEvent.click(plus());
+        await screen.findByText(CHECK_ORDER);
+        expect(window.sessionStorage).toHaveLength(1);
+        await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      }],
+      ['AfterASavedChange', async () => {
+        mocks.incrementOrderLine.mockResolvedValue(twoLattes());
+        await userEvent.click(plus());
+        await screen.findByRole('button', { name: 'Charge ₱300.00' });
+      }],
+    ])('ReopenedPage_%s_SaysNothing', async (_when, change) => {
+      await startOrder();
+      await change();
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
     it('LeavingThePage_WhileATapIsSent_IsQuestioned', async () => {
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
       const leave = () => fireEvent.click(screen.getByRole('link', { name: 'Cash & Expenses' }));

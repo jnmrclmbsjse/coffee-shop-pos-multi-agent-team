@@ -84,7 +84,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 var(--space-5) var(--space-5);
+  padding: 0 var(--space-5) calc(var(--space-5) + var(--messages-height, 0px));
 }
 
 .take-order-category + .take-order-category {
@@ -695,6 +695,7 @@
   }
 
   .take-order-product-scroll {
+    padding-bottom: var(--space-5);
     overflow: visible;
   }
 
