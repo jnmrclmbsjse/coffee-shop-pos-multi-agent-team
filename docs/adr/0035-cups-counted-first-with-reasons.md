@@ -58,6 +58,7 @@ count says nothing. So the number has to come after the count.
   refill or buy: last night's total is nearly the next opening number. It is listed
   under "Cannot tell yet" until staff count it. So the list of cups to buy is
   there after the closing count, until the day is closed.
+- Only `GET /inventory/buy-list`, for administrators, keeps those numbers. Restock hides them from an administrator too, because the counter iPad is shared.
 - After closing, the owner still sees which cups and lids are below their target, in
   "Restock needs" of the daily inventory report.
 - A saved cup or lid is always read in pieces, with the sizes on its count line. A
@@ -76,7 +77,8 @@ count says nothing. So the number has to come after the count.
 - Nothing is kept when there was no number to show, or when the saved count
   already shows the number of that item: a later guess is not a first count.
 - When staff saw a number and nobody saved that count, the owner's report says so
-  with the time: "Opening number seen 6:02 pm, no opening count saved".
+  with the time: "Opening number seen 6:02 pm, no opening count saved". Only the
+  report shows this. The Dashboard does not.
 - The saved count line copies that first total (`first_total_quantity`). The
   owner sees it, with its time, when it is different from the saved count. Staff
   can change a count at any time: a second look is often right.

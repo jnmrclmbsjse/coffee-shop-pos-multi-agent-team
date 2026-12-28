@@ -959,7 +959,8 @@ export interface RestockStatusRow extends Partial<StockItemSizes> {
   // Why the app cannot tell if (more) must be bought. `refill` can still be set,
   // and `buy` by the owner's storage limit. COUNT_FIRST: staff count this cup or
   // lid again before they see a number, so the row has none (ADR 0035).
-  reason?: NoRestockReason | 'COUNT_FIRST' | null;
+  // NOT_COUNTED_YET: no count has this item, so the row has no `countedOn`.
+  reason?: NoRestockReason | 'COUNT_FIRST' | 'NOT_COUNTED_YET' | null;
   // Quantity-counted items carry a numeric par; level-counted items carry a
   // level-valued par. Exactly one side is populated, matching countMethod.
   par: number | null;
@@ -1098,6 +1099,8 @@ export interface DailyInventoryReport {
   businessDate: string;
   locationId: string | null;
   hasInventoryInformation: boolean;
+  // A completed sale of any product, also one without a cup.
+  hasSales?: boolean;
   reconciliation: PackagingReconciliationRow[];
   restock: RestockStatusResult;
   // Only counts carrying a session note or at least one item note, oldest

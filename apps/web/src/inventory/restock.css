@@ -72,6 +72,12 @@
   color: var(--ink-soft);
 }
 
+.restock-old-count {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
 .restock-list {
   padding: 0;
   list-style: none;
@@ -151,6 +157,29 @@
   margin-block: 0;
 }
 
+.restock-item > .restock-item-link {
+  margin: 0;
+  font-size: 15px;
+}
+
+.restock-item-link a,
+.restock-reason a {
+  color: var(--focus);
+  font-weight: 650;
+  text-underline-offset: 3px;
+}
+
+.restock-item-link a {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Easier to tap, without more room between the lines. */
+.restock-reason a {
+  padding: var(--space-2) 0;
+}
+
 .restock-reason {
   font-size: 15px;
   line-height: 1.7;
@@ -172,5 +201,20 @@
   .restock-item-head > .restock-item-task {
     width: 100%;
     margin-left: 0;
+  }
+
+  .restock-reason > span {
+    display: block;
+  }
+
+  .restock-reason-comma {
+    display: none;
+  }
+
+  .restock-reason a {
+    min-height: var(--touch-min);
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
   }
 }

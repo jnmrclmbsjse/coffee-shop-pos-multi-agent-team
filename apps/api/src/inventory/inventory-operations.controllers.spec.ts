@@ -7,7 +7,9 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ROLES_KEY } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { TradingDayController } from '../trading-day/trading-day.controller';
+import { BuyListController } from './buy-list.controller';
 import { RestockController } from './restock.controller';
+import type { RestockService } from './restock.service';
 import { StockCountsController } from './stock-counts.controller';
 import { StockMovementsController } from './stock-movements.controller';
 
@@ -56,16 +58,34 @@ describe('staff inventory operation controllers', () => {
     ).not.toEqual(expect.arrayContaining(['update', 'remove']));
   });
 
-  it('refuses staff on the history of deliveries, and lets the owner in', () => {
+  it.each([
+    [
+      'the history of deliveries',
+      StockMovementsController,
+      StockMovementsController.prototype.history,
+    ],
+    ['the Buy list', BuyListController, BuyListController.prototype.getBuyList],
+  ])('refuses staff on %s, and lets the owner in', (_, controller, handler) => {
     const guard = new RolesGuard(new Reflector());
     const as = (role: Role) =>
       ({
-        getHandler: () => StockMovementsController.prototype.history,
-        getClass: () => StockMovementsController,
+        getHandler: () => handler,
+        getClass: () => controller,
         switchToHttp: () => ({ getRequest: () => ({ user: { role } }) }),
       }) as unknown as ExecutionContext;
 
     expect(() => guard.canActivate(as(Role.STAFF))).toThrow(ForbiddenException);
     expect(guard.canActivate(as(Role.ADMIN))).toBe(true);
+  });
+
+  it('asks for the hidden numbers of cups on the Buy list only', () => {
+    const service = { getStatus: jest.fn(), getBuyList: jest.fn() };
+    const restock = service as unknown as RestockService;
+
+    void new RestockController(restock).getStatus();
+    expect(service.getBuyList).not.toHaveBeenCalled();
+    void new BuyListController(restock).getBuyList();
+    expect(service.getBuyList).toHaveBeenCalledTimes(1);
+    expect(service.getStatus).toHaveBeenCalledTimes(1);
   });
 });

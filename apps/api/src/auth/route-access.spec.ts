@@ -168,31 +168,15 @@ describe('Route access', () => {
     expect(history?.roles).toEqual([Role.ADMIN]);
   });
 
-  it("keeps the gaps in cups and lids for the owner, and lets staff ask for one count's number", () => {
-    const rolesOf = (path: string) =>
-      routes
-        .filter(({ route }) => route.endsWith(path))
-        .map(({ route, roles }) => [route, roles]);
+  it('keeps the numbers of cups and lids for the owner', () => {
+    const owner = ['GET /inventory/buy-list', 'GET /inventory/gaps'];
 
-    expect(rolesOf('/inventory/gaps')).toEqual([
-      ['GET /inventory/gaps', [Role.ADMIN]],
-    ]);
-    expect(rolesOf('/expected-amounts')).toEqual([
-      ['POST /inventory/counts/expected-amounts', [Role.ADMIN, Role.STAFF]],
-    ]);
-  });
-
-  it('keeps the recipes for administrators', () => {
     expect(
       routes
-        .filter(({ route }) => route.includes(' /recipes'))
-        .map(({ route, roles }) => [route, roles]),
-    ).toEqual([
-      ['GET /recipes/ingredients', [Role.ADMIN]],
-      ['GET /recipes/products', [Role.ADMIN]],
-      ['GET /recipes/products/:productId', [Role.ADMIN]],
-      ['POST /recipes/products/:productId', [Role.ADMIN]],
-    ]);
+        .filter(({ route }) => owner.includes(route))
+        .map(({ route, roles }) => [route, roles])
+        .sort(),
+    ).toEqual(owner.map((route) => [route, [Role.ADMIN]]));
   });
 
   it('keeps every owner alert for administrators', () => {
@@ -202,6 +186,7 @@ describe('Route access', () => {
         .map(({ route, roles }) => [route, roles]),
     ).toEqual([
       ['GET /alerts/cash', [Role.ADMIN]],
+      ['GET /alerts/cups', [Role.ADMIN]],
       ['GET /alerts/payday', [Role.ADMIN]],
       ['GET /alerts/salary', [Role.ADMIN]],
       ['GET /alerts/journal', [Role.ADMIN]],

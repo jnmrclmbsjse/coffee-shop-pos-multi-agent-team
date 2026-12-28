@@ -296,6 +296,11 @@ export function correctStockMovement(
   );
 }
 
+/** Like Restock, with the cups and lids that staff did not count today. */
+export function getBuyList(): Promise<RestockStatusResult> {
+  return request('/inventory/buy-list');
+}
+
 export function getRestockStatus(): Promise<RestockStatusResult> {
   return request('/inventory/restock');
 }

@@ -107,6 +107,7 @@ pack has no exact decimal, and a small error would return every night.
 - An item without a target is not in Refill or Buy, unless the limit puts it there.
   Its state comes from the counter, so an empty how-full item is still marked
   urgent. A counted item is marked urgent when counter and storage are both 0.
+- The owner's Buy list (`GET /inventory/buy-list`) is the same calculation, and also shows cups and lids that Restock hides (ADR 0035).
 - The Buy list does not say to use storage first, because that can read as "do not
   buy yet". The Refill row says "Also on the Buy list."
 - Restock uses the newest count of each item and shows its date, also after the
