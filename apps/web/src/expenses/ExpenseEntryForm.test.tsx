@@ -1,4 +1,11 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -92,6 +99,7 @@ describe('ExpenseEntryForm', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -540,8 +548,7 @@ describe('ExpenseEntryForm', () => {
     });
     const check = () =>
       user.click(screen.getByRole('button', { name: 'Check correction' }));
-    const confirm = () =>
-      user.click(screen.getByRole('button', { name: 'Save correction' }));
+    const confirm = () => press('Save correction');
 
     it('starts with every value, and keeps a person who left', async () => {
       saves = [() => reply(201, { ...salary, id: 'entry-2', amountCents: 4_000 })];
@@ -594,6 +601,23 @@ describe('ExpenseEntryForm', () => {
       expect(screen.getByRole('row', { name: /^Category/ })).toHaveTextContent(
         'Categorytyped iceIceChanged',
       );
+    });
+
+    it('Review_SecondHalfOfADoubleTap_SavesNothing', async () => {
+      saves = [() => reply(201, saved({ id: 'entry-2' }))];
+      await open(saved());
+      vi.useFakeTimers();
+      fireEvent.change(amount(), { target: { value: '40' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Check correction' }));
+      const save = screen.getByRole('button', { name: 'Save correction' });
+      fireEvent.click(save);
+      act(() => void vi.advanceTimersByTime(400));
+      fireEvent.click(save);
+      expect(sent).toHaveLength(0);
+      act(() => void vi.advanceTimersByTime(200));
+      fireEvent.click(save);
+      expect(sent).toHaveLength(1);
+      await act(async () => void (await vi.runAllTimersAsync()));
     });
 
     it('goes back with the values, and saves nothing', async () => {

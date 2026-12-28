@@ -7,3 +7,8 @@ onlyBuiltDependencies:
   - '@prisma/engines'
   - esbuild
   - prisma
+
+# Prisma 6 pins an older effect exactly, and no newer Prisma 6 release raises it.
+# Remove this once the Prisma in use brings 3.22.1 or later (7.10 does not).
+overrides:
+  '@prisma/config>effect': 3.22.1

@@ -569,7 +569,9 @@ describe('cash and expenses page', () => {
     await user.clear(amount);
     await user.type(amount, '99');
     await user.click(screen.getByRole('button', { name: 'Check correction' }));
-    await user.click(screen.getByRole('button', { name: 'Save correction' }));
+    const save = screen.getByRole('button', { name: 'Save correction' });
+    await waitFor(() => expect(save).not.toHaveAttribute('aria-disabled', 'true'));
+    await user.click(save);
     await screen.findByText(/could not confirm/);
     expect(screen.getByRole('radio', { name: /^Take cash from drawer/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: /^Amend Add cash to drawer/ })).toBeDisabled();
