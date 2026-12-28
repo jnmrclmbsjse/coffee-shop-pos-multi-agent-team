@@ -845,6 +845,18 @@ describe('JournalPage', () => {
         expect(screen.queryByText('Withdrawal not confirmed')).toBeNull();
       });
 
+      it('Doubt_OfAWindowThatWasClosed_IsNotNamedLater', async () => {
+        api.createWithdrawal.mockRejectedValue(lost);
+        await openRentAfterMeals();
+        const dialog = await openWindow();
+        await save(dialog);
+        await screen.findByText(UNCONFIRMED);
+        await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+        await back();
+        // The owner read it in the window. This page has another ledger now.
+        expect(screen.queryByText('Withdrawal not confirmed')).toBeNull();
+      });
+
       it('Withdrawal_SavedAfterItsWindowClosed_NamesItsLedger', async () => {
         vi.stubGlobal('confirm', () => true);
         let answer!: () => void;
