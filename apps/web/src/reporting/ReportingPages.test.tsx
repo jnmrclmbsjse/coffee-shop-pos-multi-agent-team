@@ -14,6 +14,10 @@ import { ExpensesReportPage } from './ExpensesReportPage';
 import { DashboardPage } from './DashboardPage';
 import { ReportsPage } from './ReportsPage';
 
+vi.mock('../dashboard/AttentionPanel', () => ({
+  AttentionPanel: () => 'Owner alerts',
+}));
+
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status: 200,
@@ -180,6 +184,7 @@ describe('reporting pages', () => {
     expect(
       await screen.findByRole('heading', { name: 'Current trading day' }),
     ).toBeInTheDocument();
+    expect(screen.getByText('Owner alerts')).toBeInTheDocument();
     expect(
       screen.getByText('25 Jul 2026', { selector: '.trading-summary strong' }),
     ).toBeInTheDocument();

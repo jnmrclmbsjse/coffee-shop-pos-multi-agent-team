@@ -4,6 +4,7 @@ import type {
   ProductSales,
   ReportingDashboard,
 } from '@coffee-shop/shared';
+import { AttentionPanel } from '../dashboard/AttentionPanel';
 import { DataTable, EmptyState } from '../ui/DataTable';
 import { formatDate, formatMoney } from '../ui/format';
 import { Loading, Notice } from '../ui/Notice';
@@ -156,6 +157,7 @@ export function DashboardPage() {
         title="Dashboard"
         help="Review the current trading day and recent sales performance."
       />
+      <AttentionPanel />
 
       {error && <Notice tone="danger" title={error} />}
       {!dashboard && !error && <Loading label="Loading dashboard…" />}

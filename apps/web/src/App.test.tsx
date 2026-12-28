@@ -250,7 +250,7 @@ describe('administrator authentication routes', () => {
         ]),
     ).toEqual([
       ['Sales', 'Dashboard', 'Order History', 'Reports'],
-      ['Menu and stock', 'Categories', 'Products', 'Inventory'],
+      ['Menu and stock', 'Categories', 'Products', 'Inventory', 'Deliveries'],
       ['Team', 'Staff', 'Schedule', 'Compensation'],
       ['Money', 'Journal'],
     ]);
@@ -268,6 +268,7 @@ describe('administrator authentication routes', () => {
       'folder',
       'box',
       'clipboard',
+      'truck',
       'users',
       'calendar',
       'wallet',

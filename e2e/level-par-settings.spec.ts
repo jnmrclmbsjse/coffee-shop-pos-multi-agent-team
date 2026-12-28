@@ -6,6 +6,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
+import { runPrisma } from './fixtures/reporting-seed';
 import {
   clearPreviousParRuns,
   createParCategory,
@@ -709,7 +710,7 @@ test.describe('Restock status follows the saved level target for the day type (#
    * the saved target, or read the wrong one, could not land on the expected
    * status by luck in both halves of the test.
    */
-  test('a level item shows its saved Normal-day target as Par, and restock status follows that target (#338)', async ({
+  test('a level item shows its saved Normal-day target, and restock follows that target (#338)', async ({
     page,
     browser,
   }) => {
@@ -728,28 +729,42 @@ test.describe('Restock status follows the saved level target for the day type (#
       await staffPage
         .getByLabel('Submitted by')
         .selectOption({ label: staff.ada.displayName });
+      // Only an item with sizes can be compared with its target.
+      runPrisma(`
+        await prisma.inventoryItem.update({
+          where: { id: ${JSON.stringify(itemId)} },
+          data: { baseUnit: 'G', fullSize: 1000, packName: 'bag', packSize: 1000 },
+        });
+      `);
       const countRow = staffPage.locator('.staff-count-row').filter({ hasText: name });
       await countRow.getByText('One-third', { exact: true }).click();
       await expect(countRow.getByLabel('One-third', { exact: true })).toBeChecked();
+      await staffPage.getByRole('button', { name: '2. Storage', exact: true }).click();
+      await staffPage
+        .getByLabel(new RegExp(`^Unopened (packs|bags) for ${name}`))
+        .fill('0');
       await staffPage.getByRole('button', { name: 'Submit closing count' }).click();
+      await staffPage.getByRole('button', { name: 'Submit anyway' }).click();
       await expect(staffPage.getByText('Count submitted')).toBeVisible();
 
       const restockRow = async () => {
         await staffPage.goto('/pos/restock');
         await expect(staffPage.locator('.staff-inventory-screen')).toBeVisible();
-        const rows = staffPage.locator('.staff-inventory-table-wrap table tbody tr');
-        // Only this item was counted, so the whole table is its one row.
+        const rows = staffPage.locator('.restock-item');
+        // Only this item was counted, so it is the only row.
         await expect(rows).toHaveCount(1);
         return rows.first();
       };
 
       // Since #338 Restock reads the saved level target for the day type. The
-      // open day is Normal, so Par shows the Normal target (Full). One-third is
+      // open day is Normal, so the target is the Normal one (Full). One-third is
       // below Full, so the row keeps its fixed band: Low.
       let row = await restockRow();
-      await expect(row.locator('td').nth(1)).toContainText('One-third');
-      await expect(row.locator('td').nth(2)).toHaveText('Full');
-      await expect(row.locator('td').nth(3)).toHaveText('Low');
+      await expect(row.locator('.restock-item-facts')).toHaveText(
+        'Counter One-third · Storage 0 bags · Target Full',
+      );
+      await expect(row).toContainText('Low');
+      await expect(row).toContainText('Buy 1 bag');
 
       // Flip the Normal-day target to the opposite end of the scale. Restock
       // must follow it: One-third is at or above Empty, so the item has Enough.
@@ -763,9 +778,10 @@ test.describe('Restock status follows the saved level target for the day type (#
       expect(readParRow(name, 'PEAK')?.parLevel).toBe('FULL');
 
       row = await restockRow();
-      await expect(row.locator('td').nth(1)).toContainText('One-third');
-      await expect(row.locator('td').nth(2)).toHaveText('Empty');
-      await expect(row.locator('td').nth(3)).toHaveText('Enough');
+      await staffPage.getByText('1 item has enough').click();
+      await expect(row.locator('.restock-item-facts')).toHaveText(
+        'Counter One-third · Storage 0 bags · Target Empty',
+      );
     } finally {
       await staffContext.close();
     }

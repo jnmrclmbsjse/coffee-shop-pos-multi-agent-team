@@ -31,6 +31,8 @@ import {
   type InventoryItemInput,
   type ParLevelInput,
 } from './api';
+import { ItemSizeFields } from './ItemSizeFields';
+import { useItemSizes } from './use-item-sizes';
 import './inventory.css';
 
 interface ParDraft {
@@ -212,6 +214,7 @@ export function InventoryItemEditorPage() {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [countMethodSwitched, setCountMethodSwitched] = useState(false);
+  const sizes = useItemSizes();
   const validationRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -224,6 +227,7 @@ export function InventoryItemEditorPage() {
       .then(([categoryResult, item]) => {
         if (!active) return;
         setCategories(categoryResult);
+        sizes.load(item);
         if (item) {
           setOriginal(item);
           setDraft(draftFromItem(item));
@@ -255,7 +259,7 @@ export function InventoryItemEditorPage() {
     !loading &&
       !saving &&
       !deleting &&
-      JSON.stringify(draft) !== JSON.stringify(saved),
+      (sizes.changed || JSON.stringify(draft) !== JSON.stringify(saved)),
     'Leave this stock item without saving? Your changes will be lost.',
   );
 
@@ -306,6 +310,7 @@ export function InventoryItemEditorPage() {
     const peak = validateParDraft(draft.peak, 'Peak day', draft.countMethod);
     if (Object.keys(normal.errors).length > 0) nextErrors.normal = normal.errors;
     if (Object.keys(peak.errors).length > 0) nextErrors.peak = peak.errors;
+    const sizeInput = sizes.validate(draft);
 
     if (
       nextErrors.categoryId ||
@@ -313,10 +318,11 @@ export function InventoryItemEditorPage() {
       nextErrors.unit ||
       nextErrors.summary ||
       nextErrors.normal ||
-      nextErrors.peak
+      nextErrors.peak ||
+      !sizeInput
     ) {
       nextErrors.summary ??=
-        'Review the highlighted item and par-level fields before saving.';
+        'Check the marked fields before saving.';
       setErrors(nextErrors);
       requestAnimationFrame(() => validationRef.current?.focus());
       return null;
@@ -333,6 +339,7 @@ export function InventoryItemEditorPage() {
         critical: draft.critical,
         reconciled: draft.reconciled,
         active: draft.active,
+        ...sizeInput,
       },
       normal: normal.input!,
       peak: peak.input!,
@@ -379,7 +386,7 @@ export function InventoryItemEditorPage() {
       if (parErrors.normal || parErrors.peak) {
         setErrors({
           ...parErrors,
-          summary: 'Review the highlighted item and par-level fields before saving.',
+          summary: 'Check the marked fields before saving.',
         });
         requestAnimationFrame(() => validationRef.current?.focus());
         return;
@@ -573,6 +580,15 @@ export function InventoryItemEditorPage() {
                 </p>
               )}
             </fieldset>
+          </div>
+        </Panel>
+
+        <Panel
+          title="Sizes and storage"
+          help="So that spare stock counts toward the target. Without these, Restock often cannot tell what to buy."
+        >
+          <div className="ui-panel-body">
+            <ItemSizeFields sizes={sizes} item={draft} />
           </div>
         </Panel>
 

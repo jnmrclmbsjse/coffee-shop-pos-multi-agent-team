@@ -22,6 +22,7 @@ export function Icon({
     | 'receipt'
     | 'search'
     | 'trash'
+    | 'truck'
     | 'users'
     | 'wallet'
     | 'calendar';
@@ -104,6 +105,7 @@ export function Icon({
         <path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6M10 11v5M14 11v5" />
       </>
     ),
+    truck: <><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7z" /><circle cx="7" cy="18" r="2" /><circle cx="17" cy="18" r="2" /></>,
     users: (
       <>
         <circle cx="9" cy="8" r="3.2" />

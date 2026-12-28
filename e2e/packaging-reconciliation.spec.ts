@@ -757,3 +757,52 @@ test('a 2-serving product is still sold at one unit price, and does not double a
     [items.lid, OPENING - 2],
   ]);
 });
+
+// ---------------------------------------------------------------------------
+// Counter and storage (ADR 0030)
+// ---------------------------------------------------------------------------
+
+/** Counts one cup in both steps and submits, leaving other items empty. */
+async function countCup(
+  page: Page,
+  phase: 'opening' | 'closing',
+  cup: SeededItem,
+  counter: number,
+  storage: number,
+): Promise<void> {
+  await page.goto(`/pos/${phase}`);
+  await page.getByLabel(`Quantity for ${cup.name}`).fill(String(counter));
+  await page.getByRole('button', { name: '2. Storage', exact: true }).click();
+  await page.getByLabel(`Storage for ${cup.name}`).fill(String(storage));
+  await page.getByRole('button', { name: `Submit ${phase} count` }).click();
+  await page.getByRole('button', { name: 'Submit anyway' }).click();
+  await expect(page.getByText('Count submitted')).toBeVisible();
+}
+
+test('a refill from storage during the day shows no gap at closing', async ({
+  page,
+  baseURL,
+}) => {
+  const { cup } = catalog.items as { cup: SeededItem };
+  openPackagingDay({
+    businessDate: businessDate(11),
+    openedByStaffMemberId: staff.id,
+  });
+  await signInAsStaff(page);
+
+  await countCup(page, 'opening', cup, 10, 100);
+  await sell(page.request, apiOrigin(baseURL), [
+    { variantId: catalog.products.ordinary!.variants.regular!.id, quantity: 25 },
+  ]);
+  // 50 cups went from storage to the counter.
+  await countCup(page, 'closing', cup, 35, 50);
+  const saved = page.locator('.staff-count-row').filter({ hasText: cup.name });
+  await expect(saved.locator('dd')).toHaveText([/^35 /, /^50 /, /^85 /]);
+
+  await gotoClose(page);
+  await expect(packagingRow(page, cup.name).locator('td')).toHaveText([
+    '85',
+    '85',
+    '0 Balanced',
+  ]);
+});

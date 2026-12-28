@@ -15,8 +15,11 @@ const item = (id: string, countMethod: CountMethod) => ({
   unit: 'pcs',
   countMethod,
   critical: true,
+  reconciled: false,
   categoryId: 'category',
   categoryName: 'Category',
+  lastStorageQuarters: null,
+  lastStorageDate: null,
 });
 
 const saved = (
@@ -33,13 +36,16 @@ const saved = (
   shiftLeadNameSnapshot: null,
   notes: null,
   recordedAt: '2026-12-28T12:00:00.000Z',
+  cutOffAt: '2026-12-28T12:00:00.000Z',
   lines: [
-    { inventoryItemId: 'cup', itemName: 'cup', quantity, level: null, notes: null },
+    { inventoryItemId: 'cup', itemName: 'cup', quantity, level: null, storageQuarters: null, totalQuantity: null, notes: null },
     {
       inventoryItemId: 'milk',
       itemName: 'milk',
       quantity: null,
       level: StockLevel.HALF,
+      storageQuarters: null,
+      totalQuantity: null,
       notes: null,
     },
   ],
@@ -66,12 +72,16 @@ const sheet = (overrides: Partial<CountSheet> = {}): CountSheet => ({
 
 const draft = (overrides: Partial<StoredCountDraft> = {}): StoredCountDraft => ({
   businessDate: '2026-12-28',
+  typedFor: null,
   correctsStockCountId: null,
   signedInStaffMemberId: 'staff',
   submittedBy: 'staff',
   shiftLead: '',
   notes: '',
+  packItems: [],
   values: { cup: '9', milk: StockLevel.HALF },
+  storage: {},
+  step: 'counter',
   fillState: { cup: 'touched' },
   itemNotes: {},
   saveId: null,
@@ -88,6 +98,19 @@ describe('unfinished count', () => {
 
     expect(readCountDraft('close')).toEqual(draft());
     expect(readCountDraft('open')).toBeNull();
+  });
+
+  it('reads a draft from before storage was counted', () => {
+    const older: Partial<StoredCountDraft> = draft();
+    delete older.storage;
+    delete older.step;
+    delete older.typedFor;
+    window.localStorage.setItem(
+      'ucm.stock-count.close.v1',
+      JSON.stringify(older),
+    );
+
+    expect(readCountDraft('close')).toEqual(draft());
   });
 
   it('keeps the time of the last change when only the page was opened', () => {
@@ -126,6 +149,12 @@ describe('unfinished count', () => {
     ],
     ['its values are all saved', { submittedCount: saved('b', 9) }, {}, 'remove'],
     [
+      'only its storage is not saved',
+      { submittedCount: saved('b', 9) },
+      { storage: { cup: '50' } },
+      'ask',
+    ],
+    [
       'only a note is not saved',
       { submittedCount: saved('b', 9) },
       { itemNotes: { cup: 'cracked' } },
@@ -150,6 +179,7 @@ describe('unfinished count', () => {
     const decision = decideCountDraft(
       draft({
         values: { cup: '9', milk: StockLevel.HALF, gone: '3' },
+        storage: { cup: '50', milk: '2.75', gone: '1' },
         itemNotes: { cup: 'cracked', milk: 'open', gone: 'old' },
       }),
       sheet({
@@ -162,7 +192,11 @@ describe('unfinished count', () => {
 
     expect(decision).toMatchObject({
       action: 'resume',
-      draft: { values: { cup: '9' }, itemNotes: { cup: 'cracked' } },
+      draft: {
+        values: { cup: '9' },
+        storage: { cup: '50' },
+        itemNotes: { cup: 'cracked' },
+      },
     });
   });
 });
