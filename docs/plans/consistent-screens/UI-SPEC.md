@@ -163,6 +163,64 @@ Previews: [desktop](preview/schedule-desktop.png) · [iPad width](preview/schedu
 | Inactive staff | They appear in **saved, read-only weeks only**. The server leaves them out of a week that can be edited, by an earlier decision. |
 | Below 1180px | One day at a time with a seven-day picker, same cells as a list. A day with nobody on duty says "None" in the picker. Never a 2,000px strip. |
 
+## Restock
+
+One page for staff. The owner sees the same parts, without Refill, on the Buy list.
+
+| Width | Layout |
+| --- | --- |
+| Above 760px (1440, 1180 and 820) | Refill the counter on the left, Buy on the right, both from the top of the page. Under them, over the whole width: Cannot tell yet, then the items that have enough, in two columns. |
+| 760px and below | One list under the other: Refill, Buy, Cannot tell yet, enough. |
+| Buy list of the owner | Buy on the left. Count again and Cannot tell yet on the right. With only Buy, its items stand in two columns. |
+
+| Part | Contract |
+| --- | --- |
+| Item | Three lines at every width: the name with its badge, what to do in bold, then the facts. No text runs from one side of the page to the other. |
+| Order | The most urgent first, as today. No fact, word or number is removed. |
+| Links at the top | Refill, Buy and Cannot tell, with their numbers, as today. |
+| States | Loading, failed, no count yet, nothing to refill and nothing to buy keep their words. An empty part keeps its place, so the other one does not jump. |
+
+## Deliveries & wastage
+
+The staff screen and the owner page use the same parts in the same order. Two things differ: staff can say who recorded the entry, and the owner can change what is in one pack and has the History.
+
+| Width | Layout |
+| --- | --- |
+| 1180px and above | The form on the left. The entries of the day on the right, from the same height. |
+| Below 1180px | The form, then the entries of the day. |
+| History (owner) | Under both, over the whole width. An entry is one row: item, amount with reason and person, Fix. Below 1180px these stand under each other. |
+
+| Part | Contract |
+| --- | --- |
+| Order of the form | Item, Type, Enter by, the amount, the total, Recorded by (staff), Reason, Save. |
+| Total | Directly under the amount it is made from, for example "This saves 4 packs of 50 = 200 pieces". |
+| Entry | Item with its size, type, "Added 200 pieces" or "Removed 200 pieces", reason, person and time. An old entry stands under the one that replaced it, marked "Old entry, not used". |
+| Main button | "Save delivery" or "Save wastage" on both. |
+| Text size | 16px or more in every field on a touch device. |
+| States | Loading, failed, no open day, no entries, saving, not saved, saved, a likely repeat, and a day that closed, as today. |
+
+### Item search
+
+A shared part, `ui/SearchSelect.tsx`. It follows the ARIA combobox pattern with a list.
+
+| Case | Behaviour |
+| --- | --- |
+| Tap or click on the field | The list opens with every item. The present text is selected, so typing replaces it. A tap keeps the on-screen keyboard. |
+| Type or paste | The list keeps the items that have every typed word in their name, size or category, in any order. Capitals and accents do not matter. |
+| One match | It is marked, so Enter or Tab takes it. With more matches, nothing is marked until an arrow key is used, so Enter cannot take the wrong one. |
+| Arrows, Home, End | Down and Up move the mark and open a closed list. Home and End move the cursor in the text. |
+| Enter | Takes the marked item. It never sends the form. |
+| Escape | Closes the list and keeps the text. In a window it does not close the window. |
+| ✕ (44px) | Empties the field and keeps the focus. |
+| No match | "No item matches." is in the list and is read out. |
+| Text that is no item | Changing the text of a chosen item removes the choice at once. The form then says "Choose an item from the list." and sends nothing. |
+| Items with one name | A row shows the size and the category under the name. The field shows the size. When name and size are the same, it shows the category too, then the unit. |
+| An item switched off meanwhile | An item that is no longer offered empties the field. When only the server knows, the entry is not saved, and the form asks for another item, as today. |
+| Which items | The same as today: items in use for the owner, the items of the closing count for staff. |
+| Pack | A choice fills "In one pack" and turns on Packs, as today. |
+| Room | Rows are 44px or more. The list ends above the on-screen keyboard. It opens upwards when there is more room there. |
+| Filter in History | The same part with "All items" when empty. Text that is no item goes back to the filter that is in use when the person leaves the field. |
+
 ## Documented defaults
 
 - On a phone, POS keeps its current stacked layout. There is no phone redesign.

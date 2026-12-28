@@ -186,6 +186,8 @@ The work is three parts. Each part is worth having if the next never starts.
 
 The three Take Order phases share one value score, 7. Journal and stock counts share one, 4.
 
+One phase was added on 28 Dec 2026, after the owner used the pages: "Restock and Deliveries use the whole page", 8 points, value not scored. **This size is not yet reviewed.** It is not in the totals above.
+
 **Do the parts in this order.** The last part is mostly tidiness. It is reasonable to stop after "Sales, menu and stock pages match".
 
 ### Progress
@@ -199,6 +201,7 @@ The three Take Order phases share one value score, 7. Journal and stock counts s
 | The other POS screens match | none yet | none yet | no | Open Day, Close Day, Cash & Expenses and Order History are built, on the same branch and with the same evidence as the row above. Restock and Deliveries & Wastage are not in it. |
 | One Menu button on every POS screen | none yet | none yet | no | Built on top of the two rows above. The second reviews are done, and it now has the last fixes of the Take Order row. The full check and the browser tests must run again on them. The Menu with an open day was looked at in WebKit, the engine of Safari. Not yet checked with no open day or no connection there, or on a real iPad. [Before and after pictures](before-after/5-pos-menu.html). |
 | The owner pages match: page parts, grouped menu, sales, menu and stock, Journal and team | none yet | none yet | no | Built. The code and UX reviews are done. It comes after the change that signs tills out when a password or PIN changes. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/6-admin-pages.html). |
+| Restock and Deliveries use the whole page | none yet | none yet | no | In progress on `feat/stock-pages`. |
 
 ### Proposed: a dark mode
 
@@ -290,6 +293,29 @@ The owner raised this on 27 Dec 2026. The owner said "do everything" on 27 Dec 2
 
 - [ ] Staff and Compensation use the shared parts. Staff rows show one main action, with the rest in a menu.
 - [ ] The Compensation tab is in the address.
+
+### Restock and Deliveries use the whole page
+
+Added on 28 Dec 2026. 8 points, not yet reviewed. The owner said: "There is a wasted space on the right", "Let's make the item a searchable text box", and "Really needs UI improvement and consistency". The contract is in [UI-SPEC.md](UI-SPEC.md#restock).
+
+- [ ] Restock and the Buy list use the width: two parts side by side, short lines.
+- [ ] Deliveries & wastage: the form beside the entries of the day, for staff and the owner, from the same parts.
+- [ ] The item is a searchable text box, as a shared part.
+- [ ] Before and after pictures.
+
+**In scope:** the web pages only. **Not in scope:** the API, the database, the Opening and Closing counts, the rules of what can be saved, and the Item field in the "Fix this entry" window.
+
+**Acceptance criteria**
+
+- [ ] SP1: at 1440, 1180 and 820 wide, Refill and Buy start at the same height, and the lists reach the right edge of the page.
+- [ ] SP2: every fact that Restock shows today is still there.
+- [ ] SP3: at 1440 and 1180 wide, the entries of the day stand beside the form, for staff and the owner. At 820 and 375 they stand under it.
+- [ ] SP4: no page scrolls sideways at 1440, 1180, 820 and 375 wide.
+- [ ] SP5: every field of Deliveries has text of 16px or more on a touch device, and every target is 44px or more.
+- [ ] SP6: an item can be found and chosen by keyboard, by touch and by paste. Text that is no item is never sent.
+- [ ] SP7: two items with the same name can be told apart in the list and after the choice.
+- [ ] SP8: for the same input, a saved delivery and a saved wastage are the same as before.
+- [ ] SP9: recording, wastage, Fix and a likely repeat work from start to end for staff and the owner.
 
 ### Old styles and records are cleared away
 
@@ -428,6 +454,21 @@ Browser tests do not run automatically today, and use Chrome only, while the sho
 
 - **End-to-end decision:** extend existing specs through `J4`. Reports, payslips and Journal keep their amount checks unchanged.
 - **Clean-up phase:** no new cases. The full set runs again after the old styles go.
+
+### Restock and Deliveries: cases
+
+| Layer | Name | Given / when / then | Spec path |
+| --- | --- | --- | --- |
+| unit | Item search by keyboard, tap and paste | Given items, when one is found with arrows and Enter, a tap, or pasted text, then exactly that item is chosen | `apps/web/src/ui/SearchSelect.test.tsx` (new) |
+| unit | Text that is no item | Given a chosen item, when its text changes, then the choice is gone and nothing is sent | `apps/web/src/ui/SearchSelect.test.tsx`, `apps/web/src/inventory/DeliveryItemSearch.test.tsx` (new) |
+| unit | Two items with one name | Given one name with two sizes or two categories, then the rows and the field tell them apart | `apps/web/src/inventory/DeliveryItemSearch.test.tsx` |
+| unit | An item switched off meanwhile | Given a chosen item, when it is no longer offered or the server refuses it, then nothing is saved and the form asks for another | `apps/web/src/inventory/DeliveryItemSearch.test.tsx` |
+| unit | Packs after a choice, and what is sent | Given an item with a pack size, when it is chosen, then the pack is filled in, and the whole request is the same as before (data-driven: staff and owner, delivery and wastage) | `apps/web/src/inventory/DeliveryItemSearch.test.tsx` |
+| end-to-end | Layout at four widths | Given each page at 1440, 1180, 820 and 375 wide, then SP1, SP3, SP4 and SP5 hold | `e2e/stock-pages.spec.ts` (new) |
+| end-to-end | Whole journeys | Given an open day, when staff and the owner record a delivery and a wastage, fix one and repeat one, then the database has exactly those entries | `e2e/stock-pages.spec.ts` |
+| manual | The list above the keyboard of a real iPad and phone | Given the shop's iPad in Safari, when the field is tapped, then the rows are above the keyboard | checklist in this file |
+
+- **End-to-end decision:** a new spec, because layout and the room of the list cannot be seen in unit tests. The amounts in the existing delivery specs stay as they are.
 
 ## Reviews of this plan
 
