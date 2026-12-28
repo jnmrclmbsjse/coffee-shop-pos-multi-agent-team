@@ -800,6 +800,10 @@ export class OrdersService {
         throw new ForbiddenException(STAFF_VOID_OPEN_DAY_ONLY_MESSAGE);
       }
 
+      // The refund includes the cash tip and withheld change, so nothing stays
+      // owed on a voided order.
+      const changeReturnedCents =
+        original.changeSettledAt === null ? original.changeOwedCents : 0;
       await requireRoomInDay(transaction, day.id, {
         ...paymentChange(
           original.payments.map(({ method, amountCents }) => ({
@@ -810,9 +814,7 @@ export class OrdersService {
         tipsCents: cents(-original.cashTipCents),
         // Handed over below, before the refund is saved, so it counts here too.
         cashOutCents: cents(
-          original.tradingDayId !== day.id && original.changeSettledAt === null
-            ? original.changeOwedCents
-            : 0,
+          original.tradingDayId === day.id ? 0 : changeReturnedCents,
         ),
       });
 
@@ -825,11 +827,7 @@ export class OrdersService {
         this.salesService.activeCashier(input.deviceId, transaction),
       ]);
 
-      // The refund includes the cash tip and withheld change, so nothing stays
-      // owed on a voided order.
-      const owesChange =
-        original.changeOwedCents > 0 && original.changeSettledAt === null;
-      if (owesChange) {
+      if (changeReturnedCents > 0) {
         await this.payOwedChange(
           transaction,
           original,
@@ -858,7 +856,7 @@ export class OrdersService {
           taxCents: -original.taxCents,
           totalCents: -original.totalCents,
           cashTipCents: -original.cashTipCents,
-          changeReturnedCents: owesChange ? original.changeOwedCents : 0,
+          changeReturnedCents,
           voidReason: input.voidReason.trim(),
           lines: {
             create: original.lines.map((line) => ({

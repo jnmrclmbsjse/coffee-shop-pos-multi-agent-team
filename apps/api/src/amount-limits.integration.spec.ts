@@ -654,7 +654,7 @@ describeWithDatabase('Limits on amounts and quantities', () => {
       expect((await pay(path, 100)).status).toBe(201);
     });
 
-    describe('an order of an earlier day', () => {
+    describe('a void', () => {
       const earlierOrder = async (extra: object = {}) => {
         const { path } = await newOrder();
         expect((await payCash(path, 100, extra)).status).toBe(201);
@@ -662,17 +662,28 @@ describeWithDatabase('Limits on amounts and quantities', () => {
         dayId = await openDay();
         return path;
       };
-      const voidOrder = (path: string) =>
+      const voidOrder = (path: string, clientGeneratedId = randomUUID()) =>
         send(
           'POST',
           `${path}/void`,
           {
-            clientGeneratedId: randomUUID(),
+            clientGeneratedId,
             deviceId: tag,
             voidReason: 'Wrong order',
           },
           'admin',
         );
+
+      it('of the same day takes no change out of a drawer that is full', async () => {
+        const { path } = await newOrder();
+        const change = { cashReceivedCents: 150, changeOwedCents: 50 };
+        expect((await payCash(path, 100, change)).status).toBe(201);
+        await oldEntry(DAY_LIMIT);
+        expect(await voidOrder(path)).toMatchObject({
+          status: 201,
+          body: { changeReturnedCents: 50, cashBack: { totalCents: 150 } },
+        });
+      });
 
       it.each([
         ['the payment', 100, {}],
@@ -693,6 +704,49 @@ describeWithDatabase('Limits on amounts and quantities', () => {
           (await send('GET', '/trading-day/current/closing-summary')).body
             .expectedCashCents,
         ).toBe(-DAY_LIMIT);
+      });
+
+      it('hands back what the limit counted, also when the void is sent again', async () => {
+        const path = await earlierOrder({
+          cashTipCents: 20,
+          cashReceivedCents: 170,
+          changeOwedCents: 50,
+        });
+        const full = await oldEntry(DAY_LIMIT - 169);
+        const voidId = randomUUID();
+        expect(await voidOrder(path, voidId)).toMatchObject(DAY_REFUSED);
+        expect((await send('GET', path)).body.changeSettledAt).toBeNull();
+
+        await correct(full.id, entry(DAY_LIMIT - 170));
+        // The second time the day is full, but the void is there already.
+        for (let sends = 0; sends < 2; sends += 1) {
+          expect(await voidOrder(path, voidId)).toMatchObject({
+            status: 201,
+            body: {
+              changeReturnedCents: 50,
+              cashBack: {
+                cashPaymentCents: 100,
+                cashTipCents: 20,
+                owedChangeCents: 50,
+                totalCents: 170,
+              },
+            },
+          });
+        }
+      });
+
+      it('does not count change that was handed over before the void', async () => {
+        const path = await earlierOrder({
+          cashReceivedCents: 150,
+          changeOwedCents: 50,
+        });
+        expect((await send('POST', `${path}/change-settlement`)).status).toBe(201);
+        // 50 went out with the change, and 100 is left for the refund.
+        await oldEntry(DAY_LIMIT - 150);
+        expect(await voidOrder(path)).toMatchObject({
+          status: 201,
+          body: { changeReturnedCents: 0, cashBack: { totalCents: 100 } },
+        });
       });
 
       it('counts the change that is handed over', async () => {
