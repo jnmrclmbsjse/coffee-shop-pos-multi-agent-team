@@ -95,7 +95,13 @@ outside `ui.css`.
 ## Colour
 
 - White text sits on `--accent-hover` or darker, never on `--accent`. Use
-  `--on-accent` for that text, not `--surface`.
+  `--on-accent` for that text, not `--surface`. On a message, use `--on-inverse`.
+- Every colour is in `ui/tokens.css`, with a light and a dark value. Look at a
+  new screen in both modes.
+- The edge of a button, field or choice uses `--control-border`. A line between
+  parts uses `--border`.
+- What goes to staff on paper or as a picture stays light: put
+  `data-theme="light"` on it.
 - Mix tints in `oklab`. Mixing in `oklch` turns pale green pink.
 - Put every hover rule inside `@media (hover: hover)`. An iPad keeps the hover
   look on the last thing tapped.
@@ -107,3 +113,6 @@ button heights and breakpoints with `scripts/style-check.json`. A new one-off
 value fails. An old value may be used less, never more: after a clean-up, run
 `node scripts/style-check.mjs --lower`. Adding a value to `allowed` changes the
 standard for every page, so the pull request must say why.
+
+It also refuses a fixed colour outside `ui/tokens.css`, a token without both a
+light and a dark value, and text in the colour of a surface.

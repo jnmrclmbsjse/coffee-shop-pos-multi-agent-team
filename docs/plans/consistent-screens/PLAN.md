@@ -199,16 +199,18 @@ The three Take Order phases share one value score, 7. Journal and stock counts s
 | The other POS screens match | none yet | none yet | no | Open Day, Close Day, Cash & Expenses and Order History are built, on the same branch and with the same evidence as the row above. Restock and Deliveries & Wastage are not in it. |
 | One Menu button on every POS screen | none yet | none yet | no | Built on top of the two rows above. The second reviews are done, and it now has the last fixes of the Take Order row. The full check and the browser tests must run again on them. The Menu with an open day was looked at in WebKit, the engine of Safari. Not yet checked with no open day or no connection there, or on a real iPad. [Before and after pictures](before-after/5-pos-menu.html). |
 | The owner pages match: page parts, grouped menu, sales, menu and stock, Journal and team | none yet | none yet | no | Built. The code and UX reviews are done. It comes after the change that signs tills out when a password or PIN changes. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/6-admin-pages.html). |
+| Dark mode for the POS and the owner pages | none yet | none yet | no | Built on top of the two rows above. The browser tests check every POS and owner screen in both modes. No code or UX review yet. Not yet checked in Safari or on a real iPad. [Light and dark pictures](before-after/7-dark-mode.html). |
 
-### Proposed: a dark mode
+### Dark mode
 
-The owner raised this on 27 Dec 2026. The owner said "do everything" on 27 Dec 2026, so it is built last. The size is a first estimate of 8 points, and no reviewer has checked it.
+The owner raised this on 27 Dec 2026 and then said "do everything", so it was built last. The size was a first estimate of 8 points.
 
-- **What:** a Light, Dark or Automatic switch for the POS and the admin. Automatic follows the device. Each device remembers its own choice.
-- **When:** after the POS screens match, because it then needs one set of parts to change instead of many.
-- **Why it is realistic:** almost every colour comes from one list. Only 17 places outside that list use a fixed colour, and most are shadows. In 19 places, white text uses the page colour, so it would turn dark. Those need their own colour first.
-- **Must be true:** text contrast is 4.5:1 or more on every screen in both modes. The mode is set before the page shows, so there is no white flash. Payslip pictures stay white, because they are sent to staff.
-- **Tests:** the contrast and tint tests run in both modes on every screen. A unit test covers the remembered choice.
+- **What:** a choice of Light, Dark or Automatic for the POS and the owner pages. Automatic follows the device, also while the app is open. Each device remembers its own choice.
+- **Where:** on the POS in the Menu, above Sign out. On the owner pages beside Sign out, on the button with the half-dark circle. The sign-in pages follow the choice.
+- **At first:** Light, so that no screen changes by itself.
+- **Always white:** payslip pictures and anything printed.
+- **Rules:** [UI-SPEC.md, Dark mode](UI-SPEC.md#dark-mode).
+- **Tests:** `e2e/dark-mode.spec.ts` measures every screen in both modes. `ui/theme.test.tsx` covers the remembered choice.
 
 ### Every button and colour reads correctly
 
