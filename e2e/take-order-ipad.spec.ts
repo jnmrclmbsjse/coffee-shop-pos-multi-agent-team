@@ -268,6 +268,48 @@ test('PaymentReplyLost_ThenCancel_ShowsTheOrderAsCompleted', async ({ page }) =>
   await expect(page.getByRole('dialog', { name: 'Order #1 completed' })).toBeVisible();
 });
 
+test('PaymentReplyLost_WithSplit_ShowsTheWholeWarning', async ({ page }) => {
+  await add(page, 0, '12oz');
+  await order(page).getByRole('button', { name: /^Charge ₱[1-9]/ }).tap();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('tab', { name: 'Split' }).tap();
+  await dialog.getByLabel('Cash portion').fill('49');
+  await expect(dialog.getByLabel('Online portion')).toHaveValue('50.00');
+  await page.route(
+    '**/complete',
+    async (route) => {
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  // Split is the tallest window, and this is its last field.
+  await dialog.getByLabel('Tip amount').scrollIntoViewIfNeeded();
+  await dialog.getByRole('button', { name: 'Complete split payment' }).tap();
+  const warning = dialog.getByRole('alert');
+  await expect(warning).toContainText('It will not charge twice.');
+  await expect(warning).toBeInViewport({ ratio: 1 });
+  await expectApart(warning, dialog.locator('.ui-dialog-actions'));
+
+  await dialog.getByRole('button', { name: 'Complete split payment' }).tap();
+  await expect(page.getByRole('dialog', { name: 'Order #1 completed' })).toBeVisible();
+  expect(readOrders()[0].payments).toEqual([
+    { method: 'CASH', amountCents: 4_900 },
+    { method: 'ONLINE', amountCents: 5_000 },
+  ]);
+});
+
+test('ChangeOwedBox_InEveryState_HasAClearEdge', async ({ page }) => {
+  await add(page, 0, '12oz');
+  await order(page).getByRole('button', { name: /^Charge ₱[1-9]/ }).tap();
+  await page.getByLabel('Cash received (optional)').fill('200');
+  const box = page.getByRole('checkbox', { name: /Record change still owed/ });
+  expect(await contrast(box, 'edge')).toBeGreaterThanOrEqual(3);
+  await page.getByText('Record change still owed').tap();
+  await expect(box).toBeChecked();
+  expect(await contrast(box, 'edge')).toBeGreaterThanOrEqual(3);
+});
+
 test('Placeholders_CanBeRead', async ({ page }) => {
   const name = page.getByLabel('Customer name (optional)');
   expect(await contrast(name, '::placeholder')).toBeGreaterThanOrEqual(4.5);

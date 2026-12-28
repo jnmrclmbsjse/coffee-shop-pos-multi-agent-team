@@ -477,13 +477,22 @@ function nameWithSize(id: string, name: string, sizes: ItemSizes): string {
 
 type PackagingFigure = Pick<
   PackagingReconciliationRow,
-  'inventoryItemId' | 'itemName' | 'expectedQty' | 'actualQty' | 'varianceQty'
+  | 'inventoryItemId'
+  | 'itemName'
+  | 'basis'
+  | 'closingCount'
+  | 'expectedQty'
+  | 'actualQty'
+  | 'varianceQty'
 >;
 
+function countsStorage(row: PackagingFigure): boolean {
+  return row.basis === 'COUNTER_AND_STORAGE';
+}
+
 function packagingExpected(row: PackagingFigure): string {
-  return row.expectedQty === null
-    ? '— no opening count'
-    : quantityText(row.expectedQty);
+  if (row.expectedQty !== null) return quantityText(row.expectedQty);
+  return countsStorage(row) ? '— no full count yet' : '— no opening count';
 }
 
 function packagingActual(
@@ -491,11 +500,16 @@ function packagingActual(
   hasClosingCount: boolean,
 ): string {
   if (row.actualQty !== null) return quantityText(row.actualQty);
+  const count = countsStorage(row) ? row.closingCount : null;
+  if (count && (count.counterQty !== null || count.storageQty !== null)) {
+    return '— half counted';
+  }
   return hasClosingCount ? '— not in count' : '— no closing count';
 }
 
 function packagingVariance(row: PackagingFigure): string {
   if (row.varianceQty === null) {
+    if (countsStorage(row)) return '— needs counter and storage';
     if (row.expectedQty === null && row.actualQty === null) {
       return '— needs both counts';
     }
