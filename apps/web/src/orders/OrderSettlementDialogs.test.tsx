@@ -71,6 +71,30 @@ describe('Charge window', () => {
     );
   });
 
+  it('ChargeSheet_WithAServerError_ShowsItFirstAndInView', () => {
+    const scrolled = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrolled;
+    try {
+      const { rerender } = render(sheet());
+      rerender(
+        <ChargeSheet
+          order={order}
+          isSaving={false}
+          serverError="No reply"
+          onClose={() => undefined}
+          onComplete={onComplete}
+        />,
+      );
+      const alert = screen.getByRole('alert');
+      const isAfter = alert.compareDocumentPosition(screen.getByRole('tablist'));
+      expect(isAfter & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(scrolled.mock.contexts).toContain(alert);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+    }
+  });
+
   it('ChargeSheet_WhenAnAmountChanges_SaysSo', async () => {
     const onInputChange = vi.fn();
     render(
