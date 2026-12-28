@@ -7,6 +7,8 @@ import type {
 import { Notice } from '../catalog/components';
 import { Button } from '../ui/Button';
 import { formatDate } from '../ui/format';
+import { readTime } from '../dashboard/keep-answer';
+import { useCheckOnReturn } from '../dashboard/use-check-on-return';
 import { listInventoryItems, listStockMovements } from './api';
 import { DeliveryForm } from './DeliveryForm';
 import { DeliveryHistory } from './DeliveryHistory';
@@ -46,12 +48,17 @@ export function DeliveriesPage() {
   const [items, setItems] = useState<InventoryItem[] | null>(null);
   const [current, setCurrent] = useState<StockMovementList | null>(null);
   const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
   const [historyVersion, setHistoryVersion] = useState(0);
   const [listIsOld, setListIsOld] = useState(false);
   const [dayClosed, setDayClosed] = useState(false);
   const [fixing, setFixing] = useState<StockMovementListItem | null>(null);
   const [fixed, setFixed] = useState<CorrectionOutcome | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
+  const isLoaded = useRef(false);
+  const formInUse = useRef(false);
+  const isFixing = useRef(false);
+  const dayRef = useRef<HTMLHeadingElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   /** An answer is used only when no later one was asked for. */
   const latestLoad = useRef(0);
@@ -62,26 +69,30 @@ export function DeliveriesPage() {
     document.title = 'Deliveries and wastage · UCM Coffee Studio';
   }, []);
 
-  useEffect(() => {
-    let active = true;
+  const loadPage = useCallback(async () => {
     const load = ++latestLoad.current;
     setFailed(false);
-    Promise.all([listStockMovements(), listInventoryItems({})])
-      .then(([list, allItems]) => {
-        if (!active) return;
-        if (load === latestLoad.current) setCurrent(list);
-        setItems([...allItems].sort(byLabel));
-      })
-      .catch(() => {
-        if (active) setFailed(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [attempt]);
+    try {
+      const [list, allItems] = await Promise.all([
+        listStockMovements(),
+        listInventoryItems({}),
+      ]);
+      if (load !== latestLoad.current) return;
+      isLoaded.current = true;
+      setCurrent(list);
+      setItems([...allItems].sort(byLabel));
+    } catch {
+      if (load === latestLoad.current) setFailed(true);
+    }
+  }, []);
 
-  /** The open day and the history together. Null when the day did not load. */
-  const reload = useCallback(async (): Promise<StockMovementList | null> => {
+  /**
+   * The open day and the history together. Null when the day did not load.
+   * `isUnwanted` is asked again when the answer is there.
+   */
+  const reload = useCallback(async (
+    isUnwanted: () => boolean = () => false,
+  ): Promise<StockMovementList | null> => {
     const load = ++latestLoad.current;
     setHistoryVersion((version) => version + 1);
     let list: StockMovementList | null = null;
@@ -90,12 +101,32 @@ export function DeliveriesPage() {
     } catch {
       // `listIsOld` says so on the page.
     }
-    if (load === latestLoad.current) {
+    if (load === latestLoad.current && !isUnwanted()) {
       setListIsOld(list === null);
       if (list) setCurrent(list);
     }
     return list;
   }, []);
+
+  useEffect(() => {
+    isFixing.current = fixing !== null;
+  }, [fixing]);
+
+  const check = useCallback(() => {
+    const isInUse = () => formInUse.current || isFixing.current;
+    if (!isLoaded.current) void loadPage();
+    else if (!isInUse()) void reload(isInUse);
+  }, [loadPage, reload]);
+  useCheckOnReturn(check);
+
+  async function checkAgain() {
+    setChecking(true);
+    const list = await reload();
+    setChecking(false);
+    setCheckedAt(list && Date.now());
+    // The button is about to go.
+    if (list?.businessDay.isOpen) dayRef.current?.focus();
+  }
 
   useEffect(() => {
     if (dayClosed) resultRef.current?.focus();
@@ -158,7 +189,7 @@ export function DeliveriesPage() {
 
       <section className="delivery-section" aria-labelledby="delivery-open-day">
         <div className="delivery-day-head">
-          <h2 id="delivery-open-day">
+          <h2 id="delivery-open-day" ref={dayRef} tabIndex={-1}>
             {current?.businessDay.businessDate
               ? `Open day: ${formatDate(current.businessDay.businessDate)}`
               : 'Open day'}
@@ -180,7 +211,7 @@ export function DeliveriesPage() {
           <Notice tone="danger" title="The open day could not be loaded.">
             <Button
               onClick={() => {
-                setAttempt((count) => count + 1);
+                void loadPage();
                 setHistoryVersion((version) => version + 1);
               }}
             >
@@ -192,12 +223,18 @@ export function DeliveriesPage() {
             Loading the open day…
           </p>
         ) : !current.businessDay.isOpen ? (
-          <div className="delivery-no-day" role="status">
-            <strong>No business day is open.</strong>
-            <p>
-              You can record a delivery after staff open the day. Earlier
-              entries are in the history below.
-            </p>
+          <div className="delivery-no-day">
+            <div role="status">
+              <strong>No business day is open.</strong>
+              <p>
+                You can record a delivery after staff open the day. Earlier
+                entries are in the history below.
+              </p>
+              {checkedAt !== null && <p>Checked at {readTime(checkedAt)}.</p>}
+            </div>
+            <Button busy={checking} onClick={() => void checkAgain()}>
+              Check again
+            </Button>
           </div>
         ) : (
           <div className="delivery-parts">
@@ -218,7 +255,8 @@ export function DeliveriesPage() {
                 );
                 void reload();
               }}
-              onReload={reload}
+              inUse={formInUse}
+              onReload={() => reload()}
               onDayClosed={async () => {
                 setDayClosed(false);
                 await reload();

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import {
   largestMovementAmount,
@@ -64,6 +64,7 @@ export function DeliveryForm({
   items,
   itemLabel,
   businessDate,
+  inUse,
   onSaved,
   onReload,
   onDayClosed,
@@ -72,6 +73,8 @@ export function DeliveryForm({
   itemLabel: (item: InventoryItem) => string;
   /** The open day on the page. */
   businessDate: string | null;
+  /** Set while something is typed or saved, so the page must not change. */
+  inUse: RefObject<boolean>;
   onSaved: (movement: StockMovementListItem) => void;
   /** Null when the open day could not be loaded. */
   onReload: () => Promise<StockMovementList | null>;
@@ -91,6 +94,20 @@ export function DeliveryForm({
   const typedFor = useTypedForDay(businessDate);
   const itemRef = useRef<HTMLInputElement>(null);
   const messageRef = useRef<HTMLDivElement>(null);
+
+  const isInUse =
+    saving ||
+    repeats !== null ||
+    itemText !== null ||
+    [draft.itemId, draft.amount, draft.packs, draft.packSize, draft.reason].some(
+      (value) => value !== '',
+    );
+  useEffect(() => {
+    inUse.current = isInUse;
+    return () => {
+      inUse.current = false;
+    };
+  }, [inUse, isInUse]);
 
   // On a phone it can be under the menu or off the screen.
   useEffect(() => {
