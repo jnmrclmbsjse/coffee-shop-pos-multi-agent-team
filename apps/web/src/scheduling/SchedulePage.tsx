@@ -6,7 +6,7 @@ import {
   type ScheduleDayView,
   type ScheduleWeekView,
 } from '@coffee-shop/shared';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { Notice } from '../catalog/components';
 import { shopDate } from '../reporting/format';
@@ -134,6 +134,7 @@ export function SchedulePage() {
   const [loadingSaved, setLoadingSaved] = useState(false);
   // After that load: the changes to make again.
   const [toRedo, setToRedo] = useState<ScheduleChange[] | null>(null);
+  const [askToRemoveList, setAskToRemoveList] = useState(false);
   const [notice, setNotice] = useState('');
   const [dirty, setDirty] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
@@ -152,6 +153,9 @@ export function SchedulePage() {
   );
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
   const redoRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Where focus goes once the page is drawn, when the pressed control is gone.
+  const focusNext = useRef<RefObject<HTMLElement | null> | null>(null);
   const loads = useRef(0);
   const latestWeek = useRef(week);
   latestWeek.current = week;
@@ -159,10 +163,14 @@ export function SchedulePage() {
     () => (opened && week ? changesBetween(opened, week) : []),
     [opened, week],
   );
-  const allChanges = mergeChanges(toRedo ?? [], changes);
+  const notRedone = useMemo(
+    () => (week && toRedo ? changesMissingFrom(week, toRedo) : []),
+    [week, toRedo],
+  );
+  const allChanges = mergeChanges(notRedone, changes);
   const latestChanges = useRef(allChanges);
   latestChanges.current = allChanges;
-  const hasUnsaved = dirty || Boolean(toRedo?.length);
+  const hasUnsaved = dirty || notRedone.length > 0;
 
   useEffect(() => {
     document.title = 'Schedule · UCM Coffee Studio';
@@ -196,8 +204,11 @@ export function SchedulePage() {
   }, [weekStart, attempt]);
   useLeaveWarning(hasUnsaved, LEAVE_WARNING);
   useEffect(() => {
-    if (toRedo) redoRef.current?.focus();
-  }, [toRedo]);
+    const target = focusNext.current?.current;
+    if (!target) return;
+    focusNext.current = null;
+    target.focus();
+  });
   const people = useMemo(() => peopleIn(week), [week]);
 
   function goToWeek(next: string) {
@@ -248,6 +259,7 @@ export function SchedulePage() {
     const next = { ...worker, ...times };
     const current = findShift(date, person);
     setEditing(null);
+    if (worker.staffMemberId !== person.staffMemberId) leaveCellOf(person);
     if (!current) updateShifts(date, (shifts) => [...shifts, next]);
     else if (
       worker.staffMemberId !== person.staffMemberId ||
@@ -264,9 +276,19 @@ export function SchedulePage() {
     if (!editing) return;
     const { date, person } = editing;
     setEditing(null);
+    leaveCellOf(person);
     updateShifts(date, (shifts) =>
       shifts.filter((shift) => shift.staffMemberId !== person.staffMemberId),
     );
+  }
+  /** Without its shift, the cell of an inactive person is no longer a button. */
+  function leaveCellOf(person: SchedulePerson) {
+    if (person.isActive === false) focusNext.current = headingRef;
+  }
+  function removeList() {
+    setAskToRemoveList(false);
+    setToRedo(null);
+    focusNext.current = headingRef;
   }
   function findDay(date: string) {
     return week?.days.find((day) => day.date === date);
@@ -304,12 +326,12 @@ export function SchedulePage() {
           ? { removedShifts: removed }
           : {}),
       });
-      if (loads.current === load) setToRedo(null);
       // A newer edit, or another week, is on screen by now: leave it there.
       if (latestWeek.current !== week) {
         // The newer edit now builds on the week that was just saved.
         if (loads.current === load) {
           setOpened(week);
+          keepListed(week);
           setWeek(
             (current) => current && { ...current, version: saved.version },
           );
@@ -318,6 +340,7 @@ export function SchedulePage() {
       }
       setWeek(saved);
       setOpened(saved);
+      keepListed(saved);
       setDirty(false);
       setNotice('Schedule saved.');
       return saved;
@@ -343,6 +366,14 @@ export function SchedulePage() {
     }
   }
 
+  /** After a save, only what the saved week does not have is left to do. */
+  function keepListed(saved: ScheduleWeekView) {
+    setToRedo((current) => {
+      const left = changesMissingFrom(saved, current ?? []);
+      return left.length > 0 ? left : null;
+    });
+  }
+
   /** The page keeps the changes until the saved schedule is really here. */
   async function loadSaved() {
     if (allChanges.length > 0 && !window.confirm(LOAD_SAVED_QUESTION)) return;
@@ -358,6 +389,7 @@ export function SchedulePage() {
       setSavedElsewhere(false);
       setAskToSaveFor('');
       setToRedo(changesMissingFrom(saved, latestChanges.current));
+      focusNext.current = redoRef;
     } catch {
       if (loads.current === load)
         setError(
@@ -412,6 +444,9 @@ export function SchedulePage() {
     allChanges.length > 0
       ? `${SAVED_ELSEWHERE} Your changes cannot be saved on top of it. Load the saved schedule, then make your changes again. They are listed here:`
       : `${SAVED_ELSEWHERE} Load the saved schedule to see it.`;
+  // An empty list from the start still says which schedule this is.
+  const showRedo =
+    !savedElsewhere && (notRedone.length > 0 || toRedo?.length === 0);
   const loadSavedLabel = loadingSaved ? 'Loading…' : 'Load saved schedule';
   const picked = week?.days[pickedIndex] ?? week?.days[0];
   const dayProps = (day: ScheduleDayView) => ({
@@ -522,7 +557,7 @@ export function SchedulePage() {
         >
           ›
         </Button>
-        <h2>
+        <h2 ref={headingRef} tabIndex={-1}>
           {formatDate(weekStart)} – {formatDate(addDays(weekStart, 6))}
         </h2>
         <Button
@@ -543,7 +578,9 @@ export function SchedulePage() {
           {dirty && <Badge tone="warning">Unsaved changes</Badge>}
         </span>
       </div>
-      {notice && <Notice tone="success" title={notice} />}
+      {notice && notRedone.length === 0 && (
+        <Notice tone="success" title={notice} />
+      )}
       {loadFailed && (
         <Notice tone="danger" title="Schedule unavailable">
           <p>The schedule could not be loaded.</p>
@@ -568,16 +605,31 @@ export function SchedulePage() {
           )}
         </Notice>
       )}
-      {toRedo && !savedElsewhere && (
+      {showRedo && (
         <div ref={redoRef} tabIndex={-1}>
-          <Notice title="This is the saved schedule.">
-            {toRedo.length > 0 && (
+          <Notice
+            tone={notice ? 'success' : 'info'}
+            title={
+              notice
+                ? `${notice} These changes are not in it yet:`
+                : 'This is the saved schedule.'
+            }
+          >
+            {notRedone.length > 0 && (
               <>
-                <p>Make your changes again, then press Save week.</p>
-                <ChangeList changes={toRedo} />
+                {!notice && (
+                  <p>Make your changes again, then press Save week.</p>
+                )}
+                <ChangeList changes={notRedone} />
               </>
             )}
-            <Button onClick={() => setToRedo(null)}>Dismiss</Button>
+            <Button
+              onClick={() =>
+                notRedone.length > 0 ? setAskToRemoveList(true) : removeList()
+              }
+            >
+              Dismiss
+            </Button>
           </Notice>
         </div>
       )}
@@ -721,6 +773,22 @@ export function SchedulePage() {
               updateDay(noteDate, (day) => ({ ...day, eventNote }));
             setNoteDate('');
           }}
+        />
+      )}
+      {askToRemoveList && (
+        <Dialog
+          role="alertdialog"
+          title="Remove this list?"
+          description="You will not see these changes again."
+          onClose={() => setAskToRemoveList(false)}
+          actions={
+            <>
+              <Button onClick={() => setAskToRemoveList(false)}>Keep it</Button>
+              <Button kind="danger" onClick={removeList}>
+                Remove list
+              </Button>
+            </>
+          }
         />
       )}
       {askToSaveFor && (

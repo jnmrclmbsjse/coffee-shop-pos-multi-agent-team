@@ -301,10 +301,11 @@ week, so nothing says that they worked.
 which is the `updatedAt` of the saved week, or null when the week is not saved.
 A `PUT` sends back the version it was made on. When the week was saved in the
 meantime, the answer is 409 `SCHEDULE_WEEK_CHANGED`, nothing is written, and the
-page keeps the changes, lists them, and offers to load the saved schedule. The
-list stays after that load, until the week is saved or the list is dismissed. The
-answer to a `PUT` is read before its transaction ends, so its version always
-belongs to that save. A `PUT` with exactly
+page keeps the changes, lists them, and offers to load the saved schedule. After
+that load, the list holds what the week on the page does not have yet. It gets
+shorter as the changes are made again, and what is left stays after a save, until
+it is made or the list is removed. The answer to a `PUT` is read before its
+transaction ends, so its version always belongs to that save. A `PUT` with exactly
 what the record already holds succeeds, because a page repeats a save when the
 answer got lost. A `PUT` without a version still replaces the week, so a page
 from the previous release keeps working.

@@ -739,6 +739,17 @@ describe('SchedulePage', () => {
     const listed = () =>
       screen.queryAllByRole('listitem').map((item) => item.textContent);
 
+    const weekHeading = () =>
+      screen.getByRole('heading', { name: '27 Dec 2026 – 2 Jan 2027' });
+
+    /** Makes the same change again on the saved week, where Ben is off. */
+    async function addBenToMidnight() {
+      await openShift('Ben, Sun 27 Dec, Off');
+      setTime('Start', '14:00');
+      setTime('End', '00:00');
+      await press('Add shift');
+    }
+
     async function saveAndGetRefused() {
       render(<SchedulePage />);
       await moveBenToMidnight();
@@ -776,14 +787,74 @@ describe('SchedulePage', () => {
         /^This is the saved schedule\./,
       );
 
-      await openShift('Ben, Sun 27 Dec, Off');
-      await press('Add shift');
-      expect(listed()).toEqual([benToMidnight]);
+      await addBenToMidnight();
+      expect(listed()).toEqual([]);
       replyWithSavedWeek();
       await press('Save week');
       expect(api.save.mock.lastCall![1]).toMatchObject({ version: 'newest' });
       expect(await screen.findByText('Schedule saved.')).toBeVisible();
       expect(listed()).toEqual([]);
+    });
+
+    it('SaveWeek_WithChangesNotMadeAgain_KeepsOnlyThose', async () => {
+      render(<SchedulePage />);
+      await openShift('Anna, Mon 28 Dec, 8:00 AM to 4:00 PM');
+      await press('Set day off');
+      await moveBenToMidnight();
+      await press('Save week');
+      await screen.findByText('Schedule not saved');
+      await press('Load saved schedule');
+      await screen.findByText('This is the saved schedule.');
+      expect(listed()).toEqual([benToMidnight, 'Anna, Mon 28 Dec: Off']);
+
+      await addBenToMidnight();
+      expect(listed()).toEqual(['Anna, Mon 28 Dec: Off']);
+
+      replyWithSavedWeek();
+      await press('Save week');
+      expect(
+        await screen.findByText(
+          'Schedule saved. These changes are not in it yet:',
+        ),
+      ).toBeVisible();
+      expect(listed()).toEqual(['Anna, Mon 28 Dec: Off']);
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+
+      // Nothing is unsaved, but leaving would still lose the list.
+      confirm.mockClear();
+      confirm.mockReturnValue(false);
+      await press('Following week');
+      expect(confirm).toHaveBeenCalledWith(
+        'Leave this week without saving? Your changes will be lost.',
+      );
+      expect(listed()).toEqual(['Anna, Mon 28 Dec: Off']);
+
+      // A cell that was made again and then changed once more is not to do.
+      await openShift('Ben, Sun 27 Dec, 2:00 PM to 12:00 AM');
+      await press('Set day off');
+      expect(listed()).toEqual(['Anna, Mon 28 Dec: Off']);
+    });
+
+    it('Dismiss_WithChangesListed_AsksFirst', async () => {
+      await saveAndGetRefused();
+      await press('Load saved schedule');
+      await screen.findByText('This is the saved schedule.');
+
+      await press('Dismiss');
+      const question = screen.getByRole('alertdialog', {
+        name: 'Remove this list?',
+      });
+      expect(question).toHaveTextContent(
+        'You will not see these changes again.',
+      );
+      await press('Keep it');
+      expect(listed()).toEqual([benToMidnight]);
+
+      await press('Dismiss');
+      await press('Remove list');
+      expect(listed()).toEqual([]);
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(weekHeading()).toHaveFocus();
     });
 
     it('EditWeek_AfterRefusal_KeepsTheMessageAndAddsToTheList', async () => {
@@ -812,8 +883,6 @@ describe('SchedulePage', () => {
 
       await screen.findByText('This is the saved schedule.');
       expect(listed()).toEqual([benToMidnight, 'Anna, Mon 28 Dec: Off']);
-      await press('Dismiss');
-      expect(listed()).toEqual([]);
     });
 
     it('LoadSaved_WhenItWasTheOwnSave_ListsNothingToDoAgain', async () => {
@@ -853,6 +922,10 @@ describe('SchedulePage', () => {
         'This is the saved schedule.',
       );
       expect(screen.queryByText(/Make your changes again/)).toBeNull();
+      await press('Dismiss');
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(screen.queryByText('This is the saved schedule.')).toBeNull();
+      expect(weekHeading()).toHaveFocus();
     });
 
     it('LoadSaved_WhenItFails_KeepsTheChangesOnThePage', async () => {
@@ -1209,6 +1282,7 @@ describe('SchedulePage', () => {
     await userEvent.click(within(row).getByRole('button'));
     await press('Set day off');
     expect(within(row).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2 })).toHaveFocus();
     await press('Save week');
     expect(api.save.mock.lastCall![1]).toMatchObject({
       removedShifts: [{ date: today, staffMemberId: 'left' }],
