@@ -10,6 +10,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
+import { useMediaQuery } from './useMediaQuery';
 
 export type SortDirection = 'asc' | 'desc';
 
@@ -174,8 +175,8 @@ export function DataTable<Row, Key extends string = string>({
   detailsLabel?: (row: Row) => string;
   footer?: ReactNode;
   rowProps?: (row: Row) => ComponentProps<'tr'>;
-  /** On a phone, each row becomes a card. */
-  stacked?: boolean;
+  /** Each row becomes a card: on a phone, or already on an upright tablet. */
+  stacked?: boolean | 'tablet';
   /**
    * Below this width the table scrolls sideways inside its card. Any table that
    * is wider than its card says so and keeps its last actions in view.
@@ -185,6 +186,9 @@ export function DataTable<Row, Key extends string = string>({
 }) {
   const [openRows, setOpenRows] = useState<ReadonlySet<string>>(new Set());
   const id = useId();
+  const isNarrow = useMediaQuery(
+    stacked === 'tablet' ? '(max-width: 900px)' : '(max-width: 760px)',
+  );
   const { fit, measure, regionRef } = useFit(
     allColumns.some((column) => column.foldable),
   );
@@ -259,7 +263,7 @@ export function DataTable<Row, Key extends string = string>({
         })}
       >
         <table
-          className={`ui-table${stacked ? ' is-stacked' : ''} ${className}`.trim()}
+          className={`ui-table${stacked && isNarrow ? ' is-stacked' : ''} ${className}`.trim()}
           style={
             minWidth && fit.foldedAt === null ? { minWidth } : undefined
           }

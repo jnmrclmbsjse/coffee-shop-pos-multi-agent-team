@@ -252,6 +252,7 @@ export function StaffAccountDialog({
           <Field
             id="staff-account-username"
             label="Username"
+            required
             help="Required. Spaces at the beginning and end are removed, and uppercase letters do not make a username different."
             error={errors.username}
           >
@@ -285,6 +286,7 @@ export function StaffAccountDialog({
           <Field
             id="staff-account-password"
             label="Password"
+            required
             help="Required. At least 1 character. Passwords are case-sensitive, and spaces are preserved exactly."
             error={errors.password}
           >

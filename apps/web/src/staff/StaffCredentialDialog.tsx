@@ -83,6 +83,7 @@ export function StaffCredentialDialog({
   const [errors, setErrors] = useState<CredentialErrors>({});
   const [formError, setFormError] = useState('');
   const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const [shown, setShown] = useState<CredentialField | null>(null);
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] =
     useState<UpdateStaffCredentialsResponse | null>(null);
@@ -182,6 +183,14 @@ export function StaffCredentialDialog({
       .filter(([, message]) => Boolean(message))
       .map(([field, message]) => ({ id: `staff-credential-${field}`, message })),
   ];
+  const showButton = (field: CredentialField, name: string) => (
+    <Button
+      aria-label={`${shown === field ? 'Hide' : 'Show'} ${name}`}
+      onClick={() => setShown(shown === field ? null : field)}
+    >
+      {shown === field ? 'Hide' : 'Show'}
+    </Button>
+  );
   const successMessage = success ? successCopy(success, member) : null;
 
   return (
@@ -216,7 +225,7 @@ export function StaffCredentialDialog({
               Cancel
             </Button>
             <Button kind="primary" type="submit" busy={saving}>
-              Save credential changes
+              Save password or PIN
             </Button>
           </>
         )
@@ -262,14 +271,19 @@ export function StaffCredentialDialog({
             error={errors.password}
           >
             {(control) => (
-              <input
-                {...control}
-                ref={passwordRef}
-                type="password"
-                autoComplete="new-password"
-                value={draft.password}
-                onChange={(event) => updateField('password', event.target.value)}
-              />
+              <div className="staff-field-row">
+                <input
+                  {...control}
+                  ref={passwordRef}
+                  type={shown === 'password' ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={draft.password}
+                  onChange={(event) =>
+                    updateField('password', event.target.value)
+                  }
+                />
+                {showButton('password', 'password')}
+              </div>
             )}
           </Field>
           <Field
@@ -287,14 +301,17 @@ export function StaffCredentialDialog({
             error={errors.pin}
           >
             {(control) => (
-              <input
-                {...control}
-                type="password"
-                inputMode="numeric"
-                autoComplete="off"
-                value={draft.pin}
-                onChange={(event) => updateField('pin', event.target.value)}
-              />
+              <div className="staff-field-row">
+                <input
+                  {...control}
+                  type={shown === 'pin' ? 'text' : 'password'}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={draft.pin}
+                  onChange={(event) => updateField('pin', event.target.value)}
+                />
+                {showButton('pin', 'PIN')}
+              </div>
             )}
           </Field>
         </>

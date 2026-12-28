@@ -89,7 +89,7 @@ describe('StaffCredentialDialog', () => {
     expect(within(dialog).getByText('mara.login')).toBeInTheDocument();
     await user.type(password, ' exact password ');
     await user.click(
-      within(dialog).getByRole('button', { name: 'Save credential changes' }),
+      within(dialog).getByRole('button', { name: 'Save password or PIN' }),
     );
 
     expect(
@@ -106,6 +106,24 @@ describe('StaffCredentialDialog', () => {
     expect(dialog).not.toHaveTextContent(CHOOSE_AGAIN);
   });
 
+  it('CredentialField_WhenShowIsPressed_ShowsOnlyThatField', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    const password = screen.getByLabelText('New password');
+    const pin = screen.getByLabelText('New PIN');
+
+    await user.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(password).toHaveAttribute('type', 'text');
+    expect(pin).toHaveAttribute('type', 'password');
+
+    await user.click(screen.getByRole('button', { name: 'Hide password' }));
+    await user.click(screen.getByRole('button', { name: 'Show PIN' }));
+    expect(password).toHaveAttribute('type', 'password');
+    expect(pin).toHaveAttribute('type', 'text');
+    expect(pin).toHaveAttribute('inputmode', 'numeric');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('updates only the PIN and omits the blank password', async () => {
     fetchMock.mockResolvedValue(response(200, success(false, true)));
     const user = userEvent.setup();
@@ -114,7 +132,7 @@ describe('StaffCredentialDialog', () => {
 
     await user.type(within(dialog).getByLabelText('New PIN'), '2048');
     await user.click(
-      within(dialog).getByRole('button', { name: 'Save credential changes' }),
+      within(dialog).getByRole('button', { name: 'Save password or PIN' }),
     );
 
     expect(
@@ -136,7 +154,7 @@ describe('StaffCredentialDialog', () => {
     await user.type(within(dialog).getByLabelText('New password'), 'new-pass');
     await user.type(within(dialog).getByLabelText('New PIN'), '7319');
     await user.click(
-      within(dialog).getByRole('button', { name: 'Save credential changes' }),
+      within(dialog).getByRole('button', { name: 'Save password or PIN' }),
     );
 
     expect(
@@ -159,7 +177,7 @@ describe('StaffCredentialDialog', () => {
     const dialog = screen.getByRole('dialog', { name: 'Replace password or PIN' });
 
     await user.click(
-      within(dialog).getByRole('button', { name: 'Save credential changes' }),
+      within(dialog).getByRole('button', { name: 'Save password or PIN' }),
     );
 
     expect(
@@ -183,7 +201,7 @@ describe('StaffCredentialDialog', () => {
     await user.clear(password);
     await user.type(pin, '2048');
     await user.click(
-      within(dialog).getByRole('button', { name: 'Save credential changes' }),
+      within(dialog).getByRole('button', { name: 'Save password or PIN' }),
     );
 
     expect(
@@ -208,7 +226,7 @@ describe('StaffCredentialDialog', () => {
 
     await user.type(pin, '2048');
     await user.click(
-      within(dialog).getByRole('button', { name: 'Save credential changes' }),
+      within(dialog).getByRole('button', { name: 'Save password or PIN' }),
     );
 
     await waitFor(() => expect(pin).toHaveAttribute('aria-invalid', 'true'));
@@ -235,7 +253,7 @@ describe('StaffCredentialDialog', () => {
       const pin = within(dialog).getByLabelText('New PIN');
       await user.type(pin, '2048');
       await user.click(
-        within(dialog).getByRole('button', { name: 'Save credential changes' }),
+        within(dialog).getByRole('button', { name: 'Save password or PIN' }),
       );
 
       expect(await within(dialog).findByText(title)).toBeInTheDocument();

@@ -99,7 +99,7 @@ export function StaffMemberDialog({
       title={member ? 'Edit staff' : 'Add staff'}
       description={
         member
-          ? 'Update this roster entry without changing its identity.'
+          ? 'Change this person’s name, base salary or status.'
           : 'Names appear in the roster exactly as saved.'
       }
       busy={saving}
@@ -162,7 +162,7 @@ export function StaffMemberDialog({
           />
         )}
       </Field>
-      <Field id="staff-active-state" label="Is active">
+      <Field id="staff-active-state" label="Status">
         {(control) => (
           <select
             {...control}

@@ -68,8 +68,8 @@ async function fillRequiredAccountFields(
   user: ReturnType<typeof userEvent.setup>,
   dialog: HTMLElement,
 ) {
-  await user.type(within(dialog).getByLabelText('Username'), 'mara.login');
-  await user.type(within(dialog).getByLabelText('Password'), 'day shift');
+  await user.type(within(dialog).getByLabelText(/^Username/), 'mara.login');
+  await user.type(within(dialog).getByLabelText(/^Password/), 'day shift');
 }
 
 describe('staff roster page', () => {
@@ -95,9 +95,9 @@ describe('staff roster page', () => {
     });
     await user.type(screen.getByLabelText('Search staff'), 'mAr');
     await user.selectOptions(screen.getByLabelText('Status'), 'false');
-    await user.click(screen.getByRole('button', { name: /^Is active, not sorted/ }));
+    await user.click(screen.getByRole('button', { name: /^Status, not sorted/ }));
     await user.click(
-      screen.getByRole('button', { name: /^Is active, sorted ascending/ }),
+      screen.getByRole('button', { name: /^Status, sorted ascending/ }),
     );
 
     await waitFor(() => {
@@ -132,7 +132,7 @@ describe('staff roster page', () => {
     await screen.findByText('No staff members yet');
     await user.click(screen.getAllByRole('button', { name: 'Add staff' })[0]!);
     const dialog = screen.getByRole('dialog', { name: 'Add staff' });
-    expect(within(dialog).getByLabelText('Is active')).toHaveValue('true');
+    expect(within(dialog).getByLabelText('Status')).toHaveValue('true');
 
     await user.type(within(dialog).getByLabelText(/Name/), '   ');
     await user.click(
@@ -270,7 +270,7 @@ describe('staff roster page', () => {
     const dialog = screen.getByRole('dialog', { name: 'Edit staff' });
     await user.clear(within(dialog).getByLabelText(/Name/));
     await user.type(within(dialog).getByLabelText(/Name/), 'Changed name');
-    await user.selectOptions(within(dialog).getByLabelText('Is active'), 'false');
+    await user.selectOptions(within(dialog).getByLabelText('Status'), 'false');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(
@@ -310,7 +310,7 @@ describe('staff roster page', () => {
     expect(await screen.findByText('Mara Villanueva is now inactive.')).toBeInTheDocument();
     expect(screen.getAllByText('Mara Villanueva')).not.toHaveLength(0);
     expect(
-      screen.getByText('Inactive', { selector: '.ui-badge' }),
+      screen.getByText('Inactive', { selector: '.ui-switch-row span' }),
     ).toBeInTheDocument();
     expect(
       fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE'),
@@ -415,7 +415,7 @@ describe('staff roster page', () => {
     expect(within(dialog).getByText('mara.login')).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText('New password'), 'new pass');
     await user.click(
-      within(dialog).getByRole('button', { name: 'Save credential changes' }),
+      within(dialog).getByRole('button', { name: 'Save password or PIN' }),
     );
     expect(await within(dialog).findByText('Password replaced')).toBeInTheDocument();
     expect(
@@ -481,14 +481,14 @@ describe('staff roster page', () => {
     renderPage();
     const dialog = await openAccountDialog(user);
 
-    await user.type(within(dialog).getByLabelText('Username'), '  Mara.Login  ');
+    await user.type(within(dialog).getByLabelText(/^Username/), '  Mara.Login  ');
     await user.clear(within(dialog).getByLabelText('Display name'));
     await user.type(
       within(dialog).getByLabelText('Display name'),
       '  Mara Register  ',
     );
     await user.type(
-      within(dialog).getByLabelText('Password'),
+      within(dialog).getByLabelText(/^Password/),
       ' day shift ',
     );
     await user.type(within(dialog).getByLabelText('PIN'), '2048');
@@ -542,11 +542,11 @@ describe('staff roster page', () => {
 
     expect(await within(dialog).findByText('Review the fields below.'))
       .toBeInTheDocument();
-    expect(within(dialog).getByLabelText('Username')).toHaveAttribute(
+    expect(within(dialog).getByLabelText(/^Username/)).toHaveAttribute(
       'aria-invalid',
       'true',
     );
-    expect(within(dialog).getByLabelText('Password')).toHaveAttribute(
+    expect(within(dialog).getByLabelText(/^Password/)).toHaveAttribute(
       'aria-invalid',
       'true',
     );
@@ -588,18 +588,18 @@ describe('staff roster page', () => {
         'That username is already in use. Usernames ignore uppercase letters and spaces at the beginning or end.',
       ),
     ).toHaveLength(2);
-    expect(within(dialog).getByLabelText('Username')).toHaveValue('mara.login');
+    expect(within(dialog).getByLabelText(/^Username/)).toHaveValue('mara.login');
     expect(within(dialog).getByLabelText('Display name')).toHaveValue(
       'Mara Villanueva',
     );
-    expect(within(dialog).getByLabelText('Password')).toHaveValue('day shift');
+    expect(within(dialog).getByLabelText(/^Password/)).toHaveValue('day shift');
     expect(within(dialog).getByLabelText('PIN')).toHaveValue('2048');
-    expect(within(dialog).getByLabelText('Username')).toHaveAttribute(
+    expect(within(dialog).getByLabelText(/^Username/)).toHaveAttribute(
       'aria-describedby',
       expect.stringContaining('staff-account-username-error'),
     );
     await waitFor(() => {
-      expect(within(dialog).getByLabelText('Username')).toHaveFocus();
+      expect(within(dialog).getByLabelText(/^Username/)).toHaveFocus();
     });
   });
 
@@ -634,14 +634,40 @@ describe('staff roster page', () => {
       expect(await within(dialog).findByText('No account was created.'))
         .toBeInTheDocument();
       expect(within(dialog).getByText(expected)).toBeInTheDocument();
-      expect(within(dialog).getByLabelText('Username')).toHaveValue(
+      expect(within(dialog).getByLabelText(/^Username/)).toHaveValue(
         'mara.login',
       );
-      expect(within(dialog).getByLabelText('Password')).toHaveValue(
+      expect(within(dialog).getByLabelText(/^Password/)).toHaveValue(
         'day shift',
       );
     },
   );
+
+  it('StaffRoster_OnATablet_StacksItsRows', async () => {
+    let narrow = true;
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: narrow && query === '(max-width: 900px)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    fetchMock.mockResolvedValue(response(200, [mara]));
+    const { unmount } = renderPage();
+    expect(await screen.findByRole('table')).toHaveClass('is-stacked');
+    unmount();
+
+    narrow = false;
+    renderPage();
+    expect(await screen.findByRole('table')).not.toHaveClass('is-stacked');
+  });
+
+  it('StaffAccount_RequiredFields_AreMarked', async () => {
+    fetchMock.mockResolvedValue(response(200, [mara]));
+    renderPage();
+    const dialog = await openAccountDialog(userEvent.setup());
+    expect(within(dialog).getByLabelText(/^Username/)).toBeRequired();
+    expect(within(dialog).getByLabelText(/^Password/)).toBeRequired();
+    expect(within(dialog).getByLabelText('PIN')).not.toBeRequired();
+  });
 
   it('StaffRow_WhenShown_HasOneMainAction', async () => {
     fetchMock.mockResolvedValue(response(200, [mara]));

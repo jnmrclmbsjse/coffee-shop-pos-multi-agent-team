@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import type { StaffMember, StaffMemberListSort } from '@coffee-shop/shared';
-import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { DataTable, EmptyState, type SortState } from '../ui/DataTable';
 import { Field } from '../ui/Field';
@@ -235,7 +234,7 @@ export function StaffPage() {
         <DataTable<StaffMember, StaffMemberListSort>
           label="Staff roster"
           className="staff-table"
-          stacked
+          stacked="tablet"
           rows={members}
           rowKey={(member) => member.id}
           sort={sort}
@@ -280,7 +279,7 @@ export function StaffPage() {
             },
             {
               key: 'active',
-              heading: 'Is active',
+              heading: 'Status',
               sortable: true,
               cell: (member) => (
                 <div className="ui-switch-row">
@@ -290,9 +289,7 @@ export function StaffPage() {
                     disabled={updatingId === member.id}
                     onChange={() => void toggleActive(member)}
                   />
-                  <Badge tone={member.isActive ? 'success' : 'neutral'}>
-                    {member.isActive ? 'Active' : 'Inactive'}
-                  </Badge>
+                  <span>{member.isActive ? 'Active' : 'Inactive'}</span>
                 </div>
               ),
             },
