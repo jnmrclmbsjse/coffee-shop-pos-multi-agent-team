@@ -126,34 +126,34 @@ export function DailyInventoryReportPage() {
           >
             {!report.hasInventoryInformation ? (
               <>
-              <Panel>
-                {report.restock.businessDay.openedAt === null ? (
-                  <EmptyState
-                    title="Business day not opened"
-                    headingRef={gapsHeadingRef}
-                  >
-                    <p>
-                      No business day was opened for{' '}
-                      {formatDate(report.businessDate)} at {location}. There is no
-                      daily inventory report for this date.
-                    </p>
-                  </EmptyState>
-                ) : (
-                  <EmptyState
-                    title={`Nothing was counted${report.hasSales === false ? ' or sold' : ''} on this day`}
-                    headingRef={gapsHeadingRef}
-                  >
-                    <p>
-                      The business day for {formatDate(report.businessDate)} at{' '}
-                      {location} was opened, but it has no counts
-                      {report.hasSales === false && ' and no sales'}.
-                    </p>
-                  </EmptyState>
+                <Panel>
+                  {report.restock.businessDay.openedAt === null ? (
+                    <EmptyState
+                      title="Business day not opened"
+                      headingRef={gapsHeadingRef}
+                    >
+                      <p>
+                        No business day was opened for{' '}
+                        {formatDate(report.businessDate)} at {location}. There is no
+                        daily inventory report for this date.
+                      </p>
+                    </EmptyState>
+                  ) : (
+                    <EmptyState
+                      title={`Nothing was counted${report.hasSales === false ? ' or sold' : ''} on this day`}
+                      headingRef={gapsHeadingRef}
+                    >
+                      <p>
+                        The business day for {formatDate(report.businessDate)} at{' '}
+                        {location} was opened, but it has no counts
+                        {report.hasSales === false && ' and no sales'}.
+                      </p>
+                    </EmptyState>
+                  )}
+                </Panel>
+                {report.restock.businessDay.openedAt !== null && (
+                  <IngredientGuidePanel businessDate={report.businessDate} />
                 )}
-              </Panel>
-              {report.restock.businessDay.openedAt !== null && (
-                <IngredientGuidePanel businessDate={report.businessDate} />
-              )}
               </>
             ) : (
               <>

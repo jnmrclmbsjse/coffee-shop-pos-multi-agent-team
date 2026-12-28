@@ -73,6 +73,7 @@ const recipe: ProductRecipe = {
   saveId: 'save-1',
   startsOn: '2026-12-27',
   nextStartsOn: '2026-12-29',
+  usesNoIngredients: false,
   sizes: [
     { id: 'regular', name: 'Regular', lines: milk(150) },
     { id: 'large', name: 'Large', lines: milk(200) },
@@ -82,6 +83,7 @@ const task = (productId: string, noList: boolean, amountMissing: boolean) =>
   ({
     productId,
     productName: productId,
+    usesNoIngredients: false,
     noList,
     amountMissing,
     canCopy: !noList,
@@ -177,7 +179,45 @@ afterEach(() => {
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
 });
 
+it('says in the list which products use no ingredients', async () => {
+  vi.mocked(recipes.listRecipeTasks).mockResolvedValue([
+    task('latte', true, false),
+    { ...task('matcha', false, false), usesNoIngredients: true },
+  ]);
+  const user = await open('/catalog/products');
+
+  await user.click(
+    await screen.findByRole('button', { name: 'No ingredient list 1' }),
+  );
+  expect(screen.queryByText('Matcha')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'No ingredient list 1' }));
+  expect(screen.getByRole('row', { name: /Matcha/ })).toHaveTextContent(
+    '2 sizes · Uses no ingredients',
+  );
+  expect(screen.getByRole('row', { name: /Spanish Latte/ })).not.toHaveTextContent(
+    'Uses no ingredients',
+  );
+});
+
 describe('leaving a product with its recipe', () => {
+  it('asks when only "uses no ingredients" was ticked', async () => {
+    vi.mocked(recipes.getRecipe).mockResolvedValue({
+      ...recipe,
+      number: 0,
+      saveId: null,
+      startsOn: null,
+      sizes: recipe.sizes.map((one) => ({ ...one, lines: null })),
+    });
+    const user = await openEditor();
+    await user.click(
+      screen.getByRole('checkbox', { name: 'This product uses no ingredients' }),
+    );
+    await user.click(leave());
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(address()).toBe('/catalog/products/latte/edit');
+  });
+
   it('asks nothing when nothing changed', async () => {
     const user = await openEditor();
     await user.click(leave());

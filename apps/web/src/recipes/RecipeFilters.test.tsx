@@ -16,6 +16,7 @@ const task = (productId: string, noList: boolean, amountMissing: boolean) =>
   ({
     productId,
     productName: productId,
+    usesNoIngredients: false,
     noList,
     amountMissing,
     canCopy: !noList,

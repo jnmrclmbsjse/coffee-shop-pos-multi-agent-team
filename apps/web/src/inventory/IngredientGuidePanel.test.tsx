@@ -461,19 +461,25 @@ describe('IngredientGuidePanel', () => {
 
   describe('without figures', () => {
     it.each([
-      ['DAY_OPEN', 'The figures are saved when the day is closed.'],
-      ['NO_DAY', 'The shop was not open on this day.'],
-      ['BEFORE_GUIDE', 'This day was closed before the app kept these figures.'],
-    ] as const)('explains %s', async (state, words) => {
+      ['DAY_OPEN', 'No figures yet', 'They are saved when the day is closed.'],
+      ['NO_DAY', 'The shop was not open on this day', ''],
+      [
+        'BEFORE_GUIDE',
+        'No figures for this day',
+        'It was closed before the app kept them.',
+      ],
+    ] as const)('explains %s', async (state, title, words) => {
       await show(report([], { state }));
-      expect(screen.getByText(words)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: title }).parentElement).toHaveTextContent(
+        title + words,
+      );
       expect(screen.queryByRole('table')).not.toBeInTheDocument();
     });
 
     it('shows a failed save as a problem', async () => {
       await show(report([], { state: 'NOT_SAVED' }));
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'The figures of this day could not be saved. The closing itself is saved. You do not need to do anything. The next closed day is worked out from the last count.',
+        'The figures of this day could not be saved.The closing itself is saved. You do not need to do anything. The next closed day is worked out from the last count.',
       );
     });
 
@@ -484,7 +490,7 @@ describe('IngredientGuidePanel', () => {
           row('Beans', withoutNumber('NOT_IN_RECIPE')),
         ]),
       );
-      expect(screen.getByText(/^No recipes yet\./)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'No recipes yet' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Products' })).toHaveAttribute(
         'href',
         '/catalog/products',

@@ -1,36 +1,14 @@
 /* The owner's table of ingredients, on the daily inventory report. */
 
-.ingredient-guide {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
-  padding: var(--space-5);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--fg);
+.ingredient-guide > .ui-notice,
+.ingredient-guide > .ui-loading {
+  margin: var(--space-4) var(--space-5);
 }
 
-.ingredient-guide h2,
-.ingredient-guide p {
+.ingredient-guide .ui-panel-body > p {
   margin: 0;
-}
-
-.ingredient-guide h2 {
-  font-size: 20px;
-}
-
-.ingredient-guide p {
   color: var(--ink-soft);
   font-size: 14px;
-}
-
-.ingredient-guide .ingredient-guide-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-  color: var(--danger);
 }
 
 .ingredient-guide table {
@@ -122,10 +100,6 @@
 }
 
 @media (max-width: 1179px) {
-  .ingredient-guide {
-    padding: var(--space-4);
-  }
-
   .ingredient-guide table,
   .ingredient-guide tbody,
   .ingredient-guide tbody tr,

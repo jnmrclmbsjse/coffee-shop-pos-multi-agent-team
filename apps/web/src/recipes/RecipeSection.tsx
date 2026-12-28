@@ -84,6 +84,7 @@ export function RecipeSection({
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
   const [draft, setDraft] = useState<DraftRow[]>([]);
+  const [usesNone, setUsesNone] = useState(false);
   const [removed, setRemoved] = useState<{ row: DraftRow; at: number } | null>(null);
   const [showErrors, setShowErrors] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
@@ -118,6 +119,7 @@ export function RecipeSection({
       const saved = draftOf(recipe, items);
       setLoaded({ recipe, items, saved });
       setDraft(saved);
+      setUsesNone(recipe.usesNoIngredients);
       setRemoved(null);
       setShowErrors(false);
       setMessage(null);
@@ -181,6 +183,7 @@ export function RecipeSection({
   const changed =
     loaded !== null &&
     (unconfirmed ||
+      usesNone !== loaded.recipe.usesNoIngredients ||
       draftText(draft, shownIds) !== draftText(loaded.saved, shownIds));
   useEffect(() => onChanged(changed), [changed, onChanged]);
 
@@ -223,12 +226,20 @@ export function RecipeSection({
     shownIds.some((id) => isMissing(cellOf(row, id))),
   ).length;
   const farAhead = isFarAhead(recipe.nextStartsOn);
-  const startOfChanges = `${recipe.number === 0 ? 'This recipe' : 'Changes'} will be used`;
+  const startOfChanges = `${recipe.number === 0 && !usesNone ? 'This recipe' : 'Changes'} will be used`;
 
   function edit(next: DraftRow[]) {
     // What is sent must not change while it is on its way.
     if (saving) return;
     setDraft(next);
+    setRemoved(null);
+    setMessage(null);
+  }
+
+  function changeUsesNone(next: boolean) {
+    if (saving) return;
+    setUsesNone(next);
+    // An undo would bring an ingredient back.
     setRemoved(null);
     setMessage(null);
   }
@@ -378,6 +389,7 @@ export function RecipeSection({
       const { id, number, startsOn } = await saveRecipe(productId, {
         clientGeneratedId: saveId.current(),
         basedOnNumber,
+        usesNoIngredients: usesNone,
         sizes: toSizes(draft, shownIds),
       });
       saveId.renew();
@@ -387,7 +399,13 @@ export function RecipeSection({
           current && {
             ...current,
             saved: inUnitsOf(savedDraft(draft), current.items),
-            recipe: { ...current.recipe, saveId: id, number, startsOn },
+            recipe: {
+              ...current.recipe,
+              saveId: id,
+              number,
+              startsOn,
+              usesNoIngredients: usesNone,
+            },
           },
       );
       setShowErrors(false);
@@ -403,13 +421,19 @@ export function RecipeSection({
         return;
       }
       // Kept for the next try, because this answer can get lost too.
-      const { number, startsOn, saveId: newestId } = newest;
+      const { number, startsOn, saveId: newestId, usesNoIngredients } = newest;
       setLoaded(
         (current) =>
           current && {
             ...current,
             saved: draftOf(newest, current.items),
-            recipe: { ...current.recipe, number, startsOn, saveId: newestId },
+            recipe: {
+              ...current.recipe,
+              number,
+              startsOn,
+              saveId: newestId,
+              usesNoIngredients,
+            },
           },
       );
       await send(number, false);
@@ -447,7 +471,9 @@ export function RecipeSection({
         setMessage({
           tone: 'danger',
           title: 'Not saved. The sizes of this product changed.',
-          text: 'The new sizes are shown now. Check the amounts and save again.',
+          text: usesNone
+            ? 'Save again.'
+            : 'The new sizes are shown now. Check the amounts and save again.',
         });
         return;
       } catch {
@@ -479,7 +505,27 @@ export function RecipeSection({
         {recipe.startsOn && <p>Used from {formatDate(recipe.startsOn)}</p>}
       </div>
 
-      {draft.length === 0 ? (
+      <div className="recipe-none">
+        <label>
+          <input
+            type="checkbox"
+            checked={usesNone}
+            disabled={draft.length > 0}
+            aria-describedby="recipe-none-help"
+            onChange={(event) => changeUsesNone(event.target.checked)}
+          />
+          This product uses no ingredients
+        </label>
+        <p className="recipe-quiet" id="recipe-none-help">
+          {draft.length > 0
+            ? 'Only for a product without ingredients. Remove the ingredients below first.'
+            : 'For example, bread that you buy ready to sell. The stock guide then ignores it.'}
+        </p>
+      </div>
+
+      {usesNone ? (
+        <p>To add ingredients, untick this first.</p>
+      ) : draft.length === 0 ? (
         <div className="recipe-empty">
           <strong>
             {saved.length === 0 ? 'No recipe yet' : 'No ingredients'}
@@ -539,7 +585,7 @@ export function RecipeSection({
           this drink is sold.
         </p>
       )}
-      {newSize && (
+      {newSize && !usesNone && (
         <p className="recipe-quiet">
           {changed
             ? 'Save the recipe, then save the product. After that you can enter the amounts for the new size.'
@@ -565,8 +611,10 @@ export function RecipeSection({
       )}
 
       <div className="recipe-actions">
-        <Button onClick={() => !saving && setDialog('add')}>Add ingredient</Button>
-        <Button onClick={() => !saving && setDialog('copy')}>
+        <Button disabled={usesNone} onClick={() => !saving && setDialog('add')}>
+          Add ingredient
+        </Button>
+        <Button disabled={usesNone} onClick={() => !saving && setDialog('copy')}>
           Copy from another drink
         </Button>
         <div className="recipe-save">
@@ -626,7 +674,9 @@ export function RecipeSection({
         </div>
       )}
       <p className="recipe-quiet">
-        Amounts are for one drink. Cup and lid come from the size settings above.
+        {usesNone
+          ? 'Cups and lids still count. They come from the size settings above.'
+          : 'Amounts are for one drink. Cup and lid come from the size settings above.'}
       </p>
 
       {dialog === 'add' && (

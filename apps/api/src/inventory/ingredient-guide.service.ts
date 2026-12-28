@@ -86,6 +86,8 @@ interface Catalogue {
   inRecipe: Set<string>;
   versionsOf: Map<string, RecipeVersion[]>;
   otherSizesOf: Map<string, RecipeVersion[][]>;
+  /** The names of the products that use no ingredients on this day. */
+  withoutIngredients: Set<string>;
 }
 
 /** The exact amount that the next start goes on with, by count line. */
@@ -253,7 +255,9 @@ export class IngredientGuideService {
       client.inventoryItem.findMany({
         select: { ...ingredientSelect, unit: true, size: true },
       }),
-      client.productVariant.findMany({ select: { id: true, productId: true } }),
+      client.productVariant.findMany({
+        select: { id: true, productId: true, product: { select: { name: true } } },
+      }),
     ]);
     const versionsOf = await this.recipes.versionsOf(
       sizes.map(({ id }) => id),
@@ -297,6 +301,14 @@ export class IngredientGuideService {
         ),
       ),
       versionsOf,
+      withoutIngredients: new Set(
+        sizes
+          .filter(
+            ({ id }) =>
+              recipeOn(versionsOf.get(id) ?? [], date)?.usesNoIngredients,
+          )
+          .map(({ product }) => product.name),
+      ),
       otherSizesOf: new Map(
         sizes.map(({ id, productId }) => [
           id,
@@ -354,7 +366,7 @@ export class IngredientGuideService {
       const changes = startLine && changesOf(startLine, endsAt);
       const line = ingredientLine(item, {
         isInRecipe: catalogue.inRecipe.has(id),
-        start: startLine ? toStart(item, startLine, carried) : null,
+        start: startLine ? toStart(item, startLine, carried, catalogue) : null,
         movements: changes?.movementsOf.get(id) ?? [],
         uses: changes?.usesOf.get(id) ?? [],
         withoutList: changes?.withoutList ?? [],
@@ -486,6 +498,7 @@ function toStart(
   item: GuideItem,
   line: NewestCountedLine,
   carriedOn: CarriedOn,
+  { withoutIngredients }: Catalogue,
 ): GuideStart {
   const carried = carriedOn.get(line.id);
   // 940 g are not 940 ml, and the exact amount belongs to storage in that pack.
@@ -494,7 +507,8 @@ function toStart(
   return {
     ...toAnswers(line),
     accepted: carried && isSameSize ? carried : null,
-    drinks: carried?.drinks ?? [],
+    // Nothing was missing for a product that uses no ingredients.
+    drinks: (carried?.drinks ?? []).filter((name) => !withoutIngredients.has(name)),
   };
 }
 

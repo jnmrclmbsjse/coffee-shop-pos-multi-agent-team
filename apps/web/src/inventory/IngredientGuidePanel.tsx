@@ -8,7 +8,10 @@ import {
 } from '@coffee-shop/shared';
 import { Link } from 'react-router-dom';
 import { Button } from '../ui/Button';
+import { EmptyState } from '../ui/DataTable';
 import { formatDay } from '../ui/format';
+import { Loading, Notice } from '../ui/Notice';
+import { Panel } from '../ui/Panel';
 import { getIngredientGuide } from './api';
 import { amountWords } from './delivery-words';
 import {
@@ -25,10 +28,18 @@ import { StockLevelValue } from './StockLevelValue';
 import { packAmount } from './stock-words';
 import './ingredient-guide.css';
 
+const TITLE = 'Ingredients: expected and counted';
+
 const NO_FIGURES = {
-  NO_DAY: 'The shop was not open on this day.',
-  DAY_OPEN: 'The figures are saved when the day is closed.',
-  BEFORE_GUIDE: 'This day was closed before the app kept these figures.',
+  NO_DAY: { title: 'The shop was not open on this day', text: null },
+  DAY_OPEN: {
+    title: 'No figures yet',
+    text: 'They are saved when the day is closed.',
+  },
+  BEFORE_GUIDE: {
+    title: 'No figures for this day',
+    text: 'It was closed before the app kept them.',
+  },
 };
 
 type Days = IngredientGuideReport['days'];
@@ -81,21 +92,16 @@ export function IngredientGuidePanel({ businessDate }: { businessDate: string })
   // The first render of another day still has the answer for the last one.
   const shown = loaded?.date === businessDate ? loaded : null;
   return (
-    <section className="ingredient-guide" aria-labelledby="ingredient-guide-title">
-      <header>
-        <h2 id="ingredient-guide-title" ref={title} tabIndex={-1}>
-          Ingredients: expected and counted
-        </h2>
-        <p>
-          Expected is what should be left after closing: the last count, plus new
-          stock, minus wastage and what the recipes used. Staff cannot see this.
-        </p>
-      </header>
+    <Panel
+      className="ingredient-guide"
+      headingRef={title}
+      title={TITLE}
+      help="Expected is what should be left after closing: the last count, plus new stock, minus wastage and what the recipes used. Staff cannot see this."
+    >
       {shown === null ? (
-        <p role="status">Loading ingredients…</p>
+        <Loading label="Loading ingredients…" />
       ) : shown.report === null ? (
-        <div className="ingredient-guide-error" role="alert">
-          <p>The ingredients could not be loaded.</p>
+        <Notice tone="danger" title="The ingredients could not be loaded.">
           <Button
             onClick={() => {
               setAttempt((current) => current + 1);
@@ -105,26 +111,33 @@ export function IngredientGuidePanel({ businessDate }: { businessDate: string })
           >
             Try again
           </Button>
-        </div>
+        </Notice>
       ) : (
         <Figures report={shown.report} />
       )}
-    </section>
+    </Panel>
   );
 }
 
 function Figures({ report }: { report: IngredientGuideReport }) {
   if (report.state === 'NOT_SAVED') {
     return (
-      <p className="ingredient-guide-error" role="alert">
-        The figures of this day could not be saved. The closing itself is saved.
-        You do not need to do anything. The next closed day is worked out from the
-        last count.
-      </p>
+      <Notice
+        tone="danger"
+        title="The figures of this day could not be saved."
+      >
+        <p>
+          The closing itself is saved. You do not need to do anything. The next
+          closed day is worked out from the last count.
+        </p>
+      </Notice>
     );
   }
-  if (report.state !== 'SAVED') return <p>{NO_FIGURES[report.state]}</p>;
-  if (report.rows.length === 0) return <p>There are no ingredients yet.</p>;
+  if (report.state !== 'SAVED') {
+    const { title, text } = NO_FIGURES[report.state];
+    return <EmptyState title={title}>{text && <p>{text}</p>}</EmptyState>;
+  }
+  if (report.rows.length === 0) return <EmptyState title="No ingredients yet" />;
 
   const inNoRecipe = report.rows.filter(({ reason }) => reason === 'NOT_IN_RECIPE');
   const rows = report.rows
@@ -132,15 +145,17 @@ function Figures({ report }: { report: IngredientGuideReport }) {
     .sort((one, other) => rank(one, report.days) - rank(other, report.days));
   if (rows.length === 0) {
     return (
-      <p>
-        No recipes yet. Open a drink in <Link to="/catalog/products">Products</Link>{' '}
-        and enter its ingredients. The expected amounts start on the next closed day.
-      </p>
+      <EmptyState title="No recipes yet">
+        <p>
+          Open a drink in <Link to="/catalog/products">Products</Link> and enter its
+          ingredients. The expected amounts start on the next closed day.
+        </p>
+      </EmptyState>
     );
   }
   const shared = sharedWithoutRecipe(rows);
   return (
-    <>
+    <div className="ui-panel-body">
       {shared.length > 0 && (
         <p>
           Expected amounts may be too high, so a shortage may be smaller than shown.
@@ -149,7 +164,7 @@ function Figures({ report }: { report: IngredientGuideReport }) {
       )}
       {/* On a phone the rows are stacked, which would hide the table from
           screen readers without these roles. */}
-      <table role="table" aria-labelledby="ingredient-guide-title">
+      <table role="table" aria-label={TITLE}>
         <thead role="rowgroup">
           <tr role="row">
             {COLUMNS.map((name) => (
@@ -174,7 +189,7 @@ function Figures({ report }: { report: IngredientGuideReport }) {
       {inNoRecipe.length > 0 && (
         <p>In no recipe: {inNoRecipe.map(({ itemName }) => itemName).join(', ')}.</p>
       )}
-    </>
+    </div>
   );
 }
 

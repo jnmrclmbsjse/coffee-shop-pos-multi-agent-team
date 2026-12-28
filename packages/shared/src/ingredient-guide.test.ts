@@ -412,7 +412,12 @@ describe('the ingredients of all sold drinks', () => {
     quantity: 1,
     servings: 1,
     versions: [
-      { number: 1, startsOn: '2026-12-01', lines: [ml('condensed', 35)] },
+      {
+        number: 1,
+        startsOn: '2026-12-01',
+        lines: [ml('condensed', 35)],
+        usesNoIngredients: false,
+      },
     ],
     otherSizes: [],
     ...changes,
@@ -432,6 +437,28 @@ describe('the ingredients of all sold drinks', () => {
     expect(withoutList).toEqual(['Bagel']);
   });
 
+  it('ignores a product that uses no ingredients, from the day that this starts', () => {
+    const bread = sold({
+      productName: 'Bread',
+      versions: [
+        {
+          number: 1,
+          startsOn: '2026-12-27',
+          lines: [],
+          usesNoIngredients: true,
+        },
+      ],
+    });
+    const { usesOf, withoutList } = ingredientsOfDrinks([bread], items);
+    expect(usesOf.size).toBe(0);
+    expect(withoutList).toEqual([]);
+
+    expect(
+      ingredientsOfDrinks([{ ...bread, businessDate: '2026-12-26' }], items)
+        .withoutList,
+    ).toEqual(['Bread']);
+  });
+
   it('knows an ingredient from a size that is switched off', () => {
     const { usesOf } = ingredientsOfDrinks(
       [
@@ -442,6 +469,7 @@ describe('the ingredients of all sold drinks', () => {
                 number: 2,
                 startsOn: '2026-12-10',
                 lines: [ml('condensed', 45), ml('milk', 150)],
+                usesNoIngredients: false,
               },
             ],
           ],

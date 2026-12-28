@@ -47,6 +47,8 @@ export function useRecipeTasks() {
       const flag = FILTERS.find(([value]) => value === filter)?.[2];
       return flag === undefined || Boolean(tasks?.get(productId)?.[flag]);
     },
+    usesNoIngredients: (productId: string) =>
+      Boolean(tasks?.get(productId)?.usesNoIngredients),
   };
 }
 

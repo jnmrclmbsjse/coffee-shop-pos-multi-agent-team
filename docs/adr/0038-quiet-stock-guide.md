@@ -97,16 +97,34 @@ units, so an earlier day cannot be worked out again later.
   day of the last full count.
 - **No number** always has a reason: a missing size, no full count yet, a missing
   amount in a recipe, a changed unit, or an entry in another unit.
-- **May be too high** shows when a product without an ingredient list was sold. It
-  stays while the exact amount goes on, and ends after a new start. Products that
-  every number shares are named once, above the table.
+- **May be too high** shows when a product without an ingredient list was sold, unless
+  it is marked "uses no ingredients". It stays while the exact amount goes on, and
+  ends after a new start. Products that every number shares are named once, above
+  the table.
 - `GET /inventory/ingredient-guide` is for administrators only.
 
-## Open question
+### Products that use no ingredients
 
-May a product say "uses no ingredients", like a croissant? Until the owner decides,
-each sold one makes every expected amount "may be too high". One function decides
-this, `ingredientsOfDrinks` in `packages/shared`.
+The owner decided on 28 December 2026: a product may be marked "uses no
+ingredients", such as bread that is bought ready to sell.
+
+- The mark is part of a recipe save (`recipe_saves.uses_no_ingredients`, default
+  false). So it has a number, a start day and a person, and it is never changed, only
+  followed by a next save. A marked save has no recipe lines; the server refuses them.
+- **It starts like a recipe:** on the next business day that was not opened yet
+  (ADR 0036). When today is already open, today's sales still make the amounts "may
+  be too high" at closing. When today is not open yet, the mark counts from today.
+- **Saved days do not change.** A past day keeps its "may be too high".
+- From the start day, sales of the product change no amount and give no warning. A
+  warning from an earlier day that goes on with an exact amount stops too, because
+  that product took nothing. It is found by product name. After a new name, the old
+  warning ends at the next new start, as before.
+- The mark is for the whole product: also for a size that is off, or that is added
+  later. When the mark is taken away, an old recipe does not come back.
+- An unmarked product without a list keeps the warning. Nobody has to mark anything.
+- It is about ingredients only. Cups and lids come from the size settings, and
+  their check does not read recipes.
+- One function decides this, `ingredientsOfDrinks` in `packages/shared`.
 
 ## Consequences
 
@@ -118,6 +136,8 @@ this, `ingredientsOfDrinks` in `packages/shared`.
   it starts from the level that staff chose.
 - After a return to an older version of the app, its closings say "could not be
   saved". That is true, and the counts are not touched.
+- An older version of the app does not know the mark. It shows a marked product in
+  "No ingredient list" again, and a recipe save there takes the mark away.
 - The levels are rough. A difference below one step can be real, and the 7 days
   show whether it grows.
 - Close Day reads all recipes, and at most a month of sales. With more branches this

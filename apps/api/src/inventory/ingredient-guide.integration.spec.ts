@@ -23,6 +23,7 @@ import {
   Role,
   SaleKind,
   ServiceType,
+  StockCountPhase,
   StockLevel,
   TradingDayStatus,
 } from '@prisma/client';
@@ -132,6 +133,7 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
     regular: Recipe | null,
     large: Recipe | null = regular,
     product = latte,
+    usesNoIngredients = false,
   ) => {
     const items = await prisma.inventoryItem.findMany({
       where: { categoryId: stockCategoryId },
@@ -158,6 +160,7 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
           })),
         startsOn: at(day, '00:00'),
         savedByUserId: users[Role.ADMIN],
+        usesNoIngredients,
         versions: {
           create: [
             { productVariantId: product.regularId, recipe: regular },
@@ -938,6 +941,69 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
         { mayBeTooHigh: true },
       ],
     });
+  });
+
+  it('ignores a product that uses no ingredients, from the day that this starts', async () => {
+    const bread = await addProduct('Bread');
+    const sellBread = (day: number) =>
+      saleAt(at(day, '12:00'), 3, { sizeId: bread.regularId, name: 'Bread' });
+    const sellAndClose = async (day: number) => {
+      const open = await startDay(day);
+      await sellBread(day);
+      await countAt(at(day, '20:00'), 'close', [level(bagId, 'FULL')]);
+      await closeDay(open, at(day, '20:30'));
+      return open;
+    };
+    await fullNight();
+    const before = await sellAndClose(1);
+    const saved = await rowOf(before, bagId);
+    expect(saved.drinks).toEqual(['Bread']);
+
+    await saveRecipe(2, {}, {}, bread, true);
+    const after = await sellAndClose(2);
+
+    // The amount of the night before goes on, but the doubt about bread is over.
+    expect(await rowOf(after, bagId)).toMatchObject({
+      drinks: [],
+      expected: saved.expected,
+      recent: [
+        { mayBeTooHigh: false },
+        { mayBeTooHigh: true },
+        { mayBeTooHigh: false },
+      ],
+    });
+    expect(await rowOf(before, bagId)).toEqual(saved);
+  });
+
+  it('still takes off the cup of a product that uses no ingredients', async () => {
+    const cupId = await addItem({
+      name: 'Cup',
+      unit: 'pcs',
+      countMethod: 'QUANTITY',
+      reconciled: true,
+      baseUnit: null,
+      fullSize: null,
+      packName: null,
+      packSize: null,
+    });
+    const bread = await addProduct('Bread');
+    await prisma.productVariant.update({
+      where: { id: bread.regularId },
+      data: { cupInventoryItemId: cupId },
+    });
+    await saveRecipe(1, {}, {}, bread, true);
+    const day = await startDay(1);
+    await countAt(at(1, '08:00'), 'open', [
+      { inventoryItemId: cupId, quantity: 50, storageQuarters: 0 },
+    ] as SubmitStockCountLineInput[]);
+    await saleAt(at(1, '12:00'), 3, { sizeId: bread.regularId, name: 'Bread' });
+
+    const expected = await new PackagingReconciliationService(prisma).getExpectedAt(
+      day,
+      { phase: StockCountPhase.CLOSE, cutOffAt: at(1, '20:00') },
+      [cupId],
+    );
+    expect(expected.get(cupId)).toBe(47);
   });
 
   it('leaves out cups, and names an item that no recipe uses', async () => {

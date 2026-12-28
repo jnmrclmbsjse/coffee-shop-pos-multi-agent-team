@@ -97,6 +97,7 @@ function toLine(row: LineRow): RecipeLine {
 /** The same text for the same recipe, whatever the order it was sent in. */
 function contentOf(
   productId: string,
+  usesNoIngredients: boolean,
   sizes: { sizeId: string; lines: LineRow[] }[],
 ): string {
   const lines = sizes.flatMap(({ sizeId, lines }) => [
@@ -111,7 +112,24 @@ function contentOf(
       ].join(' '),
     ),
   ]);
-  return [productId, ...lines.sort()].join('\n').toLowerCase();
+  return [productId, usesNoIngredients, ...lines.sort()].join('\n').toLowerCase();
+}
+
+/**
+ * "Uses no ingredients" is about the whole product. So it also holds for a size
+ * that was off at that save, or came later. The next save ends it for them too.
+ * Both lists are newest first.
+ */
+function withMarks(
+  ofSize: RecipeVersion[],
+  ofProduct: Omit<RecipeVersion, 'lines'>[],
+): RecipeVersion[] {
+  const known = new Map(ofSize.map((version) => [version.number, version]));
+  return ofProduct.flatMap((save, index) => {
+    const isMarkOrEnd =
+      save.usesNoIngredients || ofProduct[index + 1]?.usesNoIngredients;
+    return known.get(save.number) ?? (isMarkOrEnd ? { ...save, lines: [] } : []);
+  });
 }
 
 /** The recipes of the drinks (ADR 0036). Saves are only added. */
@@ -144,10 +162,14 @@ export class RecipesService {
 
     return products.map(({ id, name, variants }) => {
       const lists = this.sizesOf(variants, versions).map(({ lines }) => lines ?? []);
+      const usesNoIngredients = variants.some(
+        (size) => versions.get(size.id)?.[0]?.usesNoIngredients,
+      );
       return {
         productId: id,
         productName: name,
-        noList: lists.some((lines) => lines.length === 0),
+        usesNoIngredients,
+        noList: !usesNoIngredients && lists.some((lines) => lines.length === 0),
         amountMissing: lists.flat().some((line) => {
           const item = items.get(line.inventoryItemId)!;
           return (
@@ -188,6 +210,7 @@ export class RecipesService {
       saveId: newest?.id ?? null,
       startsOn: newest ? isoDate(newest.startsOn) : null,
       nextStartsOn,
+      usesNoIngredients: newest?.usesNoIngredients ?? false,
       sizes: this.sizesOf(product.variants, versions),
     };
   }
@@ -216,28 +239,43 @@ export class RecipesService {
     client: Pick<Prisma.TransactionClient, 'productVariant'> = this.prisma,
   ): Promise<Map<string, RecipeVersion[]>> {
     const sizes = await client.productVariant.findMany({
-      where: { id: { in: sizeIds }, recipeVersions: { some: {} } },
+      where: {
+        id: { in: sizeIds },
+        product: { recipeSaves: { some: {} } },
+      },
       select: {
         id: true,
+        product: {
+          select: {
+            recipeSaves: {
+              orderBy: { number: 'desc' },
+              select: { number: true, startsOn: true, usesNoIngredients: true },
+            },
+          },
+        },
         recipeVersions: {
           orderBy: { recipeSave: { number: 'desc' } },
           take: newestOnly ? 1 : undefined,
           select: {
-            recipeSave: { select: { number: true, startsOn: true } },
+            recipeSave: { select: { number: true } },
             lines: { orderBy: [{ inventoryItem: { name: 'asc' } }, { id: 'asc' }] },
           },
         },
       },
     });
     return new Map(
-      sizes.map(({ id, recipeVersions }) => [
-        id,
-        recipeVersions.map(({ recipeSave, lines }) => ({
-          number: recipeSave.number,
-          startsOn: isoDate(recipeSave.startsOn),
+      sizes.flatMap(({ id, product, recipeVersions }) => {
+        const saves = product.recipeSaves.map((save) => ({
+          ...save,
+          startsOn: isoDate(save.startsOn),
+        }));
+        const ofSize = recipeVersions.map(({ recipeSave: { number }, lines }) => ({
+          ...saves.find((save) => save.number === number)!,
           lines: lines.map(toLine),
-        })),
-      ]),
+        }));
+        const versions = withMarks(ofSize, saves);
+        return versions.length > 0 ? [[id, versions] as const] : [];
+      }),
     );
   }
 
@@ -251,7 +289,15 @@ export class RecipesService {
       sizeId,
       lines: lines.map((line) => this.toRow(line)),
     }));
-    const content = contentOf(productId, sizes);
+    const { usesNoIngredients } = input;
+    if (usesNoIngredients && sizes.some(({ lines }) => lines.length > 0)) {
+      throw new BadRequestException({
+        message:
+          'A product that uses no ingredients cannot have a recipe. Remove its ingredients first.',
+        reason: 'USES_NO_INGREDIENTS',
+      });
+    }
+    const content = contentOf(productId, usesNoIngredients, sizes);
 
     const saved = await saveOnce<SavedRow, SavedRow>(
       input.clientGeneratedId,
@@ -264,6 +310,7 @@ export class RecipesService {
         content ===
         contentOf(
           stored.productId,
+          stored.usesNoIngredients,
           stored.versions.map(({ productVariantId, lines }) => ({
             sizeId: productVariantId,
             lines,
@@ -288,6 +335,7 @@ export class RecipesService {
               productId,
               number,
               startsOn: new Date(await this.nextStartDate(tx, now)),
+              usesNoIngredients,
               savedByUserId,
               versions: {
                 create: sizes.map(({ sizeId, lines }) => ({

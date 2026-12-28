@@ -10,6 +10,7 @@ import {
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsInt,
   IsNumber,
@@ -65,6 +66,9 @@ export class SaveRecipeDto implements SaveRecipeInput {
   @IsInt()
   @Min(0)
   basedOnNumber!: number;
+
+  @IsBoolean()
+  usesNoIngredients!: boolean;
 
   @IsArray()
   @ArrayMinSize(1)

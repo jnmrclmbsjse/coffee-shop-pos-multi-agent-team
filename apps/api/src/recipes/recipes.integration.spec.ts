@@ -7,6 +7,7 @@ import {
   ingredientsUsed,
   type ProductRecipe,
   recipeAmount,
+  recipeOn,
   type RecipeIngredient,
   type RecipeTask,
   RecipeUse,
@@ -112,6 +113,7 @@ describeWithDatabase('Drink recipes through the running API', () => {
   ): SaveRecipeInput => ({
     clientGeneratedId: randomUUID(),
     basedOnNumber: 0,
+    usesNoIngredients: false,
     sizes: [
       { sizeId: regularId, lines: regular },
       { sizeId: largeId, lines: large },
@@ -651,6 +653,130 @@ describeWithDatabase('Drink recipes through the running API', () => {
     });
   });
 
+  describe('a product that uses no ingredients', () => {
+    const mark = (changes: Partial<SaveRecipeInput> = {}) =>
+      recipe([], [], { usesNoIngredients: true, ...changes });
+    const versionOn = async (sizeId: string, businessDate: string) =>
+      recipeOn((await recipes.versionsOf([sizeId])).get(sizeId)!, businessDate);
+
+    it('is saved, leaves the list of work, and can be undone', async () => {
+      expect(await read()).toMatchObject({ usesNoIngredients: false });
+
+      const saved = await save(mark());
+      expect(saved).toMatchObject({ status: 201, body: { number: 1 } });
+      expect(await read()).toMatchObject({
+        usesNoIngredients: true,
+        startsOn: saved.body.startsOn,
+      });
+      expect(await taskOf()).toMatchObject({
+        usesNoIngredients: true,
+        noList: false,
+        amountMissing: false,
+        canCopy: false,
+      });
+
+      await save(recipe([], [], { basedOnNumber: 1 }));
+      expect(await read()).toMatchObject({ usesNoIngredients: false, number: 2 });
+      expect(await taskOf()).toMatchObject({
+        usesNoIngredients: false,
+        noList: true,
+      });
+    });
+
+    it('starts on the next business day, so a day with a recipe keeps it', async () => {
+      await addDay('2099-01-01', TradingDayStatus.CLOSED);
+      await save(recipe([ml(condensedId, 35)]));
+      await addDay('2099-01-02', TradingDayStatus.OPEN);
+      await save(mark({ basedOnNumber: 1 }));
+
+      expect(await versionOn(regularId, '2099-01-02')).toMatchObject({
+        usesNoIngredients: false,
+        lines: [{ inventoryItemId: condensedId }],
+      });
+      expect(await versionOn(regularId, '2099-01-03')).toMatchObject({
+        usesNoIngredients: true,
+        lines: [],
+      });
+    });
+
+    it('cannot have ingredients', async () => {
+      const { status, body } = await save(
+        recipe([ml(milkId, 150)], [], { usesNoIngredients: true }),
+      );
+
+      expect(status).toBe(400);
+      expect(body.reason).toBe('USES_NO_INGREDIENTS');
+      expect(await savesOf()).toBe(0);
+    });
+
+    it('is asked on every save, and is part of what a save holds', async () => {
+      const withoutAnswer: Partial<SaveRecipeInput> = mark();
+      delete withoutAnswer.usesNoIngredients;
+      expect((await save(withoutAnswer as SaveRecipeInput)).status).toBe(400);
+
+      const input = mark();
+      const first = await save(input);
+      expect(await save(input)).toEqual(first);
+      expect(await save({ ...input, usesNoIngredients: false })).toMatchObject({
+        status: 409,
+        body: { reason: 'ALREADY_SAVED_DIFFERENTLY' },
+      });
+      expect(await savesOf()).toBe(1);
+    });
+
+    it('holds for a size that comes later, and for one that was off', async () => {
+      await save(recipe([ml(milkId, 150)]));
+      await prisma.productVariant.update({
+        where: { id: largeId },
+        data: { active: false },
+      });
+      await save(
+        mark({ basedOnNumber: 1, sizes: [{ sizeId: regularId, lines: [] }] }),
+      );
+      const { id: newId } = await prisma.productVariant.create({
+        data: { productId, name: 'Small', priceCents: 9000, sortWeight: 9 },
+      });
+      await prisma.productVariant.update({
+        where: { id: largeId },
+        data: { active: true },
+      });
+
+      expect(await taskOf()).toMatchObject({
+        usesNoIngredients: true,
+        noList: false,
+      });
+      expect((await read()).sizes.map(({ lines }) => lines)).toEqual([[], [], []]);
+
+      // The recipe was removed for all sizes, so the old one does not come back.
+      await prisma.productVariant.update({
+        where: { id: largeId },
+        data: { active: false },
+      });
+      await save(
+        recipe([], [], {
+          basedOnNumber: 2,
+          sizes: [regularId, newId].map((sizeId) => ({ sizeId, lines: [] })),
+        }),
+      );
+      const { startsOn } = await read();
+      expect(await versionOn(largeId, startsOn!)).toMatchObject({
+        usesNoIngredients: false,
+        lines: [],
+      });
+    });
+
+    it('is for administrators only', async () => {
+      const answers = await Promise.all(
+        [Role.STAFF, null].map((role) =>
+          send('POST', `/recipes/products/${productId}`, mark(), role),
+        ),
+      );
+
+      expect(answers.map(({ status }) => status)).toEqual([403, 401]);
+      expect(await savesOf()).toBe(0);
+    });
+  });
+
   describe('what is still to do', () => {
     const setActive = (id: string, active: boolean) =>
       prisma.productVariant.update({ where: { id }, data: { active } });
@@ -802,6 +928,7 @@ describeWithDatabase('Drink recipes through the running API', () => {
         save(
           {
             clientGeneratedId: randomUUID(),
+            usesNoIngredients: false,
             basedOnNumber,
             sizes: drink.sizeIds
               .slice(0, count)

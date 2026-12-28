@@ -649,6 +649,8 @@ model RecipeSave {
   // 1 for the first save of the drink. Two owners cannot both save number 4.
   number            Int
   startsOn          DateTime        @map("starts_on") @db.Date
+  // The owner said so. Then no size has a line.
+  usesNoIngredients Boolean         @default(false) @map("uses_no_ingredients")
   savedByUserId     String          @map("saved_by_user_id") @db.Uuid
   savedAt           DateTime        @default(now()) @map("saved_at")
   product           Product         @relation(fields: [productId], references: [id], onDelete: Restrict)

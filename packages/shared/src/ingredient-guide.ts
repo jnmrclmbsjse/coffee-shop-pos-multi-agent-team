@@ -66,6 +66,7 @@ export function ingredientsOfDrinks(
   const withoutList = new Set<string>();
   for (const { productName, versions, otherSizes, ...sold } of drinks) {
     const used = ingredientsUsed(sold, versions, otherSizes, items);
+    if (used.status === 'USES_NO_INGREDIENTS') continue;
     if (used.status === 'NO_INGREDIENT_LIST') {
       withoutList.add(productName);
       continue;
