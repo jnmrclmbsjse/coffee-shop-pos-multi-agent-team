@@ -18,6 +18,7 @@ import {
   PaymentMethod,
   ServiceType,
 } from '@prisma/client';
+import { OptionalRequestId } from '../client-requests/request-id.decorator';
 
 const nullableTrimmedString = ({ value }: { value: unknown }): unknown => {
   if (typeof value !== 'string') return value;
@@ -26,6 +27,9 @@ const nullableTrimmedString = ({ value }: { value: unknown }): unknown => {
 };
 
 export class OrderLineInputDto {
+  @OptionalRequestId()
+  requestId?: string;
+
   @IsUUID()
   productVariantId!: string;
 
@@ -76,6 +80,11 @@ export class CreateOrderDto extends OrderLineInputDto {
 }
 
 export class AddOrderLineDto extends OrderLineInputDto {}
+
+export class OrderLineStepDto {
+  @OptionalRequestId()
+  requestId?: string;
+}
 
 export class UpdateOrderDto {
   @IsOptional()

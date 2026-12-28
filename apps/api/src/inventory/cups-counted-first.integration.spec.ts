@@ -1469,6 +1469,40 @@ describeWithDatabase('Cups are counted first, against Postgres', () => {
       });
     });
 
+    it('saves a reason when the number of packs only looks like no gap', async () => {
+      await startDay(0);
+      await countAt(at(0, '08:00'), 'open', [line(sizedId, 29, 100)]);
+      // Storage is counted in sleeves of 50 while nobody compares this item.
+      await resize({ reconciled: false, storageByPack: true });
+      const closing = await counts.submit(
+        countInput('close', [line(sizedId, 120, 2, { storageByPack: true })]),
+      );
+      await resize({ reconciled: true, storageByPack: false });
+
+      // 127 and 2 sleeves are 227 pieces. Read as pieces they would be 129.
+      const corrected = await counts.submit(
+        countInput(
+          'close',
+          [
+            {
+              inventoryItemId: sizedId,
+              quantity: 127,
+              gapReason: StockGapReason.DELIVERY_NOT_RECORDED,
+            },
+          ],
+          closing.id,
+        ),
+      );
+      expect((await linesOf(corrected.id)).get(sizedId)).toMatchObject({
+        quantity: 127,
+        storageQuarters: 8,
+        storageByPack: true,
+        packSize: 50,
+        expectedQuantity: 129,
+        gapReason: StockGapReason.DELIVERY_NOT_RECORDED,
+      });
+    });
+
     it('never gives staff the expected number in Restock', async () => {
       const cupInRestock = async () => {
         const status = await restock.getStatus();

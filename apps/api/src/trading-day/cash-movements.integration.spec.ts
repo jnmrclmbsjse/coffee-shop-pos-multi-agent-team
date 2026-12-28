@@ -29,7 +29,9 @@ describeWithDatabase('Cash movement capture against Postgres', () => {
   const cashInId = randomUUID();
   const concurrentCashInId = randomUUID();
   const cashOutId = randomUUID();
-  const blankCategoryExpenseId = randomUUID();
+  const wordlessExpenseId = randomUUID();
+  const expenseCategoryId = randomUUID();
+  const expenseCategoryName = `Supplies ${expenseCategoryId.slice(0, 8)}`;
   const categorizedExpenseId = randomUUID();
   const inactiveAttributionId = randomUUID();
   const closedDayMovementId = randomUUID();
@@ -93,6 +95,13 @@ describeWithDatabase('Cash movement capture against Postgres', () => {
         },
       ],
     });
+    await prisma.expenseCategory.create({
+      data: {
+        id: expenseCategoryId,
+        name: expenseCategoryName,
+        sortWeight: 1_000,
+      },
+    });
     await prisma.tradingDay.createMany({
       data: [
         {
@@ -141,11 +150,12 @@ describeWithDatabase('Cash movement capture against Postgres', () => {
     await prisma.staffMember.deleteMany({
       where: { id: { in: [activeStaffId, inactiveStaffId] } },
     });
+    await prisma.expenseCategory.delete({ where: { id: expenseCategoryId } });
     await prisma.location.delete({ where: { id: locationId } });
     await prisma.$disconnect();
   });
 
-  it('records each kind, normalizes category, and rejects inactive staff', async () => {
+  it('records each kind, and rejects inactive staff', async () => {
     await service.recordCashMovement(
       input({
         clientGeneratedId: cashInId,
@@ -165,11 +175,11 @@ describeWithDatabase('Cash movement capture against Postgres', () => {
     );
     await service.recordCashMovement(
       input({
-        clientGeneratedId: blankCategoryExpenseId,
+        clientGeneratedId: wordlessExpenseId,
         kind: SharedCashMovementKind.EXPENSE,
         amountCents: cents(300),
-        description: 'Ice',
-        category: '   ',
+        description: null,
+        expenseCategoryId,
       }),
     );
     await service.recordCashMovement(
@@ -178,7 +188,7 @@ describeWithDatabase('Cash movement capture against Postgres', () => {
         kind: SharedCashMovementKind.EXPENSE,
         amountCents: cents(400),
         description: '  Cleaning supplies  ',
-        category: '  Supplies  ',
+        expenseCategoryId,
         recordedByStaffMemberId: activeStaffId,
       }),
     );
@@ -196,10 +206,10 @@ describeWithDatabase('Cash movement capture against Postgres', () => {
 
     await expect(
       prisma.cashMovement.findUnique({
-        where: { id: blankCategoryExpenseId },
+        where: { id: wordlessExpenseId },
       }),
     ).resolves.toEqual(
-      expect.objectContaining({ category: null, description: 'Ice' }),
+      expect.objectContaining({ expenseCategoryId, description: '' }),
     );
     await expect(
       prisma.cashMovement.findUnique({
@@ -207,7 +217,9 @@ describeWithDatabase('Cash movement capture against Postgres', () => {
       }),
     ).resolves.toEqual(
       expect.objectContaining({
-        category: 'Supplies',
+        category: null,
+        expenseCategoryId,
+        expenseCategoryNameSnapshot: expenseCategoryName,
         description: 'Cleaning supplies',
         recordedByNameSnapshot: 'Original Recorder Name',
       }),
@@ -338,7 +350,7 @@ describeWithDatabase('Cash movement capture against Postgres', () => {
         kind: SharedCashMovementKind.EXPENSE,
         amountCents: cents(600),
         description: 'Corrected as expense',
-        category: 'Supplies',
+        expenseCategoryId,
       }),
     );
 

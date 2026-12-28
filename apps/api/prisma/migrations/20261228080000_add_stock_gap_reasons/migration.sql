@@ -18,12 +18,16 @@ ALTER TABLE "stock_count_lines"
     ADD CONSTRAINT "stock_count_lines_first_total_quantity_check" CHECK (
         "first_total_quantity" IS NULL OR "first_total_quantity" >= 0
     ),
-    -- A reason explains a gap, so there must be one.
+    -- A reason explains a gap, so there must be one. Packs are not pieces, so the
+    -- app alone checks a line with storage in packs.
     ADD CONSTRAINT "stock_count_lines_gap_reason_check" CHECK (
         "gap_reason" IS NULL
         OR (
             "expected_quantity" IS NOT NULL
-            AND "quantity"::BIGINT * 4 + "storage_quarters" <> "expected_quantity"::BIGINT * 4
+            AND (
+                "storage_by_pack" IS TRUE
+                OR "quantity"::BIGINT * 4 + "storage_quarters" <> "expected_quantity"::BIGINT * 4
+            )
         )
     ),
     ADD CONSTRAINT "stock_count_lines_gap_reason_notes_check" CHECK (
