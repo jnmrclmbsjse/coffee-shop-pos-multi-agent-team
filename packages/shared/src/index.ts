@@ -7,6 +7,7 @@ export * from './money.js';
 export * from './recipes.js';
 export * from './refund.js';
 export * from './schedule.js';
+export * from './shop-time.js';
 export * from './stock-guide.js';
 export * from './stock.js';
 export * from './stock-gaps.js';

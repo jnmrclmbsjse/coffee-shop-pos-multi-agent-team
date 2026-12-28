@@ -20,6 +20,7 @@ import {
   TradingDayStatus,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { lateClosingEnds } from '../trading-day/shop-date';
 import { newestCountedLines } from './newest-counted-lines';
 import { linePieces, savedLineSelect } from './saved-count-line';
 
@@ -190,6 +191,24 @@ function happenedAt(
 ): Date {
   if (dayOverAt === null || recordedAt <= dayOverAt) return recordedAt;
   return day?.closingCutOffAt ?? dayOverAt;
+}
+
+/**
+ * A day that is opened again the same evening can still sell a drink after its
+ * closing count. The next morning a sale for it is one that was forgotten.
+ */
+function salesEndAt(
+  { businessDate }: { businessDate: Date },
+  day: DayEnd | undefined,
+): Date | null {
+  const firstClosedAt = day?.firstClosedAt ?? null;
+  const eveningEndsAt = lateClosingEnds(businessDate);
+  return earliest(
+    day?.nextDayOpenedAt ?? null,
+    firstClosedAt && firstClosedAt > eveningEndsAt
+      ? firstClosedAt
+      : firstClosedAt && eveningEndsAt,
+  );
 }
 
 /**
@@ -584,10 +603,8 @@ export class PackagingReconciliationService {
       );
       const saleLinesInWindow = saleLines.filter(({ sale }) => {
         const day = dayEnds.get(sale.tradingDay.businessDate.getTime());
-        // A day that is opened again the same evening can still sell a drink
-        // after its closing count, so only the next day ends it for sales.
         return inWindow(
-          happenedAt(sale.completedAt!, day?.nextDayOpenedAt ?? null, day),
+          happenedAt(sale.completedAt!, salesEndAt(sale.tradingDay, day), day),
         );
       });
       for (const [itemId, change] of this.stockChanges(

@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react';
+import { LATE_CLOSING_ENDS, SHOP_OFFSET_HOURS } from '@coffee-shop/shared';
 import { shopDate } from '../reporting/format';
 import { formatFullDate, formatMoment } from '../ui/format';
 import type { TillBusinessDay } from './StaffWorkspace';
 
 const CLOCK_MS = 60_000;
-const SHOP_OFFSET_HOURS = 8;
-/** Until this hour the day before is still being closed. */
-const LATE_CLOSING_ENDS = 4;
 
 function shopHour(now: Date): number {
   return (now.getUTCHours() + SHOP_OFFSET_HOURS) % 24;

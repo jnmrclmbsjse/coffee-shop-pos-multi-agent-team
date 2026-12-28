@@ -898,6 +898,36 @@ describeWithDatabase('Counter and storage against Postgres', () => {
       });
     });
 
+    it.each([
+      // 1 June 20:00 UTC is 04:00 on 2 June in the shop.
+      ['the same evening, after the count', '19:59', { soldQty: 1, varianceQty: -1 }],
+      ['the next morning, for before the count', '20:01', { soldQty: 2, varianceQty: 0 }],
+    ])('counts a drink entered %s', async (_when, time, figures) => {
+      const first = await startDay(0);
+      await countAt(at(0, '01:00'), 'open', cups(20, 80));
+      await saleAt(at(0, '04:00'), 1);
+      await countAt(at(0, '13:00'), 'close', cups(18, 80));
+      await closeAt(first, at(0, '13:10'));
+
+      await reopen(first);
+      await saleAt(at(0, time), 1);
+      expect(await cupFigures(first)).toMatchObject(figures);
+
+      // The next day starts from the closing count and never counts it twice.
+      const second = await startDay(1);
+      await countAt(at(1, '13:00'), 'close', cups(18, 80));
+      expect((await cupFigures(second)).soldQty).toBe(2 - figures.soldQty);
+    });
+
+    it('keeps the hours of a day that was first closed the next morning', async () => {
+      const first = await startDay(0);
+      await countAt(at(0, '01:00'), 'open', cups(20, 80));
+      await countAt(at(0, '22:00'), 'close', cups(20, 80));
+      await saleAt(at(0, '22:05'), 1);
+      await closeAt(first, at(0, '22:10'));
+      expect(await cupFigures(first)).toMatchObject({ soldQty: 0, varianceQty: 0 });
+    });
+
     it('places a closing count added late before the next day', async () => {
       const first = await startDay(0);
       await countAt(at(0, '08:00'), 'open', cups(20, 100));

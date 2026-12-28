@@ -1,3 +1,5 @@
+import { LATE_CLOSING_ENDS, SHOP_OFFSET_HOURS } from '@coffee-shop/shared';
+
 const SHOP_TIME_ZONE = 'Asia/Manila';
 
 /** How many days back a missed business day can still be opened. */
@@ -35,4 +37,10 @@ export function readableDate(value: string): string {
   })
     .format(new Date(`${value}T00:00:00.000Z`))
     .replace('Sept', 'Sep');
+}
+
+/** From here on, a sale for this business date is entered afterwards. */
+export function lateClosingEnds(businessDate: Date): Date {
+  const hours = 24 + LATE_CLOSING_ENDS - SHOP_OFFSET_HOURS;
+  return new Date(businessDate.getTime() + hours * 3_600_000);
 }
