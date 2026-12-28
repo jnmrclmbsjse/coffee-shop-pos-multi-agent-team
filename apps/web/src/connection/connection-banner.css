@@ -1,25 +1,31 @@
-/* Over the page title or a window's title, where there are no buttons. It takes
-   no room, so nothing moves, and taps go through it. */
+/* Over the page title, between the menu and the page's own buttons. It takes no
+   room, so nothing moves, and taps go through it. */
 .connection-banner {
   position: fixed;
   z-index: var(--z-modal);
   top: var(--space-1);
-  left: 50%;
+  left: 236px;
   width: max-content;
-  max-width: min(420px, calc(100vw - 160px));
-  transform: translateX(-50%);
+  max-width: 312px;
   pointer-events: none;
 }
 
 .connection-banner p {
   margin: 0;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--danger);
   border-radius: var(--radius-sm);
   color: var(--danger);
   background: var(--danger-surface);
   box-shadow: 0 2px 5px var(--scrim);
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.35;
-  text-align: center;
+}
+
+/* The menu is at the bottom here. */
+@media (max-width: 760px) {
+  .connection-banner {
+    left: var(--space-2);
+    max-width: calc(100vw - 2 * var(--space-2));
+  }
 }

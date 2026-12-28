@@ -207,24 +207,10 @@ for (const stopsHalfWay of [false, true]) {
   });
 }
 
-test('a slow save without a save ID is sent once, and the notice lets taps through', async ({ page }) => {
-  await signInAsAdmin(page);
-  await page.goto('/catalog/categories');
-  await expect(page.getByRole('heading', { name: 'Categories', level: 1 })).toBeVisible();
-  const held: Route[] = [];
-  await page.route(`${API}/catalog/categories`, (route) =>
-    route.request().method() === 'POST' ? void held.push(route) : route.continue(),
-  );
-  await page.getByRole('button', { name: 'Create category' }).click();
-  await page.locator('#category-name').fill(`QA Slow ${Date.now()}`);
-  await page.getByRole('button', { name: 'Save category' }).click();
-
-  const notice = page.locator('.connection-banner');
-  await expect(notice).toContainText('Do not save again until it does', AFTER_THE_LIMIT);
-  expect(held).toHaveLength(1);
+async function expectNoButtonCovered(page: Page) {
   for (const size of SIZES) {
     await page.setViewportSize(size);
-    const covered = await notice.evaluate((element) => {
+    const covered = await page.locator('.connection-banner').evaluate((element) => {
       const area = element.getBoundingClientRect();
       return Array.from(document.querySelectorAll<HTMLElement>('button, a, input, select'))
         .filter((control) => {
@@ -241,8 +227,37 @@ test('a slow save without a save ID is sent once, and the notice lets taps throu
     });
     expect(covered, `at ${size.width}px`).toEqual([]);
   }
+}
+
+test('a slow save without a save ID is sent once, and the notice lets taps through', async ({ page }) => {
+  await signInAsAdmin(page);
+  await page.goto('/catalog/categories');
+  await expect(page.getByRole('heading', { name: 'Categories', level: 1 })).toBeVisible();
+  const held: Route[] = [];
+  await page.route(`${API}/catalog/categories`, (route) =>
+    route.request().method() === 'POST' ? void held.push(route) : route.continue(),
+  );
+  await page.getByRole('button', { name: 'Create category' }).click();
+  await page.locator('#category-name').fill(`QA Slow ${Date.now()}`);
+  await page.getByRole('button', { name: 'Save category' }).click();
+
+  const notice = page.locator('.connection-banner');
+  await expect(notice).toContainText('Do not save again until it does', AFTER_THE_LIMIT);
+  expect(held).toHaveLength(1);
+  await expectNoButtonCovered(page);
   await held[0]!.continue();
   await expect(notice).toBeEmpty({ timeout: 10_000 });
+});
+
+test('the notice covers no button beside the page title', async ({ page }) => {
+  await signInAsAdmin(page);
+  await page.goto('/schedule');
+  await page.route(`${API}/schedule/**`, (route) =>
+    route.request().method() === 'GET' ? route.continue() : undefined,
+  );
+  await page.getByRole('button', { name: 'Save week' }).click();
+  await expect(page.locator('.connection-banner')).toContainText('Still saving', AFTER_THE_LIMIT);
+  await expectNoButtonCovered(page);
 });
 
 test('a page that breaks keeps the menu', async ({ page }) => {
