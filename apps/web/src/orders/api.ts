@@ -34,6 +34,11 @@ export class OrderCaptureApiError extends Error {
   }
 }
 
+/** The change may be stored: the server gave no clear answer. */
+export function gotNoAnswer(error: unknown): boolean {
+  return !(error instanceof OrderCaptureApiError) || error.status >= 500;
+}
+
 async function request<T>(path: string): Promise<T> {
   const response = await sessionFetch(path, {
     headers: { 'Content-Type': 'application/json' },
@@ -63,14 +68,19 @@ async function captureRequest<T>(
   path: string,
   init?: RequestInit,
   emptyResponse?: T,
+  options?: { isRepeatSafe?: boolean },
 ): Promise<T> {
-  const response = await sessionFetch(path, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...init?.headers,
+  const response = await sessionFetch(
+    path,
+    {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...init?.headers,
+      },
     },
-  });
+    options,
+  );
 
   if (!response.ok) {
     let messages = ['The order change could not be saved. Try again.'];
@@ -149,10 +159,12 @@ export function updateOrder(
   clientGeneratedId: string,
   input: UpdateOrderInput,
 ): Promise<Order> {
-  return captureRequest(`/orders/${encodeURIComponent(clientGeneratedId)}`, {
-    method: 'PATCH',
-    body: JSON.stringify(input),
-  });
+  return captureRequest<Order>(
+    `/orders/${encodeURIComponent(clientGeneratedId)}`,
+    { method: 'PATCH', body: JSON.stringify(input) },
+    undefined,
+    { isRepeatSafe: true },
+  );
 }
 
 export function addOrderLine(
@@ -173,9 +185,11 @@ export function updateOrderLine(
   lineId: string,
   input: UpdateOrderLineInput,
 ): Promise<Order> {
-  return captureRequest(
+  return captureRequest<Order>(
     `/orders/${encodeURIComponent(clientGeneratedId)}/lines/${encodeURIComponent(lineId)}`,
     { method: 'PATCH', body: JSON.stringify(input) },
+    undefined,
+    { isRepeatSafe: true },
   );
 }
 
@@ -210,6 +224,7 @@ export function removeOrderLine(
     `/orders/${encodeURIComponent(clientGeneratedId)}/lines/${encodeURIComponent(lineId)}`,
     { method: 'DELETE' },
     null,
+    { isRepeatSafe: true },
   );
 }
 
@@ -236,8 +251,10 @@ export function voidOrder(
 export function settleOrderChange(
   clientGeneratedId: string,
 ): Promise<Order> {
-  return captureRequest(
+  return captureRequest<Order>(
     `/orders/${encodeURIComponent(clientGeneratedId)}/change-settlement`,
     { method: 'POST' },
+    undefined,
+    { isRepeatSafe: true },
   );
 }

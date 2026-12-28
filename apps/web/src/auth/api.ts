@@ -3,10 +3,10 @@ import type {
   LoginRequest,
   LoginResponse,
   StaffAuthenticatedUser,
-  StaffLoginResponse,
   StaffPasswordLoginRequest,
   StaffPinLoginRequest,
 } from '@coffee-shop/shared';
+import { NoAnswerError } from '../connection/fetch-answer';
 import { sessionFetch } from './session-fetch';
 
 export class AuthenticationError extends Error {
@@ -25,7 +25,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       'Content-Type': 'application/json',
       ...init?.headers,
     },
-  }, { handleUnauthorized: false });
+  }, { handleUnauthorized: false, isRepeatSafe: true });
 
   if (!response.ok) {
     let retryAfterSeconds: number | null = null;
@@ -51,21 +51,61 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-export function logout(): Promise<void> {
-  return request('/auth/logout', { method: 'POST' });
+const UNSEEN_SIGN_IN_KEY = 'ucm.auth.unseen-sign-in.v1';
+
+function setUnseenSignIn(isUnseen: boolean): void {
+  try {
+    if (isUnseen) window.localStorage.setItem(UNSEEN_SIGN_IN_KEY, '1');
+    else window.localStorage.removeItem(UNSEEN_SIGN_IN_KEY);
+  } catch {
+    // Without storage, the next sign-in still replaces this one.
+  }
 }
 
-export async function login(
-  credentials: LoginRequest,
-): Promise<AuthenticatedUser> {
-  const response = await request<LoginResponse>('/auth/login', {
-    method: 'POST',
-    body: JSON.stringify(credentials),
-  });
-  return response.user;
+function hasUnseenSignIn(): boolean {
+  try {
+    return window.localStorage.getItem(UNSEEN_SIGN_IN_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The browser keeps the session as soon as a reply starts. When the rest does
+ * not come, the page says that the sign-in failed, so that session must not open
+ * the till later. `readSession` ends it.
+ */
+async function signIn<User>(path: string, credentials: object): Promise<User> {
+  try {
+    const { user } = await request<{ user: User }>(path, {
+      method: 'POST',
+      body: JSON.stringify(credentials),
+    });
+    setUnseenSignIn(false);
+    return user;
+  } catch (error) {
+    const brokeOff =
+      error instanceof SyntaxError ||
+      (error instanceof NoAnswerError && error.wasAccepted);
+    if (brokeOff) setUnseenSignIn(true);
+    throw error;
+  }
+}
+
+export async function logout(): Promise<void> {
+  await request('/auth/logout', { method: 'POST' });
+  setUnseenSignIn(false);
+}
+
+export function login(credentials: LoginRequest): Promise<AuthenticatedUser> {
+  return signIn('/auth/login', credentials);
 }
 
 export async function readSession(): Promise<AuthenticatedUser | null> {
+  if (hasUnseenSignIn()) {
+    await logout();
+    return null;
+  }
   try {
     const response = await request<LoginResponse>('/auth/session');
     return response.user;
@@ -77,22 +117,14 @@ export async function readSession(): Promise<AuthenticatedUser | null> {
   }
 }
 
-export async function staffPasswordLogin(
+export function staffPasswordLogin(
   credentials: StaffPasswordLoginRequest,
 ): Promise<StaffAuthenticatedUser> {
-  const response = await request<StaffLoginResponse>('/auth/staff/login', {
-    method: 'POST',
-    body: JSON.stringify(credentials),
-  });
-  return response.user;
+  return signIn('/auth/staff/login', credentials);
 }
 
-export async function staffPinLogin(
+export function staffPinLogin(
   credentials: StaffPinLoginRequest,
 ): Promise<StaffAuthenticatedUser> {
-  const response = await request<StaffLoginResponse>('/auth/staff/pin', {
-    method: 'POST',
-    body: JSON.stringify(credentials),
-  });
-  return response.user;
+  return signIn('/auth/staff/pin', credentials);
 }
