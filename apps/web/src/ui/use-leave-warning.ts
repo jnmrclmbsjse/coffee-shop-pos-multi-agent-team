@@ -16,10 +16,20 @@ interface Guard {
   message: string;
   /** Path and search: one page can hold several addresses, as the Journal does. */
   address: string;
+  /** Another address of the same page does not lose anything. */
+  isOtherTabSafe: boolean;
   index: number | undefined;
 }
 
-const currentAddress = () => window.location.pathname + window.location.search;
+const addressOf = ({ pathname, search }: Pick<Location, 'pathname' | 'search'>) =>
+  pathname + search;
+
+function staysAt(guard: Guard, next: Pick<Location, 'pathname' | 'search'>) {
+  return (
+    addressOf(next) === guard.address ||
+    (guard.isOtherTabSafe && next.pathname === guard.address.split('?')[0])
+  );
+}
 
 /** Newest last: a window over the page asks in place of the page. */
 const guards: Guard[] = [];
@@ -34,8 +44,7 @@ window.addEventListener('popstate', (event) => {
     return;
   }
   const guard = guards.at(-1);
-  if (!guard || currentAddress() === guard.address || confirmLeave())
-    return;
+  if (!guard || staysAt(guard, window.location) || confirmLeave()) return;
   event.stopImmediatePropagation();
   returning = true;
   // The address has already moved, so step back to the page.
@@ -71,15 +80,19 @@ export function useUnloadWarning(active: boolean) {
  * `BrowserRouter`. So this stops the click or the history step before the
  * router sees it.
  */
-export function useLeaveWarning(active: boolean, message: string) {
+export function useLeaveWarning(
+  active: boolean,
+  message: string,
+  { isOtherTabSafe = false } = {},
+) {
   useUnloadWarning(active);
   // A layout effect, so no tap can come between the drawing and the clean-up.
   useLayoutEffect(() => {
     if (!active) return;
-    const page = window.location.pathname;
     const guard = {
       message,
-      address: currentAddress(),
+      address: addressOf(window.location),
+      isOtherTabSafe,
       index: historyIndex(),
     };
     guards.push(guard);
@@ -101,7 +114,8 @@ export function useLeaveWarning(active: boolean, message: string) {
         (link.target && link.target !== '_self') ||
         link.origin !== window.location.origin ||
         // The menu link to this page drops the tab or ledger in the address.
-        (link.pathname === page && link.search === window.location.search)
+        (link.pathname === window.location.pathname &&
+          (isOtherTabSafe || link.search === window.location.search))
       )
         return;
       if (confirmLeave()) return;
@@ -114,5 +128,5 @@ export function useLeaveWarning(active: boolean, message: string) {
       guards.splice(guards.indexOf(guard), 1);
       document.removeEventListener('click', onClick, true);
     };
-  }, [active, message]);
+  }, [active, isOtherTabSafe, message]);
 }

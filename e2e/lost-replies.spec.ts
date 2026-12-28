@@ -131,6 +131,24 @@ for (const pay of PAY) {
       page.getByRole('row').filter({ hasText: person.displayName }),
     ).toHaveCount(1);
   });
+
+  test(`a ${pay.what} without an answer is still named after a reload`, async ({ page }) => {
+    await page.goto('/dashboard');
+    await page.goto(`/compensation${pay.tab}`);
+    await loseNextReply(page, 'POST', pay.path);
+    await page.getByRole('button', { name: pay.add }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel(/Staff member/).selectOption(person.id);
+    await pay.fill(page);
+    await dialog.getByRole('button', { name: pay.save }).click();
+    await expect(dialog.getByRole('alert')).toContainText('could not confirm');
+
+    await page.reload();
+    const reminder = page.getByRole('alert').filter({ hasText: `${pay.what} for ` });
+    await expect(reminder).toContainText(`for ${adminDate(EARLIER)}. Check that date.`);
+    await reminder.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(reminder).toHaveCount(0);
+  });
 }
 
 test('a new stock item whose par setting has no answer is stored once', async ({ page }) => {

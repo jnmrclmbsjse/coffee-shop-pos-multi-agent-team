@@ -8,9 +8,9 @@ import {
   type StaffMember,
   type UnconfirmedDrawerSalary,
 } from '@coffee-shop/shared';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Link, MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CompensationPage,
@@ -2348,6 +2348,44 @@ describe('CompensationPage', () => {
     });
   });
 
+  describe('Back to another page while a save runs', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      window.history.pushState({}, '', '/');
+    });
+
+    it.each([
+      ['a daily record', '', "Edit Mara Santos's 2026-08-14 record", 'Save changes', () => api.update, 'saved'],
+      ['an adjustment', '?tab=adjustments', 'Edit Transportation allowance for Mara Santos', 'Save changes', () => api.adjustUpdate, 'saved'],
+      ['a deleted record', '', "Delete Mara Santos's 2026-08-14 record", 'Delete record', () => api.remove, 'deleted'],
+      ['a deleted adjustment', '?tab=adjustments', 'Delete Transportation allowance for Mara Santos', 'Delete permanently', () => api.adjustRemove, 'deleted'],
+    ])('Leaving_During_%s_AsksAndStays', async (_what, tab, start, send, call, done) => {
+      const confirm = vi.fn().mockReturnValue(false);
+      vi.stubGlobal('confirm', confirm);
+      call().mockReturnValue(new Promise(() => undefined));
+      window.history.pushState({ idx: 0 }, '', '/dashboard');
+      window.history.pushState({ idx: 1 }, '', `/compensation${tab}`);
+      api.list.mockResolvedValue([entry]);
+      api.adjustList.mockResolvedValue([adjustment]);
+      api.listStaff.mockResolvedValue(staff);
+      render(
+        <BrowserRouter>
+          <CompensationPage />
+        </BrowserRouter>,
+      );
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: start }));
+      await user.click(screen.getByRole('button', { name: send }));
+      expect(call()).toHaveBeenCalledTimes(1);
+
+      act(() => window.history.back());
+      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      expect(confirm.mock.calls[0]![0]).toContain(`still being ${done}`);
+      await waitFor(() => expect(window.location.pathname).toBe('/compensation'));
+      expect(document.querySelector('.ui-dialog')).toBeInTheDocument();
+    });
+  });
+
   describe('a new entry whose answer is lost', () => {
     const lost = new TypeError('Failed to fetch');
     const refused = (reason: string, words: string) =>
@@ -2424,7 +2462,7 @@ describe('CompensationPage', () => {
         .create()
         .mock.calls.map(([input]) => input.clientGeneratedId as string);
 
-    it.each(FORMS)('Repeat_OfA_$what_IsTheSameSave', async (form) => {
+    it.each(FORMS)('Repeat_Of_IsTheSameSave ($what)', async (form) => {
       form.create().mockRejectedValueOnce(lost).mockResolvedValue(form.saved);
       const { dialog, save } = await fillAndSave(form);
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(
@@ -2442,7 +2480,7 @@ describe('CompensationPage', () => {
       expect(form.create().mock.calls[1]).toEqual(form.create().mock.calls[0]);
     });
 
-    it.each(FORMS)('Repeat_OfA_$what_OnAnotherDay_NamesBothDays', async (form) => {
+    it.each(FORMS)('Repeat_Of_OnAnotherDay_NamesBothDays ($what)', async (form) => {
       form.create().mockRejectedValue(lost);
       const { dialog, save } = await fillAndSave(form);
       await within(dialog).findByRole('alert');
@@ -2456,7 +2494,7 @@ describe('CompensationPage', () => {
       expect(new Set(idsOf(form)).size).toBe(1);
     });
 
-    it.each(FORMS)('Repeat_OfA_$what_WithOtherValues_SaysTheFirstWasSaved', async (form) => {
+    it.each(FORMS)('Repeat_Of_WithOtherValues_SaysTheFirstWasSaved ($what)', async (form) => {
       form
         .create()
         .mockRejectedValueOnce(lost)
@@ -2477,7 +2515,7 @@ describe('CompensationPage', () => {
       expect(form.list().mock.calls.length).toBeGreaterThan(listed);
     });
 
-    it.each(FORMS)('Repeat_OfA_$what_RemovedSince_SaysTheWordsOfTheServer', async (form) => {
+    it.each(FORMS)('Repeat_Of_RemovedSince_SaysTheWordsOfTheServer ($what)', async (form) => {
       const words = 'This entry was already saved, and it was removed since.';
       form
         .create()
@@ -2492,7 +2530,64 @@ describe('CompensationPage', () => {
       );
     });
 
-    it.each(FORMS)('Refused_$what_IsAnotherSaveNextTime', async (form) => {
+    const reminderOf = (what: string, days = '5 Aug 2026') =>
+      `We could not confirm a${what === 'adjustment' ? 'n' : ''} ${what} for ${days}.`;
+
+    it.each(FORMS)('Doubt_StaysAfterTheWindowAndAReload ($what)', async (form) => {
+      form.create().mockRejectedValue(lost);
+      const { user, dialog } = await fillAndSave(form);
+      await within(dialog).findByRole('alert');
+      // The window says it itself.
+      expect(screen.queryByText(new RegExp(reminderOf(form.what)))).toBeNull();
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        `${reminderOf(form.what)} Check that date.`,
+      );
+
+      cleanup();
+      renderPage();
+      expect(await screen.findByRole('alert')).toHaveTextContent(reminderOf(form.what));
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByText(new RegExp(reminderOf(form.what)))).toBeNull();
+      cleanup();
+      renderPage();
+      expect(screen.queryByText(new RegExp(reminderOf(form.what)))).toBeNull();
+    });
+
+    it.each(FORMS)('Doubt_EndsWhenItIsSaved ($what)', async (form) => {
+      form.create().mockRejectedValueOnce(lost).mockResolvedValue(form.saved);
+      const { dialog, save } = await fillAndSave(form);
+      await within(dialog).findByRole('alert');
+      await save();
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      expect(screen.queryByText(/We could not confirm/)).toBeNull();
+    });
+
+    it.each(FORMS)('Refusal_AfterADoubt_KeepsBothDays ($what)', async (form) => {
+      form
+        .create()
+        .mockRejectedValueOnce(lost)
+        .mockRejectedValue(new CompensationApiError(422, ['Not allowed.']));
+      const { user, dialog, save } = await fillAndSave(form);
+      await within(dialog).findByRole('alert');
+      await setDay(dialog, form, '2026-08-06');
+      await save();
+      await within(dialog).findByText(/Not allowed/);
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        `${reminderOf(form.what, '5 Aug 2026 or 6 Aug 2026')} Check those dates.`,
+      );
+    });
+
+    it.each(FORMS)('Refused_LeavesNoReminder ($what)', async (form) => {
+      form.create().mockRejectedValue(new CompensationApiError(422, ['Not allowed.']));
+      const { user, dialog } = await fillAndSave(form);
+      await within(dialog).findByText(/Not allowed/);
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByText(/We could not confirm/)).toBeNull();
+    });
+
+    it.each(FORMS)('Refused_IsAnotherSaveNextTime ($what)', async (form) => {
       form
         .create()
         .mockRejectedValue(new CompensationApiError(422, ['Not allowed.']));

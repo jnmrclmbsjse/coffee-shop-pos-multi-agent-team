@@ -23,7 +23,7 @@ import { Field } from '../ui/Field';
 import { formatDate, formatMoney } from '../ui/format';
 import { Notice } from '../ui/Notice';
 import { useMounted } from '../ui/use-mounted';
-import { useUnloadWarning } from '../ui/use-leave-warning';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import {
   CompensationApiError,
   createCompensationEntry,
@@ -38,6 +38,7 @@ import {
   formatCommissionRate,
 } from './money';
 import { StaffOptions } from './StaffOptions';
+import { usePaySaveReminder } from './pay-reminders';
 import { useDaySave } from './use-day-save';
 
 /** What a save or delete ended with after its window was closed by Back. */
@@ -197,8 +198,9 @@ export function EntryDialog({
     string | null
   >(null);
   const [saving, setSaving] = useState(false);
-  // Back is safe: the page then says how the save ended.
-  useUnloadWarning(saving);
+  // Another tab is safe: the page then says how the save ended.
+  useLeaveWarning(saving, SAVING_WARNING, { isOtherTabSafe: true });
+  const reminder = usePaySaveReminder('daily record');
   const daySave = useDaySave();
   const staffRef = useRef<HTMLSelectElement>(null);
   const salaryRef = useRef<HTMLInputElement>(null);
@@ -529,6 +531,7 @@ export function EntryDialog({
       const loadAllowanceResult = draft.includeLoadAllowance
         ? adjustmentAmountToCents(draft.loadAllowanceAmount)
         : undefined;
+      reminder.started([draft.workDate]);
       const saved = draft.id
         ? await updateCompensationEntry(draft.id, amounts)
         : await createCompensationEntry({
@@ -545,9 +548,11 @@ export function EntryDialog({
           ? ` A ${formatMoney(loadAllowanceResult.cents)} load allowance was also recorded.`
           : '';
       const message = `${saved.staffMemberDisplayName}'s ${formatDate(saved.workDate)} record was ${draft.id ? 'updated' : 'added'}. Daily total: ${formatMoney(saved.dailyTotalCents)}.${allowanceNotice}`;
+      reminder.ended();
       if (mounted.current) onSaved(saved, message);
       else onLate({ tone: 'success', title: 'Daily record saved', message });
     } catch (error) {
+      reminder.ended(error);
       setSaving(false);
       const conflictText =
         error instanceof CompensationApiError &&

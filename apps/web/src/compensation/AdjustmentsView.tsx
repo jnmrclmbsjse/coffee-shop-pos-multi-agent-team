@@ -12,6 +12,7 @@ import { DataTable, EmptyState } from '../ui/DataTable';
 import { ResultCount } from '../ui/FilterBar';
 import { formatDate, formatDateRange, formatMoney } from '../ui/format';
 import { Notice } from '../ui/Notice';
+import { DELETING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import { Panel } from '../ui/Panel';
 import { useMounted } from '../ui/use-mounted';
 import { AdjustmentDialog, savedAdjustmentText } from './AdjustmentDialog';
@@ -98,6 +99,7 @@ export function AdjustmentsView({
     useState<StaffCompensationAdjustment | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  useLeaveWarning(deleting, DELETING_WARNING, { isOtherTabSafe: true });
   const { staffMemberId, from, to } = filter;
   const datesRefused = Boolean(filterDateError(filter));
 

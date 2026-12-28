@@ -19,7 +19,7 @@ import { Field } from '../ui/Field';
 import { formatDate } from '../ui/format';
 import { Notice } from '../ui/Notice';
 import { useMounted } from '../ui/use-mounted';
-import { useUnloadWarning } from '../ui/use-leave-warning';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import {
   CompensationApiError,
   createCompensationAdjustment,
@@ -29,6 +29,7 @@ import { adjustmentDescriptionPresets, adjustmentKindLabel } from './domain';
 import type { LateResult } from './EntryDialog';
 import { adjustmentAmountToCents, amountForInput } from './money';
 import { StaffOptions } from './StaffOptions';
+import { usePaySaveReminder } from './pay-reminders';
 import { useDaySave } from './use-day-save';
 
 interface AdjustmentDraft {
@@ -132,8 +133,9 @@ export function AdjustmentDialog({
   const [errors, setErrors] = useState<DraftErrors>({});
   const [modalError, setModalError] = useState<SaveFailure | null>(null);
   const [saving, setSaving] = useState(false);
-  // Back is safe: the page then says how the save ended.
-  useUnloadWarning(saving);
+  // Another tab is safe: the page then says how the save ended.
+  useLeaveWarning(saving, SAVING_WARNING, { isOtherTabSafe: true });
+  const reminder = usePaySaveReminder('adjustment');
   const daySave = useDaySave();
   const staffRef = useRef<HTMLSelectElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
@@ -194,6 +196,10 @@ export function AdjustmentDialog({
         amountCents: amountResult.cents!,
         description: draft.description.trim(),
       };
+      reminder.started([
+        ...(adjustment ? [adjustment.effectiveDate] : []),
+        draft.effectiveDate,
+      ]);
       const saved = draft.id
         ? await updateCompensationAdjustment(draft.id, editable)
         : await createCompensationAdjustment({
@@ -202,6 +208,7 @@ export function AdjustmentDialog({
             kind: draft.kind,
             ...editable,
           });
+      reminder.ended();
       if (mounted.current) onSaved(saved);
       else {
         onLate({
@@ -211,6 +218,7 @@ export function AdjustmentDialog({
         });
       }
     } catch (error) {
+      reminder.ended(error);
       setSaving(false);
       if (
         mounted.current &&

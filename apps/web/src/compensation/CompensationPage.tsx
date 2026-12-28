@@ -24,6 +24,7 @@ import { Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Tabs, useTab } from '../ui/Tabs';
+import { DELETING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import { useAddressOpened } from '../ui/use-address-opened';
 import { AdjustmentsView } from './AdjustmentsView';
 import { deleteCompensationEntry, listCompensationEntries } from './api';
@@ -34,6 +35,7 @@ import {
 } from './CompensationFilters';
 import { cutoffContaining, type CompensationDateRange } from './domain';
 import { EntryDialog, type LateResult } from './EntryDialog';
+import { PayReminders } from './PayReminders';
 import { PayslipView } from './PayslipView';
 import './compensation.css';
 
@@ -101,6 +103,7 @@ export function CompensationPage() {
     useState<StaffCompensationEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  useLeaveWarning(deleting, DELETING_WARNING, { isOtherTabSafe: true });
   const deleteTargetRef = useRef(deleteTarget);
   deleteTargetRef.current = deleteTarget;
   /** The answer to a save whose window Back had closed. Shows on every tab. */
@@ -323,6 +326,8 @@ export function CompensationPage() {
         onEntriesChange={setDrawerEntries}
         pageHeadingRef={pageHeadingRef}
       />
+      {/* The late answer of a closed window says more. */}
+      {late?.tone !== 'danger' && <PayReminders />}
       {late && (
         <Notice tone={late.tone} title={late.title}>
           <p>{late.message}</p>
