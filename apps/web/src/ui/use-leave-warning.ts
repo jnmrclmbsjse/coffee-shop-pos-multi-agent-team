@@ -40,9 +40,25 @@ window.addEventListener('popstate', (event) => {
   window.history.go((guard.index ?? 1) - (historyIndex() ?? 0));
 });
 
-/** For a button that leaves the page, such as Sign out. */
-export function confirmLeave(): boolean {
-  return !guard || window.confirm(guard.message);
+/**
+ * For a button that leaves the page, such as Sign out. It asks once: `first`,
+ * or else the page's own question.
+ */
+export function confirmLeave(first: string | null = null): boolean {
+  const question = first ?? guard?.message ?? null;
+  return question === null || window.confirm(question);
+}
+
+/** Asks before the tab is closed or reloaded, and not before another page. */
+export function useUnloadWarning(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    function onUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+    }
+    window.addEventListener('beforeunload', onUnload);
+    return () => window.removeEventListener('beforeunload', onUnload);
+  }, [active]);
 }
 
 /**
@@ -54,14 +70,12 @@ export function confirmLeave(): boolean {
  * router sees it.
  */
 export function useLeaveWarning(active: boolean, message: string) {
+  useUnloadWarning(active);
   useEffect(() => {
     if (!active) return;
     const page = window.location.pathname;
     guard = { message, address: currentAddress(), index: historyIndex() };
 
-    function onUnload(event: BeforeUnloadEvent) {
-      event.preventDefault();
-    }
     function onClick(event: MouseEvent) {
       if (
         event.button !== 0 ||
@@ -86,11 +100,9 @@ export function useLeaveWarning(active: boolean, message: string) {
       event.stopPropagation();
     }
 
-    window.addEventListener('beforeunload', onUnload);
     document.addEventListener('click', onClick, true);
     return () => {
       guard = null;
-      window.removeEventListener('beforeunload', onUnload);
       document.removeEventListener('click', onClick, true);
     };
   }, [active, message]);

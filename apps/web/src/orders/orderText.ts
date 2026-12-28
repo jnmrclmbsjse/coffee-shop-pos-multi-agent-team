@@ -26,6 +26,10 @@ export function lineName(line: LineItem): string {
   return `${line.productNameSnapshot}, ${line.variantNameSnapshot}`;
 }
 
+export function lineSummary(line: LineItem): string {
+  return `${line.quantity} × ${lineName(line)}`;
+}
+
 export function itemCount(order: Order): string {
   const count = order.lines.reduce((total, line) => total + line.quantity, 0);
   return `${count} item${count === 1 ? '' : 's'}`;

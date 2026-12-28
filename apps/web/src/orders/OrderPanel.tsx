@@ -54,8 +54,7 @@ function useIsSlow(isWaiting: boolean): boolean {
 export function OrderPanel({
   order,
   isVoid,
-  dayIsClosed,
-  isChecking,
+  changesAreBlocked,
   busy,
   isAdding,
   headingRef,
@@ -76,10 +75,8 @@ export function OrderPanel({
 }: {
   order: Order | null;
   isVoid: boolean;
-  /** The order can then be parked, but not changed or charged. */
-  dayIsClosed: boolean;
-  /** The answer replaces the order, so nothing can change until it is here. */
-  isChecking: boolean;
+  /** The day is closed, a payment is checked, or a save has no answer. */
+  changesAreBlocked: boolean;
   busy: boolean;
   /** The first item is still being saved. */
   isAdding: boolean;
@@ -100,7 +97,7 @@ export function OrderPanel({
   onStartNew: () => void;
 }) {
   const completed = order?.status === OrderStatus.COMPLETED;
-  const locked = completed || dayIsClosed || isChecking;
+  const locked = completed || changesAreBlocked;
   const lines = order?.lines ?? [];
   const linesRef = useShowChangedLine(order);
   const addingIsSlow = useIsSlow(isAdding);
@@ -234,7 +231,7 @@ export function OrderPanel({
               large
               kind="primary"
               busy={busy}
-              disabled={lines.length === 0 || dayIsClosed}
+              disabled={lines.length === 0 || changesAreBlocked}
               onClick={onCharge}
             >
               Charge {formatMoney(order?.totalCents ?? 0)}

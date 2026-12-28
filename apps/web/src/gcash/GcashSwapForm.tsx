@@ -4,6 +4,7 @@ import {
   CashMovementPurpose,
   cents,
   type CashMovement,
+  type CreateCashMovementInput,
   type InventoryStaffOption,
 } from '@coffee-shop/shared';
 import {
@@ -12,22 +13,28 @@ import {
 } from '../auth/signed-in-staff';
 import { formatCentsAsPesosInput, parsePesosToCents } from '../catalog/money';
 import {
-  UNCONFIRMED,
+  FIRST_TRY_SAVED,
+  UNCONFIRMED_REFUSED,
   UNCONFIRMED_SIGN_IN,
   focusOn,
   focusOnForm,
+  hasSameValues,
+  isRefusal,
   type Outcome,
 } from '../expenses/ExpenseEntryForm';
-import {
-  ExpensesApiError,
-  saveExpense as saveCashMovement,
-} from '../expenses/api';
+import { saveExpense as saveCashMovement } from '../expenses/api';
 import {
   AMOUNT_ERROR,
   SIGN_IN_AGAIN,
   isSavableAmount,
 } from '../expenses/expense-text';
-import { useSaveId } from '../inventory/saving';
+import {
+  NOT_CONFIRMED_ID,
+  bringIntoView,
+  notConfirmedMessage,
+  useSaveId,
+  type EntryLookup,
+} from '../saving/save-id';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
 import { MoneyInput } from '../ui/MoneyInput';
@@ -120,10 +127,17 @@ interface GcashSwapFormProps {
   correcting?: CashMovement;
   /** The entries and totals are out of date. Load them behind this form. */
   onChanged: () => void;
+  /** Loads the list again and looks for an entry in it. */
+  findEntry: (id: string) => Promise<EntryLookup>;
+  /**
+   * An earlier try was saved, and its day closed since. True when the values
+   * were changed after it. The page takes this form away.
+   */
+  onSavedBeforeClose: (wasChanged: boolean) => void;
   /** The day was closed first. Nothing was saved. */
   onDayClosed: () => void;
-  /** Leaves a correction, saved or not. */
-  onClose?: () => void;
+  /** Leaves a correction. True when nobody knows whether it was saved. */
+  onClose?: (wasUnconfirmed: boolean) => void;
   /**
    * True while a save is under way or nobody knows whether it arrived. The page
    * must keep this form then: another form would save the same swap again.
@@ -163,7 +177,7 @@ export function GcashSwapForm(props: GcashSwapFormProps) {
       </div>
       <div className="expense-actions">
         {props.correcting ? (
-          <LateButton kind="primary" onClick={props.onClose}>
+          <LateButton kind="primary" onClick={() => props.onClose?.(false)}>
             Done
           </LateButton>
         ) : (
@@ -187,6 +201,8 @@ function SwapFields({
   correcting,
   takesFocus,
   onChanged,
+  findEntry,
+  onSavedBeforeClose,
   onDayClosed,
   onClose,
   onBusyChange,
@@ -269,20 +285,17 @@ function SwapFields({
 
   function changed(field?: keyof typeof errors) {
     if (field) setErrors((current) => ({ ...current, [field]: undefined }));
-    // The page stays locked until the save is known, so the reason stays too.
-    if (!unconfirmed) setFormError('');
+    setFormError('');
   }
 
   function leave() {
-    // The correction may be saved after all.
-    if (unconfirmed) onChanged();
-    onClose?.();
+    onClose?.(unconfirmed);
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
-    if (!unconfirmed) setFormError('');
+    setFormError('');
     if (!swap) {
       setErrors({
         direction: direction ? undefined : 'Choose what the customer gave us.',
@@ -303,55 +316,63 @@ function SwapFields({
     setReviewing(true);
   }
 
+  async function isFromClosedDay(entryId: string): Promise<boolean> {
+    const { isLoaded, entry } = await findEntry(entryId);
+    return isLoaded && !entry;
+  }
+
+  function showSaved(saved: CashMovement) {
+    onDone({
+      tone: 'success',
+      title: correcting ? 'Correction saved.' : 'Saved.',
+      text: correcting
+        ? `${savedText(saved)} The old entry stays in the list, but only the new one counts.`
+        : savedText(saved),
+    });
+  }
+
   async function save() {
     if (saving || !swap) return;
     // An earlier try can still arrive, so its id must stay the id of this save.
     const isRetry = saveId.pending() !== null;
+    const input: CreateCashMovementInput = {
+      clientGeneratedId: saveId.current(),
+      ...swap,
+      description: note.trim() || null,
+      recordedByStaffMemberId: recordedBy || null,
+    };
     setSaving(true);
     setFormError('');
     try {
-      const saved = await saveCashMovement(
-        {
-          clientGeneratedId: saveId.current(),
-          ...swap,
-          description: note.trim() || null,
-          recordedByStaffMemberId: recordedBy || null,
-        },
-        correcting?.id,
-      );
-      onChanged();
-      onDone({
-        tone: 'success',
-        title: correcting ? 'Correction saved.' : 'Saved.',
-        text: correcting
-          ? `${savedText(saved)} The old entry stays in the list, but only the new one counts.`
-          : savedText(saved),
-      });
+      const saved = await saveCashMovement(input, correcting?.id);
+      if (!isRetry) onChanged();
+      // The first try can be older than the open day.
+      else if (await isFromClosedDay(saved.id)) return onSavedBeforeClose(false);
+      showSaved(saved);
     } catch (error) {
+      if (!isRefusal(error)) {
+        const { entry } = await findEntry(input.clientGeneratedId);
+        if (entry && hasSameValues(entry, input)) return showSaved(entry);
+        if (entry) return onDone(FIRST_TRY_SAVED);
+      } else if (
+        error.reason === 'ALREADY_SAVED_DIFFERENTLY' &&
+        error.savedId
+      ) {
+        if (await isFromClosedDay(error.savedId)) return onSavedBeforeClose(true);
+        return onDone(FIRST_TRY_SAVED);
+      }
       setSaving(false);
       showProblem(error, isRetry);
     }
   }
 
   function showProblem(error: unknown, isRetry: boolean) {
-    if (!(error instanceof ExpensesApiError) || error.status >= 500) {
+    if (!isRefusal(error)) {
       setUnconfirmed(true);
-      // The list can show whether the entry is there.
-      onChanged();
-      setFormError(UNCONFIRMED);
       return;
     }
     // Any other refusal can come before the server looks for an earlier try.
     if (error.reason || error.status === 409) setUnconfirmed(false);
-    if (error.reason === 'ALREADY_SAVED_DIFFERENTLY' && error.savedId) {
-      onChanged();
-      onDone({
-        tone: 'error',
-        title: 'Your first try was saved.',
-        text: 'It has the values you entered then. Your later changes were not saved. Find it in the list and correct it there if needed.',
-      });
-      return;
-    }
     if (error.correctedById) {
       onChanged();
       onDone({
@@ -367,12 +388,15 @@ function SwapFields({
     }
 
     if (error.reason === 'ALREADY_SAVED_DIFFERENTLY' || !isRetry) saveId.renew();
-    if (error.isOlderServer) {
+    if (error.needsSignIn) {
+      setFormError(isRetry ? UNCONFIRMED_SIGN_IN : SIGN_IN_AGAIN);
+    } else if (isRetry && !error.reason) {
+      setUnconfirmed(true);
+      setFormError(UNCONFIRMED_REFUSED);
+    } else if (error.isOlderServer) {
       setFormError(
         'Not saved. The app is being updated. Try again in a few minutes.',
       );
-    } else if (error.needsSignIn) {
-      setFormError(isRetry ? UNCONFIRMED_SIGN_IN : SIGN_IN_AGAIN);
     } else {
       // Without a reason, the server's text is not written for staff.
       setFormError(
@@ -382,11 +406,25 @@ function SwapFields({
     }
   }
 
-  const problem = formError && (
-    <p className="pos-note is-danger" role="alert">
-      {formError}
+  const nextStep = !correcting
+    ? 'Save swap'
+    : reviewing
+      ? 'Save correction'
+      : 'Check correction and then Save correction';
+  const problemText =
+    formError || (unconfirmed && !saving ? notConfirmedMessage(nextStep) : '');
+  const problem = problemText && (
+    <p
+      id={unconfirmed ? NOT_CONFIRMED_ID : undefined}
+      className="pos-note is-danger"
+      role="alert"
+      ref={bringIntoView}
+    >
+      {problemText}
     </p>
   );
+  // Back from the review the form starts at its top, far from its buttons.
+  const isProblemFirst = Boolean(correcting) && unconfirmed && !formError;
 
   if (reviewing && correcting && swap) {
     const before = effectOf(correcting);
@@ -461,6 +499,7 @@ function SwapFields({
       ref={formRef}
       onSubmit={submit}
     >
+      {isProblemFirst && problem}
       <ChoiceCards
         legend="What did the customer give us?"
         wide
@@ -544,7 +583,7 @@ function SwapFields({
         )}
       </Field>
 
-      {problem}
+      {!isProblemFirst && problem}
       <div className="expense-actions" ref={actionsRef}>
         {correcting && (
           <Button disabled={saving} onClick={leave}>

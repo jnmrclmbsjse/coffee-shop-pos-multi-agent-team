@@ -43,6 +43,8 @@ const reply = (status: number, body: unknown) =>
 describe('GcashSwapForm', () => {
   const user = userEvent.setup();
   const onChanged = vi.fn();
+  const findEntry = vi.fn();
+  const onSavedBeforeClose = vi.fn();
   const onDayClosed = vi.fn();
   const onClose = vi.fn();
   const onBusyChange = vi.fn();
@@ -53,6 +55,7 @@ describe('GcashSwapForm', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    findEntry.mockResolvedValue({ isLoaded: false, entry: undefined });
     Element.prototype.scrollIntoView = scrollIntoView;
     saves = [];
     sent = [];
@@ -82,6 +85,8 @@ describe('GcashSwapForm', () => {
           staff={staff}
           correcting={correcting}
           onChanged={onChanged}
+          findEntry={findEntry}
+          onSavedBeforeClose={onSavedBeforeClose}
           onDayClosed={onDayClosed}
           onClose={onClose}
           onBusyChange={onBusyChange}
