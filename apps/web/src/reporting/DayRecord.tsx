@@ -1,4 +1,10 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useState,
+  type ComponentProps,
+} from 'react';
 import {
   TradingDayStatus,
   type DailyReconciliation,
@@ -9,10 +15,14 @@ import {
 import { getClosingHistory } from '../trading-day/api';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { DataTable } from '../ui/DataTable';
 import { Dialog } from '../ui/Dialog';
 import { formatDate, formatFullDate, formatMoment, formatMoney } from '../ui/format';
+import { Loading, Notice } from '../ui/Notice';
+import { Panel } from '../ui/Panel';
 import { formatCount, formatSignedCount } from './format';
 import { ReopenDayDialog } from './ReopenDayDialog';
+import { ReportFailure } from './ReportRange';
 import './day-record.css';
 
 export function timesReopenedText(times: number): string {
@@ -69,7 +79,9 @@ function DayRecordDialog({
   const [history, setHistory] = useState<DayClosingHistory | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [isReopening, setIsReopening] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<ComponentProps<typeof Notice> | null>(
+    null,
+  );
   const [hasChanged, setHasChanged] = useState(false);
 
   const load = useCallback(() => {
@@ -89,10 +101,10 @@ function DayRecordDialog({
   }, [tradingDayId]);
   useEffect(() => load(), [load]);
 
-  const showChange = (text: string) => {
+  const showChange = (change: ComponentProps<typeof Notice>) => {
     setIsReopening(false);
     setHasChanged(true);
-    setMessage(text);
+    setMessage(change);
     load();
   };
 
@@ -112,20 +124,18 @@ function DayRecordDialog({
       }
       actions={<Button onClick={() => onClose(hasChanged)}>Done</Button>}
     >
-      <div aria-live="polite">
-        {message && <p className="day-record-warning">{message}</p>}
-        {!history && !loadFailed && (
-          <p className="day-record-text">Loading the closing record…</p>
-        )}
-      </div>
+      {message && <Notice {...message} takeFocus />}
+      {!history && !loadFailed && (
+        <Loading label="Loading the closing record…" />
+      )}
       {loadFailed && (
-        <div className="day-record-error" role="alert">
-          <p>The closing record could not be loaded.</p>
-          <Button onClick={load}>Try again</Button>
-        </div>
+        <ReportFailure
+          message="The closing record could not be loaded."
+          onRetry={load}
+        />
       )}
       {history && history.closings.length === 0 && (
-        <p className="day-record-text">This day has no closing record.</p>
+        <p>This day has no closing record.</p>
       )}
       {history && history.closings.length > 0 && (
         <>
@@ -137,11 +147,23 @@ function DayRecordDialog({
         <ReopenDayDialog
           history={history}
           onClose={() => setIsReopening(false)}
-          onOutOfDate={showChange}
+          onOutOfDate={(title, text) =>
+            showChange({
+              tone: 'warning',
+              title,
+              children: text && <p>{text}</p>,
+            })
+          }
           onReopened={() =>
-            showChange(
-              `${formatFullDate(businessDate)} is open again. Staff close it again on the till when the changes are done.`,
-            )
+            showChange({
+              tone: 'success',
+              title: `${formatFullDate(businessDate)} is open again.`,
+              children: (
+                <p>
+                  Staff close it again on the till when the changes are done.
+                </p>
+              ),
+            })
           }
         />
       )}
@@ -237,45 +259,39 @@ function ClosingFigures({ closings }: { closings: NumberedDayClosing[] }) {
     ...packagingFigures(closings),
   ];
   return (
-    <div
-      className="day-record-figures"
-      role="region"
-      aria-label="Figures of each closing"
-      tabIndex={0}
-    >
-      <table>
-        <thead>
-          <tr>
-            <td />
-            {closings.map(({ closingNumber }) => (
-              <th scope="col" key={closingNumber}>
-                Closing {closingNumber}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {figures.map(([name, value], row) => (
-            <tr key={row}>
-              <th scope="row">{name}</th>
-              {closings.map((closing, index) => {
-                const text = value(closing);
-                const before = closings[index - 1];
-                const isChanged = before && value(before) !== text;
-                return (
-                  <td
-                    className={isChanged ? 'is-changed' : undefined}
-                    key={closing.id}
-                  >
-                    {text}
-                    {isChanged && <small>Changed</small>}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Panel title="Figures of each closing">
+      <DataTable
+        label="Figures of each closing"
+        stacked
+        minWidth={`${(closings.length + 1) * 160}px`}
+        rows={figures}
+        rowKey={([name]) => name}
+        columns={[
+          {
+            key: 'figure',
+            heading: 'Figure',
+            label: '',
+            rowHeader: true,
+            cell: ([name]) => name,
+          },
+          ...closings.map((closing, index) => ({
+            key: closing.id,
+            heading: `Closing ${closing.closingNumber}`,
+            cell: ([, value]: Figure) => {
+              const text = value(closing);
+              const before = closings[index - 1];
+              return (
+                <span className="day-record-figure">
+                  {text}
+                  {before && value(before) !== text && (
+                    <Badge tone="warning">Changed</Badge>
+                  )}
+                </span>
+              );
+            },
+          })),
+        ]}
+      />
+    </Panel>
   );
 }

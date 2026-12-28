@@ -1,35 +1,11 @@
 /* One day in Reports: its closings, and reopening it. */
 
-.day-status {
+.day-status,
+.day-record-figure {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-.day-record-text,
-.day-record-warning,
-.day-record-error p {
-  margin: 0;
-}
-
-.day-record-warning,
-.day-record-error {
-  padding: var(--space-3);
-  border: 1px solid var(--warn-border);
-  border-radius: var(--radius-sm);
-  color: var(--warn-ink);
-  background: var(--warn-surface);
-}
-
-.day-record-error {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  border-color: var(--danger);
-  color: var(--danger);
-  background: var(--danger-surface);
+  gap: var(--space-1) var(--space-2);
 }
 
 .day-record-history {
@@ -43,48 +19,6 @@
   color: var(--warn-ink);
   font-weight: 650;
   overflow-wrap: anywhere;
-}
-
-.day-record-figures {
-  position: relative;
-  overflow-x: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.day-record-figures table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.day-record-figures th,
-.day-record-figures td {
-  padding: var(--space-2) var(--space-3);
-  border-top: 1px solid var(--border);
-  font-variant-numeric: tabular-nums;
-  text-align: left;
-  vertical-align: top;
-  overflow-wrap: anywhere;
-}
-
-.day-record-figures thead :is(th, td) {
-  border-top: 0;
-  background: var(--surface-subtle);
-}
-
-.day-record-figures tbody th {
-  font-weight: 400;
-}
-
-.day-record-figures .is-changed {
-  color: var(--warn-ink);
-  background: var(--warn-surface);
-  font-weight: 700;
-}
-
-.day-record-figures small {
-  display: block;
-  font-size: 13px;
 }
 
 .dashboard-reopened {

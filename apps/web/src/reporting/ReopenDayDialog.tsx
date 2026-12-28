@@ -3,7 +3,7 @@ import {
   ReopenRefusal,
   type DayClosingHistory,
 } from '@coffee-shop/shared';
-import { bringIntoView, useSaveId } from '../saving/save-id';
+import { useSaveId } from '../saving/save-id';
 import {
   gotNoAnswer,
   reopenBusinessDay,
@@ -13,6 +13,7 @@ import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { formatDayAndMonth, formatFullDate } from '../ui/format';
+import { Notice } from '../ui/Notice';
 import { useLeaveWarning } from '../ui/use-leave-warning';
 import { shopDate } from './format';
 
@@ -48,15 +49,16 @@ export function ReopenDayDialog({
   history: DayClosingHistory;
   onClose: () => void;
   /** The day is not as the window behind shows it, or nobody knows. */
-  onOutOfDate: (message: string) => void;
+  onOutOfDate: (title: string, text?: string) => void;
   onReopened: () => void;
 }) {
   const { businessDate, tradingDayId, savedFromThisDay } = history;
   const saveId = useSaveId();
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [otherDayIsOpen, setOtherDayIsOpen] = useState(false);
+  const [error, setError] = useState<{ title: string; text?: string } | null>(
+    null,
+  );
   const [isSaving, setIsSaving] = useState(false);
   const [isUnsure, setIsUnsure] = useState(false);
   const reasonRef = useRef<HTMLInputElement>(null);
@@ -74,7 +76,6 @@ export function ReopenDayDialog({
     event.preventDefault();
     setReasonError(null);
     setError(null);
-    setOtherDayIsOpen(false);
     if (!reason.trim()) {
       setReasonError('Write why you are reopening this day.');
       return;
@@ -89,9 +90,10 @@ export function ReopenDayDialog({
     } catch (failure) {
       if (gotNoAnswer(failure)) {
         setIsUnsure(true);
-        setError(
-          'We could not confirm that this day was reopened. Tap Reopen day again: it will not be reopened twice.',
-        );
+        setError({
+          title: 'We could not confirm that this day was reopened.',
+          text: 'Tap Reopen day again: it will not be reopened twice.',
+        });
         return;
       }
       setIsUnsure(false);
@@ -104,10 +106,13 @@ export function ReopenDayDialog({
       } else if (status === 400) {
         setReasonError(message);
       } else {
-        setOtherDayIsOpen(code === ReopenRefusal.OTHER_DAY_OPEN);
-        setError(
-          status === 403 ? 'Only an admin can reopen a day.' : message,
-        );
+        setError({
+          title: status === 403 ? 'Only an admin can reopen a day.' : message,
+          text:
+            code === ReopenRefusal.OTHER_DAY_OPEN
+              ? 'Staff close a day on the till: Menu, then Close Day.'
+              : undefined,
+        });
       }
     } finally {
       setIsSaving(false);
@@ -116,7 +121,10 @@ export function ReopenDayDialog({
 
   const close = () => {
     if (isUnsure) {
-      onOutOfDate('This day may be open again. Check it here before you go on.');
+      onOutOfDate(
+        'This day may be open again.',
+        'Check it here before you go on.',
+      );
     } else {
       onClose();
     }
@@ -140,14 +148,23 @@ export function ReopenDayDialog({
         </>
       }
     >
-      {businessDate !== shopDate() && (
-        <p className="day-record-warning">
-          While this day is open, today cannot be open. Anything sold now goes
-          into {formatDayAndMonth(businessDate)}. Reopen before the shop opens
-          or after it closes.
-        </p>
+      {error && (
+        <Notice tone="danger" title={error.title} takeFocus>
+          {error.text && <p>{error.text}</p>}
+        </Notice>
       )}
-      <p className="day-record-text">{savedText(savedFromThisDay)}</p>
+      {businessDate !== shopDate() && (
+        <Notice
+          tone="warning"
+          title="While this day is open, today cannot be open."
+        >
+          <p>
+            Anything sold now goes into {formatDayAndMonth(businessDate)}.
+            Reopen before the shop opens or after it closes.
+          </p>
+        </Notice>
+      )}
+      <p>{savedText(savedFromThisDay)}</p>
       <Field
         label="Why are you reopening this day?"
         help="Staff can read this reason while the day is open."
@@ -171,14 +188,6 @@ export function ReopenDayDialog({
           />
         )}
       </Field>
-      {error && (
-        <div className="day-record-error" role="alert" ref={bringIntoView}>
-          <p>{error}</p>
-          {otherDayIsOpen && (
-            <p>Staff close a day on the till: Menu, then Close Day.</p>
-          )}
-        </div>
-      )}
     </Dialog>
   );
 }

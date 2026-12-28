@@ -209,7 +209,8 @@ describe('the closing record of a day', () => {
       const dialog = await openReopen();
       for (const text of [
         'Staff can add and change orders, payments, cash and counts on this day again until it is closed. The closing you have now is kept. Your name, the reason and the time are saved and cannot be removed.',
-        'While this day is open, today cannot be open. Anything sold now goes into 27 Dec. Reopen before the shop opens or after it closes.',
+        'While this day is open, today cannot be open.',
+        'Anything sold now goes into 27 Dec. Reopen before the shop opens or after it closes.',
         'Already saved from this day: 2 journal deposits and 3 pay entries. They do not change by themselves. Check them after you close the day again. Payslips you already gave out do not change either.',
         'Staff can read this reason while the day is open.',
       ]) {
@@ -250,10 +251,11 @@ describe('the closing record of a day', () => {
 
     await reopenFor('  The milk expense was missing  ');
     expect(
-      await screen.findByText(
-        'Sunday, 27 December 2026 is open again. Staff close it again on the till when the changes are done.',
+      (await screen.findByText('Sunday, 27 December 2026 is open again.')).closest(
+        '[role="status"]',
       ),
-    ).toBeInTheDocument();
+    ).toHaveTextContent('Staff close it again on the till when the changes are done.');
+    expect(screen.getByRole('status', { name: '' })).toHaveFocus();
     expect(sent()).toEqual([
       {
         path: '/trading-day/day-1/reopen',
@@ -328,8 +330,9 @@ describe('the closing record of a day', () => {
       await openReopen();
       await reopenFor('Late');
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'We could not confirm that this day was reopened. Tap Reopen day again: it will not be reopened twice.',
+        'We could not confirm that this day was reopened.Tap Reopen day again: it will not be reopened twice.',
       );
+      expect(screen.getByRole('alert')).toHaveFocus();
       expect(reason()).toHaveAttribute('readonly');
       const leaving = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(leaving);

@@ -225,7 +225,7 @@ for (const [held, viewport] of [
         await expectOnScreen(admin, reopen);
         await reopen.getByRole('textbox').fill(reason);
         await reopen.getByRole('button', { name: 'Reopen day' }).tap();
-        await expect(admin.getByText(/is open again\. Staff close it again/)).toBeVisible();
+        await expect(admin.getByText(/is open again\.$/)).toBeVisible();
 
         // The till still shows the closed day. It looks again when it is used.
         await page.evaluate(() => window.dispatchEvent(new Event('focus')));
