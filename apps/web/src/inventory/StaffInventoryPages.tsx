@@ -35,7 +35,9 @@ import {
   MovementCorrectionDialog,
   type CorrectionOutcome,
 } from './MovementCorrectionDialog';
+import { NotSavedMessage, RepeatDeliveryDialog } from './RepeatDeliveryDialog';
 import {
+  InventoryApiError,
   createStockMovement,
   getClosingCountSheet,
   getOpeningCountSheet,
@@ -51,11 +53,13 @@ import {
   writeCountDraft,
   type StoredCountDraft,
 } from './count-draft';
+import { LARGEST_AMOUNT, amountWords, unitWord } from './delivery-words';
 import {
   errorMessages,
   isAlreadySaved,
   isRefused,
   useSaveId,
+  useTypedForDay,
 } from './saving';
 
 const LEVEL_OPTIONS = [
@@ -1579,12 +1583,19 @@ export function StockMovementsPage() {
   const [staff, setStaff] = useState<InventoryStaffOption[]>([]);
   const [draft, setDraft] = useState<MovementDraft>(EMPTY_MOVEMENT_DRAFT);
   const saveId = useSaveId();
+  const typedFor = useTypedForDay(data?.businessDay.businessDate ?? null);
+  /** An answer is used only when no later one was asked for. */
+  const latestLoad = useRef(0);
   const [loading, setLoading] = useState(true);
   const [loadVersion, setLoadVersion] = useState(0);
   const [loadError, setLoadError] = useState('');
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
+  const [notSaved, setNotSaved] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [repeats, setRepeats] = useState<StockMovementListItem[] | null>(null);
+  // Set while an earlier try may have been saved without an answer.
+  const unconfirmed = useRef(false);
   const [correcting, setCorrecting] = useState<StockMovementListItem | null>(
     null,
   );
@@ -1593,6 +1604,7 @@ export function StockMovementsPage() {
   const listHeadingRef = useRef<HTMLHeadingElement>(null);
   // Only after a save: the button that opened the window is then gone.
   const returnFocusRef = useRef<HTMLElement>(null);
+  const recordButtonRef = useRef<HTMLButtonElement>(null);
   const signedInStaffMemberId = useSignedInStaffMemberId();
 
   useEffect(() => {
@@ -1626,22 +1638,31 @@ export function StockMovementsPage() {
   }, [loadVersion]);
 
   function updateDraft(patch: Partial<MovementDraft>) {
-    setDraft((current) => ({ ...current, ...patch }));
+    const next = { ...draft, ...patch };
+    typedFor.typed(next);
+    setDraft(next);
     setFormError('');
     setNotice('');
+    setNotSaved(false);
+  }
+
+  /** Null when the list could not be loaded. */
+  async function reloadList(): Promise<StockMovementList | null> {
+    const load = ++latestLoad.current;
+    try {
+      const current = await listStockMovements();
+      if (load === latestLoad.current) setData(current);
+      return current;
+    } catch {
+      return null;
+    }
   }
 
   async function finishCorrection(
     outcome: CorrectionOutcome,
     movementId: string,
   ) {
-    let current: StockMovementList | null = null;
-    try {
-      current = await listStockMovements();
-      setData(current);
-    } catch {
-      // The message says that the list may be out of date.
-    }
+    const current = await reloadList();
     setCorrection(correctionResult(outcome, current, movementId));
     // A closed day has no list, so its heading is about to go.
     returnFocusRef.current =
@@ -1658,17 +1679,14 @@ export function StockMovementsPage() {
   }
 
   async function showSavedMovement(savedId: string | undefined) {
-    let current: StockMovementList;
-    try {
-      current = await listStockMovements();
-    } catch {
+    const current = await reloadList();
+    if (current === null) {
       setFormError(
         'An earlier try was saved, but the list could not be loaded. Your latest changes were not saved. Record again to load the list.',
       );
       return;
     }
     saveId.renew();
-    setData(current);
     setFormError(savedMovementMessage(current, savedId));
   }
 
@@ -1693,16 +1711,27 @@ export function StockMovementsPage() {
       return;
     }
     if (draft.quantity === '') {
-      setFormError('Enter a quantity and try again.');
+      setFormError('Enter the total amount and try again.');
       return;
     }
     const quantity = Number(draft.quantity);
     if (!Number.isInteger(quantity) || quantity < 0) {
-      setFormError('Quantity must be a whole number at or above zero.');
+      setFormError('The total amount must be a whole number, zero or more.');
       return;
     }
 
+    if (quantity > LARGEST_AMOUNT) {
+      setFormError('This is too large. Check the number.');
+      return;
+    }
+
+    await recordMovement(quantity, []);
+  }
+
+  async function recordMovement(quantity: number, seenDeliveryIds: string[]) {
     setCorrection(null);
+    setFormError('');
+    setNotSaved(false);
     setIsSubmitting(true);
     try {
       const movement = await createStockMovement({
@@ -1712,20 +1741,60 @@ export function StockMovementsPage() {
         quantity,
         recordedByStaffMemberId: draft.recordedBy || null,
         reason: draft.reason.trim() || null,
+        seenDeliveryIds,
+        businessDate: typedFor.current(),
       });
       // After a lost reply, the list can already show this entry.
       setData((current) =>
         current === null ||
+        // A retry can return an entry of an earlier day.
+        current.businessDay.businessDate !== movement.businessDate ||
         current.movements.some(({ id }) => id === movement.id)
           ? current
           : { ...current, movements: [movement, ...current.movements] },
       );
       saveId.renew();
+      typedFor.forget();
+      unconfirmed.current = false;
+      setRepeats(null);
       setDraft(EMPTY_MOVEMENT_DRAFT);
       setNotice('Movement recorded. The form is ready for another entry.');
+      // An older list can still be on its way, without this entry.
+      void reloadList();
     } catch (error) {
       if (isAlreadySaved(error)) {
+        unconfirmed.current = false;
         await showSavedMovement(error.savedId);
+        setRepeats(null);
+        return;
+      }
+      if (error instanceof InventoryApiError && error.repeats) {
+        unconfirmed.current = false;
+        if (repeats) {
+          setFormError(
+            'Another delivery was just recorded. Check the list again.',
+          );
+        }
+        setRepeats(error.repeats);
+        return;
+      }
+      if (error instanceof InventoryApiError && error.reason === 'OTHER_DAY_OPEN') {
+        typedFor.forget();
+        unconfirmed.current = false;
+        // Without the new list, the next try gets the same answer.
+        await reloadList();
+        setRepeats(null);
+        setFormError(`This was not saved. ${error.message}`);
+        return;
+      }
+      if (isRefused(error)) setRepeats(null);
+      else unconfirmed.current = true;
+      if (error instanceof InventoryApiError && error.status === 400) {
+        setFormError(
+          error.message.startsWith('recordedByStaffMemberId')
+            ? 'This was not saved. The staff member may be switched off. Choose another name and save again.'
+            : 'This was not saved. The item may be switched off. Choose another item and save again.',
+        );
         return;
       }
       setFormError(
@@ -1738,6 +1807,26 @@ export function StockMovementsPage() {
       setIsSubmitting(false);
     }
   }
+
+  async function doNotSave() {
+    const mayBeSaved = unconfirmed.current;
+    setRepeats(null);
+    setFormError(
+      mayBeSaved
+        ? 'We do not know if this delivery was saved. Look for it in the list below before you record it again.'
+        : '',
+    );
+    setNotSaved(!mayBeSaved);
+    const loading = reloadList();
+    const load = latestLoad.current;
+    if ((await loading) === null && load === latestLoad.current) {
+      setFormError(
+        'The list could not be loaded again, so it may be out of date. Reload this page before you record this delivery again.',
+      );
+    }
+  }
+
+  const draftItem = items.find(({ id }) => id === draft.itemId);
 
   if (loading) {
     return (
@@ -1794,7 +1883,7 @@ export function StockMovementsPage() {
               onSubmit={handleSubmit}
             >
               <p className="staff-permanence-warning">
-                Check the item, type and quantity before recording. You can
+                Check the item, type and amount before recording. You can
                 fix an entry until the business day closes.
               </p>
               <div className="staff-movement-form">
@@ -1841,7 +1930,14 @@ export function StockMovementsPage() {
                     })}
                   </div>
                 </fieldset>
-                <Field label="Quantity" htmlFor="movement-quantity">
+                <Field
+                  label={
+                    draftItem
+                      ? `Total amount (${unitWord(draftItem.unit)})`
+                      : 'Total amount'
+                  }
+                  htmlFor="movement-quantity"
+                >
                   <input
                     id="movement-quantity"
                     type="number"
@@ -1890,13 +1986,14 @@ export function StockMovementsPage() {
                 <button
                   className="staff-inventory-button primary"
                   type="submit"
+                  ref={recordButtonRef}
                   disabled={isSubmitting}
                   aria-busy={isSubmitting}
                 >
                   {isSubmitting ? 'Recording movement…' : 'Record movement'}
                 </button>
               </div>
-              {formError && (
+              {formError && repeats === null && (
                 <p className="staff-inventory-message error" role="alert">
                   {formError}
                 </p>
@@ -1906,6 +2003,7 @@ export function StockMovementsPage() {
                   {notice}
                 </p>
               )}
+              {notSaved && <NotSavedMessage />}
             </form>
             <section
               className="staff-movement-table-section"
@@ -1991,6 +2089,25 @@ export function StockMovementsPage() {
           </>
         )}
       </section>
+      {repeats && draftItem && (
+        <RepeatDeliveryDialog
+          itemLabel={itemSelectLabel(draftItem)}
+          unit={draftItem.unit}
+          entered={amountWords(Number(draft.quantity), draftItem.unit)}
+          repeats={repeats}
+          error={formError}
+          saving={isSubmitting}
+          // Fields are off during a save, so the one that sent it lost focus.
+          returnFocusRef={recordButtonRef}
+          onCancel={() => void doNotSave()}
+          onSave={() =>
+            void recordMovement(
+              Number(draft.quantity),
+              repeats.map(({ id }) => id),
+            )
+          }
+        />
+      )}
       {correcting && (
         <MovementCorrectionDialog
           movement={correcting}
@@ -2002,6 +2119,7 @@ export function StockMovementsPage() {
           )}
           movementLabel={entryItemLabel(correcting)}
           itemLabel={itemSelectLabel}
+          itemUnit={(itemId) => items.find(({ id }) => id === itemId)?.unit}
           returnFocusRef={returnFocusRef}
           onCancel={() => setCorrecting(null)}
           onDone={(outcome) => finishCorrection(outcome, correcting.id)}

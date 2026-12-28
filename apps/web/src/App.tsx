@@ -26,6 +26,7 @@ import { ProductsPage } from './catalog/ProductsPage';
 import { Icon } from './catalog/components';
 import { InventoryItemEditorPage } from './inventory/InventoryItemEditorPage';
 import { InventoryPage } from './inventory/InventoryPage';
+import { DeliveriesPage } from './inventory/DeliveriesPage';
 import { UcmLogo, type UcmLogoSize } from './Logo';
 import {
   ClosingCountPage,
@@ -71,6 +72,7 @@ const ADMIN_NAV_GROUPS = [
     label: 'Operations',
     destinations: [
       { to: '/inventory', label: 'Inventory', icon: 'clipboard' as const },
+      { to: '/deliveries', label: 'Deliveries', icon: 'truck' as const },
       { to: '/staff', label: 'Staff', icon: 'users' as const },
       { to: '/schedule', label: 'Schedule', icon: 'calendar' as const },
       { to: '/reports', label: 'Reports', icon: 'document' as const },
@@ -113,6 +115,7 @@ function destinationName(path: string): string {
     '/catalog/categories': 'Categories',
     '/catalog/products': 'Products',
     '/inventory': 'Inventory',
+    '/deliveries': 'Deliveries and wastage',
     '/staff': 'Staff',
     '/schedule': 'Schedule',
     '/reports': 'Reports',
@@ -523,6 +526,7 @@ export function AppRoutes() {
               path="/inventory/items/:id/edit"
               element={<InventoryItemEditorPage />}
             />
+            <Route path="/deliveries" element={<DeliveriesPage />} />
             <Route path="/staff" element={<StaffPage />} />
             <Route path="/schedule" element={<SchedulePage />} />
             <Route
