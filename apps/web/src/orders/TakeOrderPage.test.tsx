@@ -1961,6 +1961,30 @@ describe('Take Order workspace', () => {
       confirm.mockRestore();
     });
 
+    it.each([
+      ['AtOnce', false],
+      ['AfterALostReply', true],
+    ])('DayIsFull_%s_LeavesNoReminder', async (_case, isLostFirst) => {
+      const message =
+        'Not saved. The money into the drawer on one day can be at most ₱10,000,000.00.';
+      if (isLostFirst) await loseTheReply();
+      else {
+        await startOrder();
+        await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      }
+      mocks.completeOrder.mockRejectedValueOnce(
+        new OrderCaptureApiError(409, [message], 'DAY_TOTAL_TOO_LARGE'),
+      );
+      // The connection is slow, so the order cannot be read.
+      mocks.getOrder.mockRejectedValue(new TypeError('Failed to fetch'));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      await cancel();
+      expect(screen.queryByText(/may already be/)).not.toBeInTheDocument();
+      expect(window.sessionStorage).toHaveLength(0);
+      expect(screen.getByRole('heading', { name: 'Order #12' })).toBeInTheDocument();
+    });
+
     it('AlreadyPaid_WhenTheCheckFails_IsAskedAgainOnCancel', async () => {
       await startOrder();
       mocks.completeOrder.mockRejectedValueOnce(

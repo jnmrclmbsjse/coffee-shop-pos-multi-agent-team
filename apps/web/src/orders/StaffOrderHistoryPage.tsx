@@ -428,6 +428,7 @@ export function StaffOrderHistoryPage() {
   /** After a void without an answer. The person can look at another day then. */
   const [voidInDoubt, setVoidInDoubt] = useState<{
     dayId: string;
+    orderId: string;
     order: string;
     text: string;
   } | null>(null);
@@ -612,12 +613,20 @@ export function StaffOrderHistoryPage() {
 
   function closeVoidDialog(notice?: string) {
     setVoidTarget(null);
-    if (!notice || voidTarget === null || !selectedDay) return;
+    if (voidTarget === null || !selectedDay) return;
+    if (!notice) {
+      // A void in doubt that was refused now is known.
+      setVoidInDoubt((current) =>
+        current?.orderId === voidTarget.id ? null : current,
+      );
+      return;
+    }
     setVoidedHere((current) => [...current, voidTarget.id]);
     setSettlementMessage(null);
     setSettlementError(null);
     setVoidInDoubt({
       dayId: selectedDay.id,
+      orderId: voidTarget.id,
       order: `Order #${voidTarget.dayOrderNumber} of ${formatDay(selectedDay.businessDate)}`,
       text: notice,
     });

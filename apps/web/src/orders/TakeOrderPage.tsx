@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  DAY_TOTAL_TOO_LARGE,
   OrderStatus,
   ServiceType,
   type CatalogCategorySummary,
@@ -1336,7 +1337,14 @@ export function TakeOrderPage() {
         setSettlementError(PAYMENT_NO_REPLY_MESSAGE);
         return;
       }
-      if (error instanceof OrderCaptureApiError && error.status === 409) {
+      if (
+        error instanceof OrderCaptureApiError &&
+        error.reason === DAY_TOTAL_TOO_LARGE
+      ) {
+        // The server looks at this last, so the order is not paid.
+        paymentIsUnknownRef.current = false;
+        clearMaybePaid(order.clientGeneratedId);
+      } else if (error instanceof OrderCaptureApiError && error.status === 409) {
         const stored = await showIfAlreadyPaid(order.clientGeneratedId);
         paymentIsUnknownRef.current = stored === 'unknown';
         if (stored === 'unknown') warnMaybePaid(order, dayOpenedAt);

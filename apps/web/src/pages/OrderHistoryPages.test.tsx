@@ -497,6 +497,39 @@ describe('Order History pages', () => {
     expect(screen.queryByText(/could not be loaded/)).not.toBeInTheDocument();
   });
 
+  it('Void_InDoubtThenRefused_TakesTheReminderAway', async () => {
+    const refusal =
+      'Not saved. The money out of the drawer on one day can be at most ₱10,000,000.00.';
+    let isRefused = false;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'POST') {
+        if (!isRefused) throw new TypeError('offline');
+        return jsonResponse({ message: refusal, reason: 'DAY_TOTAL_TOO_LARGE' }, 409);
+      }
+      return (
+        whatVoidLoads(url) ??
+        jsonResponse({ ...splitDetail, clientGeneratedId: 'void-on-a-full-day' })
+      );
+    });
+    renderList(`/order-history/${completedId}`);
+    const sendVoid = async (result: string | RegExp) => {
+      const send = screen.getByRole('button', { name: 'Void completed order' });
+      await waitFor(() => expect(send).toBeEnabled());
+      await userEvent.click(send);
+      await screen.findByText(result);
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    };
+    await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
+    await userEvent.type(await screen.findByLabelText('Reason for void'), 'Twice');
+    await sendVoid(/could not confirm/);
+    expect(await screen.findByText(/may already be void/)).toBeInTheDocument();
+
+    isRefused = true;
+    await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
+    await sendVoid(refusal);
+    expect(screen.queryByText(/may already be void/)).not.toBeInTheDocument();
+  });
+
   it('offers no other try for an order that is not there', async () => {
     fetchMock.mockImplementation(async () => jsonResponse({}, 404));
     renderList(`/order-history/${completedId}`);

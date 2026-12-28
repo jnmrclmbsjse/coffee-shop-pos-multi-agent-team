@@ -797,13 +797,14 @@ describe('staff order history page', () => {
       onVoid?: (body: Record<string, unknown>) => Response,
       days: BusinessDayList = businessDays,
     ) {
+      const { clientGeneratedId } = orders[0] ?? completed;
       fetchMock.mockImplementation(async (url, init) => {
         const path = new URL(String(url)).pathname;
         if (path === '/trading-day') return response(200, days);
         if (path.startsWith('/reporting/staff-order-ledger/')) {
           return response(200, ledger(orders));
         }
-        if (path === `/orders/${completed.clientGeneratedId}`) {
+        if (path === `/orders/${clientGeneratedId}`) {
           const [shown] = orders;
           return response(200, {
             cashTipCents: shown!.tipCents,
@@ -814,7 +815,7 @@ describe('staff order history page', () => {
         }
         if (
           onVoid &&
-          path === `/orders/${completed.clientGeneratedId}/void` &&
+          path === `/orders/${clientGeneratedId}/void` &&
           init?.method === 'POST'
         ) {
           return onVoid(JSON.parse(String(init.body)) as Record<string, unknown>);
@@ -1139,6 +1140,34 @@ describe('staff order history page', () => {
       expect(screen.queryByText(/Check its card below/)).not.toBeInTheDocument();
       await userEvent.selectOptions(day, 'day-open');
       expect(await screen.findByText(/Check its card below/)).toBeInTheDocument();
+    });
+
+    it('Void_InDoubtThenRefused_TakesTheReminderAway', async () => {
+      const refusal =
+        'Not saved. The money out of the drawer on one day can be at most ₱10,000,000.00.';
+      const inDoubt = { ...completed, id: 'full-day', clientGeneratedId: 'full-day' };
+      let isRefused = false;
+      serveLedger([inDoubt], () => {
+        if (!isRefused) throw new TypeError('Failed to fetch');
+        return response(409, { message: refusal, reason: 'DAY_TOTAL_TOO_LARGE' });
+      });
+      renderPage();
+      const sendVoid = async (dialog: HTMLElement, result: string | RegExp) => {
+        const send = within(dialog).getByRole('button', { name: 'Void completed order' });
+        await waitFor(() => expect(send).toBeEnabled());
+        await userEvent.click(send);
+        await within(dialog).findByText(result);
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      };
+      const { dialog } = await openVoidDialog();
+      await userEvent.type(within(dialog).getByLabelText('Reason for void'), 'Late');
+      await sendVoid(dialog, /could not confirm/);
+      expect(await screen.findByText(/may already be void/)).toBeInTheDocument();
+
+      isRefused = true;
+      await userEvent.click(await screen.findByRole('button', { name: /^Void order/ }));
+      await sendVoid(screen.getByRole('dialog', { name: 'Void this order?' }), refusal);
+      expect(screen.queryByText(/may already be void/)).not.toBeInTheDocument();
     });
 
     it('shows the amount at the top of the card when that void was stored', async () => {

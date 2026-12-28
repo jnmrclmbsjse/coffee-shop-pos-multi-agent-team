@@ -358,10 +358,11 @@ export function OrderHistoryDetailPage() {
             whereToCheck="Check its status on this page."
             onClose={(notice) => {
               setVoidDialogOpen(false);
+              // Without a notice the last void is known: it was refused.
+              setVoidNotice(notice ?? '');
               if (!notice) return;
               // An older reading would still say Completed.
               setOrder(null);
-              setVoidNotice(notice);
               setAttempt((current) => current + 1);
             }}
             onVoided={showVoided}
