@@ -327,7 +327,7 @@ export function CompensationPage() {
         pageHeadingRef={pageHeadingRef}
       />
       {/* The late answer of a closed window says more. */}
-      {late?.tone !== 'danger' && <PayReminders />}
+      {late?.tone !== 'danger' && <PayReminders shown={range} />}
       {late && (
         <Notice tone={late.tone} title={late.title}>
           <p>{late.message}</p>

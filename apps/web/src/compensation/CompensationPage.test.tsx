@@ -2554,6 +2554,26 @@ describe('CompensationPage', () => {
       expect(screen.queryByText(new RegExp(reminderOf(form.what)))).toBeNull();
     });
 
+    it.each([
+      [['2026-08-05'], '?from=2026-08-05&to=2026-08-05', ''],
+      [['2026-08-05'], '?dates=all', ''],
+      [['2026-08-05'], '?from=2026-08-06&to=2026-08-20', ' Set From and To to 5 Aug 2026 to see it.'],
+      [['2026-08-05'], '?to=2026-08-04', ' Set From and To to 5 Aug 2026 to see it.'],
+      [
+        ['2026-08-12', '2026-08-05'],
+        '?from=2026-08-06&to=2026-08-20',
+        ' Set From to 5 Aug 2026 and To to 12 Aug 2026 to see it.',
+      ],
+    ])('Doubt_On%j_Showing%s_NamesTheDatesToSet', async (days, address, words) => {
+      window.sessionStorage.setItem(
+        'ucm.unconfirmed-pay.v1',
+        JSON.stringify([{ id: 'one', what: 'adjustment', days, isInDoubt: true }]),
+      );
+      renderPage([], [], staff, undefined, `/compensation${address}`);
+      const text = (await screen.findByText(/before you add it again\./)).textContent;
+      expect(text!.split('before you add it again.')[1]!.trimEnd()).toBe(words);
+    });
+
     it.each(FORMS)('Doubt_EndsWhenItIsSaved ($what)', async (form) => {
       form.create().mockRejectedValueOnce(lost).mockResolvedValue(form.saved);
       const { dialog, save } = await fillAndSave(form);
