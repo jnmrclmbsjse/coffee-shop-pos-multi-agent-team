@@ -125,6 +125,25 @@ const noSuggestionDay: JournalMissingDay = {
   suggestedAmountCents: null,
 };
 
+const gcash: JournalLedgerBalance = {
+  ...manual,
+  id: 'ledger-gcash',
+  name: 'Gcash',
+  suggestionKind: JournalSuggestionKind.ONLINE_SALES,
+};
+
+const shortDay = (businessDate: string, sent: number): JournalMissingDay => ({
+  businessDate,
+  grossSalesCents: cents(500_000),
+  suggestedAmountCents: cents(0),
+  gcash: {
+    onlineSalesCents: cents(0),
+    receivedCents: cents(0),
+    sentCents: cents(sent),
+    shortfallCents: cents(sent),
+  },
+});
+
 function renderPage(
   options: {
     ledgers?: JournalLedgerBalance[];
@@ -540,13 +559,106 @@ describe('JournalPage', () => {
       await screen.findByRole('button', { name: 'Save selected deposits' }),
     );
 
-    expect(await screen.findByText('Nothing was saved')).toBeInTheDocument();
     expect(
-      screen.getByText(/nothing at all was saved/),
+      await screen.findByText(
+        'Nothing was saved this time. One of these days already has a deposit.',
+      ),
     ).toBeInTheDocument();
+    // An earlier try can have saved it, so no title may say otherwise.
+    expect(screen.queryByText('Nothing was saved')).toBeNull();
     await waitFor(() => expect(api.listMissingDays).toHaveBeenCalledTimes(2));
     // No row-by-row retry: one failed transaction means one failed request.
     expect(api.saveBulk).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a day on which more GCash went out than came in', () => {
+    const SOURCES = 'Online ₱0.00 − GCash sent ₱200.00';
+    const SHORTFALL =
+      '₱200.00 more GCash was sent than came in from sales and customers.';
+    const user = userEvent.setup();
+
+    /** The notice is at the top, and Save at the end of a long page. */
+    const expectReminderInView = () =>
+      waitFor(() =>
+        expect(document.activeElement).toHaveTextContent(
+          /^(Deposit|3 deposits) .*Still to do/,
+        ),
+      );
+
+    async function open(days: JournalMissingDay[]) {
+      renderPage({
+        ledgers: [gcash],
+        ledgerDetail: { ...gcash, deposits: [], withdrawals: [] },
+        missingDays: days,
+      });
+      await screen.findByRole('heading', { name: 'Gcash' });
+    }
+
+    it('says so in the row and in the deposit window, and reminds after the save', async () => {
+      api.createDeposit.mockResolvedValue(zeroDeposit);
+      await open([shortDay('2026-12-26', 20_000)]);
+      const row = (await screen.findByText('Outstanding day')).closest('tr')!;
+      expect(row).toHaveTextContent('₱0.00 suggested, not saved');
+      expect(row).toHaveTextContent(SOURCES);
+      expect(row).toHaveTextContent(SHORTFALL);
+      expect(row).not.toHaveTextContent('Gross');
+
+      await user.click(within(row).getByRole('button', { name: /^Record deposit/ }));
+      const dialog = screen.getByRole('dialog', { name: 'Record deposit' });
+      expect(within(dialog).getByText(SOURCES)).toBeVisible();
+      expect(within(dialog).getByText(SHORTFALL)).toBeVisible();
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Save deposit' }),
+      );
+      expect(
+        await screen.findByText(
+          'Deposit ₱0.00 was recorded. Still to do: record a withdrawal of ₱200.00 for 26 Dec.',
+        ),
+      ).toBeVisible();
+      await expectReminderInView();
+    });
+
+    it('reminds of each ticked day after Bulk add', async () => {
+      api.saveBulk.mockResolvedValue([]);
+      await open([
+        shortDay('2026-12-24', 5_000),
+        { ...positiveSuggestionDay, businessDate: '2026-12-25' },
+        shortDay('2026-12-26', 20_000),
+      ]);
+      await user.click(screen.getByRole('button', { name: 'Bulk add' }));
+      await user.click(
+        await screen.findByRole('button', { name: 'Save selected deposits' }),
+      );
+      expect(
+        await screen.findByText(
+          '3 deposits were recorded. Still to do: record a withdrawal of ₱200.00 for 26 Dec and of ₱50.00 for 24 Dec.',
+        ),
+      ).toBeVisible();
+      await expectReminderInView();
+    });
+  });
+
+  it('takes no amount from the last ledger while the days of the next one load', async () => {
+    api.listLedgers.mockResolvedValue([rent, manual]);
+    api.getLedger.mockImplementation(async (id: string) =>
+      id === rent.id ? detail : { ...manual, deposits: [], withdrawals: [] },
+    );
+    api.listMissingDays.mockImplementation((id: string) =>
+      id === rent.id
+        ? Promise.resolve([positiveSuggestionDay])
+        : new Promise(() => undefined),
+    );
+    render(<JournalPage />);
+    const user = userEvent.setup();
+    expect(await screen.findByText('Outstanding day')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^Staff meals/ }));
+    await screen.findByRole('heading', { name: 'Staff meals' });
+    expect(screen.queryByText('Outstanding day')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Record deposit' }));
+    const dialog = screen.getByRole('dialog', { name: 'Record deposit' });
+    expect(within(dialog).getByLabelText(/^Amount/)).toHaveValue('');
+    expect(within(dialog).queryByText(/suggested/)).toBeNull();
   });
 
   it('shows the empty bulk list when every eligible day is recorded', async () => {

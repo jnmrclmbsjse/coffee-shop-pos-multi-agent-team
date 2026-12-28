@@ -34,6 +34,7 @@ import { formatMoney } from '../ui/format';
 import { ChoiceCards } from './ChoiceCards';
 import { LateButton } from './LateButton';
 import { entryTypeName, isSwap, movementName } from './entry-types';
+import { useReady } from './use-ready';
 
 type Direction =
   | CashMovementPurpose.GCASH_SENT
@@ -42,13 +43,13 @@ type Direction =
 const DIRECTIONS = [
   {
     value: CashMovementPurpose.GCASH_SENT,
-    label: 'Cash',
-    text: 'Customer gave cash, we sent GCash. The drawer goes up.',
+    label: 'Customer gave cash',
+    text: 'We sent GCash. The drawer goes up.',
   },
   {
     value: CashMovementPurpose.GCASH_RECEIVED,
-    label: 'GCash',
-    text: 'Customer sent GCash, we gave cash. The drawer goes down.',
+    label: 'Customer sent GCash',
+    text: 'We gave cash. The drawer goes down.',
   },
 ] as const;
 
@@ -75,6 +76,32 @@ function effectOf({
     drawer: addsCash ? up : down,
     gcash: !isSwap({ purpose }) ? 'no change' : addsCash ? down : up,
   };
+}
+
+/** What staff check before they save. */
+function SwapInWords({
+  direction,
+  amountCents,
+}: {
+  direction: Direction;
+  amountCents: number;
+}) {
+  const amount = formatMoney(amountCents);
+  return direction === CashMovementPurpose.GCASH_SENT ? (
+    <>
+      <strong>
+        Customer gave {amount} cash. We sent {amount} GCash.
+      </strong>{' '}
+      The drawer goes up.
+    </>
+  ) : (
+    <>
+      <strong>
+        Customer sent {amount} GCash. We gave {amount} cash.
+      </strong>{' '}
+      The drawer goes down.
+    </>
+  );
 }
 
 function savedText({ kind, amountCents }: CashMovement): string {
@@ -191,6 +218,8 @@ function SwapFields({
   const saveId = useSaveId();
   const formRef = useRef<HTMLFormElement>(null);
   const reviewRef = useRef<HTMLHeadingElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const ready = useReady();
   const reportBusy = useRef(onBusyChange);
   reportBusy.current = onBusyChange;
   const busy = saving || unconfirmed;
@@ -204,6 +233,18 @@ function SwapFields({
           amountCents: cents(amountCents),
         }
       : null;
+
+  useEffect(() => {
+    if (takesFocus) return;
+    formRef.current
+      ?.querySelector('fieldset')
+      ?.scrollIntoView?.({ block: 'nearest' });
+  }, [takesFocus]);
+
+  // The message pushes Save down.
+  useEffect(() => {
+    if (formError) actionsRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [formError]);
 
   useEffect(() => {
     if (focusRequest === 0) return;
@@ -325,7 +366,11 @@ function SwapFields({
     }
 
     if (error.reason === 'ALREADY_SAVED_DIFFERENTLY' || !isRetry) saveId.renew();
-    if (error.needsSignIn) {
+    if (error.isOlderServer) {
+      setFormError(
+        'Not saved. The app is being updated. Try again in a few minutes.',
+      );
+    } else if (error.needsSignIn) {
       setFormError(isRetry ? UNCONFIRMED_SIGN_IN : SIGN_IN_AGAIN);
     } else {
       // Without a reason, the server's text is not written for staff.
@@ -385,7 +430,7 @@ function SwapFields({
           </tbody>
         </table>
         {problem}
-        <div className="expense-actions">
+        <div className="expense-actions" ref={actionsRef}>
           <Button disabled={saving} onClick={leave}>
             Cancel
           </Button>
@@ -406,7 +451,6 @@ function SwapFields({
     );
   }
 
-  const effect = swap && effectOf(swap);
   return (
     <form
       className="expense-form"
@@ -424,6 +468,7 @@ function SwapFields({
         error={errors.direction}
         disabled={saving}
         onChange={(next) => {
+          if (!ready) return;
           setDirection(next);
           changed('direction');
         }}
@@ -451,6 +496,19 @@ function SwapFields({
           />
         )}
       </Field>
+
+      <p className="gcash-effect">
+        <span>
+          {swap ? (
+            <SwapInWords
+              direction={swap.purpose}
+              amountCents={swap.amountCents}
+            />
+          ) : (
+            'What happened, in words, shows here.'
+          )}
+        </span>
+      </p>
 
       <Field label="Note (optional)">
         {(control) => (
@@ -488,13 +546,8 @@ function SwapFields({
         )}
       </Field>
 
-      <p className="gcash-effect">
-        {effect
-          ? `The drawer ${effect.drawer}. Our GCash ${effect.gcash}.`
-          : 'What changes in the drawer and in our GCash shows here.'}
-      </p>
       {problem}
-      <div className="expense-actions">
+      <div className="expense-actions" ref={actionsRef}>
         {correcting && (
           <Button disabled={saving} onClick={leave}>
             Cancel

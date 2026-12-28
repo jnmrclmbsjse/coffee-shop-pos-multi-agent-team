@@ -600,7 +600,7 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     const lines = csv.trim().split(/\r?\n/);
 
     expect(lines[0]).toBe(
-      'Date,Status,Cash sales,Online sales,Gross,Tips,Cash in,Cash out,Cash expenses,Outstanding change,Expected cash,Actual cash,Variance,Variance reason',
+      'Date,Status,Cash sales,Online sales,Gross,Tips,Cash added to drawer,Cash taken from drawer,Cash expenses,Outstanding change,Expected cash,Actual cash,Variance,Variance reason',
     );
     expect(lines.slice(1)).toEqual([
       `${DAY_BOUNDARY},closed,500.00,300.00,800.00,20.00,0.00,0.00,50.00,0.00,1470.00,1470.00,0.00,`,

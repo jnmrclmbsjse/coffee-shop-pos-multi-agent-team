@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 const DOUBLE_TAP_MS = 500;
 
@@ -13,4 +13,18 @@ export function useReady(): boolean {
     return () => clearTimeout(timer);
   }, []);
   return ready;
+}
+
+/**
+ * Says whether a tap counts, for a choice that moves the page: the second half
+ * of a double tap can land on another choice.
+ */
+export function useSingleTap(): () => boolean {
+  const last = useRef(-Infinity);
+  return useCallback(() => {
+    const now = performance.now();
+    if (now - last.current < DOUBLE_TAP_MS) return false;
+    last.current = now;
+    return true;
+  }, []);
 }

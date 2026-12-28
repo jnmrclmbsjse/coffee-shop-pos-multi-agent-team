@@ -182,11 +182,14 @@ function typeRadio(page: Page, type: EntryType): Locator {
 
 /** Select an entry type the way a user does: by pressing its label. */
 async function chooseType(page: Page, type: EntryType): Promise<void> {
-  await page
-    .locator('.gcash-choices label')
-    .filter({ hasText: type })
-    .click();
-  await expect(typeRadio(page, type)).toBeChecked();
+  // Another choice counts only a moment after the last one.
+  await expect(async () => {
+    await page
+      .locator('.gcash-choices label')
+      .filter({ hasText: type })
+      .click();
+    await expect(typeRadio(page, type)).toBeChecked({ timeout: 100 });
+  }).toPass();
 }
 
 function amountField(page: Page): Locator {
@@ -205,11 +208,14 @@ function expenseForm(page: Page): Locator {
 async function chooseCategory(page: Page, name: string): Promise<void> {
   const choice = expenseForm(page).getByRole('radio', { name, exact: true });
   // The styled label is the control that a person taps.
-  await expenseForm(page)
-    .locator('.expense-choice-grid label')
-    .filter({ hasText: new RegExp(`^${name}$`) })
-    .click();
-  await expect(choice).toBeChecked();
+  // A form that just opened takes no choice for a moment.
+  await expect(async () => {
+    await expenseForm(page)
+      .locator('.expense-choice-grid label')
+      .filter({ hasText: new RegExp(`^${name}$`) })
+      .click();
+    await expect(choice).toBeChecked({ timeout: 100 });
+  }).toPass();
 }
 
 function recordedByField(page: Page): Locator {
@@ -1144,8 +1150,8 @@ test('cash in increases and cash out and expense reduce expected drawer cash, ea
   const summary = await cashSummary(page);
 
   expect(summary['Cash float']).toBe(money(openingFloatCents));
-  expect(summary['Cash in']).toBe(`+${money(50_000)}`);
-  expect(summary['Cash out']).toBe(`−${money(15_000)}`);
+  expect(summary['Cash added to drawer']).toBe(`+${money(50_000)}`);
+  expect(summary['Cash taken from drawer']).toBe(`−${money(15_000)}`);
   expect(summary['Expenses (cash)']).toBe(`−${money(7_525)}`);
 
   // Counted once each, in the right direction.
@@ -1178,8 +1184,8 @@ test('entries do not affect a different business day\'s expected cash', async ({
   await gotoScreen(page, '/pos/close');
   const summary = await cashSummary(page);
 
-  expect(summary['Cash in']).toBe(`+${money(0)}`);
-  expect(summary['Cash out']).toBe(`−${money(0)}`);
+  expect(summary['Cash added to drawer']).toBe(`+${money(0)}`);
+  expect(summary['Cash taken from drawer']).toBe(`−${money(0)}`);
   expect(summary['Expenses (cash)']).toBe(`−${money(0)}`);
   await expect(page.locator('.staff-cash-summary .total dd')).toHaveText(
     money(openingFloatCents),
@@ -1222,7 +1228,7 @@ test('converts pesos to cents exactly at the boundary amounts', async ({ page })
   // The figure the drift would actually show up in.
   const total = amounts.reduce((sum, entry) => sum + entry.cents, 0);
   await gotoScreen(page, '/pos/close');
-  expect((await cashSummary(page))['Cash in']).toBe(`+${money(total)}`);
+  expect((await cashSummary(page))['Cash added to drawer']).toBe(`+${money(total)}`);
   await expect(page.locator('.staff-cash-summary .total dd')).toHaveText(
     money(openingFloatCents + total),
   );
@@ -1271,7 +1277,7 @@ test('tapping Record twice records exactly one entry', async ({ page }) => {
 
   await page.unroute((url) => url.pathname === '/trading-day/cash-movements');
   await gotoScreen(page, '/pos/close');
-  expect((await cashSummary(page))['Cash out']).toBe(`−${money(4_200)}`);
+  expect((await cashSummary(page))['Cash taken from drawer']).toBe(`−${money(4_200)}`);
   await expect(page.locator('.staff-cash-summary .total dd')).toHaveText(
     money(100_000 - 4_200),
   );
@@ -1326,7 +1332,7 @@ test('replaying the same submission records exactly one entry', async ({
   await expect(ledgerRows(page)).toHaveCount(1);
 
   await gotoScreen(page, '/pos/close');
-  expect((await cashSummary(page))['Cash in']).toBe(`+${money(33_300)}`);
+  expect((await cashSummary(page))['Cash added to drawer']).toBe(`+${money(33_300)}`);
 });
 
 // ---------------------------------------------------------------------------

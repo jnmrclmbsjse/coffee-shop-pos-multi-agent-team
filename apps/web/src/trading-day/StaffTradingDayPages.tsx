@@ -630,8 +630,8 @@ function CashSummary({
       className: 'excluded',
     },
     { label: 'Cash tips', value: summary.cashTipsCents, direction: 'plus' },
-    { label: 'Cash in', value: summary.cashInCents, direction: 'plus' },
-    { label: 'Cash out', value: summary.cashOutCents, direction: 'minus' },
+    { label: 'Cash added to drawer', value: summary.cashInCents, direction: 'plus' },
+    { label: 'Cash taken from drawer', value: summary.cashOutCents, direction: 'minus' },
     {
       label: 'Expenses (cash)',
       value: summary.cashExpensesCents,

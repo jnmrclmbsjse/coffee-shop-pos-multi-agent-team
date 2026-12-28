@@ -121,8 +121,14 @@ function renderPage(signedInStaffMemberId: string | null = null) {
 
 type User = ReturnType<typeof userEvent.setup>;
 
+/** A type or a form that just changed takes no other choice for a moment. */
 async function chooseType(user: User, name: RegExp = /^Add cash to drawer/) {
-  await user.click(await screen.findByRole('radio', { name }));
+  await screen.findByRole('radio', { name });
+  await waitFor(async () => {
+    const choice = screen.getByRole('radio', { name });
+    await user.click(choice);
+    expect(choice).toBeChecked();
+  });
 }
 
 /** A review that just opened does nothing for a moment. */
@@ -190,7 +196,7 @@ describe('cash and expenses page', () => {
     expect(await screen.findByRole('radio', { name: 'Supplies' })).not.toBeChecked();
     expect(screen.queryByRole('button', { name: 'Record entry' })).toBeNull();
 
-    await user.click(cashOut);
+    await chooseType(user, /^Take cash from drawer/);
     expect(cashOut).toBeChecked();
     expect(expense).not.toBeChecked();
     expect(screen.queryByRole('form', { name: 'New expense' })).toBeNull();
@@ -478,7 +484,7 @@ describe('cash and expenses page', () => {
     expect(screen.getByLabelText(/^Amount in pesos/)).toHaveValue('24.50');
     expect(screen.getByLabelText(/^Description/)).toHaveValue('Cleaning cloths');
 
-    await user.click(screen.getByRole('radio', { name: /^Take cash from drawer/ }));
+    await chooseType(user, /^Take cash from drawer/);
     expect(screen.queryByRole('radio', { name: 'Supplies' })).toBeNull();
     expect(screen.getByLabelText(/^Correct amount/)).toHaveValue('24.50');
     await user.click(screen.getByRole('button', { name: 'Cancel, record nothing' }));
@@ -501,7 +507,7 @@ describe('cash and expenses page', () => {
     renderPage();
 
     await user.click(await screen.findByRole('radio', { name: /^Expense/ }));
-    await user.click(await screen.findByRole('radio', { name: 'Supplies' }));
+    await chooseType(user, /^Supplies/);
     await user.type(screen.getByLabelText(/^Amount in pesos/), '50');
     await user.click(screen.getByRole('button', { name: 'Save Supplies' }));
     await screen.findByText(/could not confirm/);
@@ -533,7 +539,7 @@ describe('cash and expenses page', () => {
     renderPage();
 
     await user.click(await screen.findByRole('radio', { name: /^Expense/ }));
-    await user.click(await screen.findByRole('radio', { name: 'Supplies' }));
+    await chooseType(user, /^Supplies/);
     await user.type(screen.getByLabelText(/^Amount in pesos/), '50');
     await user.click(screen.getByRole('button', { name: 'Save Supplies' }));
     await user.click(screen.getByRole('radio', { name: /^Take cash from drawer/ }));
@@ -612,7 +618,7 @@ describe('cash and expenses page', () => {
         name: 'Effective cash summary',
       });
       expect(summary).toHaveTextContent(
-        'Add cash to drawer₱0.00Take cash from drawer₱0.00',
+        'Cash added to drawer₱0.00Cash taken from drawer₱0.00',
       );
       expect(document.body).not.toHaveTextContent(/Cash (in|out)/);
     });
@@ -630,7 +636,7 @@ describe('cash and expenses page', () => {
       const user = userEvent.setup();
       renderPage();
       await chooseType(user, /^GCash swap/);
-      await user.click(screen.getByRole('radio', { name: /^Cash Customer/ }));
+      await chooseType(user, /^Customer gave cash/);
       await user.type(screen.getByLabelText(/^Amount/), '500');
       await user.click(screen.getByRole('button', { name: 'Save swap' }));
       await screen.findByText(/could not confirm/);
@@ -647,6 +653,27 @@ describe('cash and expenses page', () => {
       expect(posts()[1]).toEqual(posts()[0]);
     });
 
+    it('takes no other type with the second half of a double tap, and shows what comes next', async () => {
+      const scrollIntoView = vi.fn();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      openPageFetch(fetchMock);
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(await screen.findByRole('radio', { name: /^GCash swap/ }));
+      expect(scrollIntoView.mock.contexts.at(-1)).toBe(
+        screen.getByRole('radiogroup', { name: /What did the customer give/ }),
+      );
+      await user.click(screen.getByRole('radio', { name: /^Take cash/ }));
+      expect(screen.getByRole('radio', { name: /^GCash swap/ })).toBeChecked();
+
+      await chooseType(user, /^Take cash/);
+      await waitFor(() =>
+        expect(scrollIntoView.mock.contexts.at(-1)).toContainElement(
+          screen.getByLabelText(/^Amount/),
+        ),
+      );
+    });
+
     it('opens a correction of a swap as that swap', async () => {
       openPageFetch(fetchMock, [swap]);
       const user = userEvent.setup();
@@ -658,7 +685,7 @@ describe('cash and expenses page', () => {
       );
       expect(screen.getByRole('radio', { name: /^GCash swap/ })).toBeChecked();
       expect(
-        screen.getByRole('radio', { name: /^Cash Customer gave cash/ }),
+        screen.getByRole('radio', { name: /^Customer gave cash/ }),
       ).toBeChecked();
     });
 

@@ -237,13 +237,16 @@ async function startAmend(page: Page, description: string): Promise<void> {
 
 /** Choose a corrected type the way a user does: by pressing its label. */
 async function chooseType(page: Page, type: EntryType): Promise<void> {
-  await page
-    .locator('.gcash-choices label')
-    .filter({ hasText: type })
-    .click();
-  await expect(
-    page.locator(`.gcash-choices input[value="${KIND_VALUE[type]}"]`),
-  ).toBeChecked();
+  // Another choice counts only a moment after the last one.
+  await expect(async () => {
+    await page
+      .locator('.gcash-choices label')
+      .filter({ hasText: type })
+      .click();
+    await expect(
+      page.locator(`.gcash-choices input[value="${KIND_VALUE[type]}"]`),
+    ).toBeChecked({ timeout: 100 });
+  }).toPass();
 }
 
 interface Correction {
@@ -264,10 +267,16 @@ async function fillCorrection(page: Page, input: Correction): Promise<void> {
   if (await page.locator('.gcash-choices input[value="EXPENSE"]').isChecked()) {
     const form = expenseForm(page);
     if (input.category !== undefined) {
-      await form
-        .locator('.expense-choice-grid label')
-        .filter({ hasText: new RegExp(`^${input.category}$`) })
-        .click();
+      // A form that just opened takes no choice for a moment.
+      await expect(async () => {
+        await form
+          .locator('.expense-choice-grid label')
+          .filter({ hasText: new RegExp(`^${input.category}$`) })
+          .click();
+        await expect(
+          form.getByRole('radio', { name: input.category, exact: true }),
+        ).toBeChecked({ timeout: 100 });
+      }).toPass();
     }
     if (input.amount !== undefined) {
       await form.getByLabel(/^Amount in pesos/).fill(input.amount);
@@ -518,7 +527,7 @@ test('amending a ₱100.00 cash-in to ₱80.00 appends one linked correction and
 
   const originalId = readAmendableCashMovements()[0]!.id;
   const originalBefore = readCashMovementById(originalId);
-  expect(await effectiveSummary(page)).toMatchObject({ 'Add cash to drawer': money(10_000) });
+  expect(await effectiveSummary(page)).toMatchObject({ 'Cash added to drawer': money(10_000) });
 
   await startAmend(page, `Float top-up ${TAG}`);
   await fillCorrection(page, { amount: '80' });
@@ -578,15 +587,15 @@ test('amending a ₱100.00 cash-in to ₱80.00 appends one linked correction and
   // crit 6 — the number. ₱80.00, not ₱180.00 (both rows) and not ₱20.00 (a
   // signed delta), on the drawer surface as well as the ledger's own summary.
   expect(await effectiveSummary(page)).toMatchObject({
-    'Add cash to drawer': money(8_000),
+    'Cash added to drawer': money(8_000),
     'Expected cash': money(8_000),
   });
 
   await gotoScreen(page, '/pos/close');
   const summary = await closeSummary(page);
-  expect(summary['Cash in']).toBe(money(8_000));
+  expect(summary['Cash added to drawer']).toBe(money(8_000));
   expect(summary['Expected cash']).toBe(money(8_000));
-  expect(summary['Cash in']).not.toBe(money(18_000));
+  expect(summary['Cash added to drawer']).not.toBe(money(18_000));
 });
 
 // ---------------------------------------------------------------------------
@@ -608,8 +617,8 @@ test('a cash-in corrected to a cash-out leaves the amount in exactly one total',
   await signInAsStaff(page);
   await gotoCashScreen(page);
   expect(await effectiveSummary(page)).toMatchObject({
-    'Add cash to drawer': money(10_000),
-    'Take cash from drawer': money(0),
+    'Cash added to drawer': money(10_000),
+    'Cash taken from drawer': money(0),
   });
 
   await amend(page, `Wrong direction ${TAG}`, { type: 'Take cash from drawer' });
@@ -620,15 +629,15 @@ test('a cash-in corrected to a cash-out leaves the amount in exactly one total',
   // Both totals move in one step: the amount leaves cash-in and joins cash-out.
   // Counting it in both would leave cash-in at ₱100.00 here.
   expect(await effectiveSummary(page)).toMatchObject({
-    'Add cash to drawer': money(0),
-    'Take cash from drawer': money(10_000),
+    'Cash added to drawer': money(0),
+    'Cash taken from drawer': money(10_000),
     'Expected cash': money(-10_000),
   });
 
   await gotoScreen(page, '/pos/close');
   const summary = await closeSummary(page);
-  expect(summary['Cash in']).toBe(money(0));
-  expect(summary['Cash out']).toBe(money(10_000));
+  expect(summary['Cash added to drawer']).toBe(money(0));
+  expect(summary['Cash taken from drawer']).toBe(money(10_000));
 });
 
 // ---------------------------------------------------------------------------
@@ -780,7 +789,7 @@ test('double-clicking Confirm and replaying the same request record exactly one 
   expect(countCashMovements()).toBe(2);
   await gotoCashScreen(page);
   expect(await effectiveSummary(page)).toMatchObject({
-    'Add cash to drawer': money(20_000),
+    'Cash added to drawer': money(20_000),
     'Expected cash': money(20_000),
   });
 });
@@ -898,7 +907,7 @@ test('a submission for an entry corrected meanwhile is refused and staff are pro
   // exactly once.
   await expect(ledgerRow(page, `Winning correction ${TAG}`)).toHaveCount(1);
   expect(await effectiveSummary(page)).toMatchObject({
-    'Add cash to drawer': money(55_000),
+    'Cash added to drawer': money(55_000),
   });
 });
 
@@ -954,13 +963,13 @@ test('a two-link chain is effective at its tail, and the close summary, daily re
 
   // crit 6 — the tail is what counts, once.
   expect(await effectiveSummary(page)).toMatchObject({
-    'Add cash to drawer': money(7_500),
+    'Cash added to drawer': money(7_500),
     'Expected cash': money(7_500),
   });
 
   await gotoScreen(page, '/pos/close');
   const beforeClose = await closeSummary(page);
-  expect(beforeClose['Cash in']).toBe(money(7_500));
+  expect(beforeClose['Cash added to drawer']).toBe(money(7_500));
   expect(beforeClose['Expected cash']).toBe(money(7_500));
 
   // crit 7 — the admin side reads the same day through a different

@@ -48,7 +48,12 @@ const DAYS = [
 
 const panel = (
   days: JournalMissingDay[] | null,
-  { ledgerId = 'gcash', loading = false, onRefresh = vi.fn() } = {},
+  {
+    ledgerId = 'gcash',
+    loading = false,
+    onRefresh = vi.fn(),
+    onSaved = vi.fn(),
+  } = {},
 ) => (
   <BulkAddPanel
     ledgerId={ledgerId}
@@ -58,7 +63,7 @@ const panel = (
     loading={loading}
     loadError=""
     onRefresh={onRefresh}
-    onSaved={vi.fn()}
+    onSaved={onSaved}
   />
 );
 
@@ -120,10 +125,15 @@ describe('the total to move in Bulk add', () => {
       await type(26, wrong);
       expectBoth('Fix 1 amount to see the total');
     }
-    // The row is marked too: the list can be long.
+    // The row says which and why: the list can be long.
     expect(amount(26)).toBeInvalid();
+    expect(amount(26)).toHaveAccessibleDescription(
+      /Enter the amount without commas, such as 1000\.50\.$/,
+    );
     expect(amount(25)).toBeValid();
     await type(25, '');
+    expect(amount(25)).toBeInvalid();
+    expect(amount(25)).not.toHaveAccessibleDescription(/Enter/);
     expectBoth('Fix 2 amounts to see the total');
     await tick(25);
     expectBoth('Fix 1 amount to see the total');
@@ -195,6 +205,23 @@ describe('the total to move in Bulk add', () => {
     );
     await tick(24);
     expectBoth('Total to move ₱729.00');
+  });
+
+  it('tells the page which ticked days still need a withdrawal', async () => {
+    api.saveBulk.mockResolvedValue([]);
+    const onSaved = vi.fn();
+    const short = gcashDay('2026-12-24', 0, { sent: 20_000 });
+    render(
+      panel(
+        [short, DAYS[2]!, gcashDay('2026-12-26', 0, { sent: 5_000 })],
+        { onSaved },
+      ),
+    );
+    await tick(26);
+    await user.click(
+      screen.getByRole('button', { name: 'Save selected deposits' }),
+    );
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(2, [short]));
   });
 
   it('announces only the total at the top', () => {

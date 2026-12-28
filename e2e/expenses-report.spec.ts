@@ -165,7 +165,7 @@ test('the owner adds a button, staff use it, and a new name or hiding it keeps t
   const openExpense = async () => {
     await staffPage.goto('/pos/cash');
     await staffPage
-      .locator('.staff-cash-type-options label')
+      .locator('.gcash-choices label')
       .filter({ hasText: 'Expense' })
       .click();
     await expect(
@@ -173,7 +173,11 @@ test('the owner adds a button, staff use it, and a new name or hiding it keeps t
     ).toBeVisible();
   };
   await openExpense();
-  await staffButton.click();
+  // A form that just opened takes no choice for a moment.
+  await expect(async () => {
+    await staffButton.click();
+    await expect(staffButton.getByRole('radio')).toBeChecked({ timeout: 100 });
+  }).toPass();
   await staffPage.getByRole('button', { name: 'One tank ₱12.50' }).click();
   await staffPage.getByRole('button', { name: /^Save / }).click();
   await expect(

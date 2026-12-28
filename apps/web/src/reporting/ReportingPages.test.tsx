@@ -208,6 +208,9 @@ describe('reporting pages', () => {
     expect(
       within(table).getByRole('columnheader', { name: 'Variance reason' }),
     ).toBeInTheDocument();
+    for (const name of ['Cash added to drawer', 'Cash taken from drawer']) {
+      expect(within(table).getByRole('columnheader', { name })).toBeInTheDocument();
+    }
     const rows = within(table).getAllByRole('row');
     expect(
       within(rows[1]!).getByText('No reason recorded'),

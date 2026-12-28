@@ -814,7 +814,7 @@ describe('ReportingService', () => {
     });
 
     expect(csv).toBe(
-      'Date,Status,Cash sales,Online sales,Gross,Tips,Cash in,Cash out,Cash expenses,Outstanding change,Expected cash,Actual cash,Variance,Variance reason\r\n' +
+      'Date,Status,Cash sales,Online sales,Gross,Tips,Cash added to drawer,Cash taken from drawer,Cash expenses,Outstanding change,Expected cash,Actual cash,Variance,Variance reason\r\n' +
         '2026-07-20,open,0.00,0.01,-0.50,1.05,-0.25,2.50,100.00,0.75,-89.44,,,\r\n',
     );
   });

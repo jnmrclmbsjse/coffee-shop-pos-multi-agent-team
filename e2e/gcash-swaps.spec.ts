@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   openBusinessDayDirect,
   resetBusinessDayWorld,
@@ -81,6 +81,14 @@ async function signInAsAdmin(page: Page) {
   await expect(page).toHaveURL(/\/dashboard$/);
 }
 
+/** A form that just opened takes no choice for a moment. */
+async function choose(radio: Locator) {
+  await expect(async () => {
+    await radio.click();
+    await expect(radio).toBeChecked({ timeout: 100 });
+  }).toPass();
+}
+
 const storedPurposes = () =>
   JSON.parse(
     runPrisma(`
@@ -98,14 +106,27 @@ test('staff record a swap, and the drawer goes up by exactly that amount', async
   await signInAsStaff(page);
   await page.goto('/pos/cash');
   const types = page.getByRole('radiogroup', { name: /What happened/ });
-  await types.getByRole('radio', { name: /^GCash swap/ }).check();
+  // The page moves up to the next question. The second tap lands where the
+  // finger still is, and chooses nothing.
+  const swap = types.getByRole('radio', { name: /^GCash swap/ });
+  await swap.scrollIntoViewIfNeeded();
+  const box = (await swap.boundingBox())!;
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(swap).toBeChecked();
 
   const form = page.getByRole('form', { name: 'New GCash swap' });
-  await form.getByRole('radio', { name: /^Cash / }).check();
+  const gaveCash = form.getByRole('radio', { name: /^Customer gave cash/ });
+  await expect(gaveCash).toBeInViewport({ ratio: 1 });
+  await expect(form.getByRole('radio', { checked: true })).toHaveCount(0);
+  await choose(gaveCash);
+  const save = form.getByRole('button', { name: 'Save swap' });
+  const place = async () => (await save.boundingBox())!.y;
+  const before = await place();
   await form.getByLabel(/^Amount/).fill('54');
   await expect(form).toContainText(
-    'The drawer goes up by ₱54.00. Our GCash goes down by ₱54.00.',
+    'Customer gave ₱54.00 cash. We sent ₱54.00 GCash. The drawer goes up.',
   );
+  expect(await place()).toBe(before);
   await form.getByRole('button', { name: 'Save swap' }).click();
   await expect(page.getByRole('main')).toContainText(
     '₱54.00 added to the drawer. ₱54.00 GCash sent to the customer.',

@@ -26,6 +26,14 @@ import {
   updateJournalWithdrawal,
   type JournalLedgerDetail,
 } from './api';
+import {
+  REMINDER,
+  gcashSources,
+  isShort,
+  shortfallText,
+  useOwnDays,
+  withdrawalReminder,
+} from '../gcash/bulk-total';
 import { BulkAddPanel } from './BulkAddPanel';
 import { SuggestionSettingsDialog } from './SuggestionSettingsDialog';
 import { trapDialogFocus } from '../ui/Dialog';
@@ -137,8 +145,13 @@ export function JournalPage() {
   const [detailError, setDetailError] = useState('');
   const [detailRequest, setDetailRequest] = useState(0);
   const [section, setSection] = useState<Section>('activity');
-  const [missingDays, setMissingDays] = useState<JournalMissingDay[] | null>(null);
+  const [loadedDays, setMissingDays] = useState<JournalMissingDay[] | null>(null);
   const [missingDaysLoading, setMissingDaysLoading] = useState(false);
+  const missingDays = useOwnDays(
+    selectedLedgerId,
+    loadedDays,
+    missingDaysLoading,
+  );
   const [missingDaysError, setMissingDaysError] = useState('');
   const [missingDaysRequest, setMissingDaysRequest] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -156,6 +169,7 @@ export function JournalPage() {
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const dialogRef = useRef<HTMLElement>(null);
   const deleteCancelRef = useRef<HTMLButtonElement>(null);
+  const noticeRef = useRef<HTMLParagraphElement>(null);
   const workspaceHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const activity = useMemo(
@@ -254,6 +268,13 @@ export function JournalPage() {
       dialogRef.current?.focus();
     }
   }, [entryDraft !== null, ledgerDraft !== null]);
+
+  // The notice is at the top, and Save at the end of a long page.
+  useEffect(() => {
+    if (!notice.includes(REMINDER)) return;
+    noticeRef.current?.focus({ preventScroll: true });
+    noticeRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [notice]);
 
   useEffect(() => {
     if (deleteTarget) {
@@ -632,10 +653,14 @@ export function JournalPage() {
       }
       const action = entryDraft.id ? 'updated' : 'recorded';
       const label = entryDraft.kind === 'deposit' ? 'Deposit' : 'Withdrawal';
+      const reminder =
+        depositSuggestion && !entryDraft.id
+          ? withdrawalReminder([depositSuggestion])
+          : '';
       setEntryDraft(null);
       await refreshSelectedLedger();
-      setNotice(`${label} ${formatMoney(amount)} was ${action}.`);
-      returnFocus();
+      setNotice(`${label} ${formatMoney(amount)} was ${action}.${reminder}`);
+      if (!reminder) returnFocus();
     } catch (error) {
       if (
         entryDraft.kind === 'deposit' &&
@@ -739,7 +764,7 @@ export function JournalPage() {
 
       {notice && (
         <Notice tone="success" title="Journal updated">
-          <p>{notice}</p>
+          <p ref={noticeRef} tabIndex={-1}>{notice}</p>
         </Notice>
       )}
       {pageError && (
@@ -819,7 +844,8 @@ export function JournalPage() {
                 <strong>A ₱0.00 suggestion</strong>
                 <span>
                   A real suggestion, offered when the day's gross is below the
-                  threshold. Nothing is recorded until it is saved.
+                  threshold. For GCash, it means that no more came in than went
+                  out. Nothing is recorded until it is saved.
                 </span>
               </p>
               <p>
@@ -924,9 +950,9 @@ export function JournalPage() {
                     loading={missingDaysLoading}
                     loadError={missingDaysError}
                     onRefresh={refreshMissingDays}
-                    onSaved={(savedCount) => {
+                    onSaved={(savedCount, shortDays) => {
                       setNotice(
-                        `${savedCount} ${savedCount === 1 ? 'deposit was' : 'deposits were'} recorded.`,
+                        `${savedCount} ${savedCount === 1 ? 'deposit was' : 'deposits were'} recorded.${withdrawalReminder(shortDays)}`,
                       );
                       void refreshSelectedLedger();
                     }}
@@ -1031,10 +1057,16 @@ export function JournalPage() {
                                           suggested, not saved
                                         </span>
                                       )}
+                                      {isShort(row.day) && (
+                                        <span className="gcash-shortfall">
+                                          {shortfallText(row.day)}
+                                        </span>
+                                      )}
                                     </td>
                                     <td className="journal-note">
                                       <span className="journal-no-note">
-                                        Gross {formatMoney(row.day.grossSalesCents)}
+                                        {gcashSources(row.day) ??
+                                          `Gross ${formatMoney(row.day.grossSalesCents)}`}
                                       </span>
                                     </td>
                                     <td>Needs review</td>
@@ -1248,6 +1280,16 @@ export function JournalPage() {
                       <span className="compensation-suggested" id="journal-entry-amount-suggested">
                         {formatMoney(depositSuggestion!.suggestedAmountCents!)} suggested, not saved
                       </span>
+                    </p>
+                  )}
+                  {depositSuggestion?.gcash && (
+                    <p className="gcash-day">
+                      {gcashSources(depositSuggestion)}
+                      {isShort(depositSuggestion) && (
+                        <span className="gcash-shortfall">
+                          {shortfallText(depositSuggestion)}
+                        </span>
+                      )}
                     </p>
                   )}
                   {entryDraft.kind === 'deposit' && depositSuggestion !== null && depositSuggestion.suggestedAmountCents === null && (

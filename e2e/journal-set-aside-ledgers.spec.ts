@@ -1154,7 +1154,7 @@ test('bulk add lists only undeposited closed days from the start date, and saves
   expect(countStoredDeposits(raceLedgerId)).toBe(1);
 
   await page.getByRole('button', { name: 'Save selected deposits' }).click();
-  await expect(page.getByText('nothing at all was saved')).toBeVisible();
+  await expect(page.getByText('Nothing was saved this time.')).toBeVisible();
 
   // Zero rows written for the whole batch — queried, not read off the banner.
   // A half-caught-up ledger is the failure this assertion exists to catch.

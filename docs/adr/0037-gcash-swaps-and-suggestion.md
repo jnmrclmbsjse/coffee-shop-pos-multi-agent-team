@@ -30,8 +30,21 @@ much GCash to move: online sales, corrected by the swaps of that day.
 - One check in the database allows only these pairs. An expense is always
   `ORDINARY`. The server gives `400`, `GCASH_PURPOSE_NOT_ALLOWED`.
 - A swap needs no words. Another cash movement still does.
+- The buttons say what staff do: "Add cash to drawer", "Take cash from drawer".
+  The totals say what happened: "Cash added to drawer", "Cash taken from drawer".
+  They include swaps. The file of the sales report uses the same two names. No
+  program of ours reads its headings.
 - The other choice was two new kinds. Every total that adds up `CASH_IN` and
   `CASH_OUT` would then need a change, and a missed one gives a wrong drawer.
+
+### Staff check a sentence, and a double tap chooses nothing
+
+- Under the amount, the form says what happened in both directions: "Customer gave
+  ₱500.00 cash. We sent ₱500.00 GCash." The words "cash" and "GCash" alone were
+  read the wrong way round.
+- A form that just opened takes no choice for half a second, and neither does the
+  type of entry after it was changed. The page moves up to the next question, so
+  the second half of a double tap would land on another choice.
 
 ### A correction keeps the purpose
 
@@ -48,8 +61,10 @@ For a closed day:
 
     online sales + GCash received − GCash sent
 
-- It is never below zero. What is missing is given as `shortfallCents`, and the
-  page says so. The page never records a withdrawal by itself.
+- It is never below zero. What is missing is given as `shortfallCents`. Bulk add,
+  the Activity list and the deposit window all say so. After the deposit is saved,
+  the page says for each such day which withdrawal is still to do. It never records
+  one by itself.
 - `JournalSuggestionKind.ONLINE_SALES` is the third rule. It has no rate, so no
   history of rates: it applies to every closed day without a deposit.
 - It is calculated on every read and never stored, as in ADR 0018. A saved deposit
@@ -65,23 +80,31 @@ For a closed day:
 ### The total to move
 
 - The page adds up the ticked amounts, in cents, with the same rules as Save.
-- A wrong amount replaces the total. A total that leaves out a day without a word
-  is worse than no total.
+- A wrong amount replaces the total, and its row says what is wrong. A total that
+  leaves out a day without a word is worse than no total.
 - Ticks and amounts belong to one ledger. The page can still hold the days of the
-  last ledger while new ones load. They count as not loaded.
+  last ledger while new ones load. They count as not loaded, in the whole Journal.
 - After a save without an answer, the page says that it could not confirm it, and
   loads the list again. A saved day is no longer in the list.
 
 ## Release order
 
-1. Release the API, then the website. An older API refuses the new field, so the
-   website cannot go first. The migration only adds. No ledger uses the rule yet.
-2. The owner then turns it on for the Gcash ledger.
+1. Release while the shop is closed. The pipeline uploads the website first and the
+   API after it. In between, the older API refuses the new field, so a swap cannot
+   be saved, and the page says that the app is being updated. The migration only
+   adds. No ledger uses the rule yet.
+2. When both are updated, the owner turns it on for the Gcash ledger. Not before:
+   see below what an older API does with such a ledger.
 
 An older API stops with an error when it reads a ledger with `ONLINE_SALES`,
 because its database client does not know the word. So before the API goes back to
 an older version, set each such ledger to "Type every amount". Swaps are safe for
 an older API: it sees cash in and cash out, and the drawer stays right.
+
+But a swap that is corrected through the older version becomes an ordinary entry,
+because that version does not write the purpose. The suggestion then leaves it out.
+After the API is up to date again, check the suggested amount of each day on which
+a swap was corrected in between, and type over it where needed.
 
 An older website shows the suggested amount without its explanation, and its
 settings window does not fit such a ledger. A reload solves both.

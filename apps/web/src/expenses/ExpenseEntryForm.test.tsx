@@ -112,8 +112,20 @@ describe('ExpenseEntryForm', () => {
     return view;
   }
 
+  /** A form that just opened takes no choice for a moment. */
   const choose = (name: string) =>
-    user.click(screen.getByRole('radio', { name }));
+    waitFor(async () => {
+      const choice = screen.getByRole('radio', { name });
+      await user.click(choice);
+      expect(choice).toBeChecked();
+    });
+  async function press(name: string) {
+    const button = screen.getByRole('button', { name });
+    await waitFor(() =>
+      expect(button).not.toHaveAttribute('aria-disabled', 'true'),
+    );
+    await user.click(button);
+  }
   const amount = () => screen.getByRole('textbox', { name: /^Amount/ });
   const description = () =>
     screen.getByRole('textbox', { name: /^Description/ });
@@ -233,7 +245,7 @@ describe('ExpenseEntryForm', () => {
       },
     });
 
-    await user.click(screen.getByRole('button', { name: 'Add another' }));
+    await press('Add another');
     expect(screen.getByRole('radio', { name: 'Ice' })).not.toBeChecked();
     expect(amount()).toHaveValue('');
     await choose('Other');
@@ -243,6 +255,32 @@ describe('ExpenseEntryForm', () => {
     expect(await screen.findByText(/for Other: Bus/)).toBeVisible();
     expect(sent[1]!.body.clientGeneratedId).not.toBe(
       sent[0]!.body.clientGeneratedId,
+    );
+  });
+
+  it('chooses nothing with a double tap on Add another, and does not look locked', async () => {
+    saves = [() => reply(201, saved())];
+    await open();
+    await choose('Ice');
+    await user.type(amount(), '50');
+    await save();
+    await screen.findByText('Saved.');
+    // The second half of a double tap on Save.
+    await user.click(screen.getByRole('button', { name: 'Add another' }));
+    expect(screen.getByText('Saved.')).toBeVisible();
+    await press('Add another');
+    const ice = screen.getByRole('radio', { name: 'Ice' });
+    expect(ice).toBeEnabled();
+    await user.click(ice);
+    expect(ice).not.toBeChecked();
+    await choose('Ice');
+  });
+
+  it('brings the start of the form into view before the buttons arrive', async () => {
+    await open();
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+    expect(scrollIntoView.mock.contexts[0]).toHaveTextContent(
+      'Loading the expense buttons',
     );
   });
 
@@ -533,7 +571,7 @@ describe('ExpenseEntryForm', () => {
           description: 'Friday',
         },
       });
-      await user.click(screen.getByRole('button', { name: 'Done' }));
+      await press('Done');
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 

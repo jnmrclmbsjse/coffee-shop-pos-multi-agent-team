@@ -37,7 +37,7 @@ import {
   swapDetail,
   type EntryType,
 } from '../gcash/entry-types';
-import { useReady } from '../gcash/use-ready';
+import { useReady, useSingleTap } from '../gcash/use-ready';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
 import {
@@ -139,6 +139,15 @@ function serverFieldErrors(messages: string[]): FieldErrors {
 
 function fieldErrorId(name: keyof FieldErrors, prefix = 'cash'): string {
   return `${prefix}-${name}-error`;
+}
+
+/** The fields of the chosen type start below the screen of a tablet. */
+function showAmount(id: string) {
+  requestAnimationFrame(() =>
+    document
+      .getElementById(id)
+      ?.parentElement?.scrollIntoView?.({ block: 'nearest' }),
+  );
 }
 
 function focusFirstError(form: HTMLFormElement, errors: FieldErrors) {
@@ -564,8 +573,8 @@ function CashMovementSummary({
     );
   }
   const values = [
-    [entryTypeName('CASH_IN'), summary.cashInCents],
-    [entryTypeName('CASH_OUT'), summary.cashOutCents],
+    ['Cash added to drawer', summary.cashInCents],
+    ['Cash taken from drawer', summary.cashOutCents],
     ['Expenses (cash)', summary.cashExpensesCents],
     ['Expected cash', summary.expectedCashCents],
   ] as const;
@@ -641,6 +650,7 @@ export function CashAndExpensesPage() {
   /** The expense or swap form must stay until its save is confirmed. */
   const [expenseBusy, setExpenseBusy] = useState(false);
   const signedInStaffMemberId = useSignedInStaffMemberId();
+  const typeTapCounts = useSingleTap();
   const submitInFlight = useRef(false);
   const retryIdentity = useRef<RetryIdentity | null>(null);
   const amendFormRef = useRef<HTMLFormElement>(null);
@@ -710,7 +720,9 @@ export function CashAndExpensesPage() {
   }, [loadAttempt, setWorkspaceBusinessDay, signedInStaffMemberId]);
 
   function changeKind(nextKind: EntryType) {
+    if (!typeTapCounts()) return;
     setKind(nextKind);
+    if (isDrawerKind(nextKind)) showAmount('cash-amount');
     setFieldErrors({});
     setFormMessage('');
     setSuccessMessage('');
@@ -756,6 +768,8 @@ export function CashAndExpensesPage() {
   }
 
   function changeAmendmentKind(nextKind: EntryType) {
+    if (!typeTapCounts()) return;
+    if (isDrawerKind(nextKind)) showAmount('cash-amend-amount');
     setAmendDraft((current) => current ? { ...current, kind: nextKind } : current);
     setFieldErrors({});
     setAmendMessage('');

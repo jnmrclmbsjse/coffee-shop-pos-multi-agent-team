@@ -19,7 +19,9 @@ import {
   useSignedInStaffMemberId,
 } from '../auth/signed-in-staff';
 import { formatCentsAsPesosInput, parsePesosToCents } from '../catalog/money';
+import { LateButton } from '../gcash/LateButton';
 import { entryTypeName, movementName } from '../gcash/entry-types';
+import { useReady } from '../gcash/use-ready';
 import { useSaveId } from '../inventory/saving';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
@@ -122,6 +124,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
   const [done, setDone] = useState<Outcome | null>(null);
   const doneRef = useRef<HTMLParagraphElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const openingRef = useRef<HTMLDivElement>(null);
 
   async function load() {
     setLoadFailed(false);
@@ -134,6 +137,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
 
   useEffect(() => {
     void load();
+    openingRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, []);
 
   useEffect(() => {
@@ -157,11 +161,11 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
         </div>
         <div className="expense-actions">
           {correcting ? (
-            <Button kind="primary" onClick={onClose}>
+            <LateButton kind="primary" onClick={onClose}>
               Done
-            </Button>
+            </LateButton>
           ) : (
-            <Button
+            <LateButton
               kind="primary"
               onClick={() => {
                 setDone(null);
@@ -169,7 +173,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
               }}
             >
               Add another
-            </Button>
+            </LateButton>
           )}
         </div>
       </div>
@@ -178,7 +182,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
 
   if (categories === null) {
     return (
-      <div className="expense-form">
+      <div className="expense-form gcash-opening" ref={openingRef}>
         {loadFailed ? (
           <>
             <p className="staff-inventory-message error" role="alert">
@@ -271,6 +275,7 @@ function EntryFields({
   const reportBusy = useRef(onBusyChange);
   reportBusy.current = onBusyChange;
   const reviewRef = useRef<HTMLHeadingElement>(null);
+  const ready = useReady();
 
   const category = categories.find((choice) => choice.id === categoryId);
   const amountCents = parsePesosToCents(amount);
@@ -333,6 +338,7 @@ function EntryFields({
   }
 
   function chooseCategory(next: ExpenseCategory) {
+    if (!ready) return;
     setCategoryId(next.id);
     if (amountIsReady) {
       setAmount('');

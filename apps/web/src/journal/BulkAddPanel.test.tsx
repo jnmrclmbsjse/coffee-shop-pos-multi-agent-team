@@ -170,7 +170,7 @@ describe('BulkAddPanel', () => {
         ],
       }),
     );
-    expect(onSaved).toHaveBeenCalledWith(2);
+    expect(onSaved).toHaveBeenCalledWith(2, []);
   });
 
   it('selects and clears every row from the header checkbox', async () => {

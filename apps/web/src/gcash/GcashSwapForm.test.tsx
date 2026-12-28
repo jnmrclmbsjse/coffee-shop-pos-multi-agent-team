@@ -46,13 +46,14 @@ describe('GcashSwapForm', () => {
   const onDayClosed = vi.fn();
   const onClose = vi.fn();
   const onBusyChange = vi.fn();
+  const scrollIntoView = vi.fn();
   const isBusy = () => onBusyChange.mock.lastCall?.[0] ?? false;
   let saves: Array<() => Response | Promise<Response>>;
   let sent: Array<{ path: string; body: Record<string, unknown> }>;
 
   beforeEach(() => {
     vi.resetAllMocks();
-    Element.prototype.scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
     saves = [];
     sent = [];
     vi.stubGlobal(
@@ -88,8 +89,15 @@ describe('GcashSwapForm', () => {
       </SignedInAs>,
     );
 
-  const cash = () => screen.getByRole('radio', { name: /^Cash / });
-  const gcash = () => screen.getByRole('radio', { name: /^GCash / });
+  const cash = () => screen.getByRole('radio', { name: /^Customer gave cash/ });
+  const gcash = () =>
+    screen.getByRole('radio', { name: /^Customer sent GCash/ });
+  /** A form that just opened takes no direction for a moment. */
+  const choose = (side: () => HTMLElement) =>
+    waitFor(async () => {
+      await user.click(side());
+      expect(side()).toBeChecked();
+    });
   const amount = () => screen.getByRole('textbox', { name: /^Amount/ });
   const note = () => screen.getByRole('textbox', { name: /^Note/ });
   const save = () => user.click(screen.getByRole('button', { name: 'Save swap' }));
@@ -111,10 +119,10 @@ describe('GcashSwapForm', () => {
       name: /What did the customer give us\?/,
     });
     expect(group).toHaveTextContent(
-      'Customer gave cash, we sent GCash. The drawer goes up.',
+      'Customer gave cash We sent GCash. The drawer goes up.',
     );
     expect(group).toHaveTextContent(
-      'Customer sent GCash, we gave cash. The drawer goes down.',
+      'Customer sent GCash We gave cash. The drawer goes down.',
     );
     expect(cash()).not.toBeChecked();
     expect(gcash()).not.toBeChecked();
@@ -131,7 +139,7 @@ describe('GcashSwapForm', () => {
       saved(),
       'CASH_IN',
       'GCASH_SENT',
-      'The drawer goes up by ₱500.00. Our GCash goes down by ₱500.00.',
+      'Customer gave ₱500.00 cash. We sent ₱500.00 GCash. The drawer goes up.',
       'Saved. ₱500.00 added to the drawer. ₱500.00 GCash sent to the customer.',
     ],
     [
@@ -140,15 +148,20 @@ describe('GcashSwapForm', () => {
       received(),
       'CASH_OUT',
       'GCASH_RECEIVED',
-      'The drawer goes down by ₱500.00. Our GCash goes up by ₱500.00.',
+      'Customer sent ₱500.00 GCash. We gave ₱500.00 cash. The drawer goes down.',
       'Saved. ₱500.00 taken from the drawer. ₱500.00 GCash received from the customer.',
     ],
   ])('saves a customer who gave %s', async (_name, side, answer, kind, purpose, before, after) => {
     saves = [() => reply(201, answer)];
     open();
-    await user.click(side());
+    await choose(side);
+    const effect = document.querySelector('.gcash-effect')!;
+    expect(effect).toBeVisible();
     await user.type(amount(), '500');
-    expect(screen.getByText(before)).toBeVisible();
+    // The same box, so nothing moves when the amount arrives.
+    expect(effect).toHaveTextContent(before);
+    expect(effect.querySelector('strong')).toHaveTextContent(/cash\.$/i);
+    expect(amount().closest('.ui-field')!.nextElementSibling).toBe(effect);
     await save();
     expect(await screen.findByRole('status')).toHaveTextContent(after);
     expect(sent).toEqual([
@@ -175,11 +188,11 @@ describe('GcashSwapForm', () => {
       'Choose what the customer gave us.',
     );
     expect(cash()).toHaveFocus();
-    await user.click(cash());
+    await choose(cash);
     for (const wrong of ['0', '1.234', 'abc', '1,500', '99999999']) {
       await user.clear(amount());
       await user.type(amount(), wrong);
-      expect(screen.queryByText(/goes up by/)).toBeNull();
+      expect(screen.queryByText(/We sent ₱/)).toBeNull();
       await save();
       expect(amount()).toBeInvalid();
       expect(amount()).toHaveFocus();
@@ -194,7 +207,7 @@ describe('GcashSwapForm', () => {
   it('starts empty for another swap, with a new ID', async () => {
     saves = [() => reply(201, saved()), () => reply(201, saved())];
     open();
-    await user.click(cash());
+    await choose(cash);
     await user.type(amount(), '500');
     await user.type(note(), 'For Bruno');
     await save();
@@ -203,7 +216,7 @@ describe('GcashSwapForm', () => {
     expect(cash()).not.toBeChecked();
     expect(amount()).toHaveValue('');
     expect(note()).toHaveValue('');
-    await user.click(cash());
+    await choose(cash);
     await user.type(amount(), '500');
     await save();
     await screen.findByRole('status');
@@ -213,11 +226,64 @@ describe('GcashSwapForm', () => {
     );
   });
 
+  it('chooses nothing with the second half of a double tap, and does not look locked', () => {
+    vi.useFakeTimers();
+    open();
+    fireEvent.click(cash());
+    act(() => void vi.advanceTimersByTime(400));
+    fireEvent.click(gcash());
+    expect(cash()).not.toBeChecked();
+    expect(gcash()).not.toBeChecked();
+    expect(gcash()).toBeEnabled();
+    act(() => void vi.advanceTimersByTime(200));
+    fireEvent.click(gcash());
+    expect(gcash()).toBeChecked();
+  });
+
+  it('brings the first question into view when it opens', () => {
+    open();
+    expect(scrollIntoView.mock.contexts).toEqual([
+      screen.getByRole('radiogroup'),
+    ]);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+  });
+
+  it('brings Save into view with the message after a lost answer', async () => {
+    saves = [lost];
+    open();
+    await choose(cash);
+    await user.type(amount(), '500');
+    await save();
+    await screen.findByRole('alert');
+    expect(scrollIntoView.mock.contexts.at(-1)).toContainElement(
+      screen.getByRole('button', { name: 'Save swap' }),
+    );
+  });
+
+  it('does not blame the values while the server does not know the swap yet', async () => {
+    saves = [
+      () =>
+        reply(400, {
+          message: ['property purpose should not exist'],
+          error: 'Bad Request',
+        }),
+    ];
+    open();
+    await choose(cash);
+    await user.type(amount(), '500');
+    await save();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^Not saved\. The app is being updated\. Try again in a few minutes\.$/,
+    );
+    expect(amount()).toHaveValue('500');
+    expect(isBusy()).toBe(false);
+  });
+
   it('sends one save for a double tap, and does not open the next form with it', async () => {
     let finish: (value: Response) => void = () => undefined;
     saves = [() => new Promise<Response>((resolve) => (finish = resolve))];
     open();
-    await user.click(cash());
+    await choose(cash);
     await user.type(amount(), '500');
     await save();
     await user.click(screen.getByRole('button', { name: 'Saving…' }));
@@ -234,7 +300,7 @@ describe('GcashSwapForm', () => {
   ])('keeps everything after %s, and sends the same ID again', async (_name, fail) => {
     saves = [fail, () => reply(201, received())];
     open();
-    await user.click(gcash());
+    await choose(gcash);
     await user.type(amount(), '500');
     await user.type(note(), 'Regular');
     await save();
@@ -262,11 +328,11 @@ describe('GcashSwapForm', () => {
       refuse('ALREADY_SAVED_DIFFERENTLY', 409, { savedId: 'swap-1' }),
     ];
     open();
-    await user.click(cash());
+    await choose(cash);
     await user.type(amount(), '500');
     await save();
     await screen.findByRole('alert');
-    await user.click(gcash());
+    await choose(gcash);
     await save();
     expect(await screen.findByText('Your first try was saved.')).toBeVisible();
     expect(screen.getByRole('alert')).toHaveTextContent(
@@ -283,7 +349,7 @@ describe('GcashSwapForm', () => {
       () => reply(409, { message: 'No business day is open' }),
     ];
     open();
-    await user.click(cash());
+    await choose(cash);
     await user.type(amount(), '500');
     await save();
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -347,7 +413,7 @@ describe('GcashSwapForm', () => {
 
     it('can turn the direction, and shows both effects before it is saved', async () => {
       open(saved());
-      await user.click(gcash());
+      await choose(gcash);
       await check();
       expect(row('Drawer')).toHaveTextContent(
         'Goes up by ₱500.00Goes down by ₱500.00',
@@ -368,7 +434,7 @@ describe('GcashSwapForm', () => {
       );
       expect(cash()).not.toBeChecked();
       expect(gcash()).not.toBeChecked();
-      await user.click(cash());
+      await choose(cash);
       await check();
       expect(row('Type')).toHaveTextContent('Add cash to drawerGCash swap');
       expect(row('GCash')).toHaveTextContent('No changeGoes down by ₱500.00');
@@ -394,7 +460,7 @@ describe('GcashSwapForm', () => {
     it('says when someone else corrected the entry first', async () => {
       saves = [refuse(null, 409, { supersededByCashMovementId: 'other' })];
       open(saved());
-      await user.click(gcash());
+      await choose(gcash);
       await check();
       await press('Save correction');
       expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -406,7 +472,7 @@ describe('GcashSwapForm', () => {
     it('stays busy on the review after a lost answer', async () => {
       saves = [lost, () => reply(201, received())];
       open(saved());
-      await user.click(gcash());
+      await choose(gcash);
       await check();
       await press('Save correction');
       expect(await screen.findByRole('alert')).toHaveTextContent(

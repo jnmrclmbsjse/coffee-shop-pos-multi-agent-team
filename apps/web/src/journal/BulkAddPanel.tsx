@@ -16,6 +16,7 @@ import { BulkTotal } from '../gcash/BulkTotal';
 import {
   bulkTotalText,
   gcashSources,
+  isShort,
   isWrongAmount,
   shortfallText,
   useOwnDays,
@@ -107,6 +108,12 @@ const BulkAddRow = memo(function BulkAddRow({
   const hasSuggestion = day.suggestedAmountCents !== null;
   const showChip = hasSuggestion && !state.dirty;
   const shortfall = shortfallText(day);
+  const isWrong = state.selected && isWrongAmount(state.amount);
+  // An empty field is only marked: it is empty for a moment while it is changed.
+  const message =
+    isWrong && state.amount.trim()
+      ? 'Enter the amount without commas, such as 1000.50.'
+      : error;
 
   return (
     <div className="journal-bulk-row">
@@ -157,10 +164,8 @@ const BulkAddRow = memo(function BulkAddRow({
             value={state.amount}
             disabled={disabled}
             aria-label={`Deposit amount for ${formatBusinessDate(day.businessDate)}`}
-            aria-invalid={
-              Boolean(error) || (state.selected && isWrongAmount(state.amount))
-            }
-            aria-describedby={[suggestionId, error ? errorId : '']
+            aria-invalid={Boolean(error) || isWrong}
+            aria-describedby={[suggestionId, message ? errorId : '']
               .filter(Boolean)
               .join(' ')}
             onChange={(event) =>
@@ -168,9 +173,9 @@ const BulkAddRow = memo(function BulkAddRow({
             }
           />
         </div>
-        {error && (
+        {message && (
           <p className="catalog-field-error" id={errorId}>
-            {error}
+            {message}
           </p>
         )}
       </div>
@@ -186,7 +191,8 @@ type BulkAddPanelProps = {
   loading: boolean;
   loadError: string;
   onRefresh: () => void;
-  onSaved: (savedCount: number) => void;
+  /** `shortDays`: the saved days that still need a withdrawal. */
+  onSaved: (savedCount: number, shortDays: JournalMissingDay[]) => void;
 };
 
 /** Ticks, amounts and totals belong to one ledger. */
@@ -362,13 +368,13 @@ function LedgerBulkAdd({
     try {
       await createJournalDepositsBulk(ledgerId, { deposits });
       setOldDays(days);
-      onSaved(deposits.length);
+      onSaved(deposits.length, selectedDays.filter(isShort));
     } catch (error) {
       if (error instanceof JournalApiError && error.status === 409) {
         // One transaction server-side: a day recorded between the page load and
         // the save rolls the whole batch back, so nothing at all was written.
         setConflict(
-          `Another deposit was recorded for one of the selected business days, so nothing at all was saved. The list below has been refreshed — review your selections and save again.`,
+          'Nothing was saved this time. One of these days already has a deposit.',
         );
         setOldDays(days);
         onRefresh();
@@ -420,7 +426,7 @@ function LedgerBulkAdd({
       </div>
 
       {conflict && (
-        <Notice tone="danger" title="Nothing was saved">
+        <Notice tone="danger" title="Check the list before you save again">
           <p>{conflict}</p>
         </Notice>
       )}
