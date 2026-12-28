@@ -24,6 +24,7 @@ import {
 } from '../auth/signed-in-staff';
 import { ExpenseEntryForm } from '../expenses/ExpenseEntryForm';
 import { expenseDetail } from '../expenses/expense-text';
+import { NOT_CONFIRMED_MESSAGE, useSaveId } from '../saving/save-id';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
 import { Badge } from '../ui/Badge';
@@ -52,9 +53,21 @@ interface FieldErrors {
   recordedBy?: string;
 }
 
-interface RetryIdentity {
-  signature: string;
-  id: string;
+/** The save may have reached the server, so it is not known if it is stored. */
+function isUnanswered(error: unknown): boolean {
+  return !(error instanceof TradingDayApiError) || error.status >= 500;
+}
+
+function hasSameValues(
+  stored: CashMovement,
+  sent: CreateCashMovementInput | AmendCashMovementInput,
+): boolean {
+  return (
+    stored.kind === sent.kind &&
+    stored.amountCents === sent.amountCents &&
+    stored.description === sent.description &&
+    stored.recordedByStaffMemberId === (sent.recordedByStaffMemberId ?? null)
+  );
 }
 
 interface AmendmentDraft {
@@ -64,7 +77,6 @@ interface AmendmentDraft {
 }
 
 interface AmendmentReview {
-  clientGeneratedId: string;
   amountCents: MoneyCents;
   kind: CashMovementKind;
   description: string;
@@ -356,6 +368,10 @@ function MovementValues({
   );
 }
 
+function cancelLabel(isUnconfirmed: boolean): string {
+  return isUnconfirmed ? 'Cancel' : 'Cancel, record nothing';
+}
+
 function AmendmentEditor({
   target,
   draft,
@@ -369,6 +385,7 @@ function AmendmentEditor({
   onCancel,
   expenseForm,
   kindDisabled,
+  isUnconfirmed,
 }: {
   target: CashMovement;
   draft: AmendmentDraft;
@@ -383,6 +400,7 @@ function AmendmentEditor({
   /** Takes the place of the other fields when the correct type is Expense. */
   expenseForm: ReactNode;
   kindDisabled: boolean;
+  isUnconfirmed: boolean;
 }) {
   const isExpense = draft.kind === CashMovementKind.EXPENSE;
   return (
@@ -450,7 +468,7 @@ function AmendmentEditor({
         {message && <div className="pos-note is-danger" role="alert"><p>{message}</p></div>}
         <div className="pos-actions">
           <Button kind="primary" type="submit">Review correction</Button>
-          <Button onClick={onCancel}>Cancel, record nothing</Button>
+          <Button onClick={onCancel}>{cancelLabel(isUnconfirmed)}</Button>
         </div>
         </>}
       </form>
@@ -481,6 +499,7 @@ function AmendmentReviewPanel({
   target,
   review,
   isSubmitting,
+  isUnconfirmed,
   message,
   onConfirm,
   onEdit,
@@ -490,6 +509,7 @@ function AmendmentReviewPanel({
   target: CashMovement;
   review: AmendmentReview;
   isSubmitting: boolean;
+  isUnconfirmed: boolean;
   message: string;
   onConfirm: () => void;
   onEdit: () => void;
@@ -501,7 +521,7 @@ function AmendmentReviewPanel({
     <section className="pos-panel pos-stack staff-cash-review" aria-labelledby="cash-review-title">
       <header>
         <h2 id="cash-review-title" tabIndex={-1}>Review correction</h2>
-        <p className="pos-help" role="status">Nothing has been recorded yet. Compare both records before confirming.</p>
+        <p className="pos-help" role="status">{isUnconfirmed ? 'The correction may already be recorded.' : 'Nothing has been recorded yet.'} Compare both records before confirming.</p>
       </header>
       <div className="staff-cash-compare-grid">
         <section aria-labelledby="cash-review-original-title">
@@ -528,7 +548,7 @@ function AmendmentReviewPanel({
       <div className="pos-actions">
         <Button kind="primary" busy={isSubmitting} onClick={onConfirm}>{isSubmitting ? 'Confirming…' : 'Confirm correction'}</Button>
         <Button disabled={isSubmitting} onClick={onEdit}>Edit corrected values</Button>
-        <Button disabled={isSubmitting} onClick={onCancel}>Cancel, record nothing</Button>
+        <Button disabled={isSubmitting} onClick={onCancel}>{cancelLabel(isUnconfirmed)}</Button>
         {isSubmitting && <span role="status">Recording one correction. Confirmation is locked to prevent duplicates.</span>}
       </div>
     </section>
@@ -627,9 +647,14 @@ export function CashAndExpensesPage() {
   const [canRefreshAmendment, setCanRefreshAmendment] = useState(false);
   /** The expense form must stay until its save is confirmed. */
   const [expenseBusy, setExpenseBusy] = useState(false);
+  /** Nobody knows if the entry, or the correction, on the page is stored. */
+  const [isUnconfirmed, setIsUnconfirmed] = useState(false);
+  // Another form would save the same thing again under another id.
+  const mustKeepForm = expenseBusy || isUnconfirmed;
   const signedInStaffMemberId = useSignedInStaffMemberId();
   const submitInFlight = useRef(false);
-  const retryIdentity = useRef<RetryIdentity | null>(null);
+  const entrySaveId = useSaveId();
+  const correctionSaveId = useSaveId();
   const amendFormRef = useRef<HTMLFormElement>(null);
   const amendmentErrorFocus = useRef<FieldErrors | null>(null);
 
@@ -701,7 +726,17 @@ export function CashAndExpensesPage() {
     setFieldErrors({});
     setFormMessage('');
     setSuccessMessage('');
-    retryIdentity.current = null;
+  }
+
+  /** The reason why the form is locked stays until the save is known. */
+  function clearFormMessages() {
+    setFormMessage(isUnconfirmed ? NOT_CONFIRMED_MESSAGE : '');
+    setSuccessMessage('');
+  }
+
+  function clearAmendMessage() {
+    setAmendMessage(isUnconfirmed ? NOT_CONFIRMED_MESSAGE : '');
+    setCanRefreshAmendment(false);
   }
 
   function resetAmendment(message = '') {
@@ -712,7 +747,21 @@ export function CashAndExpensesPage() {
     setAmendMessage('');
     setCanRefreshAmendment(false);
     setFieldErrors({});
+    setIsUnconfirmed(false);
+    correctionSaveId.renew();
     if (message) setSuccessMessage(message);
+  }
+
+  function cancelAmendment() {
+    if (!isUnconfirmed) {
+      resetAmendment('Correction cancelled. Nothing was recorded.');
+      return;
+    }
+    resetAmendment();
+    setFormMessage(
+      'We could not confirm the correction. Check the list before you correct this entry again.',
+    );
+    void refreshEntries();
   }
 
   function startAmendment(movement: CashMovement) {
@@ -738,15 +787,13 @@ export function CashAndExpensesPage() {
       ...(changes.amount !== undefined ? { amount: undefined } : {}),
       ...(changes.reason !== undefined ? { reason: undefined } : {}),
     }));
-    setAmendMessage('');
-    setCanRefreshAmendment(false);
+    clearAmendMessage();
   }
 
   function changeAmendmentKind(nextKind: CashMovementKind) {
     setAmendDraft((current) => current ? { ...current, kind: nextKind } : current);
     setFieldErrors({});
-    setAmendMessage('');
-    setCanRefreshAmendment(false);
+    clearAmendMessage();
     setAmendAnnouncement(`${movementLabel(nextKind)} selected.`);
   }
 
@@ -758,24 +805,23 @@ export function CashAndExpensesPage() {
       amendDraft.reason,
     );
     setFieldErrors(errors);
-    setAmendMessage('');
+    clearAmendMessage();
     if (amountCents === null || Object.keys(errors).length > 0) {
       focusFirstError(event.currentTarget, errors);
       return;
     }
     setAmendmentReview({
-      clientGeneratedId: globalThis.crypto.randomUUID(),
       amountCents,
       kind: amendDraft.kind,
       description: amendDraft.reason.trim(),
     });
-    setCanRefreshAmendment(false);
   }
 
   async function confirmAmendment() {
     if (!amendTarget || !amendmentReview || submitInFlight.current) return;
+    const isRetry = correctionSaveId.pending() !== null;
     const payload: AmendCashMovementInput = {
-      clientGeneratedId: amendmentReview.clientGeneratedId,
+      clientGeneratedId: correctionSaveId.current(),
       kind: amendmentReview.kind,
       amountCents: amendmentReview.amountCents,
       description: amendmentReview.description,
@@ -787,35 +833,61 @@ export function CashAndExpensesPage() {
     setIsSubmitting(true);
     setAmendMessage('');
     setCanRefreshAmendment(false);
-    try {
-      await amendCashMovement(amendTarget.id, payload);
+    const showRecorded = () => {
       resetAmendment('Correction recorded once. The original remains visible and is now superseded.');
       setLoadAttempt((attempt) => attempt + 1);
+    };
+    const showSavedDifferently = () => {
+      resetAmendment();
+      setFormMessage('This correction was already saved with other values. Check it in the list. To change it, use Amend.');
+      void refreshEntries();
+    };
+    try {
+      await amendCashMovement(amendTarget.id, payload);
+      showRecorded();
     } catch (error) {
-      if (error instanceof TradingDayApiError) {
-        const mappedErrors = serverFieldErrors(error.messages);
-        if (error.status === 400 && Object.keys(mappedErrors).length > 0) {
-          amendmentErrorFocus.current = mappedErrors;
-          setAmendmentReview(null);
-          setFieldErrors(mappedErrors);
-          setAmendMessage('No correction was recorded. Correct the highlighted fields; the ledger and totals are unchanged.');
-        } else if (error.status === 409 && error.supersededByCashMovementId) {
-          const supersedingEntry = entryReference(error.supersededByCashMovementId);
-          resetAmendment(`${entryReference(amendTarget.id)} was already corrected by ${supersedingEntry}. No correction was recorded by this request. The ledger has been refreshed.`);
-          setLoadAttempt((attempt) => attempt + 1);
-        } else if (error.status === 409) {
-          setClosedDuringSubmit(true);
-          setClosedDuringAmendment(true);
-          resetAmendment('The business day closed before confirmation. No correction was recorded; the recorded close and totals did not change.');
-          setLoadAttempt((attempt) => attempt + 1);
-        } else if (error.status === 404) {
-          setAmendMessage('This entry could not be found. No correction was recorded, and the ledger and totals are unchanged.');
-          setCanRefreshAmendment(true);
-        } else {
-          setAmendMessage(`${error.messages.join(' ')} No correction was recorded.`);
-        }
+      if (isUnanswered(error)) {
+        const stored = await findStored(payload.clientGeneratedId);
+        if (stored && hasSameValues(stored, payload)) return showRecorded();
+        if (stored) return showSavedDifferently();
+        setIsUnconfirmed(true);
+        setAmendMessage(NOT_CONFIRMED_MESSAGE);
+        return;
+      }
+      if (!(error instanceof TradingDayApiError)) return;
+      if (error.reason === 'ALREADY_SAVED_DIFFERENTLY' && error.savedId) {
+        showSavedDifferently();
+        return;
+      }
+      // The server looks for the earlier try before these, but not before a 400.
+      const isStillUnconfirmed = isRetry && ![404, 409].includes(error.status);
+      if (!isStillUnconfirmed) {
+        setIsUnconfirmed(false);
+        correctionSaveId.renew();
+      }
+      const mappedErrors = serverFieldErrors(error.messages);
+      if (error.status === 400 && Object.keys(mappedErrors).length > 0) {
+        amendmentErrorFocus.current = mappedErrors;
+        setAmendmentReview(null);
+        setFieldErrors(mappedErrors);
+        setAmendMessage(isStillUnconfirmed
+          ? NOT_CONFIRMED_MESSAGE
+          : 'No correction was recorded. Correct the highlighted fields; the ledger and totals are unchanged.');
+      } else if (error.reason) {
+        setAmendMessage(error.messages.join(' '));
+      } else if (error.status === 409 && error.supersededByCashMovementId) {
+        const supersedingEntry = entryReference(error.supersededByCashMovementId);
+        resetAmendment(`${entryReference(amendTarget.id)} was already corrected by ${supersedingEntry}. No correction was recorded by this request. The ledger has been refreshed.`);
+        setLoadAttempt((attempt) => attempt + 1);
+      } else if (error.status === 409) {
+        showDayClosed(true);
+      } else if (error.status === 404) {
+        setAmendMessage('This entry could not be found. No correction was recorded, and the ledger and totals are unchanged.');
+        setCanRefreshAmendment(true);
       } else {
-        setAmendMessage('The correction could not be recorded. Try again with the same reviewed correction.');
+        setAmendMessage(isStillUnconfirmed
+          ? NOT_CONFIRMED_MESSAGE
+          : `${error.messages.join(' ')} No correction was recorded.`);
       }
     } finally {
       submitInFlight.current = false;
@@ -833,26 +905,35 @@ export function CashAndExpensesPage() {
     const trimmedReason = reason.trim();
     const nextErrors = validation.errors;
     setFieldErrors(nextErrors);
-    setFormMessage('');
-    setSuccessMessage('');
+    clearFormMessages();
     if (Object.keys(nextErrors).length > 0 || amountCents === null) {
       focusFirstError(form, nextErrors);
       return;
     }
 
-    const payloadWithoutId = {
+    const isRetry = entrySaveId.pending() !== null;
+    const payload: CreateCashMovementInput = {
+      clientGeneratedId: entrySaveId.current(),
       kind,
       amountCents,
       description: trimmedReason,
       ...(recordedBy ? { recordedByStaffMemberId: recordedBy } : {}),
     };
-    const signature = JSON.stringify(payloadWithoutId);
-    if (retryIdentity.current?.signature !== signature) {
-      retryIdentity.current = { signature, id: crypto.randomUUID() };
-    }
-    const payload: CreateCashMovementInput = {
-      clientGeneratedId: retryIdentity.current.id,
-      ...payloadWithoutId,
+    const startNextEntry = () => {
+      setAmount('');
+      setReason('');
+      setRecordedBy(defaultStaffSelection(staff, signedInStaffMemberId));
+      setFormMessage('');
+      setIsUnconfirmed(false);
+      entrySaveId.renew();
+    };
+    const showRecorded = () => {
+      startNextEntry();
+      setSuccessMessage('Entry recorded. It is now the first row in today\'s ledger.');
+    };
+    const showSavedDifferently = () => {
+      startNextEntry();
+      setFormMessage('This entry was already saved with other values. Check it in the list. To change it, use Amend.');
     };
 
     submitInFlight.current = true;
@@ -863,35 +944,46 @@ export function CashAndExpensesPage() {
         movement,
         ...current.filter((entry) => entry.id !== movement.id),
       ]);
-      setAmount('');
-      setReason('');
-      setRecordedBy(defaultStaffSelection(staff, signedInStaffMemberId));
-      retryIdentity.current = null;
       const summaryResult = await getClosingSummary()
         .then((summary) => ({ summary, error: false }))
         .catch(() => ({ summary: null, error: true }));
       setCashSummary(summaryResult.summary);
       setCashSummaryError(summaryResult.error);
-      setSuccessMessage('Entry recorded. It is now the first row in today\'s ledger.');
+      showRecorded();
     } catch (error) {
-      if (error instanceof TradingDayApiError) {
-        const mappedErrors = serverFieldErrors(error.messages);
-        if (Object.keys(mappedErrors).length > 0) {
-          setFieldErrors(mappedErrors);
-          requestAnimationFrame(() => focusFirstError(form, mappedErrors));
-        } else if (
-          error.status === 409 ||
-          error.messages.some((message) => message.toLowerCase().includes('no business day'))
-        ) {
-          setFormMessage('The business day closed before this entry was recorded. No entry was saved.');
-          setClosedDuringSubmit(true);
-          setClosedDuringAmendment(false);
-          setLoadAttempt((attempt) => attempt + 1);
-        } else {
-          setFormMessage(error.messages.join(' '));
-        }
-      } else {
-        setFormMessage('The entry could not be recorded. Try again.');
+      if (isUnanswered(error)) {
+        const stored = await findStored(payload.clientGeneratedId);
+        if (stored && hasSameValues(stored, payload)) return showRecorded();
+        if (stored) return showSavedDifferently();
+        setIsUnconfirmed(true);
+        setFormMessage(NOT_CONFIRMED_MESSAGE);
+        return;
+      }
+      if (!(error instanceof TradingDayApiError)) return;
+      if (error.reason === 'ALREADY_SAVED_DIFFERENTLY' && error.savedId) {
+        showSavedDifferently();
+        void refreshEntries();
+        return;
+      }
+      // The server looks for the earlier try before a 409, but not before a 400.
+      const isStillUnconfirmed = isRetry && error.status !== 409;
+      if (!isStillUnconfirmed) {
+        setIsUnconfirmed(false);
+        entrySaveId.renew();
+      }
+      const mappedErrors = serverFieldErrors(error.messages);
+      if (error.reason) {
+        setFormMessage(error.messages.join(' '));
+      } else if (Object.keys(mappedErrors).length > 0) {
+        setFieldErrors(mappedErrors);
+        requestAnimationFrame(() => focusFirstError(form, mappedErrors));
+      } else if (
+        error.status === 409 ||
+        error.messages.some((message) => message.toLowerCase().includes('no business day'))
+      ) {
+        showDayClosed(false);
+      } else if (!isStillUnconfirmed) {
+        setFormMessage(error.messages.join(' '));
       }
     } finally {
       submitInFlight.current = false;
@@ -900,7 +992,7 @@ export function CashAndExpensesPage() {
   }
 
   /** Loads the entries and totals again without taking the open form away. */
-  async function refreshEntries() {
+  async function refreshEntries(): Promise<CashMovement[]> {
     const [ledger, summary] = await Promise.allSettled([
       getCurrentCashMovements(),
       getClosingSummary(),
@@ -908,6 +1000,12 @@ export function CashAndExpensesPage() {
     if (ledger.status === 'fulfilled') setMovements(ledger.value.movements);
     setCashSummary(summary.status === 'fulfilled' ? summary.value : null);
     setCashSummaryError(summary.status === 'rejected');
+    return ledger.status === 'fulfilled' ? ledger.value.movements : [];
+  }
+
+  /** An entry has the id of its save, so the list can show that it arrived. */
+  async function findStored(id: string): Promise<CashMovement | undefined> {
+    return (await refreshEntries()).find((entry) => entry.id === id);
   }
 
   function showDayClosed(duringAmendment: boolean) {
@@ -916,6 +1014,13 @@ export function CashAndExpensesPage() {
     resetAmendment();
     setLoadAttempt((attempt) => attempt + 1);
   }
+
+  const messages = (
+    <>
+      {formMessage && <div className="pos-note is-danger" role="alert"><p>{formMessage}</p></div>}
+      {successMessage && <div className="pos-note is-success" role="status"><p>{successMessage}</p></div>}
+    </>
+  );
 
   return (
     <main id="staff-main" className="staff-inventory-workspace staff-inventory-screen pos-page">
@@ -965,14 +1070,14 @@ export function CashAndExpensesPage() {
                   target={amendTarget}
                   review={amendmentReview}
                   isSubmitting={isSubmitting}
+                  isUnconfirmed={isUnconfirmed}
                   message={amendMessage}
                   onConfirm={() => void confirmAmendment()}
                   onEdit={() => {
                     setAmendmentReview(null);
-                    setAmendMessage('');
-                    setCanRefreshAmendment(false);
+                    clearAmendMessage();
                   }}
-                  onCancel={() => resetAmendment('Correction cancelled. Nothing was recorded.')}
+                  onCancel={cancelAmendment}
                   onRefresh={canRefreshAmendment ? () => {
                     resetAmendment();
                     setLoadAttempt((attempt) => attempt + 1);
@@ -989,8 +1094,9 @@ export function CashAndExpensesPage() {
                   onDraftChange={changeAmendmentDraft}
                   onKindChange={changeAmendmentKind}
                   onSubmit={reviewAmendment}
-                  onCancel={() => resetAmendment('Correction cancelled. Nothing was recorded.')}
-                  kindDisabled={expenseBusy}
+                  onCancel={cancelAmendment}
+                  kindDisabled={mustKeepForm}
+                  isUnconfirmed={isUnconfirmed}
                   expenseForm={
                     <ExpenseEntryForm
                       key={amendTarget.id}
@@ -1018,7 +1124,7 @@ export function CashAndExpensesPage() {
                     choices={KIND_OPTIONS}
                     value={kind}
                     required
-                    disabled={isSubmitting || expenseBusy}
+                    disabled={isSubmitting || mustKeepForm}
                     onChange={changeKind}
                   />
                 </div>
@@ -1042,8 +1148,7 @@ export function CashAndExpensesPage() {
                       onChange={(changeEvent) => {
                         setAmount(changeEvent.target.value);
                         setFieldErrors((current) => ({ ...current, amount: undefined }));
-                        setFormMessage('');
-                        setSuccessMessage('');
+                        clearFormMessages();
                       }}
                     />
                   )}
@@ -1067,8 +1172,7 @@ export function CashAndExpensesPage() {
                       onChange={(changeEvent) => {
                         setReason(changeEvent.target.value);
                         setFieldErrors((current) => ({ ...current, reason: undefined }));
-                        setFormMessage('');
-                        setSuccessMessage('');
+                        clearFormMessages();
                       }}
                     />
                   )}
@@ -1088,8 +1192,7 @@ export function CashAndExpensesPage() {
                       onChange={(changeEvent) => {
                         setRecordedBy(changeEvent.target.value);
                         setFieldErrors((current) => ({ ...current, recordedBy: undefined }));
-                        setFormMessage('');
-                        setSuccessMessage('');
+                        clearFormMessages();
                       }}
                     >
                       <option value="">No one (Unattributed)</option>
@@ -1099,8 +1202,7 @@ export function CashAndExpensesPage() {
                 </Field>
 
                 <p className="pos-note"><strong>Permanent record.</strong> Check the amount and reason before recording. To fix a mistake, use Amend.</p>
-                {formMessage && <div className="pos-note is-danger" role="alert"><p>{formMessage}</p></div>}
-                {successMessage && <div className="pos-note is-success" role="status"><p>{successMessage}</p></div>}
+                {messages}
                 <div className="pos-actions">
                   <Button kind="primary" type="submit" busy={isSubmitting}>
                     {isSubmitting ? 'Recording…' : 'Record entry'}
@@ -1109,10 +1211,14 @@ export function CashAndExpensesPage() {
                 </div>
                 </>}
               </form>
+              {kind === CashMovementKind.EXPENSE && messages}
               {kind === CashMovementKind.EXPENSE && (
                 <ExpenseEntryForm
                   staff={staff}
-                  onChanged={() => void refreshEntries()}
+                  onChanged={() => {
+                    clearFormMessages();
+                    void refreshEntries();
+                  }}
                   onDayClosed={() => showDayClosed(false)}
                   onBusyChange={setExpenseBusy}
                 />
@@ -1122,7 +1228,7 @@ export function CashAndExpensesPage() {
             <CashMovementLedger
               movements={movements}
               selectedMovementId={amendTarget?.id ?? null}
-              amendDisabled={expenseBusy}
+              amendDisabled={isSubmitting || mustKeepForm}
               onAmend={startAmendment}
             />
           </div>
