@@ -2219,13 +2219,13 @@ test.describe('Order detail (story #93)', () => {
 // Read-only — the story's central criterion
 // ===========================================================================
 
-test.describe('Order History is read-only (story #93)', () => {
+test.describe('Order History writes nothing except a void (story #93, ADR 0019)', () => {
   test.beforeEach(async ({ page }, testInfo) => {
     if (testInfo.title.includes('non-admin staff user')) return;
     await signInAsAdmin(page);
   });
 
-  test('AC: neither screen exposes a create, edit, delete, void or reopen control', async ({
+  test('AC: the only write control is "Void order" on a completed order (ADR 0019)', async ({
     page,
   }) => {
     const forbidden = /new|add|create|edit|update|delete|remove|void|reopen|save|cancel order/i;
@@ -2255,21 +2255,29 @@ test.describe('Order History is read-only (story #93)', () => {
       );
     expect(listHrefs.filter((href) => forbiddenHref.test(href))).toEqual([]);
 
-    await openDetail(page, ids.split);
-    const detailButtons = await page
-      .locator('.ui-page button')
-      .evaluateAll((nodes) => nodes.map((node) => (node.textContent ?? '').trim()));
-    expect(detailButtons).toEqual([]);
-    await expect(page.locator('.ui-page form')).toHaveCount(0);
-    await expect(
-      page.locator('.ui-page input, .ui-page textarea, .ui-page select'),
-    ).toHaveCount(0);
-    const detailHrefs = await page
-      .locator('.ui-page a')
-      .evaluateAll((nodes) =>
-        nodes.map((node) => node.getAttribute('href') ?? ''),
-      );
-    expect(detailHrefs.filter((href) => forbiddenHref.test(href))).toEqual([]);
+    // ADR 0019: a completed order can be voided from its detail. A parked or
+    // voided one has no control at all.
+    for (const [id, expected] of [
+      [ids.split, ['Void order']],
+      [ids.parked, []],
+      [ids.voidedOriginal, []],
+    ] as const) {
+      await openDetail(page, id);
+      const detailButtons = await page
+        .locator('.ui-page button')
+        .evaluateAll((nodes) => nodes.map((node) => (node.textContent ?? '').trim()));
+      expect(detailButtons).toEqual(expected);
+      await expect(page.locator('.ui-page form')).toHaveCount(0);
+      await expect(
+        page.locator('.ui-page input, .ui-page textarea, .ui-page select'),
+      ).toHaveCount(0);
+      const detailHrefs = await page
+        .locator('.ui-page a')
+        .evaluateAll((nodes) =>
+          nodes.map((node) => node.getAttribute('href') ?? ''),
+        );
+      expect(detailHrefs.filter((href) => forbiddenHref.test(href))).toEqual([]);
+    }
   });
 
   test('AC: searching, filtering, sorting and paging issue no write and change no order', async ({
