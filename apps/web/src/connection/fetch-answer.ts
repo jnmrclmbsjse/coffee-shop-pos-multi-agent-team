@@ -7,10 +7,20 @@ export class NoAnswerError extends Error {
   constructor(
     /** The server accepted the request, but its reply broke off. */
     readonly wasAccepted: boolean,
+    /** The person has waited for the whole limit. */
+    readonly isTimeout = false,
   ) {
     super('The server did not answer in full.');
     this.name = 'NoAnswerError';
   }
+}
+
+/**
+ * True when the person has already waited for the whole limit. Then show the
+ * message at once: another request by itself can take as long again.
+ */
+export function hasWaitedEnough(error: unknown): boolean {
+  return error instanceof NoAnswerError && error.isTimeout;
 }
 
 const SAVE_IDS = ['clientGeneratedId', 'requestId', 'completionId'];
@@ -57,7 +67,7 @@ export async function fetchAnswer(
   const limit = new Promise<never>((_, giveUp) => {
     timer = window.setTimeout(() => {
       if (canGiveUp) {
-        giveUp(new NoAnswerError(wasAccepted));
+        giveUp(new NoAnswerError(wasAccepted, true));
         abort.abort();
       } else {
         endWaiting = noteWaitingSave();
@@ -79,7 +89,8 @@ export async function fetchAnswer(
     return response;
   } catch (error) {
     noteEnd(false);
-    throw wasAccepted ? new NoAnswerError(true) : error;
+    if (error instanceof NoAnswerError || !wasAccepted) throw error;
+    throw new NoAnswerError(true);
   } finally {
     window.clearTimeout(timer);
     endWaiting?.();

@@ -17,6 +17,7 @@ import {
   type PackagingReconciliationRow,
   type TradingDayClosingSummary,
 } from '@coffee-shop/shared';
+import { hasWaitedEnough } from '../connection/fetch-answer';
 import {
   defaultStaffSelection,
   useSignedInStaffMemberId,
@@ -330,7 +331,7 @@ export function OpenBusinessDayPage() {
     } catch (error) {
       // An earlier try can have opened the day without a reply.
       const current =
-        !isRefusal(error) || error.status === 409
+        !hasWaitedEnough(error) && (!isRefusal(error) || error.status === 409)
           ? await getCurrentBusinessDay().catch(() => null)
           : null;
       if (current?.isOpen) {

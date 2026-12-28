@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NoAnswerError } from '../connection/fetch-answer';
 import {
   CashMovementKind,
   cents,
@@ -348,6 +349,16 @@ describe('ExpenseEntryForm', () => {
     await screen.findByText('Saved.');
     expect(isBusy()).toBe(false);
     expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it('Save_ThatWaitedTheWholeLimit_IsReportedWithoutALookUp', async () => {
+    saves = [() => Promise.reject(new NoAnswerError(false, true))];
+    await open();
+    await choose('Ice');
+    await user.type(amount(), '50');
+    await save();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not confirm/);
+    expect(findEntry).not.toHaveBeenCalled();
   });
 
   it('keeps the reason for the locked page while the save is not known', async () => {

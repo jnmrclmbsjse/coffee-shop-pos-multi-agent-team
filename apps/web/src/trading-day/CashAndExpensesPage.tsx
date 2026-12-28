@@ -18,6 +18,7 @@ import {
   type MoneyCents,
   type TradingDayClosingSummary,
 } from '@coffee-shop/shared';
+import { hasWaitedEnough } from '../connection/fetch-answer';
 import {
   defaultStaffSelection,
   useSignedInStaffMemberId,
@@ -886,7 +887,9 @@ export function CashAndExpensesPage() {
       showRecorded();
     } catch (error) {
       if (isUnanswered(error)) {
-        const { entry } = await findEntry(payload.clientGeneratedId);
+        const entry = hasWaitedEnough(error)
+          ? undefined
+          : (await findEntry(payload.clientGeneratedId)).entry;
         if (entry && hasSameValues(entry, payload)) return showRecorded();
         if (entry) return showSavedDifferently();
         setIsUnconfirmed(true);
@@ -1002,7 +1005,9 @@ export function CashAndExpensesPage() {
       showRecorded('It is now the first row in today\'s ledger.');
     } catch (error) {
       if (isUnanswered(error)) {
-        const { entry } = await findEntry(payload.clientGeneratedId);
+        const entry = hasWaitedEnough(error)
+          ? undefined
+          : (await findEntry(payload.clientGeneratedId)).entry;
         if (entry && hasSameValues(entry, payload)) {
           return showRecorded('It is in today\'s ledger.');
         }

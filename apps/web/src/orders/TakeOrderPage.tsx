@@ -21,6 +21,7 @@ import {
   listProducts,
   updateProductAvailability,
 } from '../catalog/api';
+import { hasWaitedEnough } from '../connection/fetch-answer';
 import { StaffPageTitle } from '../staff/StaffPageTitle';
 import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
 import {
@@ -369,34 +370,36 @@ export function TakeOrderPage() {
     send: () => Promise<Order | null>,
     waitForAnswer: boolean,
   ): Promise<{ order: Order | null; isConfirmed: boolean }> => {
-    try {
-      return { order: await send(), isConfirmed: true };
-    } catch (error) {
-      if (!isUnanswered(error)) throw error;
-    }
-    try {
-      for (;;) {
+    /** Throws when it is not known what is stored. */
+    const findOut = async (sends: number) => {
+      for (; sends > 0; sends -= 1) {
         try {
           return { order: await send(), isConfirmed: true };
         } catch (error) {
-          if (!isUnanswered(error)) throw error;
+          if (!isUnanswered(error) || hasWaitedEnough(error)) throw error;
         }
-        let stored: Order | null | undefined;
+      }
+      let stored: Order | null = null;
+      try {
+        stored = await getOrder(draft.clientId);
+      } catch (error) {
+        if (!isNotFound(error)) throw error;
+      }
+      // A request on its way can still arrive after this read, so only an
+      // answer to the change itself is certain.
+      try {
+        return { order: await send(), isConfirmed: true };
+      } catch (error) {
+        if (!isUnanswered(error)) throw error;
+      }
+      return { order: stored, isConfirmed: false };
+    };
+    try {
+      for (let sends = 2; ; sends = 1) {
         try {
-          stored = await getOrder(draft.clientId);
+          return await findOut(sends);
         } catch (error) {
-          if (isNotFound(error)) stored = null;
-          else if (!isUnanswered(error) || !waitForAnswer) throw error;
-        }
-        if (stored !== undefined) {
-          // A request on its way can still arrive after this read, so only an
-          // answer to the change itself is certain.
-          try {
-            return { order: await send(), isConfirmed: true };
-          } catch (error) {
-            if (!isUnanswered(error)) throw error;
-          }
-          return { order: stored, isConfirmed: false };
+          if (!isUnanswered(error) || !waitForAnswer) throw error;
         }
         await new Promise<void>((retry) =>
           setUnanswered({ retry, isRetrying: false }),

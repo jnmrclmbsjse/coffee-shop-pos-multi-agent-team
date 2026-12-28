@@ -14,6 +14,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Link, MemoryRouter } from 'react-router-dom';
 import { TakeOrderPage } from './TakeOrderPage';
+import { NoAnswerError } from '../connection/fetch-answer';
 import { OrderCaptureApiError } from './api';
 
 const mocks = vi.hoisted(() => ({
@@ -1173,6 +1174,35 @@ describe('Take Order workspace', () => {
         expect(second).toBeTruthy();
         expect(second).not.toBe(first);
       }
+    });
+
+    it('Change_ThatWaitedTheWholeLimit_ShowsTryAgainAtOnce', async () => {
+      const timeout = new NoAnswerError(false, true);
+      await startOrder();
+      mocks.addOrderLine.mockRejectedValueOnce(timeout).mockResolvedValue(twoLattes());
+      await userEvent.click(sizeButton());
+      expect(await screen.findByText(NO_CONNECTION)).toBeInTheDocument();
+      expect(mocks.addOrderLine).toHaveBeenCalledTimes(1);
+      expect(mocks.getOrder).not.toHaveBeenCalled();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(screen.queryByText(NO_CONNECTION)).not.toBeInTheDocument());
+      const [first, second] = requestIds(mocks.addOrderLine);
+      expect(second).toBe(first);
+    });
+
+    it('Name_ThatWaitedTheWholeLimit_IsReportedAtOnce', async () => {
+      await startOrder();
+      mocks.updateOrder.mockRejectedValue(new NoAnswerError(false, true));
+      await userEvent.type(screen.getByLabelText(/^Customer name/), 'Ana');
+      await userEvent.tab();
+      expect(
+        await screen.findByText(
+          'The customer name of Order #12 may not be saved. Enter it again.',
+        ),
+      ).toBeInTheDocument();
+      expect(mocks.updateOrder).toHaveBeenCalledTimes(1);
+      expect(mocks.getOrder).not.toHaveBeenCalled();
     });
 
     it('AnotherItem_WhenTheReplyIsLost_IsSentAgainUnchanged', async () => {
