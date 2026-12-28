@@ -1,9 +1,13 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { CurrentOpenBusinessDay } from '@coffee-shop/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SignedInAs } from '../auth/session-test-utils';
-import { StaffWorkspaceLayout } from './StaffWorkspace';
+import {
+  StaffWorkspaceLayout,
+  useStaffWorkspaceBusinessDay,
+} from './StaffWorkspace';
 
 function response(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -21,7 +25,10 @@ const noOpenDay = {
   openedAt: null,
 };
 
-function renderWorkspace(initialEntry = '/pos/order') {
+function renderWorkspace(
+  initialEntry = '/pos/order',
+  takeOrder = <main id="staff-main">Take Order</main>,
+) {
   return render(
     <SignedInAs staffMemberId="roster-id">
       <MemoryRouter initialEntries={[initialEntry]}>
@@ -29,7 +36,7 @@ function renderWorkspace(initialEntry = '/pos/order') {
           <Route path="/pos" element={<StaffWorkspaceLayout />}>
             <Route
               path="order"
-              element={<main id="staff-main">Take Order</main>}
+              element={takeOrder}
             />
             <Route
               path="orders"
@@ -171,5 +178,145 @@ describe('staff workspace navigation toggle', () => {
     expect(
       screen.queryByRole('navigation', { name: 'Staff workspace' }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('business day refresh', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  const openDay = {
+    isOpen: true,
+    businessDate: '2026-12-27',
+    dayType: 'PEAK',
+    openingFloatCents: 100_000,
+    openedByDisplayName: 'Mara',
+    openedAt: '2026-12-27T00:00:00.000Z',
+  };
+  let day: () => Promise<Response>;
+  const dayRequests = () =>
+    fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith('/trading-day/current'),
+    ).length;
+  const context = () => screen.getByLabelText('Business day context');
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fetchMock.mockReset();
+    day = async () => response(200, noOpenDay);
+    fetchMock.mockImplementation(async (url) =>
+      String(url).endsWith('/trading-day/current')
+        ? day()
+        : response(200, { cashier: null }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('BusinessDay_WhenThePageIsShownAgain_IsRefreshed', async () => {
+    renderWorkspace();
+    expect(await screen.findByText('No business day open')).toBeInTheDocument();
+    day = async () => response(200, openDay);
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(await screen.findByText('Peak day')).toBeInTheDocument();
+  });
+
+  it('BusinessDay_WhenLeftOpen_IsRefreshedEveryMinute', async () => {
+    renderWorkspace();
+    expect(await screen.findByText('No business day open')).toBeInTheDocument();
+    day = async () => response(200, openDay);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(await screen.findByText('Peak day')).toBeInTheDocument();
+  });
+
+  it('BusinessDay_WhileThePageIsHidden_IsNotRequested', async () => {
+    renderWorkspace();
+    await screen.findByText('No business day open');
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const before = dayRequests();
+    await act(() => vi.advanceTimersByTimeAsync(180_000));
+    expect(dayRequests()).toBe(before);
+  });
+
+  it.each([
+    ['the connection fails', async () => Promise.reject(new Error('offline'))],
+    ['the session has ended', async () => response(401)],
+  ])('BusinessDay_When%s_KeepsTheGoodStatus', async (_name, failure) => {
+    day = async () => response(200, openDay);
+    renderWorkspace();
+    await screen.findByText('Peak day');
+    day = failure;
+    const before = dayRequests();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(dayRequests()).toBe(before + 1);
+    expect(context()).toHaveTextContent('Peak day');
+    expect(screen.queryByText('Business day unavailable')).not.toBeInTheDocument();
+  });
+
+  it('BusinessDay_WhenAnOlderReplyIsLate_KeepsTheNewerOne', async () => {
+    renderWorkspace();
+    await screen.findByText('No business day open');
+    let releaseOld!: (value: Response) => void;
+    day = () => new Promise((resolve) => (releaseOld = resolve));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    day = async () => response(200, openDay);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(await screen.findByText('Peak day')).toBeInTheDocument();
+
+    await act(async () => releaseOld(response(200, noOpenDay)));
+    expect(context()).toHaveTextContent('Peak day');
+  });
+
+  it('BusinessDay_WhenTheFirstCheckFailsLate_KeepsTheNewerReply', async () => {
+    let failFirst!: (error: Error) => void;
+    day = () => new Promise((_resolve, reject) => (failFirst = reject));
+    renderWorkspace();
+    day = async () => response(200, openDay);
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(await screen.findByText('Peak day')).toBeInTheDocument();
+
+    await act(async () => failFirst(new Error('offline')));
+    expect(context()).toHaveTextContent('Peak day');
+    expect(screen.queryByText('Business day unavailable')).not.toBeInTheDocument();
+  });
+
+  it('BusinessDay_WhenANewerCheckFails_StillUsesAnEarlierReply', async () => {
+    const offline = async () => Promise.reject(new Error('offline'));
+    day = offline;
+    renderWorkspace();
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    let release!: (value: Response) => void;
+    day = () => new Promise((resolve) => (release = resolve));
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    day = offline;
+    await act(async () => retry.click());
+    expect(await screen.findByText('Business day unavailable')).toBeInTheDocument();
+
+    await act(async () => release(response(200, openDay)));
+    expect(context()).toHaveTextContent('Peak day');
+  });
+
+  it('BusinessDay_WhenThisTabletOpensTheDay_IgnoresAnEarlierRequest', async () => {
+    function OpenDay() {
+      const { setBusinessDay } = useStaffWorkspaceBusinessDay();
+      return (
+        <button onClick={() => setBusinessDay(openDay as CurrentOpenBusinessDay)}>
+          Open the day
+        </button>
+      );
+    }
+    renderWorkspace('/pos/order', <OpenDay />);
+    await screen.findByText('No business day open');
+    let release!: (value: Response) => void;
+    day = () => new Promise((resolve) => (release = resolve));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    act(() => screen.getByRole('button', { name: 'Open the day' }).click());
+    expect(await screen.findByText('Peak day')).toBeInTheDocument();
+
+    await act(async () => release(response(200, noOpenDay)));
+    expect(context()).toHaveTextContent('Peak day');
   });
 });

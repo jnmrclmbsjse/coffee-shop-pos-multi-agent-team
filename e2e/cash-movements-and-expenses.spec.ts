@@ -93,20 +93,11 @@ function businessDate(offset: number): string {
   return new Date(base + offset * 86_400_000).toISOString().slice(0, 10);
 }
 
-/**
- * The business date exactly as `/pos/cash` renders it. Note this is NOT the same
- * format the open/close screens use (`month: 'short'` there, `'long'` here), so
- * it is derived from CashAndExpensesPage.tsx rather than shared with the #123 spec.
- */
+/** The business date exactly as `/pos/cash` renders it. */
 function cashPageDateLabel(isoDate: string): string {
   const [year, month, day] = isoDate.split('-').map(Number);
-  return new Intl.DateTimeFormat('en-PH', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'Asia/Manila',
-  }).format(new Date(Date.UTC(year!, month! - 1, day)));
+  const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+  return `${day} ${months[month! - 1]} ${year}`;
 }
 
 /** Money exactly as the screens render it (apps/web/src/reporting/format.ts). */
@@ -284,7 +275,7 @@ async function recordEntry(page: Page, input: EntryInput): Promise<void> {
   } else {
     await recordButton(page).click();
   }
-  await expect(page.locator('.staff-inventory-message.success')).toBeVisible();
+  await expect(page.locator('.pos-note.is-success')).toBeVisible();
   await expect(ledgerRows(page)).toHaveCount(before + 1);
 }
 
@@ -497,7 +488,7 @@ test('rejects every invalid amount and reason without recording an entry', async
       'aria-describedby',
       'cash-amount-error',
     );
-    await expect(page.locator('.staff-inventory-message.success')).toHaveCount(0);
+    await expect(page.locator('.pos-note.is-success')).toHaveCount(0);
     expect(
       countCashMovements(),
       `the ${why} amount was recorded anyway`,
@@ -744,7 +735,7 @@ test('records an Expense with one tap and an amount, then another one', async ({
   await gotoCashScreen(page);
 
   await recordEntry(page, { type: 'Expense', amount: '45', category: 'Ice' });
-  await expect(page.locator('.staff-inventory-message.success')).toContainText(
+  await expect(page.locator('.pos-note.is-success')).toContainText(
     'Saved. ₱45.00 for Ice.',
   );
   // The exact text of the row. No separator is left behind without words.
@@ -943,6 +934,24 @@ test('keeps a very long description readable without losing it', async ({
     .locator('.staff-cash-table-wrap')
     .evaluate((node) => node.scrollWidth - node.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('CashEntries_IPadUpright_ShowTheWholeAmendButton', async ({ page }) => {
+  openDay(15);
+  await signInAsStaff(page);
+  await page.setViewportSize({ width: 820, height: 1100 });
+  await gotoCashScreen(page);
+  await recordEntry(page, {
+    type: 'Take cash from drawer',
+    amount: '12345.00',
+    reason: 'Taken to the bank in the afternoon',
+  });
+
+  const wrap = (await page.locator('.staff-cash-table-wrap').boundingBox())!;
+  const amend = (await ledgerRows(page)
+    .getByRole('button', { name: /^Amend/ })
+    .boundingBox())!;
+  expect(amend.x + amend.width).toBeLessThanOrEqual(wrap.x + wrap.width);
 });
 
 // ---------------------------------------------------------------------------
@@ -1269,7 +1278,7 @@ test('tapping Record twice records exactly one entry', async ({ page }) => {
   await inFlight.click({ force: true });
   await inFlight.click({ force: true });
 
-  await expect(page.locator('.staff-inventory-message.success')).toBeVisible();
+  await expect(page.locator('.pos-note.is-success')).toBeVisible();
 
   // Exactly one entry, exactly one row, and the drawer moved exactly once.
   expect(countCashMovements()).toBe(1);
@@ -1394,7 +1403,7 @@ test('rejects a submission when the day closed while the form was open, writing 
   await saveExpenseButton(page).click();
 
   // A clear explanation, and no success.
-  await expect(page.locator('.staff-inventory-message.success')).toHaveCount(0);
+  await expect(page.locator('.pos-note.is-success')).toHaveCount(0);
   await expect(page.locator('.staff-cash-no-day')).toBeVisible();
   await expect(page.locator('.staff-cash-no-day')).toContainText(
     'The business day closed before the entry was recorded. No entry was saved.',

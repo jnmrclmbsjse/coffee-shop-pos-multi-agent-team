@@ -73,14 +73,14 @@ interface ScreenUnderTest {
 const TAKE_ORDER: ScreenUnderTest = {
   name: 'Take Order',
   path: '/pos/order',
-  ready: (page) => page.getByRole('heading', { name: 'Take order' }),
+  ready: (page) => page.getByRole('heading', { name: 'Take order', exact: true }),
 };
 
 const FLOW_SCREENS: ScreenUnderTest[] = [
   {
     name: 'Order History',
     path: '/pos/orders',
-    ready: (page) => page.locator('.staff-order-filters'),
+    ready: (page) => page.locator('.staff-order-ledger > li').first(),
   },
   {
     name: 'Stock Counts',
@@ -143,7 +143,7 @@ function operationalArea(page: Page): Locator {
 
 /**
  * Take Order's primary order action — "Charge ₱x", which is present for an
- * empty draft as well as a filled one, unlike the "Park order" label beside it.
+ * empty draft as well as a filled one, unlike the "Park" label beside it.
  */
 function orderAction(page: Page): Locator {
   return page.locator('.current-order-actions button.is-primary');

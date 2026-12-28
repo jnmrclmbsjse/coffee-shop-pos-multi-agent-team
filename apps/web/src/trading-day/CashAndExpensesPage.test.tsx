@@ -167,7 +167,7 @@ describe('cash and expenses page', () => {
     renderPage();
     await chooseType(userEvent.setup());
 
-    expect(screen.getByText('Friday, July 31, 2026')).toBeInTheDocument();
+    expect(await screen.findByText('31 Jul 2026')).toBeInTheDocument();
     expect(screen.getByText('Peak day')).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: /business day/i })).not.toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'No one (Unattributed)' })).toBeInTheDocument();
@@ -334,7 +334,7 @@ describe('cash and expenses page', () => {
     await user.click(screen.getByRole('button', { name: 'Record entry' }));
 
     expect(screen.getByText(/Enter an amount from ₱0.01/)).toBeInTheDocument();
-    expect(screen.getByText(/Enter a reason containing/)).toBeInTheDocument();
+    expect(screen.getByText('Enter a reason.')).toBeInTheDocument();
     expect(screen.getByLabelText(/^Amount/)).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByLabelText(/^Reason/)).toHaveAttribute('aria-invalid', 'true');
     await waitFor(() => expect(screen.getByLabelText(/^Amount/)).toHaveFocus());
@@ -360,7 +360,9 @@ describe('cash and expenses page', () => {
 
     expect(await screen.findByText(/Enter an amount from ₱0.01/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText(/^Amount/)).toHaveFocus());
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toEqual([
+      screen.getByText(/Enter an amount from ₱0.01/),
+    ]);
   });
 
   it('blocks duplicate submission and reuses the same idempotency ID for a retry', async () => {
@@ -390,7 +392,7 @@ describe('cash and expenses page', () => {
     const recordButton = screen.getByRole('button', { name: 'Record entry' });
     await user.dblClick(recordButton);
 
-    expect(screen.getByRole('button', { name: 'Recording…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Recording…' })).toHaveAttribute('aria-disabled', 'true');
     expect(postCount).toBe(2);
     expect(requestBodies[1]!.clientGeneratedId).toBe(requestBodies[0]!.clientGeneratedId);
 
@@ -567,7 +569,9 @@ describe('cash and expenses page', () => {
     await user.clear(amount);
     await user.type(amount, '99');
     await user.click(screen.getByRole('button', { name: 'Check correction' }));
-    await user.click(screen.getByRole('button', { name: 'Save correction' }));
+    const save = screen.getByRole('button', { name: 'Save correction' });
+    await waitFor(() => expect(save).not.toHaveAttribute('aria-disabled', 'true'));
+    await user.click(save);
     await screen.findByText(/could not confirm/);
     expect(screen.getByRole('radio', { name: /^Take cash from drawer/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: /^Amend Add cash to drawer/ })).toBeDisabled();
@@ -770,7 +774,7 @@ describe('cash and expenses page', () => {
     await user.clear(screen.getByLabelText(/^Correct description/));
     await user.click(screen.getByRole('button', { name: 'Review correction' }));
     expect(screen.getByText(/Enter an amount from ₱0.01/)).toBeInTheDocument();
-    expect(screen.getByText(/Enter a reason containing/)).toBeInTheDocument();
+    expect(screen.getByText('Enter a reason.')).toBeInTheDocument();
     expect(screen.getByLabelText(/^Correct amount/)).toHaveFocus();
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
 
@@ -810,7 +814,7 @@ describe('cash and expenses page', () => {
     await confirmCorrection(user);
     expect(await screen.findByRole('alert')).toHaveTextContent('Temporary failure No correction was recorded.');
     await user.dblClick(screen.getByRole('button', { name: 'Confirm correction' }));
-    expect(screen.getByRole('button', { name: 'Confirming…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Confirming…' })).toHaveAttribute('aria-disabled', 'true');
     expect(postCount).toBe(2);
     expect(requestBodies[1]!.clientGeneratedId).toBe(requestBodies[0]!.clientGeneratedId);
     expect(requestBodies[1]).toMatchObject({

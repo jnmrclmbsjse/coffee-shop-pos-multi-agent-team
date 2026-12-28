@@ -102,14 +102,7 @@
 }
 
 .cup-gap-words {
-  display: grid;
-  gap: var(--space-1);
   margin-top: var(--space-3);
-}
-
-.cup-gap-words label {
-  font-size: 14px;
-  font-weight: 700;
 }
 
 .cup-gap-remove {
@@ -119,14 +112,6 @@
 .cup-gap-words input {
   /* As for the count boxes: clear of the header, the steps and the keyboard. */
   scroll-margin-block: calc(var(--staff-count-steps-top, 0px) + 160px) 80px;
-  width: 100%;
-  min-height: var(--field-h);
-  padding: 0 var(--space-3);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--fg);
-  background: var(--surface);
-  font-size: 16px;
 }
 
 /* Two columns fit where the four of the open day need to scroll. */

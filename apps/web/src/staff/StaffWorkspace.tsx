@@ -1,11 +1,22 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { DayType, type CurrentOpenBusinessDay } from '@coffee-shop/shared';
 import { useAuth } from '../auth/AuthContext';
 import { StaffLogoutControl } from '../auth/LogoutControls';
 import { CashierControl } from '../cashier/CashierControl';
 import { UcmLogo } from '../Logo';
-import { getCurrentBusinessDay } from '../trading-day/api';
+import { MaybePaidOrdersProvider } from '../orders/MaybePaidOrders';
+import {
+  getCurrentBusinessDay,
+  refreshCurrentBusinessDay,
+} from '../trading-day/api';
 
 const NO_OPEN_BUSINESS_DAY: CurrentOpenBusinessDay = {
   isOpen: false,
@@ -15,6 +26,8 @@ const NO_OPEN_BUSINESS_DAY: CurrentOpenBusinessDay = {
   openedByDisplayName: null,
   openedAt: null,
 };
+
+const DAY_REFRESH_MS = 60_000;
 
 interface StaffWorkspaceContextValue {
   businessDay: CurrentOpenBusinessDay | null;
@@ -211,28 +224,81 @@ export function StaffWorkspaceLayout() {
     '/pos/order',
   );
   const navigationRef = useRef<HTMLElement>(null);
-  const [businessDay, setBusinessDay] =
+  const [businessDay, setBusinessDayState] =
     useState<CurrentOpenBusinessDay | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [loadVersion, setLoadVersion] = useState(0);
+  const dayChangesRef = useRef(0);
+  const dayRequestsRef = useRef({ sent: 0, shown: 0 });
   const [navVisible, setNavVisible] = useNavVisibility();
+
+  const setBusinessDay = useCallback((day: CurrentOpenBusinessDay) => {
+    dayChangesRef.current += 1;
+    setBusinessDayState(day);
+  }, []);
+
+  /** Call before a request. What it returns says if the result is still wanted. */
+  const startDayRequest = useCallback(() => {
+    const requests = dayRequestsRef.current;
+    const request = ++requests.sent;
+    const changes = dayChangesRef.current;
+    // This tablet opened or closed the day, or a newer reply came first.
+    const isWanted = () =>
+      changes === dayChangesRef.current && request >= requests.shown;
+    /** A failure does not count as shown, so an earlier reply can still come. */
+    const markShown = () => {
+      requests.shown = request;
+    };
+    return { isWanted, markShown };
+  }, []);
 
   useEffect(() => {
     let active = true;
+    const { isWanted, markShown } = startDayRequest();
     setLoadError(false);
 
     void getCurrentBusinessDay()
       .then((day) => {
-        if (active) setBusinessDay(day);
+        if (!active || !isWanted()) return;
+        markShown();
+        setBusinessDayState(day);
       })
       .catch(() => {
-        if (active) setLoadError(true);
+        if (active && isWanted()) setLoadError(true);
       });
 
     return () => {
       active = false;
     };
-  }, [loadVersion]);
+  }, [loadVersion, startDayRequest]);
+
+  // Another tablet may open or close the day.
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      if (document.hidden) return;
+      const { isWanted, markShown } = startDayRequest();
+      void refreshCurrentBusinessDay()
+        .then((day) => {
+          if (!active || !isWanted()) return;
+          markShown();
+          setBusinessDayState((current) =>
+            JSON.stringify(current) === JSON.stringify(day) ? current : day,
+          );
+          setLoadError(false);
+        })
+        .catch(() => {
+          // Keep the last good status. The next refresh tries again.
+        });
+    };
+    const timer = window.setInterval(refresh, DAY_REFRESH_MS);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [startDayRequest]);
 
   useEffect(() => {
     // A collapsed navigation has no layout to scroll; this reruns when it
@@ -363,7 +429,9 @@ export function StaffWorkspaceLayout() {
         <div
           className={`staff-workspace-content${isFittedWorkspace ? ' is-fitted' : ''}`}
         >
-          <Outlet />
+          <MaybePaidOrdersProvider>
+            <Outlet />
+          </MaybePaidOrdersProvider>
         </div>
       </div>
     </StaffWorkspaceContext.Provider>

@@ -130,7 +130,9 @@ describe('CashierControl', () => {
     await user.click(screen.getByRole('button', { name: '2' }));
     await user.click(screen.getByRole('button', { name: 'Confirm PIN' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(genericFailure);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That did not work. Check the PIN and try again.',
+    );
     expect(selectActiveCashier).toHaveBeenLastCalledWith(
       'register-1',
       pinGated.id,
@@ -144,7 +146,9 @@ describe('CashierControl', () => {
       await user.click(screen.getByRole('button', { name: digit }));
     }
     await user.click(screen.getByRole('button', { name: 'Confirm PIN' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(genericFailure);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That did not work. Check the PIN and try again.',
+    );
     expect(selectActiveCashier).toHaveBeenLastCalledWith(
       'register-1',
       pinGated.id,
@@ -153,13 +157,95 @@ describe('CashierControl', () => {
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(screen.getByRole('button', { name: /Alex Rivera/ }));
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
 
     expect(screen.getByRole('dialog', { name: 'Select cashier' }))
       .toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(selectActiveCashier).toHaveBeenCalledTimes(2);
     expect(screen.getAllByText(previous.displayName)).not.toHaveLength(0);
+  });
+
+  it('CashierPin_WhenTypedOnAKeyboard_IsAccepted', async () => {
+    vi.mocked(getActiveCashier).mockResolvedValue(previous);
+    vi.mocked(listSelectableCashiers).mockResolvedValue([pinGated]);
+    vi.mocked(selectActiveCashier).mockResolvedValue({
+      id: pinGated.id,
+      displayName: pinGated.displayName,
+    });
+    const user = userEvent.setup();
+    render(<CashierControl />);
+    await screen.findByText(previous.displayName);
+    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    await user.click(await screen.findByRole('button', { name: /Alex Rivera/ }));
+
+    await user.keyboard('129{Backspace}3x45');
+    expect(
+      screen.getByRole('img', { name: '4 of 4 PIN digits entered' }),
+    ).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    expect(selectActiveCashier).toHaveBeenCalledTimes(1);
+    expect(selectActiveCashier).toHaveBeenCalledWith(
+      'register-1',
+      pinGated.id,
+      '1234',
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('CashierPin_WhenEnterIsPressedOnBack_GoesBack', async () => {
+    vi.mocked(getActiveCashier).mockResolvedValue(previous);
+    vi.mocked(listSelectableCashiers).mockResolvedValue([pinGated]);
+    const user = userEvent.setup();
+    render(<CashierControl />);
+    await screen.findByText(previous.displayName);
+    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    await user.click(await screen.findByRole('button', { name: /Alex Rivera/ }));
+    screen.getByRole('button', { name: 'Back' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('dialog', { name: 'Select cashier' })).toBeInTheDocument();
+    expect(selectActiveCashier).not.toHaveBeenCalled();
+  });
+
+  it('CashierWindow_WhenClosed_ReturnsFocusToItsButton', async () => {
+    vi.mocked(getActiveCashier).mockResolvedValue(previous);
+    vi.mocked(listSelectableCashiers).mockResolvedValue([pinGated]);
+    const user = userEvent.setup();
+    render(<CashierControl />);
+    await screen.findByText(previous.displayName);
+    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    expect(screen.getByRole('heading', { name: 'Select cashier' })).toHaveFocus();
+    await user.click(await screen.findByRole('button', { name: /Alex Rivera/ }));
+    expect(screen.getByRole('heading', { name: 'Cashier PIN' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: /Active cashier/ })).toHaveFocus();
+  });
+
+  it.each([
+    [900, 'Too many failed attempts. Try again in 15 minutes.'],
+    [30, 'Too many failed attempts. Try again in 30 seconds.'],
+  ])('CashierPin_WhenBlockedFor%iSeconds_ShowsOneReadableWait', async (seconds, wait) => {
+    vi.mocked(getActiveCashier).mockResolvedValue(previous);
+    vi.mocked(listSelectableCashiers).mockResolvedValue([pinGated]);
+    vi.mocked(selectActiveCashier).mockRejectedValue(
+      new CashierApiError(
+        429,
+        `Too many failed attempts. Try again in ${seconds} seconds.`,
+        seconds,
+      ),
+    );
+    const user = userEvent.setup();
+    render(<CashierControl />);
+    await screen.findByText(previous.displayName);
+    await user.click(screen.getByRole('button', { name: /Active cashier/ }));
+    await user.click(await screen.findByRole('button', { name: /Alex Rivera/ }));
+    await user.keyboard('9999{Enter}');
+
+    const dialog = screen.getByRole('dialog', { name: 'Cashier PIN' });
+    expect(await within(dialog).findByText(wait)).toBeInTheDocument();
+    expect(within(dialog).getAllByText(/too many|unavailable/i)).toHaveLength(1);
+    expect(within(dialog).getByRole('button', { name: '1' })).toBeDisabled();
   });
 
   it('clears without a PIN and shows the supported no-cashier state', async () => {

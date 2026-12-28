@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, NavigationType, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   LineDiscountKind,
@@ -12,6 +12,7 @@ import {
   type StaffOrderLedger,
   type StaffOrderLedgerOrder,
 } from '@coffee-shop/shared';
+import { lateRouter } from '../ui/late-router';
 import { StaffOrderHistoryPage } from './StaffOrderHistoryPage';
 
 const businessDays: BusinessDayList = {
@@ -198,6 +199,101 @@ describe('staff order history page', () => {
       expect(lastUrl.searchParams.get('status')).toBe('Completed');
       expect(lastUrl.searchParams.get('paymentMethod')).toBe('Online');
       expect(lastUrl.searchParams.get('search')).toBe('Senior');
+    });
+  });
+
+  describe('when a filter changes before the address of the last one arrives', () => {
+    async function openLate(address: string) {
+      fetchMock.mockImplementation(async (url) =>
+        new URL(String(url)).pathname === '/trading-day'
+          ? response(200, businessDays)
+          : response(200, ledger([])),
+      );
+      const router = lateRouter(address);
+      render(<StaffOrderHistoryPage />, { wrapper: router.LateRouter });
+      await screen.findByText('No orders to show');
+      return router;
+    }
+
+    const choose = (name: string, value: string) =>
+      fireEvent.change(screen.getByRole('combobox', { name }), {
+        target: { value },
+      });
+    const search = (value: string) =>
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Customer name' }), {
+        target: { value },
+      });
+
+    it('keeps the status when the payment follows', async () => {
+      const { waiting } = await openLate('/pos/orders?day=day-open');
+      choose('Status', 'Completed');
+      choose('Payment', 'Online');
+      expect(waiting().at(-1)).toBe('?day=day-open&status=Completed&payment=Online');
+    });
+
+    it('keeps the search text when a filter follows', async () => {
+      const { waiting } = await openLate('/pos/orders?day=day-open');
+      search('Senior');
+      choose('Status', 'Void');
+      expect(waiting().at(-1)).toBe('?day=day-open&search=Senior&status=Void');
+    });
+
+    it('keeps every letter that is typed quickly', async () => {
+      const { showNext, waiting } = await openLate('/pos/orders?day=day-open');
+      const box = screen.getByRole('searchbox', { name: 'Customer name' });
+      await userEvent.type(box, 'Ana');
+      expect(box).toHaveValue('Ana');
+      expect(waiting().at(-1)).toBe('?day=day-open&search=Ana');
+      showNext();
+      expect(box).toHaveValue('Ana');
+      await userEvent.type(box, ' R');
+      expect(waiting().at(-1)).toBe('?day=day-open&search=Ana+R');
+    });
+
+    it('does not bring back a letter that was typed and deleted', async () => {
+      const { showNext } = await openLate('/pos/orders?day=day-open');
+      const box = screen.getByRole('searchbox', { name: 'Customer name' });
+      await userEvent.type(box, 'A{Backspace}');
+      showNext();
+      expect(box).toHaveValue('');
+      showNext();
+      expect(box).toHaveValue('');
+    });
+
+    it('shows the text of an address that comes from Back', async () => {
+      const { showNext, showOutside } = await openLate('/pos/orders?day=day-open');
+      const box = screen.getByRole('searchbox', { name: 'Customer name' });
+      search('Ana');
+      showNext();
+      showOutside('/pos/orders?day=day-open&search=Leo', NavigationType.Pop);
+      expect(box).toHaveValue('Leo');
+    });
+
+    it('clears every filter, and a choice after that does not bring one back', async () => {
+      const { waiting } = await openLate('/pos/orders?day=day-open&status=Void');
+      choose('Payment', 'Online');
+      fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]!);
+      expect(waiting().at(-1)).toBe('?day=day-open');
+      choose('Payment', 'Cash');
+      expect(waiting().at(-1)).toBe('?day=day-open&payment=Cash');
+    });
+
+    it('keeps a filter chosen while the business days still load', async () => {
+      let sendDays!: (days: Response) => void;
+      fetchMock.mockImplementation((url) =>
+        new URL(String(url)).pathname === '/trading-day'
+          ? new Promise<Response>((resolve) => {
+              sendDays = resolve;
+            })
+          : Promise.resolve(response(200, ledger([]))),
+      );
+      const router = lateRouter('/pos/orders');
+      render(<StaffOrderHistoryPage />, { wrapper: router.LateRouter });
+      choose('Status', 'Completed');
+      sendDays(response(200, businessDays));
+      await waitFor(() =>
+        expect(router.waiting().at(-1)).toBe('?status=Completed&day=day-open'),
+      );
     });
   });
 
@@ -651,8 +747,12 @@ describe('staff order history page', () => {
       const card = (await screen.findByRole('heading', {
         name: 'Order #9 · Void Guest',
       })).closest('article')!;
-      await userEvent.click(within(card).getByRole('button', { name: 'Void order' }));
-      return { card, dialog: await screen.findByRole('dialog', { name: 'Void this order?' }) };
+      const voidButton = within(card).getByRole('button', { name: 'Void order' });
+      expect(voidButton).toHaveClass('is-secondary');
+      await userEvent.click(voidButton);
+      const dialog = await screen.findByRole('dialog', { name: 'Void this order?' });
+      expect(within(dialog).getByRole('button', { name: /^Void/ })).toHaveClass('is-danger');
+      return { card, dialog };
     }
 
     it('requires a reason, then records the void and marks the card Void', async () => {
@@ -695,9 +795,11 @@ describe('staff order history page', () => {
           voidReason: 'Wrong drink',
         },
       ]);
-      expect(within(card).getByText('Void', { selector: '.staff-order-status' }))
+      expect(within(card).getByText('Void', { selector: '.ui-badge' }))
         .toBeInTheDocument();
       expect(card).toHaveTextContent('Void reason: Wrong drink');
+      // The button that opened the window is gone, so focus stays on its order.
+      expect(within(card).getByRole('heading')).toHaveFocus();
       expect(within(card).queryByRole('button', { name: 'Void order' }))
         .not.toBeInTheDocument();
       expect(
@@ -768,7 +870,7 @@ describe('staff order history page', () => {
 
       expect(await within(dialog).findByText('No business day is open'))
         .toBeInTheDocument();
-      expect(within(card).getByText('Completed', { selector: '.staff-order-status' }))
+      expect(within(card).getByText('Completed', { selector: '.ui-badge' }))
         .toBeInTheDocument();
 
       await userEvent.click(
@@ -845,7 +947,7 @@ describe('staff order history page', () => {
       );
 
       expect(await within(dialog).findByText(refusal)).toBeInTheDocument();
-      expect(within(card).getByText('Completed', { selector: '.staff-order-status' }))
+      expect(within(card).getByText('Completed', { selector: '.ui-badge' }))
         .toBeInTheDocument();
     });
   });

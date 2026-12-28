@@ -174,6 +174,11 @@ async function recordChangeOwed(
   await sheet.getByLabel('Amount still owed').fill(amount);
 }
 
+async function resumeOnlyParkedOrder(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Parked (1)' }).click();
+  await page.getByRole('button', { name: /^Resume/ }).click();
+}
+
 /** The day's own device id, so a cashier selection can be seeded for it. */
 async function deviceId(page: Page): Promise<string> {
   return page.evaluate(
@@ -238,7 +243,7 @@ test.describe('Cash payment', () => {
     await sheet.getByRole('button', { name: 'Complete cash payment' }).click();
 
     await expect(sheet.getByRole('alert')).toContainText(
-      'cashReceivedCents cannot be less than the cash payment',
+      'Enter the full amount, or use Split.',
     );
     await expect(completedDialog(page)).toHaveCount(0);
     expect(readOrders()[0].status).toBe('PARKED');
@@ -581,15 +586,15 @@ test.describe('Parked orders that are already paid', () => {
     page,
   }) => {
     await orderReadyToCharge(page);
-    await currentOrder(page).getByRole('button', { name: 'Park order' }).click();
-    await page.getByRole('button', { name: 'Resume' }).click();
+    await currentOrder(page).getByRole('button', { name: 'Park', exact: true }).click();
+    await resumeOnlyParkedOrder(page);
     await expect(currentOrder(page)).toContainText('Order #1');
 
     const sheet = await openChargeSheet(page);
     await sheet.getByRole('button', { name: 'Complete cash payment' }).click();
     await completedDialog(page).getByRole('button', { name: 'Close' }).click();
 
-    await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Parked (0)' })).toBeDisabled();
   });
 
   test('a till with an out-of-date list cannot charge the order again', async ({
@@ -597,22 +602,23 @@ test.describe('Parked orders that are already paid', () => {
     context,
   }) => {
     await orderReadyToCharge(page);
-    await currentOrder(page).getByRole('button', { name: 'Park order' }).click();
-    await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+    await currentOrder(page).getByRole('button', { name: 'Park', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Parked (1)' })).toBeEnabled();
 
     const otherTill = await context.newPage();
     await openTakeOrder(otherTill);
-    await otherTill.getByRole('button', { name: 'Resume' }).click();
+    await resumeOnlyParkedOrder(otherTill);
     await expect(currentOrder(otherTill)).toContainText('Order #1');
     const sheet = await openChargeSheet(otherTill);
     await sheet.getByRole('button', { name: 'Complete cash payment' }).click();
     await expect(completedDialog(otherTill)).toBeVisible();
 
-    await page.getByRole('button', { name: 'Resume' }).click();
+    await resumeOnlyParkedOrder(page);
     await expect(page.getByRole('alert')).toContainText(
       'Order #1 was already charged. Do not collect payment for it again.',
     );
-    await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Resume/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await expect(
       currentOrder(page).getByRole('button', { name: /^Charge/ }),
     ).toBeDisabled();
@@ -736,7 +742,7 @@ test.describe('Void', () => {
       currentOrder(page).getByRole('button', { name: 'Void order' }),
     ).toHaveCount(0);
     await expect(
-      currentOrder(page).getByRole('button', { name: 'Park order' }),
+      currentOrder(page).getByRole('button', { name: 'Park', exact: true }),
     ).toBeVisible();
     await expect(
       currentOrder(page).getByRole('button', { name: /^Charge/ }),

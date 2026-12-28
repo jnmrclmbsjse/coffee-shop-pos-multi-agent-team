@@ -1,0 +1,788 @@
+/* Take Order. The contract is docs/plans/consistent-screens/UI-SPEC.md. */
+
+.take-order-page {
+  width: min(100%, 1504px);
+  height: 100%;
+  min-height: 540px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  grid-template-rows: minmax(0, 1fr);
+  margin: 0 auto;
+  overflow: clip;
+  background: var(--surface);
+}
+
+/* Products */
+
+.take-order-catalog {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  border-right: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.take-order-tools {
+  min-width: 0;
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+}
+
+.take-order-tools > .ui-control {
+  width: auto;
+  min-width: 180px;
+  flex: 1 1 180px;
+}
+
+.take-order-tools > .ui-button {
+  flex: none;
+}
+
+.take-order-categories {
+  min-width: 0;
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.take-order-categories .ui-button {
+  flex: none;
+}
+
+/* The row scrolls, so a ring outside the button would be cut off. */
+.take-order-categories .ui-button:focus-visible {
+  outline-offset: -3px;
+}
+
+.take-order-edit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0 var(--space-5) var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius-sm);
+  color: var(--warn-ink);
+  background: var(--warn-surface);
+}
+
+.take-order-edit-bar p {
+  margin: 0;
+  font-size: 14px;
+}
+
+.take-order-edit-bar strong {
+  display: block;
+  font-size: 16px;
+}
+
+.take-order-product-scroll {
+  min-height: 0;
+  grid-row: 4;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--space-5) var(--space-5);
+}
+
+.take-order-category + .take-order-category {
+  margin-top: var(--space-5);
+}
+
+.take-order-category > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: var(--space-2);
+}
+
+.take-order-category h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.take-order-category > header span {
+  color: var(--promotion-ink);
+  font-size: 14px;
+}
+
+.take-order-product-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.take-order-product {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.take-order-product.is-sold-out {
+  background: var(--surface-subtle);
+}
+
+.take-order-product-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.take-order-product h3 {
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.take-order-sold-out {
+  flex: none;
+  color: var(--danger);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.take-order-sold-out-switch {
+  min-height: var(--touch-min);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+  background: transparent;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.take-order-sold-out-switch:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.take-order-sold-out-switch > span {
+  width: 48px;
+  height: 28px;
+  padding: var(--space-1);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.take-order-sold-out-switch > span::before {
+  width: 18px;
+  height: 18px;
+  display: block;
+  border-radius: 50%;
+  background: var(--muted);
+  content: '';
+}
+
+.take-order-sold-out-switch[aria-checked='true'] {
+  color: var(--danger);
+}
+
+.take-order-sold-out-switch[aria-checked='true'] > span {
+  border-color: var(--danger);
+  background: var(--danger);
+}
+
+.take-order-sold-out-switch[aria-checked='true'] > span::before {
+  margin-left: auto;
+  background: var(--on-accent);
+}
+
+.take-order-sizes {
+  display: grid;
+  grid-template-columns: repeat(var(--sizes), minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.take-order-page .take-order-size {
+  min-width: 0;
+  flex-direction: column;
+  gap: 0;
+  padding: 0 var(--space-1);
+  font-size: 16px;
+}
+
+.take-order-size span {
+  max-width: 100%;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.take-order-page .take-order-size:disabled {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  background: transparent;
+}
+
+.take-order-empty {
+  min-height: 160px;
+  display: grid;
+  place-content: center;
+  gap: var(--space-1);
+  color: var(--muted);
+  text-align: center;
+}
+
+.take-order-empty strong {
+  color: var(--fg);
+}
+
+.take-order-notices {
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+.take-order-notices .take-order-error {
+  max-width: none;
+  margin: 0 var(--space-5) var(--space-3);
+  box-shadow: none;
+}
+
+.take-order-messages {
+  position: absolute;
+  right: var(--space-5);
+  bottom: var(--space-4);
+  left: var(--space-5);
+  z-index: 5;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+
+.take-order-message,
+.take-order-error {
+  max-width: 520px;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 2px 5px var(--scrim);
+  font-weight: 650;
+}
+
+.take-order-message {
+  color: var(--surface);
+  background: var(--fg);
+}
+
+.take-order-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  background: var(--danger-surface);
+  pointer-events: auto;
+  text-align: left;
+}
+
+.take-order-error.is-result {
+  border-color: var(--border-strong);
+  color: var(--fg);
+  background: var(--surface);
+}
+
+.take-order-results {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.take-order-notices .take-order-results {
+  gap: 0;
+}
+
+.take-order-error p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+
+.take-order-error-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.take-order-error .ui-button {
+  flex: none;
+}
+
+/* Order */
+
+.take-order-current {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+}
+
+.current-order-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) 0;
+}
+
+.current-order-header > div {
+  min-width: 0;
+}
+
+.current-order-header h2,
+.current-order-header .ui-badge {
+  display: inline-block;
+  margin: 0 var(--space-2) 0 0;
+  vertical-align: middle;
+}
+
+.current-order-header h2 {
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.current-order-header h2:focus {
+  outline: none;
+}
+
+.current-order-header p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.current-order-header > .ui-button {
+  flex: none;
+}
+
+.current-order-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.order-service-type {
+  display: flex;
+}
+
+.order-service-type .ui-button {
+  padding: 0 var(--space-3);
+}
+
+.order-service-type .ui-button:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.order-service-type .ui-button + .ui-button {
+  margin-left: -1px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.order-service-type .ui-button:focus-visible {
+  position: relative;
+}
+
+.current-order-lines {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.order-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.order-line-quantity {
+  display: flex;
+  align-items: center;
+}
+
+.take-order-page .order-line-quantity .ui-button {
+  width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0;
+  font-size: 20px;
+}
+
+.order-line-quantity output {
+  min-width: 32px;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* The whole middle of the line opens the window, not only the word "Edit". */
+.order-line-item {
+  position: relative;
+  min-height: var(--touch-min);
+}
+
+.order-line-item > button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
+.order-line-item > button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.order-line-name {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.order-line h3 {
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.order-line-name > span {
+  flex: none;
+  color: var(--focus);
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: underline;
+}
+
+.order-line p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.order-line p > span {
+  white-space: nowrap;
+}
+
+.order-line-name > strong {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.current-order-totals {
+  margin: 0;
+  padding: var(--space-2) var(--space-4) 0;
+  border-top: 1px solid var(--border-strong);
+}
+
+.current-order-totals > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: 14px;
+}
+
+.current-order-totals dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.current-order-totals .is-due {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.current-order-totals .is-due dd {
+  font-size: 22px;
+}
+
+.current-order-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  background: var(--surface);
+}
+
+.current-order-actions.is-even {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.current-order-actions .ui-button {
+  font-size: 16px;
+}
+
+/* Edit item and Parked windows */
+
+.edit-item {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+
+.edit-item > div {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+}
+
+.order-choices {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.order-choices.is-two-across {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.order-choices legend,
+.edit-item-upsize h3 {
+  margin: 0;
+  padding: 0 0 var(--space-2);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.order-choices label {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.order-choices label:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--success-surface);
+}
+
+.order-choices label:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.order-choices input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent-hover);
+}
+
+.edit-item-upsize > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.edit-item-upsize .ui-button {
+  font-size: 20px;
+}
+
+.parked-orders {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.parked-orders li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+}
+
+.parked-orders li + li {
+  border-top: 1px solid var(--border);
+}
+
+.parked-orders li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.parked-orders li span {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.parked-orders-empty {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* No open day, checking, and errors */
+
+.take-order-state {
+  min-height: 100%;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--space-6);
+  padding: var(--space-6);
+  text-align: center;
+}
+
+.take-order-state h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.take-order-state p {
+  margin: var(--space-2) 0 var(--space-5);
+  color: var(--muted);
+}
+
+.take-order-state .take-order-error p {
+  margin: 0;
+  color: inherit;
+}
+
+.take-order-state .take-order-message {
+  margin: 0;
+  color: var(--surface);
+}
+
+.take-order-state-icon {
+  display: block;
+  color: var(--warn-ink);
+  font-size: 26px;
+  font-weight: 700;
+}
+
+@media (max-width: 900px) {
+  .take-order-page {
+    grid-template-columns: minmax(0, 1fr) 380px;
+  }
+
+  .take-order-tools {
+    flex-wrap: wrap;
+  }
+
+  .take-order-tools > .ui-control {
+    flex-basis: 100%;
+  }
+
+  .take-order-categories {
+    flex: 0 1 auto;
+  }
+
+  .take-order-tools > .ui-button {
+    flex: none;
+  }
+
+  .take-order-product-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A phone keeps the stacked layout: products, then the order. */
+@media (max-width: 760px) {
+  .take-order-page {
+    height: auto;
+    min-height: 0;
+    display: block;
+    overflow: visible;
+  }
+
+  .take-order-catalog {
+    display: block;
+    border-right: 0;
+    border-bottom: 1px solid var(--border-strong);
+  }
+
+  .take-order-tools,
+  .take-order-product-scroll {
+    padding-right: var(--space-4);
+    padding-left: var(--space-4);
+  }
+
+  .take-order-product-scroll {
+    overflow: visible;
+  }
+
+  /* Above the Charge row, which stays at the bottom of the screen. */
+  .take-order-messages {
+    position: fixed;
+    bottom: 104px;
+    z-index: 6;
+  }
+
+  .take-order-current {
+    display: block;
+  }
+
+  .current-order-lines {
+    overflow: visible;
+  }
+
+  .current-order-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    border-top: 1px solid var(--border);
+  }
+
+  .edit-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .take-order-edit-status {
+    position: sticky;
+    bottom: 104px;
+    z-index: 5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .take-order-page *,
+  .take-order-page *::before,
+  .take-order-page *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

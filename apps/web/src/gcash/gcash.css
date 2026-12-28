@@ -81,10 +81,10 @@
 }
 
 .gcash-choices input:checked + span {
-  border-color: var(--focus);
+  border-color: var(--accent);
   color: var(--focus);
   background: var(--success-surface);
-  box-shadow: inset 0 0 0 1px var(--focus);
+  box-shadow: inset 0 -3px 0 var(--accent);
 }
 
 .gcash-choices input:checked + span svg {
@@ -109,7 +109,7 @@
 /* The first choices of a form that was just opened below the types. */
 .gcash-choices,
 .gcash-opening,
-.staff-cash-amount-input,
+.staff-cash-entry-panel .ui-money,
 .expense-actions {
   /* Below the menu of the staff pages. */
   scroll-margin-block: 200px 96px;
