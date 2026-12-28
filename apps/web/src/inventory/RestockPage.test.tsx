@@ -1,0 +1,532 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  cents,
+  CountMethod,
+  DayType,
+  NO_ITEM_SIZES,
+  StockBaseUnit,
+  StockLevel,
+  type RestockStatusResult,
+  type RestockStatusRow,
+} from '@coffee-shop/shared';
+import { RestockStatusPage } from './StaffInventoryPages';
+
+const openDay = {
+  isOpen: true,
+  businessDate: '2026-07-30',
+  dayType: DayType.NORMAL,
+  openingFloatCents: cents(50000),
+  openedByDisplayName: 'Maya',
+  openedAt: '2026-07-30T07:00:00.000Z',
+};
+const noOpenDay = {
+  isOpen: false,
+  businessDate: null,
+  dayType: null,
+  openingFloatCents: null,
+  openedByDisplayName: null,
+  openedAt: null,
+};
+
+const straws: RestockStatusRow = {
+  ...NO_ITEM_SIZES,
+  inventoryItemId: 'straws',
+  itemName: 'Straws',
+  size: null,
+  unit: 'pcs',
+  critical: false,
+  countMethod: CountMethod.QUANTITY,
+  quantity: 10,
+  level: null,
+  openLevel: null,
+  storageQuarters: 80,
+  countedByPack: false,
+  totalQuantity: 30,
+  countedOn: '2026-07-30',
+  countedPhase: 'close',
+  refill: null,
+  buy: null,
+  reason: null,
+  par: 50,
+  parLevel: null,
+  status: 'ENOUGH',
+  notes: null,
+};
+const beans: RestockStatusRow = {
+  ...straws,
+  inventoryItemId: 'beans',
+  itemName: 'Coffee beans',
+  countMethod: CountMethod.LEVEL,
+  baseUnit: StockBaseUnit.G,
+  fullSize: 1000,
+  packName: 'bag',
+  packSize: 1000,
+  quantity: null,
+  level: StockLevel.HALF,
+  storageQuarters: 8,
+  countedByPack: true,
+  totalQuantity: null,
+  par: null,
+  parLevel: StockLevel.THREE_QUARTERS,
+};
+
+function result(
+  rows: RestockStatusRow[],
+  changes: Partial<RestockStatusResult> = {},
+): RestockStatusResult {
+  return {
+    businessDay: openDay,
+    hasCount: true,
+    selectedPhase: 'close',
+    selectedCountId: 'count-id',
+    selectedCountRecordedAt: '2026-07-30T12:05:00.000Z',
+    rows,
+    ...changes,
+  };
+}
+
+describe('Restock', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => {
+    fetchMock.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  const show = (body: unknown) => {
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+    render(<RestockStatusPage />);
+  };
+  /** `Title (2). What to do: Name, Name`, with the badges. */
+  const groupsOf = (section: HTMLElement) =>
+    [...section.querySelectorAll('.restock-reason')].map((group) =>
+      group.textContent!.replace(/\s+/g, ' ').trim(),
+    );
+  const list = (name: RegExp) => screen.findByRole('region', { name });
+  /** Name, badge, task and the numbers of each row. */
+  const rowsOf = (section: HTMLElement) =>
+    [...section.querySelectorAll('.restock-item')].map((item) =>
+      ['h3', '.ui-badge', '.restock-item-task', '.restock-item-facts'].map(
+        (part) => item.querySelector(part)?.textContent,
+      ),
+    );
+
+  it('splits what is short into refill and buy, with an amount for each', async () => {
+    show(
+      result([
+        {
+          ...straws,
+          refill: { quantity: 20, unit: 'ITEM', status: 'LOW' },
+          buy: { quantity: 20, unit: 'ITEM', status: 'BELOW_PAR' },
+          status: 'LOW',
+        },
+      ]),
+    );
+    const refill = await list(/^Refill the counter/);
+    const buy = await list(/^Buy/);
+
+    expect(rowsOf(refill)).toEqual([
+      [
+        'Straws',
+        'Low',
+        'Take 20 pieces from storage. That is all of it. Also on the Buy list.',
+        'Counter 10 · Storage 20 · Target 50',
+      ],
+    ]);
+    // Below the target needs no badge: the list says it.
+    expect(rowsOf(buy)).toEqual([
+      [
+        'Straws',
+        undefined,
+        'Buy 20 pieces, after using what is in storage.',
+        'Counter 10 · Storage 20 · Target 50',
+      ],
+    ]);
+  });
+
+  it('gives packs by their name and their size', async () => {
+    show(
+      result([
+        {
+          ...beans,
+          level: StockLevel.EMPTY,
+          storageQuarters: 2,
+          refill: { quantity: 0.5, unit: 'PACK', status: 'URGENT' },
+          buy: { quantity: 1, unit: 'PACK', status: 'URGENT' },
+          status: 'URGENT',
+        },
+      ]),
+    );
+
+    expect(rowsOf(await list(/^Refill/))[0]).toEqual([
+      'Coffee beans',
+      'Urgent',
+      'Take ½ bag from storage. That is all of it. Also on the Buy list.',
+      'Counter Empty · Storage ½ bag · Target Three-quarters',
+    ]);
+    expect(rowsOf(await list(/^Buy/))[0]![2]).toBe(
+      'Buy 1 bag, after using what is in storage.',
+    );
+  });
+
+  it.each([
+    [{ fullSize: 1000, packSize: 12_000 }, 'Buy 1 case (12 cartons)'],
+    [{ fullSize: 1000, packSize: 12_500 }, 'Buy 1 case of 12,500 ml'],
+  ])('says the size of a pack in cartons, or else in ml: %j', async (
+    sizes,
+    words,
+  ) => {
+    show(
+      result([
+        {
+          ...straws,
+          unit: 'carton',
+          baseUnit: StockBaseUnit.ML,
+          packName: 'case',
+          ...sizes,
+          storageQuarters: 0,
+          buy: { quantity: 1, unit: 'PACK', status: 'BELOW_PAR' },
+          status: 'BELOW_PAR',
+        },
+      ]),
+    );
+
+    expect(rowsOf(await list(/^Buy/))[0]![2]).toBe(words);
+  });
+
+  it('says what to do about an empty item without a size', async () => {
+    const empty = {
+      ...beans,
+      fullSize: null,
+      packName: null,
+      packSize: null,
+      level: StockLevel.EMPTY,
+      status: 'URGENT' as const,
+    };
+    show(
+      result([
+        {
+          ...empty,
+          inventoryItemId: 'gone',
+          itemName: 'Vanilla',
+          storageQuarters: 0,
+          buy: { quantity: null, unit: 'PACK', status: 'URGENT' },
+          buyReason: 'BELOW_TARGET',
+        },
+        {
+          ...empty,
+          refill: { quantity: 1, unit: 'PACK', status: 'URGENT' },
+        },
+      ]),
+    );
+
+    expect(rowsOf(await list(/^Buy/))[0]!.slice(0, 3)).toEqual([
+      'Vanilla',
+      'Urgent',
+      'Buy more. There is none left.',
+    ]);
+    expect(rowsOf(await list(/^Refill/))[0]!.slice(0, 3)).toEqual([
+      'Coffee beans',
+      'Urgent',
+      'Take 1 pack from storage',
+    ]);
+  });
+
+  it('goes to each list from the top', async () => {
+    show(
+      result([
+        {
+          ...straws,
+          buy: { quantity: 20, unit: 'ITEM', status: 'BELOW_PAR' },
+        },
+        { ...beans, reason: 'SIZE_MISSING' },
+      ]),
+    );
+    const links = within(
+      await screen.findByRole('navigation', { name: 'Restock lists' }),
+    ).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual([
+      'Refill 0',
+      'Buy 1',
+      'Cannot tell 1',
+    ]);
+    await userEvent.click(links[1]!);
+    expect(screen.getByRole('heading', { name: /^Buy/ })).toHaveFocus();
+  });
+
+  it('does not say that nothing is needed while something is unknown', async () => {
+    show(result([{ ...beans, reason: 'SIZE_MISSING' }]));
+
+    expect(
+      within(await list(/^Buy/)).getByText(
+        'Nothing to buy among the items we can check.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(await list(/^Refill/)).getByText(
+        'Nothing to refill among the items we can check.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the full ones and the open one of milk', async () => {
+    show(
+      result([
+        {
+          ...straws,
+          itemName: 'Milk',
+          unit: 'carton',
+          quantity: 9,
+          openLevel: StockLevel.HALF,
+          openOneMeasured: true,
+          baseUnit: StockBaseUnit.ML,
+          fullSize: 1000,
+          buy: { quantity: 3, unit: 'ITEM', status: 'BELOW_PAR' },
+          status: 'BELOW_PAR',
+        },
+      ]),
+    );
+
+    expect(rowsOf(await list(/^Buy/))[0]![3]).toBe(
+      'Counter 9, open one Half · Storage 20 · Target 50',
+    );
+  });
+
+  it('keeps half a bag with two sealed bags out of both lists', async () => {
+    show(result([beans]));
+    const refill = await list(/^Refill the counter/);
+
+    expect(within(refill).getByText('Nothing to refill.')).toBeInTheDocument();
+    expect(
+      within(await list(/^Buy/)).getByText('Nothing to buy.'),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByText('1 item has enough'));
+    expect(screen.getByText('Coffee beans')).toBeVisible();
+  });
+
+  it('says why an item has no answer', async () => {
+    const row = (
+      itemName: string,
+      changes: Partial<RestockStatusRow>,
+    ): RestockStatusRow => ({
+      ...straws,
+      inventoryItemId: itemName,
+      itemName,
+      status: 'LOW',
+      ...changes,
+    });
+    show(
+      result([
+        row('Syrup', {
+          ...beans,
+          itemName: 'Syrup',
+          inventoryItemId: 'Syrup',
+          fullSize: null,
+          packName: null,
+          packSize: null,
+          reason: 'SIZE_MISSING',
+        }),
+        row('Lids', { storageQuarters: null, reason: 'HALF_COUNTED' }),
+        row('Spoons', { quantity: null, reason: 'HALF_COUNTED' }),
+        row('Milk', { openOneMeasured: true, reason: 'OPEN_ONE_NOT_ASKED' }),
+        row('Oats', { openOneMeasured: true, reason: 'HALF_COUNTED' }),
+        row('Sugar', { reason: 'AMOUNT_TOO_LARGE' }),
+        row('Tea', { par: null, status: 'ENOUGH' }),
+      ]),
+    );
+    const unknown = await list(/^Cannot tell yet/);
+    expect(
+      within(unknown).getByText(
+        'These need one more step before the app can say what to buy.',
+      ),
+    ).toBeInTheDocument();
+
+    expect(groupsOf(unknown)).toEqual([
+      'Storage not counted (1). Count storage for these: Lids Low',
+      'Open one not asked yet (1). The next count will ask how full it is: Milk Low',
+      'Open one not counted (1). Count how full it is for these: Oats Low',
+      'Counter not counted (1). Count the counter for these: Spoons Low',
+      'Numbers too large (1). Ask the owner to check the sizes of these: Sugar Low',
+      'Size missing (1). Ask the owner to enter these in Inventory: Syrup',
+      'No target (1). Ask the owner to set one for this kind of day: Tea',
+    ]);
+  });
+
+  it('groups what is unknown by reason, the most urgent first', async () => {
+    const row = (
+      itemName: string,
+      status: RestockStatusRow['status'],
+      changes: Partial<RestockStatusRow> = {},
+    ): RestockStatusRow => ({
+      ...beans,
+      inventoryItemId: itemName,
+      itemName,
+      reason: 'SIZE_MISSING',
+      status,
+      ...changes,
+    });
+    show(
+      result([
+        row('A full', 'ENOUGH', { parLevel: null, reason: null }),
+        row('B half', 'BELOW_PAR'),
+        row('C low', 'URGENT'),
+        row('D low, critical', 'URGENT', { critical: true }),
+      ]),
+    );
+
+    expect(groupsOf(await list(/^Cannot tell yet/))).toEqual([
+      'Size missing (3). Ask the owner to enter these in Inventory: D low, critical Urgent, C low Urgent, B half',
+      'No target (1). Ask the owner to set one for this kind of day: A full',
+    ]);
+  });
+
+  it('says the size of each pack when there are more than one', async () => {
+    show(
+      result([
+        {
+          ...straws,
+          baseUnit: StockBaseUnit.PIECE,
+          packName: 'sleeve',
+          packSize: 50,
+          buy: { quantity: 2, unit: 'PACK', status: 'BELOW_PAR' },
+        },
+      ]),
+    );
+    expect(await list(/^Buy/)).toHaveTextContent('Buy 2 sleeves of 50');
+  });
+
+  it('says when only the storage limit asks to buy', async () => {
+    const buy = { quantity: 1, unit: 'PACK' as const, status: 'LOW' as const };
+    show(
+      result([
+        { ...beans, buy, buyReason: 'STORAGE_LOW', status: 'LOW' },
+        {
+          ...straws,
+          buy: { ...buy, unit: 'ITEM' },
+          buyReason: 'BELOW_TARGET',
+          status: 'LOW',
+        },
+      ]),
+    );
+    const buyList = await list(/^Buy/);
+
+    expect(rowsOf(buyList).map((parts) => parts[3])).toEqual([
+      'Storage is below your limit. Counter Half · Storage 2 bags · Target Three-quarters',
+      'Counter 10 · Storage 20 · Target 50',
+    ]);
+    expect(buyList).not.toHaveTextContent('together are not enough');
+  });
+
+  it('shows the reason beside an item that is low in storage', async () => {
+    show(
+      result([
+        {
+          ...beans,
+          packSize: null,
+          packName: null,
+          reason: 'SIZE_MISSING',
+          buy: { quantity: 2, unit: 'PACK', status: 'LOW' },
+          buyReason: 'STORAGE_LOW',
+          status: 'LOW',
+        },
+      ]),
+    );
+    const [row] = rowsOf(await list(/^Buy/));
+
+    expect(row![2]).toBe('Buy 2 packs');
+    expect(row![3]).toMatch(
+      /^Storage is below your limit\. The owner must enter its size first\./,
+    );
+    expect(screen.queryByRole('region', { name: /^Cannot tell/ })).toBeNull();
+  });
+
+  it('works after the day is closed, with the date of the count', async () => {
+    show(
+      result(
+        [
+          {
+            ...straws,
+            buy: { quantity: 20, unit: 'ITEM', status: 'BELOW_PAR' },
+          },
+          {
+            ...straws,
+            inventoryItemId: 'old',
+            itemName: 'Napkins',
+            countedOn: '2026-07-25',
+            buy: { quantity: 20, unit: 'ITEM', status: 'BELOW_PAR' },
+          },
+        ],
+        { businessDay: noOpenDay },
+      ),
+    );
+
+    expect(
+      await screen.findByText(
+        'From the closing count of 30 Jul 2026, 8:05 PM. Sales, deliveries and refills after this count are not included.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/· Last counted Thu 30 Jul$/)).toBeInTheDocument();
+    expect(screen.getByText(/· Last counted Sat 25 Jul$/)).toBeInTheDocument();
+  });
+
+  it('puts the most urgent item of each list first', async () => {
+    const row = (
+      itemName: string,
+      status: 'URGENT' | 'LOW' | 'BELOW_PAR',
+      critical = false,
+    ): RestockStatusRow => ({
+      ...straws,
+      inventoryItemId: itemName,
+      itemName,
+      critical,
+      buy: { quantity: 1, unit: 'ITEM', status },
+      status: 'URGENT',
+    });
+    show(
+      result([
+        row('A below', 'BELOW_PAR'),
+        row('B low', 'LOW'),
+        row('C urgent', 'URGENT'),
+        row('D low, critical', 'LOW', true),
+      ]),
+    );
+
+    expect(
+      within(await list(/^Buy/))
+        .getAllByRole('heading', { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual(['C urgent', 'D low, critical', 'B low', 'A below']);
+  });
+
+  it('says that nothing was counted yet', async () => {
+    show(result([], { hasCount: false, businessDay: noOpenDay }));
+
+    expect(
+      await screen.findByText('No stock count has been saved yet.'),
+    ).toBeInTheDocument();
+  });
+
+  it('does not call everything enough when the server is older', async () => {
+    // JSON leaves them out, as an older server does.
+    show(result([{ ...straws, refill: undefined, buy: undefined }]));
+
+    expect(
+      await screen.findByText('Restock status could not be loaded. Try again.'),
+    ).toBeInTheDocument();
+    show(result([straws]));
+    await userEvent.click(
+      screen.getAllByRole('button', { name: 'Try again' })[0]!,
+    );
+    expect(await screen.findAllByText('1 item has enough')).not.toHaveLength(0);
+  });
+});

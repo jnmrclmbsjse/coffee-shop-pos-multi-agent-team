@@ -37,6 +37,16 @@ export function isServerOlder(error: unknown): boolean {
   );
 }
 
+/** Why the size of an item, or this page, is out of date. Null for others. */
+export function outOfDateMessage(error: unknown): string | null {
+  if (isServerOlder(error)) {
+    return 'The system is being updated. What you typed is kept. Try again soon.';
+  }
+  return error instanceof InventoryApiError && error.reason === 'UNIT_CHANGED'
+    ? `This was not saved. ${error.message}`
+    : null;
+}
+
 /** The server answered and saved nothing. Without an answer, it may have. */
 export function isRefused(error: unknown): boolean {
   return error instanceof InventoryApiError && error.status < 500;

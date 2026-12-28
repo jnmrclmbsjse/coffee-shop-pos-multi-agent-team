@@ -10,7 +10,10 @@ import type {
   StockMovementList,
   StockMovementListItem,
 } from '@coffee-shop/shared';
-import { MovementType as SharedMovementType } from '@coffee-shop/shared';
+import {
+  MovementType as SharedMovementType,
+  StockBaseUnit as SharedBaseUnit,
+} from '@coffee-shop/shared';
 import {
   MovementType,
   Prisma,
@@ -36,11 +39,33 @@ const movementInclude = {
   },
 } satisfies Prisma.StockMovementInclude;
 
+// A retry of a correction can leave out the unit that it kept.
+const replayedMovementInclude = {
+  ...movementInclude,
+  corrects: { select: { inventoryItemId: true, baseUnit: true } },
+} satisfies Prisma.StockMovementInclude;
+
 const HISTORY_PAGE_SIZE = 25;
 
 type StockMovementRecord = Prisma.StockMovementGetPayload<{
   include: typeof movementInclude;
 }>;
+
+type MovementUnit = Pick<StockMovementRecord, 'inventoryItemId' | 'baseUnit'>;
+
+/**
+ * A page from before packs does not send the unit. When it corrects an amount in
+ * ml, the new number is in ml too.
+ */
+function unitToStore(
+  input: CreateStockMovementDto,
+  corrected: MovementUnit | null,
+): MovementUnit['baseUnit'] {
+  if (input.baseUnit !== undefined) return input.baseUnit;
+  return corrected?.inventoryItemId === input.inventoryItemId
+    ? corrected.baseUnit
+    : null;
+}
 
 @Injectable()
 export class StockMovementsService {
@@ -181,13 +206,14 @@ export class StockMovementsService {
       (clientGeneratedId) =>
         this.prisma.stockMovement.findUnique({
           where: { clientGeneratedId },
-          include: movementInclude,
+          include: replayedMovementInclude,
         }),
       (stored) =>
         stored.correctsStockMovementId === correctsStockMovementId &&
         stored.inventoryItemId === input.inventoryItemId &&
         stored.type === (input.type as MovementType) &&
         stored.quantity === input.quantity &&
+        stored.baseUnit === unitToStore(input, stored.corrects) &&
         stored.recordedByStaffMemberId ===
           (input.recordedByStaffMemberId ?? null) &&
         stored.reason === (input.reason?.trim() || null),
@@ -248,7 +274,7 @@ export class StockMovementsService {
               ? {}
               : { active: true }),
           },
-          select: { id: true },
+          select: { id: true, baseUnit: true },
         }),
         input.recordedByStaffMemberId
           ? transaction.staffMember.findFirst({
@@ -267,6 +293,21 @@ export class StockMovementsService {
           : Promise.resolve(null),
       ]);
 
+      const baseUnit = unitToStore(input, target);
+      const keepsUnit =
+        target?.inventoryItemId === item?.id && target?.baseUnit === baseUnit;
+      if (
+        item !== null &&
+        baseUnit !== null &&
+        baseUnit !== item.baseUnit &&
+        !keepsUnit
+      ) {
+        throw new BadRequestException({
+          message:
+            'The owner changed the sizes of this item. Reload this page, then enter the amount again.',
+          reason: 'UNIT_CHANGED',
+        });
+      }
       if (item === null) {
         throw new BadRequestException(
           'inventoryItemId must reference an active inventory item',
@@ -289,6 +330,7 @@ export class StockMovementsService {
           inventoryItemId: item.id,
           type: input.type as MovementType,
           quantity: input.quantity,
+          baseUnit,
           recordedByStaffMemberId: recorder?.id ?? null,
           recordedByNameSnapshot:
             recorder?.displayName ?? administrator?.displayName ?? null,
@@ -352,11 +394,12 @@ export class StockMovementsService {
     transaction: Prisma.TransactionClient,
     id: string,
     openDay: OpenTradingDay | null,
-  ): Promise<{ inventoryItemId: string }> {
+  ): Promise<MovementUnit> {
     const target = await transaction.stockMovement.findUnique({
       where: { id },
       select: {
         inventoryItemId: true,
+        baseUnit: true,
         businessDate: true,
         locationId: true,
         correctedBy: { select: { id: true } },
@@ -442,6 +485,7 @@ export class StockMovementsService {
       itemName: movement.inventoryItem.name,
       type: movement.type as SharedMovementType,
       quantity: movement.quantity,
+      baseUnit: movement.baseUnit as SharedBaseUnit | null,
       recordedByStaffMemberId: movement.recordedByStaffMemberId,
       recordedByNameSnapshot: movement.recordedByNameSnapshot,
       reason: movement.reason,

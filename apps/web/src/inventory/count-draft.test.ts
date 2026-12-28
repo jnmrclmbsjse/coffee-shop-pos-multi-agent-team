@@ -78,6 +78,7 @@ const draft = (overrides: Partial<StoredCountDraft> = {}): StoredCountDraft => (
   submittedBy: 'staff',
   shiftLead: '',
   notes: '',
+  packItems: [],
   values: { cup: '9', milk: StockLevel.HALF },
   storage: {},
   step: 'counter',

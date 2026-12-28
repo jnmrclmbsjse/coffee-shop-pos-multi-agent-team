@@ -37,7 +37,9 @@ pack has no exact decimal, and a small error would return every night.
   same as a full one.
 - A counted item with no size counts as 1 each, so cups and lids need no setup.
 - The API and the form use one shared list of rules (`itemSizeProblems`). The
-  database has CHECK rules for the same limits.
+  database has CHECK rules for the same limits. **The rule for cups and lids is
+  only in the shared list**: no CHECK stops a direct database change that stores a
+  cup by pack.
 - A caller that does not send sizes keeps the saved ones.
 - Saving an item locks its row, then checks the sizes together. The second of two
   saves is checked against the first, and is refused in plain words if the two do
@@ -60,6 +62,8 @@ pack has no exact decimal, and a small error would return every night.
   packs leave storage. An entry does not say where the wasted stock was. The total
   is always right, but the split is off when a sealed pack was spoiled and the
   counter still had that much.
+- A delivery that is not a whole number of quarter packs can show the open one
+  lower than it is, because storage is kept in quarters. The total stays right.
 - A pack that is larger than the open one leaves its rest in storage, in quarters.
 - "Looks right" keeps the exact amount behind the suggestion for the next start,
   plus the storage that staff counted. When the expected number is below zero,
@@ -72,7 +76,70 @@ pack has no exact decimal, and a small error would return every night.
   needs a refill only when the open one is empty. Nobody tops up a half bag.
 - Buy: counter and storage together are below the target, or storage is below the
   owner's limit.
-- An item can need both: refill with what storage has, and buy the rest.
+- An item can need both: refill with what storage has, and buy the rest. So each
+  list has its own amount and its own state. The state of the row is the worse of
+  the two.
+- To buy, amounts are rounded up to whole packs when the pack size is known, else
+  to whole ones.
+- A refill is only what the counter needs, in whole ones when the pack divides
+  into them: one carton and not a case. It is never more than storage has.
+- The owner's low and urgent limits only rank an item that is already in a list.
+  A how-full item to refill is always urgent: its open one is empty.
+- **When the total cannot be worked out, the app says why and does not guess.**
+  Reasons: no size, half counted, the open one was not asked for, or numbers that
+  are too large. The state of the row then comes from the counter alone, as
+  before.
+- **Three answers need no size**, so an item that has run out is never missing from
+  the lists. They need a target:
+  - counter and storage empty: buy, urgent. Without a pack size there is no number.
+  - counter empty, storage has some: refill, urgent.
+  - counter alone at or above the target: enough. Storage may be uncounted.
+- Storage below the owner's limit needs no total either. That item is listed under
+  Buy. `buyReason` says if the target or the limit put it there, because "not
+  enough in the shop" is not true for the limit.
+- An item without a target is not in Refill or Buy, unless the limit puts it there.
+  Its state comes from the counter, so an empty one is still marked urgent.
+- Restock uses the newest count of each item and shows its date, also after the
+  day is closed. It uses the targets for the day type of the open day, or else of
+  the last day.
+
+### What a count line saves
+
+- The sizes at the time of the count, the unit storage was counted in, and whether
+  the open one was asked for. The total of a saved count is always read with
+  these.
+- How full the open one is, beside the number of full ones.
+- The exact amount of an accepted suggestion, together with the full size it was
+  worked out with. The columns are there. Nothing writes them until suggestions
+  are built.
+- A correction uses today's sizes for the items it changes, and copies the saved
+  ones for the others. A storage answer that is kept also keeps its unit.
+- When the count method changed after the count, a correction ignores the earlier
+  line of that item. A level and a number cannot be on one line.
+- An item that is compared with sales is never saved as "asked for the open one",
+  also when an older page sends it.
+- Lines from before this change have none of it. They are read one by one, as
+  before.
+- A page from before the change does not name a unit. Its storage answers are
+  single pieces.
+- When the owner turns on "Ask how full the open one is" after a count, that count
+  has no answer for it. Staff did nothing wrong, so the app says that the next
+  count will ask. A count that asked and got no answer is half counted.
+
+### Deliveries and wastage by pack
+
+- The form turns packs into the exact amount in pieces, ml or g. The entry saves
+  that amount and its unit. Without a unit, the amount is in the item's own unit,
+  as before.
+- A unit that is not the item's base unit is refused, so a page from before a
+  change cannot save a wrong amount. A correction of the same item keeps the unit.
+- One entry is at most 100,000,000 ml or g, or 1,000,000 of anything else. 84 cases
+  of 12,000 ml are a normal delivery.
+- An amount in ml or g is shown in the item's own unit when it divides: 24 cartons,
+  not 24,000 ml. This uses today's size. The saved amount never changes, but after
+  a size change the list can show another number than the text in its reason.
+- An entry in ml or g is left out of the cup and lid comparison, when the item is
+  compared with sales later. It is not a number of cups.
 
 ### When a size changes after a count
 
@@ -91,6 +158,8 @@ pack has no exact decimal, and a small error would return every night.
 
 ## Consequences
 
-- A count line must save its sizes and its storage unit before any screen shows
-  amounts of earlier days.
+- Restock lists fewer items than before, and shows "Cannot tell yet" until storage
+  is counted and the owner has entered the sizes that are needed.
+- The daily report of an earlier day still compares its count with today's targets
+  and sizes. Targets have no history.
 - An older app version ignores the new columns, and items it saves stay valid.

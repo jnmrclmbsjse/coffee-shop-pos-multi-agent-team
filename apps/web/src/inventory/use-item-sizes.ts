@@ -14,7 +14,7 @@ import {
 export type ItemCounting = Pick<
   ItemSizeRulesInput,
   'countMethod' | 'reconciled'
->;
+> & { unit: string };
 
 type StorageCounting = 'OPEN_AND_PACKS' | 'PACKS' | 'PIECES';
 

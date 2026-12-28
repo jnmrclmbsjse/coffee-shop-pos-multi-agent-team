@@ -11,6 +11,18 @@ export enum StockBaseUnit {
 export const MAX_ITEM_SIZE = 1_000_000;
 export const MAX_PACK_NAME_LENGTH = 30;
 
+/**
+ * Bigger than any delivery, so it is a typing mistake. One case of milk is
+ * already 12,000 ml.
+ */
+export function largestMovementAmount(
+  baseUnit: StockBaseUnit | null | undefined,
+): number {
+  return baseUnit === StockBaseUnit.ML || baseUnit === StockBaseUnit.G
+    ? 100_000_000
+    : 1_000_000;
+}
+
 export interface StockItemSizes {
   baseUnit: StockBaseUnit | null;
   // What a full one holds: the bottle or bag of a how-full item, or one of the

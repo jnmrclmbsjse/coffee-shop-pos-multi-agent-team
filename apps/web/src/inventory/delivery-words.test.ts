@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { StockMovementListItem } from '@coffee-shop/shared';
+import {
+  CountMethod,
+  NO_ITEM_SIZES,
+  StockBaseUnit,
+  type StockMovementListItem,
+} from '@coffee-shop/shared';
 import {
   amountWords,
+  enteredWords,
   monthRange,
+  packOf,
   packWords,
+  savedAmountWords,
   parseAmount,
   recordedTime,
 } from './delivery-words';
@@ -13,6 +21,9 @@ describe('the words of a delivery', () => {
     [200, 'pcs', '200 pieces'],
     [1, 'pc', '1 piece'],
     [4000, 'ml', '4,000 ml'],
+    [1, 'cartons', '1 carton'],
+    [9, 'carton', '9 cartons'],
+    [2, 'btl', '2 btl'],
     [12, undefined, '12'],
   ])('writes %s %s as %s', (quantity, unit, words) => {
     expect(amountWords(quantity, unit)).toBe(words);
@@ -21,6 +32,68 @@ describe('the words of a delivery', () => {
   it('writes one pack and more packs', () => {
     expect(packWords(1, 50)).toBe('1 pack of 50');
     expect(packWords(4, 1000)).toBe('4 packs of 1,000');
+  });
+
+  describe('in the unit of the item, when that is a whole number', () => {
+    const milk = {
+      ...NO_ITEM_SIZES,
+      countMethod: CountMethod.QUANTITY,
+      unit: 'carton',
+      baseUnit: StockBaseUnit.ML,
+      fullSize: 1000,
+      packName: 'case',
+      packSize: 12_000,
+    };
+    const cups = {
+      ...milk,
+      unit: 'pcs',
+      baseUnit: StockBaseUnit.PIECE,
+      fullSize: null,
+      packName: 'sleeve',
+      packSize: 50,
+    };
+    const beans = {
+      ...milk,
+      countMethod: CountMethod.LEVEL,
+      unit: 'bag',
+      baseUnit: StockBaseUnit.G,
+      packName: 'bag',
+      packSize: 1000,
+    };
+
+    it.each([
+      ['a case of cartons', milk, 2, '2 cases of 12 cartons = 24 cartons'],
+      ['a sleeve of cups', cups, 2, '2 sleeves of 50 = 100 pieces'],
+      ['one bag in a pack', beans, 2, '2 bags of 1,000 g'],
+      [
+        'a case that does not divide',
+        { ...milk, packSize: 12_500 },
+        1,
+        '1 case of 12,500 ml = 12,500 ml',
+      ],
+      [
+        'an item that is counted in ml',
+        { ...milk, unit: 'ml' },
+        2,
+        '2 cases of 12,000 ml = 24,000 ml',
+      ],
+    ])('says %s', (_name, item, packs, words) => {
+      const pack = packOf(item)!;
+
+      expect(enteredWords(packs, pack.size, pack, item)).toBe(words);
+    });
+
+    it.each([
+      [24_000, StockBaseUnit.ML, milk, '24 cartons'],
+      [24_500, StockBaseUnit.ML, milk, '24,500 ml'],
+      [6, null, milk, '6 cartons'],
+      [2000, StockBaseUnit.G, beans, '2 bags'],
+      // The item is measured in another unit now.
+      [2000, StockBaseUnit.G, milk, '2,000 g'],
+      [24_000, StockBaseUnit.ML, undefined, '24,000 ml'],
+    ])('writes a saved %s %s', (quantity, baseUnit, item, words) => {
+      expect(savedAmountWords(quantity, baseUnit, item)).toBe(words);
+    });
   });
 
   it.each(['', ' ', '0', '-1', '1.5', 'four'])('refuses the amount "%s"', (text) => {

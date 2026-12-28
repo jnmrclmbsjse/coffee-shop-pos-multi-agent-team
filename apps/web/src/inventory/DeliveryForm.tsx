@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  largestMovementAmount,
   MovementType,
   type InventoryItem,
   type StockMovementList,
@@ -10,11 +11,13 @@ import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
 import { InventoryApiError, createStockMovement } from './api';
 import {
-  LARGEST_AMOUNT,
-  amountWords,
+  LONGEST_REASON,
+  enteredWords,
   itemLabel,
+  packOf,
   packWords,
   parseAmount,
+  savedAmountWords,
   unitWord,
 } from './delivery-words';
 import { MOVEMENT_LABELS } from './MovementCorrectionDialog';
@@ -24,6 +27,7 @@ import {
   isAlreadySaved,
   isOtherDayOpen,
   isRefused,
+  outOfDateMessage,
   useSaveId,
   useTypedForDay,
 } from './saving';
@@ -36,7 +40,7 @@ const ENTER_BY_LABELS: Record<EnterBy, string> = {
 };
 
 const REASON_MAX_LENGTH = 80;
-const NOT_WHOLE = 'Enter a whole number, 1 or more.';
+const NOT_AN_AMOUNT = 'Enter 1 or more.';
 const TOO_LARGE = 'This is too large. Check the numbers.';
 
 type Message =
@@ -44,7 +48,7 @@ type Message =
   | { tone: 'saved'; title: string; text: string }
   | { tone: 'notSaved' };
 
-type FieldErrors = Partial<Record<'item' | 'amount' | 'packs' | 'packSize', string>>;
+type FieldErrors = Partial<Record<'item' | 'amount' | 'packs' | 'packSize' | 'reason', string>>;
 
 const EMPTY_DRAFT = {
   itemId: '',
@@ -123,20 +127,29 @@ export function DeliveryForm({
   }, [message, repeats]);
 
   const item = items.find(({ id }) => id === draft.itemId);
+  // Only the size of a pack tells what the packs are in.
+  const pack = enterBy === 'packs' ? packOf(item) : null;
+  const packUnit = pack?.sizeUnit ?? item?.unit;
   const packs = parseAmount(draft.packs);
   const packSize = parseAmount(draft.packSize);
   const total =
     enterBy === 'total'
       ? parseAmount(draft.amount)
       : packs !== null && packSize !== null
-        ? packs * packSize
+        ? packs * packSize * (pack?.sizeOfUnit ?? 1)
         : null;
+  const amount =
+    total === null ? '' : savedAmountWords(total, pack?.baseUnit, item);
   const entered =
-    total === null
-      ? ''
-      : enterBy === 'packs'
-        ? `${packWords(packs!, packSize!)} = ${amountWords(total, item?.unit)}`
-        : amountWords(total, item?.unit);
+    total !== null && enterBy === 'packs'
+      ? enteredWords(packs!, packSize!, pack, item)
+      : amount;
+  const reason = [
+    total !== null && enterBy === 'packs' && packWords(packs!, packSize!, pack),
+    draft.reason.trim(),
+  ]
+    .filter(Boolean)
+    .join(', ');
   const kind = MOVEMENT_LABELS[draft.type].toLowerCase();
 
   function change(patch: Partial<typeof EMPTY_DRAFT>) {
@@ -149,15 +162,29 @@ export function DeliveryForm({
     setMessage(null);
   }
 
+  function changeItem(itemId: string) {
+    const next = packOf(items.find(({ id }) => id === itemId));
+    let { packSize: size } = draft;
+    if (next) {
+      size = String(next.size);
+      if (!saving) setEnterBy('packs');
+    }
+    else if (packOf(item)) size = '';
+    change({ itemId, packSize: size });
+  }
+
   function findErrors(): FieldErrors {
     const found: FieldErrors = {};
     if (!item) found.item = 'Choose an item.';
     if (enterBy === 'packs') {
-      if (packs === null) found.packs = NOT_WHOLE;
-      if (packSize === null) found.packSize = NOT_WHOLE;
-    } else if (total === null) found.amount = NOT_WHOLE;
-    if (total !== null && total > LARGEST_AMOUNT) {
+      if (packs === null) found.packs = NOT_AN_AMOUNT;
+      if (packSize === null) found.packSize = NOT_AN_AMOUNT;
+    } else if (total === null) found.amount = NOT_AN_AMOUNT;
+    if (total !== null && total > largestMovementAmount(pack?.baseUnit)) {
       found[enterBy === 'packs' ? 'packSize' : 'amount'] = TOO_LARGE;
+    }
+    if (reason.length > LONGEST_REASON) {
+      found.reason = 'Make this shorter.';
     }
     return found;
   }
@@ -181,10 +208,8 @@ export function DeliveryForm({
         inventoryItemId: item.id,
         type: draft.type,
         quantity: total,
-        reason:
-          [enterBy === 'packs' && packWords(packs!, packSize!), draft.reason.trim()]
-            .filter(Boolean)
-            .join(', ') || null,
+        ...(pack ? { baseUnit: pack.baseUnit } : {}),
+        reason: reason || null,
         seenDeliveryIds,
         businessDate: typedFor.current(),
       });
@@ -196,7 +221,7 @@ export function DeliveryForm({
       setMessage({
         tone: 'saved',
         title: `${MOVEMENT_LABELS[draft.type]} saved`,
-        text: `${amountWords(total, item.unit)} of ${itemLabel(item)}. You can record the next one.`,
+        text: `${amount} of ${itemLabel(item)}. You can record the next one.`,
       });
       onSaved(saved);
       // The next line of the receipt starts with its item. The message stays in
@@ -251,7 +276,8 @@ export function DeliveryForm({
     if (error instanceof InventoryApiError && error.status === 400) {
       setRepeats(null);
       showError(
-        'This was not saved. The item may be switched off. Choose another item and save again.',
+        outOfDateMessage(error) ??
+          'This was not saved. The item may be switched off. Choose another item and save again.',
       );
       return;
     }
@@ -288,7 +314,7 @@ export function DeliveryForm({
               {...control}
               ref={itemRef}
               value={draft.itemId}
-              onChange={(event) => change({ itemId: event.target.value })}
+              onChange={(event) => changeItem(event.target.value)}
             >
               <option value="">Choose an item</option>
               {items.map((option) => (
@@ -339,7 +365,9 @@ export function DeliveryForm({
             </Field>
             <Field
               label={
-                item ? `In one pack (${unitWord(item.unit)})` : 'In one pack'
+                packUnit
+                  ? `In one pack (${unitWord(packUnit)})`
+                  : 'In one pack'
               }
               required
               error={errors.packSize}
@@ -377,7 +405,11 @@ export function DeliveryForm({
             )}
           </Field>
         )}
-        <Field label="Reason (optional)" className="is-wide">
+        <Field
+          label="Reason (optional)"
+          className="is-wide"
+          error={errors.reason}
+        >
           {(control) => (
             <input
               {...control}
@@ -418,7 +450,7 @@ export function DeliveryForm({
       {repeats && item && (
         <RepeatDeliveryDialog
           itemLabel={itemLabel(item)}
-          unit={item.unit}
+          item={item}
           entered={entered}
           repeats={repeats}
           error={message?.tone === 'error' ? message.title : ''}
