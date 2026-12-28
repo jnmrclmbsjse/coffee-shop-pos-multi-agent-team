@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
+import { signOutQuestion } from '../saving/unconfirmed-mark';
 import { confirmLeave } from '../ui/use-leave-warning';
 import { useAuth } from './AuthContext';
 import { logout } from './api';
@@ -49,7 +50,7 @@ export function AdminLogoutControl() {
   const [error, setError] = useState('');
 
   const signOut = async () => {
-    if (busy || !confirmLeave()) return;
+    if (busy || !confirmLeave(signOutQuestion())) return;
     setBusy(true);
     setError('');
     try {
@@ -83,6 +84,7 @@ export function StaffLogoutControl() {
   };
 
   const signOut = async () => {
+    if (!confirmLeave(signOutQuestion())) return;
     setBusy(true);
     setError('');
     try {

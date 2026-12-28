@@ -514,6 +514,21 @@ describeWithDatabase('Repeating a save through the running API', () => {
     expect(await prisma.journalWithdrawal.count({ where: { ledgerId } })).toBe(0);
   });
 
+  it('changes the balance once when a withdrawal is sent again', async () => {
+    const balance = async () =>
+      (await send('GET', `/journal/ledgers/${ledgerId}`)).body.balanceCents;
+    const before = await balance();
+    const request = {
+      withdrawnOn: '2097-03-02',
+      amountCents: 700,
+      clientGeneratedId: newId(),
+    };
+    await post(`/journal/ledgers/${ledgerId}/withdrawals`, request);
+    await post(`/journal/ledgers/${ledgerId}/withdrawals`, request);
+    expect(await balance()).toBe(before - 700);
+    expect(await prisma.journalWithdrawal.count({ where: { ledgerId } })).toBe(1);
+  });
+
   it('names the saved record when the same kind of save had other content', async () => {
     const path = `/journal/ledgers/${ledgerId}/withdrawals`;
     const request = {

@@ -26,6 +26,7 @@ import {
   ValidatorConstraint,
   ValidatorConstraintInterface,
 } from 'class-validator';
+import { OptionalNotNull, ShortName } from '../request-fields';
 
 const MAX_DATABASE_INTEGER = 2_147_483_647;
 
@@ -44,7 +45,7 @@ export class CreateStaffMemberDto implements CreateStaffMemberInput {
   @IsNotEmpty({ message: 'displayName must not be blank' })
   displayName!: string;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   isActive = true;
 
@@ -62,13 +63,13 @@ export class CreateStaffMemberDto implements CreateStaffMemberInput {
 }
 
 export class UpdateStaffMemberDto implements UpdateStaffMemberInput {
-  @IsOptional()
+  @OptionalNotNull()
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'displayName must not be blank' })
   displayName?: string;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   isActive?: boolean;
 
@@ -85,6 +86,7 @@ export class CreateStaffAccountDto implements CreateStaffAccountInput {
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'username must not be blank' })
+  @ShortName()
   username!: string;
 
   @ValidateIf((_object, value) => value !== undefined)

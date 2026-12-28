@@ -1,11 +1,15 @@
 import {
   CountMethod,
+  reasonsForGap,
+  stockGap,
+  StockGapReason,
   StockLevel,
   STORAGE_QUARTERS_PER_UNIT,
   type CountSheet,
   type CountSheetItem,
   type StockCountPhase,
 } from '@coffee-shop/shared';
+import { NO_CUP_CHECKS, type StoredCupChecks } from './use-cup-checks';
 
 type ByItem = Record<string, string>;
 export type CountStep = 'counter' | 'storage';
@@ -17,19 +21,30 @@ export const openKey = (itemId: string) => `${itemId}:open`;
 export const isStoredByPack = (item: CountSheetItem) =>
   item.countMethod === CountMethod.QUANTITY && item.storageByPack === true;
 
-/** 24 cartons must never become 24 cases when the owner changes the unit. */
-export function keepSameStorageUnit(
+/** In the unit of today. An older server does not send it. */
+export const lastStorageQuartersOf = (item: CountSheetItem) =>
+  (isStoredByPack(item)
+    ? item.lastStoragePackQuarters
+    : item.lastStorageQuarters) ?? null;
+
+/**
+ * 24 cartons must never become 24 cases when the owner changes the unit. A cup
+ * or lid is never filled, also when it became one after the fill.
+ */
+export function keepRightStorage(
   storage: ByItem,
   items: CountSheetItem[],
   packItems: string[],
+  filledStorage: string[],
 ): ByItem {
   const inPacks = new Set(packItems);
   const kept = new Set(
     items
       .filter(
         (item) =>
-          item.countMethod === CountMethod.LEVEL ||
-          isStoredByPack(item) === inPacks.has(item.id),
+          (item.countMethod === CountMethod.LEVEL ||
+            isStoredByPack(item) === inPacks.has(item.id)) &&
+          !(item.reconciled && filledStorage.includes(item.id)),
       )
       .map(({ id }) => id),
   );
@@ -56,9 +71,13 @@ export interface StoredCountDraft {
   storage: ByItem;
   /** Items whose storage was typed in packs. The others are single ones. */
   packItems: string[];
+  /** Items whose storage the button filled, and nobody changed since. */
+  filledStorage: string[];
   step: CountStep;
   fillState: Record<string, 'filled' | 'touched'>;
   itemNotes: ByItem;
+  /** Expected numbers that were shown, and the reasons for a gap. */
+  cups: StoredCupChecks;
   /** Set once a save was sent, so a retry after a reload still saves once. */
   saveId: string | null;
   sentItemIds: string[];
@@ -66,6 +85,8 @@ export interface StoredCountDraft {
 }
 
 const storageKey = (phase: StockCountPhase) => `ucm.stock-count.${phase}.v1`;
+
+const isObject = (value: unknown) => typeof value === 'object' && value !== null;
 
 function isByItem(value: unknown): value is ByItem {
   return (
@@ -100,21 +121,33 @@ export function readCountDraft(
       window.localStorage.getItem(storageKey(phase)) ?? 'null',
     );
     if (!isStoredCountDraft(stored)) return null;
-    // A draft from before storage was counted has none of these.
+    // A draft from an earlier version has only some of these.
     return {
       ...stored,
       typedFor: typeof stored.typedFor === 'string' ? stored.typedFor : null,
       storage: isByItem(stored.storage) ? stored.storage : {},
       packItems: Array.isArray(stored.packItems) ? stored.packItems : [],
+      filledStorage: Array.isArray(stored.filledStorage)
+        ? stored.filledStorage
+        : [],
       step: stored.step === 'storage' ? 'storage' : 'counter',
+      cups: isObject(stored.cups?.expected) && isObject(stored.cups?.answers)
+        ? stored.cups
+        : NO_CUP_CHECKS,
     };
   } catch {
     return null;
   }
 }
 
-const countedPart = ({ values, storage, itemNotes, notes }: StoredCountDraft) =>
-  JSON.stringify([values, storage, itemNotes, notes]);
+const countedPart = ({
+  values,
+  storage,
+  itemNotes,
+  notes,
+  cups,
+}: StoredCountDraft) =>
+  JSON.stringify([values, storage, itemNotes, notes, cups.answers]);
 
 /**
  * False when the device refuses to store it: full, or private browsing.
@@ -146,6 +179,20 @@ export function clearCountDraft(phase: StockCountPhase) {
   } catch {
     // Nothing was stored on a device that refuses storage.
   }
+}
+
+/** A cup or lid is never filled, also when it became one after the fill. */
+export function withoutFilledCups<
+  Typed extends Pick<StoredCountDraft, 'values' | 'fillState'>,
+>(typed: Typed, items: CountSheetItem[]): Typed {
+  const values = { ...typed.values };
+  const fillState = { ...typed.fillState };
+  for (const { id, reconciled } of items) {
+    if (!reconciled || fillState[id] !== 'filled') continue;
+    delete values[id];
+    delete fillState[id];
+  }
+  return { ...typed, values, fillState };
 }
 
 /** Leaves out items that left the sheet or are now counted another way. */
@@ -180,6 +227,9 @@ function keepSheetItems(
       )
       .map((item) => item.id),
   );
+  const compared = new Set(
+    sheet.items.filter((item) => item.reconciled).map((item) => item.id),
+  );
   const keptValues = new Set([
     ...kept,
     ...sheet.items
@@ -189,17 +239,29 @@ function keepSheetItems(
       )
       .map(({ id }) => openKey(id)),
   ]);
+  const storage = keepRightStorage(
+    pick(draft.storage, keptStorage),
+    sheet.items,
+    draft.packItems,
+    draft.filledStorage,
+  );
   return {
     ...draft,
-    storage: keepSameStorageUnit(
-      pick(draft.storage, keptStorage),
+    ...withoutFilledCups(
+      {
+        values: pick(draft.values, keptValues),
+        fillState: pick(draft.fillState),
+      },
       sheet.items,
-      draft.packItems,
     ),
+    storage,
+    filledStorage: draft.filledStorage.filter((id) => storage[id] !== undefined),
     packItems: sheet.items.filter(isStoredByPack).map(({ id }) => id),
-    values: pick(draft.values, keptValues),
-    fillState: pick(draft.fillState),
     itemNotes: pick(draft.itemNotes),
+    cups: {
+      expected: pick(draft.cups.expected, compared),
+      answers: pick(draft.cups.answers, compared),
+    },
   };
 }
 
@@ -223,6 +285,25 @@ function isInSavedCount(draft: StoredCountDraft, sheet: CountSheet): boolean {
       );
     });
   if (!isStorageSaved) return false;
+  const areReasonsSaved = Object.entries(draft.cups.answers).every(
+    ([itemId, { reason, words, isShort }]) => {
+      const line = lines.get(itemId);
+      const gapQty = stockGap(
+        line?.totalQuantity ?? null,
+        line?.expectedQuantity ?? null,
+      );
+      // A reason for another gap than the saved one was not sent, or not kept.
+      return (
+        reason === null ||
+        isShort !== (gapQty ?? 0) < 0 ||
+        !reasonsForGap(gapQty).includes(reason) ||
+        (line?.gapReason === reason &&
+          (reason !== StockGapReason.OTHER ||
+            words.trim() === (line.gapReasonNotes ?? '')))
+      );
+    },
+  );
+  if (!areReasonsSaved) return false;
   const typed = Object.entries(draft.values).filter(
     ([, value]) => value !== '',
   );

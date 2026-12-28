@@ -26,6 +26,7 @@ import {
   useSignedInStaffMemberId,
 } from '../auth/signed-in-staff';
 import { getClosingCountSheet } from '../inventory/api';
+import { ClosedDayGaps } from '../inventory/ClosedDayGaps';
 import { readCountDraft } from '../inventory/count-draft';
 import { listParkedOrders } from '../orders/api';
 import type { RemoveOrderOutcome } from '../orders/RemoveOrderDialog';
@@ -575,13 +576,24 @@ type PackagingFigure = Pick<
   | 'expectedQty'
   | 'actualQty'
   | 'varianceQty'
->;
+> & { expectedAfterCount?: boolean };
 
 function countsStorage(row: PackagingFigure): boolean {
   return row.basis === 'COUNTER_AND_STORAGE';
 }
 
+/** Counted, but no earlier full count gives an expected number. */
+function hasNothingToCompare(row: PackagingFigure): boolean {
+  return (
+    countsStorage(row) &&
+    !row.expectedAfterCount &&
+    row.expectedQty === null &&
+    row.actualQty !== null
+  );
+}
+
 function packagingExpected(row: PackagingFigure): string {
+  if (row.expectedAfterCount) return '— shown after the count';
   if (row.expectedQty !== null) return quantityText(row.expectedQty);
   return countsStorage(row) ? '— no full count yet' : '— no opening count';
 }
@@ -592,15 +604,19 @@ function packagingActual(
 ): string {
   if (row.actualQty !== null) return quantityText(row.actualQty);
   const count = countsStorage(row) ? row.closingCount : null;
-  if (count && (count.counterQty !== null || count.storageQty !== null)) {
-    return '— half counted';
-  }
+  if (count && count.counterQty !== null) return '— storage not counted';
+  if (count && count.storageQty !== null) return '— counter not counted';
   return hasClosingCount ? '— not in count' : '— no closing count';
 }
 
 function packagingVariance(row: PackagingFigure): string {
   if (row.varianceQty === null) {
-    if (countsStorage(row)) return '— needs counter and storage';
+    if (row.expectedAfterCount) return '— needs closing count';
+    if (countsStorage(row)) {
+      return hasNothingToCompare(row)
+        ? '— no full count to compare'
+        : '— needs counter and storage';
+    }
     if (row.expectedQty === null && row.actualQty === null) {
       return '— needs both counts';
     }
@@ -665,8 +681,8 @@ function CashSummary({
       className: 'excluded',
     },
     { label: 'Cash tips', value: summary.cashTipsCents, direction: 'plus' },
-    { label: 'Cash in', value: summary.cashInCents, direction: 'plus' },
-    { label: 'Cash out', value: summary.cashOutCents, direction: 'minus' },
+    { label: 'Cash added to drawer', value: summary.cashInCents, direction: 'plus' },
+    { label: 'Cash taken from drawer', value: summary.cashOutCents, direction: 'minus' },
     {
       label: 'Expenses (cash)',
       value: summary.cashExpensesCents,
@@ -774,7 +790,9 @@ function PackagingSummary({
                               : 'variance-balanced'
                       }`}
                     >
-                      {packagingVariance(row)}
+                      {row.varianceQty === null && !hasNothingToCompare(row)
+                        ? '— needs count'
+                        : packagingVariance(row)}
                     </td>
                   </tr>
                 ))}
@@ -793,19 +811,6 @@ function LatestClosingPanel({
   closing: DayClosing & { businessDate: string };
   sizes: ItemSizes;
 }) {
-  const packaging = closing.lines.map((line) => ({
-    inventoryItemId: line.inventoryItemId,
-    itemName: line.size
-      ? `${line.itemNameSnapshot} · ${line.size}`
-      : nameWithSize(line.inventoryItemId, line.itemNameSnapshot, sizes),
-    expectedQty: line.expectedQty,
-    actualQty: line.actualQty,
-    varianceQty: line.varianceQty,
-  }));
-  const hasClosingStockCount = closing.lines.some(
-    (line) => line.actualQty !== null,
-  );
-
   return (
     <section className="pos-stack" aria-labelledby="last-closing-title">
       <div className="pos-panel-head">
@@ -827,9 +832,17 @@ function LatestClosingPanel({
         </div>
       </dl>
       <div className="staff-close-layout">
-        <PackagingSummary
-          rows={packaging}
-          hasClosingStockCount={hasClosingStockCount}
+        <ClosedDayGaps
+          lines={closing.lines.map((line) => ({
+            ...line,
+            itemNameSnapshot: line.size
+              ? `${line.itemNameSnapshot} · ${line.size}`
+              : nameWithSize(
+                  line.inventoryItemId,
+                  line.itemNameSnapshot,
+                  sizes,
+                ),
+          }))}
         />
         <CashSummary summary={closing} openingLabel="Opening float" />
       </div>

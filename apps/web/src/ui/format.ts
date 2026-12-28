@@ -49,6 +49,11 @@ export function formatDate(isoDate: string): string {
   return `${part('day')} ${part('month')} ${part('year')}`;
 }
 
+/** `27 Dec`, for a day of the last weeks. */
+export function formatDayAndMonth(isoDate: string): string {
+  return formatDate(isoDate).replace(/ \d{4}$/, '');
+}
+
 /** `Sun 27 Dec`, for headers and day columns. */
 export function formatDay(isoDate: string): string {
   const date = calendarDate(isoDate);
@@ -68,14 +73,6 @@ export function formatFullDate(isoDate: string): string {
     year: 'numeric',
   });
   return `${part('weekday')}, ${part('day')} ${part('month')} ${part('year')}`;
-}
-
-/** `27 December`, for a second mention of the day in the same window. */
-export function formatDayAndMonth(isoDate: string): string {
-  const date = calendarDate(isoDate);
-  if (!date) return isoDate;
-  const part = parts(date, { day: 'numeric', month: 'long' });
-  return `${part('day')} ${part('month')}`;
 }
 
 /** `7:10 PM` in shop time, where the day is already on the screen. */

@@ -53,6 +53,9 @@ describeWithDatabase('Signing in through the running API', () => {
       logger: false,
     });
     configureApp(app);
+    // runScript blocks this process for seconds. The server would then drop an
+    // idle connection just as the next request uses it (ECONNRESET).
+    app.getHttpServer().keepAliveTimeout = 0;
     await app.listen(0, '127.0.0.1');
     const { port } = app.getHttpServer().address() as AddressInfo;
     url = `http://127.0.0.1:${port}`;

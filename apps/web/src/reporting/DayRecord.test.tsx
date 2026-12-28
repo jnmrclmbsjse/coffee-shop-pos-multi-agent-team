@@ -208,7 +208,7 @@ describe('the closing record of a day', () => {
       const dialog = await openReopen();
       for (const text of [
         'Staff can add and change orders, payments, cash and counts on this day again until it is closed. The closing you have now is kept. Your name, the reason and the time are saved and cannot be removed.',
-        'While this day is open, today cannot be open. Anything sold now goes into 27 December. Reopen before the shop opens or after it closes.',
+        'While this day is open, today cannot be open. Anything sold now goes into 27 Dec. Reopen before the shop opens or after it closes.',
         'Already saved from this day: 2 journal deposits and 3 pay entries. They do not change by themselves. Check them after you close the day again. Payslips you already gave out do not change either.',
         'Staff can read this reason while the day is open.',
       ]) {

@@ -6,6 +6,9 @@ import { CategoriesPage } from './CategoriesPage';
 import { ProductEditorPage } from './ProductEditorPage';
 import { ProductsPage } from './ProductsPage';
 
+// It has its own tests, and its requests would use up the answers below.
+vi.mock('../recipes/RecipeSection', () => ({ RecipeSection: () => null }));
+
 function response(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
     status,
@@ -318,6 +321,27 @@ describe('catalog management pages', () => {
       await screen.findByLabelText(/Drinks handed over per item sold/),
     ).toHaveValue(2);
     expect(screen.getByText('2 drinks / sale')).toBeInTheDocument();
+  });
+
+  it('says the highest price when a size costs more', async () => {
+    fetchMock
+      .mockResolvedValueOnce(response(200, categories))
+      .mockResolvedValueOnce(response(200, inventoryItems));
+    renderEditor();
+
+    const price = (await screen.findAllByLabelText(/Price/))[0]!;
+    await userEvent.clear(price);
+    await userEvent.type(price, '20000.01');
+    await userEvent.click(
+      screen.getAllByRole('button', { name: 'Save product' })[0]!,
+    );
+
+    expect(
+      await screen.findByText(
+        /enter a price from ₱0\.00 to ₱20,000\.00, with up to two decimal places\./,
+      ),
+    ).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it.each(['', '0', '-1', '1.5'])(

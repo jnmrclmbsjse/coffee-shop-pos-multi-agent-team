@@ -1,6 +1,7 @@
 import { cents } from '@coffee-shop/shared';
 import type { DayClosing, DayReopening } from '@coffee-shop/shared';
 import type { Prisma } from '@prisma/client';
+import { differencesOnly } from '../inventory/closing-packaging';
 
 export const dayClosingInclude = {
   lines: {
@@ -24,6 +25,7 @@ export function toDateOnly(value: Date): string {
   return value.toISOString().slice(0, 10);
 }
 
+/** With every amount, so for an administrator alone. */
 export function toDayClosing(record: DayClosingRecord): DayClosing {
   return {
     id: record.id,
@@ -55,6 +57,12 @@ export function toDayClosing(record: DayClosingRecord): DayClosing {
       varianceQty: line.varianceQty,
     })),
   };
+}
+
+/** For the till: staff get only the differences in cups and lids. */
+export function toStaffDayClosing(record: DayClosingRecord): DayClosing {
+  const closing = toDayClosing(record);
+  return { ...closing, lines: differencesOnly(closing.lines) };
 }
 
 export function toDayReopening(record: DayReopeningRecord): DayReopening {

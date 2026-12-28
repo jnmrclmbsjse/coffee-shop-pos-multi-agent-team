@@ -1,0 +1,237 @@
+/* GCash swaps on the POS, and the total to move in the Journal. */
+
+.gcash-choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.gcash-choices legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  color: var(--ink-soft);
+  font-size: var(--ui-label-text);
+  font-weight: 650;
+}
+
+.gcash-choices > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
+  gap: var(--space-2);
+}
+
+.gcash-choices.is-wide > div {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+.gcash-choices label {
+  position: relative;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.gcash-choices input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.gcash-choices label > span {
+  height: 100%;
+  min-height: 64px;
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  padding: var(--space-2) var(--space-5) var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: 15px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.gcash-choices small {
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.gcash-choices[aria-invalid='true'] label > span {
+  border-color: var(--danger);
+}
+
+/* In the corner, so the words do not move when it is chosen. */
+.gcash-choices svg {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 14px;
+  height: 14px;
+  display: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.gcash-choices input:checked + span {
+  border-color: var(--accent);
+  color: var(--focus);
+  background: var(--success-surface);
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+
+.gcash-choices input:checked + span svg {
+  display: block;
+}
+
+.gcash-choices input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.gcash-choices input:disabled + span {
+  color: var(--muted);
+  background: var(--surface-subtle);
+  cursor: not-allowed;
+}
+
+.gcash-choices .ui-field-error {
+  margin-top: var(--space-2);
+}
+
+/* The first choices of a form that was just opened below the types. */
+.gcash-choices,
+.gcash-opening,
+.staff-cash-entry-panel .ui-money,
+.expense-actions {
+  /* Below the menu of the staff pages. */
+  scroll-margin-block: 200px 96px;
+}
+
+/* Room for the first choices, which are not loaded yet. */
+.gcash-opening {
+  min-height: 160px;
+  align-content: start;
+}
+
+/* Room for the longest sentence, so nothing moves while the amount is typed. */
+.expense-form .gcash-effect {
+  min-height: calc(3em + 2 * var(--space-2));
+  display: grid;
+  align-content: center;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.expense-review.gcash-review th {
+  overflow-wrap: normal;
+}
+
+.gcash-total {
+  /* From nothing, so longer words beside it never push it to a new line. */
+  flex: 1 1 0;
+  display: grid;
+  justify-items: end;
+  text-align: right;
+}
+
+.gcash-total strong {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gcash-total small {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+/* Every text lies in the same cell, so a tick never moves the rows. */
+.gcash-room {
+  display: grid;
+}
+
+.gcash-room > span {
+  grid-area: 1 / 1;
+}
+
+.gcash-room > [aria-hidden='true'] {
+  visibility: hidden;
+}
+
+.journal-bulk-actions.gcash-bulk-end {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.gcash-bulk-end > span {
+  white-space: nowrap;
+}
+
+.gcash-day {
+  margin: 0;
+  font-size: 14px;
+}
+
+.gcash-shortfall {
+  display: block;
+  white-space: normal;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+/* Over the ledgers of the Journal, until the owner is done. */
+.gcash-todo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.gcash-todo p {
+  margin: 0;
+}
+
+/* Room for the message, so Save does not move under the finger. */
+.gcash-dialog-message {
+  min-height: 44px;
+  margin: var(--space-3) 0 0;
+  color: var(--danger);
+  font-size: 14px;
+}
+
+@media (max-width: 760px) {
+  .expense-form .gcash-effect {
+    min-height: calc(4.5em + 2 * var(--space-2));
+  }
+
+  /* Clear of the bars at the top and the bottom of the phone. */
+  .journal-bulk-amount input {
+    scroll-margin-block: 80px 290px;
+  }
+
+  .journal-bulk-header > .gcash-total,
+  .gcash-bulk-end > .gcash-total {
+    flex-basis: 100%;
+    justify-items: start;
+    text-align: left;
+  }
+}

@@ -1,4 +1,11 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -95,6 +102,7 @@ describe('ExpenseEntryForm', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -117,8 +125,20 @@ describe('ExpenseEntryForm', () => {
     return view;
   }
 
+  /** A form that just opened takes no choice for a moment. */
   const choose = (name: string) =>
-    user.click(screen.getByRole('radio', { name }));
+    waitFor(async () => {
+      const choice = screen.getByRole('radio', { name });
+      await user.click(choice);
+      expect(choice).toBeChecked();
+    });
+  async function press(name: string) {
+    const button = screen.getByRole('button', { name });
+    await waitFor(() =>
+      expect(button).not.toHaveAttribute('aria-disabled', 'true'),
+    );
+    await user.click(button);
+  }
   const amount = () => screen.getByRole('textbox', { name: /^Amount/ });
   const description = () =>
     screen.getByRole('textbox', { name: /^Description/ });
@@ -238,7 +258,7 @@ describe('ExpenseEntryForm', () => {
       },
     });
 
-    await user.click(screen.getByRole('button', { name: 'Add another' }));
+    await press('Add another');
     expect(screen.getByRole('radio', { name: 'Ice' })).not.toBeChecked();
     expect(amount()).toHaveValue('');
     await choose('Other');
@@ -248,6 +268,32 @@ describe('ExpenseEntryForm', () => {
     expect(await screen.findByText(/for Other: Bus/)).toBeVisible();
     expect(sent[1]!.body.clientGeneratedId).not.toBe(
       sent[0]!.body.clientGeneratedId,
+    );
+  });
+
+  it('chooses nothing with a double tap on Add another, and does not look locked', async () => {
+    saves = [() => reply(201, saved())];
+    await open();
+    await choose('Ice');
+    await user.type(amount(), '50');
+    await save();
+    await screen.findByText('Saved.');
+    // The second half of a double tap on Save.
+    await user.click(screen.getByRole('button', { name: 'Add another' }));
+    expect(screen.getByText('Saved.')).toBeVisible();
+    await press('Add another');
+    const ice = screen.getByRole('radio', { name: 'Ice' });
+    expect(ice).toBeEnabled();
+    await user.click(ice);
+    expect(ice).not.toBeChecked();
+    await choose('Ice');
+  });
+
+  it('brings the start of the form into view before the buttons arrive', async () => {
+    await open();
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+    expect(scrollIntoView.mock.contexts[0]).toHaveTextContent(
+      'Loading the expense buttons',
     );
   });
 
@@ -357,6 +403,9 @@ describe('ExpenseEntryForm', () => {
     await user.type(amount(), '50');
     await save();
     await screen.findByText(/could not confirm/);
+    expect(scrollIntoView.mock.contexts.at(-1)).toContainElement(
+      screen.getByRole('button', { name: 'Save Ice' }),
+    );
 
     await user.type(amount(), '5');
     await choose('Helper');
@@ -556,8 +605,7 @@ describe('ExpenseEntryForm', () => {
     });
     const check = () =>
       user.click(screen.getByRole('button', { name: 'Check correction' }));
-    const confirm = () =>
-      user.click(screen.getByRole('button', { name: 'Save correction' }));
+    const confirm = () => press('Save correction');
 
     it('starts with every value, and keeps a person who left', async () => {
       saves = [() => reply(201, { ...salary, id: 'entry-2', amountCents: 4_000 })];
@@ -590,7 +638,7 @@ describe('ExpenseEntryForm', () => {
           description: 'Friday',
         },
       });
-      await user.click(screen.getByRole('button', { name: 'Done' }));
+      await press('Done');
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 
@@ -610,6 +658,23 @@ describe('ExpenseEntryForm', () => {
       expect(screen.getByRole('row', { name: /^Category/ })).toHaveTextContent(
         'Categorytyped iceIceChanged',
       );
+    });
+
+    it('Review_SecondHalfOfADoubleTap_SavesNothing', async () => {
+      saves = [() => reply(201, saved({ id: 'entry-2' }))];
+      await open(saved());
+      vi.useFakeTimers();
+      fireEvent.change(amount(), { target: { value: '40' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Check correction' }));
+      const save = screen.getByRole('button', { name: 'Save correction' });
+      fireEvent.click(save);
+      act(() => void vi.advanceTimersByTime(400));
+      fireEvent.click(save);
+      expect(sent).toHaveLength(0);
+      act(() => void vi.advanceTimersByTime(200));
+      fireEvent.click(save);
+      expect(sent).toHaveLength(1);
+      await act(async () => void (await vi.runAllTimersAsync()));
     });
 
     it('goes back with the values, and saves nothing', async () => {

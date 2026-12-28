@@ -18,7 +18,7 @@
   position: relative;
   min-width: 0;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
   border-right: 1px solid var(--border);
   background: var(--bg);
 }
@@ -82,9 +82,17 @@
 
 .take-order-product-scroll {
   min-height: 0;
+  grid-row: 4;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0 var(--space-5) var(--space-5);
+}
+
+/* So that the last product can be scrolled clear of the messages. */
+.take-order-product-scroll::after {
+  content: "";
+  display: block;
+  height: var(--messages-height);
 }
 
 .take-order-category + .take-order-category {
@@ -248,6 +256,17 @@
   color: var(--fg);
 }
 
+.take-order-notices {
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+.take-order-notices .take-order-error {
+  max-width: none;
+  margin: 0 var(--space-5) var(--space-3);
+  box-shadow: none;
+}
+
 .take-order-messages {
   position: absolute;
   right: var(--space-5);
@@ -277,20 +296,43 @@
 
 .take-order-error {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-2) var(--space-4);
   border: 1px solid var(--danger);
   color: var(--danger);
   background: var(--danger-surface);
+  pointer-events: auto;
+  text-align: left;
+}
+
+.take-order-error.is-result {
+  border-color: var(--border-strong);
+  color: var(--fg);
+  background: var(--surface);
+}
+
+.take-order-results {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.take-order-notices .take-order-results {
+  gap: 0;
 }
 
 .take-order-error p {
+  flex: 1 1 260px;
   margin: 0;
+}
+
+.take-order-error-actions {
+  display: flex;
+  gap: var(--space-2);
 }
 
 .take-order-error .ui-button {
   flex: none;
-  pointer-events: auto;
 }
 
 /* Order */
@@ -657,6 +699,11 @@
   color: inherit;
 }
 
+.take-order-state .take-order-message {
+  margin: 0;
+  color: var(--surface);
+}
+
 .take-order-state-icon {
   display: block;
   color: var(--warn-ink);
@@ -713,6 +760,10 @@
 
   .take-order-product-scroll {
     overflow: visible;
+  }
+
+  .take-order-product-scroll::after {
+    content: none;
   }
 
   /* Above the Charge row, which stays at the bottom of the screen. */

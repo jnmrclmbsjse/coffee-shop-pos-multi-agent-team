@@ -55,7 +55,7 @@ delete the bootstrap IAM access key (see `DEPLOYMENT.md` §5a step G), and use
 - `siteUrl` — the CloudFront URL the app will be live at
 - `ec2InstanceId` — target for SSM Run Command / Session Manager
 - `spaBucketName` and `backupsBucketName`: set these as the `SPA_BUCKET` and
-  `BACKUPS_BUCKET` repository variables. `deploy.yml` stops if `BACKUPS_BUCKET`
+  `BACKUPS_BUCKET` repository secrets. `deploy.yml` stops if `BACKUPS_BUCKET`
   is missing
 - `apiRepositoryUrl` — private ECR repository URL used by `deploy.yml`
 - `githubDeployRoleArn` — used by `deploy.yml` (app deploys)

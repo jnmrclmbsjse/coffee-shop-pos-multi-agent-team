@@ -19,6 +19,9 @@ import {
   useSignedInStaffMemberId,
 } from '../auth/signed-in-staff';
 import { formatCentsAsPesosInput, parsePesosToCents } from '../catalog/money';
+import { LateButton } from '../gcash/LateButton';
+import { entryTypeName, movementName } from '../gcash/entry-types';
+import { useReady } from '../gcash/use-ready';
 import {
   NOT_CONFIRMED_ID,
   bringIntoView,
@@ -28,6 +31,7 @@ import {
 } from '../saving/save-id';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
+import { MoneyInput } from '../ui/MoneyInput';
 import { formatMoney, formatPrice } from '../ui/format';
 import { ExpensesApiError, listExpenseCategories, saveExpense } from './api';
 import { AMOUNT_ERROR, SIGN_IN_AGAIN, isSavableAmount } from './expense-text';
@@ -38,17 +42,10 @@ type Errors = Partial<Record<FieldName, string>>;
 
 const CHOOSE_CATEGORY = 'Choose what the money was for.';
 /** The server refused a repeat before it looked for the first try. */
-const UNCONFIRMED_REFUSED =
+export const UNCONFIRMED_REFUSED =
   'We could not confirm that this was saved. Check the values and the name of who recorded it, then save again: it will not be saved twice.';
-
-const UNCONFIRMED_SIGN_IN =
+export const UNCONFIRMED_SIGN_IN =
   'We could not confirm that this was saved. Sign in again, then check the list before you save.';
-
-const KIND_NAMES: Record<CashMovementKind, string> = {
-  CASH_IN: 'Cash in',
-  CASH_OUT: 'Cash out',
-  EXPENSE: 'Expense',
-};
 
 /** Which field a refusal of the server belongs to. */
 const FIELD_OF_REASON: Record<string, FieldName> = {
@@ -61,28 +58,29 @@ const FIELD_OF_REASON: Record<string, FieldName> = {
 };
 
 /** Without a refusal, nobody knows whether the save is stored. */
-function isRefusal(error: unknown): error is ExpensesApiError {
+export function isRefusal(error: unknown): error is ExpensesApiError {
   return error instanceof ExpensesApiError && error.status < 500;
 }
 
-interface Outcome {
+export interface Outcome {
   tone: 'success' | 'error';
   title: string;
   text: string;
 }
 
-const FIRST_TRY_SAVED: Outcome = {
+export const FIRST_TRY_SAVED: Outcome = {
   tone: 'error',
   title: 'Your first try was saved.',
   text: 'It has the values you entered then. Your later changes were not saved. Find it in the list and correct it there if needed.',
 };
 
-function hasSameValues(
+export function hasSameValues(
   stored: CashMovement,
   sent: CreateCashMovementInput,
 ): boolean {
   return (
     stored.kind === sent.kind &&
+    (sent.purpose === undefined || stored.purpose === sent.purpose) &&
     stored.amountCents === sent.amountCents &&
     stored.description === (sent.description ?? '') &&
     (stored.expenseCategoryId ?? null) === (sent.expenseCategoryId ?? null) &&
@@ -93,7 +91,7 @@ function hasSameValues(
 }
 
 /** Moves the focus, and brings `shown` out from under the header of the page. */
-function focusOn(
+export function focusOn(
   element: HTMLElement | null | undefined,
   shown: Element | null | undefined = element,
 ) {
@@ -102,7 +100,7 @@ function focusOn(
 }
 
 /** The form is taller than the screen, so its first line is shown. */
-function focusOnForm(form: HTMLFormElement | null) {
+export function focusOnForm(form: HTMLFormElement | null) {
   focusOn(form, form?.querySelector('legend'));
 }
 
@@ -167,6 +165,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
   const [done, setDone] = useState<Outcome | null>(null);
   const doneRef = useRef<HTMLParagraphElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const openingRef = useRef<HTMLDivElement>(null);
 
   async function load() {
     setLoadFailed(false);
@@ -179,6 +178,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
 
   useEffect(() => {
     void load();
+    openingRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, []);
 
   useEffect(() => {
@@ -193,7 +193,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
     return (
       <div className="expense-form">
         <div
-          className={`staff-inventory-message ${done.tone}`}
+          className={`pos-note ${done.tone === 'error' ? 'is-danger' : 'is-success'}`}
           role={done.tone === 'error' ? 'alert' : 'status'}
         >
           <p tabIndex={-1} ref={doneRef}>
@@ -202,11 +202,11 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
         </div>
         <div className="expense-actions">
           {correcting ? (
-            <Button kind="primary" onClick={() => onClose?.(false)}>
+            <LateButton kind="primary" onClick={() => onClose?.(false)}>
               Done
-            </Button>
+            </LateButton>
           ) : (
-            <Button
+            <LateButton
               kind="primary"
               onClick={() => {
                 setDone(null);
@@ -214,7 +214,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
               }}
             >
               Add another
-            </Button>
+            </LateButton>
           )}
         </div>
       </div>
@@ -223,10 +223,10 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
 
   if (categories === null) {
     return (
-      <div className="expense-form">
+      <div className="expense-form gcash-opening" ref={openingRef}>
         {loadFailed ? (
           <>
-            <p className="staff-inventory-message error" role="alert">
+            <p className="pos-note is-danger" role="alert">
               The expense buttons could not be loaded.
             </p>
             <div className="expense-actions">
@@ -320,6 +320,8 @@ function EntryFields({
   const reportBusy = useRef(onBusyChange);
   reportBusy.current = onBusyChange;
   const reviewRef = useRef<HTMLHeadingElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const ready = useReady();
 
   const category = categories.find((choice) => choice.id === categoryId);
   const amountCents = parsePesosToCents(amount);
@@ -337,6 +339,11 @@ function EntryFields({
   const personName = category?.needsStaffName
     ? (people.find((person) => person.id === personId)?.displayName ?? null)
     : null;
+
+  // The message pushes Save down.
+  useEffect(() => {
+    if (formError) actionsRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [formError]);
 
   // After the render, so a field that was just added can take the focus.
   useEffect(() => {
@@ -379,6 +386,7 @@ function EntryFields({
   }
 
   function chooseCategory(next: ExpenseCategory) {
+    if (!ready) return;
     setCategoryId(next.id);
     if (amountIsReady) {
       setAmount('');
@@ -535,7 +543,7 @@ function EntryFields({
   const problem = problemText && (
     <p
       id={unconfirmed ? NOT_CONFIRMED_ID : undefined}
-      className="staff-inventory-message error"
+      className="pos-note is-danger"
       role="alert"
       ref={bringIntoView}
     >
@@ -547,7 +555,7 @@ function EntryFields({
 
   if (reviewing && correcting && category && amountCents !== null) {
     const rows: Array<[label: string, before: string, after: string]> = [
-      ['Type', KIND_NAMES[correcting.kind], KIND_NAMES.EXPENSE],
+      ['Type', movementName(correcting), entryTypeName('EXPENSE')],
       [
         'Category',
         correcting.category ?? 'None',
@@ -601,7 +609,7 @@ function EntryFields({
           </tbody>
         </table>
         {problem}
-        <div className="expense-actions">
+        <div className="expense-actions" ref={actionsRef}>
           <Button disabled={saving} onClick={leave}>
             Cancel
           </Button>
@@ -614,9 +622,9 @@ function EntryFields({
           >
             Back
           </Button>
-          <Button kind="primary" busy={saving} onClick={() => void save()}>
+          <LateButton kind="primary" busy={saving} onClick={() => void save()}>
             {saving ? 'Saving…' : 'Save correction'}
-          </Button>
+          </LateButton>
         </div>
       </section>
     );
@@ -726,11 +734,8 @@ function EntryFields({
         error={errors.amount}
       >
         {(control) => (
-          <input
+          <MoneyInput
             {...control}
-            type="text"
-            inputMode="decimal"
-            autoComplete="off"
             placeholder="0.00"
             value={amount}
             disabled={saving}
@@ -789,7 +794,7 @@ function EntryFields({
       </Field>
 
       {!isProblemFirst && problem}
-      <div className="expense-actions">
+      <div className="expense-actions" ref={actionsRef}>
         {correcting && (
           <Button disabled={saving} onClick={leave}>
             Cancel

@@ -1,8 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { decrementOrderLine, incrementOrderLine, removeOrderLine } from './api';
+import { setUnauthorizedHandler } from '../auth/session-fetch';
+import {
+  decrementOrderLine,
+  incrementOrderLine,
+  refreshBusinessDays,
+  removeOrderLine,
+} from './api';
 
 describe('order capture API client', () => {
   afterEach(() => {
+    setUnauthorizedHandler(null);
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -33,6 +40,18 @@ describe('order capture API client', () => {
       'http://localhost:3000/orders/order%2Fid/lines/line%2Fid',
       expect.objectContaining({ method: 'DELETE', credentials: 'include' }),
     );
+  });
+
+  it('does not sign the person out from a background look at the days', async () => {
+    const onUnauthorized = vi.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 401 })),
+    );
+
+    await expect(refreshBusinessDays()).rejects.toMatchObject({ status: 401 });
+    expect(onUnauthorized).not.toHaveBeenCalled();
   });
 
   it('continues to parse a returned order after decrementing a larger line', async () => {

@@ -13,11 +13,28 @@ import {
   RENT_ROUND_UP_HUNDREDS_DIGIT,
   suggestChairDepositCents,
   suggestCommissionCents,
+  suggestGcashDeposit,
   suggestPersonalCommissionCents,
   suggestRentDepositCents,
 } from './money.js';
 
 describe('money helpers', () => {
+  it.each([
+    ['GcashSuggestion_ReceivedAndSent_AddsAndSubtracts', 63_600, 0, 5_400, 58_200, 0],
+    ['GCash received adds', 63_600, 1_000, 5_400, 59_200, 0],
+    ['GcashSuggestion_MoreSentThanReceived_SuggestsZeroAndReportsRest', 0, 0, 20_000, 0, 20_000],
+    ['GcashSuggestion_OlderOnlineSaleCancelled_ReducesTodaysAmount', -20_000, 0, 0, 0, 20_000],
+    ['exactly as much sent as came in', 5_400, 0, 5_400, 0, 0],
+    ['nothing happened', 0, 0, 0, 0, 0],
+  ])('%s', (_name, online, received, sent, suggested, shortfall) => {
+    expect(
+      suggestGcashDeposit(cents(online), cents(received), cents(sent)),
+    ).toEqual({
+      suggestedCents: cents(suggested),
+      shortfallCents: cents(shortfall),
+    });
+  });
+
   it.each([
     [100_000, 2_000, 2_000],
     [275_000, 2_000, 4_000],

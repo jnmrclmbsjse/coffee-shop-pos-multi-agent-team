@@ -340,7 +340,7 @@ describe('staff inventory screens', () => {
     expect(fillStatus).toBeEmptyDOMElement();
 
     await user.click(
-      screen.getByRole('button', { name: 'Fill all except cups and lids' }),
+      screen.getByRole('button', { name: 'Fill counter except cups and lids' }),
     );
 
     const quantity = screen.getByLabelText(/Quantity for Cup/);
@@ -389,7 +389,7 @@ describe('staff inventory screens', () => {
     const quantity = await screen.findByLabelText(/Quantity for Cup/);
     await user.type(quantity, '0');
     await user.click(
-      screen.getByRole('button', { name: 'Fill all except cups and lids' }),
+      screen.getByRole('button', { name: 'Fill counter except cups and lids' }),
     );
 
     expect(quantity).toHaveValue(0);
@@ -448,7 +448,7 @@ describe('staff inventory screens', () => {
     expect(quantity).not.toHaveAttribute('aria-describedby');
 
     await user.click(
-      screen.getByRole('button', { name: 'Fill all except cups and lids' }),
+      screen.getByRole('button', { name: 'Fill counter except cups and lids' }),
     );
     expect(quantity).toHaveValue(null);
     expect(screen.getByRole('radio', { name: 'Half' })).toBeChecked();
@@ -486,7 +486,7 @@ describe('staff inventory screens', () => {
       screen.queryByRole('button', { name: /^Fill Flat lid/ }),
     ).not.toBeInTheDocument();
     await user.click(
-      screen.getByRole('button', { name: 'Fill all except cups and lids' }),
+      screen.getByRole('button', { name: 'Fill counter except cups and lids' }),
     );
 
     expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(12);
@@ -552,7 +552,7 @@ describe('staff inventory screens', () => {
     const user = userEvent.setup();
     await user.click(
       await screen.findByRole('button', {
-        name: 'Fill all except cups and lids',
+        name: 'Fill counter except cups and lids',
       }),
     );
     await user.selectOptions(
@@ -1061,13 +1061,14 @@ describe('staff inventory screens', () => {
 
     it('keeps the steps below the POS header, whatever its height', async () => {
       let resize: () => void = () => undefined;
+      const observe = vi.fn();
       vi.stubGlobal(
         'ResizeObserver',
         class {
           constructor(callback: () => void) {
             resize = callback;
           }
-          observe() {}
+          observe = observe;
           disconnect() {}
         },
       );
@@ -1089,6 +1090,8 @@ describe('staff inventory screens', () => {
       header.getBoundingClientRect = () => ({ height }) as DOMRect;
       document.body.append(header);
       await openPage();
+      // The page starts to watch the header just after it is drawn.
+      await waitFor(() => expect(observe).toHaveBeenCalledWith(header));
       resize();
       expect(top()).toBe('190px');
       height = 64;
@@ -1242,14 +1245,14 @@ describe('staff inventory screens', () => {
       expect(screen.getByText('3 left')).toBeInTheDocument();
       // Never counted before, so there is nothing to repeat.
       expect(
-        screen.queryByRole('button', { name: /Still .* for Napkins/ }),
+        screen.queryByRole('button', { name: /^Use .*, the last count, for Napkins/ }),
       ).not.toBeInTheDocument();
 
       await user.click(
-        screen.getByRole('button', { name: 'Still 100 for Cup · 16 oz' }),
+        screen.getByRole('button', { name: 'Use 100, the last count, for Cup · 16 oz' }),
       );
       await user.click(
-        screen.getByRole('button', { name: 'Still 2¾ for Coffee beans' }),
+        screen.getByRole('button', { name: 'Use 2¾, the last count, for Coffee beans' }),
       );
 
       expect(screen.getByLabelText('Storage for Cup · 16 oz')).toHaveValue(100);
@@ -1522,6 +1525,19 @@ describe('staff inventory screens', () => {
 
       expect(scrolled).toEqual(['Count what is in storage.']);
       Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+
+    it('does not ask the browser to scroll when a level is tapped', async () => {
+      installSaves(sheet('close', [cup, levelItem]));
+      await openPage();
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+      const half = screen.getByRole<HTMLInputElement>('radio', { name: 'Half' });
+      fireEvent.click(half.labels![0]!);
+
+      expect(half).toBeChecked();
+      expect(half).toHaveFocus();
+      expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+      focus.mockRestore();
     });
 
     it('keeps a typed amount that is not in quarters', async () => {
@@ -2587,8 +2603,8 @@ describe('staff inventory screens', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
 
       const table = within(screen.getByRole('table'));
-      expect(table.getByText('77')).toBeInTheDocument();
-      expect(table.getByText('200')).toBeInTheDocument();
+      expect(table.getByText('77 pieces')).toBeInTheDocument();
+      expect(table.getByText('200 pieces')).toBeInTheDocument();
     });
 
     it('names the unit of the chosen item', async () => {
@@ -2690,12 +2706,12 @@ describe('staff inventory screens', () => {
       return posts;
     }
 
-    async function openCorrection(item = 'Cup · 16 oz') {
+    async function openCorrection(entry = 'Cup · 16 oz, 500 pieces') {
       const user = userEvent.setup();
       renderPage(<StockMovementsPage />, activeStaff[0]!.id);
       await user.click(
         await screen.findByRole('button', {
-          name: `Fix Delivery: ${item}, 500`,
+          name: `Fix Delivery: ${entry}`,
         }),
       );
       const dialog = within(screen.getByRole('dialog'));
@@ -2735,7 +2751,7 @@ describe('staff inventory screens', () => {
         },
       ]);
       const [newest, original] = screen.getAllByRole('row').slice(1);
-      expect(within(newest!).getByText(/Was: Delivery, Cup · 16 oz, 500/)).toBeVisible();
+      expect(within(newest!).getByText(/Was: Delivery, Cup · 16 oz, 500 pieces/)).toBeVisible();
       expect(within(newest!).getByRole('button')).toBeEnabled();
       expect(
         within(original!).getByText('Old entry, not used'),
@@ -2916,7 +2932,7 @@ describe('staff inventory screens', () => {
           ? response(200, sheet('close', [levelItem]))
           : original(url, init),
       );
-      const { dialog } = await openCorrection('Cup');
+      const { dialog } = await openCorrection('Cup, 500');
 
       expect(dialog.getByLabelText(/^Item/)).toHaveDisplayValue('Cup');
     });

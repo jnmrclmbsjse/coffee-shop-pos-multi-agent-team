@@ -17,6 +17,7 @@ import {
 } from 'class-validator';
 import {
   CashMovementKind,
+  CashMovementPurpose,
   DayType,
   type AmendCashMovementInput,
   type CreateCashMovementInput,
@@ -24,6 +25,7 @@ import {
   type OpenBusinessDayInput,
   type ReopenBusinessDayInput,
 } from '@coffee-shop/shared';
+import { isSwap } from './cash-movement-purpose';
 import { reopenReasonProblem } from './reopen-reason';
 
 const optionalTrimmedString = ({ value }: { value: unknown }): unknown => {
@@ -164,6 +166,12 @@ export class CreateCashMovementDto
   })
   kind!: CashMovementKind;
 
+  @IsOptional()
+  @IsEnum(CashMovementPurpose, {
+    message: 'purpose must be ORDINARY, GCASH_SENT or GCASH_RECEIVED',
+  })
+  purpose?: CashMovementPurpose;
+
   @IsInt({ message: 'amountCents must be an integer' })
   @Min(1, { message: 'amountCents must be a positive integer' })
   @Max(2_147_483_647, {
@@ -171,13 +179,20 @@ export class CreateCashMovementDto
   })
   amountCents!: CreateCashMovementInput['amountCents'];
 
-  // Whether an expense needs words depends on its category, so the service
-  // decides that.
+  // A swap needs no words. Whether an expense needs them depends on its
+  // category, so the service decides that.
   @ValidateIf(
-    ({ kind, expenseCategoryId, description }: CreateCashMovementDto) =>
-      kind !== CashMovementKind.EXPENSE ||
-      !expenseCategoryId ||
-      (description !== null && description !== undefined),
+    ({
+      kind,
+      purpose,
+      expenseCategoryId,
+      description,
+    }: CreateCashMovementDto) =>
+      (description !== null && description !== undefined) ||
+      !(
+        isSwap(purpose) ||
+        (kind === CashMovementKind.EXPENSE && expenseCategoryId)
+      ),
   )
   @Transform(optionalTrimmedString)
   @IsString({ message: 'description must be a string' })

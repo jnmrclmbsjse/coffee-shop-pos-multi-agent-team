@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import {
   type StockMovementHistoryEntry,
   type StockMovementListItem,
 } from '@coffee-shop/shared';
+import { lateRouter } from '../ui/late-router';
 import { DeliveriesPage } from './DeliveriesPage';
 
 const cupId = 'f82df0bd-a75b-4e8d-9f93-54dc8bc24446';
@@ -198,7 +199,7 @@ describe('Deliveries and wastage', () => {
         reason: '4 packs of 50, Morning van',
         businessDate: '2026-12-27',
       });
-      expect(todayList().getByText('200 pieces')).toBeInTheDocument();
+      expect(todayList().getByText('Added 200 pieces')).toBeInTheDocument();
       expect(todayList().getByText(/Recorded by Bruno/)).toBeInTheDocument();
       expect(form().getByText('Delivery saved')).toBeInTheDocument();
       expect(form().getByLabelText(/^Item/)).toHaveValue('');
@@ -266,7 +267,8 @@ describe('Deliveries and wastage', () => {
       await save(user);
 
       expect(form().getByText('Choose an item.')).toBeInTheDocument();
-      expect(form().getAllByText('Enter 1 or more.')).toHaveLength(2);
+      expect(form().getAllByText('Enter a whole number, 1 or more.')).toHaveLength(2);
+      expect(form().getByLabelText(/^Item/)).toHaveFocus();
       expect(shop.saves).toEqual([]);
     });
 
@@ -656,7 +658,7 @@ describe('Deliveries and wastage', () => {
 
       expect(screen.getByText('No business day is open.')).toBeInTheDocument();
       const day = within(screen.getByRole('list', { name: 'Entries of 20 Dec 2026' }));
-      expect(day.getByText('12 cartons')).toBeInTheDocument();
+      expect(day.getByText('Added 12 cartons')).toBeInTheDocument();
       expect(day.queryByRole('button', { name: /^Fix/ })).toBeNull();
     });
 
@@ -701,11 +703,11 @@ describe('Deliveries and wastage', () => {
       shop.onList = answer;
       await fillPacks(user, '1', '7');
       await save(user);
-      await todayList().findByText('7 pieces');
+      await todayList().findByText('Added 7 pieces');
       late();
       await new Promise((resolve) => setTimeout(resolve, 50));
 
-      expect(todayList().getByText('7 pieces')).toBeInTheDocument();
+      expect(todayList().getByText('Added 7 pieces')).toBeInTheDocument();
     });
 
     it('refuses a correction that is too large, in plain words', async () => {
@@ -713,7 +715,7 @@ describe('Deliveries and wastage', () => {
       const user = await openPage();
       await user.click(todayList().getByRole('button', { name: /^Fix/ }));
       const dialog = within(screen.getByRole('dialog'));
-      await user.type(dialog.getByLabelText(/^Total amount/), '00000');
+      await user.type(dialog.getByLabelText(/^Total amount \(/), '00000');
       await user.click(dialog.getByRole('button', { name: 'Save correction' }));
 
       expect(dialog.getByText('This is too large. Check the number.')).toBeInTheDocument();
@@ -760,20 +762,29 @@ describe('Deliveries and wastage', () => {
       expect(dialog).toHaveTextContent('50 pieces');
     });
 
-    it('fixes an entry without asking who the owner is, and points at old pack words', async () => {
+    it('says what was added and what was removed, with the words of the entry', async () => {
+      shop.today = [
+        entry({ quantity: 50, reason: '1 sleeve of 50' }),
+        entry({ quantity: 3, type: MovementType.WASTAGE }),
+      ];
+      await openPage();
+      const [delivery, wastage] = todayList().getAllByRole('listitem');
+
+      expect(within(delivery!).getByText('Added 50 pieces').closest('p')).toHaveTextContent(
+        /^Added 50 pieces: 1 sleeve of 50$/,
+      );
+      expect(within(wastage!).getByText('Removed 3 pieces')).toBeInTheDocument();
+    });
+
+    it('fixes an entry without asking who the owner is', async () => {
       shop.today = [entry({ id: 'wrong', reason: '4 packs of 50' })];
       const user = await openPage();
       await user.click(todayList().getByRole('button', { name: /^Fix/ }));
       const dialog = within(screen.getByRole('dialog', { name: 'Fix this entry' }));
       expect(dialog.queryByLabelText(/Corrected by/)).toBeNull();
 
-      await user.clear(dialog.getByLabelText(/^Total amount/));
-      await user.type(dialog.getByLabelText(/^Total amount/), '150');
-      expect(
-        dialog.getByText('This still says “4 packs of 50”. Change it if that is not right.'),
-      ).toBeInTheDocument();
-      await user.clear(dialog.getByLabelText(/^Reason/));
-      await user.type(dialog.getByLabelText(/^Reason/), '3 packs of 50');
+      await user.clear(dialog.getByLabelText(/^How many packs/));
+      await user.type(dialog.getByLabelText(/^How many packs/), '3');
       await user.click(dialog.getByRole('button', { name: 'Save correction' }));
 
       expect(await screen.findByText('Correction saved.')).toBeInTheDocument();
@@ -782,6 +793,13 @@ describe('Deliveries and wastage', () => {
         reason: '3 packs of 50',
         recordedByStaffMemberId: null,
       });
+    });
+
+    it('explains the size of a pack before an item is chosen', async () => {
+      await openPage();
+      expect(form().getByLabelText(/^In one pack/)).toHaveAccessibleDescription(
+        'How many pieces are inside one sleeve, box or case.',
+      );
     });
   });
 
@@ -807,6 +825,29 @@ describe('Deliveries and wastage', () => {
       expect(await screen.findByLabelText('Item')).toHaveValue(milkId);
       expect(shop.historyQueries.at(-1)).toBe(
         `?inventoryItemId=${milkId}&type=DELIVERY`,
+      );
+    });
+
+    it('keeps every filter when the address comes later than the next choice', async () => {
+      const { LateRouter, showNext, waiting } = lateRouter('/deliveries');
+      render(<DeliveriesPage />, { wrapper: LateRouter });
+      await screen.findByText('No deliveries or wastage yet.');
+      const filters = within(screen.getByRole('region', { name: 'History' }));
+      const choose = (label: string, value: string) =>
+        fireEvent.change(filters.getByLabelText(label), { target: { value } });
+
+      choose('To', '2026-12-27');
+      choose('Item', milkId);
+      showNext();
+      choose('Type', MovementType.DELIVERY);
+      expect(waiting().at(-1)).toBe(`?to=2026-12-27&item=${milkId}&type=DELIVERY`);
+
+      showNext();
+      showNext();
+      expect(filters.getByLabelText('Item')).toHaveValue(milkId);
+      expect(filters.getByLabelText('Type')).toHaveValue(MovementType.DELIVERY);
+      await waitFor(() =>
+        expect(shop.historyQueries.at(-1)).toContain(`inventoryItemId=${milkId}`),
       );
     });
 
@@ -920,7 +961,7 @@ describe('Deliveries and wastage', () => {
       ];
       await user.click(screen.getByRole('button', { name: 'Clear filters' }));
 
-      expect(await screen.findByText('90 pieces')).toBeInTheDocument();
+      expect(await screen.findByText('Added 90 pieces')).toBeInTheDocument();
       expect(screen.queryByText('The entries of this day are in the list above.')).toBeNull();
     });
 

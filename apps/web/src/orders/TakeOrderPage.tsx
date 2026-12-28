@@ -14,6 +14,7 @@ import {
   type LineItem,
   type Order,
   type Product,
+  type UpdateOrderLineInput,
 } from '@coffee-shop/shared';
 import { getDeviceId } from '../auth/device';
 import {
@@ -21,10 +22,12 @@ import {
   listProducts,
   updateProductAvailability,
 } from '../catalog/api';
+import { useUnconfirmedMark } from '../saving/unconfirmed-mark';
 import { StaffPageTitle } from '../staff/StaffPageTitle';
 import {
   dayKeyOf,
   useStaffWorkspaceBusinessDay,
+  type TillBusinessDay,
 } from '../staff/StaffWorkspace';
 import {
   addOrderLine,
@@ -33,22 +36,34 @@ import {
   decrementOrderLine,
   incrementOrderLine,
   getOrder,
+  gotNoAnswer,
   listParkedOrders,
   OrderCaptureApiError,
   removeOrderLine,
   updateOrder,
   updateOrderLine,
 } from './api';
+import { plainMessage } from './plain-message';
 import { ChargeSheet, CompletedOrderDialog } from './OrderSettlementDialogs';
 import { VoidOrderDialog } from './VoidOrderDialog';
 import { EditItemDialog } from './EditItemDialog';
+import { useMaybePaidOrders } from './MaybePaidOrders';
 import { OrderPanel } from './OrderPanel';
 import { lineSummary } from './orderText';
 import { ParkedOrdersDialog } from './ParkedOrdersDialog';
 import type { RemoveOrderOutcome } from './RemoveOrderDialog';
 import { ProductList } from './ProductList';
+import {
+  changedChoices,
+  choicesOf,
+  compareLine,
+  compareValue,
+  type LineChoices,
+  type StoredValue,
+} from './stored-value';
 import { Button, buttonClass } from '../ui/Button';
 import { useLeaveWarning } from '../ui/use-leave-warning';
+import { formatTime } from '../ui/format';
 import './take-order.css';
 
 /** Close Day sends staff here to take payment for one of its unpaid orders. */
@@ -68,21 +83,55 @@ interface Draft {
   order: Order | null;
   /** Set when the order no longer exists, so the taps after it are skipped. */
   isGone?: boolean;
+  /**
+   * Values that can be stored after saves without an answer: the one before
+   * them, then each one that was sent. Empty when it is known.
+   */
+  tries: Record<OrderDetail, string[]>;
 }
 
-function newDraft(): Draft {
-  return { clientId: newClientGeneratedId(), order: null };
+type OrderDetail = 'customerName' | 'serviceType';
+
+function newDraft(
+  clientId = newClientGeneratedId(),
+  order: Order | null = null,
+): Draft {
+  return { clientId, order, tries: { customerName: [], serviceType: [] } };
+}
+
+/** The "Edit item" window: the line as it was then, and what was sent since. */
+interface LineEdit {
+  opened: LineChoices;
+  tries: UpdateOrderLineInput[];
+}
+
+/** For a change that sets a value, where a repeat could undo another till's. */
+interface Setting {
+  compare: (stored: Order) => StoredValue;
+  /** An earlier try got no answer, so the order is read before this one. */
+  isRepeat: boolean;
+}
+
+interface SendResult {
+  order: Order | null;
+  isConfirmed: boolean;
+  isChangedElsewhere?: boolean;
+}
+
+/** Stays through the next taps, until staff dismiss it or the order is paid. */
+interface OrderWarning {
+  clientId: string;
+  text: string;
+  /** Null when nobody knows if the order is stored. */
+  order: Order | null;
+  /** The day of the order was closed, so nothing is left to confirm. */
+  isSettled: boolean;
 }
 
 function orderErrorMessage(error: unknown): string {
   return error instanceof OrderCaptureApiError
-    ? error.message
+    ? plainMessage(error.message)
     : 'The order change could not be saved. Try again.';
-}
-
-/** The change may be stored: the server gave no clear answer. */
-function isUnanswered(error: unknown): boolean {
-  return !(error instanceof OrderCaptureApiError) || error.status >= 500;
 }
 
 function isNotFound(error: unknown): boolean {
@@ -93,6 +142,12 @@ const NO_CONNECTION_MESSAGE =
   'No reply from the shop system. Your last change may not be saved. Tap Try again before you take payment.';
 const LEAVE_WARNING =
   'Your last change to this order may not be saved yet. If you leave, open the order again from Parked and check the items before you take payment. Leave this page?';
+/** After the page was closed or left, so only the order can tell. */
+const LEFT_UNCONFIRMED_MESSAGE =
+  'Your last change to an order may not be saved. Open the order from Parked and check the items before you take payment.';
+/** The same, when the day of that order was closed in between. */
+const LEFT_BEFORE_CLOSE_MESSAGE =
+  'Your last change to an order may not be saved, and its business day was closed after that. Check Order History before you enter the order again.';
 const EDIT_NOT_CONFIRMED_MESSAGE =
   'We could not confirm that this change was saved. Tap Save line again: it will not be saved twice.';
 const REMOVAL_NOT_CONFIRMED_MESSAGE =
@@ -100,6 +155,8 @@ const REMOVAL_NOT_CONFIRMED_MESSAGE =
 // The server starts an order once, so this second tap cannot add a second item.
 const FIRST_ITEM_NOT_CONFIRMED_MESSAGE =
   'We could not confirm that the item was added. Tap it again: it will not be added twice.';
+const DISCARDED_NOT_CONFIRMED_MESSAGE =
+  'The item may be saved in a parked order. Check Parked before you add it again.';
 const ITEM_GONE_MESSAGE =
   'This item is no longer in the order, so your change was not saved.';
 
@@ -107,15 +164,41 @@ function notConfirmedMessage({ dayOrderNumber }: Order): string {
   return `We could not confirm your last change to Order #${dayOrderNumber}. Check the items before you take payment.`;
 }
 
-function nameNotConfirmedMessage({ dayOrderNumber }: Order): string {
-  return `The customer name of Order #${dayOrderNumber} may not be saved. Enter it again.`;
+function closedSinceMessage(order: Order | null): string {
+  return order
+    ? `Your last change to Order #${order.dayOrderNumber} may not be saved, and its business day was closed after that. Check Order History before you enter it again.`
+    : 'Your last item may be saved in an order, and its business day was closed after that. Check Order History before you add it again.';
 }
 
-function typeNotConfirmedMessage({ dayOrderNumber }: Order): string {
-  return `The order type of Order #${dayOrderNumber} may not be saved. Choose it again.`;
+/** Differs after a reopening too: the day was closed, so its orders are settled. */
+function orderMarkOf(day: TillBusinessDay | null): string | null {
+  if (!day?.openedAt) return null;
+  return [day.openedAt, day.reopening?.id].filter(Boolean).join();
 }
+
+function changedElsewhereMessage({ dayOrderNumber }: Order): string {
+  return `Another till changed the same item in Order #${dayOrderNumber}, so your change may not be saved. Check the items before you take payment.`;
+}
+
+function detailNotConfirmedMessage(
+  { dayOrderNumber }: Order,
+  detail: OrderDetail,
+): string {
+  return detail === 'customerName'
+    ? `The customer name of Order #${dayOrderNumber} may not be saved. Enter it again.`
+    : `The order type of Order #${dayOrderNumber} may not be saved. Choose it again.`;
+}
+
+function detailChangedElsewhereMessage(
+  { dayOrderNumber }: Order,
+  detail: OrderDetail,
+): string {
+  const what = detail === 'customerName' ? 'customer name' : 'order type';
+  return `Another till changed the ${what} of Order #${dayOrderNumber}. Check it.`;
+}
+
 const NOT_PARKED_MESSAGE =
-  'That order is not parked any more. Check Order history: it may already be paid or removed.';
+  'That order is not parked any more. Check Order History: it may already be paid or removed.';
 
 const ORDER_REMOVED_MESSAGE = 'This order was removed. Start a new order.';
 
@@ -129,6 +212,16 @@ function gotNoReply(error: unknown): boolean {
 
 const PAYMENT_NO_REPLY_MESSAGE =
   'No reply from the shop system. The payment may already be saved. Tap Complete again to check. It will not charge twice.';
+const PAYMENT_LEAVE_WARNING =
+  'A payment may already be saved. If you leave, check Order History before you collect it again. Leave this page?';
+/** After the page was closed or reloaded, so nobody knows which order it was. */
+const LEFT_PAYMENT_MESSAGE =
+  'An earlier payment may already be saved. Check Order History before you collect a payment again.';
+const EARLIER_DAY_PAYMENT_MESSAGE =
+  'A payment from an earlier day may already be saved. Do not collect it again. Ask the owner to check that day.';
+const OTHER_DAY_PAYMENT_MESSAGE =
+  'A payment from another day may already be saved. Do not collect it again. Ask the owner to check that day.';
+const STILL_NO_ANSWER_MESSAGE = 'Still no answer. Try again later.';
 const DAY_CLOSED_MESSAGE =
   'The business day has been closed. Open a business day before the next order.';
 /** A day closes only without unpaid orders, so another till settled this one. */
@@ -140,13 +233,13 @@ function otherDayOrderMessage({ dayOrderNumber }: Order): string {
   return `An earlier business day is open again, so this is a new order. Check order #${dayOrderNumber} in Order History before you enter it again: it may already be paid.`;
 }
 
-function maybePaidMessage(order: Order): string {
-  return `Order #${order.dayOrderNumber} may already be paid, but this could not be checked. Check Order history before you collect payment again.`;
+function discardedMessage(order: Order): string {
+  return `Order #${order.dayOrderNumber} was discarded and can no longer be opened.`;
 }
 
 /** Worded to stay true for an order that was paid and then voided. */
 function alreadyPaidMessage(order: Order): string {
-  return `Order #${order.dayOrderNumber} was already charged. Do not collect payment for it again. Check Order history.`;
+  return `Order #${order.dayOrderNumber} was already charged. Do not collect payment for it again. Check Order History.`;
 }
 
 function TakeOrderState({
@@ -197,12 +290,16 @@ export function TakeOrderPage() {
   const serviceTypeRef = useRef(ServiceType.DINE_IN);
   const changesRef = useRef<Promise<unknown>>(Promise.resolve());
   const togglingRef = useRef(new Set<string>());
+  const lineEditRef = useRef<LineEdit | null>(null);
   /** The open day that the order on the screen was last compared with. */
-  const dayKeyRef = useRef<string | null>(null);
+  const [seenDay, setSeenDay] = useState<TillBusinessDay | null>(null);
+  const dayOpenedAt = seenDay?.openedAt ?? null;
   const [categories, setCategories] = useState<CatalogCategorySummary[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [parkedOrders, setParkedOrders] = useState<Order[]>([]);
   const [order, setOrderState] = useState<Order | null>(null);
+  /** Nobody knows if the first item, and with it the order, is stored. */
+  const [firstItemIsUnknown, setFirstItemIsUnknown] = useState(false);
   const [customerName, setCustomerNameState] = useState('');
   const [serviceType, setServiceTypeState] = useState(ServiceType.DINE_IN);
   const [unsavedLines, setUnsavedLines] = useState(0);
@@ -222,16 +319,52 @@ export function TakeOrderPage() {
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  /** Stays through the next taps, until staff dismiss it or the order is paid. */
-  const [orderWarning, setOrderWarning] = useState<string | null>(null);
+  /** Kept apart from errors, which the next tap clears. */
+  const {
+    orders: maybePaidOrders,
+    warn: warnMaybePaid,
+    setSendingOn,
+    left: leftPayment,
+    dismissLeft: dismissLeftPayment,
+    dismiss: dismissMaybePaid,
+    clear: clearMaybePaid,
+    isUnknown: isMaybePaid,
+    isCurrent: isCurrentWarning,
+    labelFor: maybePaidLabel,
+    messageFor: maybePaidMessage,
+  } = useMaybePaidOrders();
+  const [checkResults, setCheckResults] = useState<
+    { id: string; label: string; text: string }[]
+  >([]);
+  const removeCheckResult = (id: string) =>
+    setCheckResults((results) => results.filter((result) => result.id !== id));
+  const [checkedAgainId, setCheckedAgainId] = useState<string | null>(null);
+  /** One for each order. */
+  const [orderWarnings, setOrderWarnings] = useState<OrderWarning[]>([]);
   /** A change that nothing answered. The order waits until the server does. */
   const [unanswered, setUnanswered] = useState<{
     retry: () => void;
     isRetrying: boolean;
   } | null>(null);
-  /** Orders to warn about. Kept apart from errors, which the next tap clears. */
-  const [maybePaidOrders, setMaybePaidOrders] = useState<Order[]>([]);
-  useLeaveWarning(unanswered !== null, LEAVE_WARNING);
+  // After this window closes, the warning stays above the pages.
+  const isPaying =
+    pendingAction === 'complete-order' ||
+    (openWindow === 'charge' &&
+      order !== null &&
+      isMaybePaid(order.clientGeneratedId));
+  useLeaveWarning(
+    isPaying || unsavedLines > 0,
+    isPaying ? PAYMENT_LEAVE_WARNING : LEAVE_WARNING,
+  );
+  const { left, dismissLeft } = useUnconfirmedMark(
+    'order',
+    unsavedLines > 0 ||
+      firstItemIsUnknown ||
+      orderWarnings.some(({ isSettled }) => !isSettled)
+      ? 'order'
+      : null,
+    orderMarkOf(seenDay),
+  );
 
   if (deviceIdRef.current === null) deviceIdRef.current = getDeviceId();
   draftRef.current ??= newDraft();
@@ -303,6 +436,7 @@ export function TakeOrderPage() {
 
   const clearDraft = (reuseClientId: boolean) => {
     if (!reuseClientId) draftRef.current = newDraft();
+    setFirstItemIsUnknown(false);
     setOrder(null);
     setCustomerName('');
     setServiceType(ServiceType.DINE_IN);
@@ -314,22 +448,14 @@ export function TakeOrderPage() {
     paymentIsUnknownRef.current = false;
   };
 
-  const clearMaybePaid = (clientId: string) => {
-    setMaybePaidOrders((current) =>
-      current.filter((candidate) => candidate.clientGeneratedId !== clientId),
-    );
-  };
-  const warnMaybePaid = (unsure: Order) => {
-    clearMaybePaid(unsure.clientGeneratedId);
-    setMaybePaidOrders((current) => [...current, unsure]);
-  };
-
   /** Asks if a payment without a reply was saved, and shows the order if so. */
   const checkPayment = async (
     unsure: Order,
-  ): Promise<'paid' | 'unpaid' | 'unknown'> => {
+  ): Promise<'paid' | 'unpaid' | 'discarded' | 'unknown'> => {
     setPendingAction('check-payment');
     try {
+      // A change that is still saving would make this answer an old one.
+      await changesRef.current;
       const current = await getOrder(unsure.clientGeneratedId);
       paymentIsUnknownRef.current = false;
       clearMaybePaid(current.clientGeneratedId);
@@ -340,8 +466,15 @@ export function TakeOrderPage() {
       setOpenWindow('completed');
       setMessage(`Order #${current.dayOrderNumber} completed.`);
       return 'paid';
-    } catch {
-      warnMaybePaid(unsure);
+    } catch (error) {
+      if (isNotFound(error)) {
+        removeFromParkedList(unsure.id);
+        clearWarningsOf(unsure);
+        clearDraft(false);
+        setErrorMessage(discardedMessage(unsure));
+        return 'discarded';
+      }
+      warnMaybePaid(unsure, dayOpenedAt);
       return 'unknown';
     } finally {
       setSettlementError(null);
@@ -355,23 +488,46 @@ export function TakeOrderPage() {
   useEffect(() => {
     if (!businessDay?.isOpen || isBusy) return;
     const { id, openedAt, reopening } = businessDay;
-    const previous = dayKeyRef.current;
-    dayKeyRef.current = dayKey;
-    if (previous === null || previous === dayKey) return;
+    const previousKey = dayKeyOf(seenDay);
+    setSeenDay(businessDay);
+    // The orders of another day are not in Parked.
+    if (left && !reopening && left.openedAt !== openedAt) dismissLeft();
+    if (previousKey === null || previousKey === dayKey) return;
+    const isOfOpenDay = (stored: Order) =>
+      id
+        ? stored.tradingDayId === id
+        : Date.parse(stored.recordedAt) >= Date.parse(openedAt!);
+    // Order numbers start again, so an old warning would name another order.
+    // A day closes only without unpaid orders, so after a reopening the warned
+    // order is not in Parked, and staff could enter it a second time.
+    setOrderWarnings((current) =>
+      current.flatMap((warning): OrderWarning[] => {
+        const { order: warned } = warning;
+        const isStillOpen =
+          warned !== null &&
+          isOfOpenDay(warned) &&
+          (!reopening ||
+            Date.parse(warned.recordedAt) >= Date.parse(reopening.reopenedAt));
+        if (isStillOpen) return [warning];
+        if (!reopening || warning.isSettled) return [];
+        return [{ ...warning, text: closedSinceMessage(warned), isSettled: true }];
+      }),
+    );
     const current = draftRef.current!.order;
     // Paid, so it still shows the change due. Or started in the new day, before
     // this page knew about it.
     const isKept =
       current !== null &&
       (current.status === OrderStatus.COMPLETED ||
-        (id
-          ? current.tradingDayId === id
-          : Date.parse(current.recordedAt) >= Date.parse(openedAt!)));
+        isOfOpenDay(current));
     if (isKept) return;
+    setErrorMessage(null);
     const startEmpty = () => {
       clearDraft(false);
-      setOrderWarning(current && reopening ? otherDayOrderMessage(current) : null);
-      if (current && !reopening) {
+      if (!current) return;
+      if (reopening) {
+        warnAbout(current, otherDayOrderMessage(current), true);
+      } else {
         setMessage('A new business day is open, so this is a new order.');
       }
     };
@@ -400,29 +556,44 @@ export function TakeOrderPage() {
     );
   };
 
+  const warnAbout = (warned: Order, text: string, isSettled = false) =>
+    setOrderWarnings((current) => [
+      ...current.filter(({ clientId }) => clientId !== warned.clientGeneratedId),
+      { clientId: warned.clientGeneratedId, text, order: warned, isSettled },
+    ]);
+  const dismissWarning = (dismissed: string) =>
+    setOrderWarnings((current) =>
+      current.filter(({ clientId }) => clientId !== dismissed),
+    );
+  const clearDetailMessage = (of: Order, detail: OrderDetail) =>
+    setErrorMessage((current) =>
+      current === detailNotConfirmedMessage(of, detail) ? null : current,
+    );
+
   /** What they ask staff to check can no longer change. */
   const clearWarningsOf = (settled: Order) => {
+    dismissWarning(settled.clientGeneratedId);
     clearMaybePaid(settled.clientGeneratedId);
-    const texts = [
-      notConfirmedMessage(settled),
-      nameNotConfirmedMessage(settled),
-      typeNotConfirmedMessage(settled),
-    ];
-    const clear = (current: string | null) =>
-      current !== null && texts.includes(current) ? null : current;
-    setOrderWarning(clear);
-    setErrorMessage(clear);
+    clearDetailMessage(settled, 'customerName');
+    clearDetailMessage(settled, 'serviceType');
   };
 
   const showOrder = (draft: Draft, next: Order) => {
     const before = draft.order;
     draft.order = next;
+    for (const detail of ['customerName', 'serviceType'] as const) {
+      const tries = draft.tries[detail];
+      if (tries.length === 0 || tries.at(-1) !== (next[detail] ?? '')) continue;
+      tries.length = 0;
+      clearDetailMessage(next, detail);
+    }
     if (next.status !== OrderStatus.PARKED) {
       removeFromParkedList(next.id);
       clearWarningsOf(next);
     }
     // The order may have been parked while its name was saving.
     if (draftRef.current !== draft) return;
+    setFirstItemIsUnknown(false);
     // Keep a name that is still being typed.
     if (customerNameRef.current.trim() === (before?.customerName ?? '')) {
       setCustomerName(next.customerName ?? '');
@@ -451,25 +622,25 @@ export function TakeOrderPage() {
     draft: Draft,
     send: () => Promise<Order | null>,
     waitForAnswer: boolean,
-  ): Promise<{ order: Order | null; isConfirmed: boolean }> => {
+  ): Promise<SendResult> => {
     try {
       return { order: await send(), isConfirmed: true };
     } catch (error) {
-      if (!isUnanswered(error)) throw error;
+      if (!gotNoAnswer(error)) throw error;
     }
     try {
       for (;;) {
         try {
           return { order: await send(), isConfirmed: true };
         } catch (error) {
-          if (!isUnanswered(error)) throw error;
+          if (!gotNoAnswer(error)) throw error;
         }
         let stored: Order | null | undefined;
         try {
           stored = await getOrder(draft.clientId);
         } catch (error) {
           if (isNotFound(error)) stored = null;
-          else if (!isUnanswered(error) || !waitForAnswer) throw error;
+          else if (!gotNoAnswer(error) || !waitForAnswer) throw error;
         }
         if (stored !== undefined) {
           // A request on its way can still arrive after this read, so only an
@@ -477,13 +648,66 @@ export function TakeOrderPage() {
           try {
             return { order: await send(), isConfirmed: true };
           } catch (error) {
-            if (!isUnanswered(error)) throw error;
+            if (!gotNoAnswer(error)) throw error;
           }
           return { order: stored, isConfirmed: false };
         }
         await new Promise<void>((retry) =>
           setUnanswered({ retry, isRetrying: false }),
         );
+      }
+    } finally {
+      setUnanswered(null);
+    }
+  };
+
+  /**
+   * The same for a change that sets a value. Another till can have set it too,
+   * so the order is read before each repeat.
+   */
+  const setUntilKnown = async (
+    draft: Draft,
+    send: () => Promise<Order | null>,
+    waitForAnswer: boolean,
+    { compare, isRepeat }: Setting,
+  ): Promise<SendResult> => {
+    const trySend = async () => {
+      try {
+        return { order: await send(), isConfirmed: true };
+      } catch (error) {
+        if (!gotNoAnswer(error)) throw error;
+        return null;
+      }
+    };
+    const readOrder = async (): Promise<Order | null> => {
+      for (;;) {
+        try {
+          return await getOrder(draft.clientId);
+        } catch (error) {
+          if (isNotFound(error)) return null;
+          if (!gotNoAnswer(error) || !waitForAnswer) throw error;
+        }
+        await new Promise<void>((retry) =>
+          setUnanswered({ retry, isRetrying: false }),
+        );
+      }
+    };
+    try {
+      const first = isRepeat ? null : await trySend();
+      if (first) return first;
+      for (let isLast = false; ; isLast = true) {
+        const stored = await readOrder();
+        const state = stored && compare(stored);
+        const isOpen = stored?.status === OrderStatus.PARKED;
+        if (isLast || !isOpen || state !== 'unchanged') {
+          return {
+            order: stored,
+            isConfirmed: state === 'saved',
+            isChangedElsewhere: state === 'changedElsewhere',
+          };
+        }
+        const repeated = await trySend();
+        if (repeated) return repeated;
       }
     } finally {
       setUnanswered(null);
@@ -543,12 +767,14 @@ export function TakeOrderPage() {
       reportError = setErrorMessage,
       waitForAnswer = true,
       reportNotConfirmed = (stored) =>
-        setOrderWarning(notConfirmedMessage(stored)),
+        warnAbout(stored, notConfirmedMessage(stored)),
+      setting,
     }: {
       reportError?: (message: string) => void;
       /** False for the name and type, which do not change the amount due. */
       waitForAnswer?: boolean;
-      reportNotConfirmed?: (stored: Order) => void;
+      reportNotConfirmed?: (stored: Order, isChangedElsewhere: boolean) => void;
+      setting?: (draft: Draft) => Setting;
     } = {},
   ): Promise<boolean> => {
     const draft = draftRef.current!;
@@ -561,15 +787,20 @@ export function TakeOrderPage() {
       try {
         const send = change(draft);
         if (!send) return true;
-        const { order: result, isConfirmed } = await sendUntilKnown(
-          draft,
-          send,
-          waitForAnswer,
-        );
+        const {
+          order: result,
+          isConfirmed,
+          isChangedElsewhere = false,
+        } = await (setting
+          ? setUntilKnown(draft, send, waitForAnswer, setting(draft))
+          : sendUntilKnown(draft, send, waitForAnswer));
         if (result === null) {
           if (!isConfirmed) {
             if (before) dropDraft(draft);
-            else reportError(FIRST_ITEM_NOT_CONFIRMED_MESSAGE);
+            else {
+              setFirstItemIsUnknown(true);
+              reportError(FIRST_ITEM_NOT_CONFIRMED_MESSAGE);
+            }
             return false;
           }
           draft.order = null;
@@ -588,10 +819,10 @@ export function TakeOrderPage() {
           setErrorMessage(alreadyPaidMessage(result));
           return false;
         }
-        if (!isConfirmed) reportNotConfirmed(result);
+        if (!isConfirmed) reportNotConfirmed(result, isChangedElsewhere);
         return isConfirmed;
       } catch (error) {
-        if (before && isUnanswered(error)) reportNotConfirmed(before);
+        if (before && gotNoAnswer(error)) reportNotConfirmed(before, false);
         else await showWhyRefused(draft, error, reportError);
         return false;
       }
@@ -628,33 +859,75 @@ export function TakeOrderPage() {
     });
   };
 
-  const saveCustomerName = () => {
-    const name = customerName.trim();
-    if (name === (order?.customerName ?? '')) return;
-    void queueChange(({ order: current }) => {
-      if (!current || name === (current.customerName ?? '')) return undefined;
-      return () =>
-        updateOrder(current.clientGeneratedId, { customerName: name || null });
-    }, {
-      waitForAnswer: false,
-      reportNotConfirmed: (stored) =>
-        setErrorMessage(nameNotConfirmedMessage(stored)),
+  /** The name and the order type do not change the amount due. */
+  const saveDetail = (
+    detail: OrderDetail,
+    value: string,
+    change: Parameters<typeof queueChange>[0],
+  ) => {
+    const draft = draftRef.current!;
+    const tries = draft.tries[detail];
+    let before = '';
+    void queueChange(
+      (current) =>
+        tries.length === 0 && value === (current.order?.[detail] ?? '')
+          ? undefined
+          : change(current),
+      {
+        waitForAnswer: false,
+        setting: () => {
+          before = draft.order?.[detail] ?? '';
+          const known = tries.length > 0 ? [...tries] : [before];
+          return {
+            compare: (stored) =>
+              compareValue(stored[detail] ?? '', value, known),
+            isRepeat: tries.length > 0,
+          };
+        },
+        reportNotConfirmed: (stored, isChangedElsewhere) => {
+          if (!isChangedElsewhere) {
+            if (tries.length === 0) tries.push(before);
+            tries.push(value);
+            setErrorMessage(detailNotConfirmedMessage(stored, detail));
+            return;
+          }
+          tries.length = 0;
+          // Left in the field, the refused name would be sent on the next tap.
+          if (
+            detail === 'customerName' &&
+            draftRef.current === draft &&
+            customerNameRef.current.trim() === value
+          ) {
+            setCustomerName(stored.customerName ?? '');
+          }
+          setErrorMessage(detailChangedElsewhereMessage(stored, detail));
+        },
+      },
+    ).then((isSaved) => {
+      if (isSaved) tries.length = 0;
     });
   };
 
+  const saveCustomerName = () => {
+    const name = customerName.trim();
+    const isKnown = draftRef.current!.tries.customerName.length === 0;
+    if (isKnown && name === (order?.customerName ?? '')) return;
+    saveDetail('customerName', name, ({ order: current }) =>
+      current
+        ? () =>
+            updateOrder(current.clientGeneratedId, { customerName: name || null })
+        : undefined,
+    );
+  };
+
   const chooseServiceType = (nextServiceType: ServiceType) => {
-    void queueChange(({ order: current }) => {
+    saveDetail('serviceType', nextServiceType, ({ order: current }) => {
       if (!current) {
         setServiceType(nextServiceType);
         return undefined;
       }
-      if (current.serviceType === nextServiceType) return undefined;
       return () =>
         updateOrder(current.clientGeneratedId, { serviceType: nextServiceType });
-    }, {
-      waitForAnswer: false,
-      reportNotConfirmed: (stored) =>
-        setErrorMessage(typeNotConfirmedMessage(stored)),
     });
   };
 
@@ -705,8 +978,9 @@ export function TakeOrderPage() {
   /** Runs from the "Edit item" window, which stays open when it fails. */
   const changeEditedLine = async (
     mutation: (orderId: string, lineId: string) => Promise<Order | null>,
-    isRemoval = false,
+    edited?: { changes: UpdateOrderLineInput; edit: LineEdit },
   ) => {
+    const isRemoval = !edited;
     if (!editedLineId) return;
     const draft = draftRef.current!;
     const lineIsThere = () =>
@@ -719,8 +993,28 @@ export function TakeOrderPage() {
           ? () => mutation(current.clientGeneratedId, editedLineId)
           : undefined,
       {
-        reportNotConfirmed: () => {
-          if (lineIsThere()) {
+        ...(edited && {
+          setting: (): Setting => ({
+            compare: (stored) => {
+              const line = stored.lines.find(({ id }) => id === editedLineId);
+              return line
+                ? compareLine(
+                    line,
+                    edited.changes,
+                    edited.edit.opened,
+                    edited.edit.tries,
+                  )
+                : 'changedElsewhere';
+            },
+            isRepeat: edited.edit.tries.length > 0,
+          }),
+        }),
+        reportNotConfirmed: (stored, isChangedElsewhere) => {
+          if (lineIsThere() && isChangedElsewhere) {
+            setEditedLineId(null);
+            warnAbout(stored, changedElsewhereMessage(stored));
+          } else if (lineIsThere()) {
+            edited?.edit.tries.push(edited.changes);
             setEditError(
               isRemoval
                 ? REMOVAL_NOT_CONFIRMED_MESSAGE
@@ -740,20 +1034,48 @@ export function TakeOrderPage() {
 
   const closeEditWindow = () => {
     const isUnconfirmed =
-      editError === EDIT_NOT_CONFIRMED_MESSAGE ||
+      (lineEditRef.current?.tries.length ?? 0) > 0 ||
       editError === REMOVAL_NOT_CONFIRMED_MESSAGE;
     // The change can still arrive, and a discount changes the amount due.
-    if (order && isUnconfirmed) setOrderWarning(notConfirmedMessage(order));
+    if (order && isUnconfirmed) warnAbout(order, notConfirmedMessage(order));
     setEditedLineId(null);
   };
 
+  const saveEditedLine = (chosen: LineChoices) => {
+    const edit = lineEditRef.current!;
+    const changes = changedChoices(chosen, edit.opened, edit.tries);
+    if (Object.keys(changes).length === 0) return closeEditWindow();
+    void changeEditedLine(
+      (orderId, lineId) => updateOrderLine(orderId, lineId, changes),
+      { changes, edit },
+    );
+  };
+
+  /** The next order has its own ID, so another tap would add the item again. */
+  const warnAboutFirstItem = (clientId: string) =>
+    setOrderWarnings((current) => [
+      ...current,
+      { clientId, text: DISCARDED_NOT_CONFIRMED_MESSAGE, order: null, isSettled: false },
+    ]);
+
   const parkCurrentOrder = async () => {
     if (!order) {
+      const { clientId } = draftRef.current!;
       clearDraft(false);
-      setMessage('Empty order discarded.');
+      if (!firstItemIsUnknown) {
+        setMessage('Empty order discarded.');
+        return;
+      }
+      setErrorMessage(null);
+      warnAboutFirstItem(clientId);
+      try {
+        setParkedOrders(await listParkedOrders());
+      } catch {
+        setErrorMessage('The parked list could not be refreshed.');
+      }
       return;
     }
-    if (paymentIsUnknownRef.current) warnMaybePaid(order);
+    if (paymentIsUnknownRef.current) warnMaybePaid(order, dayOpenedAt);
     clearDraft(false);
     setMessage(`Order #${order.dayOrderNumber} parked.`);
     try {
@@ -770,7 +1092,16 @@ export function TakeOrderPage() {
   const resumeOrder = async (parkedOrder: Order) => {
     if (isBusy) return;
     if (dayIsClosed) {
-      setErrorMessage(dayClosedWithOrderMessage(parkedOrder));
+      const id = parkedOrder.clientGeneratedId;
+      if (maybePaidOrders.some((unsure) => unsure.clientGeneratedId === id)) {
+        setErrorMessage(maybePaidMessage(parkedOrder));
+      } else {
+        setErrorMessage(
+          isMaybePaid(id)
+            ? DAY_CLOSED_MESSAGE
+            : dayClosedWithOrderMessage(parkedOrder),
+        );
+      }
       return;
     }
     const label = `Order #${parkedOrder.dayOrderNumber}`;
@@ -782,23 +1113,35 @@ export function TakeOrderPage() {
       clearMaybePaid(current.clientGeneratedId);
       if (current.status !== OrderStatus.PARKED) {
         removeFromParkedList(parkedOrder.id);
-        clearWarningsOf(parkedOrder);
+        clearWarningsOf(current);
         setErrorMessage(alreadyPaidMessage(current));
         return;
       }
       completionIdRef.current = null;
       paymentIsUnknownRef.current = false;
-      draftRef.current = { clientId: current.clientGeneratedId, order: current };
+      const { clientId: previousId } = draftRef.current!;
+      if (firstItemIsUnknown && previousId !== current.clientGeneratedId) {
+        warnAboutFirstItem(previousId);
+      }
+      setFirstItemIsUnknown(false);
+      draftRef.current = newDraft(current.clientGeneratedId, current);
+      // The item that this order was discarded with is on the screen now.
+      setOrderWarnings((warnings) =>
+        warnings.filter(
+          ({ clientId, order: warned }) =>
+            warned !== null || clientId !== current.clientGeneratedId,
+        ),
+      );
       setOrder(current);
       setCustomerName(current.customerName ?? '');
       setServiceType(current.serviceType);
       setOpenWindow(null);
       setMessage(`${label} resumed.`);
     } catch (error) {
-      if (error instanceof OrderCaptureApiError && error.status === 404) {
+      if (isNotFound(error)) {
         removeFromParkedList(parkedOrder.id);
         clearWarningsOf(parkedOrder);
-        setErrorMessage(`${label} was discarded and can no longer be opened.`);
+        setErrorMessage(discardedMessage(parkedOrder));
       } else {
         setErrorMessage(
           `${label} could not be opened. Check the connection and try again.`,
@@ -830,6 +1173,51 @@ export function TakeOrderPage() {
     else setErrorMessage(NOT_PARKED_MESSAGE);
   }, [hasLoaded, resumeOrderId]);
 
+  /** From the warning. The order can be of another day, or not on the screen. */
+  const checkAgain = async (unsure: Order) => {
+    const id = unsure.clientGeneratedId;
+    const label = maybePaidLabel(unsure);
+    const showResult = (text: string) =>
+      setCheckResults((results) => [
+        ...results.filter((result) => result.id !== id),
+        { id, label, text },
+      ]);
+    // It can be paid later on another device, so the text says when it was true.
+    const notPaid = () =>
+      `${label} is not paid. Checked at ${formatTime(new Date().toISOString())}.`;
+    setMessage(null);
+    if (id === order?.clientGeneratedId) {
+      const payment = await checkPayment(unsure);
+      if (payment === 'unpaid') showResult(notPaid());
+      if (payment === 'unknown') setMessage(STILL_NO_ANSWER_MESSAGE);
+      return;
+    }
+    setCheckedAgainId(id);
+    try {
+      const current = await getOrder(id);
+      if (!isCurrentWarning(unsure)) return;
+      clearMaybePaid(id);
+      if (current.status === OrderStatus.PARKED) {
+        showResult(notPaid());
+      } else {
+        removeFromParkedList(current.id);
+        clearWarningsOf(current);
+        showResult(`${label} was paid.`);
+      }
+    } catch (error) {
+      if (!isCurrentWarning(unsure)) return;
+      if (isNotFound(error)) {
+        removeFromParkedList(unsure.id);
+        clearWarningsOf(unsure);
+        showResult(discardedMessage(unsure));
+      } else {
+        setMessage(STILL_NO_ANSWER_MESSAGE);
+      }
+    } finally {
+      setCheckedAgainId(null);
+    }
+  };
+
   /** Shows the stored order when the server refused a second payment. */
   const showIfAlreadyPaid = async (
     clientId: string,
@@ -859,7 +1247,9 @@ export function TakeOrderPage() {
     }
     completionInFlightRef.current = true;
     setPendingAction('complete-order');
+    setSendingOn(dayOpenedAt);
     setSettlementError(null);
+    removeCheckResult(order.clientGeneratedId);
     try {
       await changesRef.current;
       completionIdRef.current ??= newClientGeneratedId();
@@ -878,17 +1268,21 @@ export function TakeOrderPage() {
     } catch (error) {
       if (gotNoReply(error)) {
         paymentIsUnknownRef.current = true;
+        // Now, because the cashier can leave the page from this window.
+        warnMaybePaid(order, dayOpenedAt);
         setSettlementError(PAYMENT_NO_REPLY_MESSAGE);
         return;
       }
       if (error instanceof OrderCaptureApiError && error.status === 409) {
         const stored = await showIfAlreadyPaid(order.clientGeneratedId);
         paymentIsUnknownRef.current = stored === 'unknown';
+        if (stored === 'unknown') warnMaybePaid(order, dayOpenedAt);
         if (stored === 'paid') return;
       }
       setSettlementError(orderErrorMessage(error));
     } finally {
       completionInFlightRef.current = false;
+      setSendingOn(null);
       setPendingAction(null);
     }
   };
@@ -909,16 +1303,78 @@ export function TakeOrderPage() {
     setMessage('New walk-in order ready.');
   };
 
-  const paymentWarnings = maybePaidOrders.map((unsure) => (
-    <div className="take-order-error" key={unsure.clientGeneratedId}>
-      <p role="alert">{maybePaidMessage(unsure)}</p>
-      <Button onClick={() => clearMaybePaid(unsure.clientGeneratedId)}>Dismiss</Button>
+  // The charge window has its own message about its order.
+  const shownWarnings = maybePaidOrders.filter(
+    ({ clientGeneratedId }) =>
+      openWindow !== 'charge' || clientGeneratedId !== order?.clientGeneratedId,
+  );
+  const paymentWarnings = shownWarnings.map((unsure) => {
+    const id = unsure.clientGeneratedId;
+    const isChecking =
+      checkedAgainId === id ||
+      (pendingAction === 'check-payment' && order?.clientGeneratedId === id);
+    const action = isChecking ? 'Checking…' : 'Check again';
+    return (
+      <div className="take-order-error" key={id}>
+        <p role="alert">{maybePaidMessage(unsure)}</p>
+        <div className="take-order-error-actions">
+          <Button
+            aria-label={`${action}: ${maybePaidLabel(unsure)}`}
+            busy={isChecking || isBusy || checkedAgainId !== null}
+            onClick={() => void checkAgain(unsure)}
+          >
+            {action}
+          </Button>
+          <Button
+            aria-label={`Dismiss: ${maybePaidLabel(unsure)}`}
+            onClick={() => dismissMaybePaid(id)}
+          >
+            Dismiss
+          </Button>
+        </div>
+      </div>
+    );
+  });
+  const checkNotices = (
+    <div className="take-order-results" aria-live="polite">
+      {checkResults.map(({ id, label, text }) => (
+        <div className="take-order-error is-result" key={id}>
+          <p>{text}</p>
+          <Button aria-label={`Dismiss: ${label}`} onClick={() => removeCheckResult(id)}>
+            Dismiss
+          </Button>
+        </div>
+      ))}
     </div>
-  ));
+  );
+  const leftPaymentNotice = leftPayment && businessDay && (
+    <div className="take-order-error">
+      <p role="alert">
+        {businessDay.isOpen && leftPayment.openedAt === businessDay.openedAt
+          ? LEFT_PAYMENT_MESSAGE
+          : businessDay.reopening
+            ? OTHER_DAY_PAYMENT_MESSAGE
+            : EARLIER_DAY_PAYMENT_MESSAGE}
+      </p>
+      <Button onClick={dismissLeftPayment}>Dismiss</Button>
+    </div>
+  );
+  const stateNotices = (
+    <>
+      {leftPaymentNotice}
+      {paymentWarnings}
+      {checkNotices}
+      {message && (
+        <p className="take-order-message" role="status">
+          {message}
+        </p>
+      )}
+    </>
+  );
 
   if (businessDayLoadError && !isInUse) {
     return (
-      <TakeOrderState heading="Business day could not be checked" warnings={paymentWarnings}>
+      <TakeOrderState heading="Business day could not be checked" warnings={stateNotices}>
         <p>Check the connection before starting an order.</p>
         <Button kind="primary" onClick={retryBusinessDay}>Try again</Button>
       </TakeOrderState>
@@ -927,7 +1383,7 @@ export function TakeOrderPage() {
 
   if (businessDay === null || (isLoading && !isInUse)) {
     return (
-      <TakeOrderState heading="Loading Take Order" aria-live="polite" warnings={paymentWarnings}>
+      <TakeOrderState heading="Loading Take Order" aria-live="polite" warnings={stateNotices}>
         <p>Checking the business day, catalog, and parked orders.</p>
       </TakeOrderState>
     );
@@ -935,7 +1391,7 @@ export function TakeOrderPage() {
 
   if (dayIsClosed && !isInUse) {
     return (
-      <TakeOrderState heading="No business day is open" isWarning warnings={paymentWarnings}>
+      <TakeOrderState heading="No business day is open" isWarning warnings={stateNotices}>
         <p>
           An order cannot be started until today’s business day is open.
         </p>
@@ -948,7 +1404,7 @@ export function TakeOrderPage() {
 
   if (loadError && !isInUse) {
     return (
-      <TakeOrderState heading="Take Order could not be loaded" warnings={paymentWarnings}>
+      <TakeOrderState heading="Take Order could not be loaded" warnings={stateNotices}>
         <p>Check the connection, then reload the catalog and parked orders.</p>
         <Button kind="primary" onClick={() => void loadWorkspace()}>Try again</Button>
       </TakeOrderState>
@@ -973,8 +1429,8 @@ export function TakeOrderPage() {
         }
         onAdd={addVariant}
         onToggleAvailability={(product) => void toggleAvailability(product)}
-        messages={
-          <div className="take-order-messages">
+        notices={
+          <>
             {dayIsClosed && (
               <div className="take-order-error">
                 <p role="status">
@@ -985,6 +1441,13 @@ export function TakeOrderPage() {
                 </p>
               </div>
             )}
+            {leftPaymentNotice}
+            {paymentWarnings}
+            {checkNotices}
+          </>
+        }
+        messages={
+          <>
             <div aria-live="polite" aria-atomic="true">
               {message && <p className="take-order-message">{message}</p>}
             </div>
@@ -1000,27 +1463,41 @@ export function TakeOrderPage() {
                 </Button>
               </div>
             )}
-            {orderWarning && !editedLine && (
+            {left && (
               <div className="take-order-error">
-                <p role="alert">{orderWarning}</p>
-                <Button onClick={() => setOrderWarning(null)}>Dismiss</Button>
+                <p role="alert">
+                  {left.openedAt === orderMarkOf(businessDay)
+                    ? LEFT_UNCONFIRMED_MESSAGE
+                    : LEFT_BEFORE_CLOSE_MESSAGE}
+                </p>
+                <Button onClick={dismissLeft}>Dismiss</Button>
               </div>
             )}
-            {paymentWarnings}
+            {!editedLine &&
+              orderWarnings.map(({ clientId, text }) => (
+                <div className="take-order-error" key={clientId}>
+                  <p role="alert">{text}</p>
+                  <Button onClick={() => dismissWarning(clientId)}>Dismiss</Button>
+                </div>
+              ))}
             {errorMessage && openWindow !== 'parked' && (
               <div className="take-order-error">
                 <p role="alert">{errorMessage}</p>
                 <Button onClick={() => setErrorMessage(null)}>Dismiss</Button>
               </div>
             )}
-          </div>
+          </>
         }
       />
 
       <OrderPanel
         order={order}
         isVoid={voidRecord !== null}
-        changesAreBlocked={dayIsClosed || unanswered !== null}
+        changesAreBlocked={
+          dayIsClosed ||
+          unanswered !== null ||
+          pendingAction === 'check-payment'
+        }
         busy={isBusy}
         isAdding={
           unsavedLines > 0 && unanswered === null && !order?.lines.length
@@ -1036,6 +1513,7 @@ export function TakeOrderPage() {
         onIncrease={increaseLine}
         onEdit={(line) => {
           setEditError(null);
+          lineEditRef.current = { opened: choicesOf(line), tries: [] };
           setEditedLineId(line.id);
         }}
         onShowParked={() => {
@@ -1044,7 +1522,10 @@ export function TakeOrderPage() {
         }}
         onPark={() => void parkCurrentOrder()}
         onCharge={() => {
-          setSettlementError(null);
+          // This window hides the warning on the page, so it must say it too.
+          setSettlementError(
+            paymentIsUnknownRef.current ? PAYMENT_NO_REPLY_MESSAGE : null,
+          );
           setOpenWindow('charge');
         }}
         onReview={() => {
@@ -1064,12 +1545,8 @@ export function TakeOrderPage() {
           isRetrying={unanswered?.isRetrying ?? false}
           fallbackFocusRef={orderHeadingRef}
           onClose={closeEditWindow}
-          onSave={(changes) =>
-            void changeEditedLine((orderId, lineId) =>
-              updateOrderLine(orderId, lineId, changes),
-            )
-          }
-          onRemove={() => void changeEditedLine(removeOrderLine, true)}
+          onSave={saveEditedLine}
+          onRemove={() => void changeEditedLine(removeOrderLine)}
         />
       )}
 

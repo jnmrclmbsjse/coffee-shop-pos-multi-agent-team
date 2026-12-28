@@ -18,7 +18,10 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
+import { AtMost, OptionalNotNull } from '../request-fields';
 
+// Leaves room below the database's limit: a new field goes after the last one.
+const MAX_SORT_ORDER = 1_000_000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export class UpdateStaffEmploymentDto {
   @IsOptional() @Matches(DATE) @IsDateString({ strict: true }) startDate?:
@@ -77,11 +80,11 @@ export class CreateCustomFieldDefinitionDto {
   @IsOptional() @IsArray() @IsString({ each: true }) choices?: string[];
 }
 export class UpdateCustomFieldDefinitionDto {
-  @IsOptional() @IsString() @MaxLength(60) label?: string;
-  @IsOptional() @IsEnum(StaffCustomFieldType) fieldType?: StaffCustomFieldType;
+  @OptionalNotNull() @IsString() @MaxLength(60) label?: string;
+  @OptionalNotNull() @IsEnum(StaffCustomFieldType) fieldType?: StaffCustomFieldType;
   @IsOptional() @IsArray() @IsString({ each: true }) choices?: string[];
-  @IsOptional() @IsInt() @Min(0) sortOrder?: number;
-  @IsOptional() @IsBoolean() isArchived?: boolean;
+  @OptionalNotNull() @IsInt() @Min(0) @AtMost(MAX_SORT_ORDER) sortOrder?: number;
+  @OptionalNotNull() @IsBoolean() isArchived?: boolean;
 }
 export class CustomFieldOrderDto {
   @IsArray() @IsUUID('4', { each: true }) ids!: string[];

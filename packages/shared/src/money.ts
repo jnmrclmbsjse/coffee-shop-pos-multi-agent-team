@@ -7,6 +7,10 @@ export const COMMISSION_GROSS_BAND_CENTS = cents(100_000);
 export const COMMISSION_PER_BAND_CENTS = cents(5_000);
 export const RENT_ROUNDING_UNIT_CENTS = cents(100_000);
 export const RENT_ROUND_UP_HUNDREDS_DIGIT = 8;
+/** One item. A full line of the dearest item still fits in an order total. */
+export const MAX_ITEM_PRICE_CENTS = cents(2_000_000);
+/** One payment, cash received, cash tip or change owed of an order. */
+export const MAX_ORDER_PAYMENT_CENTS = cents(100_000_000);
 
 export interface TenderAmount {
   method: 'CASH' | 'ONLINE';
@@ -112,6 +116,23 @@ export function suggestChairDepositCents(
 ): MoneyCents {
   if (grossSalesCents < chairThresholdCents) return cents(0);
   return chairAmountCents;
+}
+
+/**
+ * What to move into the GCash ledger for one day (ADR 0037). A day can take more
+ * GCash than it brought in. A deposit cannot be below zero, so the rest is
+ * returned separately and never dropped.
+ */
+export function suggestGcashDeposit(
+  onlineSalesCents: MoneyCents,
+  receivedCents: MoneyCents,
+  sentCents: MoneyCents,
+): { suggestedCents: MoneyCents; shortfallCents: MoneyCents } {
+  const net = addMoney(onlineSalesCents, receivedCents, cents(-sentCents));
+  return {
+    suggestedCents: cents(Math.max(0, net)),
+    shortfallCents: cents(Math.max(0, -net)),
+  };
 }
 
 /**

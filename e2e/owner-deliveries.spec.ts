@@ -159,13 +159,15 @@ test('the owner is told about the delivery that Maya saved a minute ago', async 
   await expect(newest).toContainText(ownerName);
   await expect(newest).toContainText('4 packs of 50');
 
-  const summary = (await (
-    await page.request.get(`${API}/trading-day/current/closing-summary`)
+  const report = (await (
+    await page.request.get(
+      `${API}/reporting/daily-inventory?date=${businessDateToday()}`,
+    )
   ).json()) as {
-    packaging: { inventoryItemId: string; deliveriesQty: number }[];
+    reconciliation: { inventoryItemId: string; deliveriesQty: number }[];
   };
   expect(
-    summary.packaging.find(
+    report.reconciliation.find(
       ({ inventoryItemId }) => inventoryItemId === items.cups!.id,
     )?.deliveriesQty,
   ).toBe(400);
@@ -196,21 +198,29 @@ test('a delivery whose reply is lost is saved once, without a repeat warning', a
   expect(readStockMovements()).toHaveLength(1);
 });
 
-test('the owner fixes an entry, and the old one stays marked', async ({ page }) => {
+test('the owner fixes an entry in packs, and the old one stays marked', async ({ page }) => {
   await signInAsOwner(page);
   await openDeliveries(page);
-  await enterPacks(page, items.cups!, 4, 500);
+  await enterPacks(page, items.cups!, 1, 50);
   await saveDelivery(page);
   await openDay(page).getByRole('button', { name: /^Fix/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Fix this entry' });
-  await dialog.getByLabel('Total amount (pieces)').fill('200');
-  await dialog.getByLabel('Reason').fill('4 packs of 50');
+  await expect(dialog.getByLabel('In one pack (pieces)')).toHaveValue('50');
+  await dialog.getByLabel('How many packs').fill('3');
+  await expect(dialog).toContainText('This saves 3 packs of 50 = 150 pieces');
   await dialog.getByRole('button', { name: 'Save correction' }).click();
 
   await expect(page.getByText('Correction saved.')).toBeVisible();
+  await expect(openDay(page)).toContainText('Added 150 pieces: 3 packs of 50');
   await expect(openDay(page)).toContainText('Old entry, not used');
-  await expect(openDay(page)).toContainText('2,000 pieces');
+  await expect(openDay(page)).toContainText('50 pieces, 1 pack of 50');
   await expect(openDay(page).getByRole('button', { name: /^Fix/ })).toHaveCount(1);
+  expect(
+    readStockMovements().map(({ quantity, reason }) => [quantity, reason]),
+  ).toEqual([
+    [50, '1 pack of 50'],
+    [150, '3 packs of 50'],
+  ]);
 });
 
 test('a milk delivery is found after its day closes, and the filters survive Back', async ({

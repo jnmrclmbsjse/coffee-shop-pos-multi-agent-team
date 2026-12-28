@@ -14,6 +14,7 @@ import type {
   OpenTradingDay,
   TradingDayService,
 } from '../trading-day/trading-day.service';
+import { ExpectedAmountsService } from './expected-amounts.service';
 import type {
   CreateStockMovementDto,
   SubmitStockCountDto,
@@ -171,7 +172,12 @@ describeWithDatabase('Spare stock against Postgres', () => {
         businessDate: day?.businessDate.toISOString().slice(0, 10) ?? null,
       }),
     } as unknown as TradingDayService;
-    counts = new StockCountsService(prisma, tradingDay);
+    const expected = new ExpectedAmountsService(
+      prisma,
+      tradingDay,
+      new PackagingReconciliationService(prisma),
+    );
+    counts = new StockCountsService(prisma, tradingDay, expected);
     movements = new StockMovementsService(prisma, tradingDay);
     restock = new RestockService(prisma, tradingDay);
     await prisma.staffMember.create({
@@ -1023,6 +1029,22 @@ describeWithDatabase('Spare stock against Postgres', () => {
         fullSize: 1000,
         packSize: 1000,
       });
+    });
+
+    it('lists a new item with a target until its first count', async () => {
+      const beans = await addItem('Beans', CountMethod.LEVEL, bag, threeQuarters);
+      const syrup = await addItem('Syrup', CountMethod.LEVEL, bag, threeQuarters);
+      await count('close', [bags(beans, StockLevel.FULL, 8)]);
+      for (const result of [
+        await restock.getStatus(),
+        await restock.getBuyList(),
+      ]) {
+        expect(rowOf(result, syrup)).toMatchObject({
+          reason: 'NOT_COUNTED_YET',
+          parLevel: StockLevel.THREE_QUARTERS,
+          buy: null,
+        });
+      }
     });
 
     it('goes on with the last count of an item, and says its day', async () => {

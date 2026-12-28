@@ -13,7 +13,10 @@ import {
 } from '@coffee-shop/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Link, MemoryRouter, useLocation } from 'react-router-dom';
+import { StaffLogoutControl } from '../auth/LogoutControls';
+import { SignedInAs } from '../auth/session-test-utils';
 import type { TillBusinessDay } from '../staff/StaffWorkspace';
+import { MaybePaidOrdersProvider } from './MaybePaidOrders';
 import { TakeOrderPage } from './TakeOrderPage';
 import { OrderCaptureApiError } from './api';
 
@@ -43,7 +46,11 @@ const mocks = vi.hoisted(() => ({
   completeOrder: vi.fn(),
   voidOrder: vi.fn(),
   removeParkedOrder: vi.fn(),
+  logout: vi.fn(),
+  refreshBusinessDays: vi.fn(),
 }));
+
+vi.mock('../auth/api', () => ({ logout: mocks.logout }));
 
 vi.mock('../staff/StaffWorkspace', async () => ({
   ...(await vi.importActual<typeof import('../staff/StaffWorkspace')>(
@@ -87,6 +94,7 @@ vi.mock('./api', async () => {
     completeOrder: mocks.completeOrder,
     voidOrder: mocks.voidOrder,
     removeParkedOrder: mocks.removeParkedOrder,
+    refreshBusinessDays: mocks.refreshBusinessDays,
   };
 });
 
@@ -222,12 +230,21 @@ function completedOrder(
   };
 }
 
-const page = () => (
-  <MemoryRouter initialEntries={['/pos/order']}>
-    <TakeOrderPage />
-    <Link to="/pos/cash">Cash &amp; Expenses</Link>
-  </MemoryRouter>
+const page = (isShown = true) => (
+  <SignedInAs staffMemberId={null}>
+    <MemoryRouter initialEntries={['/pos/order']}>
+      <MaybePaidOrdersProvider>{isShown && <TakeOrderPage />}</MaybePaidOrdersProvider>
+      <Link to="/pos/cash">Cash &amp; Expenses</Link>
+      <StaffLogoutControl />
+    </MemoryRouter>
+  </SignedInAs>
 );
+
+async function signOut() {
+  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  const dialog = screen.getByRole('dialog', { name: 'Sign out of this session?' });
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
+}
 let view: ReturnType<typeof render>;
 
 function renderPage() {
@@ -238,7 +255,15 @@ function renderPage() {
 const NO_REPLY =
   'No reply from the shop system. The payment may already be saved. Tap Complete again to check. It will not charge twice.';
 
-const MAYBE_PAID = /Order #12 may already be paid, but this could not be checked/;
+const NOT_PAID = /^Order #12 of Sun 2 Aug is not paid\. Checked at \d+:\d\d [AP]M\.$/;
+const MAYBE_PAID = /Order #12 of Sun 2 Aug may already be paid, but this could not be checked/;
+
+const DISMISS = 'Dismiss: Order #12 of Sun 2 Aug';
+const CHECK_AGAIN = 'Check again: Order #12 of Sun 2 Aug';
+
+const PAYMENT_MARK = 'ucm.unconfirmed-save.v1.payment';
+const EARLIER_DAY_PAYMENT =
+  'A payment from an earlier day may already be saved. Do not collect it again. Ask the owner to check that day.';
 
 const NO_OPEN_DAY: CurrentOpenBusinessDay = {
   isOpen: false,
@@ -299,6 +324,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.completeOrder.mockReset();
   mocks.voidOrder.mockReset();
+  mocks.getOrder.mockReset();
+  mocks.refreshBusinessDays.mockResolvedValue({
+    items: [
+      { id: order().tradingDayId, businessDate: '2026-08-02', status: 'OPEN' },
+      { id: 'next-day', businessDate: '2026-08-03', status: 'OPEN' },
+    ],
+    currentOpenBusinessDayId: null,
+  });
   mocks.listCategories.mockResolvedValue([category]);
   mocks.listProducts.mockResolvedValue([latte, mocha]);
   mocks.listParkedOrders.mockResolvedValue([]);
@@ -720,6 +753,27 @@ describe('Take Order workspace', () => {
     expect(mocks.completeOrder).not.toHaveBeenCalled();
   });
 
+  it('says in plain words that an amount is too large, and keeps it', async () => {
+    await startOrder();
+    mocks.completeOrder.mockRejectedValueOnce(
+      new OrderCaptureApiError(400, [
+        'cashReceivedCents must not exceed 100000000',
+      ]),
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+    const received = screen.getByRole('textbox', {
+      name: 'Cash received (optional)',
+    });
+    await userEvent.type(received, '15000000');
+    await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'One of the amounts is more than ₱1,000,000.00. Check the amounts, then try again.',
+    );
+    expect(received).toHaveValue('15000000');
+  });
+
   it('hides cash fields for Online and keeps the cash tip separate from amount due', async () => {
     const completed = completedOrder({
       cashTipCents: cents(2_000),
@@ -1035,11 +1089,12 @@ describe('Take Order workspace', () => {
       mocks.getOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
       await cancel();
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'Order #12 may already be paid, but this could not be checked.',
+        MAYBE_PAID,
       );
       // Still not known, so the next Cancel asks again.
       mocks.getOrder.mockResolvedValueOnce(completedOrder());
       await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(NO_REPLY);
       await cancel();
       expect(
         await screen.findByRole('dialog', { name: 'Order #12 completed' }),
@@ -1073,10 +1128,10 @@ describe('Take Order workspace', () => {
       await loseTheReply();
       mocks.getOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
       await cancel();
-      await userEvent.click(await screen.findByRole('button', { name: 'Dismiss' }));
+      await userEvent.click(await screen.findByRole('button', { name: DISMISS }));
       await userEvent.click(screen.getByRole('button', { name: 'Park' }));
       expect(screen.getByRole('heading', { name: 'New order' })).toBeInTheDocument();
-      expect(screen.getByRole('alert')).toHaveTextContent('Order #12 may already be paid');
+      expect(screen.getByRole('alert')).toHaveTextContent(MAYBE_PAID);
     });
 
     /** Cancel, then a check that fails: nobody knows if order 12 is paid. */
@@ -1087,6 +1142,272 @@ describe('Take Order workspace', () => {
       await screen.findByText(MAYBE_PAID);
       return initial;
     }
+
+    it('MaybePaid_WhenTheDayIsNotKnownYet_AddsItOnceItIs', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        mocks.refreshBusinessDays.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        await loseTheReply();
+        mocks.getOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        await cancel();
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          'Order #12 may already be paid',
+        );
+        await act(() => vi.advanceTimersByTimeAsync(10_000));
+        expect(screen.getByRole('alert')).toHaveTextContent(MAYBE_PAID);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('MaybePaid_ForTwoOrders_WarnsAndDismissesEachOne', async () => {
+      await loseTheReplyAndTheCheck();
+      await userEvent.click(screen.getByRole('button', { name: 'Park' }));
+      mocks.createOrder.mockResolvedValueOnce({
+        ...order(),
+        id: 'second',
+        clientGeneratedId: 'second',
+        dayOrderNumber: 13,
+      });
+      await userEvent.click(sizeButton());
+      await screen.findByRole('heading', { name: 'Order #13' });
+      mocks.completeOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      mocks.getOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      await screen.findByText(NO_REPLY);
+      await cancel();
+
+      const second = await screen.findByText(/Order #13 of Sun 2 Aug may already be paid/);
+      const first = screen.getByText(MAYBE_PAID);
+      await userEvent.click(
+        within(first.closest<HTMLElement>('.take-order-error')!).getByRole('button', { name: DISMISS }),
+      );
+      expect(first).not.toBeInTheDocument();
+      expect(second).toBeInTheDocument();
+    });
+
+    it.each([
+      ['TheCheckFailed', () => loseTheReplyAndTheCheck()],
+      ['TheReplyWasLost', () => loseTheReply()],
+    ])('MaybePaid_WhenThePageIsLeftAfter%s_StaysForTheNextVisit', async (_when, lose) => {
+      await lose();
+      view.rerender(page(false));
+      expect(screen.queryByText(MAYBE_PAID)).not.toBeInTheDocument();
+      view.rerender(page());
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      expect(screen.getByText(MAYBE_PAID)).toBeInTheDocument();
+    });
+
+    it('PaymentReplyLost_WhenTheOrderWasDiscarded_ClearsItWithoutAWarning', async () => {
+      await loseTheReply();
+      mocks.getOrder.mockRejectedValueOnce(new OrderCaptureApiError(404, ['Not found']));
+      await cancel();
+      expect(await screen.findByRole('heading', { name: 'New order' })).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Order #12 was discarded and can no longer be opened.',
+      );
+      expect(screen.queryByText(MAYBE_PAID)).not.toBeInTheDocument();
+    });
+
+    it('MaybePaid_WhenResumedAfterTheDayClosed_IsNotToBeEnteredAgain', async () => {
+      await loseTheReplyAndTheCheck();
+      mocks.listParkedOrders.mockResolvedValue([order()]);
+      await userEvent.click(screen.getByRole('button', { name: 'Park' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Parked (1)' }));
+      changeDay(NO_OPEN_DAY);
+      await userEvent.click(screen.getByRole('button', { name: 'Resume order #12' }));
+      const dialog = screen.getByRole('dialog', { name: 'Parked orders' });
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(MAYBE_PAID);
+      expect(screen.queryByText(/enter it again/)).not.toBeInTheDocument();
+    });
+
+    it('MaybePaid_WhenDismissedAndResumedAfterTheDayClosed_IsNotToBeEnteredAgain', async () => {
+      await loseTheReplyAndTheCheck();
+      mocks.listParkedOrders.mockResolvedValue([order()]);
+      await userEvent.click(screen.getByRole('button', { name: 'Park' }));
+      await userEvent.click(screen.getByRole('button', { name: DISMISS }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Parked (1)' }));
+      changeDay(NO_OPEN_DAY);
+      await userEvent.click(screen.getByRole('button', { name: 'Resume order #12' }));
+      expect(
+        within(screen.getByRole('dialog', { name: 'Parked orders' })).getByRole('alert'),
+      ).toHaveTextContent(
+        'The business day has been closed. Open a business day before the next order.',
+      );
+      expect(screen.queryByText(/enter it again/)).not.toBeInTheDocument();
+    });
+
+    describe.each([
+      ['OnTheOrderPage', false],
+      ['OnTheFullPage', true],
+    ])('CheckAgain_%s', (_where, dayIsClosed) => {
+      async function parkAndCheckAgain() {
+        await loseTheReplyAndTheCheck();
+        await userEvent.click(screen.getByRole('button', { name: 'Park' }));
+        if (dayIsClosed) {
+          changeDay(NO_OPEN_DAY);
+          await screen.findByRole('heading', { name: 'No business day is open' });
+        }
+        return () => userEvent.click(screen.getByRole('button', { name: CHECK_AGAIN }));
+      }
+
+      it.each([
+        ['Paid', () => Promise.resolve(completedOrder()), 'Order #12 of Sun 2 Aug was paid.'],
+        ['Unpaid', () => Promise.resolve(order()), NOT_PAID],
+        [
+          'Discarded',
+          () => Promise.reject(new OrderCaptureApiError(404, ['Not found'])),
+          'Order #12 was discarded and can no longer be opened.',
+        ],
+      ])('When%s_ClearsTheWarningAndSaysSo', async (_result, reply, text) => {
+        const checkAgain = await parkAndCheckAgain();
+        mocks.getOrder.mockImplementationOnce(reply);
+        await checkAgain();
+        expect(await screen.findByText(text)).toBeInTheDocument();
+        expect(screen.queryByText(MAYBE_PAID)).not.toBeInTheDocument();
+      });
+
+      it('TheResult_StaysUntilItIsDismissed', async () => {
+        const checkAgain = await parkAndCheckAgain();
+        mocks.getOrder.mockResolvedValueOnce(completedOrder());
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+          await checkAgain();
+          const result = await screen.findByText('Order #12 of Sun 2 Aug was paid.');
+          await act(() => vi.advanceTimersByTimeAsync(60_000));
+          expect(result).toBeInTheDocument();
+          await userEvent.click(screen.getByRole('button', { name: DISMISS }));
+          expect(result).not.toBeInTheDocument();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('WhenUnpaid_SaysWhenItWasChecked', async () => {
+        const checkAgain = await parkAndCheckAgain();
+        mocks.getOrder.mockResolvedValueOnce(order());
+        vi.useFakeTimers({
+          shouldAdvanceTime: true,
+          now: new Date('2026-08-02T14:05:00+08:00'),
+        });
+        try {
+          await checkAgain();
+          const text = 'Order #12 of Sun 2 Aug is not paid. Checked at 2:05 PM.';
+          const result = await screen.findByText(text);
+          await act(() => vi.advanceTimersByTimeAsync(600_000));
+          expect(result).toHaveTextContent(text);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('WithoutAnAnswer_KeepsTheWarningAndSaysSo', async () => {
+        const checkAgain = await parkAndCheckAgain();
+        mocks.getOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        await checkAgain();
+        expect(await screen.findByText('Still no answer. Try again later.')).toBeInTheDocument();
+        expect(screen.getByText(MAYBE_PAID)).toBeInTheDocument();
+      });
+    });
+
+    /** Answers a request that was left open. */
+    function slowOrder() {
+      let answer!: (current: Order) => void;
+      mocks.getOrder.mockReturnValueOnce(
+        new Promise<Order>((resolve) => {
+          answer = resolve;
+        }),
+      );
+      return (current: Order) => act(async () => answer(current));
+    }
+
+    it('CheckAgain_ForTheOrderOnTheScreen_LocksItUntilTheAnswer', async () => {
+      await loseTheReplyAndTheCheck();
+      const answer = slowOrder();
+      await userEvent.click(screen.getByRole('button', { name: CHECK_AGAIN }));
+      const controls = () => [
+        screen.getByRole('textbox', { name: /Customer name/ }),
+        ...within(screen.getByRole('group', { name: 'Order type' })).getAllByRole('button'),
+        screen.getByRole('button', { name: /^Increase/ }),
+        screen.getByRole('button', { name: /^Decrease/ }),
+      ];
+      const edit = () => screen.queryByRole('button', { name: 'Edit Signature Latte, M' });
+      for (const control of controls()) expect(control).toBeDisabled();
+      expect(edit()).not.toBeInTheDocument();
+      await answer(order());
+      for (const control of controls()) expect(control).toBeEnabled();
+      expect(edit()).toBeInTheDocument();
+      expect(screen.getByText(NOT_PAID)).toBeInTheDocument();
+    });
+
+    it('CheckAgain_WhileAChangeIsSaving_AsksOnlyAfterIt', async () => {
+      await loseTheReplyAndTheCheck();
+      let save!: (current: Order) => void;
+      mocks.updateOrder.mockReturnValueOnce(
+        new Promise<Order>((resolve) => {
+          save = resolve;
+        }),
+      );
+      await userEvent.type(screen.getByRole('textbox', { name: /Customer name/ }), 'Mi');
+      const asked = mocks.getOrder.mock.calls.length;
+      const named = { ...order(), customerName: 'Mi' };
+      const answer = slowOrder();
+      await userEvent.click(screen.getByRole('button', { name: CHECK_AGAIN }));
+      expect(mocks.updateOrder).toHaveBeenCalled();
+      expect(mocks.getOrder).toHaveBeenCalledTimes(asked);
+      await act(async () => save(named));
+      await waitFor(() => expect(mocks.getOrder).toHaveBeenCalledTimes(asked + 1));
+      await answer(named);
+    });
+
+    it('CheckAgain_WhenAnOldAnswerComesAfterANewerWarning_KeepsTheWarning', async () => {
+      await loseTheReplyAndTheCheck();
+      mocks.listParkedOrders.mockResolvedValue([order()]);
+      await userEvent.click(screen.getByRole('button', { name: 'Park' }));
+      const answer = slowOrder();
+      await userEvent.click(screen.getByRole('button', { name: CHECK_AGAIN }));
+
+      // Meanwhile the order is opened again, and its payment gets no reply again.
+      mocks.getOrder.mockResolvedValueOnce(order());
+      await userEvent.click(await screen.findByRole('button', { name: 'Parked (1)' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Resume order #12' }));
+      await screen.findByRole('heading', { name: 'Order #12' });
+      mocks.completeOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      mocks.getOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      await screen.findByText(NO_REPLY);
+      await cancel();
+      await screen.findByText(MAYBE_PAID);
+
+      await answer(order());
+      expect(screen.getByText(MAYBE_PAID)).toBeInTheDocument();
+      expect(screen.queryByText(/is not paid/)).not.toBeInTheDocument();
+    });
+
+    it('CheckAgain_WhenTheUnpaidOrderIsThenPaid_TakesTheOldResultAway', async () => {
+      await loseTheReplyAndTheCheck();
+      mocks.getOrder.mockResolvedValueOnce(order());
+      await userEvent.click(screen.getByRole('button', { name: CHECK_AGAIN }));
+      const result = await screen.findByText(NOT_PAID);
+      mocks.completeOrder.mockResolvedValueOnce(completedOrder());
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      await screen.findByRole('dialog', { name: 'Order #12 completed' });
+      expect(result).not.toBeInTheDocument();
+    });
+
+    it('CheckAgain_ForTheOrderOnTheScreen_ShowsItAsCompleted', async () => {
+      await loseTheReplyAndTheCheck();
+      mocks.getOrder.mockResolvedValueOnce(
+        completedOrder({ cashReceivedCents: cents(20_000) }),
+      );
+      await userEvent.click(screen.getByRole('button', { name: CHECK_AGAIN }));
+      expect(
+        await screen.findByRole('dialog', { name: 'Order #12 completed' }),
+      ).toHaveTextContent('Change due₱50.00');
+    });
 
     it('MaybePaid_WhenTheParkedListFails_KeepsTheWarning', async () => {
       await loseTheReplyAndTheCheck();
@@ -1112,7 +1433,7 @@ describe('Take Order workspace', () => {
       ).toBeInTheDocument();
       expect(screen.getByRole('alert')).toHaveTextContent(MAYBE_PAID);
 
-      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      await userEvent.click(screen.getByRole('button', { name: DISMISS }));
       expect(screen.queryByText(MAYBE_PAID)).not.toBeInTheDocument();
     });
 
@@ -1120,7 +1441,7 @@ describe('Take Order workspace', () => {
       await loseTheReplyAndTheCheck();
       changeDay(NO_OPEN_DAY);
       expect(screen.getByText(/The business day has been closed/)).toBeInTheDocument();
-      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      await userEvent.click(screen.getByRole('button', { name: DISMISS }));
       expect(screen.queryByText(/enter it again/)).not.toBeInTheDocument();
     });
 
@@ -1219,6 +1540,161 @@ describe('Take Order workspace', () => {
       expect(screen.queryByText(MAYBE_PAID)).not.toBeInTheDocument();
     });
 
+    const leave = () =>
+      fireEvent.click(screen.getByRole('link', { name: 'Cash & Expenses', hidden: true }));
+    const asksBeforeReload = () => {
+      const unload = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(unload);
+      return unload.defaultPrevented;
+    };
+    async function parkUnchecked() {
+      await loseTheReply();
+      mocks.getOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      mocks.listParkedOrders.mockResolvedValue([order()]);
+      await cancel();
+      await screen.findByRole('button', { name: DISMISS });
+      await userEvent.click(screen.getByRole('button', { name: 'Park' }));
+      await screen.findByRole('button', { name: 'Parked (1)' });
+    }
+
+    it('LeavingThePage_WhileAPaymentIsUnknown_IsQuestioned', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await loseTheReply();
+      leave();
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(
+        'A payment may already be saved. If you leave, check Order History before you collect it again. Leave this page?',
+      );
+      expect(asksBeforeReload()).toBe(true);
+
+      mocks.completeOrder.mockResolvedValueOnce(completedOrder());
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      await screen.findByRole('dialog', { name: 'Order #12 completed' });
+      leave();
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(asksBeforeReload()).toBe(false);
+      expect(window.sessionStorage).toHaveLength(0);
+      confirm.mockRestore();
+    });
+
+    it('LeavingThePage_WhileAPaymentIsSent_IsQuestioned', async () => {
+      await startOrder();
+      const paid = held<Order>();
+      mocks.completeOrder.mockReturnValueOnce(paid.promise);
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      expect(asksBeforeReload()).toBe(true);
+      expect(window.sessionStorage).toHaveLength(1);
+      paid.release(completedOrder());
+      await screen.findByRole('dialog', { name: 'Order #12 completed' });
+      expect(asksBeforeReload()).toBe(false);
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it('ReopenedPage_AfterAnUnknownPayment_SaysSoUntilDismissed', async () => {
+      await loseTheReply();
+      // The day, and nothing about the order.
+      expect({ ...window.sessionStorage }).toEqual({
+        [PAYMENT_MARK]: `payment ${mocks.businessDay.openedAt}`,
+      });
+      view.unmount();
+      renderPage();
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'An earlier payment may already be saved. Check Order History before you collect a payment again.',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it.each([
+      ['OnTheNextDay', 'payment 2026-08-01T00:00:00.000Z'],
+      ['WithoutADay', 'payment'],
+    ])('ReopenedPage_%s_SendsStaffToTheOwner', async (_when, mark) => {
+      window.sessionStorage.setItem(PAYMENT_MARK, mark);
+      renderPage();
+      expect(await screen.findByRole('alert')).toHaveTextContent(EARLIER_DAY_PAYMENT);
+      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it('UnknownPayment_OfAParkedOrder_StaysThroughTheNextOrder', async () => {
+      await parkUnchecked();
+      mocks.createOrder.mockResolvedValueOnce({
+        ...order(), id: 'next', clientGeneratedId: 'next', dayOrderNumber: 13,
+      });
+      await userEvent.click(sizeButton());
+      await screen.findByRole('heading', { name: 'Order #13' });
+      expect(screen.getByRole('alert')).toHaveTextContent(MAYBE_PAID);
+      expect(asksBeforeReload()).toBe(true);
+
+      await userEvent.click(screen.getByRole('button', { name: DISMISS }));
+      expect(asksBeforeReload()).toBe(false);
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it('UnknownPayment_WhenTheParkedOrderIsStillUnpaid_IsAnswered', async () => {
+      await parkUnchecked();
+      mocks.getOrder.mockResolvedValueOnce(order());
+      await userEvent.click(screen.getByRole('button', { name: 'Parked (1)' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Resume order #12' }));
+      await screen.findByRole('heading', { name: 'Order #12' });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(asksBeforeReload()).toBe(false);
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it('UnknownPayment_AfterItsWindowClosed_AsksOnlyBeforeAReload', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await parkUnchecked();
+      // The warning goes along to the next page, but a reload loses it.
+      leave();
+      expect(confirm).not.toHaveBeenCalled();
+      view.rerender(page(false));
+      expect(asksBeforeReload()).toBe(true);
+      expect(window.sessionStorage).toHaveLength(1);
+      confirm.mockRestore();
+    });
+
+    it('UnknownPayment_WhenANewDayOpens_KeepsTheDayItWasMadeOn', async () => {
+      await parkUnchecked();
+      const { openedAt } = mocks.businessDay;
+      changeDay({ ...mocks.businessDay, openedAt: '2026-08-03T00:00:00.000Z' });
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      expect({ ...window.sessionStorage }).toEqual({ [PAYMENT_MARK]: `payment ${openedAt}` });
+      view.unmount();
+      renderPage();
+      expect(await screen.findByRole('alert')).toHaveTextContent(EARLIER_DAY_PAYMENT);
+    });
+
+    it('ReopenedPage_WithNoDayOpen_SendsStaffToTheOwner', async () => {
+      window.sessionStorage.setItem(PAYMENT_MARK, 'payment');
+      mocks.businessDay = NO_OPEN_DAY;
+      renderPage();
+      expect(await screen.findByRole('alert')).toHaveTextContent(EARLIER_DAY_PAYMENT);
+      expect(screen.getByRole('heading', { name: 'No business day is open' })).toBeInTheDocument();
+    });
+
+    it('Payment_RefusedForATooLargeAmount_LeavesNoReminder', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await startOrder();
+      mocks.completeOrder.mockRejectedValueOnce(
+        new OrderCaptureApiError(400, ['cashReceivedCents must not exceed 100000000']),
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/^One of the amounts is more than/);
+      expect(screen.queryByText(/may already be|could not confirm/)).not.toBeInTheDocument();
+      expect(window.sessionStorage).toHaveLength(0);
+      expect(asksBeforeReload()).toBe(false);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(mocks.getOrder).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      leave();
+      expect(confirm).not.toHaveBeenCalled();
+      confirm.mockRestore();
+    });
+
     it('AlreadyPaid_WhenTheCheckFails_IsAskedAgainOnCancel', async () => {
       await startOrder();
       mocks.completeOrder.mockRejectedValueOnce(
@@ -1233,6 +1709,21 @@ describe('Take Order workspace', () => {
       expect(
         await screen.findByRole('dialog', { name: 'Order #12 completed' }),
       ).toBeInTheDocument();
+    });
+
+    it('AlreadyPaid_WhenTheCheckFailsAndThePageIsLeft_WarnsOnTheNextVisit', async () => {
+      await startOrder();
+      mocks.completeOrder.mockRejectedValueOnce(
+        new OrderCaptureApiError(409, ['Order is already completed']),
+      );
+      mocks.getOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      await screen.findByText('Order is already completed');
+      view.rerender(page(false));
+      view.rerender(page());
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      expect(screen.getByText(MAYBE_PAID)).toBeInTheDocument();
     });
 
     it('PaymentRefused_WhenTheAmountChanges_ClearsTheError', async () => {
@@ -1280,6 +1771,9 @@ describe('Take Order workspace', () => {
     const plus = () => screen.getByRole('button', { name: /^Increase/ });
     const minus = () => screen.getByRole('button', { name: /^Decrease/ });
     const charge = () => screen.getByRole('button', { name: /^Charge/ });
+    /** The new total shows just before the page knows that nothing is saving. */
+    const everythingIsSaved = () =>
+      waitFor(() => expect(charge()).not.toHaveAttribute('aria-busy'));
     const requestIds = (save: ReturnType<typeof vi.fn>) =>
       save.mock.calls.map((call) => (call.at(-1) as { requestId?: string }).requestId);
     const refusal = (status: number, reason: string | null, savedId: string | null = null) =>
@@ -1478,6 +1972,153 @@ describe('Take Order workspace', () => {
       expect(new Set(orderIds).size).toBe(1);
     });
 
+    const TAP_AGAIN = /Tap it again: it will not be added twice/;
+    async function loseTheFirstItem() {
+      renderPage();
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      mocks.createOrder.mockRejectedValue(LOST);
+      mocks.getOrder.mockRejectedValue(new OrderCaptureApiError(404, ['Order not found']));
+      await userEvent.click(sizeButton());
+      await screen.findByText(TAP_AGAIN);
+    }
+
+    const inParked =
+      'The item may be saved in a parked order. Check Parked before you add it again.';
+
+    it.each([
+      ['AnotherOrder', 'another', true],
+      ['ThatVeryOrder', null, false],
+    ])('FirstItem_NotConfirmed_ThenOpening%s_WarnsOnlyWhenItIsNotShown', async (_what, id, isWarned) => {
+      await loseTheFirstItem();
+      const firstId = mocks.createOrder.mock.calls[0]![0].clientGeneratedId;
+      const parked = { ...order(), clientGeneratedId: id ?? firstId };
+      mocks.listParkedOrders.mockResolvedValue([parked]);
+      changeDay({ ...mocks.businessDay, isOpen: false });
+      changeDay({ ...mocks.businessDay, isOpen: true });
+      mocks.getOrder.mockResolvedValue(parked);
+      await userEvent.click(await screen.findByRole('button', { name: 'Parked (1)' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Resume order #12' }));
+      await screen.findByRole('heading', { name: 'Order #12' });
+      expect(screen.queryAllByText(inParked)).toHaveLength(isWarned ? 1 : 0);
+      expect(window.sessionStorage).toHaveLength(isWarned ? 1 : 0);
+    });
+
+    it('FirstItem_NotConfirmed_KeepsTheReminderWhenTheMessageIsDismissed', async () => {
+      await loseTheFirstItem();
+      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByText(TAP_AGAIN)).not.toBeInTheDocument();
+      expect(window.sessionStorage).toHaveLength(1);
+
+      mocks.createOrder.mockResolvedValue(order());
+      await userEvent.click(sizeButton());
+      await screen.findByRole('heading', { name: 'Order #12' });
+      await waitFor(() => expect(window.sessionStorage).toHaveLength(0));
+    });
+
+    it('FirstItem_DiscardedWhileNotConfirmed_SendsStaffToParked', async () => {
+      await loseTheFirstItem();
+      const { clientGeneratedId } = mocks.createOrder.mock.calls[0]![0];
+      const late = { ...order(), clientGeneratedId };
+      mocks.listParkedOrders.mockResolvedValue([late]);
+      await userEvent.click(screen.getByRole('button', { name: 'Discard empty order' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(inParked);
+      expect(screen.queryByText(TAP_AGAIN)).not.toBeInTheDocument();
+      expect(screen.queryByText('Empty order discarded.')).not.toBeInTheDocument();
+
+      mocks.getOrder.mockResolvedValue(late);
+      await userEvent.click(await screen.findByRole('button', { name: 'Parked (1)' }));
+      expect(screen.getByText(inParked)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Resume order #12' }));
+      await screen.findByRole('heading', { name: 'Order #12' });
+      expect(screen.queryByText(inParked)).not.toBeInTheDocument();
+    });
+
+    const NEXT_DAY = {
+      ...mocks.businessDay,
+      businessDate: '2026-08-03',
+      openedAt: '2026-08-03T00:00:00.000Z',
+    };
+
+    it('NewDay_WhileAFirstItemGetsNoAnswer_ClearsTheMessage', async () => {
+      renderPage();
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      mocks.createOrder.mockRejectedValue(LOST);
+      const read = held<Order>();
+      mocks.getOrder.mockReturnValue(read.promise);
+      await userEvent.click(sizeButton());
+      await waitFor(() => expect(mocks.getOrder).toHaveBeenCalledOnce());
+      changeDay(NEXT_DAY);
+      read.fail(new OrderCaptureApiError(404, ['Order not found']));
+      await waitFor(() => expect(mocks.createOrder).toHaveBeenCalledTimes(3));
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Discard empty order' })).toBeEnabled(),
+      );
+      expect(screen.queryByText(TAP_AGAIN)).not.toBeInTheDocument();
+    });
+
+    const second = () => ({
+      ...order(),
+      id: 'second',
+      clientGeneratedId: 'second',
+      dayOrderNumber: 13,
+    });
+    const CHECK_SECOND = CHECK_ORDER.replace('12', '13');
+
+    /** Leaves both orders parked, each with a change that got no answer. */
+    async function parkTwoUnconfirmed() {
+      mocks.incrementOrderLine.mockRejectedValue(LOST);
+      mocks.listParkedOrders.mockResolvedValue([order(), second()]);
+      for (const next of [order(), second()]) {
+        mocks.createOrder.mockResolvedValueOnce(next);
+        mocks.getOrder.mockResolvedValue(next);
+        await userEvent.click(sizeButton());
+        await screen.findByRole('heading', { name: `Order #${next.dayOrderNumber}` });
+        await userEvent.click(plus());
+        await screen.findByText(new RegExp(`change to Order #${next.dayOrderNumber}`));
+        await userEvent.click(screen.getByRole('button', { name: 'Park' }));
+        await screen.findByRole('button', { name: 'Parked (2)' });
+      }
+    }
+
+    it('Warnings_OfTwoOrders_AreBothShown', async () => {
+      renderPage();
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      await parkTwoUnconfirmed();
+      expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
+        CHECK_ORDER,
+        CHECK_SECOND,
+      ]);
+
+      await userEvent.click(screen.getAllByRole('button', { name: 'Dismiss' })[0]!);
+      expect(screen.getByRole('alert')).toHaveTextContent(CHECK_SECOND);
+    });
+
+    it.each([
+      ['Paid', () => mocks.getOrder.mockResolvedValue({
+        ...second(),
+        status: OrderStatus.COMPLETED,
+      })],
+      ['Gone', () => mocks.getOrder.mockRejectedValue(new OrderCaptureApiError(404, ['No']))],
+    ])('Resume_OfAnOrderThatIs%s_ClearsOnlyItsWarning', async (_state, answer) => {
+      renderPage();
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      await parkTwoUnconfirmed();
+      answer();
+      await userEvent.click(screen.getByRole('button', { name: 'Parked (2)' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Resume order #13' }));
+      await waitFor(() => expect(screen.queryByText(CHECK_SECOND)).not.toBeInTheDocument());
+      expect(screen.getByText(CHECK_ORDER)).toBeInTheDocument();
+    });
+
+    it('NewDay_ClearsTheWarningsOfTheOldDay', async () => {
+      renderPage();
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      await parkTwoUnconfirmed();
+      changeDay(NEXT_DAY);
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
     it('LeavingThePage_IsQuestionedOnlyWhileAChangeIsUnknown', async () => {
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
       const leave = () => fireEvent.click(screen.getByRole('link', { name: 'Cash & Expenses' }));
@@ -1497,8 +2138,146 @@ describe('Take Order workspace', () => {
       mocks.incrementOrderLine.mockResolvedValue(twoLattes());
       await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
       await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+      await everythingIsSaved();
       leave();
       expect(confirm).toHaveBeenCalledTimes(1);
+      confirm.mockRestore();
+    });
+
+    const ORDER_MARK = 'ucm.unconfirmed-save.v1.order';
+
+    it('ReopenedPage_AfterAChangeWithoutAnAnswer_SaysSoUntilDismissed', async () => {
+      const text =
+        'Your last change to an order may not be saved. Open the order from Parked and check the items before you take payment.';
+      await startOrder();
+      expect(window.sessionStorage).toHaveLength(0);
+      mocks.incrementOrderLine.mockRejectedValue(LOST);
+      mocks.getOrder.mockRejectedValue(LOST);
+      await userEvent.click(plus());
+      await screen.findByText(NO_CONNECTION);
+      expect({ ...window.sessionStorage }).toEqual({
+        [ORDER_MARK]: `order ${mocks.businessDay.openedAt}`,
+      });
+
+      view.unmount();
+      renderPage();
+      expect(await screen.findByRole('alert')).toHaveTextContent(text);
+      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it('ReopenedPage_OnTheNextDay_SaysNothingAboutTheOldOrder', async () => {
+      await startOrder();
+      mocks.incrementOrderLine.mockRejectedValue(LOST);
+      mocks.getOrder.mockRejectedValue(LOST);
+      await userEvent.click(plus());
+      await screen.findByText(NO_CONNECTION);
+      view.unmount();
+      mocks.businessDay = NEXT_DAY;
+      renderPage();
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it.each([
+      ['AfterADismissedWarning', async () => {
+        mocks.incrementOrderLine.mockRejectedValue(LOST);
+        mocks.getOrder.mockResolvedValue(order());
+        await userEvent.click(plus());
+        await screen.findByText(CHECK_ORDER);
+        expect(window.sessionStorage).toHaveLength(1);
+        await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      }],
+      ['AfterASavedChange', async () => {
+        mocks.incrementOrderLine.mockResolvedValue(twoLattes());
+        await userEvent.click(plus());
+        await screen.findByRole('button', { name: 'Charge ₱300.00' });
+        await everythingIsSaved();
+      }],
+    ])('ReopenedPage_%s_SaysNothing', async (_when, change) => {
+      await startOrder();
+      await change();
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it('LeavingThePage_WhileATapIsSent_IsQuestioned', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      const leave = () => fireEvent.click(screen.getByRole('link', { name: 'Cash & Expenses' }));
+      await startOrder();
+      const tap = held<Order>();
+      mocks.incrementOrderLine.mockReturnValueOnce(tap.promise);
+      await userEvent.click(plus());
+      leave();
+      expect(confirm).toHaveBeenCalledOnce();
+
+      tap.release(twoLattes());
+      await screen.findByRole('button', { name: 'Charge ₱300.00' });
+      await everythingIsSaved();
+      leave();
+      const unload = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(unload);
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(unload.defaultPrevented).toBe(false);
+      confirm.mockRestore();
+    });
+
+    it('SignOut_WhileAChangeIsUnknown_IsQuestioned', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await startOrder();
+      mocks.incrementOrderLine.mockRejectedValue(LOST);
+      mocks.getOrder.mockRejectedValue(LOST);
+      await userEvent.click(plus());
+      await screen.findByText(NO_CONNECTION);
+      await signOut();
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/^A change to an order may not be saved\..*Sign out\?$/),
+      );
+      expect(mocks.logout).not.toHaveBeenCalled();
+      expect(screen.getByText(NO_CONNECTION)).toBeInTheDocument();
+      confirm.mockRestore();
+    });
+
+    it('SignOut_WithAnOpenWarning_IsQuestioned', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await startOrder();
+      mocks.incrementOrderLine.mockRejectedValue(LOST);
+      mocks.getOrder.mockResolvedValue(order());
+      await userEvent.click(plus());
+      await screen.findByText(CHECK_ORDER);
+      await everythingIsSaved();
+      await signOut();
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/^A change to an order may not be saved\..*Sign out\?$/),
+      );
+      expect(mocks.logout).not.toHaveBeenCalled();
+      confirm.mockRestore();
+    });
+
+    it('SignOut_WhileATapIsSent_NamesTheOpenReminders', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      window.sessionStorage.setItem('ucm.unconfirmed-save.v1.cash', 'entry');
+      await startOrder();
+      const tap = held<Order>();
+      mocks.incrementOrderLine.mockReturnValueOnce(tap.promise);
+      await userEvent.click(plus());
+      await signOut();
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/A cash entry may not be saved\..*Sign out\?$/),
+      );
+      expect(mocks.logout).not.toHaveBeenCalled();
+      tap.release(twoLattes());
+      await everythingIsSaved();
+      confirm.mockRestore();
+    });
+
+    it('SignOut_WhenEverythingIsSaved_IsNotQuestioned', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await startOrder();
+      await signOut();
+      expect(mocks.logout).toHaveBeenCalledOnce();
+      expect(confirm).not.toHaveBeenCalled();
       confirm.mockRestore();
     });
 
@@ -1606,15 +2385,216 @@ describe('Take Order workspace', () => {
     it('OrderType_WhenEveryReplyIsLost_ShowsWhatIsStored', async () => {
       await startOrder();
       mocks.updateOrder.mockRejectedValue(LOST);
-      mocks.getOrder.mockResolvedValue({ ...order(), serviceType: ServiceType.TAKE_OUT });
-      await userEvent.click(screen.getByRole('button', { name: 'Take-out' }));
+      mocks.getOrder.mockResolvedValue(order());
+      const takeOut = screen.getByRole('button', { name: 'Take-out' });
+      await userEvent.click(takeOut);
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'The order type of Order #12 may not be saved. Choose it again.',
       );
-      expect(screen.getByRole('button', { name: 'Take-out' })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
+      expect(takeOut).toHaveAttribute('aria-pressed', 'false');
+      expect(mocks.updateOrder).toHaveBeenCalledTimes(2);
+
+      // It arrived after all, so the next tap only has to look.
+      mocks.getOrder.mockResolvedValue({ ...order(), serviceType: ServiceType.TAKE_OUT });
+      await userEvent.click(takeOut);
+      await waitFor(() => expect(takeOut).toHaveAttribute('aria-pressed', 'true'));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(mocks.updateOrder).toHaveBeenCalledTimes(2);
+    });
+
+    describe('when another till may have changed the same value', () => {
+      const setLine = (overrides: Partial<LineItem>) =>
+        order([line(latteLine().id, 'Signature Latte', overrides)]);
+      const senior = { discountKind: LineDiscountKind.SENIOR };
+      const nameField = () => screen.getByRole('textbox', { name: /Customer name/ });
+      const sentChoices = () => mocks.updateOrderLine.mock.calls.map((call) => call[2]);
+
+      async function saveLine(choose: (dialog: HTMLElement) => Promise<void>) {
+        const dialog = screen.queryByRole('dialog') ?? (await openEditWindow());
+        await choose(dialog);
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Save line' }));
+      }
+      const chooseDiscount = (name: string) => (dialog: HTMLElement) =>
+        userEvent.click(within(dialog).getByRole('radio', { name }));
+      const typeNote = (dialog: HTMLElement) =>
+        userEvent.type(within(dialog).getByLabelText(/Preparation note/), 'Extra hot');
+
+      it('EditItem_WhenTheOrderHasTheChange_CountsAsSaved', async () => {
+        await startOrder();
+        mocks.updateOrderLine.mockRejectedValue(LOST);
+        mocks.getOrder.mockResolvedValue(setLine(senior));
+        await saveLine(chooseDiscount('Senior'));
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        expect(mocks.updateOrderLine).toHaveBeenCalledOnce();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      });
+
+      it('EditItem_WhenAnotherTillChangedIt_IsNotSentAgain', async () => {
+        await startOrder();
+        mocks.updateOrderLine.mockRejectedValueOnce(LOST);
+        mocks.getOrder.mockResolvedValue(setLine({
+          discountKind: LineDiscountKind.PWD,
+          discountCents: cents(3_000),
+        }));
+        await saveLine(chooseDiscount('Senior'));
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        expect(mocks.updateOrderLine).toHaveBeenCalledOnce();
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'Another till changed the same item in Order #12, so your change may not be saved. Check the items before you take payment.',
+        );
+        expect(screen.getByRole('button', { name: 'Charge ₱120.00' })).toBeEnabled();
+      });
+
+      it('EditItem_SavedAgain_KeepsTheDiscountOfAnotherTill', async () => {
+        await startOrder();
+        mocks.updateOrderLine.mockRejectedValueOnce(LOST).mockRejectedValueOnce(LOST);
+        mocks.getOrder.mockResolvedValue(setLine(senior));
+        await saveLine(typeNote);
+        await screen.findByText(/Tap Save line again/);
+
+        mocks.updateOrderLine.mockResolvedValue(setLine(senior));
+        await saveLine(async () => undefined);
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        expect(sentChoices()).toEqual(Array(3).fill({ preferenceNote: 'Extra hot' }));
+      });
+
+      it('EditItem_SavedAgain_LooksAtTheOrderFirst', async () => {
+        await startOrder();
+        mocks.updateOrderLine.mockRejectedValue(LOST);
+        mocks.getOrder.mockResolvedValue(order());
+        await saveLine(chooseDiscount('Senior'));
+        await screen.findByText(/Tap Save line again/);
+
+        mocks.getOrder.mockResolvedValue(setLine({ discountKind: LineDiscountKind.PWD }));
+        await saveLine(async () => undefined);
+        await screen.findByText(/Another till changed the same item/);
+        expect(mocks.updateOrderLine).toHaveBeenCalledTimes(2);
+      });
+
+      it('EditItem_ChangedAfterNoAnswer_ReplacesItsOwnFirstTry', async () => {
+        await startOrder();
+        mocks.updateOrderLine.mockRejectedValue(LOST);
+        mocks.getOrder.mockResolvedValue(order());
+        await saveLine(chooseDiscount('Senior'));
+        await screen.findByText(/Tap Save line again/);
+
+        // The first try arrived late. Staff want no discount now.
+        mocks.getOrder.mockResolvedValue(setLine(senior));
+        mocks.updateOrderLine.mockResolvedValue(order());
+        await saveLine(chooseDiscount('None'));
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        expect(sentChoices().at(-1)).toEqual({ discountKind: LineDiscountKind.NONE });
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      });
+
+      it('EditItem_ChangedBackAfterNoAnswer_IsSentThoughTheOrderHasIt', async () => {
+        await startOrder();
+        mocks.updateOrderLine.mockRejectedValue(LOST);
+        mocks.getOrder.mockResolvedValue(order());
+        await saveLine(chooseDiscount('Senior'));
+        await screen.findByText(/Tap Save line again/);
+
+        // The order still has no discount, but the first try can arrive later.
+        await saveLine(chooseDiscount('None'));
+        await waitFor(() => expect(mocks.updateOrderLine).toHaveBeenCalledTimes(3));
+        await screen.findByText(/Tap Save line again/);
+
+        mocks.updateOrderLine.mockResolvedValue(order());
+        await saveLine(async () => undefined);
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        expect(sentChoices().slice(2)).toEqual(
+          Array(2).fill({ discountKind: LineDiscountKind.NONE }),
+        );
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      });
+
+      it('CustomerName_ChangedBackAfterNoAnswer_IsSentThoughTheOrderHasIt', async () => {
+        await startOrder({ ...order(), customerName: 'Rosa' });
+        mocks.updateOrder.mockRejectedValue(LOST);
+        mocks.getOrder.mockResolvedValue({ ...order(), customerName: 'Rosa' });
+        const enter = async (name: string) => {
+          await userEvent.clear(nameField());
+          await userEvent.type(nameField(), name);
+          await userEvent.tab();
+        };
+        await enter('Mina');
+        await screen.findByText(/The customer name of Order #12 may not be saved/);
+
+        mocks.updateOrder.mockResolvedValue({ ...order(), customerName: 'Rosa' });
+        await enter('Rosa');
+        await waitFor(() => expect(mocks.updateOrder).toHaveBeenCalledTimes(3));
+        expect(mocks.updateOrder).toHaveBeenLastCalledWith(
+          order().clientGeneratedId,
+          { customerName: 'Rosa' },
+        );
+      });
+
+      it('CustomerName_WhenTheOrderHasIt_CountsAsSaved', async () => {
+        await startOrder();
+        mocks.updateOrder.mockRejectedValue(LOST);
+        mocks.getOrder.mockResolvedValue({ ...order(), customerName: 'Mina' });
+        await userEvent.type(nameField(), 'Mina');
+        await userEvent.tab();
+        await waitFor(() => expect(mocks.getOrder).toHaveBeenCalledOnce());
+        await waitFor(() => expect(nameField()).toHaveValue('Mina'));
+        expect(mocks.updateOrder).toHaveBeenCalledOnce();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      });
+
+      it('CustomerName_WhenAnotherTillChangedIt_ShowsThatName', async () => {
+        await startOrder();
+        mocks.updateOrder.mockRejectedValue(LOST);
+        mocks.getOrder.mockResolvedValue({ ...order(), customerName: 'Rosa' });
+        await userEvent.type(nameField(), 'Mina');
+        await userEvent.tab();
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          'Another till changed the customer name of Order #12. Check it.',
+        );
+        expect(nameField()).toHaveValue('Rosa');
+        await userEvent.click(nameField());
+        await userEvent.tab();
+        expect(mocks.updateOrder).toHaveBeenCalledOnce();
+      });
+
+      it('CustomerName_TypedAgain_ClearsTheMessageOnlyWhenItIsStored', async () => {
+        await startOrder();
+        mocks.updateOrder.mockRejectedValue(LOST);
+        mocks.getOrder.mockResolvedValue(order());
+        await userEvent.type(nameField(), 'Mina');
+        await userEvent.tab();
+        const text = /The customer name of Order #12 may not be saved/;
+        await screen.findByText(text);
+        const enterAgain = async () => {
+          await userEvent.click(nameField());
+          await userEvent.tab();
+        };
+
+        mocks.getOrder.mockRejectedValue(LOST);
+        await enterAgain();
+        await waitFor(() => expect(mocks.getOrder).toHaveBeenCalledTimes(3));
+        expect(await screen.findByText(text)).toBeInTheDocument();
+
+        mocks.getOrder.mockResolvedValue({ ...order(), customerName: 'Mina' });
+        await enterAgain();
+        await waitFor(() => expect(mocks.getOrder).toHaveBeenCalledTimes(4));
+        await waitFor(() => expect(screen.queryByText(text)).not.toBeInTheDocument());
+        expect(mocks.updateOrder).toHaveBeenCalledTimes(2);
+      });
+
+      it('CustomerName_WhenALaterAnswerHasIt_ClearsTheMessage', async () => {
+        await startOrder();
+        mocks.updateOrder.mockRejectedValue(LOST);
+        mocks.getOrder.mockRejectedValue(LOST);
+        const item = held<Order>();
+        mocks.addOrderLine.mockReturnValue(item.promise);
+        await userEvent.type(nameField(), 'Mina');
+        // The tap takes the focus, so the name is sent before the item.
+        await userEvent.click(sizeButton());
+        await screen.findByText(/The customer name of Order #12 may not be saved/);
+        item.release({ ...twoLattes(), customerName: 'Mina' });
+        await screen.findByRole('button', { name: 'Charge ₱300.00' });
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      });
     });
 
     it('CustomerName_WithoutAConnection_DoesNotBlockTheOrder', async () => {
@@ -1631,6 +2611,7 @@ describe('Take Order workspace', () => {
       expect(charge()).toBeEnabled();
       expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
 
+      mocks.getOrder.mockResolvedValue(order());
       mocks.updateOrder.mockResolvedValue({ ...order(), customerName: 'Mina' });
       await userEvent.click(name);
       await userEvent.tab();
@@ -1643,6 +2624,7 @@ describe('Take Order workspace', () => {
     it('EditItem_WhenOneReplyIsLost_IsSentAgainUnchanged', async () => {
       await startOrder();
       mocks.updateOrderLine.mockRejectedValueOnce(LOST).mockResolvedValueOnce(order());
+      mocks.getOrder.mockResolvedValue(order());
       const dialog = await openEditWindow();
       await userEvent.type(screen.getByLabelText(/Preparation note/), 'Extra hot');
       await userEvent.click(within(dialog).getByRole('button', { name: 'Save line' }));
@@ -1696,6 +2678,7 @@ describe('Take Order workspace', () => {
       expect(within(dialog).getByRole('radio', { name: 'Senior' })).toBeChecked();
 
       mocks.updateOrderLine.mockResolvedValue(order());
+      mocks.getOrder.mockResolvedValue(order());
       await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -1706,7 +2689,9 @@ describe('Take Order workspace', () => {
     function arriveFor(resumeOrderId: string) {
       view = render(
         <MemoryRouter initialEntries={[{ pathname: '/pos/order', state: { resumeOrderId } }]}>
-          <TakeOrderPage />
+          <MaybePaidOrdersProvider>
+            <TakeOrderPage />
+          </MaybePaidOrdersProvider>
           <ShowState />
         </MemoryRouter>,
       );
@@ -1931,6 +2916,89 @@ describe('Take Order workspace', () => {
         ).toBeInTheDocument();
       });
 
+      describe('with a change that got no answer', () => {
+        const LOST = new TypeError('Failed to fetch');
+        const SETTLED =
+          'Your last change to Order #12 may not be saved, and its business day was closed after that. Check Order History before you enter it again.';
+        const LEFT_SETTLED =
+          'Your last change to an order may not be saved, and its business day was closed after that. Check Order History before you enter the order again.';
+        const beforeClosing = { ...again('first'), reopening: null };
+        const ofEarlierDay = { ...order(), tradingDayId: 'earlier-day' };
+
+        async function parkAnUnconfirmedOrder(stored = order()) {
+          await startOrder(stored);
+          mocks.incrementOrderLine.mockRejectedValue(LOST);
+          mocks.getOrder.mockResolvedValue(stored);
+          mocks.listParkedOrders.mockResolvedValue([stored]);
+          await userEvent.click(screen.getByRole('button', { name: /^Increase/ }));
+          await screen.findByText(/^We could not confirm your last change to Order #12/);
+          await userEvent.click(screen.getByRole('button', { name: 'Park' }));
+          await screen.findByRole('button', { name: 'Parked (1)' });
+          mocks.listParkedOrders.mockResolvedValue([]);
+        }
+
+        it.each([
+          ['TheSameDay', beforeClosing, ofEarlierDay],
+          ['AnEarlierDay', later, { ...order(), tradingDayId: LATER_DAY }],
+        ])('Reopened_%s_SendsStaffToOrderHistoryAndNotToParked', async (_what, before, stored) => {
+          mocks.businessDay = before;
+          await parkAnUnconfirmedOrder(stored);
+          changeDay(again('first'));
+          expect(await screen.findByText(SETTLED)).toBeInTheDocument();
+          expect(screen.getAllByRole('alert')).toHaveLength(1);
+          // Nothing is left to confirm, so a reload says nothing wrong.
+          expect(window.sessionStorage).toHaveLength(0);
+
+          changeDay({ ...mocks.businessDay, id: 'next', openedAt: '2026-08-03T00:00:00.000Z', reopening: null });
+          await waitFor(() => expect(screen.queryByText(SETTLED)).not.toBeInTheDocument());
+        });
+
+        it('Reopened_WithAnOrderFromAfterTheReopening_KeepsItsWarning', async () => {
+          mocks.businessDay = beforeClosing;
+          await parkAnUnconfirmedOrder({
+            ...ofEarlierDay,
+            recordedAt: '2026-08-02T05:01:00.000Z',
+          });
+          changeDay(again('first'));
+          await waitFor(() => expect(mocks.listParkedOrders).toHaveBeenCalledTimes(3));
+          expect(screen.getByRole('alert')).toHaveTextContent(/^We could not confirm/);
+        });
+
+        it.each([
+          ['TheSameDay', beforeClosing],
+          ['AnEarlierDay', later],
+        ])('ReopenedPage_WhenItHas%s_SendsStaffToOrderHistory', async (_what, before) => {
+          window.sessionStorage.setItem('ucm.unconfirmed-save.v1.order', `order ${before.openedAt}`);
+          mocks.businessDay = again('first');
+          renderPage();
+          expect(await screen.findByRole('alert')).toHaveTextContent(LEFT_SETTLED);
+          await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+          expect(window.sessionStorage).toHaveLength(0);
+        });
+
+        it('ReopenedPage_AfterAChangeInTheReopenedDay_StillPointsToParked', async () => {
+          mocks.businessDay = again('first');
+          await startOrder(ofEarlierDay);
+          mocks.incrementOrderLine.mockRejectedValue(LOST);
+          mocks.getOrder.mockRejectedValue(LOST);
+          await userEvent.click(screen.getByRole('button', { name: /^Increase/ }));
+          await screen.findByText(/^No reply from the shop system/);
+          view.unmount();
+          renderPage();
+          expect(await screen.findByRole('alert')).toHaveTextContent(/Open the order from Parked/);
+        });
+
+        it.each([
+          ['TheSameDay', beforeClosing, /^An earlier payment may already be saved\. Check Order History/],
+          ['AnEarlierDay', later, 'A payment from another day may already be saved. Do not collect it again. Ask the owner to check that day.'],
+        ])('ReopenedPage_WithAnUnknownPaymentAnd%s_IsTrueForThatDay', async (_what, before, text) => {
+          window.sessionStorage.setItem(PAYMENT_MARK, `payment ${before.openedAt}`);
+          mocks.businessDay = again('first');
+          renderPage();
+          expect(await screen.findByRole('alert')).toHaveTextContent(text);
+        });
+      });
+
       it('NewDay_WithTheOrderOfThatDay_KeepsItWhateverTheTimeSays', async () => {
         mocks.businessDay = { ...later, id: 'day-before' };
         await startOrder();
@@ -2029,6 +3097,18 @@ describe('Take Order workspace', () => {
         await userEvent.click(sizeButton());
         expect(await screen.findByRole('heading', { name: 'Order #1' })).toBeInTheDocument();
         expect(screen.getByRole('alert')).toHaveTextContent(MAYBE_PAID);
+      });
+
+      it('NewDay_WithTheSameOrderNumber_TellsTheTwoOrdersApart', async () => {
+        mocks.getOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        await openNextDay();
+        mocks.createOrder.mockResolvedValueOnce(
+          orderOfTheNextDay({ tradingDayId: 'next-day' }),
+        );
+        await waitFor(() => expect(sizeButton()).toBeEnabled());
+        await userEvent.click(sizeButton());
+        expect(await screen.findByRole('heading', { name: 'Order #12' })).toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent('Order #12 of Sun 2 Aug may');
       });
 
       it('NewDay_WhileTheOldOrderIsChecked_AddsNothingToIt', async () => {
@@ -2146,7 +3226,7 @@ describe('Take Order workspace', () => {
       await resumeParkedOrder();
 
       expect(
-        await screen.findByText('Order #12 was already charged. Do not collect payment for it again. Check Order history.'),
+        await screen.findByText('Order #12 was already charged. Do not collect payment for it again. Check Order History.'),
       ).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /^Resume/ })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /^Charge/ })).toBeDisabled();
@@ -2174,7 +3254,7 @@ describe('Take Order workspace', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
 
       expect(
-        await screen.findByText('Order #12 was already charged. Do not collect payment for it again. Check Order history.'),
+        await screen.findByText('Order #12 was already charged. Do not collect payment for it again. Check Order History.'),
       ).toBeInTheDocument();
       expect(screen.queryByText('Payment recorded')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Complete cash payment' })).not.toBeInTheDocument();

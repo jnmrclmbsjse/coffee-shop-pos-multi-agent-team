@@ -103,7 +103,10 @@ export function getCurrentBusinessDay(): Promise<CurrentOpenBusinessDay> {
   return request('/trading-day/current');
 }
 
-/** Does not sign the person out, so a form they are filling in is not lost. */
+/**
+ * An expired session does not sign the person out here, so a form they are
+ * filling in is not lost. A changed password or PIN still does.
+ */
 export function refreshCurrentBusinessDay(): Promise<CurrentOpenBusinessDay> {
   return request('/trading-day/current', undefined, {
     handleUnauthorized: false,

@@ -13,6 +13,12 @@ import {
   type SeededStaff,
   deactivateStaleInventoryItems,
 } from './fixtures/inventory-operations';
+import { runPrisma } from './fixtures/reporting-seed';
+import {
+  chooseLevel,
+  expectPictures,
+  switchToPictures,
+} from './fixtures/level-view';
 import { choosePosScreen, headerDay } from './fixtures/pos-menu';
 
 /**
@@ -296,9 +302,14 @@ async function chooseMovementType(
   await expect(page.getByLabel(label, { exact: true })).toBeChecked();
 }
 
-/** One for each counted item. "Cannot tell yet" has names only. */
+/**
+ * The items of this file only: Restock also names items of other specs that
+ * nobody counted. "Cannot tell yet" has names only.
+ */
 function restockRows(page: Page): Locator {
-  return page.locator('.restock-item, .restock-reason > span');
+  return page
+    .locator('.restock-item, .restock-reason > span')
+    .filter({ hasText: TAG });
 }
 
 function restockRow(page: Page, item: SeededItem): Locator {
@@ -486,7 +497,7 @@ test.describe('opening count sheet (#108)', () => {
 
     const row = countRow(page, items.sanitizer.name);
     await expect(row.getByRole('radio')).toHaveCount(8);
-    await expect(row.locator('.staff-radio-option label')).toHaveText(
+    await expect(row.locator('.level-option label')).toHaveText(
       LEVEL_CHOICES,
     );
     for (const choice of LEVEL_CHOICES) {
@@ -588,7 +599,7 @@ test.describe('closing count sheet (#108)', () => {
     await expect(quantity).toHaveValue('0');
 
     const levelRow = countRow(page, items.sanitizer.name);
-    await expect(levelRow.locator('.staff-radio-option label')).toHaveText(
+    await expect(levelRow.locator('.level-option label')).toHaveText(
       LEVEL_CHOICES,
     );
     for (const choice of LEVEL_CHOICES) {
@@ -619,6 +630,36 @@ test.describe('closing count sheet (#108)', () => {
       counts[0].lines.some((line) => line.itemName === items.napkins.name),
     ).toBe(false);
   });
+});
+
+test('levels in pictures: saved as Half, and still pictures on every count', async ({
+  page,
+}) => {
+  await signInAsStaff(page);
+  await gotoScreen(page, '/pos/closing');
+  await page.getByLabel('Submitted by').selectOption({
+    label: staff.ada.displayName,
+  });
+  const level = countRow(page, items.sanitizer.name);
+  await switchToPictures(page);
+  await chooseLevel(level, 'Half');
+  await submitWithGaps(page, 'closing');
+  await expect(page.getByText('Count submitted')).toBeVisible();
+  expect(readStockCounts()[0].lines).toEqual([
+    { itemName: items.sanitizer.name, quantity: null, level: 'HALF' },
+  ]);
+
+  await page.reload();
+  await expect(page.getByText('Count submitted')).toBeVisible();
+  await expect(level).toContainText('Half');
+  await expect(level.locator('.level-drawing')).toHaveCount(1);
+
+  await page
+    .getByRole('button', { name: 'Record another closing count' })
+    .click();
+  await expectPictures(page);
+  await gotoScreen(page, '/pos/opening');
+  await expectPictures(page);
 });
 
 // ---------------------------------------------------------------------------
@@ -703,7 +744,8 @@ test.describe('submitted counts are immutable (#108)', () => {
 
     // The corrected figure is the one that appears afterwards.
     await gotoScreen(page, '/pos/restock');
-    await expect(restockRows(page)).toHaveCount(counts[0].lines.length);
+    // And the napkins, which nobody counted.
+    await expect(restockRows(page)).toHaveCount(counts[0].lines.length + 1);
     await page.getByText(/items? ha(s|ve) enough$/).click();
     await expect(restockRow(page, items.beans)).toContainText(
       'Counter 12 · Storage not counted · Target 10',
@@ -947,10 +989,74 @@ test.describe('deliveries and wastage (#108)', () => {
     await expect(movementRows(page)).toHaveCount(2);
     await expect(movementRows(page).nth(0)).toContainText('50');
     await expect(movementRows(page).nth(0)).toContainText(
-      `Was: Delivery, ${items.beans.name}, 500`,
+      `Was: Delivery, ${items.beans.name}, 500 kg`,
     );
     await expect(movementRows(page).nth(1)).toContainText('Old entry, not used');
     expect(readStockMovements().map(({ quantity }) => quantity)).toEqual([500, 50]);
+  });
+
+  test('a delivery in sleeves is fixed in sleeves', async ({ page }) => {
+    const setPack = (data: object) =>
+      runPrisma(`
+        await prisma.inventoryItem.update({
+          where: { id: ${JSON.stringify(items.cups.id)} },
+          data: ${JSON.stringify(data)},
+        });
+      `);
+    setPack({ baseUnit: 'PIECE', packName: 'sleeve', packSize: 50 });
+    try {
+      await signInAsStaff(page);
+      await gotoScreen(page, '/pos/movements');
+      await page.getByLabel('Item').selectOption({ label: items.cups.name });
+      await page.getByLabel('How many sleeves').fill('1');
+      await page.getByLabel('Reason').fill('Morning van');
+      await page.getByRole('button', { name: 'Record movement' }).click();
+      await expect(movementRows(page)).toHaveCount(1);
+
+      await movementRows(page).first().getByRole('button').click();
+      const dialog = page.getByRole('dialog', { name: 'Fix this entry' });
+      await dialog.getByLabel('How many sleeves').fill('3');
+      await expect(dialog).toContainText(
+        'This saves 3 sleeves of 50 = 150 pieces',
+      );
+      await dialog.getByRole('button', { name: 'Save correction' }).click();
+
+      await expect(movementRows(page)).toHaveCount(2);
+      await expect(movementRows(page).first()).toContainText(
+        '3 sleeves of 50, Morning van',
+      );
+      expect(readStockMovements().map(({ quantity }) => quantity)).toEqual([
+        50, 150,
+      ]);
+    } finally {
+      setPack({ baseUnit: null, packName: null, packSize: null });
+    }
+  });
+
+  test('packs typed in the reason do not hide a wrong amount', async ({ page }) => {
+    await signInAsStaff(page);
+    await gotoScreen(page, '/pos/movements');
+    await page.getByLabel('Item').selectOption({ label: items.cups.name });
+    await page.getByLabel('Total amount').fill('3');
+    await page.getByLabel('Reason').fill('1 sleeve of 50');
+    await page.getByRole('button', { name: 'Record movement' }).click();
+    await expect(movementRows(page)).toHaveCount(1);
+
+    await movementRows(page).first().getByRole('button').click();
+    const dialog = page.getByRole('dialog', { name: 'Fix this entry' });
+    await dialog.getByLabel('Reason').fill('3 sleeves of 50');
+    await expect(dialog).toContainText(
+      'The reason says “3 sleeves of 50”, but the amount is 3 pieces. To fix the amount, choose Packs.',
+    );
+    await dialog.getByText('Packs', { exact: true }).click();
+    await expect(dialog.getByLabel('In one sleeve (pieces)')).toHaveValue('50');
+    await dialog.getByLabel('How many sleeves').fill('3');
+    await dialog.getByRole('button', { name: 'Save correction' }).click();
+
+    await expect(movementRows(page)).toHaveCount(2);
+    await expect(movementRows(page).first()).toContainText('150 pieces');
+    await expect(movementRows(page).first()).toContainText('3 sleeves of 50');
+    expect(readStockMovements().map(({ quantity }) => quantity)).toEqual([3, 150]);
   });
 
   test('staff are asked about a delivery that the owner already recorded', async ({
@@ -1056,7 +1162,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await expect(movementRows(page).nth(0).locator('td')).toHaveText([
       items.syrup.name,
       'Wastage',
-      '1',
+      '1 btl',
       '—',
       '—',
       'Fix',
@@ -1064,7 +1170,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await expect(movementRows(page).nth(1).locator('td')).toHaveText([
       items.beans.name,
       'Delivery',
-      '12',
+      '12 kg',
       'AM delivery',
       staff.bruno.displayName,
       'Fix',
@@ -1103,7 +1209,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await submitSeededClosingCount(page);
 
     await gotoScreen(page, '/pos/restock');
-    await expect(restockRows(page)).toHaveCount(7);
+    await expect(restockRows(page)).toHaveCount(8);
     const before = await restockRows(page).allInnerTexts();
 
     await gotoScreen(page, '/pos/movements');
@@ -1113,7 +1219,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await expect(movementRows(page)).toHaveCount(1);
 
     await gotoScreen(page, '/pos/restock');
-    await expect(restockRows(page)).toHaveCount(7);
+    await expect(restockRows(page)).toHaveCount(8);
     expect(await restockRows(page).allInnerTexts()).toEqual(before);
   });
 });
@@ -1197,7 +1303,7 @@ test.describe('restock (#108)', () => {
     await submitSeededClosingCount(page);
     await gotoScreen(page, '/pos/restock');
 
-    await expect(restockRows(page)).toHaveCount(7);
+    await expect(restockRows(page)).toHaveCount(8);
     await expect(section(page, /^Refill/)).toContainText(
       'Nothing to refill among the items we can check.',
     );
@@ -1211,7 +1317,9 @@ test.describe('restock (#108)', () => {
       items.sanitizer.name,
     );
     // Left blank is not counted, and not zero.
-    await expect(restockRow(page, items.napkins)).toHaveCount(0);
+    await expect(restockReason(page, 'Not counted yet')).toContainText(
+      items.napkins.name,
+    );
   });
 
   test('uses the opening count when only one exists, and then the closing count', async ({
@@ -1224,14 +1332,20 @@ test.describe('restock (#108)', () => {
     await expect(page.locator('.restock-source')).toContainText(
       /^From the opening count of /,
     );
-    await expect(restockRows(page)).toHaveCount(4);
+    // Four counted, and three with a target that are not on this count.
+    await expect(restockRows(page)).toHaveCount(7);
+    const notCounted = restockReason(page, 'Not counted yet');
+    for (const item of [items.almondMilk, items.syrup, items.napkins]) {
+      await expect(notCounted).toContainText(item.name);
+    }
 
     await submitSeededClosingCount(page);
     await gotoScreen(page, '/pos/restock');
     await expect(page.locator('.restock-source')).toContainText(
       /^From the closing count of /,
     );
-    await expect(restockRows(page)).toHaveCount(7);
+    await expect(restockRows(page)).toHaveCount(8);
+    await expect(notCounted).toContainText(items.napkins.name);
   });
 
   test('still shows what to buy after the day is closed', async ({ page }) => {

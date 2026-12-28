@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Role, type AuthenticatedUser } from '@coffee-shop/shared';
+import { clearUnconfirmedMarks } from '../saving/unconfirmed-mark';
 import { readSession } from './api';
 import { setUnauthorizedHandler, type SessionEnd } from './session-fetch';
 
@@ -217,6 +218,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signedOutPath,
       completeLogin: setAuthenticated,
       completeLogout: (notice = 'signedOut') => {
+        clearUnconfirmedMarks();
         publishLogoutRef.current();
         transitionToSignedOut(notice);
       },

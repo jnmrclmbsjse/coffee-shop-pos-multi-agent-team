@@ -20,6 +20,8 @@ import {
 } from '@prisma/client';
 import type { AuthService } from '../auth/auth.service';
 import { CompensationService } from '../compensation/compensation.service';
+import { DrawerSalaryService } from '../drawer-salary/drawer-salary.service';
+import { ExpectedAmountsService } from '../inventory/expected-amounts.service';
 import { PackagingReconciliationService } from '../inventory/packaging-reconciliation.service';
 import type { RestockService } from '../inventory/restock.service';
 import { StockCountsService } from '../inventory/stock-counts.service';
@@ -55,6 +57,7 @@ describeWithDatabase('Reopening a closed day', () => {
   const cupId = randomUUID();
   const ledgerId = randomUUID();
   const expenseCategoryId = randomUUID();
+  const salaryCategoryId = randomUUID();
   const deviceId = `reopen-${staffId}`;
   let prisma: PrismaService;
   let orders: OrdersService;
@@ -64,6 +67,8 @@ describeWithDatabase('Reopening a closed day', () => {
   let journal: JournalService;
   let compensation: CompensationService;
   let stockCounts: StockCountsService;
+  let expectedAmounts: ExpectedAmountsService;
+  let drawerSalaries: DrawerSalaryService;
 
   beforeAll(async () => {
     prisma = new PrismaService({
@@ -89,7 +94,9 @@ describeWithDatabase('Reopening a closed day', () => {
     );
     journal = new JournalService(prisma, reports);
     compensation = new CompensationService(prisma, reports);
-    stockCounts = new StockCountsService(prisma, days);
+    expectedAmounts = new ExpectedAmountsService(prisma, days, packaging);
+    stockCounts = new StockCountsService(prisma, days, expectedAmounts);
+    drawerSalaries = new DrawerSalaryService(prisma);
 
     await prisma.user.createMany({
       data: [
@@ -147,6 +154,14 @@ describeWithDatabase('Reopening a closed day', () => {
         sortWeight: 1_000,
       },
     });
+    await prisma.expenseCategory.create({
+      data: {
+        id: salaryCategoryId,
+        name: `Salary ${salaryCategoryId.slice(0, 8)}`,
+        sortWeight: 1_001,
+        needsStaffName: true,
+      },
+    });
     await prisma.journalLedger.create({
       data: {
         id: ledgerId,
@@ -181,7 +196,14 @@ describeWithDatabase('Reopening a closed day', () => {
     });
     await prisma.sale.deleteMany({ where: inDays });
     await prisma.cashCount.deleteMany({ where: inDays });
+    await prisma.staffCompensationAdjustment.deleteMany({
+      where: { staffMemberId: staffId },
+    });
+    await prisma.cashMovement.deleteMany({
+      where: { ...inDays, amendsCashMovementId: { not: null } },
+    });
     await prisma.cashMovement.deleteMany({ where: inDays });
+    await prisma.shownExpectedAmount.deleteMany({ where: inDays });
     await prisma.tradingDay.deleteMany({
       where: { openedByStaffMemberId: staffId },
     });
@@ -200,7 +222,9 @@ describeWithDatabase('Reopening a closed day', () => {
   afterAll(async () => {
     if (!prisma) return;
     await prisma.journalLedger.delete({ where: { id: ledgerId } });
-    await prisma.expenseCategory.delete({ where: { id: expenseCategoryId } });
+    await prisma.expenseCategory.deleteMany({
+      where: { id: { in: [expenseCategoryId, salaryCategoryId] } },
+    });
     await prisma.productVariant.delete({ where: { id: variantId } });
     await prisma.product.delete({ where: { id: productId } });
     await prisma.inventoryItem.delete({ where: { id: cupId } });
@@ -527,8 +551,8 @@ describeWithDatabase('Reopening a closed day', () => {
       }),
     );
     expect(history.closings).toEqual([
-      { ...first, closingNumber: 1, reopening },
-      { ...second, closingNumber: 2, reopening: null },
+      { ...first, lines: expect.any(Array), closingNumber: 1, reopening },
+      { ...second, lines: expect.any(Array), closingNumber: 2, reopening: null },
     ]);
   });
 
@@ -782,7 +806,12 @@ describeWithDatabase('Reopening a closed day', () => {
     await paidOrder();
     const closingCount = await count('close', 40);
     const first = await close(FLOAT + PRICE);
-    expect(cup(first)).toMatchObject({ expectedQty: 49, actualQty: 40 });
+    // Staff get the difference alone (ADR 0035).
+    expect(cup(first)).toMatchObject({
+      expectedQty: null,
+      actualQty: null,
+      varianceQty: -9,
+    });
 
     await reopen(dayId);
     expect((await stockCounts.closingSheet()).submittedCount?.id).toBe(
@@ -790,9 +819,14 @@ describeWithDatabase('Reopening a closed day', () => {
     );
     await count('close', 49, closingCount.id);
     const second = await close(FLOAT + PRICE);
-    expect(cup(second)).toMatchObject({ actualQty: 49, varianceQty: 0 });
+    expect(cup(second)).toMatchObject({ actualQty: null, varianceQty: 0 });
     const { closings } = await reopenings.closingHistory(dayId);
-    expect(cup(closings[0]!)).toMatchObject({ actualQty: 40, varianceQty: -9 });
+    expect(cup(closings[0]!)).toMatchObject({
+      expectedQty: 49,
+      actualQty: 40,
+      varianceQty: -9,
+    });
+    expect(cup(closings[1]!)).toMatchObject({ expectedQty: 49, actualQty: 49 });
   });
 
   it('keeps change that a later day paid in the drawer of the reopened day', async () => {
@@ -895,5 +929,158 @@ describeWithDatabase('Reopening a closed day', () => {
     expect(
       (await reopenings.closingHistory(dayId)).savedFromThisDay,
     ).toEqual({ journalDeposits: 1, payEntries: 1 });
+  });
+
+  describe('what staff save in a day', () => {
+    const movement = (values: Record<string, unknown>) =>
+      ({
+        clientGeneratedId: randomUUID(),
+        recordedByStaffMemberId: staffId,
+        ...values,
+      }) as unknown as Parameters<TradingDayService['recordCashMovement']>[0];
+    const salary = (amountCents: number) =>
+      movement({
+        kind: 'EXPENSE',
+        amountCents,
+        expenseCategoryId: salaryCategoryId,
+        salaryStaffMemberId: staffId,
+      });
+    const swapSent = (amountCents: number) =>
+      movement({ kind: 'CASH_IN', purpose: 'GCASH_SENT', amountCents });
+    const swapReceived = (amountCents: number) =>
+      movement({ kind: 'CASH_OUT', purpose: 'GCASH_RECEIVED', amountCents });
+    const showExpected = () =>
+      expectedAmounts.show({
+        phase: 'close',
+        businessDate: MONDAY,
+        lines: [{ inventoryItemId: cupId, quantity: 40, storageQuarters: 0 }],
+      });
+    const countWithReason = (values: Record<string, unknown> = {}) =>
+      stockCounts.submit({
+        clientGeneratedId: randomUUID(),
+        businessDate: MONDAY,
+        phase: 'close',
+        submittedByStaffMemberId: staffId,
+        lines: [
+          {
+            inventoryItemId: cupId,
+            quantity: 40,
+            storageQuarters: 0,
+            gapReason: 'DAMAGED',
+          },
+        ],
+        ...values,
+      } as unknown as Parameters<StockCountsService['submit']>[0]);
+    const openingCount = () =>
+      countWithReason({
+        phase: 'open',
+        lines: [{ inventoryItemId: cupId, quantity: 50, storageQuarters: 0 }],
+      });
+
+    it('is refused once the day is closed, on every route', async () => {
+      const dayId = await openDay(MONDAY);
+      await openingCount();
+      const paid = await days.recordCashMovement(salary(30_000));
+      const sent = await days.recordCashMovement(swapSent(20_000));
+      await close(FLOAT - 10_000);
+      const before = await prisma.cashMovement.count({
+        where: { tradingDayId: dayId },
+      });
+
+      const attempts: Record<string, () => Promise<unknown>> = {
+        salary: () => days.recordCashMovement(salary(10_000)),
+        'GCash sent': () => days.recordCashMovement(swapSent(10_000)),
+        'GCash received': () => days.recordCashMovement(swapReceived(10_000)),
+        'corrected salary': () =>
+          days.amendCashMovement(paid.id, salary(10_000)),
+        'corrected swap': () =>
+          days.amendCashMovement(sent.id, swapSent(10_000)),
+        'expected number': showExpected,
+        'gap reason': countWithReason,
+      };
+      for (const [route, attempt] of Object.entries(attempts)) {
+        const error = await attempt().then(
+          () => `${route} was saved`,
+          (reason: unknown) => reason,
+        );
+        expect([route, error]).toEqual([route, expect.any(ConflictException)]);
+      }
+      expect(
+        await prisma.cashMovement.count({ where: { tradingDayId: dayId } }),
+      ).toBe(before);
+      expect(
+        await prisma.shownExpectedAmount.count({
+          where: { tradingDayId: dayId },
+        }),
+      ).toBe(0);
+    });
+
+    it('is saved in a reopened day, and counts in its expected cash and its reports', async () => {
+      const dayId = await openDay(MONDAY);
+      await openingCount();
+      const paid = await days.recordCashMovement(salary(30_000));
+      const sent = await days.recordCashMovement(swapSent(20_000));
+      await close(FLOAT - 10_000);
+      await reopen(dayId);
+
+      await days.amendCashMovement(paid.id, salary(35_000));
+      await days.amendCashMovement(sent.id, swapSent(25_000));
+      await days.recordCashMovement(salary(5_000));
+      await days.recordCashMovement(swapReceived(8_000));
+      const expectedCashCents = FLOAT - 35_000 + 25_000 - 5_000 - 8_000;
+      expect(await days.getClosingSummary()).toMatchObject({
+        cashInCents: 25_000,
+        cashOutCents: 8_000,
+        cashExpensesCents: 40_000,
+        expectedCashCents,
+      });
+
+      await showExpected();
+      expect(
+        await prisma.shownExpectedAmount.count({
+          where: { tradingDayId: dayId },
+        }),
+      ).toBe(1);
+      const saved = await countWithReason();
+      const line = await prisma.stockCountLine.findFirstOrThrow({
+        where: { stockCountId: saved.id, inventoryItemId: cupId },
+      });
+      expect(line.gapReason).toBe('DAMAGED');
+
+      const closed = await close(expectedCashCents, {
+        expectedCashCents: cents(expectedCashCents),
+      });
+      expect(closed).toMatchObject({ expectedCashCents, varianceCents: 0 });
+      expect(await reportDay(MONDAY)).toEqual([
+        expect.objectContaining({
+          cashInCents: 25_000,
+          cashOutCents: 8_000,
+          cashExpensesCents: 40_000,
+          expectedCashCents,
+          varianceCents: 0,
+        }),
+      ]);
+    });
+
+    it('can become pay while the day is closed and while it is open again', async () => {
+      const dayId = await openDay(MONDAY);
+      const first = await days.recordCashMovement(salary(30_000));
+      const second = await days.recordCashMovement(salary(20_000));
+      await close(FLOAT - 50_000);
+      const confirm = (entryId: string) =>
+        drawerSalaries.confirm(
+          entryId,
+          { clientGeneratedId: randomUUID() },
+          adminId,
+        );
+      expect(await confirm(first.id)).toMatchObject({ amountCents: 30_000 });
+
+      await reopen(dayId);
+      expect(await confirm(second.id)).toMatchObject({ amountCents: 20_000 });
+      // Pay is a record of its own: it changes nothing in the drawer.
+      expect((await days.getClosingSummary()).expectedCashCents).toBe(
+        FLOAT - 50_000,
+      );
+    });
   });
 });

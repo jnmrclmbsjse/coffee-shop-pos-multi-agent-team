@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { shopDate } from '../reporting/format';
 import { AdminLogoutControl } from '../auth/LogoutControls';
 import { ScheduleApiError } from './api';
 import { SchedulePage } from './SchedulePage';
@@ -48,7 +49,11 @@ const week: ScheduleWeekView = {
   ],
 };
 
-const names: Record<string, string> = { [ANNA]: 'Anna', [BEN]: 'Ben' };
+const names: Record<string, string> = {
+  [ANNA]: 'Anna',
+  [BEN]: 'Ben',
+  left: 'Cora',
+};
 
 type Shift = [id: string, startMinute: number, endMinute: number];
 
@@ -690,6 +695,9 @@ describe('SchedulePage', () => {
         await screen.findByText(`Your changes are still here. ${reason}`),
       ).toBeVisible();
       expect(screen.getByText('Schedule not saved')).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Load newest week' }),
+      ).not.toBeInTheDocument();
       expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
       expect(
         await cell('Ben, Sun 27 Dec, 2:00 PM to 12:00 AM'),
@@ -700,6 +708,336 @@ describe('SchedulePage', () => {
       expect(screen.queryByText('Schedule not saved')).not.toBeInTheDocument();
     },
   );
+
+  describe('when the week was saved again meanwhile', () => {
+    const SAVED_AGAIN =
+      'This week was saved again after you opened it, by someone else, on another device or by your own last try.';
+    const newest: ScheduleWeekView = {
+      ...fullWeek,
+      version: 'newest',
+      days: [
+        day('2026-12-27', null, [ANNA, 540, 1020]),
+        ...fullWeek.days.slice(1),
+      ],
+    };
+    const newestShift = 'Anna, Sun 27 Dec, 9:00 AM to 5:00 PM';
+    const benToMidnight = 'Ben, Sun 27 Dec: 2:00 PM to 12:00 AM';
+    const confirm = vi.fn();
+
+    beforeEach(() => {
+      vi.stubGlobal('confirm', confirm);
+      confirm.mockReturnValue(true);
+      api.get
+        .mockResolvedValueOnce({ ...fullWeek, version: 'opened' })
+        .mockResolvedValue(newest);
+      api.save.mockRejectedValue(
+        new ScheduleApiError(409, 'Saved again.', 'SCHEDULE_WEEK_CHANGED'),
+      );
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    const listed = () =>
+      screen.queryAllByRole('listitem').map((item) => item.textContent);
+
+    const weekHeading = () =>
+      screen.getByRole('heading', { name: '27 Dec 2026 – 2 Jan 2027' });
+
+    /** Makes the same change again on the saved week, where Ben is off. */
+    async function addBenToMidnight() {
+      await openShift('Ben, Sun 27 Dec, Off');
+      setTime('Start', '14:00');
+      setTime('End', '00:00');
+      await press('Add shift');
+    }
+
+    async function saveAndGetRefused() {
+      render(<SchedulePage />);
+      await moveBenToMidnight();
+      await press('Save week');
+      await screen.findByText('Schedule not saved');
+    }
+
+    it('SaveWeek_WhenRefused_ListsTheChangesUntilTheyAreSaved', async () => {
+      await saveAndGetRefused();
+      expect(api.save.mock.lastCall![1]).toMatchObject({ version: 'opened' });
+      expect(
+        screen.getByText(
+          `${SAVED_AGAIN} Your changes cannot be saved on top of it. Load the saved schedule, then make your changes again. They are listed here:`,
+        ),
+      ).toBeVisible();
+      expect(listed()).toEqual([benToMidnight]);
+
+      confirm.mockReturnValue(false);
+      await press('Load saved schedule');
+      expect(confirm).toHaveBeenCalledWith(
+        'Load the saved schedule? Your changes stay listed on this page, so that you can make them again.',
+      );
+      expect(api.get).toHaveBeenCalledTimes(1);
+
+      confirm.mockReturnValue(true);
+      await press('Load saved schedule');
+      expect(await cell(newestShift)).toBeInTheDocument();
+      expect(screen.queryByText('Schedule not saved')).not.toBeInTheDocument();
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+      expect(listed()).toEqual([benToMidnight]);
+      expect(
+        screen.getByText('Make your changes again, then press Save week.'),
+      ).toBeVisible();
+      expect(document.activeElement).toHaveTextContent(
+        /^This is the saved schedule\./,
+      );
+
+      await addBenToMidnight();
+      expect(listed()).toEqual([]);
+      replyWithSavedWeek();
+      await press('Save week');
+      expect(api.save.mock.lastCall![1]).toMatchObject({ version: 'newest' });
+      expect(await screen.findByText('Schedule saved.')).toBeVisible();
+      expect(listed()).toEqual([]);
+    });
+
+    it('SaveWeek_WithChangesNotMadeAgain_KeepsOnlyThose', async () => {
+      render(<SchedulePage />);
+      await openShift('Anna, Mon 28 Dec, 8:00 AM to 4:00 PM');
+      await press('Set day off');
+      await moveBenToMidnight();
+      await press('Save week');
+      await screen.findByText('Schedule not saved');
+      await press('Load saved schedule');
+      await screen.findByText('This is the saved schedule.');
+      expect(listed()).toEqual([benToMidnight, 'Anna, Mon 28 Dec: Off']);
+
+      await addBenToMidnight();
+      expect(listed()).toEqual(['Anna, Mon 28 Dec: Off']);
+
+      replyWithSavedWeek();
+      await press('Save week');
+      expect(
+        await screen.findByText(
+          'Schedule saved. These changes are not in it yet:',
+        ),
+      ).toBeVisible();
+      expect(listed()).toEqual(['Anna, Mon 28 Dec: Off']);
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+
+      // Nothing is unsaved, but leaving would still lose the list.
+      confirm.mockClear();
+      confirm.mockReturnValue(false);
+      await press('Following week');
+      expect(confirm).toHaveBeenCalledWith(
+        'Leave this week without saving? Your changes will be lost.',
+      );
+      expect(listed()).toEqual(['Anna, Mon 28 Dec: Off']);
+
+      // A cell that was made again and then changed once more is not to do.
+      await openShift('Ben, Sun 27 Dec, 2:00 PM to 12:00 AM');
+      await press('Set day off');
+      expect(listed()).toEqual(['Anna, Mon 28 Dec: Off']);
+    });
+
+    it('SaveWeek_WhenRefusedAfterAnEarlierSave_DropsTheOldMessage', async () => {
+      const refused = new ScheduleApiError(
+        409,
+        'Saved again.',
+        'SCHEDULE_WEEK_CHANGED',
+      );
+      replyWithSavedWeek();
+      render(<SchedulePage />);
+      await screen.findByRole('table');
+      await press('Save week');
+      expect(await screen.findByText('Schedule saved.')).toBeVisible();
+
+      api.save.mockRejectedValue(refused);
+      await press('Save week');
+      expect(await screen.findByText('Schedule not saved')).toBeVisible();
+      expect(screen.queryByText('Schedule saved.')).not.toBeInTheDocument();
+
+      await press('Load saved schedule');
+      expect(
+        await screen.findByText('This is the saved schedule.'),
+      ).toBeVisible();
+      expect(screen.queryByText(/Schedule saved\./)).not.toBeInTheDocument();
+    });
+
+    it('Dismiss_WithChangesListed_AsksFirst', async () => {
+      await saveAndGetRefused();
+      await press('Load saved schedule');
+      await screen.findByText('This is the saved schedule.');
+
+      await press('Dismiss');
+      const question = screen.getByRole('alertdialog', {
+        name: 'Remove this list?',
+      });
+      expect(question).toHaveTextContent(
+        'You will not see these changes again.',
+      );
+      await press('Keep it');
+      expect(listed()).toEqual([benToMidnight]);
+
+      await press('Dismiss');
+      await press('Remove list');
+      expect(listed()).toEqual([]);
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(weekHeading()).toHaveFocus();
+    });
+
+    it('EditWeek_AfterRefusal_KeepsTheMessageAndAddsToTheList', async () => {
+      await saveAndGetRefused();
+      await openShift('Anna, Mon 28 Dec, 8:00 AM to 4:00 PM');
+      await press('Set day off');
+      await press('Event note for Thu 31 Dec, New Year event');
+      await press('Remove note');
+
+      expect(screen.getByText('Schedule not saved')).toBeVisible();
+      expect(listed()).toEqual([
+        benToMidnight,
+        'Anna, Mon 28 Dec: Off',
+        'Event note, Thu 31 Dec: None',
+      ]);
+    });
+
+    it('LoadSaved_WhenRefusedTwice_KeepsTheChangesNotMadeAgain', async () => {
+      await saveAndGetRefused();
+      await press('Load saved schedule');
+      await openShift('Anna, Mon 28 Dec, 8:00 AM to 4:00 PM');
+      await press('Set day off');
+      await press('Save week');
+      await screen.findByText('Schedule not saved');
+      await press('Load saved schedule');
+
+      await screen.findByText('This is the saved schedule.');
+      expect(listed()).toEqual([benToMidnight, 'Anna, Mon 28 Dec: Off']);
+    });
+
+    it('LoadSaved_WhenItWasTheOwnSave_ListsNothingToDoAgain', async () => {
+      api.get.mockReset();
+      api.get
+        .mockResolvedValueOnce({ ...fullWeek, version: 'opened' })
+        .mockResolvedValue({
+          ...fullWeek,
+          version: 'newest',
+          days: [
+            day('2026-12-27', null, [ANNA, 420, 900], [BEN, 840, 1440]),
+            ...fullWeek.days.slice(1),
+          ],
+        });
+      await saveAndGetRefused();
+      await press('Load saved schedule');
+      expect(
+        await screen.findByText('This is the saved schedule.'),
+      ).toBeVisible();
+      expect(listed()).toEqual([]);
+      expect(screen.queryByText(/Make your changes again/)).toBeNull();
+    });
+
+    it('SaveWeek_WithNothingChanged_LoadsWithoutAsking', async () => {
+      render(<SchedulePage />);
+      await screen.findByRole('table');
+      await press('Save week');
+      expect(
+        await screen.findByText(
+          `${SAVED_AGAIN} Load the saved schedule to see it.`,
+        ),
+      ).toBeVisible();
+      await press('Load saved schedule');
+      expect(await cell(newestShift)).toBeInTheDocument();
+      expect(confirm).not.toHaveBeenCalled();
+      expect(document.activeElement).toHaveTextContent(
+        'This is the saved schedule.',
+      );
+      expect(screen.queryByText(/Make your changes again/)).toBeNull();
+      await press('Dismiss');
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(screen.queryByText('This is the saved schedule.')).toBeNull();
+      expect(weekHeading()).toHaveFocus();
+    });
+
+    it('LoadSaved_WhenItFails_KeepsTheChangesOnThePage', async () => {
+      await saveAndGetRefused();
+      api.get.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await press('Load saved schedule');
+      expect(
+        await screen.findByText(/^The saved schedule could not be loaded\./),
+      ).toBeVisible();
+      expect(
+        await cell('Ben, Sun 27 Dec, 2:00 PM to 12:00 AM'),
+      ).toBeInTheDocument();
+      expect(listed()).toEqual([benToMidnight]);
+
+      await press('Load saved schedule');
+      expect(await cell(newestShift)).toBeInTheDocument();
+    });
+
+    it('SaveAndCopy_WhenRefused_OnlyOffersTheSavedSchedule', async () => {
+      const writeText = mockClipboard();
+      render(<SchedulePage />);
+      await moveBenToMidnight();
+      await press('Copy week');
+      await press('Save and copy');
+      const window = await screen.findByRole('dialog', {
+        name: 'Schedule not saved',
+      });
+      expect(within(window).getByRole('alert')).toHaveTextContent(SAVED_AGAIN);
+      expect(within(window).getByRole('listitem')).toHaveTextContent(
+        benToMidnight,
+      );
+      expect(
+        within(window).queryByRole('button', { name: 'Save and copy' }),
+      ).not.toBeInTheDocument();
+
+      await press('Load saved schedule');
+      expect(await cell(newestShift)).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(document.activeElement).toHaveTextContent(
+        /^This is the saved schedule\./,
+      );
+      expect(writeText).not.toHaveBeenCalled();
+    });
+
+    it('SaveWeek_AfterTakingAShiftOut_NamesTheRemovedShift', async () => {
+      render(<SchedulePage />);
+      await openShift('Anna, Sun 27 Dec, 7:00 AM to 3:00 PM');
+      await press('Set day off');
+      await press('Save week');
+      expect(api.save.mock.lastCall![1]).toMatchObject({
+        removedShifts: [{ date: '2026-12-27', staffMemberId: ANNA }],
+      });
+    });
+
+    it('SaveWeek_WhenEditedMeanwhile_SavesTheEditOnTheNewVersion', async () => {
+      let finish!: (week: ScheduleWeekView) => void;
+      api.save.mockReturnValueOnce(
+        new Promise<ScheduleWeekView>((resolve) => (finish = resolve)),
+      );
+      render(<SchedulePage />);
+      await screen.findByRole('table');
+      await press('Save week');
+      await moveBenToMidnight();
+      // The answer can hold a shift that this page never had.
+      const cora = {
+        staffMemberId: 'left',
+        displayName: 'Cora',
+        isActive: false,
+        startMinute: 480,
+        endMinute: 960,
+      };
+      await act(async () =>
+        finish({
+          ...fullWeek,
+          version: 'first save',
+          days: fullWeek.days.map((item) => ({
+            ...item,
+            shifts: [...item.shifts, cora],
+          })),
+        }),
+      );
+      await press('Save week');
+      expect(api.save.mock.lastCall![1]).toMatchObject({
+        version: 'first save',
+      });
+      expect(api.save.mock.lastCall![1]).not.toHaveProperty('removedShifts');
+    });
+  });
 
   it('SaveWeek_WhenEditedMeanwhile_KeepsTheNewerEdit', async () => {
     let finish!: (week: ScheduleWeekView) => void;
@@ -885,6 +1223,95 @@ describe('SchedulePage', () => {
         .getAllByRole('button', { name: /nobody is on duty/ })
         .map((button) => [button.ariaLabel, button.textContent]),
     ).toEqual([['Wed 30 Dec, nobody is on duty', 'Wed30None']]);
+  });
+
+  it('EditWeek_WithPersonWhoLeft_ShowsTheirPastShiftsAndSendsThemBack', async () => {
+    const [sunday, monday, ...rest] = fullWeek.days;
+    const cora = {
+      staffMemberId: 'left',
+      displayName: 'Cora',
+      isActive: false,
+      startMinute: 480,
+      endMinute: 960,
+    };
+    api.get.mockResolvedValue({
+      ...fullWeek,
+      days: [{ ...sunday!, shifts: [...sunday!.shifts, cora] }, monday!, ...rest],
+    });
+    replyWithSavedWeek();
+    render(<SchedulePage />);
+
+    const row = await screen.findByRole('row', { name: /^Cora Inactive/ });
+    expect(
+      within(row)
+        .getAllByRole('cell')
+        .map((item) => item.textContent),
+    ).toEqual(['8:00 AM to 4:00 PM', ...Array(6).fill('Off')]);
+    expect(within(row).queryByRole('button')).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/ Rows marked Inactive cannot be changed\.$/),
+    ).toBeInTheDocument();
+
+    await openShift('Anna, Mon 28 Dec, 8:00 AM to 4:00 PM');
+    await press('Set day off');
+    await openShift('Ben, Tue 29 Dec, 11:00 AM to 6:00 PM');
+    expect(
+      within(screen.getByLabelText('Give this shift to')).getAllByRole(
+        'option',
+      ),
+    ).toHaveLength(1);
+    await press('Set day off');
+    await openShift('Anna, Tue 29 Dec, 8:00 AM to 4:00 PM');
+    expect(
+      within(screen.getByLabelText('Give this shift to'))
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Anna', 'Ben (off this day)']);
+    await press('Cancel');
+
+    expect(await savedDay(0)).toEqual([
+      'Anna 420-900',
+      'Ben 840-1320',
+      'Cora 480-960',
+    ]);
+  });
+
+  it('EditToday_ForPersonWhoLeft_CanOnlyChangeThatShift', async () => {
+    const today = shopDate();
+    const cora = {
+      staffMemberId: 'left',
+      displayName: 'Cora',
+      isActive: false,
+      startMinute: 480,
+      endMinute: 960,
+    };
+    const worked = day('2026-01-01', null, [ANNA, 420, 900]);
+    api.get.mockResolvedValue({
+      ...fullWeek,
+      version: 'opened',
+      days: [
+        { ...worked, shifts: [...worked.shifts, cora] },
+        { ...day(today, null, [ANNA, 420, 900]), shifts: [cora] },
+      ],
+    });
+    replyWithSavedWeek();
+    render(<SchedulePage />);
+
+    const row = await screen.findByRole('row', { name: /^Cora Inactive/ });
+    expect(
+      screen.getByText(
+        /Rows marked Inactive cannot be changed, except today’s shift\.$/,
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole('button'));
+    await press('Set day off');
+    expect(within(row).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2 })).toHaveFocus();
+    await press('Save week');
+    expect(api.save.mock.lastCall![1]).toMatchObject({
+      removedShifts: [{ date: today, staffMemberId: 'left' }],
+    });
+    expect(await screen.findByText('Schedule saved.')).toBeVisible();
   });
 
   it('OpenWeek_WithNoActiveStaff_PointsToTheStaffPage', async () => {

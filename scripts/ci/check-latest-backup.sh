@@ -3,7 +3,7 @@
 # .github/workflows/backup-check.yml.
 set -euo pipefail
 
-: "${BACKUPS_BUCKET:?Set the BACKUPS_BUCKET repository variable (backupsBucketName output)}"
+: "${BACKUPS_BUCKET:?Set the BACKUPS_BUCKET repository secret (backupsBucketName output)}"
 readonly MAX_AGE_HOURS=26
 
 # Keys carry a UTC timestamp, so the last key in name order is the newest.
