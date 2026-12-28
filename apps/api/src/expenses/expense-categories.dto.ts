@@ -10,10 +10,8 @@ import {
   IsString,
   IsUUID,
   Length,
-  Max,
   Min,
   NotContains,
-  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import type {
@@ -21,6 +19,7 @@ import type {
   ExpenseReadyAmount,
   UpdateExpenseCategoryInput,
 } from '@coffee-shop/shared';
+import { OptionalNotNull, StorableMoney } from '../request-fields';
 
 const trimmed = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
@@ -38,7 +37,7 @@ class ExpenseReadyAmountDto implements ExpenseReadyAmount {
 
   @IsInt()
   @Min(1)
-  @Max(2_147_483_647)
+  @StorableMoney('A ready amount')
   amountCents!: ExpenseReadyAmount['amountCents'];
 }
 
@@ -59,22 +58,19 @@ export class CreateExpenseCategoryDto implements CreateExpenseCategoryInput {
   readyAmounts!: ExpenseReadyAmountDto[];
 }
 
-/** Refuses null, which `IsOptional` would let through to the database. */
-const IfSent = () => ValidateIf((_, value) => value !== undefined);
-
 export class UpdateExpenseCategoryDto implements UpdateExpenseCategoryInput {
-  @IfSent()
+  @OptionalNotNull()
   @Transform(trimmed)
   @IsString()
   @Length(1, 40)
   @NotContains('\0')
   name?: string;
 
-  @IfSent()
+  @OptionalNotNull()
   @IsBoolean()
   isHidden?: boolean;
 
-  @IfSent()
+  @OptionalNotNull()
   @IsArray()
   @ArrayMaxSize(6)
   @ValidateNested({ each: true })

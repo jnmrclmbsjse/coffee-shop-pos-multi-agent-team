@@ -40,6 +40,8 @@ describeWithDatabase('Values that the database cannot keep', () => {
   const entryId = randomUUID();
   const ledgerId = randomUUID();
   const rentLedgerId = randomUUID();
+  const stockCategoryId = randomUUID();
+  const stockItemId = randomUUID();
   const cookies: Record<string, string> = {};
   let app: NestExpressApplication;
   let prisma: PrismaService;
@@ -110,6 +112,22 @@ describeWithDatabase('Values that the database cannot keep', () => {
               sortWeight: 2,
             },
           ],
+        },
+      },
+    });
+    await prisma.stockCategory.create({
+      data: {
+        id: stockCategoryId,
+        name: `Limits ${tag}`,
+        sortWeight: 999,
+        items: {
+          create: {
+            id: stockItemId,
+            sku: stockItemId,
+            name: 'Straws',
+            unit: 'pcs',
+            countMethod: 'QUANTITY',
+          },
         },
       },
     });
@@ -190,6 +208,13 @@ describeWithDatabase('Values that the database cannot keep', () => {
     });
     await prisma.product.deleteMany({ where: { categoryId } });
     await prisma.category.deleteMany({ where: { id: categoryId } });
+    await prisma.parLevel.deleteMany({
+      where: { inventoryItemId: stockItemId },
+    });
+    await prisma.inventoryItem.deleteMany({ where: { id: stockItemId } });
+    await prisma.stockCategory.deleteMany({
+      where: { name: { contains: tag } },
+    });
     await prisma.cashierSelection.deleteMany({
       where: { selectedByUserId: userIds.till },
     });
@@ -235,6 +260,11 @@ describeWithDatabase('Values that the database cannot keep', () => {
     const customField = ['PATCH', `/staff/custom-fields/${fieldId}`] as const;
     const entry = ['PATCH', `/compensation/entries/${entryId}`] as const;
     const rate = ['PUT', `/journal/ledgers/${rentLedgerId}/rate`] as const;
+    const stockCategory = [
+      'PATCH',
+      `/inventory/categories/${stockCategoryId}`,
+    ] as const;
+    const stockItem = ['PATCH', `/inventory/items/${stockItemId}`] as const;
     it.each<[string, string, readonly [string, string], Body]>([
       ['a category', 'name', category, {}],
       ['a category', 'sortWeight', category, {}],
@@ -258,6 +288,16 @@ describeWithDatabase('Values that the database cannot keep', () => {
         { salaryCents: 200, commissionCents: 200 },
       ],
       ['a rent rate', 'rentPercentBasisPoints', rate, {}],
+      ['a stock category', 'name', stockCategory, {}],
+      ['a stock category', 'sortWeight', stockCategory, {}],
+      ['a stock category', 'active', stockCategory, {}],
+      ['a stock item', 'categoryId', stockItem, {}],
+      ['a stock item', 'name', stockItem, {}],
+      ['a stock item', 'unit', stockItem, {}],
+      ['a stock item', 'countMethod', stockItem, {}],
+      ['a stock item', 'critical', stockItem, {}],
+      ['a stock item', 'reconciled', stockItem, {}],
+      ['a stock item', 'active', stockItem, {}],
     ])('%s: %s', async (_name, field, [method, path], rest) => {
       expect(await send(method, path, { ...rest, [field]: null })).toEqual(
         refuses(field),
@@ -378,6 +418,42 @@ describeWithDatabase('Values that the database cannot keep', () => {
         productPath,
         { packagingServings: 1_001 },
       ],
+      ...(
+        [
+          ['name', TOO_LONG],
+          ['sortWeight', TOO_LARGE],
+          ['sortWeight', TOO_SMALL],
+        ] as const
+      ).flatMap(([field, value]): [string, string, string, string, unknown][] =>
+        (
+          [
+            ['a new stock category', 'POST', '/inventory/categories'],
+            [
+              'a stock category',
+              'PATCH',
+              `/inventory/categories/${stockCategoryId}`,
+            ],
+          ] as const
+        ).map(([name, method, path]) => [
+          `${name}: ${field} ${String(value).slice(0, 12)}`,
+          field,
+          method,
+          path,
+          {
+            ...(method === 'POST'
+              ? { name: `More ${tag}`, sortWeight: 1, active: true }
+              : {}),
+            [field]: value,
+          },
+        ]),
+      ),
+      [
+        'the order of stock categories',
+        'items.0.sortWeight',
+        'PUT',
+        '/inventory/categories/reorder',
+        { items: [{ id: stockCategoryId, sortWeight: TOO_LARGE }] },
+      ],
       [
         'the order of sizes',
         'items.0.sortWeight',
@@ -458,6 +534,26 @@ describeWithDatabase('Values that the database cannot keep', () => {
         status: 201,
         body: { variants: [{ name, priceCents }] },
       });
+    });
+
+    it.each([
+      ['parQty', 'The par quantity'],
+      ['lowThreshold', 'The low threshold'],
+      ['urgentThreshold', 'The urgent threshold'],
+    ])('takes 1,000,000 for %s and refuses more', async (field, label) => {
+      const path = `/inventory/items/${stockItemId}/par-levels/NORMAL`;
+      const most = {
+        parQty: 1_000_000,
+        lowThreshold: 1_000_000,
+        urgentThreshold: 1_000_000,
+      };
+      expect((await send('PUT', path, most)).status).toBe(200);
+      for (const value of [1_000_001, TOO_LARGE]) {
+        expect(await send('PUT', path, { ...most, [field]: value })).toMatchObject({
+          status: 400,
+          body: { message: [`${label} can be at most 1,000,000.`] },
+        });
+      }
     });
 
     it('makes a payslip that ends on the last date there is', async () => {
@@ -544,19 +640,19 @@ describeWithDatabase('Values that the database cannot keep', () => {
     );
 
     it('refuses a payment that would not fit in the sales of a day', async () => {
-      const { path } = await newOrder(dearestSizeId, 500);
+      const { path } = await newOrder(dearestSizeId, 50);
       const body = { payments: cash(1_000_000_000) };
       expect(await send('POST', `${path}/complete`, body, 'till')).toEqual(
         refuses('payments.0.amountCents'),
       );
     });
 
-    it('still fits a line of 1,000 of the dearest size, added in two times', async () => {
-      const { path } = await newOrder(dearestSizeId, 500);
-      const line = { productVariantId: dearestSizeId, quantity: 500 };
+    it('still fits a line of 500, added in two times', async () => {
+      const { path } = await newOrder(sizeId, 250);
+      const line = { productVariantId: sizeId, quantity: 250 };
       expect(await send('POST', `${path}/lines`, line, 'till')).toMatchObject({
         status: 201,
-        body: { totalCents: 2_000_000_000 },
+        body: { totalCents: 50_000, lines: [{ quantity: 500 }] },
       });
     });
 

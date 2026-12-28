@@ -20,7 +20,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { newestCountedLines } from './newest-counted-lines';
-import { linePieces, savedLineSelect } from './saved-count-line';
+import { linePieces, savedLineSelect, storablePieces } from './saved-count-line';
 import {
   effectiveMovements,
   latestStockCountCorrection,
@@ -81,18 +81,22 @@ function expectedPieces(
   startingQty: number | null,
   { deliveriesQty, wastageQty, soldQty }: StockChanges,
 ): number | null {
-  return stockPieces(
-    expectedStockParts({
-      startingParts: pieceParts(startingQty),
-      newStockParts: toStockParts(deliveriesQty),
-      wastageParts: toStockParts(wastageQty),
-      usedParts: toStockParts(soldQty),
-    }),
+  return storablePieces(
+    stockPieces(
+      expectedStockParts({
+        startingParts: pieceParts(startingQty),
+        newStockParts: toStockParts(deliveriesQty),
+        wastageParts: toStockParts(wastageQty),
+        usedParts: toStockParts(soldQty),
+      }),
+    ),
   );
 }
 
 const gapInPieces = (actualQty: number | null, expectedQty: number | null) =>
-  stockPieces(stockGapParts(pieceParts(actualQty), pieceParts(expectedQty)));
+  storablePieces(
+    stockPieces(stockGapParts(pieceParts(actualQty), pieceParts(expectedQty))),
+  );
 
 /**
  * Compares what should be left of each cup and lid with what was counted

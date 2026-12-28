@@ -207,7 +207,10 @@ describe('trading day DTOs', () => {
     [{ ...validMovement, amountCents: 0 }, 'amountCents'],
     [{ ...validMovement, amountCents: -1 }, 'amountCents'],
     [{ ...validMovement, amountCents: 1.5 }, 'amountCents'],
-    [{ ...validMovement, amountCents: 2_147_483_648 }, 'amountCents'],
+    [
+      { ...validMovement, amountCents: 2_147_483_648 },
+      'The amount can be at most ₱1,000,000.00.',
+    ],
     [{ ...validMovement, description: undefined }, 'description'],
     [{ ...validMovement, description: '   ' }, 'description'],
     [

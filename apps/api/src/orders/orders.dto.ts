@@ -18,12 +18,12 @@ import {
   PaymentMethod,
   ServiceType,
 } from '@prisma/client';
-import { MAX_ORDER_PAYMENT_CENTS } from '@coffee-shop/shared';
+import {
+  MAX_LINE_QUANTITY,
+  MAX_ORDER_PAYMENT_CENTS,
+} from '@coffee-shop/shared';
 import { OptionalRequestId } from '../client-requests/request-id.decorator';
 import { AtMost, OptionalNotNull } from '../request-fields';
-
-// Two full lines of the dearest item still fit in the order total.
-const MAX_LINE_QUANTITY = 500;
 
 const nullableTrimmedString = ({ value }: { value: unknown }): unknown => {
   if (typeof value !== 'string') return value;

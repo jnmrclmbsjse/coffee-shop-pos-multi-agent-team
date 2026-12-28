@@ -841,6 +841,8 @@ describe('TradingDayService', () => {
         tradingDayId: day.id,
         tradingDay: { status: TradingDayStatus.OPEN },
         amendedBy: null,
+        kind: CashMovementKind.EXPENSE,
+        amountCents: 250,
       });
     prisma.staffMember.findFirst.mockResolvedValue(closer);
     prisma.cashMovement.create.mockImplementation(

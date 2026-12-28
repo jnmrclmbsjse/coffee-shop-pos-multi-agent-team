@@ -5,11 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
-  addMoney,
   BUSINESS_DATE_OUT_OF_RANGE,
   calculateCashReconciliation,
   cents,
   CloseRefusal,
+  largestCorrection,
   DayType as SharedDayType,
   CashMovementKind as SharedCashMovementKind,
   CashMovementPurpose,
@@ -30,7 +30,6 @@ import {
   CashMovementKind,
   DayType,
   Prisma,
-  SaleKind,
   StockCountPhase,
   TradingDayStatus,
 } from '@prisma/client';
@@ -44,11 +43,18 @@ import { resolveExpenseDetails } from '../expenses/expense-details';
 import { saveOnce } from '../inventory/stock-save-replay';
 import { unpaidOrderWhere } from '../orders/unpaid-orders';
 import { PrismaService } from '../prisma/prisma.service';
+import { requireMoneyAtMost } from '../request-fields';
 import {
   dayClosingInclude,
   toDateOnly,
   toStaffDayClosing,
 } from './day-closing.mapper';
+import {
+  movementChange,
+  readDayCash,
+  requireClosable,
+  requireRoomInDay,
+} from './day-cash';
 import {
   assertPurposeFitsKind,
   isSwap,
@@ -461,14 +467,22 @@ export class TradingDayService {
             'recordedByStaffMemberId must reference an active staff member',
           );
         }
+        const kind = input.kind as CashMovementKind;
+        const { amountCents } = input;
+        requireMoneyAtMost('The amount', amountCents);
+        await requireRoomInDay(
+          transaction,
+          day.id,
+          movementChange({ kind, amountCents }),
+        );
 
         return transaction.cashMovement.create({
           data: {
             id: input.clientGeneratedId,
             tradingDayId: day.id,
-            kind: input.kind as CashMovementKind,
+            kind,
             purpose: input.purpose ?? CashMovementPurpose.ORDINARY,
-            amountCents: input.amountCents,
+            amountCents,
             description: input.description?.trim() ?? '',
             ...(await resolveExpenseDetails(transaction, input, null)),
             recordedByStaffMemberId: recorder?.id ?? null,
@@ -505,6 +519,7 @@ export class TradingDayService {
                 tradingDay: { select: { status: true } },
                 amendedBy: { select: { id: true } },
                 kind: true,
+                amountCents: true,
                 purpose: true,
                 expenseCategoryId: true,
                 expenseCategoryNameSnapshot: true,
@@ -544,15 +559,27 @@ export class TradingDayService {
               'recordedByStaffMemberId must reference an active staff member',
             );
           }
+          const kind = input.kind as CashMovementKind;
+          const { amountCents } = input;
+          requireMoneyAtMost(
+            'The amount',
+            amountCents,
+            largestCorrection(lockedTarget.amountCents),
+          );
+          await requireRoomInDay(
+            transaction,
+            lockedTarget.tradingDayId,
+            movementChange({ kind, amountCents }, lockedTarget),
+          );
 
           return transaction.cashMovement.create({
             data: {
               id: input.clientGeneratedId,
               tradingDayId: lockedTarget.tradingDayId,
               amendsCashMovementId: targetId,
-              kind: input.kind as CashMovementKind,
+              kind,
               purpose: purposeOfCorrection(input, lockedTarget),
-              amountCents: input.amountCents,
+              amountCents,
               description: input.description?.trim() ?? '',
               ...(await resolveExpenseDetails(
                 transaction,
@@ -591,6 +618,7 @@ export class TradingDayService {
       include: dayClosingInclude,
     });
     if (replay !== null) return toStaffDayClosing(replay);
+    requireMoneyAtMost('The cash counted', input.actualCashCents);
 
     const initiallyOpenDay = await this.findCurrentOpenDay();
     if (initiallyOpenDay === null) {
@@ -695,6 +723,7 @@ export class TradingDayService {
           expectedCashCents: cash.expectedCashCents,
         });
       }
+      requireClosable(cash);
       const closedAt = new Date();
       const transition = await transaction.tradingDay.updateMany({
         where: {
@@ -835,75 +864,10 @@ export class TradingDayService {
     status: 'OPEN' | 'CLOSED',
     countedCents: number | null,
   ): Promise<CashReconciliation> {
-    const [payments, sales, movements, reopenings] = await Promise.all([
-      client.salePayment.findMany({
-        where: { sale: { tradingDayId: day.id } },
-        select: { method: true, amountCents: true },
-      }),
-      client.sale.findMany({
-        where: { tradingDayId: day.id },
-        select: {
-          cashTipCents: true,
-          changeOwedCents: true,
-          changeSettledAt: true,
-          corrections: {
-            where: { kind: SaleKind.VOID, tradingDayId: day.id },
-            select: { id: true },
-          },
-        },
-      }),
-      client.cashMovement.findMany({
-        where: {
-          tradingDayId: day.id,
-          amendedBy: { is: null },
-        },
-        select: { kind: true, amountCents: true },
-      }),
-      client.dayReopening.findMany({
-        where: { tradingDayId: day.id },
-        select: {
-          reopenedAt: true,
-          dayClosing: { select: { closedAt: true } },
-        },
-      }),
-    ]);
-
-    // While this day was closed, its owed change was paid from the drawer of
-    // another day, which recorded it as cash out. This day still held it.
-    const paidWhileClosed = (settledAt: Date) =>
-      reopenings.some(
-        ({ dayClosing, reopenedAt }) =>
-          settledAt > dayClosing.closedAt && settledAt < reopenedAt,
-      );
-
-    const movementTotal = (kind: CashMovementKind) =>
-      addMoney(
-        ...movements
-          .filter((movement) => movement.kind === kind)
-          .map((movement) => cents(movement.amountCents)),
-      );
-
     return calculateCashReconciliation({
+      ...(await readDayCash(client, day.id)),
       status,
       openingFloatCents: cents(day.openingFloatCents),
-      payments: payments.map((payment) => ({
-        method: payment.method,
-        amountCents: cents(payment.amountCents),
-      })),
-      cashTipCents: sales.map((sale) => cents(sale.cashTipCents)),
-      cashInCents: movementTotal(CashMovementKind.CASH_IN),
-      cashOutCents: movementTotal(CashMovementKind.CASH_OUT),
-      cashExpensesCents: movementTotal(CashMovementKind.EXPENSE),
-      outstandingChangeCents: addMoney(
-        ...sales
-          .filter(
-            (sale) =>
-              sale.changeSettledAt === null
-                ? sale.corrections.length === 0
-                : paidWhileClosed(sale.changeSettledAt),
-          )
-          .map((sale) => cents(sale.changeOwedCents)),
-      ),
       latestCountedCents:
         countedCents === null ? null : cents(countedCents),
     });
@@ -1006,12 +970,9 @@ export class TradingDayService {
     }
     if (
       !Number.isSafeInteger(input.amountCents) ||
-      input.amountCents < 1 ||
-      input.amountCents > 2_147_483_647
+      input.amountCents < 1
     ) {
-      throw new BadRequestException(
-        'amountCents must be a positive integer no greater than 2147483647',
-      );
+      throw new BadRequestException('amountCents must be a positive integer');
     }
     assertPurposeFitsKind(input);
     const isExpense = input.kind === SharedCashMovementKind.EXPENSE;

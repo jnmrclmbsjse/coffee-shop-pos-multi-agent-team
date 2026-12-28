@@ -17,6 +17,7 @@ import {
   saveRequestOnce,
 } from '../client-requests/client-requests';
 import { PrismaService } from '../prisma/prisma.service';
+import { requireMoneyAtMost } from '../request-fields';
 
 const withAmounts = {
   readyAmounts: { orderBy: { sortWeight: 'asc' } },
@@ -75,6 +76,7 @@ export class ExpenseCategoriesService {
       (remember) =>
         this.refusingUsedNames(() =>
           this.prisma.$transaction(async (transaction) => {
+            requireReadyAmounts(readyAmounts);
             const { _max } = await transaction.expenseCategory.aggregate({
               _max: { sortWeight: true },
             });
@@ -97,6 +99,7 @@ export class ExpenseCategoriesService {
     id: string,
     input: UpdateExpenseCategoryInput,
   ): Promise<ManagedExpenseCategory> {
+    requireReadyAmounts(input.readyAmounts ?? []);
     return this.refusingUsedNames(() =>
       this.prisma.$transaction(async (transaction) => {
         // Locks the row, so two saves cannot mix their ready amounts. Prisma
@@ -176,6 +179,12 @@ export class ExpenseCategoriesService {
       }
       throw error;
     }
+  }
+}
+
+function requireReadyAmounts(readyAmounts: ExpenseReadyAmount[]): void {
+  for (const { amountCents } of readyAmounts) {
+    requireMoneyAtMost('A ready amount', amountCents);
   }
 }
 
