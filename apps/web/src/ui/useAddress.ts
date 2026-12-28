@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useLayoutEffect, useRef } from 'react';
+import {
+  useLocation,
+  useNavigationType,
+  useSearchParams,
+} from 'react-router-dom';
+
+/** Counts the changes of every page, so a number is never used twice. */
+let lastChange = 0;
 
 /**
  * The page's settings in the address. `update` changes only the names it is
@@ -10,13 +17,23 @@ import { useSearchParams } from 'react-router-dom';
  * each from the render-time copy would drop the first. The function form of
  * setSearchParams also hands back the render-time value. Call this once per
  * page, so every change goes through the same copy.
+ *
+ * The router can show an address after a newer change was made. Each change
+ * therefore carries a number, and an older one of our own does not replace the
+ * latest copy. Any other address does: a link, Back or Forward.
  */
 export function useAddress() {
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const isBackOrForward = useNavigationType() === 'POP';
   const latest = useRef(params);
-  useEffect(() => {
-    latest.current = params;
-  }, [params]);
+  // A layout effect, so no change can come between the drawing and this copy.
+  useLayoutEffect(() => {
+    // Back can return to an entry that still has its old number.
+    const change = isBackOrForward ? undefined : location.state?.addressChange;
+    if (change === undefined || change === lastChange) latest.current = params;
+    // `location` is new for every address shown, also when the text is the same.
+  }, [location]);
 
   const setParamsRef = useRef(setParams);
   setParamsRef.current = setParams;
@@ -29,7 +46,11 @@ export function useAddress() {
         else next.set(name, String(value));
       }
       latest.current = next;
-      setParamsRef.current(next, { replace: true });
+      lastChange += 1;
+      setParamsRef.current(next, {
+        replace: true,
+        state: { addressChange: lastChange },
+      });
     },
     [],
   );

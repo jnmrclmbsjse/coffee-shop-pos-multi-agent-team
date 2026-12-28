@@ -12,10 +12,12 @@ import {
 } from './components';
 import { downloadReportCsv, getAllTimeProductSales, getReport } from './api';
 import { DateRangeLabel, ReportFailure, ReportRange } from './ReportRange';
+import { useAddress } from '../ui/useAddress';
 import { useReportRange } from './useReportRange';
 
 export function ReportsPage() {
   const { report, loading, error, retry, ...range } = useReportRange(
+    useAddress(),
     getReport,
     'Report data could not be loaded.',
   );

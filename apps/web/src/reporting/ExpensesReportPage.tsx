@@ -8,6 +8,7 @@ import { Panel } from '../ui/Panel';
 import { getExpenseReport } from './api';
 import { Metric, ReportTypeNavigation, StatusBadge } from './components';
 import { DateRangeLabel, ReportFailure, ReportRange } from './ReportRange';
+import { useAddress } from '../ui/useAddress';
 import { useReportRange } from './useReportRange';
 
 function categoryLabel(category: string | null): string {
@@ -16,6 +17,7 @@ function categoryLabel(category: string | null): string {
 
 export function ExpensesReportPage() {
   const { report, loading, error, retry, ...range } = useReportRange(
+    useAddress(),
     getExpenseReport,
     'Expense data could not be loaded.',
   );

@@ -17,12 +17,13 @@ export function useArrivalNotice(): string {
   const sent = (location.state as ArrivalState | null)?.arrivalNotice ?? '';
   const [notice] = useState(sent);
 
-  // The browser keeps this state, so a refresh would say it again.
+  // The browser keeps this state, so a refresh would say it again. The number
+  // tells `useAddress` that this is no newer address than a quick first choice.
   useEffect(() => {
     if (sent) {
       navigate(
         { pathname: location.pathname, search: location.search },
-        { replace: true, state: null },
+        { replace: true, state: { addressChange: 0 } },
       );
     }
   }, [sent, location.pathname, location.search, navigate]);

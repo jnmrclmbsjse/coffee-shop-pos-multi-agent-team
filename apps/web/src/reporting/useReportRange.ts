@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { isDate } from '../ui/format';
-import { useAddress } from '../ui/useAddress';
+import type { useAddress } from '../ui/useAddress';
 import { rangeError, reportingDefaultRange } from './format';
 
 /** Long enough to type a year without asking for each digit's report. */
@@ -9,13 +9,14 @@ const TYPING_PAUSE_MS = 300;
 /**
  * A report that follows its two dates. It loads when both are valid, and a
  * slow reply for dates that are no longer on screen is ignored. `?from=` and
- * `?to=` hold the dates, so a link and a reload open the same report.
+ * `?to=` hold the dates, so a link and a reload open the same report. The page
+ * passes its own address, because a second copy could drop a quick choice.
  */
 export function useReportRange<Report>(
+  [params, update]: ReturnType<typeof useAddress>,
   load: (from: string, to: string) => Promise<Report>,
   failure: string,
 ) {
-  const [params, update] = useAddress();
   const [range, setRange] = useState(() => {
     const from = params.get('from');
     const to = params.get('to');
