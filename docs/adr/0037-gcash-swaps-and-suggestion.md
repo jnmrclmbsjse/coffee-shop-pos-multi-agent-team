@@ -90,6 +90,9 @@ For a closed day:
 - After a save without an answer, the page says that it could not confirm it, and
   loads the list again. A saved day is no longer in the list. The window for one
   new deposit does the same.
+- The reminder sends the owner to the window for a withdrawal. A second try in that
+  window sends the same id, so the withdrawal is recorded once. If the values
+  changed since, the API refuses it, and the page says that the first try was saved.
 
 ## Release order
 

@@ -36,7 +36,13 @@ import { WithdrawalsToDo, useWithdrawalsToDo } from '../gcash/WithdrawalsToDo';
 import { BulkAddPanel } from './BulkAddPanel';
 import { SuggestionSettingsDialog } from './SuggestionSettingsDialog';
 import { trapDialogFocus } from '../ui/Dialog';
-import { amountForInput, currencyToCents } from './domain';
+import { useSaveId } from '../inventory/saving';
+import {
+  amountForInput,
+  currencyToCents,
+  entryProblem,
+  refusalOf,
+} from './domain';
 
 type EntryKind = 'deposit' | 'withdrawal';
 type Section = 'activity' | 'bulk';
@@ -89,9 +95,6 @@ const EMPTY_LEDGER_DRAFT: LedgerDraft = {
   startDate: '',
   startingBalance: '',
 };
-
-const UNCONFIRMED_DEPOSIT =
-  'We could not confirm that this deposit was saved. Check the list before you save again.';
 
 function apiMessage(error: unknown, fallback: string): string {
   return error instanceof JournalApiError
@@ -165,8 +168,10 @@ export function JournalPage() {
   const [ledgerDraft, setLedgerDraft] = useState<LedgerDraft | null>(null);
   const [ledgerErrors, setLedgerErrors] = useState<LedgerErrors>({});
   const [entryDraft, setEntryDraft] = useState<EntryDraft | null>(null);
+  const withdrawalSaveId = useSaveId();
   const [entryErrors, setEntryErrors] = useState<EntryErrors>({});
   const [modalError, setModalError] = useState('');
+  const [entryErrorTitle, setEntryErrorTitle] = useState('');
   const [conflict, setConflict] = useState('');
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
@@ -372,7 +377,8 @@ export function JournalPage() {
     if (!entryDraft) return;
     setEntryErrors((current) => ({ ...current, date: undefined }));
     setConflict('');
-    setModalError('');
+    // An earlier try of this withdrawal can still be saved, so that stays said.
+    if (withdrawalSaveId.pending() === null) setModalError('');
     if (entryDraft.kind !== 'deposit' || entryDraft.amountSource === 'manual') {
       setEntryDraft({ ...entryDraft, date });
       return;
@@ -441,6 +447,7 @@ export function JournalPage() {
 
   function closeEntryEditor() {
     if (saving) return;
+    withdrawalSaveId.renew();
     setEntryDraft(null);
     setEntryErrors({});
     setModalError('');
@@ -637,6 +644,7 @@ export function JournalPage() {
       entryDraft.kind === 'deposit' ? 'Deposit amount' : 'Withdrawal amount',
       { allowZero: entryDraft.kind === 'deposit' },
     ).cents!;
+    const isRetry = withdrawalSaveId.pending() !== null;
     setSaving(true);
     setModalError('');
     setConflict('');
@@ -657,7 +665,13 @@ export function JournalPage() {
           note: entryDraft.note.trim() || null,
         };
         if (entryDraft.id) await updateJournalWithdrawal(entryDraft.id, input);
-        else await createJournalWithdrawal(detail.id, input);
+        else {
+          await createJournalWithdrawal(detail.id, {
+            clientGeneratedId: withdrawalSaveId.current(),
+            ...input,
+          });
+          withdrawalSaveId.renew();
+        }
       }
       const action = entryDraft.id ? 'updated' : 'recorded';
       const label = entryDraft.kind === 'deposit' ? 'Deposit' : 'Withdrawal';
@@ -671,37 +685,30 @@ export function JournalPage() {
       await refreshSelectedLedger();
       if (!isShortDeposit) returnFocus();
     } catch (error) {
-      if (
-        entryDraft.kind === 'deposit' &&
-        error instanceof JournalApiError &&
-        error.status === 409
-      ) {
+      const refusal = refusalOf(error);
+      if (entryDraft.kind === 'deposit' && refusal?.status === 409) {
         setConflict(
           `${detail.name} already has a deposit for ${formatBusinessDate(entryDraft.date)}. The existing deposit was not changed.`,
         );
-      } else if (
-        error instanceof JournalApiError &&
-        error.status === 400 &&
-        error.field === 'businessDate'
-      ) {
+      } else if (refusal?.status === 400 && refusal.field === 'businessDate') {
         setEntryErrors({
           date: 'Choose a closed business day on or after the ledger start date.',
         });
-      } else if (
-        entryDraft.kind === 'deposit' &&
-        !entryDraft.id &&
-        !(error instanceof JournalApiError && error.status < 500)
-      ) {
-        setModalError(UNCONFIRMED_DEPOSIT);
-        if (depositSuggestion) todo.addUnconfirmed([depositSuggestion]);
-        void refreshSelectedLedger('This page could not be loaded again');
       } else {
-        setModalError(
-          apiMessage(
-            error,
-            `The ${entryDraft.kind} could not be saved. Try again.`,
-          ),
-        );
+        const problem = entryProblem(error, {
+          kind: entryDraft.kind,
+          isEdit: entryDraft.id !== undefined,
+          isRetry,
+        });
+        setEntryErrorTitle(problem.title);
+        setModalError(problem.text);
+        if (refusal && !isRetry) withdrawalSaveId.renew();
+        if (!refusal && depositSuggestion && !entryDraft.id) {
+          todo.addUnconfirmed([depositSuggestion]);
+        }
+      }
+      if (!refusal || refusal.status === 409) {
+        void refreshSelectedLedger('This page could not be loaded again');
       }
     } finally {
       setSaving(false);
@@ -990,7 +997,11 @@ export function JournalPage() {
                     days={missingDays}
                     loading={missingDaysLoading}
                     loadError={missingDaysError}
-                    onRefresh={refreshMissingDays}
+                    onRefresh={() =>
+                      void refreshSelectedLedger(
+                        'This page could not be loaded again',
+                      )
+                    }
                     onSaved={(savedCount, shortDays) => {
                       setNotice(
                         `${savedCount} ${savedCount === 1 ? 'deposit was' : 'deposits were'} recorded.`,
@@ -1311,8 +1322,8 @@ export function JournalPage() {
               <button className="catalog-button small" type="button" disabled={saving} onClick={closeEntryEditor}>Close</button>
             </header>
             <form noValidate onSubmit={saveEntry}>
-              {conflict && <Notice tone="danger" title="Deposit not saved"><p>{conflict}</p></Notice>}
-              {modalError && <Notice tone="danger" title={modalError === UNCONFIRMED_DEPOSIT ? 'Deposit not confirmed' : `${entryDraft.kind === 'deposit' ? 'Deposit' : 'Withdrawal'} not saved`}><p>{modalError}</p></Notice>}
+              {conflict && <Notice tone="danger" title="Nothing was saved this time"><p>{conflict}</p></Notice>}
+              {modalError && <Notice tone="danger" title={entryErrorTitle}><p>{modalError}</p></Notice>}
               <div className="inventory-modal-grid">
                 <div className="catalog-field">
                   <label htmlFor="journal-entry-date">{entryDraft.kind === 'deposit' ? 'Business day' : 'Withdrawal date'} <span aria-hidden="true">*</span></label>

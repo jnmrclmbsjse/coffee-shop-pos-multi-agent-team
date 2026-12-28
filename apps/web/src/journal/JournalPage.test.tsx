@@ -567,8 +567,158 @@ describe('JournalPage', () => {
     // An earlier try can have saved it, so no title may say otherwise.
     expect(screen.queryByText('Nothing was saved')).toBeNull();
     await waitFor(() => expect(api.listMissingDays).toHaveBeenCalledTimes(2));
+    // An earlier try may have saved the day: show its deposit and the balance.
+    expect(api.getLedger).toHaveBeenCalledTimes(2);
     // No row-by-row retry: one failed transaction means one failed request.
     expect(api.saveBulk).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a withdrawal whose answer is lost', () => {
+    const UNCONFIRMED =
+      'We could not confirm that this withdrawal was saved. You can save it again in this window: it will not be recorded twice. If you close the window, check the list before you record it again.';
+    const user = userEvent.setup();
+    const lost = new TypeError('Failed to fetch');
+    const refusal = new JournalApiError(400, ['The note is too long.']);
+    const savedDifferently = new JournalApiError(
+      409,
+      ['This entry was already saved, with different values.'],
+      undefined,
+      'ALREADY_SAVED_DIFFERENTLY',
+    );
+    const saveIds = () =>
+      api.createWithdrawal.mock.calls.map(
+        ([, input]) => input.clientGeneratedId as string,
+      );
+    const openWindow = async () => {
+      await user.click(
+        await screen.findByRole('button', { name: 'Record withdrawal' }),
+      );
+      const dialog = screen.getByRole('dialog', { name: 'Record withdrawal' });
+      await user.type(within(dialog).getByLabelText(/^Amount/), '200');
+      return dialog;
+    };
+    const save = async (dialog: HTMLElement) =>
+      user.click(
+        within(dialog).getByRole('button', { name: 'Save withdrawal' }),
+      );
+
+    it.each([
+      ['no answer', lost],
+      ['a gateway error', new JournalApiError(502, ['Bad gateway'])],
+    ])('is saved once when the owner tries again after %s', async (_name, error) => {
+      api.createWithdrawal.mockRejectedValueOnce(error).mockResolvedValue({});
+      renderPage();
+      let dialog = await openWindow();
+      await save(dialog);
+      expect(await within(dialog).findByText(UNCONFIRMED)).toBeVisible();
+      expect(within(dialog).getByText('Withdrawal not confirmed')).toBeVisible();
+      expect(within(dialog).queryByText('Withdrawal not saved')).toBeNull();
+      // It can be in the list by now.
+      await waitFor(() => expect(api.getLedger).toHaveBeenCalledTimes(2));
+
+      await save(dialog);
+      expect(
+        await screen.findByText('Withdrawal ₱200.00 was recorded.'),
+      ).toBeVisible();
+      dialog = await openWindow();
+      await save(dialog);
+      await waitFor(() => expect(saveIds()).toHaveLength(3));
+      const [first, second, next] = saveIds();
+      expect(first).toMatch(/^[0-9a-f-]{36}$/);
+      expect(second).toBe(first);
+      expect(next).toMatch(/^[0-9a-f-]{36}$/);
+      expect(next).not.toBe(first);
+    });
+
+    it('is not mixed up with the next one after its window is closed', async () => {
+      api.createWithdrawal.mockRejectedValue(lost);
+      renderPage();
+      let dialog = await openWindow();
+      await save(dialog);
+      await within(dialog).findByText(UNCONFIRMED);
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      dialog = await openWindow();
+      expect(within(dialog).queryByText(UNCONFIRMED)).toBeNull();
+      await save(dialog);
+      await within(dialog).findByText(UNCONFIRMED);
+      expect(new Set(saveIds()).size).toBe(2);
+    });
+
+    it('gets a new save after a clear refusal', async () => {
+      api.createWithdrawal.mockRejectedValue(refusal);
+      renderPage();
+      const dialog = await openWindow();
+      await save(dialog);
+      expect(await within(dialog).findByText('The note is too long.')).toBeVisible();
+      expect(within(dialog).getByText('Withdrawal not saved')).toBeVisible();
+      await save(dialog);
+      await waitFor(() => expect(saveIds()).toHaveLength(2));
+      expect(new Set(saveIds()).size).toBe(2);
+    });
+
+    it('stays the same save when the second try is refused', async () => {
+      api.createWithdrawal
+        .mockRejectedValueOnce(lost)
+        .mockRejectedValueOnce(refusal)
+        .mockResolvedValue({});
+      renderPage();
+      const dialog = await openWindow();
+      await save(dialog);
+      await within(dialog).findByText(UNCONFIRMED);
+      await save(dialog);
+      // The refusal is about the second try. The first can still be saved.
+      expect(
+        await within(dialog).findByText(`The note is too long. ${UNCONFIRMED}`),
+      ).toBeVisible();
+      expect(within(dialog).getByText('Withdrawal not confirmed')).toBeVisible();
+      await save(dialog);
+      await screen.findByText('Withdrawal ₱200.00 was recorded.');
+      expect(new Set(saveIds()).size).toBe(1);
+    });
+
+    it('says that the first try was saved when the values changed since', async () => {
+      api.createWithdrawal
+        .mockRejectedValueOnce(lost)
+        .mockRejectedValue(savedDifferently);
+      renderPage();
+      const dialog = await openWindow();
+      await save(dialog);
+      await within(dialog).findByText(UNCONFIRMED);
+      const amount = within(dialog).getByLabelText(/^Amount/);
+      await user.clear(amount);
+      await user.type(amount, '250');
+      await save(dialog);
+      expect(
+        await within(dialog).findByText('Your first try was saved'),
+      ).toBeVisible();
+      expect(
+        within(dialog).getByText(
+          'It has the values you entered then. Your later changes were not saved. Close this window and edit it in the list.',
+        ),
+      ).toBeVisible();
+      await waitFor(() => expect(api.getLedger).toHaveBeenCalledTimes(3));
+
+      // Another tap on Save must not record the changed values as a second one.
+      await save(dialog);
+      await waitFor(() => expect(saveIds()).toHaveLength(3));
+      expect(new Set(saveIds()).size).toBe(1);
+    });
+
+    it('does not say that a change of an entry failed', async () => {
+      api.updateWithdrawal.mockRejectedValue(lost);
+      renderPage();
+      await user.click(
+        await screen.findByRole('button', { name: /^Edit withdrawal from/ }),
+      );
+      const dialog = screen.getByRole('dialog', { name: 'Edit withdrawal' });
+      await save(dialog);
+      expect(
+        await within(dialog).findByText(
+          'We could not confirm that this change was saved. Close this window and check the list before you save again.',
+        ),
+      ).toBeVisible();
+      expect(within(dialog).getByText('Withdrawal not confirmed')).toBeVisible();
+    });
   });
 
   describe('a day on which more GCash went out than came in', () => {
@@ -690,6 +840,7 @@ describe('JournalPage', () => {
       await waitFor(() => expect(api.listMissingDays).toHaveBeenCalledTimes(2));
       expect(await screen.findByText('2 of 2 selected')).toBeVisible();
       expect(screen.queryByText(/Record a withdrawal of/)).toBeNull();
+      expect(api.getLedger).toHaveBeenCalledTimes(2);
     });
 
     it('shows the reminder only on its own ledger, and takes the focus once', async () => {
@@ -724,7 +875,7 @@ describe('JournalPage', () => {
       const dialog = screen.getByRole('dialog', { name: 'Record deposit' });
       expect(
         await within(dialog).findByText(
-          'We could not confirm that this deposit was saved. Check the list before you save again.',
+          'We could not confirm that this deposit was saved. Close this window and check the list before you save again.',
         ),
       ).toBeVisible();
       expect(dialog).not.toHaveTextContent(/not saved$|could not be saved/i);
@@ -736,6 +887,32 @@ describe('JournalPage', () => {
       await waitFor(() => expect(reminder).toHaveFocus());
       await new Promise((resolve) => requestAnimationFrame(resolve));
       expect(reminder).toHaveFocus();
+    });
+
+    it('reminds when a second try says that the day already has a deposit', async () => {
+      api.createDeposit
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockRejectedValueOnce(new JournalApiError(409, ['Already recorded']));
+      await open([LATER]);
+      await screen.findByText('Outstanding day');
+      await recordDeposit();
+      const dialog = screen.getByRole('dialog', { name: 'Record deposit' });
+      await within(dialog).findByText('Deposit not confirmed');
+      await waitFor(() => expect(api.listMissingDays).toHaveBeenCalledTimes(2));
+      expect(screen.queryByText(ONE)).toBeNull();
+
+      // The first try only arrived after the list was loaded.
+      api.listMissingDays.mockResolvedValue([]);
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Save deposit' }),
+      );
+      expect(
+        await within(dialog).findByText(/^Gcash already has a deposit for/),
+      ).toBeVisible();
+      // The first try did save it.
+      expect(within(dialog).queryByText('Deposit not saved')).toBeNull();
+      expect(await screen.findByText(ONE)).toBeVisible();
+      expect(api.getLedger).toHaveBeenCalledTimes(3);
     });
 
     it('says that a deposit was saved when the page cannot be loaded again', async () => {
