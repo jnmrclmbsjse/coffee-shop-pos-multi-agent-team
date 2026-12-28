@@ -8,7 +8,7 @@ import {
 } from 'react';
 import type { Order } from '@coffee-shop/shared';
 import { formatDay } from '../ui/format';
-import { listBusinessDays } from './api';
+import { refreshBusinessDays } from './api';
 
 const DAY_RETRY_MS = 10_000;
 
@@ -59,7 +59,7 @@ export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
     if (!needsDate) return;
     let active = true;
     let timer: number | undefined;
-    void listBusinessDays()
+    void refreshBusinessDays()
       .then(({ items }) => {
         if (!active) return;
         setBusinessDates(

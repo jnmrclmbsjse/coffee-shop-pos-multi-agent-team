@@ -41,7 +41,7 @@ const mocks = vi.hoisted(() => ({
   removeOrderLine: vi.fn(),
   completeOrder: vi.fn(),
   voidOrder: vi.fn(),
-  listBusinessDays: vi.fn(),
+  refreshBusinessDays: vi.fn(),
 }));
 
 vi.mock('../staff/StaffWorkspace', () => ({
@@ -81,7 +81,7 @@ vi.mock('./api', async () => {
     removeOrderLine: mocks.removeOrderLine,
     completeOrder: mocks.completeOrder,
     voidOrder: mocks.voidOrder,
-    listBusinessDays: mocks.listBusinessDays,
+    refreshBusinessDays: mocks.refreshBusinessDays,
   };
 });
 
@@ -294,7 +294,7 @@ beforeEach(() => {
   mocks.completeOrder.mockReset();
   mocks.voidOrder.mockReset();
   mocks.getOrder.mockReset();
-  mocks.listBusinessDays.mockResolvedValue({
+  mocks.refreshBusinessDays.mockResolvedValue({
     items: [
       { id: order().tradingDayId, businessDate: '2026-08-02', status: 'OPEN' },
       { id: 'next-day', businessDate: '2026-08-03', status: 'OPEN' },
@@ -1019,6 +1019,7 @@ describe('Take Order workspace', () => {
       // Still not known, so the next Cancel asks again.
       mocks.getOrder.mockResolvedValueOnce(completedOrder());
       await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(NO_REPLY);
       await cancel();
       expect(
         await screen.findByRole('dialog', { name: 'Order #12 completed' }),
@@ -1070,7 +1071,7 @@ describe('Take Order workspace', () => {
     it('MaybePaid_WhenTheDayIsNotKnownYet_AddsItOnceItIs', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
-        mocks.listBusinessDays.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        mocks.refreshBusinessDays.mockRejectedValueOnce(new TypeError('Failed to fetch'));
         await loseTheReply();
         mocks.getOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
         await cancel();
@@ -1239,6 +1240,21 @@ describe('Take Order workspace', () => {
       expect(
         await screen.findByRole('dialog', { name: 'Order #12 completed' }),
       ).toBeInTheDocument();
+    });
+
+    it('AlreadyPaid_WhenTheCheckFailsAndThePageIsLeft_WarnsOnTheNextVisit', async () => {
+      await startOrder();
+      mocks.completeOrder.mockRejectedValueOnce(
+        new OrderCaptureApiError(409, ['Order is already completed']),
+      );
+      mocks.getOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      await screen.findByText('Order is already completed');
+      view.rerender(page(false));
+      view.rerender(page());
+      await screen.findByRole('heading', { name: 'Signature Latte' });
+      expect(screen.getByText(MAYBE_PAID)).toBeInTheDocument();
     });
 
     it('PaymentRefused_WhenTheAmountChanges_ClearsTheError', async () => {

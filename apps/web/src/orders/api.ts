@@ -30,10 +30,15 @@ export class OrderCaptureApiError extends Error {
   }
 }
 
-async function request<T>(path: string): Promise<T> {
-  const response = await sessionFetch(path, {
-    headers: { 'Content-Type': 'application/json' },
-  });
+async function request<T>(
+  path: string,
+  options?: { handleUnauthorized?: boolean },
+): Promise<T> {
+  const response = await sessionFetch(
+    path,
+    { headers: { 'Content-Type': 'application/json' } },
+    options,
+  );
 
   if (!response.ok) {
     let messages = ['Order history could not be loaded. Try again.'];
@@ -92,6 +97,11 @@ async function captureRequest<T>(
 
 export function listBusinessDays(): Promise<BusinessDayList> {
   return request('/trading-day');
+}
+
+/** For a background check, which must not sign the person out of their work. */
+export function refreshBusinessDays(): Promise<BusinessDayList> {
+  return request('/trading-day', { handleUnauthorized: false });
 }
 
 export function getStaffOrderLedger(

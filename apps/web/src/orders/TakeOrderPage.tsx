@@ -561,6 +561,7 @@ export function TakeOrderPage() {
       if (error instanceof OrderCaptureApiError && error.status === 409) {
         const stored = await showIfAlreadyPaid(order.clientGeneratedId);
         paymentIsUnknownRef.current = stored === 'unknown';
+        if (stored === 'unknown') warnMaybePaid(order);
         if (stored === 'paid') return;
       }
       setSettlementError(orderErrorMessage(error));
@@ -746,7 +747,10 @@ export function TakeOrderPage() {
         }}
         onPark={() => void parkCurrentOrder()}
         onCharge={() => {
-          setSettlementError(null);
+          // This window hides the warning on the page, so it must say it too.
+          setSettlementError(
+            paymentIsUnknownRef.current ? PAYMENT_NO_REPLY_MESSAGE : null,
+          );
           setOpenWindow('charge');
         }}
         onReview={() => {
