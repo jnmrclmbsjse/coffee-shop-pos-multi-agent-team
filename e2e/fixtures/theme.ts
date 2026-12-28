@@ -210,12 +210,14 @@ export async function faintParts(
 
     if (edges) {
       for (const control of root.querySelectorAll(
-        'button, input, select, textarea, a.ui-button, [role="switch"], :is(input[type="radio"], input[type="checkbox"]) + :is(span, label)',
+        'button, input, select, textarea, a.ui-button, .ui-amount, .ui-search, [role="switch"], :is(input[type="radio"], input[type="checkbox"]) + :is(span, label)',
       )) {
         const style = getComputedStyle(control);
         if (
           !isSeen(control) ||
-          control.matches(':disabled, :disabled + *, [aria-disabled="true"]') ||
+          control.matches(
+            ':disabled, :disabled + *, :has(> :disabled), [aria-disabled="true"]',
+          ) ||
           Number.parseFloat(style.borderBottomWidth) === 0 ||
           style.opacity === '0' ||
           /none|hidden/.test(style.borderBottomStyle) ||

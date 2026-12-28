@@ -264,7 +264,7 @@ textarea.ui-control {
   min-height: var(--ui-control-height);
   display: flex;
   align-items: center;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--fg);
   background: var(--surface);
@@ -357,8 +357,8 @@ textarea.ui-control {
   overscroll-behavior: contain;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: var(--surface);
-  box-shadow: 0 8px 24px color-mix(in oklab, var(--fg) 18%, transparent);
+  background: var(--surface-raised);
+  box-shadow: 0 8px 24px color-mix(in oklab, var(--shadow-strong) 18%, transparent);
 }
 
 .ui-search-popup.is-above {
@@ -435,7 +435,7 @@ textarea.ui-control {
   position: sticky;
   top: 0;
   border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--surface-raised);
 }
 
 /* The whole choice, when the field cuts it. */
