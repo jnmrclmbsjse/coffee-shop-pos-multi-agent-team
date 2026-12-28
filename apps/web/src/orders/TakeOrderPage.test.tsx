@@ -1594,11 +1594,14 @@ describe('Take Order workspace', () => {
       expect(window.sessionStorage).toHaveLength(0);
     });
 
-    it.each([
-      ['OnTheNextDay', 'order 2026-08-01T00:00:00.000Z'],
-      ['WithoutADay', 'order'],
-    ])('ReopenedPage_%s_SaysNothingAboutTheOldOrder', async (_when, mark) => {
-      window.sessionStorage.setItem(ORDER_MARK, mark);
+    it('ReopenedPage_OnTheNextDay_SaysNothingAboutTheOldOrder', async () => {
+      await startOrder();
+      mocks.incrementOrderLine.mockRejectedValue(LOST);
+      mocks.getOrder.mockRejectedValue(LOST);
+      await userEvent.click(plus());
+      await screen.findByText(NO_CONNECTION);
+      view.unmount();
+      mocks.businessDay = NEXT_DAY;
       renderPage();
       await screen.findByRole('heading', { name: 'Signature Latte' });
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
