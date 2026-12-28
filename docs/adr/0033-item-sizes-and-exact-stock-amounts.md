@@ -111,7 +111,7 @@ pack has no exact decimal, and a small error would return every night.
   buy yet". The Refill row says "Also on the Buy list."
 - Restock uses the newest count of each item and shows its date, also after the
   day is closed. It uses the targets for the day type of the open day, or else of
-  the last day.
+  the last day. Cups and lids are different: see ADR 0035.
 
 ### What a count line saves
 

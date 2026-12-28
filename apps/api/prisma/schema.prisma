@@ -87,6 +87,21 @@ enum MovementType {
   WASTAGE
 }
 
+// Why a cup or lid count differs from what should be there (ADR 0035).
+// packages/shared/src/stock-gaps.ts says which ones fit "short" and "over".
+enum StockGapReason {
+  DAMAGED
+  SPILLED_OR_REMADE
+  EXTRA_GIVEN
+  USED_BY_STAFF
+  ORDER_CHANGED
+  DELIVERY_NOT_RECORDED
+  DRINK_NOT_MADE
+  EARLIER_COUNT_WRONG
+  UNKNOWN
+  OTHER
+}
+
 enum CashMovementKind {
   CASH_IN
   CASH_OUT
@@ -561,6 +576,7 @@ model InventoryItem {
   stockCountLines    StockCountLine[]
   stockMovements     StockMovement[]
   dayClosingLines    DayClosingLine[]
+  shownExpected      ShownExpectedAmount[]
   cupProductVariants ProductVariant[] @relation("VariantCupInventoryItem")
   lidProductVariants ProductVariant[] @relation("VariantLidInventoryItem")
 
@@ -645,11 +661,37 @@ model StockCountLine {
   // from StockCount.notes, which is about the session as a whole. Immutable for
   // the same reason: a correction is a new count, carrying its own notes.
   notes           String?       @db.Text
+  // What should have been there, worked out when the count was saved. Only for a
+  // cup or lid compared with sales, with both places counted (ADR 0035).
+  expectedQuantity   Int?            @map("expected_quantity")
+  // Counter plus storage as first entered, when the expected number was shown.
+  firstTotalQuantity Int?            @map("first_total_quantity")
+  gapReason          StockGapReason? @map("gap_reason")
+  gapReasonNotes     String?         @map("gap_reason_notes") @db.Text
   stockCount      StockCount    @relation(fields: [stockCountId], references: [id], onDelete: Restrict)
   inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
 
   @@unique([stockCountId, inventoryItemId])
   @@map("stock_count_lines")
+}
+
+// The first answers for which the expected number of an item was shown, one row
+// for each count of a day. Never updated, so a later answer cannot replace it.
+model ShownExpectedAmount {
+  id               String          @id @default(uuid()) @db.Uuid
+  tradingDayId     String          @map("trading_day_id") @db.Uuid
+  phase            StockCountPhase
+  inventoryItemId  String          @map("inventory_item_id") @db.Uuid
+  quantity         Int
+  storageQuarters  Int             @map("storage_quarters")
+  expectedQuantity Int             @map("expected_quantity")
+  shownAt          DateTime        @default(now()) @map("shown_at")
+  // It says nothing without its day and item, so it goes with them.
+  tradingDay       TradingDay      @relation(fields: [tradingDayId], references: [id], onDelete: Cascade)
+  inventoryItem    InventoryItem   @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
+
+  @@unique([tradingDayId, phase, inventoryItemId])
+  @@map("shown_expected_amounts")
 }
 
 // Append-only: a correction is a new row that replaces the row it names, so
@@ -699,6 +741,7 @@ model TradingDay {
   cashCounts            CashCount[]
   cashMovements         CashMovement[]
   dayClosing            DayClosing?
+  shownExpected         ShownExpectedAmount[]
   sales                 Sale[]
 
   @@index([locationId, businessDate])
