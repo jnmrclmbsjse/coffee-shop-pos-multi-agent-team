@@ -252,6 +252,7 @@ Must be true:
 | `MenuList_OnEachPage_HasAWholeLinkAtTheTop` | browser: 1180 by 600 and by 734, both states | On five pages: the current page shows, no link is cut, and no hole stands at the top of the list. |
 | `MenuList_WhenTheIpadTurns_KeepsTheCurrentPageInSight` | browser: 820 by 1106, then 1180 by 734, both states | Compensation is whole and in sight after the turn. |
 | `MenuList_InAVeryLowWindow_LetsEveryLinkBeTapped` | browser: 844 by 320, both states | Every link shows and can be tapped at some place of the scroll. |
+| `MenuList_InALowWindow_AlwaysShowsALink` | browser: 844 by 345 and by 390, both states | At every place of the scroll a whole link shows. Closed at 345 the list is too low for that, so there at least 80% of one shows. |
 | `MenuList_WhenLinksGetHigher_ShowsNoPartOfALink` | browser: 1180 by 600, both states | When the links get higher, the list is measured again. |
 | `MenuList_WithTheKeyboard_ShowsEveryLinkItReaches` | browser: 1180 by 600, both states | Every link takes focus in order, down and up, and shows when it has it, with a whole link at the top. |
 | `MenuList_WhenItFits_HasNoArrowsAndEveryLink` | browser: 1180 by 1500, both states | No arrow, and every link shows. |

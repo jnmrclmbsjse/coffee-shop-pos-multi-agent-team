@@ -492,10 +492,12 @@ function useMenuList(
     );
     const edge = list.getBoundingClientRect();
     const end = (links.at(-1)?.bottom ?? 0) - edge.bottom + list.scrollTop;
-    // With no room for a whole link, the links show cut and without arrows.
-    const hasRoom =
-      edge.height - 2 * ARROW_ROW >=
-      Math.max(...links.map((link) => link.height));
+    // Two links and what is between them must fit between the arrows, or a
+    // scroll could hide them all. If not, links show cut and without arrows.
+    const pairs = links
+      .slice(1)
+      .map((link, index) => link.bottom - links[index]!.top);
+    const hasRoom = edge.height - 2 * ARROW_ROW >= Math.max(...pairs);
     const scrolls = !isPhone && end > 1 && hasRoom;
 
     // Room after the last link: the last pages too get a whole link at the top.
@@ -545,9 +547,9 @@ function useMenuList(
     const observer = new ResizeObserver(() => {
       measure();
       if (list.clientHeight === height) return;
-      // The iPad turned. A scroll never changes the height.
+      // The height changed, for example the iPad turned. A scroll never does it.
       height = list.clientHeight;
-      if (!isPhone) showCurrentPage(list, isPhone);
+      showCurrentPage(list, isPhone);
     });
     // The border box: `measure` changes the padding.
     observer.observe(list, { box: 'border-box' });

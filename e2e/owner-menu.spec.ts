@@ -556,6 +556,42 @@ for (const state of MENU_STATES) {
     expect(tappable).toEqual(await links(page).allTextContents());
   });
 
+  for (const height of [345, 390]) {
+    test(`MenuList_InALowWindow_AlwaysShowsALink, ${state}, ${height} high`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 844, height });
+      await rememberMenu(page, state);
+      await page.goto('/dashboard');
+      await expectMenu(page, state);
+      const least = await ownerMenu(page)
+        .locator('nav')
+        .evaluate(async (list) => {
+          let least = Infinity;
+          const end = list.scrollHeight - list.clientHeight;
+          for (let place = 0; place <= end; place += 3) {
+            list.scrollTo(0, place);
+            for (let frame = 0; frame < 2; frame += 1)
+              await new Promise(requestAnimationFrame);
+            const edge = list.getBoundingClientRect();
+            const parts = Array.from(list.querySelectorAll('a'), (link) => {
+              if (getComputedStyle(link).opacity !== '1') return 0;
+              const box = link.getBoundingClientRect();
+              const part =
+                Math.min(box.bottom, edge.bottom) - Math.max(box.top, edge.top);
+              return part / box.height;
+            });
+            least = Math.min(least, Math.max(...parts));
+          }
+          return least;
+        });
+      // Closed at 345 the list is lower than two links and the line between
+      // them, so at a few places the best link misses some pixels.
+      const isTooLow = state === 'closed' && height === 345;
+      expect(least).toBeGreaterThanOrEqual(isTooLow ? 0.8 : 0.98);
+    });
+  }
+
   test(`MenuList_WhenLinksGetHigher_ShowsNoPartOfALink, ${state}`, async ({
     page,
   }) => {
