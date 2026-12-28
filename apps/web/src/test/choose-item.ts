@@ -9,8 +9,10 @@ export async function chooseItem(
   text: string,
   row = text,
 ) {
-  await user.clear(field);
-  await user.type(field, text);
+  await user.click(field);
+  // Over the old text. Emptying the field first would empty the choice too.
+  (field as HTMLInputElement).select();
+  await user.keyboard(text);
   const rows = screen
     .getAllByRole('option')
     .filter((option) => option.closest('[role="listbox"]')?.id === field.getAttribute('aria-controls'))
