@@ -142,6 +142,10 @@ async function signInAsStaff(page: Page): Promise<void> {
 async function gotoScreen(page: Page, screen: ScreenUnderTest): Promise<void> {
   await page.goto(screen.path);
   await expect(screen.ready(page)).toBeVisible();
+  // Measure the header with its final text: the date of the business day.
+  await expect(page.locator('.staff-workspace-day-context')).not.toContainText(
+    'Checking business day',
+  );
   await settle(page);
 }
 
