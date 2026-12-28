@@ -713,6 +713,7 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
       'Apply range',
       'Export CSV',
       'Qty sold',
+      'Cups',
       'Revenue↓',
     ]);
     await expect(page.locator('.reporting-page')).toContainText('Read-only');
