@@ -417,7 +417,8 @@ export function StaffOrderHistoryPage() {
   );
 
   useEffect(() => {
-    if (typedSearch === filters.search) setTypedSearch(null);
+    // The function form, because a newer letter can come before this runs.
+    setTypedSearch((typed) => (typed === filters.search ? null : typed));
   }, [typedSearch, filters.search]);
 
   useEffect(() => {
