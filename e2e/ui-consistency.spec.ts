@@ -941,6 +941,24 @@ test.describe('mobile interaction resilience', () => {
     }
   });
 
+  test('OwnerPages_OnAPhone_HaveTheMenuBelowAndNoSidewaysScroll', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    for (const route of [
+      '/dashboard',
+      '/deliveries',
+      '/catalog/products',
+      '/compensation',
+    ]) {
+      await gotoAdmin(page, route);
+      await expect(page.locator('main h1'), route).toBeVisible();
+      expect(await hasPageOverflow(page), `page overflow on ${route}`).toBe(false);
+      const menu = (await page.locator('.admin-sidebar').boundingBox())!;
+      const main = (await page.locator('main').boundingBox())!;
+      expect(menu.y + menu.height, route).toBe(812);
+      expect([menu.x, menu.width, main.x, main.width], route).toEqual([0, 375, 0, 375]);
+    }
+  });
+
   test('compact roster and catalog controls retain 44px touch targets', async ({
     page,
   }) => {

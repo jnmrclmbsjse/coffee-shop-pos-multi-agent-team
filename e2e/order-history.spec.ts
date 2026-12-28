@@ -949,6 +949,20 @@ test.describe('Order History list (story #93)', () => {
     await expect(facts).toHaveText(['Tip₱0.00', 'Change owed₱0.00']);
   });
 
+  test('OrderDetails_OnAPhone_PutTheFactsUnderEachOther', async ({ page }) => {
+    await setPageSize(page, 50);
+    const link = orderRow(page, DAY_A, 1).locator('a.order-number-link');
+    await expect(link).toHaveCSS('min-height', '44px');
+    await link.click();
+    await page.setViewportSize({ width: 375, height: 812 });
+    const facts = page.locator('.order-detail-meta > div');
+    await expect(facts.first()).toHaveCSS('border-right-width', '0px');
+    const lefts = await facts.evaluateAll((elements) =>
+      elements.map((element) => element.getBoundingClientRect().left),
+    );
+    expect(new Set(lefts).size).toBe(1);
+  });
+
   test('AC: status renders Completed / Parked / Void, and a void keeps the ORIGINAL positive figures', async ({
     page,
   }) => {
