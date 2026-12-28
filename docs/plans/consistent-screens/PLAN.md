@@ -200,7 +200,7 @@ The three Take Order phases share one value score, 7. Journal and stock counts s
 | One Menu button on every POS screen | none yet | none yet | no | Built on top of the two rows above. The second reviews are done, and it now has the last fixes of the Take Order row. The full check and the browser tests must run again on them. The Menu with an open day was looked at in WebKit, the engine of Safari. Not yet checked with no open day or no connection there, or on a real iPad. [Before and after pictures](before-after/5-pos-menu.html). |
 | The owner pages match: page parts, grouped menu, sales, menu and stock, Journal and team | none yet | none yet | no | Built. The code and UX reviews are done. It comes after the change that signs tills out when a password or PIN changes. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/6-admin-pages.html). |
 | Dark mode for the POS and the owner pages | none yet | none yet | no | Built on top of the two rows above. The browser tests check every POS and owner screen in both modes. No code or UX review yet. Not yet checked in Safari or on a real iPad. [Light and dark pictures](before-after/7-dark-mode.html). |
-| The owner can close the side menu | none yet | none yet | no | Built on top of the dark mode. `e2e/owner-menu.spec.ts` passes in Chrome and in WebKit, the engine of Safari. No code or UX review yet, and the full check has not run. Not yet checked on a real iPad. [Open and closed pictures](before-after/10-side-menu.html). |
+| The owner can close the side menu | none yet | none yet | no | Built on top of the dark mode. `e2e/owner-menu.spec.ts` passes in Chrome and in WebKit, the engine of Safari. The code review approved it on 28 Dec 2026. The UX review asked for changes, and those are made. The full check has not run. Not yet checked on a real iPad. [Open and closed pictures](before-after/10-side-menu.html). |
 
 ### Dark mode
 
@@ -232,7 +232,7 @@ Must be true:
 - [x] M3. A reload with a closed menu never shows the open menu first.
 - [x] M4. Closed, every link and Sign out show their name under the icon, and a screen reader finds the same names as before. Every target is 44px or more in both directions.
 - [x] M5. No sideways scroll at 1440, 1180 and 820, with the menu open and closed. Wide tables unfold columns in the free space.
-- [x] M6. At 760px and below nothing changes, and there is no such button.
+- [x] M6. At 760px and below nothing changes, and there is no such button. The automatic test compares the open and the closed choice on the new version only. Against the version before (`ab26e56`), 12 pictures were compared by script on 28 Dec 2026, at 760, 390 and 375px, in light and dark, also with a failed sign-out. All were identical.
 - [x] M7. On a short screen the menu button, Sign out and Appearance stay in sight, and every link can be reached.
 - [x] M8. When sign-out fails with the menu closed, the whole message is readable.
 
@@ -247,6 +247,9 @@ Must be true:
 | `ClosedMenu_WithMoreRoom_UnfoldsTheColumns` | browser, Order History | At a width where Tip and Change owed fold with the menu open: they are columns when it is closed, and fold again when it opens. |
 | `ClosedMenu_AfterAReload_NeverShowsTheOpenOne` | browser | Every width of the menu, recorded by an observer from before the page loads. None is the open width. |
 | `ClosedMenu_WhenALinkIsTapped_OpensThePageAtOnce` | browser, touch | One tap changes the page. |
+| `MenuList_WithMoreLinks_ShowsItAtTheEdge` | browser: 1180 by 600, both states, light and dark | The band at the end of the list has a contrast of 3:1 or more, and is gone at the end. |
+| `ClosedMenu_OnAShortScreen_KeepsSignOutLastAndApart` | browser: 1180 by 600 | Closed, Appearance is first and Sign out last, 16px apart, also for the keyboard. |
+| `ClosedMenu_WhenANameIsTooWide_BreaksItAndCutsNothing` | browser | With wider letters, the bold name takes two lines and nothing is cut. |
 | `ClosedMenu_OnAShortScreen_KeepsItsButtons` | browser: 1180 by 600, both states | The menu button, Sign out and Appearance are fully in view, and the last link is reached by a scroll in the menu. |
 | `SignOut_FailsWithClosedMenu_ShowsTheWholeMessage` | browser: 820 | The message is inside the screen and not cut off, the owner is still signed in, and Sign out works again. |
 | `PhoneMenu_WithAClosedChoice_StaysTheSame` | browser: 760, 390 | The phone menu is as today with no menu button. Wide again, the menu is closed again. |
