@@ -145,7 +145,9 @@ for (const pay of PAY) {
 
     await page.reload();
     const reminder = page.getByRole('alert').filter({ hasText: `${pay.what} for ` });
-    await expect(reminder).toContainText(`for ${adminDate(EARLIER)}. Check that date.`);
+    await expect(reminder).toContainText(
+      `Check the ${pay.what}s for ${adminDate(EARLIER)} before you add it again.`,
+    );
     await reminder.getByRole('button', { name: 'Dismiss' }).click();
     await expect(reminder).toHaveCount(0);
   });

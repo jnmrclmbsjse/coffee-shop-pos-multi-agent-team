@@ -2541,7 +2541,7 @@ describe('CompensationPage', () => {
       expect(screen.queryByText(new RegExp(reminderOf(form.what)))).toBeNull();
       await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        `${reminderOf(form.what)} Check that date.`,
+        `${reminderOf(form.what)} Check the ${form.what}s for 5 Aug 2026 before you add it again.`,
       );
 
       cleanup();
@@ -2575,7 +2575,7 @@ describe('CompensationPage', () => {
       await within(dialog).findByText(/Not allowed/);
       await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        `${reminderOf(form.what, '5 Aug 2026 or 6 Aug 2026')} Check those dates.`,
+        `${reminderOf(form.what, '5 Aug 2026 or 6 Aug 2026')} Check the ${form.what}s for 5 Aug 2026 and 6 Aug 2026 before you add it again.`,
       );
     });
 

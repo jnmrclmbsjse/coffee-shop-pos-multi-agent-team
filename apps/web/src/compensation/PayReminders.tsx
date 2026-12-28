@@ -14,8 +14,8 @@ export function PayReminders() {
     <Notice key={id} tone="danger" title={TITLES[what]}>
       <p>
         We could not confirm {what === 'adjustment' ? 'an' : 'a'} {what} for{' '}
-        {days.map(formatDate).join(' or ')}. Check{' '}
-        {days.length > 1 ? 'those dates' : 'that date'}.
+        {days.map(formatDate).join(' or ')}. Check the {what}s for{' '}
+        {days.map(formatDate).join(' and ')} before you add it again.
       </p>
       <div>
         <Button onClick={() => dismissPayReminder(id)}>Dismiss</Button>
