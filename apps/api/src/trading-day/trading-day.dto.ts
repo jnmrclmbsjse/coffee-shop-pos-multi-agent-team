@@ -153,8 +153,7 @@ export class ReopenBusinessDayDto implements ReopenBusinessDayInput {
   reason!: string;
 }
 
-export class CreateCashMovementDto
-  implements CreateCashMovementInput
+export class AmendCashMovementDto implements AmendCashMovementInput
 {
   @IsUUID(undefined, {
     message: 'clientGeneratedId must be a valid UUID',
@@ -187,7 +186,7 @@ export class CreateCashMovementDto
       purpose,
       expenseCategoryId,
       description,
-    }: CreateCashMovementDto) =>
+    }: AmendCashMovementDto) =>
       (description !== null && description !== undefined) ||
       !(
         isSwap(purpose) ||
@@ -234,6 +233,14 @@ export class CreateCashMovementDto
   recordedByStaffMemberId?: string | null;
 }
 
-export class AmendCashMovementDto
-  extends CreateCashMovementDto
-  implements AmendCashMovementInput {}
+export class CreateCashMovementDto
+  extends AmendCashMovementDto
+  implements CreateCashMovementInput
+{
+  @IsOptional()
+  @IsDateString(
+    { strict: true },
+    { message: 'businessDate must be a valid date' },
+  )
+  businessDate?: string;
+}

@@ -65,6 +65,13 @@ belongs, with a record of who opened it again and why.
   could close the reopened day with the cash count of another day. A reopened day
   does not close without the date, and gives the same answer. Any other day still
   closes without it, for a page that was loaded before this change.
+- A new cash entry, expense or GCash swap may name the `businessDate` on the
+  screen too. If another day is open, it is refused with `409`,
+  `code: OTHER_DAY_OPEN` and `openBusinessDate`, and nothing is saved. Without
+  the date, the entry goes into the day that is open, for a page that was loaded
+  before this change. A repeated request still returns the stored entry, also
+  when another day is open by then. A correction names its entry, which has its
+  day, so it takes no date.
 - A closing request also names the reopening that its screen saw, in
   `reopeningId` from the closing summary: null for a day that was never reopened.
   When that has changed, or is missing on a reopened day, the answer has the same

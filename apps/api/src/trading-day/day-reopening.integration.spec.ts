@@ -1062,6 +1062,40 @@ describeWithDatabase('Reopening a closed day', () => {
       ]);
     });
 
+    it('goes only into the day on the screen', async () => {
+      const monday = await openDay(MONDAY);
+      const lostReply = { ...swapSent(20_000), businessDate: MONDAY };
+      const stored = await days.recordCashMovement(lostReply);
+      await close(FLOAT + 20_000);
+      const tuesday = await openDay(TUESDAY);
+
+      const entries = [salary(5_000), swapReceived(8_000)];
+      for (const entry of entries) {
+        expect(
+          await refusal(
+            days.recordCashMovement({ ...entry, businessDate: MONDAY }),
+          ),
+        ).toEqual({
+          code: 'OTHER_DAY_OPEN',
+          message:
+            'The open day is now 5 Mar 2097. Check that it is the right day before you record this entry.',
+          openBusinessDate: TUESDAY,
+        });
+      }
+      const inDay = (tradingDayId: string) =>
+        prisma.cashMovement.count({ where: { tradingDayId } });
+      expect([await inDay(monday), await inDay(tuesday)]).toEqual([1, 0]);
+
+      // A repeat gets the entry of its first try, whichever day is open now.
+      expect(await days.recordCashMovement(lostReply)).toEqual(stored);
+      expect([await inDay(monday), await inDay(tuesday)]).toEqual([1, 0]);
+
+      await days.recordCashMovement({ ...entries[0]!, businessDate: TUESDAY });
+      // A page from before the field sends no day.
+      await days.recordCashMovement(entries[1]!);
+      expect([await inDay(monday), await inDay(tuesday)]).toEqual([1, 2]);
+    });
+
     it('does not show an expected number for a day that is just being closed', async () => {
       const dayId = await openDay(MONDAY);
       await openingCount();

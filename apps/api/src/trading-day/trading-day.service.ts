@@ -415,7 +415,7 @@ export class TradingDayService {
               id: initiallyOpenDay.id,
               status: TradingDayStatus.OPEN,
             },
-            select: { id: true },
+            select: { id: true, businessDate: true },
           }),
           input.recordedByStaffMemberId
             ? transaction.staffMember.findFirst({
@@ -430,6 +430,14 @@ export class TradingDayService {
 
         if (day === null) {
           throw new ConflictException('No business day is open');
+        }
+        const openBusinessDate = toDateOnly(day.businessDate);
+        if (input.businessDate && input.businessDate !== openBusinessDate) {
+          throw new ConflictException({
+            code: 'OTHER_DAY_OPEN',
+            message: `The open day is now ${readableDate(openBusinessDate)}. Check that it is the right day before you record this entry.`,
+            openBusinessDate,
+          });
         }
         if (input.recordedByStaffMemberId && recorder === null) {
           throw new BadRequestException(

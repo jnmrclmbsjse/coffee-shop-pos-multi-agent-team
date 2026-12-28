@@ -1351,6 +1351,11 @@ export interface CashMovement {
 
 export interface CreateCashMovementInput {
   clientGeneratedId: string;
+  /**
+   * The open day on the screen. When another day is open, nothing is saved. A
+   * page from before this field sends none.
+   */
+  businessDate?: string;
   kind: CashMovementKind;
   /**
    * A new entry without it is ordinary. A correction without it keeps the
@@ -1480,7 +1485,11 @@ export interface UpdateExpenseCategoryInput {
   readyAmounts?: ExpenseReadyAmount[];
 }
 
-export type AmendCashMovementInput = CreateCashMovementInput;
+/** The entry that it corrects has the day. */
+export type AmendCashMovementInput = Omit<
+  CreateCashMovementInput,
+  'businessDate'
+>;
 
 export interface CashMovementList {
   businessDay: CurrentOpenBusinessDay;

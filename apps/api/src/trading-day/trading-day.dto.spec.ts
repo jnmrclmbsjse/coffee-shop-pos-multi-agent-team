@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
+import { ValidationPipe } from '@nestjs/common';
 import { validate } from 'class-validator';
 import {
   CashMovementKind,
@@ -149,6 +150,25 @@ describe('trading day DTOs', () => {
     });
     expect(invalid.join(' ')).toContain('amountCents');
     expect(invalid.join(' ')).toContain('description');
+  });
+
+  it('takes the day on the screen with a new entry, and not with a correction', async () => {
+    const named = { ...validMovement, businessDate: '2026-12-27' };
+    expect(await messages(CreateCashMovementDto, named)).toEqual([]);
+    expect(
+      await messages(CreateCashMovementDto, {
+        ...validMovement,
+        businessDate: '27 Dec',
+      }),
+    ).toEqual(['businessDate must be a valid date']);
+    await expect(
+      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }).transform(
+        named,
+        { type: 'body', metatype: AmendCashMovementDto },
+      ),
+    ).rejects.toMatchObject({
+      response: { message: ['property businessDate should not exist'] },
+    });
   });
 
   it.each([
