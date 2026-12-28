@@ -87,6 +87,7 @@ interface ExpenseReportRow {
   category: string | null;
   description: string;
   amountCents: number;
+  salaryStaffName: string | null;
   recordedByName: string | null;
   amended: boolean;
 }
@@ -438,9 +439,13 @@ export class ReportingService {
         day.business_date AS "businessDate",
         day.status AS "dayStatus",
         movement.recorded_at AS "recordedAt",
-        NULLIF(BTRIM(movement.category), '') AS category,
+        COALESCE(
+          movement.expense_category_name_snapshot,
+          NULLIF(BTRIM(movement.category), '')
+        ) AS category,
         movement.description,
         movement.amount_cents AS "amountCents",
+        movement.salary_staff_name_snapshot AS "salaryStaffName",
         movement.recorded_by_name_snapshot AS "recordedByName",
         movement.amends_cash_movement_id IS NOT NULL AS amended
       FROM cash_movements AS movement
@@ -463,6 +468,7 @@ export class ReportingService {
       category: row.category,
       description: row.description,
       amountCents: cents(row.amountCents),
+      salaryStaffName: row.salaryStaffName,
       recordedByName: row.recordedByName,
       amended: row.amended,
     }));
