@@ -14,12 +14,16 @@ import { createPortal } from 'react-dom';
 const FOCUSABLE =
   'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href]';
 
+function controlsIn(area: HTMLElement): HTMLElement[] {
+  return Array.from(area.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+    (control) => !control.closest('[inert]'),
+  );
+}
+
 /** Keep Tab inside an open window. */
 export function trapDialogFocus(event: KeyboardEvent<HTMLElement>) {
   if (event.key !== 'Tab') return;
-  const controls = Array.from(
-    event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE),
-  );
+  const controls = controlsIn(event.currentTarget);
   const first = controls[0];
   const last = controls.at(-1);
   if (!first || !last) return;
@@ -60,17 +64,28 @@ function findOpener(): HTMLElement | null {
   return active;
 }
 
-/** Esc callbacks of the open windows, newest last. */
-const escapeStack: (() => void)[] = [];
-// On the document, because focus can leave the window when the focused control
-// is removed. Only the newest window answers.
+/** The open windows, newest last. */
+const openStack: { window: HTMLElement; escape: () => void }[] = [];
+// On the document, because focus falls to the page when the focused control is
+// removed. Only the newest window answers.
 document.addEventListener(
   'keydown',
   (event) => {
-    const escape = escapeStack.at(-1);
-    if (event.key !== 'Escape' || event.isComposing || !escape) return;
-    event.stopPropagation();
-    escape();
+    const top = openStack.at(-1);
+    if (!top || event.isComposing) return;
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      // A held key must not close the window under this one.
+      if (!event.repeat) top.escape();
+    } else if (
+      event.key === 'Tab' &&
+      (!document.activeElement || document.activeElement === document.body)
+    ) {
+      event.preventDefault();
+      controlsIn(top.window)
+        .at(event.shiftKey ? -1 : 0)
+        ?.focus();
+    }
   },
   true,
 );
@@ -106,7 +121,10 @@ interface DialogProps {
   returnFocusRef?: RefObject<HTMLElement | null>;
   /** Where focus goes when the opener has been removed or disabled. */
   fallbackFocusRef?: RefObject<HTMLElement | null>;
-  /** While saving, Esc, the close button and a second send do nothing. */
+  /**
+   * While saving, Esc, the close button and a second send do nothing, and the
+   * fields cannot change: what is typed then would not be saved.
+   */
   busy?: boolean;
   wide?: boolean;
   role?: 'dialog' | 'alertdialog';
@@ -150,6 +168,11 @@ function DialogWindow({
 }: DialogProps) {
   const id = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const windowRef = useRef<HTMLElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  /** Where focus was in the body before a save locked it. */
+  const lockedRef = useRef<HTMLElement | null>(null);
+  const wasBusyRef = useRef(false);
   const escapeRef = useRef(() => undefined as void);
 
   useEffect(() => {
@@ -159,12 +182,38 @@ function DialogWindow({
   });
 
   useEffect(() => {
-    const escape = () => escapeRef.current();
-    escapeStack.push(escape);
+    const entry = {
+      window: windowRef.current!,
+      escape: () => escapeRef.current(),
+    };
+    openStack.push(entry);
     return () => {
-      escapeStack.splice(escapeStack.indexOf(escape), 1);
+      openStack.splice(openStack.indexOf(entry), 1);
     };
   }, []);
+
+  useLayoutEffect(() => {
+    const active = document.activeElement as HTMLElement | null;
+    if (busy) {
+      wasBusyRef.current = true;
+      if (!bodyRef.current?.contains(active)) return;
+      lockedRef.current = active;
+      windowRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    const locked = lockedRef.current;
+    lockedRef.current = null;
+    if (!wasBusyRef.current) return;
+    wasBusyRef.current = false;
+    if (active !== document.body && !windowRef.current?.contains(active)) return;
+    // A field refused by the server could not take focus while it was locked.
+    const refused = bodyRef.current?.querySelector<HTMLElement>(
+      '[aria-invalid="true"]',
+    );
+    if (refused) refused.focus();
+    else if (active === windowRef.current || active === document.body)
+      locked?.focus();
+  }, [busy]);
 
   useEffect(() => {
     const opener = findOpener();
@@ -181,7 +230,9 @@ function DialogWindow({
 
   const content = (
     <>
-      <div className="ui-dialog-body">{children}</div>
+      <div className="ui-dialog-body" ref={bodyRef} inert={busy}>
+        {children}
+      </div>
       {(actions || startAction) && (
         <div className="ui-dialog-actions">
           {startAction && (
@@ -202,6 +253,7 @@ function DialogWindow({
       }}
     >
       <section
+        ref={windowRef}
         className={`ui-dialog${wide ? ' is-wide' : ''}`}
         role={role}
         aria-modal="true"

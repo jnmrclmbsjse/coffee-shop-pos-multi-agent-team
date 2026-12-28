@@ -12,8 +12,8 @@
 
 section.attention-panel h2 {
   margin: 0;
-  padding: var(--space-4) var(--space-6);
-  font-size: 20px;
+  padding: var(--space-4) var(--space-5);
+  font-size: 16px;
   line-height: 1.3;
 }
 
@@ -43,7 +43,7 @@ section.attention-panel h2 {
   grid-template-columns: 112px minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-1) var(--space-4);
-  padding: var(--space-3) var(--space-6);
+  padding: var(--space-3) var(--space-5);
   color: var(--fg);
   font-size: 15px;
   line-height: 1.4;
@@ -78,7 +78,7 @@ section.attention-panel h2 {
 
 .attention-panel .attention-note {
   margin: 0;
-  padding: var(--space-3) var(--space-6);
+  padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--border);
   color: var(--muted);
   font-size: 15px;
@@ -93,13 +93,6 @@ section.attention-panel h2 {
 }
 
 @media (max-width: 760px) {
-  section.attention-panel h2,
-  .attention-row,
-  .attention-panel .attention-note {
-    padding-left: var(--space-4);
-    padding-right: var(--space-4);
-  }
-
   .attention-row {
     grid-template-columns: minmax(0, 1fr);
     justify-items: start;

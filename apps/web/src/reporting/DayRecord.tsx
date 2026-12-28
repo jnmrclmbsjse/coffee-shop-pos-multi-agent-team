@@ -19,24 +19,24 @@ export function timesReopenedText(times: number): string {
   return times === 1 ? 'Reopened once' : `Reopened ${times} times`;
 }
 
-/** For the row of one day: how often it was reopened, and its closings. */
+/** Beside the status. `times` is missing from an API older than this page. */
+export function ReopenedBadge({ times = 0 }: { times?: number }) {
+  return times > 0 && <Badge tone="warning">{timesReopenedText(times)}</Badge>;
+}
+
+/** In the Details of one day: its closings, and reopening it. */
 export function DayRecord({
   day,
   onChanged,
 }: {
   day: Pick<DailyReconciliation, 'tradingDayId' | 'date' | 'status'> &
-    // Missing from an API that is older than this page.
     Partial<TimesReopened>;
   onChanged: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const timesReopened = day.timesReopened ?? 0;
-  if (day.status === 'open' && timesReopened === 0) return null;
+  if (day.status === 'open' && !day.timesReopened) return null;
   return (
-    <div className="day-record">
-      {timesReopened > 0 && (
-        <Badge tone="warning">{timesReopenedText(timesReopened)}</Badge>
-      )}
+    <div>
       <Button
         aria-label={`Closing record of ${formatDate(day.date)}`}
         onClick={() => setIsOpen(true)}

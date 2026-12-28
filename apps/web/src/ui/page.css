@@ -1,0 +1,836 @@
+/*
+ * Shared parts of an admin page: header, tabs, filters, card, table, paging and
+ * messages. The buttons, fields, badges and windows are in ui.css.
+ */
+
+.ui-page {
+  width: min(100%, 1440px);
+  margin: 0 auto;
+  padding: var(--space-8);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-page h1,
+.ui-page h2,
+.ui-page h3,
+.ui-page p {
+  margin-top: 0;
+}
+
+.ui-page h2 {
+  margin-bottom: 0;
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.ui-page h3 {
+  margin-bottom: 0;
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.ui-page p a,
+.ui-link {
+  color: var(--focus);
+  font-weight: 650;
+  text-underline-offset: 3px;
+}
+
+.ui-page-stack {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-5);
+}
+
+.ui-page-stack > * {
+  min-width: 0;
+}
+
+:where(.ui-page) svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+/* Header */
+
+.ui-page-head {
+  min-height: 52px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-6);
+  margin-bottom: var(--space-5);
+}
+
+.ui-page-head h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.ui-page-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.ui-actions {
+  max-width: 100%;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ui-back-link {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  color: var(--focus);
+  font-weight: 650;
+  text-underline-offset: 3px;
+}
+
+/* When the actions leave the title too little room, they go under it. */
+.ui-page-head > div:first-child {
+  flex: 1 1 260px;
+}
+
+.ui-page-head > .ui-button,
+.ui-panel-head > .ui-button {
+  flex: none;
+}
+
+/* Tabs */
+
+.ui-tabs {
+  width: fit-content;
+  max-width: 100%;
+  display: flex;
+  gap: var(--space-1);
+  margin-bottom: var(--space-5);
+  padding: var(--space-1);
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+}
+
+.ui-tabs > * {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: calc(var(--radius-sm) - 2px);
+  color: var(--ink-soft);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.ui-tabs > [aria-current='page'] {
+  color: var(--focus);
+  background: var(--surface);
+  box-shadow: 0 1px 3px color-mix(in oklab, var(--fg) 18%, transparent);
+}
+
+@media (hover: hover) {
+  .ui-tabs > :hover:not([aria-current='page']) {
+    color: var(--fg);
+    background: color-mix(in oklab, var(--surface) 72%, transparent);
+  }
+}
+
+/* Filters */
+
+.ui-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.ui-filters > .ui-field {
+  flex: 0 1 176px;
+}
+
+.ui-filters > .ui-field.is-search {
+  flex: 1 1 200px;
+}
+
+.ui-filters > .ui-field.is-short {
+  flex-basis: 108px;
+}
+
+/* Lines up with the controls, which sit under a label. */
+.ui-filters-actions {
+  min-height: calc(var(--touch-min) + 22px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.ui-results {
+  min-height: 28px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  margin-bottom: var(--space-2);
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.ui-results p {
+  margin: 0;
+}
+
+.ui-results > span {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* Card */
+
+.ui-panel {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.ui-panel-head {
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-5);
+  border-bottom: 1px solid var(--border);
+}
+
+.ui-panel-head:last-child {
+  border-bottom: 0;
+}
+
+.ui-panel-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ui-panel-body {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+
+/* Fields side by side, as many as fit. Works in a card and in a window. */
+.ui-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+/* A setting with its switch */
+
+.ui-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(264px, 100%), 1fr));
+  gap: var(--space-3);
+}
+
+.ui-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.ui-setting p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ui-setting > .ui-switch-row {
+  flex: none;
+  font-weight: 650;
+}
+
+/* Table */
+
+/* The shadow lies over the table, so both share a grid cell. */
+.ui-table-frame {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ui-table-frame > .ui-table-region {
+  grid-row: 2;
+  grid-column: 1;
+}
+
+.ui-table-frame > .ui-table-hint {
+  margin: 0;
+  padding: var(--space-2) var(--space-5);
+  border-bottom: 1px solid var(--border);
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.ui-table-region {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+.ui-table-region:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+.ui-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--fg);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.ui-table th,
+.ui-table td {
+  height: 52px;
+  padding: var(--space-1) var(--space-3);
+  border-top: 1px solid var(--border);
+  overflow-wrap: break-word;
+  vertical-align: middle;
+}
+
+.ui-table th:first-child,
+.ui-table td:first-child {
+  padding-left: var(--space-5);
+}
+
+.ui-table th:last-child,
+.ui-table td:last-child {
+  padding-right: var(--space-5);
+}
+
+@media (max-width: 900px) {
+  .ui-table :is(th, td):not(:first-child, :last-child) {
+    padding-inline: var(--space-2);
+  }
+}
+
+.ui-table thead th {
+  height: 44px;
+  border-top: 0;
+  color: var(--ink-soft);
+  background: var(--surface-subtle);
+  font-size: 13px;
+  font-weight: 650;
+  overflow-wrap: normal;
+}
+
+.ui-table tbody th {
+  font-weight: 650;
+}
+
+.ui-table tfoot th,
+.ui-table tfoot td {
+  border-top: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  font-weight: 700;
+}
+
+.ui-table .num {
+  text-align: right;
+}
+
+.ui-table td.num {
+  white-space: nowrap;
+}
+
+.ui-table strong {
+  font-weight: 650;
+}
+
+.ui-table small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (hover: hover) {
+  .ui-table tbody tr:hover:not(.ui-table-loading, .ui-table-details-row) {
+    background: color-mix(in oklab, var(--surface-subtle) 70%, var(--surface));
+  }
+}
+
+/* A table wider than its card. The last actions stay at the right edge, and a
+   shadow marks where the table is cut. */
+
+.ui-table-region.is-wide .ui-table .is-fixed {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--surface);
+  /* The row line, which does not follow a sticky cell. */
+  box-shadow: inset 0 1px 0 var(--border);
+}
+
+.ui-table-region.is-wide .ui-table thead .is-fixed {
+  background: var(--surface-subtle);
+  box-shadow: none;
+}
+
+@media (hover: hover) {
+  .ui-table-region.is-wide .ui-table tbody tr:hover > .is-fixed {
+    background: color-mix(in oklab, var(--surface-subtle) 70%, var(--surface));
+  }
+}
+
+.ui-table-region.is-cut.has-fixed .ui-table .is-fixed::after,
+.ui-table-frame:has(> .is-cut:not(.has-fixed))::after {
+  width: 14px;
+  background: linear-gradient(
+    to left,
+    color-mix(in oklab, var(--fg) 20%, transparent),
+    transparent
+  );
+  content: '';
+  pointer-events: none;
+}
+
+.ui-table-region.is-cut.has-fixed .ui-table .is-fixed::after {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  bottom: 0;
+}
+
+.ui-table-frame:has(> .is-cut:not(.has-fixed))::after {
+  grid-row: 2;
+  grid-column: 1;
+  justify-self: end;
+  /* Above the table, or the heading and a hovered row would hide it. */
+  position: relative;
+  z-index: 1;
+}
+
+/* Stays in view while the rows above it scroll. */
+.ui-table-region.is-wide .ui-table-details-body {
+  position: sticky;
+  left: var(--space-5);
+  width: calc(var(--ui-table-view) - 2 * var(--space-5));
+}
+
+.ui-table-details-body {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.ui-table tr.is-dragging {
+  opacity: 0.48;
+}
+
+.ui-sort {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  text-align: inherit;
+}
+
+.ui-sort > span {
+  width: 12px;
+  text-align: left;
+}
+
+.ui-table th[aria-sort='ascending'],
+.ui-table th[aria-sort='descending'] {
+  color: var(--fg);
+}
+
+@media (hover: hover) {
+  .ui-sort:hover {
+    color: var(--fg);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.ui-table-actions,
+.ui-row-actions {
+  text-align: right;
+}
+
+.ui-table .ui-button {
+  white-space: nowrap;
+}
+
+.ui-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.ui-table-details {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--focus);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+}
+
+.ui-table-details-row > td {
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface-subtle);
+}
+
+.ui-table-loading span {
+  width: min(100%, 120px);
+  height: 14px;
+  display: block;
+  border-radius: 4px;
+  background: var(--border);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-table-loading span {
+    animation: ui-pulse 1.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes ui-pulse {
+  to {
+    opacity: 0.4;
+  }
+}
+
+.ui-empty {
+  min-height: 200px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-5);
+  color: var(--muted);
+  text-align: center;
+}
+
+.ui-empty > * {
+  max-width: 56ch;
+  margin: 0;
+}
+
+.ui-empty > h2 {
+  color: var(--fg);
+  font-size: 15px;
+}
+
+/* A label over its value, in a row that wraps. */
+
+.ui-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3) var(--space-5);
+  margin: 0;
+}
+
+.ui-facts dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ui-facts dd {
+  margin: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+/* Paging */
+
+.ui-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+}
+
+.ui-panel > .ui-pagination {
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--border);
+}
+
+.ui-pagination p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.ui-pagination .ui-button[aria-current='page'] {
+  border-color: var(--accent-pressed);
+  color: var(--on-accent);
+  background: var(--accent-hover);
+}
+
+/* Messages */
+
+.ui-notice,
+.ui-loading {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  background: var(--surface);
+  font-size: 14px;
+}
+
+.ui-dialog-body .ui-notice,
+.ui-page-stack > .ui-notice {
+  margin-bottom: 0;
+}
+
+.ui-notice:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.ui-notice ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-5);
+}
+
+.ui-notice a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+.ui-notice > svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.ui-notice p {
+  margin: 0;
+}
+
+.ui-notice.is-success {
+  border-color: color-mix(in oklab, var(--accent) 30%, var(--border));
+  color: var(--focus);
+  background: var(--success-surface);
+}
+
+.ui-notice.is-danger {
+  border-color: color-mix(in oklab, var(--danger) 34%, var(--border));
+  color: var(--danger);
+  background: var(--danger-surface);
+}
+
+.ui-loading {
+  align-items: center;
+  color: var(--muted);
+}
+
+/* Switch */
+
+.ui-switch {
+  position: relative;
+  width: 52px;
+  height: var(--touch-min);
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ui-switch::before {
+  position: absolute;
+  width: 42px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--muted);
+  content: '';
+}
+
+.ui-switch span {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--on-accent);
+  transform: translateX(-9px);
+  transition: transform 160ms ease-out;
+}
+
+.ui-switch[aria-checked='true']::before {
+  background: var(--accent-hover);
+}
+
+.ui-switch[aria-checked='true'] span {
+  transform: translateX(9px);
+}
+
+.ui-switch:disabled {
+  cursor: wait;
+  opacity: 0.58;
+}
+
+.ui-switch:focus-visible,
+.ui-sort:focus-visible,
+.ui-tabs > :focus-visible,
+.ui-table-details:focus-visible,
+.ui-back-link:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.ui-tabs > :focus-visible {
+  outline-offset: -3px;
+}
+
+/* A switch and the words that say its state. */
+.ui-switch-row {
+  min-height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+@media (max-width: 760px) {
+  .ui-page {
+    padding: var(--space-5) var(--space-4);
+  }
+
+  .ui-page-head > div:first-child {
+    flex-basis: 100%;
+  }
+
+  .ui-page-head > .ui-button {
+    width: 100%;
+  }
+
+  .ui-filters > .ui-field {
+    flex: 1 1 140px;
+  }
+
+  .ui-panel-head {
+    flex-wrap: wrap;
+  }
+}
+
+/* Each row as a card. The table adds the class on a narrow screen. */
+
+.ui-table.is-stacked,
+.ui-table.is-stacked tbody {
+  display: block;
+}
+
+.ui-table.is-stacked thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.ui-table.is-stacked tbody tr {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.ui-table.is-stacked tbody tr:first-child {
+  border-top: 0;
+}
+
+.ui-table.is-stacked tbody :is(td, th) {
+  height: auto;
+  display: block;
+  padding: 0;
+  border: 0;
+  text-align: left;
+}
+
+.ui-table.is-stacked tbody :is(td, th)[colspan],
+.ui-table.is-stacked tbody th[scope='row'],
+.ui-table.is-stacked tbody [data-label='Actions'] {
+  grid-column: 1 / -1;
+}
+
+.ui-table.is-stacked tbody [data-label]:not([data-label='Actions'])::before {
+  display: block;
+  color: var(--muted);
+  content: attr(data-label);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.ui-table.is-stacked .ui-row-actions {
+  justify-content: flex-start;
+}

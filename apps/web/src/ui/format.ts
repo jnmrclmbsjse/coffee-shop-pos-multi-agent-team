@@ -28,6 +28,11 @@ function calendarDate(isoDate: string): Date | null {
     : null;
 }
 
+/** Whether the text is a real day, such as one read from the address. */
+export function isDate(text: string | null): text is string {
+  return text !== null && calendarDate(text) !== null;
+}
+
 /** en-GB writes "Sept"; every other month has three letters. */
 function parts(date: Date, options: Intl.DateTimeFormatOptions) {
   const found = new Intl.DateTimeFormat('en-GB', {
@@ -47,6 +52,15 @@ export function formatDate(isoDate: string): string {
   if (!date) return isoDate;
   const part = parts(date, { day: 'numeric', month: 'short', year: 'numeric' });
   return `${part('day')} ${part('month')} ${part('year')}`;
+}
+
+/** `1–15 Aug 2026`, or both dates in full when they are in two months. */
+export function formatDateRange(from: string, to: string): string {
+  const start = formatDate(from);
+  if (from === to) return start;
+  return from.slice(0, 7) === to.slice(0, 7)
+    ? `${start.split(' ')[0]}–${formatDate(to)}`
+    : `${start} to ${formatDate(to)}`;
 }
 
 /** `27 Dec`, for a day of the last weeks. */
@@ -75,11 +89,15 @@ export function formatFullDate(isoDate: string): string {
   return `${part('weekday')}, ${part('day')} ${part('month')} ${part('year')}`;
 }
 
-/** `7:10 PM` in shop time, where the day is already on the screen. */
+/** `7:10 PM` in shop time. */
 export function formatTime(timestamp: string): string {
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return timestamp;
-  const part = parts(date, { hour: 'numeric', minute: '2-digit', hour12: true });
+  const part = parts(date, {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
   return `${part('hour')}:${part('minute')} ${part('dayPeriod').toUpperCase()}`;
 }
 

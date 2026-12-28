@@ -168,7 +168,7 @@ test.describe('voiding completed orders from Order History', () => {
     await signInAsAdmin(page);
     await page.goto(`/order-history/${fixture.earlierOrder.id}`);
 
-    const status = page.locator('.order-detail-head .order-status');
+    const status = page.locator('.ui-page-head .ui-badge');
     const voidReason = page.locator('.order-void-reason');
     await expect(
       page.getByRole('heading', { name: `Order ${fixture.earlierOrder.dayOrderNumber}`, level: 1 }),

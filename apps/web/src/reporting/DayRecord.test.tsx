@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DayRecord } from './DayRecord';
+import { DayRecord, ReopenedBadge } from './DayRecord';
 
 const fetchMock = vi.fn<typeof fetch>();
 const onChanged = vi.fn();
@@ -142,7 +142,7 @@ describe('the closing record of a day', () => {
       [1, 'Reopened once'],
       [2, 'Reopened 2 times'],
     ])('Row_Reopened%iTimes_SaysSo', (timesReopened, text) => {
-      show({ timesReopened });
+      render(<ReopenedBadge times={timesReopened} />);
       expect(screen.getByText(text)).toBeInTheDocument();
     });
 
@@ -152,6 +152,7 @@ describe('the closing record of a day', () => {
     });
 
     it('Row_FromAnOlderApi_StillOpensTheRecord', () => {
+      render(<ReopenedBadge times={undefined} />);
       show();
       expect(screen.queryByText(/^Reopened/)).not.toBeInTheDocument();
       expect(screen.getByRole('button')).toHaveTextContent('Closing record');
@@ -169,7 +170,7 @@ describe('the closing record of a day', () => {
         within(table).getByRole('rowheader', { name }).closest('tr')!;
       expect(row('Expected cash')).toHaveTextContent('Expected cash₱1,150.00₱1,100.00Changed');
       expect(row('Counted cash')).toHaveTextContent(/^Counted cash₱1,150\.00₱1,150\.00$/);
-      expect(row('Paper cup · 16oz')).toHaveTextContent('Expected 10, counted 9, difference -1');
+      expect(row('Paper cup · 16oz')).toHaveTextContent('Expected 10, counted 9, difference −1');
       expect(row('Lid')).toHaveTextContent('Not in this closingNo expected count, not countedChanged');
     });
 

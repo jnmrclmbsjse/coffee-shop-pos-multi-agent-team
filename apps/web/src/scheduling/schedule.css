@@ -33,7 +33,7 @@
   font-size: 14px;
 }
 
-.schedule-page .catalog-notice .ui-button {
+.schedule-page .ui-notice .ui-button {
   margin-top: var(--space-2);
 }
 

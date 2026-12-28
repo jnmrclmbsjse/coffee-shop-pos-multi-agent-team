@@ -216,6 +216,7 @@ for (const [held, viewport] of [
         const admin = await context.newPage();
         await signInAsAdmin(admin);
         await admin.goto('/reports');
+        await admin.getByRole('button', { name: /^Details for/ }).tap();
         await admin.getByRole('button', { name: /^Closing record of/ }).tap();
         await admin.getByRole('button', { name: 'Reopen this day' }).tap();
         const reopen = admin.getByRole('dialog', { name: /^Reopen / });
@@ -250,6 +251,7 @@ for (const [held, viewport] of [
 
         await admin.reload();
         await expect(admin.getByText('Reopened once')).toBeVisible();
+        await admin.getByRole('button', { name: /^Details for/ }).tap();
         await admin.getByRole('button', { name: /^Closing record of/ }).tap();
         const record = admin.getByRole('dialog');
         await expect(record).toContainText('Closed 2 times');

@@ -10,31 +10,22 @@ import {
   getOrderHistoryDetail,
   ReportingApiError,
 } from '../reporting/api';
-import { ReportingLoading, ReportingNotice } from '../reporting/components';
 import { MoneyValue } from '../reporting/MoneyValue';
 import {
   formatLinePreferences,
   formatOrderHistoryPaymentMethod,
   formatServiceType,
-  formatTimestamp,
 } from '../reporting/orderHistoryFormat';
-import { formatBusinessDate, formatMoney } from '../reporting/format';
 import { VoidOrderDialog } from '../orders/VoidOrderDialog';
 import { VoidRecord, voidedTipText } from '../orders/VoidRecord';
-import { REMOVED_LABEL } from './OrderStatusBadge';
-
-function StatusBadge({ order }: { order: OrderHistoryDetailWithVoid }) {
-  if (order.removedUnpaid) {
-    return <span className="order-status">{REMOVED_LABEL}</span>;
-  }
-  return (
-    <span
-      className={`order-status order-status-${order.status.toLowerCase()}`}
-    >
-      {order.status}
-    </span>
-  );
-}
+import { Button } from '../ui/Button';
+import { DataTable } from '../ui/DataTable';
+import { formatDate, formatDateTime, formatMoney } from '../ui/format';
+import { Loading, Notice } from '../ui/Notice';
+import { PageHeader } from '../ui/PageHeader';
+import { Panel } from '../ui/Panel';
+import { OrderStatusBadge, REMOVED_LABEL } from './OrderStatusBadge';
+import './order-history.css';
 
 function DetailValue({
   children,
@@ -120,43 +111,38 @@ export function OrderHistoryDetailPage() {
   }
 
   return (
-    <main className="reporting-page order-history-page">
-      <Link className="order-back-link" to={backTo}>
+    <main className="ui-page">
+      <Link className="ui-back-link" to={backTo}>
         Back to Order History
       </Link>
 
-      {pageError && <ReportingNotice>{pageError}</ReportingNotice>}
-      {loading && !order && <ReportingLoading label="Loading order details…" />}
+      {pageError && <Notice tone="danger" title={pageError} />}
+      {loading && !order && <Loading label="Loading order details…" />}
 
       {order && (
         <article aria-busy={loading}>
-          <header className="order-detail-head">
-            <div>
-              <p className="reporting-context">Order History</p>
-              <h1>Order {order.dayOrderNumber}</h1>
-              <p>
-                Business day {formatBusinessDate(order.businessDay, 'long')}
-              </p>
-            </div>
-            <div className="order-detail-head-actions">
-              <StatusBadge order={order} />
-              {order.status === 'Completed' && (
-                <button
-                  type="button"
-                  className="catalog-button danger"
-                  onClick={() => setVoidDialogOpen(true)}
-                >
-                  Void order
-                </button>
-              )}
-            </div>
-          </header>
+          <PageHeader
+            title={`Order ${order.dayOrderNumber}`}
+            help={`Business day ${formatDate(order.businessDay)}`}
+            actions={
+              <div className="ui-actions">
+                <OrderStatusBadge
+                  status={order.status}
+                  removedUnpaid={order.removedUnpaid}
+                />
+                {order.status === 'Completed' && (
+                  <Button
+                    kind="danger"
+                    onClick={() => setVoidDialogOpen(true)}
+                  >
+                    Void order
+                  </Button>
+                )}
+              </div>
+            }
+          />
 
-          {voidMessage && (
-            <p className="order-void-feedback" role="status">
-              {voidMessage}
-            </p>
-          )}
+          {voidMessage && <Notice tone="success" title={voidMessage} />}
 
           <dl className="order-detail-meta" aria-label="Order summary">
             <div>
@@ -174,65 +160,59 @@ export function OrderHistoryDetailPage() {
           </dl>
 
           <div className="order-detail-grid">
-            <section className="order-detail-section" aria-labelledby="items-title">
-              <h2 id="items-title">Items</h2>
-              <div
-                className="report-table-region"
-                tabIndex={0}
-                aria-label="Order item details, horizontally scrollable"
-              >
-                <table className="report-table order-items-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Product</th>
-                      <th scope="col">Size</th>
-                      <th scope="col">Preferences</th>
-                      <th scope="col" className="num">Quantity</th>
-                      <th scope="col">Discount</th>
-                      <th scope="col" className="num">Line total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {order.lines.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="order-items-empty">
-                          No order items
-                        </td>
-                      </tr>
-                    ) : (
-                      order.lines.map((line) => (
-                        <tr key={line.id}>
-                          <td className="order-customer">{line.productName}</td>
-                          <td>{line.size}</td>
-                          <td>
-                            {formatLinePreferences(
-                              line.preferences,
-                              line.preferenceNote,
-                            ) ?? '—'}
-                          </td>
-                          <td className="num">{line.quantity}</td>
-                          <td>
-                            {discountLabel(line.discountKind)}
-                            {line.discountKind !== 'NONE' && (
-                              <small className="order-line-note">
-                                Included in Total discount
-                              </small>
-                            )}
-                          </td>
-                          <td className="num">{formatMoney(line.lineTotalCents)}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+            <Panel title="Items">
+              <DataTable
+                label="Order items"
+                className="order-items-table"
+                minWidth="520px"
+                rows={order.lines}
+                rowKey={(line) => line.id}
+                empty={<p className="order-items-empty">No order items</p>}
+                columns={[
+                  {
+                    key: 'product',
+                    heading: 'Product',
+                    cell: (line) => <strong>{line.productName}</strong>,
+                  },
+                  { key: 'size', heading: 'Size', cell: (line) => line.size },
+                  {
+                    key: 'preferences',
+                    heading: 'Preferences',
+                    cell: (line) =>
+                      formatLinePreferences(
+                        line.preferences,
+                        line.preferenceNote,
+                      ) ?? '—',
+                  },
+                  {
+                    key: 'quantity',
+                    heading: 'Quantity',
+                    numeric: true,
+                    cell: (line) => line.quantity,
+                  },
+                  {
+                    key: 'discount',
+                    heading: 'Discount',
+                    cell: (line) => (
+                      <>
+                        {discountLabel(line.discountKind)}
+                        {line.discountKind !== 'NONE' && (
+                          <small>Included in Total discount</small>
+                        )}
+                      </>
+                    ),
+                  },
+                  {
+                    key: 'total',
+                    heading: 'Line total',
+                    numeric: true,
+                    cell: (line) => formatMoney(line.lineTotalCents),
+                  },
+                ]}
+              />
+            </Panel>
 
-            <section
-              className="order-detail-section"
-              aria-labelledby="payment-summary-title"
-            >
-              <h2 id="payment-summary-title">Payment summary</h2>
+            <Panel title="Payment summary">
               <dl className="order-payment-summary">
                 <div>
                   <dt>Subtotal</dt>
@@ -299,7 +279,7 @@ export function OrderHistoryDetailPage() {
                       }
                     >
                       {order.changeSettledAt
-                        ? formatTimestamp(order.changeSettledAt)
+                        ? formatDateTime(order.changeSettledAt)
                         : 'Returned with the void'}
                     </DetailValue>
                   </dd>
@@ -312,7 +292,7 @@ export function OrderHistoryDetailPage() {
                         order.status !== 'Completed' || !order.completedAt
                       }
                     >
-                      {formatTimestamp(order.completedAt)}
+                      {order.completedAt && formatDateTime(order.completedAt)}
                     </DetailValue>
                   </dd>
                 </div>
@@ -332,7 +312,7 @@ export function OrderHistoryDetailPage() {
                   {order.voidReason && <p>{order.voidReason}</p>}
                 </div>
               )}
-            </section>
+            </Panel>
           </div>
         </article>
       )}

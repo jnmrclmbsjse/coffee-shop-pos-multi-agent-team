@@ -179,7 +179,7 @@ test('the expected number comes only after both answers, and the gap reaches the
   await owner.getByLabel('Business date').fill(DAY);
   const gaps = owner.getByRole('table', { name: /^Closing count by/ });
   await expect(gaps.getByRole('row', { name: cup.name })).toContainText(
-    /First count: 127 at \d+:\d\d [ap]m\. Changed to 126 after the expected number was shown\./,
+    /First count: 127 at \d+:\d\d [AP]M\. Changed to 126 after the expected number was shown\./,
   );
   await expect(
     gaps.getByRole('row', { name: catalog.items.lid!.name }),

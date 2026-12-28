@@ -17,6 +17,7 @@ import {
   cents,
   type OrderHistoryDetailWithVoid as OrderHistoryDetail,
 } from '@coffee-shop/shared';
+import { formatMoney } from '../ui/format';
 import { OrderHistoryPage } from './OrderHistoryPage';
 import { OrderHistoryDetailPage } from './OrderHistoryDetailPage';
 
@@ -187,7 +188,7 @@ describe('Order History pages', () => {
     renderList();
 
     const table = await screen.findByRole('table', {
-      name: 'Read-only order history across business days',
+      name: 'Order history across business days',
     });
     expect(within(table).getByText('Walk-in')).toBeInTheDocument();
     expect(within(table).getAllByText('Take-out')).toHaveLength(2);
@@ -223,7 +224,7 @@ describe('Order History pages', () => {
     const user = userEvent.setup();
     renderList('/order-history?page=2');
     await screen.findByRole('table', {
-      name: 'Read-only order history across business days',
+      name: 'Order history across business days',
     });
 
     await user.selectOptions(screen.getByLabelText('Status'), 'Completed');
@@ -287,7 +288,7 @@ describe('Order History pages', () => {
     fetchMock.mockImplementation(async () => jsonResponse(orderList));
     renderList();
     await screen.findByRole('table', {
-      name: 'Read-only order history across business days',
+      name: 'Order history across business days',
     });
 
     // Two changes in one batch: the second handler runs before the page
@@ -307,6 +308,50 @@ describe('Order History pages', () => {
         expect.objectContaining({ credentials: 'include' }),
       ),
     );
+  });
+
+  it('OrderHistory_WhenTooNarrow_ShowsTipAndChangeOwedInDetails', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(560);
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(1080);
+    fetchMock.mockResolvedValue(jsonResponse(orderList));
+    renderList();
+
+    await screen.findByRole('table');
+    const headings = screen
+      .getAllByRole('columnheader')
+      .map((heading) => heading.textContent);
+    expect(headings).not.toContain('Tip');
+    expect(headings).not.toContain('Change owed');
+    const order = orderList.items.find((item) => item.status === 'Completed')!;
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: new RegExp(`^Details for order ${order.dayOrderNumber},`),
+      }),
+    );
+    expect(screen.getByText('Tip').nextSibling).toHaveTextContent(
+      formatMoney(order.tipCents),
+    );
+    expect(screen.getByText('Change owed').nextSibling).toHaveTextContent(
+      formatMoney(order.changeOwedCents),
+    );
+  });
+
+  it('OrderHistory_WhenNothingMatches_ClearsTheFilters', async () => {
+    fetchMock.mockImplementation(async (input) =>
+      jsonResponse(
+        String(input).includes('status=')
+          ? { items: [], page: 1, pageSize: 10, totalItems: 0, totalPages: 0 }
+          : orderList,
+      ),
+    );
+    renderList('/order-history?status=Void&search=Ana');
+    expect(
+      await screen.findByRole('heading', { name: 'No orders match' }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByRole('table')).toBeInTheDocument();
+    expect(screen.getByLabelText('Customer')).toHaveValue('');
+    expect(screen.getByLabelText('Status')).toHaveValue('');
   });
 
   it('shows the exact empty state and preserves controls after an API error', async () => {
@@ -407,7 +452,7 @@ describe('Order History pages', () => {
     await screen.findByRole('heading', { name: 'Order 3' });
     const summary = screen.getByRole('heading', {
       name: 'Payment summary',
-    }).parentElement;
+    }).closest('section');
     expect(summary).not.toBeNull();
     expect(within(summary!).getAllByText('—').length).toBeGreaterThanOrEqual(7);
 
@@ -459,7 +504,7 @@ describe('Order History pages', () => {
     const heading = await screen.findByRole('heading', { name: 'Removed, not paid' });
     expect(heading.parentElement).toHaveTextContent(told);
     expect(heading.parentElement).toHaveTextContent('Customer left');
-    const summary = screen.getByRole('heading', { name: 'Payment summary' }).parentElement!;
+    const summary = screen.getByRole('region', { name: 'Payment summary' });
     expect(within(summary).getAllByText('—').length).toBeGreaterThanOrEqual(7);
   });
 
@@ -475,7 +520,7 @@ describe('Order History pages', () => {
     renderList();
 
     const table = await screen.findByRole('table', {
-      name: 'Read-only order history across business days',
+      name: 'Order history across business days',
     });
     expect(within(table).getByText('Settled')).toBeInTheDocument();
     expect(within(table).queryByText('Outstanding')).not.toBeInTheDocument();
@@ -571,7 +616,7 @@ describe('Order History pages', () => {
         voidReason: 'Charged twice',
       },
     ]);
-    expect(screen.getByText('Void', { selector: '.order-status' })).toBeInTheDocument();
+    expect(screen.getByText('Void', { selector: '.ui-badge' })).toBeInTheDocument();
     expect(screen.getByText('Charged twice')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Void order' })).not.toBeInTheDocument();
     expect(
@@ -676,7 +721,7 @@ describe('Order History pages', () => {
     );
 
     expect(await within(dialog).findByText('No business day is open')).toBeInTheDocument();
-    expect(screen.getByText('Completed', { selector: '.order-status' })).toBeInTheDocument();
+    expect(screen.getByText('Completed', { selector: '.ui-badge' })).toBeInTheDocument();
   });
 
   it('offers no void action on parked or already-void orders', async () => {

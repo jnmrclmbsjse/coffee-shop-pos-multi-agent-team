@@ -3,7 +3,7 @@ import {
   deleteStoredAdjustmentsForStaff,
   deleteStoredEntriesForStaff,
 } from './fixtures/compensation';
-import { shopToday, shortDate } from './fixtures/reporting-seed';
+import { adminDate, shopToday } from './fixtures/reporting-seed';
 
 /**
  * End-to-end coverage for story #413 — "Default compensation dates to the
@@ -76,11 +76,6 @@ interface Range {
 }
 
 const MONTH_LENGTHS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
-const MONTH_NAMES = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-] as const;
-
 function isLeapYear(year: number): boolean {
   return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 }
@@ -136,26 +131,18 @@ function stepRange(range: Range, direction: 'previous' | 'next', times = 1): Ran
   return current;
 }
 
-/** `Mon D, YYYY`, the product's long form for one date in the readout. */
-function readoutDate(isoDate: string): string {
-  const [year, month, day] = parts(isoDate);
-  return `${MONTH_NAMES[month - 1]} ${day}, ${year}`;
-}
-
 /**
  * The readout the stepper must show. An exact cutoff reads bare; anything else
  * is prefixed `Custom range: ` so the control never claims a cutoff it has not
  * actually selected.
  */
 function readoutFor(range: Range): string {
-  const [fromYear, fromMonth, fromDay] = parts(range.from);
-  const [toYear, toMonth, toDay] = parts(range.to);
   const exact = cutoffOf(range.from);
   const prefix = range.from === exact.from && range.to === exact.to ? '' : 'Custom range: ';
-  if (fromYear === toYear && fromMonth === toMonth) {
-    return `${prefix}${MONTH_NAMES[fromMonth - 1]} ${fromDay} – ${toDay}, ${toYear}`;
+  if (range.from.slice(0, 7) === range.to.slice(0, 7)) {
+    return `${prefix}${Number(range.from.slice(8))}–${adminDate(range.to)}`;
   }
-  return `${prefix}${readoutDate(range.from)} – ${readoutDate(range.to)}`;
+  return `${prefix}${adminDate(range.from)} to ${adminDate(range.to)}`;
 }
 
 const TODAY = shopToday();
@@ -178,13 +165,13 @@ const SURFACES: CutoffSurface[] = [
   {
     label: 'daily records',
     tab: 'Daily records',
-    form: (page) => page.locator('form[aria-label="Filter compensation records"]'),
+    form: (page) => page.locator('section[aria-label="Filter compensation records"]'),
     clearable: true,
   },
   {
     label: 'adjustments',
     tab: 'Adjustments',
-    form: (page) => page.locator('form[aria-label="Filter compensation adjustments"]'),
+    form: (page) => page.locator('section[aria-label="Filter compensation adjustments"]'),
     clearable: true,
   },
   {
@@ -690,7 +677,7 @@ test.describe('Stepping changes what is listed (story #413, criteria 3–4)', ()
     await form.locator('select').selectOption({ label: name });
 
     const rows = page.locator('.compensation-table tbody tr');
-    const results = page.locator('.results-meta');
+    const results = page.locator('.ui-results');
 
     // The default cutoff shows only the record inside it.
     await expect(results).toHaveText('Showing 1 record');
@@ -743,11 +730,11 @@ test.describe('Stepping changes what is listed (story #413, criteria 3–4)', ()
     const form = await openSurface(page, SURFACES[1]!);
     await form.locator('select').selectOption({ label: name });
 
-    const results = page.locator('.results-meta');
-    const rows = page.locator('.compensation-table tbody tr');
+    const results = page.locator('.ui-results');
+    const rows = page.locator('.adjustment-table tbody tr');
 
     await expect(results).toHaveText(
-      `Showing 1 adjustment from ${shortDate(TODAY_CUTOFF.from)} to ${shortDate(TODAY_CUTOFF.to)}`,
+      `Showing 1 adjustment, ${readoutFor(TODAY_CUTOFF)}`,
     );
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('Current cutoff allowance');
@@ -755,7 +742,7 @@ test.describe('Stepping changes what is listed (story #413, criteria 3–4)', ()
     await previousButton(form).click();
     await expectRange(form, previous);
     await expect(results).toHaveText(
-      `Showing 1 adjustment from ${shortDate(previous.from)} to ${shortDate(previous.to)}`,
+      `Showing 1 adjustment, ${readoutFor(previous)}`,
     );
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('Previous cutoff bonus');
@@ -764,7 +751,7 @@ test.describe('Stepping changes what is listed (story #413, criteria 3–4)', ()
     // Stepping forward again restores the original listing and its line.
     await nextButton(form).click();
     await expect(results).toHaveText(
-      `Showing 1 adjustment from ${shortDate(TODAY_CUTOFF.from)} to ${shortDate(TODAY_CUTOFF.to)}`,
+      `Showing 1 adjustment, ${readoutFor(TODAY_CUTOFF)}`,
     );
     await expect(rows.first()).toContainText('Current cutoff allowance');
   });
