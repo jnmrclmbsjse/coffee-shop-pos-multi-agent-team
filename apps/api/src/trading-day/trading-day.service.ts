@@ -223,7 +223,7 @@ export class TradingDayService {
               locationId: null,
               businessDate,
             },
-            select: { id: true },
+            select: { status: true },
           }),
           transaction.staffMember.findFirst({
             where: {
@@ -234,12 +234,13 @@ export class TradingDayService {
           }),
         ]);
 
-        if (openDay !== null) {
+        // Another till can open the day between these two reads.
+        if (openDay !== null || usedDate?.status === TradingDayStatus.OPEN) {
           throw new ConflictException('A business day is already open');
         }
         if (usedDate !== null) {
           throw new ConflictException(
-            'A business day already exists for this business date',
+            `${readableDate(requestedDate)} was already closed. Ask an admin to reopen it: Reports, Details of that day, Closing record, Reopen this day.`,
           );
         }
         if (opener === null) {

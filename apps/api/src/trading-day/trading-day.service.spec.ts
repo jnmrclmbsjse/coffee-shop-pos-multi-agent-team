@@ -477,13 +477,13 @@ describe('TradingDayService', () => {
     const { prisma, service } = createHarness();
     prisma.tradingDay.findFirst
       .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ id: day.id });
+      .mockResolvedValueOnce({ status: TradingDayStatus.CLOSED });
     prisma.staffMember.findFirst.mockResolvedValue({
       id: openingInput.openedByStaffMemberId,
     });
 
     await expect(service.open(openingInput)).rejects.toThrow(
-      'A business day already exists for this business date',
+      /^\d+ \w{3} \d{4} was already closed\. Ask an admin to reopen it: Reports, Details of that day, Closing record, Reopen this day\.$/,
     );
     expect(prisma.tradingDay.create).not.toHaveBeenCalled();
   });
@@ -679,7 +679,7 @@ describe('TradingDayService', () => {
     };
     prisma.tradingDay.findFirst
       .mockResolvedValueOnce(day)
-      .mockResolvedValueOnce({ id: day.id });
+      .mockResolvedValueOnce(day);
     prisma.staffMember.findFirst.mockResolvedValue(closer);
     prisma.cashMovement.create.mockImplementation(
       async ({ data }: { data: Record<string, unknown> }) => ({
@@ -729,7 +729,7 @@ describe('TradingDayService', () => {
     const { prisma, service } = createHarness();
     prisma.tradingDay.findFirst
       .mockResolvedValueOnce(day)
-      .mockResolvedValueOnce({ id: day.id });
+      .mockResolvedValueOnce(day);
     prisma.cashMovement.create.mockImplementation(
       async ({ data }: { data: Record<string, unknown> }) => ({
         ...data,
@@ -758,7 +758,7 @@ describe('TradingDayService', () => {
     const { prisma, service } = createHarness();
     prisma.tradingDay.findFirst
       .mockResolvedValueOnce(day)
-      .mockResolvedValueOnce({ id: day.id });
+      .mockResolvedValueOnce(day);
     prisma.staffMember.findFirst.mockResolvedValue(null);
 
     await expect(
