@@ -525,6 +525,93 @@ test('CheckAgain_WithNoOpenDayOrNoNetwork_CanBeRead, dark', async ({
   }
 });
 
+test('SaveWithoutAnAnswer_CanBeRead, dark', async ({ page }) => {
+  test.setTimeout(120_000);
+  resetOrderWorld();
+  openOrderDay({ businessDate: shopToday(), openedByStaffMemberId: opener.id });
+  const api = (url: URL) => url.origin === API && url.pathname !== '/auth/me';
+  const lose = () => page.route(api, (route) => route.abort());
+  await rememberTheme(page, 'dark');
+  await signInAsStaff(page);
+  await page.goto('/pos/order');
+  await page.getByRole('button', { name: shop.categoryName }).click();
+  const size = page
+    .locator('.take-order-product')
+    .first()
+    .getByRole('button')
+    .first();
+  await size.click();
+  await page.getByRole('button', { name: /^Edit(?! sold out)/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('checkbox').first().check();
+  await lose();
+  await dialog.getByRole('button', { name: 'Save line' }).click();
+  await expect(dialog.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expectReadable(page, 'dark', 'the order window without an answer');
+
+  await page.unroute(api);
+  await page.reload();
+  await expect(
+    page.getByText(/^Your last change to an order may not be saved/),
+  ).toBeVisible();
+  await expectReadable(page, 'dark', 'an order change left without an answer');
+
+  await page.goto('/pos/cash');
+  // Another choice counts only a moment after the last one.
+  const tap = (label: Locator) =>
+    expect(async () => {
+      await label.click();
+      await expect(label.getByRole('radio')).toBeChecked({ timeout: 100 });
+    }).toPass();
+  const choose = (type: string) =>
+    tap(page.locator('.gcash-choices label', { hasText: type }).first());
+  const unconfirmed = page.getByText(/^We could not confirm that this was/);
+  const leave = async (where: string) => {
+    await expect(unconfirmed).toBeVisible();
+    await expectReadable(page, 'dark', where);
+    await page.unroute(api);
+    page.once('dialog', (warning) => warning.accept());
+    await page.reload();
+    await expect(page.getByText(/may not be saved/)).toBeVisible();
+    await expectReadable(page, 'dark', `${where}, after a reload`);
+    await page.getByRole('button', { name: 'Dismiss' }).click();
+  };
+  await choose('Add cash to drawer');
+  await page.locator('#cash-amount').fill('100');
+  await page.locator('#cash-reason').fill('Float');
+  await lose();
+  await page.getByRole('button', { name: 'Record entry' }).click();
+  await leave('a cash entry without an answer');
+
+  await choose('Expense');
+  const expense = page.getByRole('form', { name: 'New expense' });
+  await tap(expense.locator('.expense-choice-grid label').first());
+  await expense.getByLabel(/^Amount in pesos/).fill('45');
+  await lose();
+  await expense.getByRole('button', { name: /^Save/ }).click();
+  await leave('an expense without an answer');
+
+  await choose('GCash swap');
+  const swap = page.getByRole('form', { name: 'New GCash swap' });
+  await tap(swap.locator('label', { hasText: 'Customer gave cash' }));
+  await swap.getByLabel(/^Amount/).fill('54');
+  await lose();
+  await swap.getByRole('button', { name: 'Save swap' }).click();
+  await leave('a GCash swap without an answer');
+
+  await choose('Add cash to drawer');
+  await page.locator('#cash-amount').fill('100');
+  await page.locator('#cash-reason').fill('Float');
+  await page.getByRole('button', { name: 'Record entry' }).click();
+  await expect(page.locator('.pos-note.is-success')).toBeVisible();
+  await page.getByRole('button', { name: /^Amend/ }).click();
+  await page.locator('#cash-amend-amount').fill('80');
+  await page.getByRole('button', { name: 'Review correction' }).click();
+  await lose();
+  await page.getByRole('button', { name: 'Confirm correction' }).click();
+  await leave('a correction without an answer');
+});
+
 test('EmptyTickBox_InDarkMode_LooksReadyToUse', async ({ page }) => {
   await signInAsAdmin(page);
   await page.goto('/reports');
