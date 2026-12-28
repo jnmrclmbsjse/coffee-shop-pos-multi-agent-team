@@ -8,6 +8,7 @@ import {
   type CashMovement,
 } from '@coffee-shop/shared';
 import { SignedInAs } from '../auth/session-test-utils';
+import { NoAnswerError } from '../connection/fetch-answer';
 import { GcashSwapForm } from './GcashSwapForm';
 
 const staff = [
@@ -263,6 +264,16 @@ describe('GcashSwapForm', () => {
     expect(scrollIntoView.mock.contexts.at(-1)).toContainElement(
       screen.getByRole('button', { name: 'Save swap' }),
     );
+  });
+
+  it('Swap_ThatWaitedTheWholeLimit_IsReportedWithoutALookUp', async () => {
+    saves = [() => Promise.reject(new NoAnswerError(false, true))];
+    open();
+    await choose(cash);
+    await user.type(amount(), '500');
+    await save();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not confirm/);
+    expect(findEntry).not.toHaveBeenCalled();
   });
 
   it('does not blame the values while the server does not know the swap yet', async () => {

@@ -8,9 +8,11 @@ import type {
 import { sessionFetch } from '../auth/session-fetch';
 
 async function getAlert<T>(name: string): Promise<T> {
-  const response = await sessionFetch(`/alerts/${name}`, {
-    headers: { Accept: 'application/json' },
-  });
+  const response = await sessionFetch(
+    `/alerts/${name}`,
+    { headers: { Accept: 'application/json' } },
+    { isSlow: true },
+  );
   if (!response.ok) {
     throw new Error(`The ${name} alert failed with status ${response.status}`);
   }

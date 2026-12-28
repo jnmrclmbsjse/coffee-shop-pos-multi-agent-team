@@ -4,10 +4,14 @@ import * as auth from '../auth/api';
 import * as cashier from '../cashier/api';
 import * as catalog from '../catalog/api';
 import * as compensation from '../compensation/api';
+import * as dashboard from '../dashboard/api';
+import * as drawerSalary from '../drawer-salary/api';
 import * as expenses from '../expenses/api';
+import * as gcash from '../gcash/api';
 import * as inventory from '../inventory/api';
 import * as journal from '../journal/api';
 import * as orders from '../orders/api';
+import * as recipes from '../recipes/api';
 import * as scheduling from '../scheduling/api';
 import * as staff from '../staff/api';
 import * as tradingDay from '../trading-day/api';
@@ -87,6 +91,12 @@ const LIMITED: [string, Send][] = [
   ['a stock count', () => inventory.submitStockCount(save(withId))],
   ['a stock movement', () => inventory.createStockMovement(save(withId))],
   ['correcting stock', () => inventory.correctStockMovement('move-1', save(withId))],
+  ['the expected cups', () => inventory.getExpectedAmounts(save({}))],
+  ['a recipe', () => recipes.saveRecipe('product-1', save(withId))],
+  ['confirming salary', () => drawerSalary.confirmDrawerSalary('cash-1', save(withId))],
+  ['answering about salary', () => drawerSalary.answerDrawerSalary('cash-1', save({}))],
+  ['a withdrawal with an ID', () => journal.createJournalWithdrawal('ledger-1', save(withId))],
+  ['a suggestion', () => gcash.updateJournalSuggestion('ledger-1', save({}))],
   ['availability', () => catalog.updateProductAvailability('product-1', false)],
   ['choosing a cashier', () => cashier.selectActiveCashier('till-1', 'staff-1')],
   ['clearing the cashier', () => cashier.clearActiveCashier('till-1')],
@@ -109,6 +119,7 @@ const WAITING: [string, Send][] = [
   ['a staff member', () => staff.createStaffMember(save({}))],
   ['a staff account', () => staff.createStaffAccount('staff-1', save({}))],
   ['a schedule week', () => scheduling.saveScheduleWeek('2026-12-28', save({}))],
+  ['cancelling an Advance', () => compensation.deleteCompensationAdjustment('advance-1')],
   ['a stock category', () => inventory.createStockCategory(save({}))],
   ['a stock item', () => inventory.createInventoryItem(save({}))],
   ['deleting stock', () => inventory.deleteInventoryItem('item-1')],
@@ -140,6 +151,19 @@ describe('the wait for an answer', () => {
     expect(fetchMock.mock.calls[0]![1]?.signal).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1);
     expect(request.state).toBe('answered');
+  });
+
+  it('DashboardAlert_ThatIsSlow_IsShown', async () => {
+    fetchMock.mockImplementation((url) =>
+      String(url).endsWith('/health')
+        ? Promise.resolve(json({ status: 'ok' }))
+        : new Promise((resolve) => setTimeout(() => resolve(json({ days: [] })), 50_000)),
+    );
+    const alert = watch(dashboard.getCupsAlert());
+    await vi.advanceTimersByTimeAsync(49_999);
+    expect(alert.state).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(alert.state).toBe('answered');
   });
 
   it('Request_WhoseAnswerStopsHalfWay_GivesUp', async () => {
