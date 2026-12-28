@@ -14,7 +14,7 @@ index_location="$({
   awk '
     /^[[:space:]]*location = \/index[.]html[[:space:]]*\{/ { capture = 1 }
     capture { print }
-    capture && /^[[:space:]]*\}/ { exit }
+    capture && /^    \}/ { exit }
   ' "$nginx_config"
 })"
 
@@ -28,7 +28,7 @@ general_location="$({
   awk '
     /^[[:space:]]*location \/[[:space:]]*\{/ { capture = 1 }
     capture { print }
-    capture && /^[[:space:]]*\}/ { exit }
+    capture && /^    \}/ { exit }
   ' "$nginx_config"
 })"
 
