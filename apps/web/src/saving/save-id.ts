@@ -19,9 +19,10 @@ export interface EntryLookup {
   entry: CashMovement | undefined;
 }
 
-/** A `ref` for the message of a failed save, which shows its buttons too. */
+/** A `ref` for the message of a failed save. Buttons right below it show too. */
 export function bringIntoView(message: HTMLElement | null) {
-  const target = message?.nextElementSibling ?? message;
+  const next = message?.nextElementSibling;
+  const target = next?.matches('.pos-actions, .expense-actions') ? next : message;
   target?.scrollIntoView?.({ block: 'center' });
 }
 

@@ -206,7 +206,7 @@ export function TakeOrderPage() {
     retry: () => void;
     isRetrying: boolean;
   } | null>(null);
-  useLeaveWarning(unanswered !== null, LEAVE_WARNING);
+  useLeaveWarning(unsavedLines > 0, LEAVE_WARNING);
 
   if (deviceIdRef.current === null) deviceIdRef.current = getDeviceId();
   draftRef.current ??= newDraft();

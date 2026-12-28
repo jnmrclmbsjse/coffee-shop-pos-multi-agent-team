@@ -13,6 +13,8 @@ import {
 } from '@coffee-shop/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Link, MemoryRouter } from 'react-router-dom';
+import { StaffLogoutControl } from '../auth/LogoutControls';
+import { SignedInAs } from '../auth/session-test-utils';
 import { TakeOrderPage } from './TakeOrderPage';
 import { NoAnswerError } from '../connection/fetch-answer';
 import { OrderCaptureApiError } from './api';
@@ -41,7 +43,10 @@ const mocks = vi.hoisted(() => ({
   removeOrderLine: vi.fn(),
   completeOrder: vi.fn(),
   voidOrder: vi.fn(),
+  logout: vi.fn(),
 }));
+
+vi.mock('../auth/api', () => ({ logout: mocks.logout }));
 
 vi.mock('../staff/StaffWorkspace', () => ({
   useStaffWorkspaceBusinessDay: () => ({
@@ -216,11 +221,20 @@ function completedOrder(
 }
 
 const page = () => (
-  <MemoryRouter initialEntries={['/pos/order']}>
-    <TakeOrderPage />
-    <Link to="/pos/cash">Cash &amp; Expenses</Link>
-  </MemoryRouter>
+  <SignedInAs staffMemberId={null}>
+    <MemoryRouter initialEntries={['/pos/order']}>
+      <TakeOrderPage />
+      <Link to="/pos/cash">Cash &amp; Expenses</Link>
+      <StaffLogoutControl />
+    </MemoryRouter>
+  </SignedInAs>
 );
+
+async function signOut() {
+  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  const dialog = screen.getByRole('dialog', { name: 'Sign out of this session?' });
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
+}
 let view: ReturnType<typeof render>;
 
 function renderPage() {
@@ -1343,6 +1357,51 @@ describe('Take Order workspace', () => {
       await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
       leave();
       expect(confirm).toHaveBeenCalledTimes(1);
+      confirm.mockRestore();
+    });
+
+    it('LeavingThePage_WhileATapIsSent_IsQuestioned', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      const leave = () => fireEvent.click(screen.getByRole('link', { name: 'Cash & Expenses' }));
+      await startOrder();
+      const tap = held<Order>();
+      mocks.incrementOrderLine.mockReturnValueOnce(tap.promise);
+      await userEvent.click(plus());
+      leave();
+      expect(confirm).toHaveBeenCalledOnce();
+
+      tap.release(twoLattes());
+      await screen.findByRole('button', { name: 'Charge ₱300.00' });
+      leave();
+      const unload = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(unload);
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(unload.defaultPrevented).toBe(false);
+      confirm.mockRestore();
+    });
+
+    it('SignOut_WhileAChangeIsUnknown_IsQuestioned', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await startOrder();
+      mocks.incrementOrderLine.mockRejectedValue(LOST);
+      mocks.getOrder.mockRejectedValue(LOST);
+      await userEvent.click(plus());
+      await screen.findByText(NO_CONNECTION);
+      await signOut();
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/may not be saved yet.*Leave this page\?$/),
+      );
+      expect(mocks.logout).not.toHaveBeenCalled();
+      expect(screen.getByText(NO_CONNECTION)).toBeInTheDocument();
+      confirm.mockRestore();
+    });
+
+    it('SignOut_WhenEverythingIsSaved_IsNotQuestioned', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await startOrder();
+      await signOut();
+      expect(mocks.logout).toHaveBeenCalledOnce();
+      expect(confirm).not.toHaveBeenCalled();
       confirm.mockRestore();
     });
 

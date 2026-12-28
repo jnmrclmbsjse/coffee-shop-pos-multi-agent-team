@@ -83,6 +83,7 @@ export function StaffLogoutControl() {
   };
 
   const signOut = async () => {
+    if (!confirmLeave()) return;
     setBusy(true);
     setError('');
     try {
