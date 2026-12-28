@@ -50,6 +50,8 @@ export interface SoldDrink extends SoldLine {
   versions: readonly RecipeVersion[];
   /** Of each other size of the drink, also of the sizes that are off. */
   otherSizes: readonly (readonly RecipeVersion[])[];
+  /** On the day that is compared. Then its earlier sales took nothing either. */
+  usesNoIngredientsNow: boolean;
 }
 
 export type DrinkUse = UsedIngredient & { productName: string };
@@ -64,11 +66,12 @@ export function ingredientsOfDrinks(
 ): { usesOf: Map<string, DrinkUse[]>; withoutList: string[] } {
   const usesOf = new Map<string, DrinkUse[]>();
   const withoutList = new Set<string>();
-  for (const { productName, versions, otherSizes, ...sold } of drinks) {
+  for (const drink of drinks) {
+    const { productName, versions, otherSizes, usesNoIngredientsNow, ...sold } = drink;
     const used = ingredientsUsed(sold, versions, otherSizes, items);
     if (used.status === 'USES_NO_INGREDIENTS') continue;
     if (used.status === 'NO_INGREDIENT_LIST') {
-      withoutList.add(productName);
+      if (!usesNoIngredientsNow) withoutList.add(productName);
       continue;
     }
     for (const ingredient of used.ingredients) {

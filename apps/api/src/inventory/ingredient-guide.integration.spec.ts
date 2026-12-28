@@ -975,6 +975,55 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
     expect(await rowOf(before, bagId)).toEqual(saved);
   });
 
+  it.each([
+    ['has the same name', 'Bread'],
+    ['had the same name when it was sold', 'Loaf'],
+  ])(
+    'keeps the warning of another product that %s as the marked one',
+    async (_, nameNow) => {
+      const other = await addProduct(nameNow);
+      const bread = await addProduct('Bread');
+      await fullNight();
+      const before = await startDay(1);
+      await saleAt(at(1, '12:00'), 3, { sizeId: other.regularId, name: 'Bread' });
+      await countAt(at(1, '20:00'), 'close', [level(bagId, 'FULL')]);
+      await closeDay(before, at(1, '20:30'));
+
+      await saveRecipe(2, {}, {}, bread, true);
+      const after = await startDay(2);
+      await countAt(at(2, '20:00'), 'close', [level(bagId, 'FULL')]);
+      await closeDay(after, at(2, '20:30'));
+
+      expect(await rowOf(after, bagId)).toMatchObject({ drinks: ['Bread'] });
+    },
+  );
+
+  it('ends the warning for an item that was last counted before the mark', async () => {
+    const bread = await addProduct('Bread');
+    const melt = await addProduct('Tuna melt');
+    await saveRecipe(1, { [bottleId]: 35 }, undefined, melt);
+    await fullNight();
+    const sell = async (day: number) => {
+      const open = await startDay(day);
+      await saleAt(at(day, '12:00'), 1, { sizeId: bread.regularId, name: 'Bread' });
+      await saleAt(at(day, '13:00'), 1, {
+        sizeId: melt.regularId,
+        name: 'Tuna melt',
+      });
+      await closeDay(open, at(day, '20:30'));
+      return open;
+    };
+    expect(await rowOf(await sell(1))).toMatchObject({ drinks: ['Bread'] });
+
+    await saveRecipe(2, {}, {}, bread, true);
+    await saveRecipe(2, {}, {}, melt, true);
+    const row = await rowOf(await sell(2));
+
+    expect(row.drinks).toEqual([]);
+    // What the old recipe used on the first day stays used.
+    expect(expectedOf(row)).toBe(325);
+  });
+
   it('still takes off the cup of a product that uses no ingredients', async () => {
     const cupId = await addItem({
       name: 'Cup',

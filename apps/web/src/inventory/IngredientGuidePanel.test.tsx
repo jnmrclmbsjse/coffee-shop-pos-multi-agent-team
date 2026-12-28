@@ -324,8 +324,13 @@ describe('IngredientGuidePanel', () => {
           row('Cocoa', withoutNumber('AMOUNT_MISSING', ['Mocha'])),
         ]),
       );
-      const warning = screen.getByText(
-        'Expected amounts may be too high, so a shortage may be smaller than shown. Sold without a recipe: Croissant.',
+      const warning = screen.getByText(/^Expected amounts may be too high/);
+      expect(warning).toHaveTextContent(
+        'Expected amounts may be too high, so a shortage may be smaller than shown. Sold without a recipe: Croissant. In Products, add a recipe or tick “This product uses no ingredients”.',
+      );
+      expect(within(warning).getByRole('link', { name: 'Products' })).toHaveAttribute(
+        'href',
+        '/catalog/products?recipe=no-list',
       );
       expect(
         warning.compareDocumentPosition(screen.getByRole('table')) &

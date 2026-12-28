@@ -36,7 +36,7 @@ export function AddIngredientsDialog({
   return (
     <Dialog
       title="Add ingredients"
-      description="Tick everything this drink uses. You can enter the amounts later."
+      description="Tick everything this product uses. You can enter the amounts later."
       initialFocusRef={searchRef}
       onClose={onClose}
       onSubmit={(event) => {

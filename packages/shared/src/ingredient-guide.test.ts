@@ -420,6 +420,7 @@ describe('the ingredients of all sold drinks', () => {
       },
     ],
     otherSizes: [],
+    usesNoIngredientsNow: false,
     ...changes,
   });
 
@@ -457,6 +458,18 @@ describe('the ingredients of all sold drinks', () => {
       ingredientsOfDrinks([{ ...bread, businessDate: '2026-12-26' }], items)
         .withoutList,
     ).toEqual(['Bread']);
+  });
+
+  it('drops the doubt about earlier days, but not what a recipe used then', () => {
+    const { usesOf, withoutList } = ingredientsOfDrinks(
+      [
+        sold({ usesNoIngredientsNow: true }),
+        sold({ productName: 'Bread', versions: [], usesNoIngredientsNow: true }),
+      ],
+      items,
+    );
+    expect(usesOf.get('condensed')).toHaveLength(1);
+    expect(withoutList).toEqual([]);
   });
 
   it('knows an ingredient from a size that is switched off', () => {

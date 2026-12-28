@@ -709,11 +709,36 @@ describeWithDatabase('Drink recipes through the running API', () => {
       expect(await savesOf()).toBe(0);
     });
 
-    it('is asked on every save, and is part of what a save holds', async () => {
-      const withoutAnswer: Partial<SaveRecipeInput> = mark();
-      delete withoutAnswer.usesNoIngredients;
-      expect((await save(withoutAnswer as SaveRecipeInput)).status).toBe(400);
+    it('is kept when a page from before the mark existed saves', async () => {
+      const fromOldPage = (lines: SaveRecipeLine[]) => {
+        const input: Partial<SaveRecipeInput> = recipe(lines);
+        delete input.usesNoIngredients;
+        return input as SaveRecipeInput;
+      };
+      await save(mark());
+      expect(await save(fromOldPage([ml(milkId, 150)]))).toMatchObject({
+        status: 409,
+        body: { reason: 'RECIPE_CHANGED' },
+      });
+      expect(await read()).toMatchObject({ usesNoIngredients: true, number: 1 });
 
+      const other = await addDrink();
+      [productId, regularId, largeId] = [other.id, ...other.sizeIds] as [
+        string,
+        string,
+        string,
+      ];
+      expect((await save(fromOldPage([ml(milkId, 150)]))).status).toBe(201);
+      expect(await read()).toMatchObject({ usesNoIngredients: false, number: 1 });
+    });
+
+    it.each([null, 'true', 1])('refuses %j as an answer', async (answer) => {
+      const input = { ...mark(), usesNoIngredients: answer };
+      expect((await save(input as unknown as SaveRecipeInput)).status).toBe(400);
+      expect(await savesOf()).toBe(0);
+    });
+
+    it('is part of what a save holds', async () => {
       const input = mark();
       const first = await save(input);
       expect(await save(input)).toEqual(first);

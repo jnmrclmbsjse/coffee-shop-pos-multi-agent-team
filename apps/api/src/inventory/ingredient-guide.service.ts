@@ -86,8 +86,10 @@ interface Catalogue {
   inRecipe: Set<string>;
   versionsOf: Map<string, RecipeVersion[]>;
   otherSizesOf: Map<string, RecipeVersion[][]>;
-  /** The names of the products that use no ingredients on this day. */
-  withoutIngredients: Set<string>;
+  /** The sizes of products that use no ingredients on this day. */
+  markedSizes: Set<string>;
+  /** Names that only such products have, or ever had when they were sold. */
+  markedNames: Set<string>;
 }
 
 /** The exact amount that the next start goes on with, by count line. */
@@ -273,6 +275,9 @@ export class IngredientGuideService {
     }
     const date = isoDate(businessDate);
     const recipeItems = new Map(items.map((row) => [row.id, toIngredient(row)]));
+    const isMarked = ({ id }: { id: string }) =>
+      recipeOn(versionsOf.get(id) ?? [], date)?.usesNoIngredients === true;
+    const markedSizes = new Set(sizes.filter(isMarked).map(({ id }) => id));
     return {
       recipeItems,
       ingredients: items
@@ -301,14 +306,8 @@ export class IngredientGuideService {
         ),
       ),
       versionsOf,
-      withoutIngredients: new Set(
-        sizes
-          .filter(
-            ({ id }) =>
-              recipeOn(versionsOf.get(id) ?? [], date)?.usesNoIngredients,
-          )
-          .map(({ product }) => product.name),
-      ),
+      markedSizes,
+      markedNames: await this.findMarkedNames(client, sizes, markedSizes),
       otherSizesOf: new Map(
         sizes.map(({ id, productId }) => [
           id,
@@ -319,6 +318,35 @@ export class IngredientGuideService {
         ]),
       ),
     };
+  }
+
+  /**
+   * A saved warning has only a name, and two products can share one. So a name
+   * that another product has now, or was sold under, is left out.
+   */
+  private async findMarkedNames(
+    client: Prisma.TransactionClient,
+    sizes: { id: string; product: { name: string } }[],
+    markedSizes: Set<string>,
+  ): Promise<Set<string>> {
+    const names = new Set(
+      sizes.filter(({ id }) => markedSizes.has(id)).map(({ product }) => product.name),
+    );
+    for (const { id, product } of sizes) {
+      if (!markedSizes.has(id)) names.delete(product.name);
+    }
+    if (names.size === 0) return names;
+    const soldByOthers = await client.saleLine.groupBy({
+      by: ['productNameSnapshot'],
+      where: {
+        productNameSnapshot: { in: [...names] },
+        productVariantId: { notIn: [...markedSizes] },
+      },
+    });
+    for (const { productNameSnapshot } of soldByOthers) {
+      names.delete(productNameSnapshot);
+    }
+    return names;
   }
 
   /** The newest full count of each item before the count that is compared. */
@@ -437,7 +465,7 @@ export class IngredientGuideService {
 
 function toChanges(
   { movements, saleLines }: StockChanges,
-  { versionsOf, otherSizesOf, recipeItems }: Catalogue,
+  { versionsOf, otherSizesOf, recipeItems, markedSizes }: Catalogue,
 ): ChangesSinceCount {
   const movementsOf = new Map<string, GuideMovement[]>();
   for (const { inventoryItemId, type, quantity, baseUnit } of movements) {
@@ -463,6 +491,7 @@ function toChanges(
       servings,
       versions: versionsOf.get(line.productVariantId) ?? [],
       otherSizes: otherSizesOf.get(line.productVariantId)!,
+      usesNoIngredientsNow: markedSizes.has(line.productVariantId),
     });
   }
   return { movementsOf, ...ingredientsOfDrinks([...drinks.values()], recipeItems) };
@@ -498,7 +527,7 @@ function toStart(
   item: GuideItem,
   line: NewestCountedLine,
   carriedOn: CarriedOn,
-  { withoutIngredients }: Catalogue,
+  { markedNames }: Catalogue,
 ): GuideStart {
   const carried = carriedOn.get(line.id);
   // 940 g are not 940 ml, and the exact amount belongs to storage in that pack.
@@ -508,7 +537,7 @@ function toStart(
     ...toAnswers(line),
     accepted: carried && isSameSize ? carried : null,
     // Nothing was missing for a product that uses no ingredients.
-    drinks: (carried?.drinks ?? []).filter((name) => !withoutIngredients.has(name)),
+    drinks: (carried?.drinks ?? []).filter((name) => !markedNames.has(name)),
   };
 }
 

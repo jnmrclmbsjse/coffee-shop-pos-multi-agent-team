@@ -40,7 +40,12 @@ import {
   toSizes,
 } from './recipe-draft';
 import { RecipeRow } from './RecipeRow';
-import { isFarAhead, newestBusinessDay, startText } from './start-date';
+import {
+  isFarAhead,
+  markStartText,
+  newestBusinessDay,
+  startText,
+} from './start-date';
 import './recipes.css';
 
 interface Loaded {
@@ -226,6 +231,7 @@ export function RecipeSection({
     shownIds.some((id) => isMissing(cellOf(row, id))),
   ).length;
   const farAhead = isFarAhead(recipe.nextStartsOn);
+  const markStart = changed ? recipe.nextStartsOn : recipe.startsOn;
   const startOfChanges = `${recipe.number === 0 && !usesNone ? 'This recipe' : 'Changes'} will be used`;
 
   function edit(next: DraftRow[]) {
@@ -314,7 +320,7 @@ export function RecipeSection({
       setMessage({
         tone: 'copied',
         title: leftOut ? 'Nothing was copied.' : 'Nothing to copy.',
-        text: leftOut || 'This drink already has all of it.',
+        text: leftOut || 'This product already has all of it.',
       });
       return;
     }
@@ -336,6 +342,17 @@ export function RecipeSection({
         listRef.current?.querySelector<HTMLElement>('.ui-control.is-missing') ??
         saveRef.current,
     });
+  }
+
+  /** The mark and a recipe cannot be saved together, so the owner chooses. */
+  function askForOneOfTwo(rows: DraftRow[]) {
+    const names = rows.map(({ itemId }) => items.get(itemId)!.name).join(', ');
+    setMessage({
+      tone: 'danger',
+      title: 'Not saved. The sizes of this product changed.',
+      text: `A size that was switched on has ingredients: ${names}. Remove them and save again, or untick “This product uses no ingredients”.`,
+    });
+    focusFirst('.recipe-remove');
   }
 
   /** Names the first item that cannot be saved, and goes there. */
@@ -364,6 +381,10 @@ export function RecipeSection({
     setShowErrors(true);
     setMessage(null);
     setRemoved(null);
+    if (usesNone && draft.length > 0) {
+      askForOneOfTwo(draft);
+      return;
+    }
     if (cells.some(isWrong)) {
       setMessage({
         tone: 'danger',
@@ -467,7 +488,12 @@ export function RecipeSection({
               recipe: { ...current.recipe, sizes: newest.sizes },
             },
         );
-        setDraft((current) => addSizes(current, rows, added, removedIds));
+        const next = addSizes(draft, rows, added, removedIds);
+        setDraft(next);
+        if (usesNone && next.length > 0) {
+          askForOneOfTwo(next);
+          return;
+        }
         setMessage({
           tone: 'danger',
           title: 'Not saved. The sizes of this product changed.',
@@ -510,30 +536,35 @@ export function RecipeSection({
           <input
             type="checkbox"
             checked={usesNone}
-            disabled={draft.length > 0}
+            disabled={!usesNone && draft.length > 0}
             aria-describedby="recipe-none-help"
             onChange={(event) => changeUsesNone(event.target.checked)}
           />
           This product uses no ingredients
         </label>
         <p className="recipe-quiet" id="recipe-none-help">
-          {draft.length > 0
-            ? 'Only for a product without ingredients. Remove the ingredients below first.'
-            : 'For example, bread that you buy ready to sell. The stock guide then ignores it.'}
+          {draft.length === 0
+            ? 'For example, bread that you buy ready to sell. Selling it then does not change the expected amounts of ingredients.'
+            : usesNone
+              ? 'Remove the ingredients below, or untick this.'
+              : 'Only for a product without ingredients. Remove the ingredients below first.'}
         </p>
       </div>
 
-      {usesNone ? (
-        <p>To add ingredients, untick this first.</p>
+      {usesNone && draft.length === 0 ? (
+        <p>
+          To add ingredients later, untick this, press Add ingredient, then Save
+          recipe.
+        </p>
       ) : draft.length === 0 ? (
         <div className="recipe-empty">
           <strong>
             {saved.length === 0 ? 'No recipe yet' : 'No ingredients'}
           </strong>
           <p>
-            When this drink is sold, the suggested stock counts of all
-            ingredients may be too high. Press Add ingredient and tick what this
-            drink uses. You can enter the amounts later.
+            When this product is sold, the expected amounts of all ingredients may
+            be too high. Press Add ingredient and tick what this product uses. You
+            can enter the amounts later.
           </p>
         </div>
       ) : (
@@ -576,13 +607,13 @@ export function RecipeSection({
           </Button>
         </p>
       )}
-      {missing > 0 && (
+      {missing > 0 && !usesNone && (
         <p className="recipe-missing">
           {count(missing, 'amount is', 'amounts are')} missing. You can save now
           and enter {missing === 1 ? 'it' : 'them'} later. Until then, staff get
           no suggestion for{' '}
           {missingRows === 1 ? 'that ingredient' : 'those ingredients'} on days
-          this drink is sold.
+          this product is sold.
         </p>
       )}
       {newSize && !usesNone && (
@@ -602,21 +633,31 @@ export function RecipeSection({
           you save.
         </p>
       ) : (
-        message?.tone !== 'saved' && (
+        message?.tone !== 'saved' &&
+        (usesNone ? (
+          markStart &&
+          markStartText(markStart) && (
+            <p className="recipe-start">{markStartText(markStart)}</p>
+          )
+        ) : (
           <p className="recipe-start">
             {startOfChanges} from {startText(recipe.nextStartsOn)}. Days before
             that do not change.
           </p>
-        )
+        ))
       )}
 
       <div className="recipe-actions">
-        <Button disabled={usesNone} onClick={() => !saving && setDialog('add')}>
-          Add ingredient
-        </Button>
-        <Button disabled={usesNone} onClick={() => !saving && setDialog('copy')}>
-          Copy from another drink
-        </Button>
+        {!usesNone && (
+          <>
+            <Button onClick={() => !saving && setDialog('add')}>
+              Add ingredient
+            </Button>
+            <Button onClick={() => !saving && setDialog('copy')}>
+              Copy from another product
+            </Button>
+          </>
+        )}
         <div className="recipe-save">
           {changed && !saving && <Badge tone="warning">Not saved yet</Badge>}
           <Button
@@ -646,10 +687,18 @@ export function RecipeSection({
               </Button>
             </Notice>
           ) : message.tone === 'saved' ? (
-            <Notice tone="success" title="Recipe saved">
+            <Notice
+              tone="success"
+              title={
+                usesNone
+                  ? 'Saved. This product uses no ingredients.'
+                  : 'Recipe saved'
+              }
+            >
               <p>
-                It will be used from {startText(message.startsOn)}. Days before
-                that do not change.
+                {usesNone
+                  ? markStartText(message.startsOn)
+                  : `It will be used from ${startText(message.startsOn)}. Days before that do not change.`}
               </p>
               {productChanged && (
                 <p>
@@ -676,7 +725,7 @@ export function RecipeSection({
       <p className="recipe-quiet">
         {usesNone
           ? 'Cups and lids still count. They come from the size settings above.'
-          : 'Amounts are for one drink. Cup and lid come from the size settings above.'}
+          : 'Amounts are for one product. Cup and lid come from the size settings above.'}
       </p>
 
       {dialog === 'add' && (

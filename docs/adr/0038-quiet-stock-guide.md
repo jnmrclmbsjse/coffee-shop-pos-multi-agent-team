@@ -111,14 +111,22 @@ ingredients", such as bread that is bought ready to sell.
 - The mark is part of a recipe save (`recipe_saves.uses_no_ingredients`, default
   false). So it has a number, a start day and a person, and it is never changed, only
   followed by a next save. A marked save has no recipe lines; the server refuses them.
+- A page that was opened before this release does not send the mark. The server then
+  reads "not marked". It cannot remove a newer mark that way: the save names an older
+  number, so it is refused (`RECIPE_CHANGED`, ADR 0036).
 - **It starts like a recipe:** on the next business day that was not opened yet
   (ADR 0036). When today is already open, today's sales still make the amounts "may
   be too high" at closing. When today is not open yet, the mark counts from today.
 - **Saved days do not change.** A past day keeps its "may be too high".
-- From the start day, sales of the product change no amount and give no warning. A
-  warning from an earlier day that goes on with an exact amount stops too, because
-  that product took nothing. It is found by product name. After a new name, the old
-  warning ends at the next new start, as before.
+- From the start day, sales of the product change no amount and give no warning. Its
+  sales on earlier days give no warning any more either, because they took nothing.
+  So an item that was last counted before the mark is right too. What an old recipe
+  used on an earlier day stays used.
+- A warning that goes on with an exact amount stops too. It was saved with only the
+  name of the product, and names are not unique. So it stops only when every product
+  with that name is marked, active or not, and no other product was ever sold under
+  it. In doubt it stays, until the next new start. This check looks through all sales,
+  and only while a product is marked.
 - The mark is for the whole product: also for a size that is off, or that is added
   later. When the mark is taken away, an old recipe does not come back.
 - An unmarked product without a list keeps the warning. Nobody has to mark anything.
@@ -137,7 +145,7 @@ ingredients", such as bread that is bought ready to sell.
 - After a return to an older version of the app, its closings say "could not be
   saved". That is true, and the counts are not touched.
 - An older version of the app does not know the mark. It shows a marked product in
-  "No ingredient list" again, and a recipe save there takes the mark away.
+  "No ingredient list" (now "No recipe") again, and a recipe save there takes the mark away.
 - The levels are rough. A difference below one step can be real, and the 7 days
   show whether it grows.
 - Close Day reads all recipes, and at most a month of sales. With more branches this

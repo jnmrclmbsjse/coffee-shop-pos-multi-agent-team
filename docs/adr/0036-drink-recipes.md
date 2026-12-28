@@ -79,7 +79,7 @@ What it used is worked out when the guide needs it.
 ## Consequences
 
 - An active product that uses no stock item, such as a pastry, stays in "No
-  ingredient list" until the owner marks it "uses no ingredients" (ADR 0038).
+  recipe" until the owner marks it "uses no ingredients" (ADR 0038).
 - A size that is switched off keeps its last recipe. It is not in the list of
   recipes to complete. After it is switched on again, an ingredient that the drink
   got in the meantime is missing for this size. One that was removed in the

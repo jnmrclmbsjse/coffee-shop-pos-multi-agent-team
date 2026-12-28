@@ -62,7 +62,7 @@ describe('RecipeFilters', () => {
     render(<ProductList products={['Latte', 'Mocha', 'Matcha', 'Old drink']} />);
 
     await user.click(
-      await screen.findByRole('button', { name: 'No ingredient list 1' }),
+      await screen.findByRole('button', { name: 'No recipe 1' }),
     );
     expect(listed()).toEqual(['Matcha']);
 
@@ -87,7 +87,7 @@ describe('RecipeFilters', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
 
     expect(
-      await screen.findByRole('button', { name: 'No ingredient list 1' }),
+      await screen.findByRole('button', { name: 'No recipe 1' }),
     ).toBeEnabled();
   });
 });

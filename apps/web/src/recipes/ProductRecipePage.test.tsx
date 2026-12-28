@@ -187,10 +187,10 @@ it('says in the list which products use no ingredients', async () => {
   const user = await open('/catalog/products');
 
   await user.click(
-    await screen.findByRole('button', { name: 'No ingredient list 1' }),
+    await screen.findByRole('button', { name: 'No recipe 1' }),
   );
   expect(screen.queryByText('Matcha')).not.toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'No ingredient list 1' }));
+  await user.click(screen.getByRole('button', { name: 'No recipe 1' }));
   expect(screen.getByRole('row', { name: /Matcha/ })).toHaveTextContent(
     '2 sizes · Uses no ingredients',
   );
@@ -413,7 +413,7 @@ describe('working through the menu', () => {
   });
 
   it.each([
-    ['no-list', 'No active product here is without an ingredient list'],
+    ['no-list', 'Every active product here has a recipe or uses no ingredients'],
     ['amount-missing', 'No amounts are missing here'],
   ])('says that %s is done', async (filter, title) => {
     vi.mocked(recipes.listRecipeTasks).mockResolvedValue([
@@ -435,13 +435,13 @@ describe('working through the menu', () => {
     );
     await open('/catalog/products?recipe=no-list');
     await screen.findByRole('option', { name: 'Coffee' });
-    expect(screen.queryByText(/No active product here/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Every active product here/)).not.toBeInTheDocument();
     expect(screen.getByText('Loading products…')).toBeVisible();
 
     fail(new TypeError('Failed to fetch'));
 
     expect(await screen.findByText('Recipes could not be checked.')).toBeVisible();
     expect(within(screen.getByRole('table')).getByText('Matcha')).toBeVisible();
-    expect(screen.queryByText(/No active product here/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Every active product here/)).not.toBeInTheDocument();
   });
 });
