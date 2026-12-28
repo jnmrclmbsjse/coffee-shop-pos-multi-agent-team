@@ -149,13 +149,6 @@ let items: Record<string, SeededItem>;
 let staff: Record<string, SeededStaff>;
 let businessDate: string;
 
-/** The business date exactly as the screens render it (StaffInventoryPages.tsx). */
-function businessDateLabel(isoDate: string): string {
-  return new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium' }).format(
-    new Date(`${isoDate}T00:00:00`),
-  );
-}
-
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(() => {
