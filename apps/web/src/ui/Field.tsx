@@ -36,7 +36,7 @@ export function Field({
 
   return (
     <div className={`ui-field ${className}`.trim()}>
-      <label htmlFor={id}>
+      <label htmlFor={id} id={`${id}-label`}>
         {label}
         {required && (
           <span className="ui-field-required" aria-hidden="true">
