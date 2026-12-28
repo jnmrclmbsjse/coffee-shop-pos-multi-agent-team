@@ -784,6 +784,12 @@ export class OrdersService {
           })),
         ),
         tipsCents: cents(-original.cashTipCents),
+        // Handed over below, before the refund is saved, so it counts here too.
+        cashOutCents: cents(
+          original.tradingDayId !== day.id && original.changeSettledAt === null
+            ? original.changeOwedCents
+            : 0,
+        ),
       });
 
       const [lastOrder, cashier] = await Promise.all([

@@ -331,7 +331,7 @@ describe('closing rules', () => {
 
     it('TotalTooLarge_SaysWhatToCorrectAndKeepsTheCount', async () => {
       const message =
-        'Not closed. The expenses of this day add up to ₱42,949,672.94, which is too much to save. Correct the wrong amount under Cash & Expenses, then close the day.';
+        'Not closed. The expenses of this day add up to ₱42,949,672.94, which is too much to save. Open Cash & Expenses and tap Amend beside every wrong amount. Then close the day.';
       summaries = [summary(), summary()];
       closes = [reply(409, { code: 'DAY_TOTAL_TOO_LARGE', message })];
       open();

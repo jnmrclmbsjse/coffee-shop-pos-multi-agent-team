@@ -1,8 +1,4 @@
-import {
-  atMostMoney,
-  type CashMovement,
-  largestCorrection,
-} from '@coffee-shop/shared';
+import { type CashMovement, largeAmountProblem } from '@coffee-shop/shared';
 
 export const SIGN_IN_AGAIN = 'Not saved. Sign in again, then save.';
 
@@ -15,8 +11,7 @@ export function amountProblem(
   { what = 'The amount', replacedCents = 0 } = {},
 ): string | undefined {
   if (amountCents === null || amountCents < 1) return AMOUNT_ERROR;
-  const largest = largestCorrection(replacedCents);
-  return amountCents > largest ? atMostMoney(what, largest) : undefined;
+  return largeAmountProblem(what, amountCents, replacedCents) ?? undefined;
 }
 
 /** One line for a list: "Salary / Maya / Advance for Friday". */

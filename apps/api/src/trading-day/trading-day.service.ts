@@ -9,7 +9,6 @@ import {
   calculateCashReconciliation,
   cents,
   CloseRefusal,
-  largestCorrection,
   DayType as SharedDayType,
   CashMovementKind as SharedCashMovementKind,
   CashMovementPurpose,
@@ -564,7 +563,7 @@ export class TradingDayService {
           requireMoneyAtMost(
             'The amount',
             amountCents,
-            largestCorrection(lockedTarget.amountCents),
+            lockedTarget.amountCents,
           );
           await requireRoomInDay(
             transaction,
@@ -723,7 +722,7 @@ export class TradingDayService {
           expectedCashCents: cash.expectedCashCents,
         });
       }
-      requireClosable(cash);
+      requireClosable(cash, day.openingFloatCents);
       const closedAt = new Date();
       const transition = await transaction.tradingDay.updateMany({
         where: {

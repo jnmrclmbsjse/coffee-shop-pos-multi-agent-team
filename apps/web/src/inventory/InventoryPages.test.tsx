@@ -495,6 +495,35 @@ describe('inventory management pages', () => {
     ).toHaveLength(0);
   });
 
+  it('ItemSave_WithWrongPar_MovesToTheFirstMarkedField', async () => {
+    fetchMock.mockImplementation(async (url) =>
+      response(
+        200,
+        String(url).endsWith('/inventory/categories') ? [category] : item,
+      ),
+    );
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={[`/inventory/items/${item.id}/edit`]}>
+        <Routes>
+          <Route
+            path="/inventory/items/:id/edit"
+            element={<InventoryItemEditorPage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const par = (await screen.findAllByRole('textbox', { name: /^Par quantity/ }))[0]!;
+    await user.clear(par);
+    await user.type(par, '1000001');
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
+
+    await waitFor(() => expect(par).toHaveFocus());
+    expect(par).toHaveAccessibleDescription(
+      'Normal day par can be at most 1,000,000.',
+    );
+  });
+
   it('CategoryDelete_WhenTapped_AsksFirst', async () => {
     fetchMock.mockImplementation(async (url, init) => {
       if (init?.method === 'DELETE') return response(204);

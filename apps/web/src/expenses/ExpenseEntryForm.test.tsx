@@ -662,7 +662,7 @@ describe('ExpenseEntryForm', () => {
       await user.type(amount(), '2000000.01');
       await check();
       expect(amount()).toHaveAccessibleDescription(
-        'The amount can be at most ₱2,000,000.00.',
+        'Enter ₱1,000,000.00 or less, or keep the old amount.',
       );
       await user.clear(amount());
       await user.type(amount(), '2000000');

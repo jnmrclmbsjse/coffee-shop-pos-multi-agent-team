@@ -388,7 +388,7 @@ describe('cash and expenses page', () => {
 
   it('shows why an entry does not fit in the day', async () => {
     const message =
-      'The money into the drawer on one day can be at most ₱10,000,000.00. Check this amount and the other entries of the day.';
+      'Not saved. The money into the drawer on one day can be at most ₱10,000,000.00. If this amount is right, another one of this day is wrong. Open Cash & Expenses and tap Amend beside it, or void the order with the wrong amount. Then try again.';
     openPageFetch(fetchMock);
     const answer = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url, init) =>

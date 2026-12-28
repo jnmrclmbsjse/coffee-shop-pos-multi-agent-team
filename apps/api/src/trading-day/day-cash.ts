@@ -8,7 +8,10 @@ import {
   DAY_TOTAL_TOO_LARGE,
   type DayMoney,
   dayTotalProblem,
+  MAX_AMOUNT_CENTS,
   MAX_DATABASE_INTEGER,
+  MAX_DAY_CENTS,
+  moneyOutOfDrawer,
   pesosInText,
 } from '@coffee-shop/shared';
 import { CashMovementKind, Prisma, SaleKind } from '@prisma/client';
@@ -140,11 +143,10 @@ export async function requireRoomInDay(
   }
 }
 
-const CORRECT_ENTRY = 'Correct the wrong amount under Cash & Expenses';
-const VOID_ORDER = 'Void the order with the wrong amount';
-/** The float of an open day has no correction. */
-const TAKE_OUT_FLOAT =
-  'If the float was wrong, enter the part that was never there as cash out under Cash & Expenses';
+const CORRECT_ENTRY =
+  'Open Cash & Expenses and tap Amend beside every wrong amount. Then close the day.';
+const VOID_ORDER =
+  'Find every order with a wrong amount in Order History and void it. Then close the day.';
 
 const CLOSING_FIGURES: [keyof CashReconciliation, string, string][] = [
   ['cashSalesCents', 'The cash sales of this day add up to', VOID_ORDER],
@@ -166,17 +168,50 @@ const CLOSING_FIGURES: [keyof CashReconciliation, string, string][] = [
     'The change still owed on this day adds up to',
     VOID_ORDER,
   ],
-  ['expectedCashCents', 'The expected cash of this day is', TAKE_OUT_FLOAT],
-  ['varianceCents', 'The discrepancy of this day is', TAKE_OUT_FLOAT],
+  ['expectedCashCents', 'The expected cash of this day is', CORRECT_ENTRY],
+  ['varianceCents', 'The discrepancy of this day is', CORRECT_ENTRY],
 ];
 
+/**
+ * The float of an open day has no correction, so cash out must bring the
+ * expected cash down. One entry can be too small for that. The entries that the
+ * text asks for always fit in the money out of the day.
+ */
+function takeOutFloat(
+  cash: CashReconciliation,
+  openingFloatCents: number,
+): string | null {
+  const tooMuch = (cash.expectedCashCents ?? 0) - MAX_DATABASE_INTEGER;
+  const room = MAX_DAY_CENTS - moneyOutOfDrawer(cash);
+  if (
+    openingFloatCents <= MAX_AMOUNT_CENTS ||
+    tooMuch <= 0 ||
+    tooMuch > room
+  ) {
+    return null;
+  }
+  const amountCents = Math.min(MAX_AMOUNT_CENTS, room);
+  const times = Math.min(
+    Math.ceil(tooMuch / amountCents),
+    Math.floor(room / amountCents),
+  );
+  return `If the float was typed wrong, open Cash & Expenses, tap Take cash from drawer, and enter ${amountCents / 100} with the reason "Wrong float". ${times > 1 ? `Do this ${times} times. ` : ''}Then close the day. The rest shows as short.`;
+}
+
 /** Only a day with entries from before the limits can have such a figure. */
-export function requireClosable(cash: CashReconciliation): void {
+export function requireClosable(
+  cash: CashReconciliation,
+  openingFloatCents: number,
+): void {
   for (const [figure, what, whatToDo] of CLOSING_FIGURES) {
     const total = cash[figure] ?? 0;
     if (Math.abs(total) <= MAX_DATABASE_INTEGER) continue;
+    const advice =
+      (figure === 'expectedCashCents'
+        ? takeOutFloat(cash, openingFloatCents)
+        : null) ?? whatToDo;
     throw new ConflictException({
-      message: `Not closed. ${what} ${total < 0 ? '−' : ''}${pesosInText(Math.abs(total))}, which is too much to save. ${whatToDo}, then close the day.`,
+      message: `Not closed. ${what} ${total < 0 ? '−' : ''}${pesosInText(Math.abs(total))}, which is too much to save. ${advice}`,
       code: DAY_TOTAL_TOO_LARGE,
     });
   }

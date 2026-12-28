@@ -443,6 +443,7 @@
 
 .order-line-quantity output {
   min-width: 32px;
+  padding: 0 var(--space-1);
   font-weight: 700;
   text-align: center;
 }

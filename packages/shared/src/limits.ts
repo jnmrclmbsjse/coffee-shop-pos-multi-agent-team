@@ -40,11 +40,19 @@ export function atMostPieces(what: string, largest = MAX_STOCK_COUNT): string {
 }
 
 /**
- * The most that a correction can have. An entry from before the limit keeps its
- * amount when only its words change.
+ * Why one amount is too large, or null. `replacedCents` is the amount of the
+ * entry that a correction replaces: one from before the limit can stay when only
+ * its words change.
  */
-export function largestCorrection(replacedCents: number): MoneyCents {
-  return cents(Math.max(MAX_AMOUNT_CENTS, replacedCents));
+export function largeAmountProblem(
+  what: string,
+  amountCents: number,
+  replacedCents = 0,
+): string | null {
+  if (amountCents <= Math.max(MAX_AMOUNT_CENTS, replacedCents)) return null;
+  return replacedCents > MAX_AMOUNT_CENTS
+    ? `Enter ${pesosInText(MAX_AMOUNT_CENTS)} or less, or keep the old amount.`
+    : atMostMoney(what);
 }
 
 export type DayMoney = Pick<
@@ -62,29 +70,45 @@ const above = (value: number) => cents(Math.max(0, value));
 const below = (value: number) => cents(Math.max(0, -value));
 
 /** Refunds of earlier days can make the sales of a day less than zero. */
-function daySides(day: DayMoney): [what: string, total: MoneyCents][] {
-  return [
-    [
-      'The money into the drawer on one day',
-      addMoney(
-        above(day.cashSalesCents),
-        above(day.tipsCents),
-        day.cashInCents,
-        day.outstandingChangeCents,
-      ),
-    ],
-    [
-      'The money out of the drawer on one day',
-      addMoney(
-        below(day.cashSalesCents),
-        below(day.tipsCents),
-        day.cashOutCents,
-        day.cashExpensesCents,
-      ),
-    ],
-    ['The online sales of one day', cents(Math.abs(day.onlineSalesCents))],
-  ];
-}
+export const moneyIntoDrawer = (day: DayMoney): MoneyCents =>
+  addMoney(
+    above(day.cashSalesCents),
+    above(day.tipsCents),
+    day.cashInCents,
+    day.outstandingChangeCents,
+  );
+export const moneyOutOfDrawer = (day: DayMoney): MoneyCents =>
+  addMoney(
+    below(day.cashSalesCents),
+    below(day.tipsCents),
+    day.cashOutCents,
+    day.cashExpensesCents,
+  );
+
+const DAY_TOTALS: {
+  what: string;
+  total: (day: DayMoney) => MoneyCents;
+  whatToDo: string;
+}[] = [
+  {
+    what: 'The money into the drawer on one day',
+    total: moneyIntoDrawer,
+    whatToDo:
+      'another one of this day is wrong. Open Cash & Expenses and tap Amend beside it, or void the order with the wrong amount.',
+  },
+  {
+    what: 'The money out of the drawer on one day',
+    total: moneyOutOfDrawer,
+    whatToDo:
+      'another one of this day is wrong. Open Cash & Expenses and tap Amend beside it.',
+  },
+  {
+    what: 'The online sales of one day',
+    total: (day) => cents(Math.abs(day.onlineSalesCents)),
+    whatToDo:
+      'an order of this day is wrong. Find it in Order History and void it.',
+  },
+];
 
 /**
  * Why this change does not fit in the day, or null. A change that makes a total
@@ -98,12 +122,10 @@ export function dayTotalProblem(
   for (const key of Object.keys(change) as (keyof DayMoney)[]) {
     after[key] = addMoney(before[key], change[key]!);
   }
-  const totalsBefore = daySides(before);
-  const tooLarge = daySides(after).find(
-    ([, total], side) =>
-      total > MAX_DAY_CENTS && total > totalsBefore[side]![1],
+  const tooLarge = DAY_TOTALS.find(
+    ({ total }) => total(after) > MAX_DAY_CENTS && total(after) > total(before),
   );
   return tooLarge
-    ? `${atMostMoney(tooLarge[0], MAX_DAY_CENTS)} Check this amount and the other entries of the day.`
+    ? `Not saved. ${atMostMoney(tooLarge.what, MAX_DAY_CENTS)} If this amount is right, ${tooLarge.whatToDo} Then try again.`
     : null;
 }

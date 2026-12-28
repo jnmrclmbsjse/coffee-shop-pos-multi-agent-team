@@ -1,6 +1,7 @@
 import { applyDecorators, BadRequestException } from '@nestjs/common';
 import {
   atMostMoney,
+  largeAmountProblem,
   MAX_AMOUNT_CENTS,
   MAX_DATABASE_INTEGER,
   MAX_NAME_LENGTH,
@@ -34,13 +35,11 @@ export function StorableMoney(what: string): PropertyDecorator {
 export function requireMoneyAtMost(
   what: string,
   amountCents: number,
-  largest = MAX_AMOUNT_CENTS,
+  replacedCents = 0,
 ): void {
-  if (amountCents > largest) {
-    throw new BadRequestException({
-      message: atMostMoney(what, largest),
-      reason: 'AMOUNT_TOO_LARGE',
-    });
+  const message = largeAmountProblem(what, amountCents, replacedCents);
+  if (message !== null) {
+    throw new BadRequestException({ message, reason: 'AMOUNT_TOO_LARGE' });
   }
 }
 

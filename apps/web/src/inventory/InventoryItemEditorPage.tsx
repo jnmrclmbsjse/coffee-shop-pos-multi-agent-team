@@ -15,7 +15,7 @@ import {
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button, buttonClass } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
-import { Field } from '../ui/Field';
+import { Field, focusFirstError } from '../ui/Field';
 import { Icon } from '../ui/Icon';
 import { Loading, Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
@@ -297,7 +297,7 @@ export function InventoryItemEditorPage() {
     setField('countMethod', countMethod);
   }
 
-  function validate(): {
+  function validate(form: HTMLFormElement): {
     item: InventoryItemInput;
     normal: ParLevelInput;
     peak: ParLevelInput;
@@ -331,7 +331,10 @@ export function InventoryItemEditorPage() {
       nextErrors.summary ??=
         'Check the marked fields before saving.';
       setErrors(nextErrors);
-      requestAnimationFrame(() => validationRef.current?.focus());
+      requestAnimationFrame(() => {
+        validationRef.current?.focus();
+        focusFirstError(form);
+      });
       return null;
     }
 
@@ -356,7 +359,7 @@ export function InventoryItemEditorPage() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
-    const input = validate();
+    const input = validate(event.currentTarget);
     if (!input) return;
 
     setSaving(true);

@@ -4,7 +4,7 @@ import {
   atMostPieces,
   type DayMoney,
   dayTotalProblem,
-  largestCorrection,
+  largeAmountProblem,
   MAX_AMOUNT_CENTS,
   MAX_DATABASE_INTEGER,
   MAX_DAY_CENTS,
@@ -36,8 +36,16 @@ describe('the words for a limit', () => {
   });
 
   it('lets a correction keep an amount from before the limit', () => {
-    expect(largestCorrection(50)).toBe(MAX_AMOUNT_CENTS);
-    expect(largestCorrection(MAX_AMOUNT_CENTS + 7)).toBe(MAX_AMOUNT_CENTS + 7);
+    const problem = (amountCents: number, replacedCents?: number) =>
+      largeAmountProblem('The amount', amountCents, replacedCents);
+    const limit = 'The amount can be at most ₱1,000,000.00.';
+    expect(problem(MAX_AMOUNT_CENTS)).toBeNull();
+    expect(problem(MAX_AMOUNT_CENTS + 1)).toBe(limit);
+    expect(problem(MAX_AMOUNT_CENTS + 1, 50)).toBe(limit);
+    expect(problem(MAX_AMOUNT_CENTS + 7, MAX_AMOUNT_CENTS + 7)).toBeNull();
+    expect(problem(MAX_AMOUNT_CENTS + 8, MAX_AMOUNT_CENTS + 7)).toBe(
+      'Enter ₱1,000,000.00 or less, or keep the old amount.',
+    );
   });
 });
 
@@ -51,6 +59,25 @@ describe('what fits in a day', () => {
     const before = day({ [earlier]: MAX_DAY_CENTS - 1 });
     expect(dayTotalProblem(before, change({ [added]: 1 }))).toBeNull();
     expect(dayTotalProblem(before, change({ [added]: 2 }))).toMatch(message);
+  });
+
+  it.each([
+    [
+      'cashInCents',
+      'Not saved. The money into the drawer on one day can be at most ₱10,000,000.00. If this amount is right, another one of this day is wrong. Open Cash & Expenses and tap Amend beside it, or void the order with the wrong amount. Then try again.',
+    ],
+    [
+      'cashOutCents',
+      'Not saved. The money out of the drawer on one day can be at most ₱10,000,000.00. If this amount is right, another one of this day is wrong. Open Cash & Expenses and tap Amend beside it. Then try again.',
+    ],
+    [
+      'onlineSalesCents',
+      'Not saved. The online sales of one day can be at most ₱10,000,000.00. If this amount is right, an order of this day is wrong. Find it in Order History and void it. Then try again.',
+    ],
+  ] as const)('says what to do when %s is too large', (figure, text) => {
+    expect(
+      dayTotalProblem(day({}), change({ [figure]: MAX_DAY_CENTS + 1 })),
+    ).toBe(text);
   });
 
   it('counts refunds of earlier days as money out', () => {

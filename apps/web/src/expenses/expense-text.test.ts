@@ -28,7 +28,7 @@ describe('amountProblem', () => {
     const correcting = { replacedCents: 200_000_000 };
     expect(amountProblem(200_000_000, correcting)).toBeUndefined();
     expect(amountProblem(200_000_001, correcting)).toBe(
-      'The amount can be at most ₱2,000,000.00.',
+      'Enter ₱1,000,000.00 or less, or keep the old amount.',
     );
     expect(amountProblem(100_000_001, { replacedCents: 5 })).toBe(TOO_MUCH);
   });

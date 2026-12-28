@@ -272,6 +272,17 @@ describeWithDatabase('Limits on amounts and quantities', () => {
       payments: [{ method, amountCents }],
     });
 
+  const payCash = (path: string, amountCents: number, extra: object) =>
+    send('POST', `${path}/complete`, {
+      completionId: randomUUID(),
+      payments: [{ method: PaymentMethod.CASH, amountCents }],
+      ...extra,
+    });
+  const DAY_REFUSED = {
+    status: 409,
+    body: { reason: 'DAY_TOTAL_TOO_LARGE' },
+  };
+
   describe('the cash of a day', () => {
     it('can always be closed after the entries that were accepted', async () => {
       await record(entry(OLD_LIMIT));
@@ -291,16 +302,18 @@ describeWithDatabase('Limits on amounts and quantities', () => {
     });
 
     it.each([
-      [CashMovementKind.EXPENSE, 'The money out of the drawer on one day'],
-      [CashMovementKind.CASH_OUT, 'The money out of the drawer on one day'],
-      [CashMovementKind.CASH_IN, 'The money into the drawer on one day'],
+      [CashMovementKind.EXPENSE, 'money out of the drawer'],
+      [CashMovementKind.CASH_OUT, 'money out of the drawer'],
+      [CashMovementKind.CASH_IN, 'money into the drawer'],
     ])('refuses the %s that makes a day too large', async (kind, what) => {
       await oldEntry(DAY_LIMIT - 1, kind);
       expect(await record(entry(2, kind))).toMatchObject({
         status: 409,
         body: {
           reason: 'DAY_TOTAL_TOO_LARGE',
-          message: `${what} can be at most ₱10,000,000.00. Check this amount and the other entries of the day.`,
+          message: expect.stringContaining(
+            `Not saved. The ${what} on one day can be at most ₱10,000,000.00. If this amount is right`,
+          ),
         },
       });
       expect((await record(entry(1, kind))).status).toBe(201);
@@ -319,7 +332,15 @@ describeWithDatabase('Limits on amounts and quantities', () => {
         status: 400,
         body: { message: 'The amount can be at most ₱1,000,000.00.' },
       });
-      await oldEntry(DAY_LIMIT - 100);
+      const old = await oldEntry(LIMIT + 100);
+      expect(await correct(old.id, entry(LIMIT + 101))).toMatchObject({
+        status: 400,
+        body: {
+          message: 'Enter ₱1,000,000.00 or less, or keep the old amount.',
+        },
+      });
+      expect((await correct(old.id, entry(100))).status).toBe(201);
+      await oldEntry(DAY_LIMIT - 200);
       expect((await correct(saved.body.id, entry(101))).status).toBe(409);
       expect((await correct(saved.body.id, entry(99))).status).toBe(201);
     });
@@ -332,7 +353,7 @@ describeWithDatabase('Limits on amounts and quantities', () => {
         body: {
           code: 'DAY_TOTAL_TOO_LARGE',
           message:
-            'Not closed. The expenses of this day add up to ₱42,949,672.94, which is too much to save. Correct the wrong amount under Cash & Expenses, then close the day.',
+            'Not closed. The expenses of this day add up to ₱42,949,672.94, which is too much to save. Open Cash & Expenses and tap Amend beside every wrong amount. Then close the day.',
         },
       });
       expect(
@@ -353,25 +374,81 @@ describeWithDatabase('Limits on amounts and quantities', () => {
       });
     });
 
-    it('closes a day with an old float that is too large, after a cash out', async () => {
-      await prisma.tradingDay.update({
-        where: { id: dayId },
-        data: { openingFloatCents: OLD_LIMIT },
+    describe('an old float that is too large', () => {
+      const oldFloat = () =>
+        prisma.tradingDay.update({
+          where: { id: dayId },
+          data: { openingFloatCents: OLD_LIMIT },
+        });
+      const refusal = async () => {
+        const reply = await close();
+        expect(reply).toMatchObject({
+          status: 409,
+          body: { code: 'DAY_TOTAL_TOO_LARGE' },
+        });
+        return String(reply.body.message);
+      };
+      /** Does what the text says, and nothing else. */
+      const follow = async (text: string) => {
+        const amountCents = Math.round(
+          Number(/ enter (\S+) with the reason/.exec(text)![1]) * 100,
+        );
+        const times = Number(/Do this (\d+) times/.exec(text)?.[1] ?? 1);
+        for (let taken = 0; taken < times; taken += 1) {
+          const reply = await record(
+            entry(amountCents, CashMovementKind.CASH_OUT),
+          );
+          expect(reply.status).toBe(201);
+        }
+      };
+
+      it('closes after the one entry that the text asks for', async () => {
+        await oldFloat();
+        await record(entry(12_900, CashMovementKind.CASH_IN));
+        const text = await refusal();
+        expect(text).toBe(
+          'Not closed. The expected cash of this day is ₱21,474,965.47, which is too much to save. If the float was typed wrong, open Cash & Expenses, tap Take cash from drawer, and enter 1000000 with the reason "Wrong float". Then close the day. The rest shows as short.',
+        );
+        await follow(text);
+        expect((await close()).status).toBe(201);
       });
-      expect((await record(entry(100, CashMovementKind.CASH_IN))).status).toBe(
-        201,
-      );
-      expect(await close()).toMatchObject({
-        status: 409,
-        body: {
-          code: 'DAY_TOTAL_TOO_LARGE',
-          message: expect.stringContaining('If the float was wrong'),
-        },
+
+      it('says how many entries a full day of money in needs', async () => {
+        await oldFloat();
+        await oldEntry(DAY_LIMIT, CashMovementKind.CASH_IN);
+        const text = await refusal();
+        expect(text).toContain(
+          'enter 1000000 with the reason "Wrong float". Do this 10 times. Then close the day.',
+        );
+        await follow(text);
+        expect((await close()).status).toBe(201);
       });
-      expect((await record(entry(100, CashMovementKind.CASH_OUT))).status).toBe(
-        201,
-      );
-      expect((await close()).status).toBe(201);
+
+      it('never asks for more than the money out of the day can take', async () => {
+        await oldFloat();
+        await oldEntry(DAY_LIMIT, CashMovementKind.CASH_IN);
+        await oldEntry(49_999_999);
+        const first = await refusal();
+        expect(first).toContain('Do this 9 times.');
+        await follow(first);
+        const second = await refusal();
+        expect(second).toContain('enter 500000.01 with the reason');
+        await follow(second);
+        expect((await close()).status).toBe(201);
+      });
+
+      it('asks for a correction when the float is not the cause', async () => {
+        const old = await oldEntry(OLD_LIMIT, CashMovementKind.CASH_IN);
+        await prisma.tradingDay.update({
+          where: { id: dayId },
+          data: { openingFloatCents: 100 },
+        });
+        expect(await refusal()).toContain(
+          'Open Cash & Expenses and tap Amend beside every wrong amount.',
+        );
+        await correct(old.id, entry(100, CashMovementKind.CASH_IN));
+        expect((await close()).status).toBe(201);
+      });
     });
 
     it('answers a repeated entry that is over the limit', async () => {
@@ -525,7 +602,12 @@ describeWithDatabase('Limits on amounts and quantities', () => {
       }
       expect(await pay(tooMuch.path, 200, method)).toMatchObject({
         status: 409,
-        body: { message: expect.stringContaining(`${what} can be at most ₱10,000,000.00.`) },
+        body: {
+          reason: 'DAY_TOTAL_TOO_LARGE',
+          message: expect.stringContaining(
+            `${what} can be at most ₱10,000,000.00.`,
+          ),
+        },
       });
       expect((await pay(fits.path, 100, method)).status).toBe(201);
     });
@@ -537,28 +619,93 @@ describeWithDatabase('Limits on amounts and quantities', () => {
       expect(replies.map(({ status }) => status).sort()).toEqual([201, 409]);
     });
 
-    it('counts a refund for an earlier day as money out', async () => {
-      const { path } = await newOrder(cheapId, 2);
-      await pay(path, 200);
-      expect((await close(200)).status).toBe(201);
-      dayId = await openDay();
-      const full = await oldEntry(DAY_LIMIT - 100);
-      const refund = {
-        clientGeneratedId: randomUUID(),
-        deviceId: tag,
-        voidReason: 'Wrong order',
+    it('waits for another till that has the day', async () => {
+      const { path } = await newOrder();
+      let isPaid = false;
+      const paying = await prisma.$transaction(async (otherTill) => {
+        const [{ pid }] = await otherTill.$queryRaw<[{ pid: number }]>`
+          SELECT pg_backend_pid() AS pid FROM trading_days
+          WHERE id = ${dayId}::uuid FOR SHARE`;
+        const reply = pay(path, 100).finally(() => {
+          isPaid = true;
+        });
+        const waits = async () => {
+          const [{ count }] = await prisma.$queryRaw<[{ count: bigint }]>`
+            SELECT count(*) FROM pg_stat_activity
+            WHERE ${pid} = ANY (pg_blocking_pids(pid))`;
+          return count > 0n;
+        };
+        while (!isPaid && !(await waits())) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        expect(isPaid).toBe(false);
+        return { reply };
+      }, { timeout: 30_000 });
+      expect((await paying.reply).status).toBe(201);
+    });
+
+    it.each([
+      ['tip', { cashTipCents: 1 }],
+      ['change still owed', { cashReceivedCents: 101, changeOwedCents: 1 }],
+    ])('counts the %s of a payment', async (_what, extra) => {
+      await oldEntry(DAY_LIMIT - 100, CashMovementKind.CASH_IN);
+      const { path } = await newOrder();
+      expect(await payCash(path, 100, extra)).toMatchObject(DAY_REFUSED);
+      expect((await pay(path, 100)).status).toBe(201);
+    });
+
+    describe('an order of an earlier day', () => {
+      const earlierOrder = async (extra: object = {}) => {
+        const { path } = await newOrder();
+        expect((await payCash(path, 100, extra)).status).toBe(201);
+        expect((await close()).status).toBe(201);
+        dayId = await openDay();
+        return path;
       };
-      expect(
-        await send('POST', `${path}/void`, refund, 'admin'),
-      ).toMatchObject({
-        status: 409,
-        body: { reason: 'DAY_TOTAL_TOO_LARGE' },
+      const voidOrder = (path: string) =>
+        send(
+          'POST',
+          `${path}/void`,
+          {
+            clientGeneratedId: randomUUID(),
+            deviceId: tag,
+            voidReason: 'Wrong order',
+          },
+          'admin',
+        );
+
+      it.each([
+        ['the payment', 100, {}],
+        ['the payment and its tip', 150, { cashTipCents: 50 }],
+        [
+          'the payment and its owed change',
+          150,
+          { cashReceivedCents: 150, changeOwedCents: 50 },
+        ],
+      ])('counts %s of a void as money out', async (_what, cash, extra) => {
+        const path = await earlierOrder(extra);
+        const full = await oldEntry(DAY_LIMIT - cash + 1);
+        expect(await voidOrder(path)).toMatchObject(DAY_REFUSED);
+        // Exactly full, so nothing is counted twice.
+        await correct(full.id, entry(DAY_LIMIT - cash));
+        expect((await voidOrder(path)).status).toBe(201);
+        expect(
+          (await send('GET', '/trading-day/current/closing-summary')).body
+            .expectedCashCents,
+        ).toBe(-DAY_LIMIT);
       });
-      await correct(full.id, entry(100));
-      expect((await send('POST', `${path}/void`, refund, 'admin')).status).toBe(
-        201,
-      );
-      expect((await close()).status).toBe(201);
+
+      it('counts the change that is handed over', async () => {
+        const path = await earlierOrder({
+          cashReceivedCents: 150,
+          changeOwedCents: 50,
+        });
+        const full = await oldEntry(DAY_LIMIT - 49);
+        const settle = () => send('POST', `${path}/change-settlement`);
+        expect(await settle()).toMatchObject(DAY_REFUSED);
+        await correct(full.id, entry(DAY_LIMIT - 50));
+        expect((await settle()).status).toBe(201);
+      });
     });
   });
 
