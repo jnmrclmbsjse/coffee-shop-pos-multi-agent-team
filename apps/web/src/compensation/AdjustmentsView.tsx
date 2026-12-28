@@ -3,7 +3,7 @@ import {
   type StaffCompensationAdjustment,
   type StaffMember,
 } from '@coffee-shop/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Badge, type BadgeTone } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -46,6 +46,7 @@ function isInScope(
 }
 
 export function AdjustmentsView({
+  opened,
   staff,
   initialRange,
   onRangeChange,
@@ -53,6 +54,8 @@ export function AdjustmentsView({
   onAddingEnd,
   onAccessChange,
 }: {
+  /** Goes up when a link, Back or Forward opens this page again. */
+  opened: number;
   staff: StaffMember[];
   initialRange: { from: string; to: string };
   onRangeChange: (range: { from: string; to: string }) => void;
@@ -85,6 +88,15 @@ export function AdjustmentsView({
   const [deleteError, setDeleteError] = useState('');
   const { staffMemberId, from, to } = filter;
   const datesRefused = Boolean(filterDateError(filter));
+
+  // Only the filters start again. A window that is open keeps what was typed.
+  const openedRef = useRef(opened);
+  useEffect(() => {
+    if (openedRef.current === opened) return;
+    openedRef.current = opened;
+    setFilter({ staffMemberId: '', ...initialRange });
+    setNotice('');
+  }, [opened]);
 
   useEffect(() => {
     if (adding) setNotice('');

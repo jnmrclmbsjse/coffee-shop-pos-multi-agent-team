@@ -63,10 +63,11 @@ export function CompensationPage() {
   ]);
   /** The three tabs share the dates, so the address stays true. */
   const [range, setRange] = useState(() => rangeInAddress(params));
-  /** The tabs copy the dates when they open, so a link opens them again. */
+  /** The other two tabs keep their own copy of the dates, and follow this. */
   const [opened, setOpened] = useState(0);
   useAddressOpened(() => {
     setRange(rangeInAddress(params));
+    setStaffMemberId('');
     setOpened((count) => count + 1);
   });
   const [entries, setEntries] = useState<StaffCompensationEntry[]>([]);
@@ -371,7 +372,7 @@ export function CompensationPage() {
       )}
       {section === 'adjustments' && (
         <AdjustmentsView
-          key={opened}
+          opened={opened}
           staff={staff}
           initialRange={range}
           onRangeChange={changeRange}

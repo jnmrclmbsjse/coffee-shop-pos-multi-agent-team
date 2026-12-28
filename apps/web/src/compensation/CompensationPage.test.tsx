@@ -9,7 +9,7 @@ import {
 } from '@coffee-shop/shared';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, MemoryRouter, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CompensationPage,
@@ -2040,6 +2040,62 @@ describe('CompensationPage', () => {
       expect(screen.getByLabelText('From')).toHaveValue('2026-08-01');
       await userEvent.click(screen.getByRole('link', { name: 'July' }));
       expect(screen.getByLabelText('From')).toHaveValue('2026-07-16');
+    },
+  );
+
+  it('AdjustmentWindow_WhenBackIsPressed_KeepsTheTypedAmount', async () => {
+    api.list.mockResolvedValue([entry]);
+    api.adjustList.mockResolvedValue([adjustment]);
+    api.listStaff.mockResolvedValue(staff);
+    let back!: () => void;
+    function Back() {
+      const navigate = useNavigate();
+      back = () => navigate(-1);
+      return null;
+    }
+    render(
+      <MemoryRouter
+        initialEntries={[
+          '/compensation?tab=adjustments&day=2026-07-20',
+          '/compensation?tab=adjustments',
+        ]}
+      >
+        <CompensationPage />
+        <Back />
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add adjustment' }));
+    const amount = within(screen.getByRole('dialog')).getByLabelText(/Amount/);
+    await user.type(amount, '123.45');
+    act(() => back());
+
+    expect(amount).toBeInTheDocument();
+    expect(amount).toHaveValue('123.45');
+    expect(screen.getByLabelText('From')).toHaveValue('2026-07-16');
+  });
+
+  it.each(['records', 'adjustments'])(
+    'CompensationPerson_WhenTheMenuLinkIsPressed_IsCleared (%s)',
+    async (tab) => {
+      api.list.mockResolvedValue([entry]);
+      api.adjustList.mockResolvedValue([adjustment]);
+      api.listStaff.mockResolvedValue(staff);
+      const address = `/compensation?tab=${tab}`;
+      render(
+        <MemoryRouter initialEntries={[address]}>
+          <Link to={address}>Menu</Link>
+          <CompensationPage />
+        </MemoryRouter>,
+      );
+      const user = userEvent.setup();
+      const person = await screen.findByLabelText('Staff member');
+      await within(person).findByRole('option', {
+        name: staff[0]!.displayName,
+      });
+      await user.selectOptions(person, staff[0]!.id);
+      await user.click(screen.getByRole('link', { name: 'Menu' }));
+      expect(screen.getByLabelText('Staff member')).toHaveValue('');
     },
   );
 
