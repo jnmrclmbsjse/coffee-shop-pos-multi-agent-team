@@ -11,6 +11,7 @@ import {
   type SeededStaff,
 } from './fixtures/inventory-operations';
 import { runPrisma } from './fixtures/reporting-seed';
+import { chooseItem } from './fixtures/item-search';
 
 /** Spare stock counts toward the target, in the words that staff use. */
 
@@ -199,7 +200,8 @@ test('a delivery by pack is saved exactly, from the POS and by the owner', async
   await page.goto('/pos/movements');
   for (const size of Object.values(SCREENS)) {
     await page.setViewportSize(size);
-    await page.locator('#movement-item').selectOption('');
+    const clear = page.getByRole('button', { name: 'Clear item' });
+    if (await clear.isVisible()) await clear.click();
     const places = async () => {
       const top = (selector: string) =>
         page
@@ -213,11 +215,11 @@ test('a delivery by pack is saved exactly, from the POS and by the owner', async
           );
       return [
         await top('#movement-quantity'),
-        await top('.staff-inventory-actions button[type="submit"]'),
+        await top('.delivery-form-end button[type="submit"]'),
       ];
     };
     const before = await places();
-    await page.locator('#movement-item').selectOption(items.milk.id);
+    await chooseItem(page, items.milk.name);
     await expect(page.getByRole('radio', { name: 'Cases' })).toBeChecked();
     expect(await places()).toEqual(before);
     await page.getByLabel('How many cases').fill('2');
@@ -230,14 +232,14 @@ test('a delivery by pack is saved exactly, from the POS and by the owner', async
   await page.getByRole('button', { name: 'Record movement' }).click();
   await expect(page.getByText('Movement recorded.', { exact: false })).toBeVisible();
   await expect(
-    page.locator('.staff-movement-table-section tbody tr'),
+    page.getByRole('list', { name: "Today's entries" }).getByRole('listitem'),
   ).toContainText('24 cartons');
 
   const owner = await (await browser.newContext()).newPage();
   await signInAsOwner(owner);
   await owner.goto('/deliveries');
   const openDay = owner.getByRole('region', { name: /^Open day/ });
-  await openDay.getByLabel('Item').selectOption(items.milk.id);
+  await chooseItem(openDay, items.milk.name);
   await expect(openDay.getByLabel('In one case (cartons)')).toHaveValue('12');
   await openDay.getByLabel('How many cases').fill('2');
   await look(owner, 'delivery-owner');

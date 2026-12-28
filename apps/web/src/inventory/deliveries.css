@@ -146,6 +146,24 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The total stands beside its amount, so nothing moves when it appears. */
+.delivery-amount {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--space-4);
+}
+
+.delivery-amount:has(> .delivery-total:empty) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.delivery-amount > .delivery-total {
+  min-height: var(--ui-control-height);
+  display: flex;
+  align-items: center;
+}
+
 /* It stays in the page, so that a screen reader hears the first amount. */
 .delivery-total:empty {
   position: absolute;

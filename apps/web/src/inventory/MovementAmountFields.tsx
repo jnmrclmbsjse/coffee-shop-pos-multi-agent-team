@@ -86,30 +86,32 @@ export function MovementAmountFields({
           </div>
         </fieldset>
       </div>
-      <Field id="movement-quantity" label={label} required className="is-wide">
-        {(control) => (
-          <input
-            {...control}
-            type="number"
-            inputMode="numeric"
-            min="0"
-            step="1"
-            required
-            placeholder={isByPack ? undefined : 'Whole units'}
-            value={value}
-            disabled={disabled}
-            aria-describedby="movement-quantity-total"
-            onChange={(event) => onChange(event.target.value)}
-          />
-        )}
-      </Field>
-      <p
-        id="movement-quantity-total"
-        className="delivery-total is-wide"
-        aria-live="polite"
-      >
-        {total}
-      </p>
+      <div className="delivery-amount is-wide">
+        <Field id="movement-quantity" label={label} required>
+          {(control) => (
+            <input
+              {...control}
+              type="number"
+              inputMode="numeric"
+              min="0"
+              step="1"
+              required
+              placeholder={isByPack ? undefined : 'Whole units'}
+              value={value}
+              disabled={disabled}
+              aria-describedby="movement-quantity-total"
+              onChange={(event) => onChange(event.target.value)}
+            />
+          )}
+        </Field>
+        <p
+          id="movement-quantity-total"
+          className="delivery-total"
+          aria-live="polite"
+        >
+          {total}
+        </p>
+      </div>
     </>
   );
 }
