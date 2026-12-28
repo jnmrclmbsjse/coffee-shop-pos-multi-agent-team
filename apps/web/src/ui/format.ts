@@ -63,6 +63,11 @@ export function formatDateRange(from: string, to: string): string {
     : `${start} to ${formatDate(to)}`;
 }
 
+/** `27 Dec`, for a day of the last weeks. */
+export function formatDayAndMonth(isoDate: string): string {
+  return formatDate(isoDate).replace(/ \d{4}$/, '');
+}
+
 /** `Sun 27 Dec`, for headers and day columns. */
 export function formatDay(isoDate: string): string {
   const date = calendarDate(isoDate);

@@ -42,6 +42,7 @@ function renderPanel(days: JournalMissingDay[] | null) {
       loadError=""
       onRefresh={onRefresh}
       onSaved={onSaved}
+      onUnconfirmed={vi.fn()}
     />,
   );
   return { ...view, onRefresh, onSaved };
@@ -110,6 +111,7 @@ describe('BulkAddPanel', () => {
         loadError=""
         onRefresh={onRefresh}
         onSaved={onSaved}
+      onUnconfirmed={vi.fn()}
       />,
     );
 
@@ -170,7 +172,7 @@ describe('BulkAddPanel', () => {
         ],
       }),
     );
-    expect(onSaved).toHaveBeenCalledWith(2);
+    expect(onSaved).toHaveBeenCalledWith(2, []);
   });
 
   it('selects and clears every row from the header checkbox', async () => {

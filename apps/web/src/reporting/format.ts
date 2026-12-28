@@ -1,4 +1,5 @@
 import type { RestockStatus, StockLevel } from '@coffee-shop/shared';
+import { STOCK_LEVEL_NAMES } from '../inventory/stock-levels';
 
 export { formatMoney } from '../ui/format';
 
@@ -7,17 +8,6 @@ const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const COUNT_FORMATTER = new Intl.NumberFormat('en-PH', {
   maximumFractionDigits: 0,
 });
-
-const STOCK_LEVEL_LABELS: Record<StockLevel, string> = {
-  EMPTY: 'Empty',
-  LOW: 'Low',
-  QUARTER: 'Quarter',
-  ONE_THIRD: 'One-third',
-  HALF: 'Half',
-  TWO_THIRDS: 'Two-thirds',
-  THREE_QUARTERS: 'Three-quarters',
-  FULL: 'Full',
-};
 
 const RESTOCK_STATUS_LABELS: Record<RestockStatus, string> = {
   URGENT: 'Urgent',
@@ -45,7 +35,7 @@ export function formatSignedCount(quantity: number): string {
 }
 
 export function formatStockLevel(level: StockLevel | null): string {
-  return level === null ? 'Unavailable' : STOCK_LEVEL_LABELS[level];
+  return level === null ? 'Unavailable' : STOCK_LEVEL_NAMES[level];
 }
 
 export function formatRestockStatus(status: RestockStatus): string {

@@ -1,4 +1,5 @@
 import { cents, type MoneyCents } from '@coffee-shop/shared';
+import { JournalApiError } from './api';
 
 export type CurrencyResult =
   | { cents: MoneyCents; error?: never }
@@ -82,4 +83,46 @@ export function basisPointsForInput(basisPoints: number): string {
 
 export function formatPercent(basisPoints: number): string {
   return `${basisPointsForInput(basisPoints)}%`;
+}
+
+/** The server's answer when it saved nothing. Without one, it may have. */
+export function refusalOf(error: unknown): JournalApiError | null {
+  return error instanceof JournalApiError && error.status < 500 ? error : null;
+}
+
+/**
+ * What to say after a save of one entry failed. `isRetry`: an earlier try of
+ * the same new withdrawal got no answer, so that one can still be saved.
+ */
+export function entryProblem(
+  error: unknown,
+  {
+    kind,
+    isEdit,
+    isRetry,
+  }: { kind: 'deposit' | 'withdrawal'; isEdit: boolean; isRetry: boolean },
+): { title: string; text: string } {
+  const refusal = refusalOf(error);
+  if (refusal?.reason === 'ALREADY_SAVED_DIFFERENTLY') {
+    return {
+      title: 'Your first try was saved',
+      text: 'It has the values you entered then. Your later changes were not saved. Close this window and edit it in the list.',
+    };
+  }
+
+  const label = kind === 'deposit' ? 'Deposit' : 'Withdrawal';
+  const words = refusal?.messages.join(' ') ?? '';
+  // A 409 comes from the look at the earlier try. Any other refusal can come
+  // before the server looks for it.
+  if (refusal && (!isRetry || refusal.status === 409)) {
+    return { title: `${label} not saved`, text: words };
+  }
+  const advice =
+    kind === 'withdrawal' && !isEdit
+      ? 'You can save it again in this window: it will not be recorded twice. If you close the window, check the list before you record it again.'
+      : 'Close this window and check the list before you save again.';
+  return {
+    title: `${label} not confirmed`,
+    text: `${words} We could not confirm that this ${isEdit ? 'change' : kind} was saved. ${advice}`.trim(),
+  };
 }

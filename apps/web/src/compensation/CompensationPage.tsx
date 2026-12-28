@@ -1,4 +1,8 @@
-import type { StaffCompensationEntry, StaffMember } from '@coffee-shop/shared';
+import type {
+  DrawerSalaryEntry,
+  StaffCompensationEntry,
+  StaffMember,
+} from '@coffee-shop/shared';
 import {
   useCallback,
   useEffect,
@@ -6,6 +10,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { DrawerSalary } from '../drawer-salary/DrawerSalary';
 import { shopDate } from '../reporting/format';
 import { listStaffMembers } from '../staff/api';
 import { Button } from '../ui/Button';
@@ -100,6 +105,13 @@ export function CompensationPage() {
   /** The answer to a save whose window Back had closed. Shows on every tab. */
   const [late, setLate] = useState<LateResult | null>(null);
   const [lateSaves, setLateSaves] = useState(0);
+  /** Go up when pay changed on a tab, and when it changed in the drawer list. */
+  const [payVersion, setPayVersion] = useState(0);
+  const [drawerVersion, setDrawerVersion] = useState(0);
+  const [drawerEntries, setDrawerEntries] = useState<
+    DrawerSalaryEntry[] | null
+  >([]);
+  const pageHeadingRef = useRef<HTMLHeadingElement>(null);
   const { from, to } = range;
   const filter: CompensationFilter = { staffMemberId, from, to };
   const datesRefused = Boolean(filterDateError(range));
@@ -115,10 +127,16 @@ export function CompensationPage() {
     setAddingAdjustment(false);
   }, [section]);
 
+  function payChanged() {
+    setPayVersion((version) => version + 1);
+  }
+
   function reportLate(result: LateResult) {
     setLate(result);
+    if (result.tone !== 'success') return;
     // Either tab can have read its list before the save was done.
-    if (result.tone === 'success') setLateSaves((count) => count + 1);
+    setLateSaves((count) => count + 1);
+    payChanged();
   }
 
   function changeRange(next: CompensationDateRange) {
@@ -206,6 +224,7 @@ export function CompensationPage() {
     ]);
     setEditing(null);
     setNotice(message);
+    payChanged();
   }
 
   async function confirmDelete() {
@@ -228,6 +247,7 @@ export function CompensationPage() {
       }
       setNotice(message);
       setDeleteTarget(null);
+      payChanged();
     } catch (error) {
       const failure = errorText(
         error,
@@ -260,6 +280,7 @@ export function CompensationPage() {
       <PageHeader
         title="Compensation"
         help={HELP[section]}
+        headingRef={pageHeadingRef}
         actions={
           section === 'records' ? (
             <Button kind="primary" onClick={() => openEntry(null)}>
@@ -294,6 +315,12 @@ export function CompensationPage() {
         ]}
       />
 
+      <DrawerSalary
+        payVersion={payVersion}
+        onPayChanged={() => setDrawerVersion((version) => version + 1)}
+        onEntriesChange={setDrawerEntries}
+        pageHeadingRef={pageHeadingRef}
+      />
       {late && (
         <Notice tone={late.tone} title={late.title}>
           <p>{late.message}</p>
@@ -433,7 +460,8 @@ export function CompensationPage() {
           adding={addingAdjustment}
           onAddingEnd={endAdding}
           onAccessChange={setCanAdjust}
-          lateSaves={lateSaves}
+          version={drawerVersion + lateSaves}
+          onChanged={payChanged}
           onLate={reportLate}
         />
       )}
@@ -445,6 +473,8 @@ export function CompensationPage() {
             from && to && !datesRefused ? range : compensationDefaultRange()
           }
           onRangeChange={changeRange}
+          version={drawerVersion + lateSaves}
+          drawerEntries={drawerEntries}
         />
       )}
 

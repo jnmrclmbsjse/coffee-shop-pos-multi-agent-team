@@ -2,9 +2,11 @@ import * as aws from "@pulumi/aws";
 
 // Holds each SPA build (synced to the box on every deploy) and lets a
 // rollback fall back to a previous version via bucket versioning.
-export const spaBucket = new aws.s3.BucketV2("spa-build", {
-  tags: { Project: "coffee-shop-pos" },
-});
+export const spaBucket = new aws.s3.BucketV2(
+  "spa-build",
+  { tags: { Project: "coffee-shop-pos" } },
+  { protect: true },
+);
 
 new aws.s3.BucketVersioningV2("spa-build-versioning", {
   bucket: spaBucket.id,
@@ -20,9 +22,11 @@ new aws.s3.BucketPublicAccessBlock("spa-build-block-public", {
 });
 
 // Destination of deploy/backup-db.sh (infra/DEPLOYMENT.md §7).
-export const backupsBucket = new aws.s3.BucketV2("db-backups", {
-  tags: { Project: "coffee-shop-pos" },
-});
+export const backupsBucket = new aws.s3.BucketV2(
+  "db-backups",
+  { tags: { Project: "coffee-shop-pos" } },
+  { protect: true },
+);
 
 // The server can write backups but not delete versions, so an overwritten
 // backup stays recoverable.

@@ -4,9 +4,14 @@ Fails if a PR author with a restricted entry in .github/agent-access.json
 touches any file outside their allowed path prefixes.
 
 Usage: check_path_restrictions.py <pr-author-login> <base-sha> <head-sha>
-Exit 0 = pass (or role unrestricted / no config found), 1 = violation found.
+Environment: TARGET_BRANCH and DEFAULT_BRANCH, the branch the PR targets and the
+one its files are compared with. A restricted author may only target the default.
+Exit 0 = pass (or role unrestricted), 1 = violation found, 2 = cannot check.
+
+The workflow runs this file, with the config beside it, from the default branch.
 """
 import json
+import os
 import subprocess
 import sys
 import pathlib
@@ -22,8 +27,8 @@ def main() -> int:
     actor, base_sha, head_sha = sys.argv[1], sys.argv[2], sys.argv[3]
 
     if not CONFIG_PATH.exists():
-        print(f"No config at {CONFIG_PATH} — nothing restricted yet, passing.")
-        return 0
+        print(f"ERROR: No config at {CONFIG_PATH}, so nothing can be checked.")
+        return 2
 
     config = json.loads(CONFIG_PATH.read_text())
     allowed_prefixes = config.get(actor)
@@ -32,8 +37,19 @@ def main() -> int:
         print(f"'{actor}' has no entry in agent-access.json — unrestricted, passing.")
         return 0
 
+    target, default = os.environ.get("TARGET_BRANCH"), os.environ.get("DEFAULT_BRANCH")
+
+    if not target or not default:
+        print("ERROR: Set TARGET_BRANCH and DEFAULT_BRANCH, so the target can be checked.")
+        return 2
+
+    if target != default:
+        print(f"BLOCKED: '{actor}' may only open pull requests to {default}, not to {target}.")
+        return 1
+
     diff = subprocess.run(
-        ["git", "diff", "--name-only", f"{base_sha}...{head_sha}"],
+        # Without --no-renames a moved file shows only its new path.
+        ["git", "diff", "--name-only", "--no-renames", f"{base_sha}...{head_sha}"],
         capture_output=True, text=True, check=True,
     ).stdout.splitlines()
 

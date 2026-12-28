@@ -1,5 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
+  openBusinessDayDirect,
+  resetBusinessDayWorld,
+  seedStaffMembers,
+} from './fixtures/business-day';
+import {
   cleanupExpenseReportFixture,
   seedExpenseReportFixture,
   type ExpenseReportFixture,
@@ -27,7 +32,11 @@ async function signInAsAdmin(page: Page): Promise<void> {
 async function signInAsStaff(page: Page): Promise<void> {
   await page.goto('/staff/sign-in');
   await page.getByRole('button', { name: 'Use Username and Password' }).click();
-  await page.getByLabel('Username', { exact: true }).fill(STAFF_USERNAME);
+  const username = page.getByLabel('Username', { exact: true });
+  // The page moves the cursor here a moment later. Typing before that can put
+  // the password in this field.
+  await expect(username).toBeFocused();
+  await username.fill(STAFF_USERNAME);
   await page.getByLabel('Password', { exact: true }).fill(STAFF_PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/pos(\/order)?$/);
@@ -112,4 +121,95 @@ test.describe('admin expenses report', () => {
     await expect(page).not.toHaveURL(/\/reports\/expenses$/);
     await expect(page.getByRole('heading', { name: 'Expenses' })).toHaveCount(0);
   });
+});
+
+test('the owner adds a button, staff use it, and a new name or hiding it keeps the entry', async ({
+  page,
+  browser,
+}) => {
+  const name = `Gas ${RUN}`;
+  const newName = `Fuel ${RUN}`;
+  const businessDate = '2027-06-15';
+  const { maya } = seedStaffMembers({
+    maya: { displayName: `QA Maya ${RUN}`, isActive: true },
+  });
+  const openDay = () => {
+    resetBusinessDayWorld();
+    openBusinessDayDirect({
+      businessDate,
+      dayType: 'NORMAL',
+      openingFloatCents: 0,
+      openedByStaffMemberId: maya!.id,
+    });
+  };
+  openDay();
+
+  await signInAsAdmin(page);
+  await page.goto('/reports/expenses');
+  await page.getByRole('button', { name: 'Expense buttons' }).click();
+  const list = page.getByRole('dialog', { name: 'Expense buttons' });
+  await expect(list.getByRole('listitem')).not.toHaveCount(0);
+  await list.getByRole('button', { name: 'Add a button' }).click();
+  const editor = page.getByRole('dialog', { name: 'Add a button' });
+  await editor.getByLabel(/^Name/).fill(name);
+  await editor.getByRole('button', { name: 'Add a ready amount' }).click();
+  await editor.getByLabel('Label (optional)').fill('One tank');
+  await editor.getByLabel(/^Amount in pesos/).fill('12.50');
+  await editor.getByRole('button', { name: 'Save' }).click();
+  const row = list.getByRole('listitem').filter({ hasText: name });
+  await expect(row).toContainText('One tank ₱12.50');
+
+  const staffContext = await browser.newContext();
+  const staffPage = await staffContext.newPage();
+  await signInAsStaff(staffPage);
+  const staffButton = staffPage
+    .locator('.expense-choice-grid label')
+    .filter({ hasText: name });
+  const openExpense = async () => {
+    await staffPage.goto('/pos/cash');
+    await staffPage
+      .locator('.gcash-choices label')
+      .filter({ hasText: 'Expense' })
+      .click();
+    await expect(
+      staffPage.locator('.expense-choice-grid label').first(),
+    ).toBeVisible();
+  };
+  await openExpense();
+  // A form that just opened takes no choice for a moment.
+  await expect(async () => {
+    await staffButton.click();
+    await expect(staffButton.getByRole('radio')).toBeChecked({ timeout: 100 });
+  }).toPass();
+  await staffPage.getByRole('button', { name: 'One tank ₱12.50' }).click();
+  await staffPage.getByRole('button', { name: /^Save / }).click();
+  await expect(
+    staffPage.locator('.staff-cash-ledger tbody tr'),
+  ).toContainText(name);
+
+  await list.getByRole('button', { name: `Edit ${name}` }).click();
+  const rename = page.getByRole('dialog', { name: `Edit ${name}` });
+  await rename.getByLabel(/^Name/).fill(newName);
+  await rename.getByRole('button', { name: 'Save' }).click();
+  await list.getByRole('button', { name: `Hide ${newName}` }).click();
+  await expect(
+    list.getByRole('button', { name: `Show ${newName}` }),
+  ).toBeVisible();
+  await list.getByRole('button', { name: 'Done' }).click();
+
+  await openExpense();
+  await expect(
+    staffPage.locator('.expense-choice-grid label').filter({ hasText: RUN }),
+  ).toHaveCount(0);
+  await staffContext.close();
+
+  await page.getByRole('textbox', { name: 'From' }).fill(businessDate);
+  await page.getByRole('textbox', { name: 'To' }).fill(businessDate);
+  const categories = page.getByRole('table', { name: 'Expenses by category' });
+  await expect(categories.locator('tbody tr')).toHaveCount(1);
+  await expect(categories).toContainText(name);
+  await expect(categories).toContainText('₱12.50');
+
+  // Leaves an empty open day, as the other suites expect.
+  openDay();
 });

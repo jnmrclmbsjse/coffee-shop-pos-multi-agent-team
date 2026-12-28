@@ -1,0 +1,128 @@
+/* Salary taken from the drawer, on the Compensation page. */
+
+.drawer-salary {
+  margin-bottom: var(--space-5);
+  border-color: var(--warn-border);
+}
+
+.drawer-salary > header {
+  flex-wrap: wrap;
+  border-bottom: 0;
+}
+
+.drawer-salary > header > div {
+  flex: 1 1 280px;
+}
+
+.drawer-salary h3,
+.drawer-salary p {
+  margin: 0;
+}
+
+.drawer-salary ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drawer-salary-person-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3) var(--space-5) 0;
+  border-top: 1px solid var(--border);
+}
+
+.drawer-salary-person-head p,
+.drawer-salary-details {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.drawer-salary li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+  padding: var(--space-3) var(--space-5);
+}
+
+.drawer-salary > ul > li,
+.drawer-salary-person li + li {
+  border-top: 1px solid var(--border);
+}
+
+.drawer-salary-text {
+  min-width: 0;
+  display: grid;
+  flex: 1 1 280px;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.drawer-salary-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.drawer-salary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.drawer-salary-warning {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius-sm);
+  color: var(--warn-ink);
+  background: var(--warn-surface);
+  font-size: 14px;
+}
+
+.drawer-salary > .ui-notice {
+  margin: 0 var(--space-5) var(--space-3);
+}
+
+.drawer-salary-message.is-warning {
+  border-color: var(--warn-border);
+  color: var(--warn-ink);
+  background: var(--warn-surface);
+}
+
+.drawer-salary > .drawer-salary-message:focus {
+  outline: none;
+}
+
+.drawer-salary-more {
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--border);
+}
+
+/* As wide as the payslip below it. */
+.drawer-salary-note {
+  width: min(760px, 100%);
+  margin: 0 auto var(--space-3);
+}
+
+.drawer-salary-question {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.drawer-salary-question p {
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .drawer-salary-actions {
+    width: 100%;
+  }
+
+  .drawer-salary-actions .ui-button {
+    flex: 1;
+  }
+}

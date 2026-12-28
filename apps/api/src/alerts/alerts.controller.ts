@@ -1,6 +1,7 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
 import {
   type CashAlert,
+  type CupsAlert,
   type JournalAlert,
   type PaydayAlert,
   Role,
@@ -21,6 +22,11 @@ export class AlertsController {
   @Get('cash')
   cash(): Promise<CashAlert> {
     return this.alerts.getCash();
+  }
+
+  @Get('cups')
+  cups(): Promise<CupsAlert> {
+    return this.alerts.getCups();
   }
 
   @Get('payday')

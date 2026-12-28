@@ -22,6 +22,13 @@ import {
   updateProductAvailability,
 } from './api';
 import { PromotionBadge, StateBadge } from './components';
+import {
+  NOTHING_LEFT,
+  type RecipeFilter,
+  recipeFilterOf,
+  RecipeFilters,
+  useRecipeTasks,
+} from '../recipes/RecipeFilters';
 import './catalog.css';
 
 const STATUSES = ['active', 'inactive'];
@@ -31,7 +38,6 @@ export function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   // In the address, so a refresh and the way back from a product keep them.
   const [params, updateAddress] = useAddress();
-  const query = params.toString() && `?${params}`;
   const search = params.get('search') ?? '';
   const [debouncedSearch, setDebouncedSearch] = useState(search.trim());
   const categoryId = params.get('category') ?? '';
@@ -40,6 +46,14 @@ export function ProductsPage() {
     key: 'category',
     direction: 'asc',
   });
+  const recipeTasks = useRecipeTasks();
+  // Without the answer about the recipes, the filter would hide every product.
+  const recipeFilter: RecipeFilter = recipeTasks.failed
+    ? ''
+    : recipeFilterOf(params);
+  const kept = new URLSearchParams(params);
+  if (!recipeFilter) kept.delete('recipe');
+  const query = kept.toString() && `?${kept}`;
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState(useArrivalNotice());
@@ -109,13 +123,22 @@ export function ProductsPage() {
   }
 
   function clearFilters() {
-    updateAddress({ search: undefined, category: undefined, status: undefined });
+    updateAddress({
+      search: undefined,
+      category: undefined,
+      status: undefined,
+      recipe: undefined,
+    });
   }
 
   // The server sorts in one direction only, and the whole list is here.
-  const shown =
+  const sorted =
     sort.direction === 'asc' ? products : [...products].reverse();
-  const hasFilters = Boolean(search || categoryId || status);
+  const shown = sorted.filter(({ id }) =>
+    recipeTasks.matches(id, recipeFilter),
+  );
+  const listing = loading || (recipeFilter !== '' && recipeTasks.loading);
+  const hasFilters = Boolean(search || categoryId || status || recipeFilter);
 
   return (
     <main className="ui-page">
@@ -186,22 +209,34 @@ export function ProductsPage() {
         </Field>
       </FilterBar>
 
-      <ResultCount busy={loading && products.length > 0}>
-        {loading && products.length === 0
+      <RecipeFilters
+        tasks={recipeTasks}
+        productIds={products.map(({ id }) => id)}
+        value={recipeFilter}
+        onChange={(recipe) => updateAddress({ recipe })}
+      />
+
+      <ResultCount busy={listing && shown.length > 0}>
+        {listing && shown.length === 0
           ? 'Loading products…'
-          : `${products.length} ${products.length === 1 ? 'product' : 'products'}`}
+          : `${shown.length} ${shown.length === 1 ? 'product' : 'products'}`}
       </ResultCount>
       <Panel>
         <DataTable<Product, ProductListSort>
           label="Product catalog"
           stacked
-          loading={loading}
+          loading={listing}
           rows={shown}
           rowKey={(product) => product.id}
           sort={sort}
           onSort={setSort}
           empty={
-            hasFilters ? (
+            recipeFilter && products.length > 0 ? (
+              <EmptyState title={NOTHING_LEFT[recipeFilter]}>
+                <p>Clear the filters to see every product.</p>
+                <Button onClick={clearFilters}>Clear filters</Button>
+              </EmptyState>
+            ) : hasFilters ? (
               <EmptyState title="No product names match">
                 <p>Try a different product-name search or clear the filters.</p>
                 <Button onClick={clearFilters}>Clear filters</Button>
@@ -282,7 +317,7 @@ export function ProductsPage() {
                 <div className="ui-row-actions">
                   <Link
                     className={buttonClass()}
-                    to={`/catalog/products/${product.id}/edit${query}`}
+                    to={`/catalog/products/${product.id}/edit${query}${recipeFilter && '#recipe'}`}
                   >
                     Edit
                   </Link>

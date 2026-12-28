@@ -13,6 +13,7 @@ import {
   CountMethod,
   STORAGE_QUARTERS_PER_UNIT,
 } from '@coffee-shop/shared';
+import { StockLevelValue } from '../inventory/StockLevelValue';
 import { packAmount } from '../inventory/stock-words';
 import { Badge, type BadgeTone } from '../ui/Badge';
 import { DataTable, EmptyState, type SortState } from '../ui/DataTable';
@@ -27,7 +28,6 @@ import {
   formatQuantity,
   formatRestockStatus,
   formatSignedCount,
-  formatStockLevel,
 } from './format';
 import './reporting.css';
 
@@ -135,8 +135,8 @@ export function ReconciliationTable({ rows }: { rows: DailyReconciliation[] }) {
               label="Cash float"
               value={formatMoney(row.openingFloatCents)}
             />
-            <Fact label="Cash in" value={formatMoney(row.cashInCents)} />
-            <Fact label="Cash out" value={formatMoney(row.cashOutCents)} />
+            <Fact label="Cash added to drawer" value={formatMoney(row.cashInCents)} />
+            <Fact label="Cash taken from drawer" value={formatMoney(row.cashOutCents)} />
             <Fact
               label="Cash expenses"
               value={formatMoney(row.cashExpensesCents)}
@@ -718,7 +718,7 @@ function RestockCount({
   if (row.countMethod === CountMethod.LEVEL) {
     return (
       <>
-        <span className="restock-level">{formatStockLevel(row.level)}</span>
+        <StockLevelValue className="restock-level" level={row.level} />
         {hasStorage && (
           <small className="report-places">
             Storage {storage ?? 'not counted'}
@@ -755,7 +755,7 @@ function RestockTarget({ row }: { row: RestockStatusRow }) {
     );
   }
   return row.countMethod === CountMethod.LEVEL ? (
-    <span className="restock-level">{formatStockLevel(row.parLevel)}</span>
+    <StockLevelValue className="restock-level" level={row.parLevel} />
   ) : (
     <span className="num">{formatCount(row.par!)}</span>
   );

@@ -24,6 +24,7 @@ import {
   reorderStockCategories,
   updateStockCategory,
 } from './api';
+import { LevelTargets } from './StockLevelValue';
 import './inventory.css';
 
 type BooleanFilter = 'all' | 'true' | 'false';
@@ -428,9 +429,14 @@ export function InventoryPage() {
                   key: 'method',
                   heading: 'Count method',
                   cell: (item) =>
-                    item.countMethod === CountMethod.QUANTITY
-                      ? 'Quantity'
-                      : 'Level',
+                    item.countMethod === CountMethod.QUANTITY ? (
+                      'Quantity'
+                    ) : (
+                      <>
+                        Level
+                        <LevelTargets targets={item.parLevels} />
+                      </>
+                    ),
                 },
                 {
                   key: 'reconciled',

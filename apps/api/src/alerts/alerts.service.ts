@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   CASH_ALERT_DAYS,
   type CashAlert,
+  type CupsAlert,
   daysWithoutSalary,
   JOURNAL_ALERT_MINIMUM_DAYS,
   type JournalAlert,
@@ -13,12 +14,14 @@ import {
   sumShortAndOver,
   upcomingPayday,
 } from '@coffee-shop/shared';
-import { Prisma } from '@prisma/client';
+import { CountMethod, Prisma } from '@prisma/client';
 import { CompensationService } from '../compensation/compensation.service';
+import { StockGapsService } from '../inventory/stock-gaps.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { shopDate } from '../reporting/reporting.service';
 import { SchedulingService } from '../scheduling/scheduling.service';
 import { ClosedDays, dayIsClosedSql } from './closed-days';
+import { cupsDay } from './cups-day';
 
 @Injectable()
 export class AlertsService {
@@ -27,14 +30,14 @@ export class AlertsService {
     private readonly closedDays: ClosedDays,
     private readonly compensation: CompensationService,
     private readonly scheduling: SchedulingService,
+    private readonly stockGaps: StockGapsService,
   ) {}
 
   async getCash(): Promise<CashAlert> {
-    const to = await this.closedDays.latestDate();
-    if (!to) return { lastClosedDay: null, recentDays: null };
+    const recent = await this.recentClosedDays();
+    if (!recent) return { lastClosedDay: null, recentDays: null };
 
-    const from = shiftIsoDate(to, 1 - CASH_ALERT_DAYS);
-    const days = await this.closedDays.between(from, to);
+    const { from, to, days } = recent;
     const [lastClosedDay] = days;
     if (!lastClosedDay) {
       throw new Error(`The sales report has no closed day for ${to}`);
@@ -51,6 +54,27 @@ export class AlertsService {
           .map((day) => day.businessDate),
       },
     };
+  }
+
+  /** The gaps that the daily inventory report shows, for the days of `getCash`. */
+  async getCups(): Promise<CupsAlert> {
+    const recent = await this.recentClosedDays();
+    if (!recent) return { days: [] };
+
+    const [compared, comparesNow] = await Promise.all([
+      this.comparedItems(recent),
+      this.comparesCups(),
+    ]);
+    const days: CupsAlert['days'] = [];
+    for (const [date, itemIds] of compared) {
+      const day = cupsDay(
+        await this.stockGaps.getForDate(date),
+        itemIds,
+        comparesNow,
+      );
+      if (day) days.push(day);
+    }
+    return { days };
   }
 
   getPayday(now = new Date()): PaydayAlert {
@@ -113,5 +137,64 @@ export class AlertsService {
       ORDER BY ledger.is_built_in DESC, ledger.name ASC
     `);
     return { ledgers };
+  }
+
+  /** The last closed day and the days before it. Null before the first one. */
+  private async recentClosedDays() {
+    const to = await this.closedDays.latestDate();
+    if (!to) return null;
+    const from = shiftIsoDate(to, 1 - CASH_ALERT_DAYS);
+    return { from, to, days: await this.closedDays.between(from, to) };
+  }
+
+  /**
+   * The cups and lids of each closed day. Close Day saves a line for every one
+   * that it compares, counted or not. The item itself does not say since when it
+   * is compared, and it can be replaced later.
+   */
+  private async comparedItems({
+    from,
+    to,
+    days,
+  }: {
+    from: string;
+    to: string;
+    days: { businessDate: string }[];
+  }): Promise<Map<string, Set<string>>> {
+    const compared = new Map(
+      days.map(({ businessDate }) => [businessDate, new Set<string>()]),
+    );
+    const lines = await this.prisma.dayClosingLine.findMany({
+      where: {
+        dayClosing: {
+          tradingDay: {
+            businessDate: { gte: new Date(from), lte: new Date(to) },
+          },
+        },
+      },
+      select: {
+        inventoryItemId: true,
+        dayClosing: {
+          select: { tradingDay: { select: { businessDate: true } } },
+        },
+      },
+    });
+    for (const { inventoryItemId, dayClosing } of lines) {
+      const date = dayClosing.tradingDay.businessDate.toISOString().slice(0, 10);
+      compared.get(date)?.add(inventoryItemId);
+    }
+    return compared;
+  }
+
+  private async comparesCups(): Promise<boolean> {
+    const cup = await this.prisma.inventoryItem.findFirst({
+      where: {
+        active: true,
+        reconciled: true,
+        countMethod: CountMethod.QUANTITY,
+      },
+      select: { id: true },
+    });
+    return cup !== null;
   }
 }

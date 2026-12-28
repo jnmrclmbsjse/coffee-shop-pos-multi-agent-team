@@ -18,9 +18,9 @@ function jsonResponse(body: unknown): Response {
   });
 }
 
-function renderPage() {
+function renderPage(search = '') {
   return render(
-    <MemoryRouter initialEntries={['/reports/daily-inventory']}>
+    <MemoryRouter initialEntries={[`/reports/daily-inventory${search}`]}>
       <DailyInventoryReportPage />
     </MemoryRouter>,
   );
@@ -89,6 +89,8 @@ function dailyReport(
   };
 }
 
+vi.mock('../inventory/StockGapsPanel', () => ({ StockGapsPanel: () => null }));
+
 describe('daily inventory report page', () => {
   const fetchMock = vi.fn<typeof fetch>();
 
@@ -103,6 +105,26 @@ describe('daily inventory report page', () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['the day of the link', '?date=2026-07-20', '2026-07-20'],
+    ['today without a day', '', '2026-07-26'],
+    ['today for a day that does not exist', '?date=2026-02-30', '2026-07-26'],
+    ['today for other words', '?date=yesterday', '2026-07-26'],
+    ['today for a day that has not come yet', '?date=2026-07-27', '2026-07-26'],
+  ])('opens on %s', async (_, search, businessDate) => {
+    fetchMock.mockImplementation(async () =>
+      jsonResponse(dailyReport({ businessDate })),
+    );
+    renderPage(search);
+
+    expect(screen.getByLabelText('Business date')).toHaveValue(businessDate);
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.map(([url]) => String(url))).toContainEqual(
+        expect.stringContaining(`/daily-inventory?date=${businessDate}`),
+      ),
+    );
   });
 
   it('shows both phases of session notes, attributed, marking corrections', async () => {
@@ -802,11 +824,15 @@ describe('daily inventory report page', () => {
     expect(screen.queryByRole('table', { name: /Items below/ })).not.toBeInTheDocument();
   });
 
-  it('shows the opened-day empty state when the day has no inventory activity', async () => {
+  it.each([
+    [true, 'Nothing was counted on this day'],
+    [false, 'Nothing was counted or sold on this day'],
+  ])('says what is missing on an opened day (sales: %s)', async (hasSales, title) => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse(
         dailyReport({
           hasInventoryInformation: false,
+          hasSales,
           reconciliation: [],
           restock: {
             ...dailyReport().restock,
@@ -821,7 +847,7 @@ describe('daily inventory report page', () => {
     );
     renderPage();
 
-    expect(await screen.findByText('Nothing reportable for this opened day')).toBeInTheDocument();
+    expect(await screen.findByText(title)).toBeInTheDocument();
     expect(screen.getByText(/was opened, but it has no counts/)).toHaveTextContent(
       'The business day for 26 Jul 2026 at UCM Coffee Studio was opened',
     );

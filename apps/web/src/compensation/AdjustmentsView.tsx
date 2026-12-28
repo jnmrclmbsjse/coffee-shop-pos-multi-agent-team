@@ -54,7 +54,8 @@ export function AdjustmentsView({
   adding,
   onAddingEnd,
   onAccessChange,
-  lateSaves,
+  version,
+  onChanged,
   onLate,
 }: {
   /** Goes up when a link, Back or Forward opens this page again. */
@@ -66,8 +67,9 @@ export function AdjustmentsView({
   adding: boolean;
   onAddingEnd: () => void;
   onAccessChange: (allowed: boolean) => void;
-  /** Goes up when a save ends after its window was closed. Reads the list again. */
-  lateSaves: number;
+  /** Goes up when pay changed outside this tab. Reads the list again. */
+  version: number;
+  onChanged: () => void;
   onLate: (result: LateResult) => void;
 }) {
   const mounted = useMounted();
@@ -121,7 +123,7 @@ export function AdjustmentsView({
           setAccessDenied(true);
         }
       });
-  }, [lateSaves]);
+  }, [version]);
 
   useEffect(() => {
     if (datesRefused) {
@@ -159,7 +161,7 @@ export function AdjustmentsView({
     return () => {
       current = false;
     };
-  }, [datesRefused, from, lateSaves, staffMemberId, to]);
+  }, [datesRefused, from, staffMemberId, to, version]);
 
   function openAdjustment(adjustment: StaffCompensationAdjustment) {
     setNotice('');
@@ -189,6 +191,7 @@ export function AdjustmentsView({
       sortAdjustments([...others(current ?? []), saved]),
     );
     setNotice(savedAdjustmentText(saved, Boolean(editing)));
+    onChanged();
     closeWindow();
   }
 
@@ -209,6 +212,7 @@ export function AdjustmentsView({
       setAllAdjustments((current) => others(current ?? []));
       setNotice(message);
       setDeleteTarget(null);
+      onChanged();
     } catch (error) {
       const failure = errorText(
         error,

@@ -1,4 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { ExpenseButtonsDialog } from '../expenses/ExpenseButtonsDialog';
+import { Button } from '../ui/Button';
 import { DataTable, EmptyState } from '../ui/DataTable';
 import { ResultCount } from '../ui/FilterBar';
 import { formatDate, formatDateTime, formatMoney } from '../ui/format';
@@ -22,6 +24,8 @@ export function ExpensesReportPage() {
     'Expense data could not be loaded.',
   );
 
+  const [editingButtons, setEditingButtons] = useState(false);
+
   useEffect(() => {
     document.title = 'Expenses Report · UCM Coffee Studio';
   }, []);
@@ -31,7 +35,15 @@ export function ExpensesReportPage() {
       <PageHeader
         title="Reports"
         help="See what was paid from the cash drawer."
+        actions={
+          <Button onClick={() => setEditingButtons(true)}>
+            Expense buttons
+          </Button>
+        }
       />
+      {editingButtons && (
+        <ExpenseButtonsDialog onClose={() => setEditingButtons(false)} />
+      )}
       <ReportTypeNavigation />
       <ReportRange {...range} />
 
@@ -127,7 +139,9 @@ export function ExpensesReportPage() {
                       heading: 'Description',
                       cell: (item) => (
                         <>
-                          {item.description}
+                          {[item.salaryStaffName, item.description]
+                            .filter(Boolean)
+                            .join(' / ') || 'None'}
                           {item.amended && <small>Amended</small>}
                         </>
                       ),

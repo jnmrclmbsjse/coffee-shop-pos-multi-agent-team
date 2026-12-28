@@ -257,8 +257,8 @@ describe('reporting pages', () => {
     );
     const details = within(within(table).getAllByRole('row')[3]!);
     expect(details.getByText('Cash float').nextSibling).toHaveTextContent('₱750.00');
-    expect(details.getByText('Cash in').nextSibling).toHaveTextContent('₱250.00');
-    expect(details.getByText('Cash out').nextSibling).toHaveTextContent('₱150.00');
+    expect(details.getByText('Cash added to drawer').nextSibling).toHaveTextContent('₱250.00');
+    expect(details.getByText('Cash taken from drawer').nextSibling).toHaveTextContent('₱150.00');
     expect(
       details.getByText('Outstanding change').nextSibling,
     ).toHaveTextContent('₱100.00');

@@ -6,6 +6,8 @@ import { saveOnce } from '../inventory/stock-save-replay';
 export type ClientOperation =
   | 'compensation.adjustment.create'
   | 'compensation.entry.create'
+  | 'drawer-salary.confirm'
+  | 'expense-category.create'
   | 'journal.deposit.create'
   | 'journal.deposits.bulk-create'
   | 'journal.withdrawal.create'

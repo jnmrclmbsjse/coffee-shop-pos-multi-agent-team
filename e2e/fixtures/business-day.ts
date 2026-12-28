@@ -403,7 +403,10 @@ export interface StoredCashMovement {
   kind: 'CASH_IN' | 'CASH_OUT' | 'EXPENSE';
   amountCents: number;
   description: string;
+  /** The words typed before expenses had buttons. */
   category: string | null;
+  expenseCategoryName: string | null;
+  salaryStaffMemberId: string | null;
   recordedByStaffMemberId: string | null;
   recordedByNameSnapshot: string | null;
 }
@@ -428,6 +431,8 @@ export function readCashMovements(): StoredCashMovement[] {
       amountCents: movement.amountCents,
       description: movement.description,
       category: movement.category,
+      expenseCategoryName: movement.expenseCategoryNameSnapshot,
+      salaryStaffMemberId: movement.salaryStaffMemberId,
       recordedByStaffMemberId: movement.recordedByStaffMemberId,
       recordedByNameSnapshot: movement.recordedByNameSnapshot,
     }))));

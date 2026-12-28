@@ -13,6 +13,7 @@ import type {
   OpenTradingDay,
   TradingDayService,
 } from '../trading-day/trading-day.service';
+import type { ExpectedAmountsService } from './expected-amounts.service';
 import { StockCountsService } from './stock-counts.service';
 
 describe('StockCountsService', () => {
@@ -26,6 +27,13 @@ describe('StockCountsService', () => {
     openingFloatCents: 50000,
     openedAt: new Date('2026-07-23T00:00:00.000Z'),
     openedByStaffMember: { displayName: 'Staff Member' },
+  };
+
+  // cups-counted-first.integration.spec.ts covers the expected numbers.
+  const expectedAmounts = {
+    forCount: jest
+      .fn()
+      .mockResolvedValue({ expected: new Map(), firstTotals: new Map() }),
   };
 
   function createPrisma() {
@@ -114,6 +122,7 @@ describe('StockCountsService', () => {
       service: new StockCountsService(
         prisma as unknown as PrismaService,
         tradingDay as unknown as TradingDayService,
+        expectedAmounts as unknown as ExpectedAmountsService,
       ),
     };
   }

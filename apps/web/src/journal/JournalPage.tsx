@@ -6,6 +6,8 @@ import {
   type JournalWithdrawal,
 } from '@coffee-shop/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { gcashSources, shortfallText } from '../gcash/bulk-total';
+import { WithdrawalsToDo, useWithdrawalsToDo } from '../gcash/WithdrawalsToDo';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -28,6 +30,7 @@ import {
   type JournalLedgerDetail,
 } from './api';
 import { BulkAddPanel, MissingDaysFailure } from './BulkAddPanel';
+import { refusalOf } from './domain';
 import { EntryDialog, type EntryTarget } from './EntryDialog';
 import { LedgerDialog } from './LedgerDialog';
 import { SuggestionSettingsDialog } from './SuggestionSettingsDialog';
@@ -41,6 +44,10 @@ type Activity = { date: string; recordedAt: string } & (
   | DeleteTarget
   | { kind: 'outstanding'; day: JournalMissingDay }
 );
+
+const SAVED = 'Saved, but this page could not be loaded again';
+const DELETED = 'Done, but this page could not be loaded again';
+const NOT_CONFIRMED = 'This page could not be loaded again';
 
 /** Named after its ledger, so one ledger's days never show under another. */
 interface MissingDays {
@@ -117,7 +124,9 @@ export function JournalPage() {
   const [missingDaysLoading, setMissingDaysLoading] = useState(false);
   const [missingDaysRequest, setMissingDaysRequest] = useState(0);
   const [pageError, setPageError] = useState('');
-  const [refreshFailed, setRefreshFailed] = useState(false);
+  /** The title of the message, or empty when the page is up to date. */
+  const [refreshFailed, setRefreshFailed] = useState('');
+  const [deleteDoubt, setDeleteDoubt] = useState(false);
   const [notice, setNotice] = useState('');
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -131,8 +140,11 @@ export function JournalPage() {
   const [deleteError, setDeleteError] = useState('');
   /** The newest refresh. An older one that ends later changes nothing. */
   const refreshRef = useRef(0);
-  /** A save is not on this page yet. A newer refresh takes this over. */
-  const refreshOwedRef = useRef(false);
+  /**
+   * What to say when this page cannot show a save yet. Empty when none waits. A
+   * newer refresh takes this over.
+   */
+  const refreshOwedRef = useRef('');
   const listRef = useRef({ asked: 0, shown: 0 });
   const workspaceHeadingRef = useRef<HTMLHeadingElement>(null);
   const selectedLedgerIdRef = useRef('');
@@ -143,17 +155,17 @@ export function JournalPage() {
     () => withoutRecorded(ownMissing?.days ?? null, detail),
     [detail, ownMissing?.days],
   );
+  const todo = useWithdrawalsToDo(selectedLedgerId, missingDays);
   const activity = useMemo(
     () => activityRows(detail, missingDays),
     [detail, missingDays],
   );
   const selectedLedger =
     ledgers.find((ledger) => ledger.id === selectedLedgerId) ?? null;
-  // ADR 0018 §4: a fully manual ledger has no rate and `PUT` refuses it, so the
-  // settings affordance is not offered for one at all.
-  const canEditRate =
+  const hasRate =
     selectedLedger !== null &&
-    selectedLedger.suggestionKind !== JournalSuggestionKind.NONE;
+    selectedLedger.suggestionKind !== JournalSuggestionKind.NONE &&
+    selectedLedger.suggestionKind !== JournalSuggestionKind.ONLINE_SALES;
 
   /** An answer older than the list on screen would drop a ledger just added. */
   async function refreshLedgerList() {
@@ -256,8 +268,8 @@ export function JournalPage() {
         refreshLedgerList(),
       ]);
       if (refresh !== refreshRef.current) return;
-      refreshOwedRef.current = false;
-      setRefreshFailed(false);
+      refreshOwedRef.current = '';
+      setRefreshFailed('');
       // Another ledger may have been chosen while this was on its way.
       if (selectedLedgerIdRef.current === id) setDetail(nextDetail);
       // Recorded-ness has changed, so which days are still missing has too.
@@ -265,7 +277,7 @@ export function JournalPage() {
     } catch {
       if (refresh !== refreshRef.current) return;
       setMissingDaysLoading(false);
-      if (refreshOwedRef.current) setRefreshFailed(true);
+      setRefreshFailed(refreshOwedRef.current);
       onFailure?.();
     }
     // The button that opened the window can be on a row that is now gone.
@@ -282,14 +294,21 @@ export function JournalPage() {
     void refreshSelectedLedger(() => showMissingDaysError(selectedLedgerId));
   }
 
-  function reportSaved(message: string) {
+  function reportSaved(message: string, failedTitle = SAVED) {
     setNotice(message);
-    refreshOwedRef.current = true;
+    refreshOwedRef.current = failedTitle;
+    void refreshSelectedLedger();
+  }
+
+  /** The list can show whether a save without an answer was saved. */
+  function checkAfterDoubt() {
+    refreshOwedRef.current ||= NOT_CONFIRMED;
     void refreshSelectedLedger();
   }
 
   function openWindow(open: () => void) {
     setNotice('');
+    setDeleteDoubt(false);
     open();
   }
 
@@ -306,8 +325,15 @@ export function JournalPage() {
       setDeleteTarget(null);
       reportSaved(
         `${deleteTarget.kind === 'deposit' ? 'Deposit' : 'Withdrawal'} was deleted.`,
+        DELETED,
       );
     } catch (error) {
+      if (!refusalOf(error)) {
+        setDeleteTarget(null);
+        setDeleteDoubt(true);
+        checkAfterDoubt();
+        return;
+      }
       setDeleteError(
         journalErrorText(
           error,
@@ -327,7 +353,7 @@ export function JournalPage() {
         actions={
           <div className="ui-actions">
             <Button onClick={() => setHelpOpen(true)}>Help</Button>
-            {canEditRate && (
+            {selectedLedger && (
               <Button onClick={() => openWindow(() => setSettingsOpen(true))}>
                 Suggestion settings
               </Button>
@@ -348,11 +374,27 @@ export function JournalPage() {
       />
 
       {notice && <Notice tone="success" title={notice} />}
-      {refreshFailed && (
+      <WithdrawalsToDo
+        todo={todo}
+        isWindowOpen={Boolean(
+          ledgerWindow ||
+            entryTarget ||
+            deleteTarget ||
+            settingsOpen ||
+            helpOpen,
+        )}
+        onDone={() =>
+          workspaceHeadingRef.current?.focus({ preventScroll: true })
+        }
+      />
+      {deleteDoubt && (
         <Notice
           tone="danger"
-          title="Saved, but this page could not be refreshed"
-        >
+          title="We could not confirm that this entry was deleted. Check the list before you try again."
+        />
+      )}
+      {refreshFailed && (
+        <Notice tone="danger" title={refreshFailed}>
           <p>The balance and activity below may be out of date.</p>
           <Button onClick={() => void refreshSelectedLedger()}>Try again</Button>
         </Notice>
@@ -395,7 +437,8 @@ export function JournalPage() {
                     if (ledger.id !== selectedLedgerId && !confirmLeave())
                       return;
                     setNotice('');
-                    setRefreshFailed(false);
+                    setRefreshFailed('');
+                    setDeleteDoubt(false);
                     update({ ledger: ledger.id });
                   }}
                 >
@@ -475,8 +518,6 @@ export function JournalPage() {
 
                 {tab === 'bulk' ? (
                   <BulkAddPanel
-                    // Ticks and typed amounts belong to one ledger.
-                    key={detail.id}
                     ledgerId={detail.id}
                     ledgerName={detail.name}
                     startDate={detail.startDate}
@@ -484,11 +525,13 @@ export function JournalPage() {
                     loading={missingDaysLoading}
                     loadError={ownMissing?.error ?? ''}
                     onRefresh={refreshList}
-                    onSaved={(savedCount) =>
+                    onSaved={(savedCount, shortDays) => {
+                      todo.add(shortDays);
                       reportSaved(
                         `${savedCount} ${savedCount === 1 ? 'deposit was' : 'deposits were'} recorded.`,
-                      )
-                    }
+                      );
+                    }}
+                    onUnconfirmed={todo.addUnconfirmed}
                   />
                 ) : (
                   <>
@@ -529,24 +572,30 @@ export function JournalPage() {
                         </div>
                       }
                     >
-                      <ActivityTable
-                        ledgerName={detail.name}
-                        rows={activity}
-                        onRecord={(date) =>
-                          openWindow(() =>
-                            setEntryTarget({ kind: 'deposit', date }),
-                          )
-                        }
-                        onEdit={(target) =>
-                          openWindow(() => setEntryTarget(target))
-                        }
-                        onDelete={(target) =>
-                          openWindow(() => {
-                            setDeleteError('');
-                            setDeleteTarget(target);
-                          })
-                        }
-                      />
+                      {activity.length === 0 && missingDays === null ? (
+                        !ownMissing?.error && (
+                          <Loading label="Loading business days…" />
+                        )
+                      ) : (
+                        <ActivityTable
+                          ledgerName={detail.name}
+                          rows={activity}
+                          onRecord={(date) =>
+                            openWindow(() =>
+                              setEntryTarget({ kind: 'deposit', date }),
+                            )
+                          }
+                          onEdit={(target) =>
+                            openWindow(() => setEntryTarget(target))
+                          }
+                          onDelete={(target) =>
+                            openWindow(() => {
+                              setDeleteError('');
+                              setDeleteTarget(target);
+                            })
+                          }
+                        />
+                      )}
                     </Panel>
                   </>
                 )}
@@ -582,25 +631,30 @@ export function JournalPage() {
           target={entryTarget}
           missingDays={missingDays}
           onClose={() => setEntryTarget(null)}
-          onSaved={(message) => {
+          onSaved={(message, shortDays) => {
             setEntryTarget(null);
+            todo.add(shortDays);
             reportSaved(message);
+          }}
+          onCheckList={(unconfirmed) => {
+            todo.addUnconfirmed(unconfirmed);
+            checkAfterDoubt();
           }}
         />
       )}
 
-      {settingsOpen && selectedLedger && canEditRate && (
+      {settingsOpen && selectedLedger && (
         <SuggestionSettingsDialog
           ledger={selectedLedger}
           onClose={() => setSettingsOpen(false)}
           onSaved={(ledgerName) => {
             setSettingsOpen(false);
-            setNotice(
-              `${ledgerName} suggestion settings were saved. They apply to business days from today onward; earlier days keep the suggestion in force on the day itself.`,
+            // The saved kind and the suggestions both come from the server.
+            reportSaved(
+              hasRate
+                ? `${ledgerName} suggestion settings were saved. They apply to business days from today onward; earlier days keep the suggestion in force on the day itself.`
+                : `${ledgerName} suggestion settings were saved. They apply to every closed day without a deposit.`,
             );
-            // Earlier days keep their old suggestions and days from today onward
-            // change, so the list must come back from the server.
-            refreshMissingDays();
           }}
         />
       )}
@@ -684,7 +738,10 @@ function ActivityTable({
                 <Badge tone="warning">Outstanding day</Badge>
                 <small>
                   Needs review ·{' '}
-                  <span>Gross {formatMoney(row.day.grossSalesCents)}</span>
+                  <span>
+                    {gcashSources(row.day) ??
+                      `Gross ${formatMoney(row.day.grossSalesCents)}`}
+                  </span>
                 </small>
               </>
             ) : (
@@ -717,6 +774,11 @@ function ActivityTable({
                   <small className="journal-suggested">
                     {formatMoney(row.day.suggestedAmountCents)} suggested, not
                     saved
+                  </small>
+                )}
+                {shortfallText(row.day) && (
+                  <small className="gcash-shortfall">
+                    {shortfallText(row.day)}
                   </small>
                 )}
               </>
@@ -796,7 +858,8 @@ function JournalHelp({ onClose }: { onClose: () => void }) {
           <dt>A ₱0.00 suggestion</dt>
           <dd>
             A real suggestion, offered when the day’s gross is below the
-            threshold. Nothing is recorded until it is saved.
+            threshold. For GCash, it means that no more came in than went out.
+            Nothing is recorded until it is saved.
           </dd>
         </div>
         <div>

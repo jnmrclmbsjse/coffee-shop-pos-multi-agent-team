@@ -41,7 +41,17 @@ import {
 import { useMounted } from '../ui/use-mounted';
 import { PromotionBadge, StateBadge } from './components';
 import { formatCentsAsPesosInput, parsePesosToCents } from './money';
+import { RecipeSection } from '../recipes/RecipeSection';
 import './catalog.css';
+
+function leaveQuestion(productChanged: boolean, recipeChanged: boolean) {
+  const what = !recipeChanged
+    ? 'The product has'
+    : productChanged
+      ? 'The product and its recipe have'
+      : 'The recipe has';
+  return `${what} changes that are not saved. Leave without saving them?`;
+}
 
 interface SizeDraft {
   key: string;
@@ -115,6 +125,22 @@ function draftFromProduct(product: Product): ProductDraft {
   };
 }
 
+/** The same text for two drafts that would save the same product. */
+function draftText({ sizes, name, ...rest }: ProductDraft): string {
+  return JSON.stringify([
+    rest,
+    name.trim(),
+    sizes.map((size) => [
+      size.id,
+      size.name.trim(),
+      parsePesosToCents(size.pricePesos) ?? size.pricePesos,
+      size.active,
+      size.cupInventoryItemId,
+      size.lidInventoryItemId,
+    ]),
+  ]);
+}
+
 function moveItem<T>(items: T[], from: number, to: number): T[] {
   const next = [...items];
   const moved = next[from]!;
@@ -143,6 +169,9 @@ export function ProductEditorPage() {
   const [sizeToRemove, setSizeToRemove] = useState<SizeDraft | null>(null);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState('');
+  const [recipeChanged, setRecipeChanged] = useState(false);
+  /** Waits for a yes, because the page and its unsaved recipe close. */
+  const [inputToSave, setInputToSave] = useState<ProductInput | null>(null);
   const [draggedKey, setDraggedKey] = useState<string | null>(null);
   const [liftedKey, setLiftedKey] = useState<string | null>(null);
   const validationRef = useRef<HTMLDivElement>(null);
@@ -186,15 +215,14 @@ export function ProductEditorPage() {
     };
   }, [id]);
 
+  const productChanged = !loading && draftText(draft) !== draftText(saved);
   useLeaveWarning(
-    saving ||
-      removing ||
-      (!loading && JSON.stringify(draft) !== JSON.stringify(saved)),
+    saving || removing || productChanged || recipeChanged,
     removing
       ? DELETING_WARNING
       : saving
         ? SAVING_WARNING
-        : 'Leave this product without saving? Your changes will be lost.',
+        : leaveQuestion(productChanged, recipeChanged),
   );
 
   const inventoryIds = new Set(inventoryItems.map((item) => item.id));
@@ -293,12 +321,16 @@ export function ProductEditorPage() {
     };
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
     const input = validate();
     if (!input) return;
+    if (recipeChanged) setInputToSave(input);
+    else void saveProduct(input);
+  }
 
+  async function saveProduct(input: ProductInput) {
     setSaving(true);
     setPageError('');
     try {
@@ -584,7 +616,7 @@ export function ProductEditorPage() {
                 help={
                   errors.packagingServings
                     ? undefined
-                    : 'Used only to count cups and lids. It does not change the product price, discounts, tax, or order total.'
+                    : 'Used to count cups, lids and ingredients. It does not change the product price, discounts, tax, or order total.'
                 }
                 error={errors.packagingServings}
               >
@@ -733,6 +765,44 @@ export function ProductEditorPage() {
           </div>
         </Panel>
       </div>
+
+      {id && original && (
+        <RecipeSection
+          key={id}
+          productId={id}
+          removedSizeIds={original.variants
+            .map((size) => size.id)
+            .filter((sizeId) => !draft.sizes.some((size) => size.id === sizeId))}
+          newSize={draft.sizes.some(
+            (size) =>
+              size.active &&
+              !original.variants.some(
+                (known) => known.id === size.id && known.active,
+              ),
+          )}
+          productChanged={productChanged}
+          listPath={listPath}
+          onChanged={setRecipeChanged}
+        />
+      )}
+
+      {inputToSave && (
+        <ConfirmDialog
+          title="Save the product without its recipe?"
+          action="Save product anyway"
+          busy={false}
+          onConfirm={() => {
+            setInputToSave(null);
+            void saveProduct(inputToSave);
+          }}
+          onClose={() => setInputToSave(null)}
+        >
+          <p>
+            The recipe is not saved yet. If you save the product now, your
+            recipe changes are lost.
+          </p>
+        </ConfirmDialog>
+      )}
 
       {sizeToRemove && (
         <ConfirmDialog

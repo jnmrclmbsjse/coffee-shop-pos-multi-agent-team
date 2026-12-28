@@ -37,7 +37,7 @@ Short records (one screen or less) open in a window. Long ones (product, invento
 | Group | Links |
 | --- | --- |
 | Sales | Dashboard, Order History, Reports |
-| Menu and stock | Categories, Products, Inventory, Deliveries |
+| Menu and stock | Categories, Products, Inventory, Buy list, Deliveries |
 | Team | Staff, Schedule, Compensation |
 | Money | Journal |
 
@@ -68,11 +68,14 @@ Link names do not change. Every link has its own icon.
 | Order History | "No orders match" with "Clear filters" when filtered, "No sales orders" when there are none. Rows per page sits beside the page buttons. |
 | Products, Categories | The setting that shows a product or category on the POS is called "On the menu". Its values stay Active and Inactive. The place of a category in the order is its "Sort number", here and in Inventory. |
 | Inventory item | "Sizes and storage" sits between Item details and Item settings. It saves with the item. |
+| Recipe | Its own card under the product, with its own Save button. Leaving asks about the product, the recipe or both. "Save product" with an unsaved recipe asks in a window. |
+| Buy list | The page of the owner for what staff see under Buy on Restock. Loading, failed and empty use the shared parts. |
 | Deliveries | Own page and menu link, truck icon. Notices use the shared notice. |
 | Staff | Status is a switch with its word beside it. Username and Password are marked as required. |
 | Password and PIN | One Show button per field. Showing one hides the other. The button says "Save password or PIN". Before the save, the window says that a new password or PIN signs out the tills that use the account, at their next action. After the save, it says so again. No text says "credentials". |
 | Government ID | Shows the last characters only. Change then Save with nothing typed keeps the number. "Remove" clears it when the window is saved, says so first, and can be undone until then. |
 | Compensation | The three tabs share their dates. A link, Back or Forward to this page sets the dates again and clears the chosen person. On the same tab, a window that is open stays, with what was typed. When Back or Forward changes the tab, the window closes. A save or delete that was still running then reports its result above the tab that is open. Payslip dates look like every other date. The button is "Download payslip". |
+| Salary taken from the drawer | A card between the tabs and the filters, on all three tabs, with an amber border while something waits. The note on a payslip stays out of its picture. |
 | Journal | One ledger at a time, with Activity and Bulk add tabs. A suggestion is marked as suggested until it is saved. The balance changes only when a deposit or withdrawal is saved. "Refresh list" in Bulk add also reads the ledger again. A refresh that fails keeps the rows and the typed amounts. A row that was not typed over follows a new suggestion. |
 | Reports | The title is "Reports" on every tab. The dates stay in the address. |
 

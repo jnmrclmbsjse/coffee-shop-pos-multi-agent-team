@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { DailyInventoryReport } from '@coffee-shop/shared';
 import { Link } from 'react-router-dom';
+import { StockGapsPanel } from '../inventory/StockGapsPanel';
 import { EmptyState } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import { FilterBar, ResultCount } from '../ui/FilterBar';
@@ -21,7 +22,8 @@ import { formatLocation, shopDate } from './format';
 
 function dayInAddress(params: URLSearchParams): string {
   const date = params.get('date');
-  return isDate(date) ? date : shopDate();
+  const today = shopDate();
+  return isDate(date) && date <= today ? date : today;
 }
 
 export function DailyInventoryReportPage() {
@@ -124,11 +126,13 @@ export function DailyInventoryReportPage() {
                     </p>
                   </EmptyState>
                 ) : (
-                  <EmptyState title="Nothing reportable for this opened day">
+                  <EmptyState
+                    title={`Nothing was counted${report.hasSales === false ? ' or sold' : ''} on this day`}
+                  >
                     <p>
                       The business day for {formatDate(report.businessDate)} at{' '}
-                      {location} was opened, but it has no counts, movements, or
-                      completed-sale packaging usage.
+                      {location} was opened, but it has no counts
+                      {report.hasSales === false && ' and no sales'}.
                     </p>
                   </EmptyState>
                 )}
@@ -140,6 +144,7 @@ export function DailyInventoryReportPage() {
                   businessDate={report.businessDate}
                   location={location}
                 />
+                <StockGapsPanel businessDate={report.businessDate} />
                 <RestockNeedsPanel
                   restock={report.restock}
                   businessDate={report.businessDate}

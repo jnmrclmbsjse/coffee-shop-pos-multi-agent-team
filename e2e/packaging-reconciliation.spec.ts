@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   expect,
   test,
+  request as apiRequest,
   type APIRequestContext,
   type Locator,
   type Page,
@@ -26,7 +27,10 @@ import {
  *
  * The observable surface for the packaging criteria is the `Cup / lid balance`
  * section of the staff close screen (`/pos/close`,
- * `aria-labelledby="packaging-title"`). The arithmetic under test is
+ * `aria-labelledby="packaging-title"`) and, before the closing count, the
+ * owner's daily inventory report: staff see Expected only after they counted
+ * the item (ADR 0035). Both read the same calculation. The arithmetic under
+ * test is
  *
  *     expected = opening + deliveries − wastage − Σ (quantity × servings)
  *
@@ -69,10 +73,18 @@ const OPENING = 100;
 
 let catalog: PackagingCatalog;
 let staff: SeededItem;
+/** The owner's own session, to read the daily inventory report. */
+let owner: APIRequestContext;
+let openDate: string;
 
 test.describe.configure({ mode: 'serial' });
 
-test.beforeAll(() => {
+test.beforeAll(async ({ baseURL }) => {
+  owner = await apiRequest.newContext({ baseURL: apiOrigin(baseURL) });
+  await postOk(owner, '/auth/login', {
+    username: ADMIN_USERNAME,
+    password: ADMIN_PASSWORD,
+  });
   staff = seedPackagingStaff(`QA Servings Opener ${TAG}`);
   catalog = seedPackagingCatalog(TAG);
 });
@@ -81,7 +93,8 @@ test.beforeEach(() => {
   resetPackagingWorld();
 });
 
-test.afterAll(() => {
+test.afterAll(async () => {
+  await owner.dispose();
   // Leave one open day and nothing recorded against it — the state the rest of
   // the suite and a developer opening the app both expect.
   resetPackagingWorld();
@@ -158,18 +171,30 @@ async function expectedFor(page: Page, item: SeededItem): Promise<string> {
 }
 
 /**
- * Assert the Expected column for a set of items in one read of the screen.
- * Numbers are given as numbers so a test reads as arithmetic, not as strings.
+ * Assert the expected figures of a set of items before their closing count: the
+ * number in one read of the owner's report, and no number on the close screen.
  */
 async function expectExpected(
   page: Page,
-  expectations: Array<[SeededItem, number | string]>,
+  expectations: Array<[SeededItem, number]>,
 ): Promise<void> {
+  const response = await owner.get(
+    `/reporting/daily-inventory?date=${openDate}`,
+  );
+  expect(response.ok(), await response.text()).toBe(true);
+  const { reconciliation } = (await response.json()) as {
+    reconciliation: { inventoryItemId: string; expectedQty: number | null }[];
+  };
   for (const [item, value] of expectations) {
+    expect(
+      reconciliation.find((row) => row.inventoryItemId === item.id)
+        ?.expectedQty,
+      `Expected closing for ${item.name}`,
+    ).toBe(value);
     expect(
       await expectedFor(page, item),
       `Expected column for ${item.name}`,
-    ).toBe(String(value));
+    ).toBe('— shown after the count');
   }
 }
 
@@ -279,6 +304,7 @@ function openDayWithCounts(
   countedItems: SeededItem[],
 ): SeededDay {
   const date = businessDate(offset);
+  openDate = date;
   const day = openPackagingDay({
     businessDate: date,
     openedByStaffMemberId: staff.id,

@@ -4,6 +4,12 @@ import type {
   JournalWithdrawal,
 } from '@coffee-shop/shared';
 import { useRef, useState, type FormEvent } from 'react';
+import {
+  gcashSources,
+  isShort,
+  shortfallText,
+} from '../gcash/bulk-total';
+import { useSaveId } from '../inventory/saving';
 import { shopDate } from '../reporting/format';
 import { AmountInput } from '../ui/AmountInput';
 import { Button } from '../ui/Button';
@@ -12,15 +18,18 @@ import { Field } from '../ui/Field';
 import { formatDate, formatMoney } from '../ui/format';
 import { Notice } from '../ui/Notice';
 import {
-  JournalApiError,
   createJournalDeposit,
   createJournalWithdrawal,
-  journalErrorText,
   updateJournalDeposit,
   updateJournalWithdrawal,
   type JournalLedgerDetail,
 } from './api';
-import { amountForInput, currencyToCents } from './domain';
+import {
+  amountForInput,
+  currencyToCents,
+  entryProblem,
+  refusalOf,
+} from './domain';
 
 export type EntryKind = 'deposit' | 'withdrawal';
 
@@ -77,12 +86,19 @@ export function EntryDialog({
   missingDays,
   onClose,
   onSaved,
+  onCheckList,
 }: {
   ledger: JournalLedgerDetail;
   target: EntryTarget;
   missingDays: readonly JournalMissingDay[] | null;
   onClose: () => void;
-  onSaved: (message: string) => void;
+  /** `shortDays`: the day, when it still needs a withdrawal. */
+  onSaved: (message: string, shortDays: JournalMissingDay[]) => void;
+  /**
+   * The list on the page may be old. `unconfirmed`: the answer got lost, so
+   * nobody knows whether this day was saved.
+   */
+  onCheckList: (unconfirmed: JournalMissingDay[]) => void;
 }) {
   const { kind, entry } = target;
   const isDeposit = kind === 'deposit';
@@ -103,7 +119,11 @@ export function EntryDialog({
   );
   const [note, setNote] = useState(entry?.note ?? '');
   const [errors, setErrors] = useState<EntryErrors>({});
-  const [formError, setFormError] = useState('');
+  const [formError, setFormError] = useState<{
+    title: string;
+    text: string;
+  } | null>(null);
+  const withdrawalSaveId = useSaveId();
   const [saving, setSaving] = useState(false);
   const dateRef = useRef<HTMLInputElement>(null);
 
@@ -121,7 +141,8 @@ export function EntryDialog({
   function changeDate(next: string) {
     setDate(next);
     setErrors((current) => ({ ...current, date: undefined }));
-    setFormError('');
+    // An earlier try of this withdrawal can still be saved, so that stays said.
+    if (withdrawalSaveId.pending() === null) setFormError(null);
     // Still on the suggestion, so follow the new day's.
     if (isDeposit && amountSource === 'suggested') {
       setAmount(suggestedInput(next));
@@ -160,8 +181,9 @@ export function EntryDialog({
       return;
     }
 
+    const isRetry = withdrawalSaveId.pending() !== null;
     setSaving(true);
-    setFormError('');
+    setFormError(null);
     const values = { amountCents: parsed.cents, note: note.trim() || null };
     try {
       if (isDeposit) {
@@ -171,26 +193,37 @@ export function EntryDialog({
       } else {
         const input = { withdrawnOn: date, ...values };
         if (entry) await updateJournalWithdrawal(entry.id, input);
-        else await createJournalWithdrawal(ledger.id, input);
+        else {
+          await createJournalWithdrawal(ledger.id, {
+            clientGeneratedId: withdrawalSaveId.current(),
+            ...input,
+          });
+        }
       }
       onSaved(
         `${label} ${formatMoney(parsed.cents)} was ${entry ? 'updated' : 'recorded'}.`,
+        day && !entry && isShort(day) ? [day] : [],
       );
     } catch (error) {
       setSaving(false);
-      const refused = error instanceof JournalApiError ? error : null;
-      if (isDeposit && refused?.status === 409) {
-        setFormError(
-          `${ledger.name} already has a deposit for ${formatDate(date)}. The existing deposit was not changed.`,
-        );
-      } else if (refused?.status === 400 && refused.field === 'businessDate') {
+      const refusal = refusalOf(error);
+      if (isDeposit && refusal?.status === 409) {
+        setFormError({
+          title: 'Nothing was saved this time',
+          text: `${ledger.name} already has a deposit for ${formatDate(date)}. The existing deposit was not changed.`,
+        });
+      } else if (refusal?.status === 400 && refusal.field === 'businessDate') {
         refuse({
           date: 'Choose a closed business day on or after the ledger start date.',
         });
       } else {
         setFormError(
-          journalErrorText(error, `The ${kind} could not be saved. Try again.`),
+          entryProblem(error, { kind, isEdit: entry !== undefined, isRetry }),
         );
+        if (refusal && !isRetry) withdrawalSaveId.renew();
+      }
+      if (!refusal || refusal.status === 409) {
+        onCheckList(!refusal && day && !entry ? [day] : []);
       }
     }
   }
@@ -219,8 +252,8 @@ export function EntryDialog({
       }
     >
       {formError && (
-        <Notice tone="danger" title={`${label} not saved`}>
-          <p>{formError}</p>
+        <Notice tone="danger" title={formError.title}>
+          <p>{formError.text}</p>
         </Notice>
       )}
       <Field
@@ -284,6 +317,10 @@ export function EntryDialog({
               >
                 {formatMoney(suggested)} suggested, not saved
               </span>
+            )}
+            {day?.gcash && <span>{gcashSources(day)}</span>}
+            {day && isShort(day) && (
+              <span className="gcash-shortfall">{shortfallText(day)}</span>
             )}
             {day?.suggestedAmountCents === null && (
               <span>No suggestion available for this ledger.</span>

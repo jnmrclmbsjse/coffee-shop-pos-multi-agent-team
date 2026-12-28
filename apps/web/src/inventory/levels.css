@@ -1,0 +1,209 @@
+/* The level of a container: the drawing, the choice and the view switch. */
+
+/* Two classes each, because .catalog-page restyles every svg. */
+.level-option .level-drawing {
+  width: 40px;
+  height: 55px;
+  flex: none;
+}
+
+.level-drawing-inside,
+.level-drawing-fill {
+  stroke: none;
+}
+
+.level-drawing-inside {
+  fill: var(--surface);
+}
+
+.level-drawing-fill {
+  fill: var(--accent);
+}
+
+.level-drawing-wall,
+.level-drawing-mark {
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-width: 2;
+}
+
+.level-value {
+  white-space: nowrap;
+}
+
+/* The drawing reaches past its line, so the words stay where they are. */
+.level-value .level-drawing {
+  width: 21px;
+  height: 29px;
+  margin: -5px var(--space-2) -5px 0;
+  vertical-align: middle;
+}
+
+/* Drawings in one column line up. */
+.report-table.restock-report-table .num {
+  text-align: left;
+}
+
+.level-target {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+/* The level under its label, so the table fits beside the menu. */
+.inventory-items-table .level-target {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+@media (max-width: 760px) {
+  .inventory-items-table .level-target {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .inventory-items-table td:has(.level-target) {
+    grid-column: span 2;
+  }
+}
+
+/* Two halves of four: one row of eight, or two rows of four. */
+.level-choice {
+  --level-half: 320px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.level-choice--both {
+  --level-half: 440px;
+}
+
+.level-choice-half {
+  min-width: 0;
+  flex: 1 1 var(--level-half);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(var(--touch-min), 1fr));
+  gap: var(--space-1);
+}
+
+.level-option {
+  position: relative;
+  min-width: 0;
+}
+
+.level-option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.level-option label {
+  position: relative;
+  height: 100%;
+  min-height: var(--field-h);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.level-choice--pictures .level-option label,
+.level-choice--both .level-option label {
+  /* From the top: a name on two lines must not lift its drawing. */
+  flex-direction: column;
+  justify-content: flex-start;
+  padding-block: var(--space-2);
+}
+
+.level-option-fraction {
+  font-size: 22px;
+}
+
+.level-option .level-tick {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  visibility: hidden;
+  fill: none;
+  stroke: var(--accent-pressed);
+  stroke-width: 2.5;
+}
+
+@media (hover: hover) {
+  .level-option label:hover {
+    background: var(--surface-subtle);
+  }
+}
+
+/* The second line of the border is a shadow, so that nothing moves. */
+.level-option input:checked + label {
+  border-color: var(--accent-pressed);
+  color: var(--fg);
+  background: var(--success-surface);
+  box-shadow: inset 0 0 0 1px var(--accent-pressed);
+}
+
+.level-option input:checked + label .level-tick {
+  visibility: visible;
+}
+
+.level-option input:disabled + label {
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
+.level-option input:focus-visible + label,
+/* Next marks a level with this, also after a tap. */
+.staff-count-control .level-option input:focus + label {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* No flex here: Safari puts the legend of a flex fieldset above the choices. */
+.level-view-switch {
+  min-width: 0;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  border: 0;
+}
+
+.level-view-switch legend {
+  float: left;
+  margin-right: var(--space-2);
+  padding: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: var(--field-h);
+}
+
+.level-view-options {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.level-view-switch label {
+  min-width: 104px;
+}
