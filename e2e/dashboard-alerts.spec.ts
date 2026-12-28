@@ -378,10 +378,18 @@ const faults = (page: Page) =>
         found.push(`small target: ${name(element)}`);
       }
       if (
-        element.matches('.report-metric dd, .sales-bars, .product-bar-label strong') &&
+        element.matches('.sales-bars, .product-bar-label strong') &&
         element.scrollWidth > element.clientWidth
       ) {
         found.push(`cut off: ${name(element)}`);
+      }
+      // The amount can be wider than its cell without a scroll width to show it.
+      if (
+        element.matches('.report-metric dd') &&
+        element.getBoundingClientRect().right >
+          element.parentElement!.getBoundingClientRect().right
+      ) {
+        found.push(`too wide: ${name(element)}`);
       }
     }
     return found;

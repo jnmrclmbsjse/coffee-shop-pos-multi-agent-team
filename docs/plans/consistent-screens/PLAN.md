@@ -196,7 +196,7 @@ The three Take Order phases share one value score, 7. Journal and stock counts s
 | The shared basics exist | none yet | [519](https://github.com/jnmrclmbsjse/coffee-shop-pos-multi-agent-team/pull/519) | no | Built and reviewed twice: approved on 27 Dec 2026. `pnpm check` passes. Browser run: no new failures. Not yet checked in Safari or on the iPad. [Before and after pictures](before-after/2-shared-basics.html). |
 | The schedule fits one page | none yet | [522](https://github.com/jnmrclmbsjse/coffee-shop-pos-multi-agent-team/pull/522) | no | Built and reviewed twice: approved on 28 Dec 2026. `pnpm check` passes. `e2e/schedule-week.spec.ts` passes. Not yet checked in Safari or on the iPad. [Before and after pictures](before-after/3-schedule.html). |
 | The owner pages match: page parts, grouped menu, sales, menu and stock, Journal and team | none yet | none yet | no | Built. The code and UX reviews are done. It comes after the change that signs tills out when a password or PIN changes. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/6-admin-pages.html). |
-| The Dashboard is a page of widgets | none yet | none yet | no | Built on `feat/dashboard-widgets`. Design and test strategy reviewed on 28 Dec 2026, the code not yet. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/8-dashboard.html). |
+| The Dashboard is a page of widgets | none yet | none yet | no | Built on `feat/dashboard-widgets`. Design, test strategy and code reviewed on 28 Dec 2026, and every point is fixed. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/8-dashboard.html). |
 
 ### Proposed: a dark mode
 
@@ -220,7 +220,7 @@ The owner asked for this on 28 Dec 2026: the space was wasted, and widgets could
 
 **Acceptance criteria**
 
-- [x] D1: at 1180 × 820, all six sales figures, and the heading and the whole first row of the attention widget, are on the first screen, also with six alerts and ₱123,456.00.
+- [x] D1: at 1180 × 820, all six sales figures, and the heading and the whole first row of the attention widget, are on the first screen, also with six alerts and ₱123,456.00. The same is true at 1080 × 810.
 - [x] D2: at 1440 × 900, 1180 × 820, 820 × 1180 and 375 wide, nothing scrolls sideways or is cut off, no text is under 14 pixels, and no link or button is under 44 pixels. The same is true with a closed menu.
 - [x] D3: no row of alerts has a hole. Four alerts are 2 + 2, five are 3 + 2, and a single one has its action beside its words.
 - [x] D4: an alert shows its first three lines and a button with the number of the others. No line is lost, and the ₱ sum and the largest shortage stay in sight.
@@ -228,6 +228,7 @@ The owner asked for this on 28 Dec 2026: the space was wasted, and widgets could
 - [x] D6: one failed widget says so, can be tried again, and leaves the others working.
 - [x] D7: every date on the page looks like `26 Dec`, with the two exceptions in the contract.
 - [x] D8: every figure, alert, link and focus rule of the old Dashboard is still there.
+- [x] D9: when a new read fails, the last figures and alerts stay and say from when they are. They do not stay on another day or without access.
 
 **Test strategy**
 
@@ -241,9 +242,11 @@ The owner asked for this on 28 Dec 2026: the space was wasted, and widgets could
 | `SlowSales_WhileAlertsAnswer_HoldNothingBack` | unit | the same |
 | `ReportLinks_OnTheDashboard_CarryTheDatesOfTheirWidget` | unit | the same |
 | `LatestClosedDay_InAnotherYear_ShowsTheYear`, `SalesTrend_AcrossTwoMonths_NamesEachMonthOnce`, `SalesFigures_WhenTheOwnerComesBack_AreReadAgain` | unit | the same |
-| `Arrival_…` (five cases: once, reload, second link and Back, moved on, no part) | unit | `apps/web/src/ui/use-arrival.test.tsx` (new) |
+| `Arrival_…` (six cases: once, reload, first page of a tab with reload and Back, second link and Back, moved on, no part) | unit | `apps/web/src/ui/use-arrival.test.tsx` (new) |
+| `SalesFigures_WhenANewReadFails_StayAndSayFromWhen`, `SalesFigures_WhenTheyCannotStay_GoAway` (another day, no access) | unit | `apps/web/src/reporting/ReportingPages.test.tsx` |
+| `Alert_WhenANewCheckFails_KeepsTheLastAnswer`, `Alert_WhenTheLastAnswerCannotStay_SaysItCouldNotCheck` (another day, no access, nothing to keep), `WarningMark_With_…` | unit | `apps/web/src/dashboard/AttentionPanel.test.tsx` |
 | `CupsLink_ForADayWithoutCounts_LandsOnTheExplanation` | unit | `apps/web/src/reporting/DailyInventoryReportPage.test.tsx` |
-| D1 and D2 at the four sizes, with one list open, and with the menu closed | end-to-end | `e2e/dashboard-alerts.spec.ts` |
+| D1 and D2 at the four sizes and at 1080 × 810, with one list open, and with the menu closed | end-to-end | `e2e/dashboard-alerts.spec.ts` |
 | D3: 5, 4 and 1 alerts at 1440, 5 at 820 | end-to-end | the same |
 | D5: both links, with a held gaps answer | end-to-end | the same |
 
