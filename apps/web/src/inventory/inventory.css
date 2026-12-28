@@ -1,0 +1,151 @@
+/* The admin Inventory page and the stock item editor. */
+
+.inventory-order-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--muted);
+}
+
+.inventory-order-actions button {
+  width: var(--touch-min);
+  height: var(--touch-min);
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.inventory-order-actions button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .inventory-order-actions button:hover:not(:disabled) {
+    background: var(--surface-subtle);
+  }
+}
+
+.inventory-order-actions button:disabled {
+  border-color: var(--border);
+  color: var(--muted);
+  background: var(--surface-subtle);
+  cursor: not-allowed;
+}
+
+.inventory-count-method {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.inventory-count-method legend {
+  margin-bottom: var(--space-1);
+  padding: 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.inventory-count-method label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.inventory-count-method label:has(input:checked) {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 6%, var(--surface));
+}
+
+.inventory-count-method label:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.inventory-count-method label.is-disabled {
+  color: var(--muted);
+  background: var(--surface-subtle);
+  cursor: not-allowed;
+}
+
+.inventory-count-method input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  outline: 0;
+  accent-color: var(--accent-hover);
+}
+
+.inventory-count-method label span {
+  display: grid;
+}
+
+.inventory-count-method small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.inventory-count-method > p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--focus);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.inventory-count-method > .inventory-count-method-notice {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius-sm);
+  color: var(--warn-ink);
+  background: var(--warn-surface);
+}
+
+.par-level-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr));
+}
+
+.par-level-group {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  align-items: start;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.par-level-group legend {
+  padding: 0 var(--space-2);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.par-level-group--level {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.par-level-group--level.is-invalid {
+  border-color: var(--danger);
+  background: var(--danger-surface);
+}
+
+.level-scale-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}

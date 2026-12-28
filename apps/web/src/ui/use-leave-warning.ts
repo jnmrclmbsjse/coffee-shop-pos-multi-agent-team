@@ -5,11 +5,21 @@ function historyIndex(): number | undefined {
   return (window.history.state as { idx?: number } | null)?.idx;
 }
 
+/** For a save that has no answer yet. */
+export const SAVING_WARNING =
+  'This is still being saved. If you leave now, you will not see whether it was saved. Leave anyway?';
+
+export const DELETING_WARNING =
+  'This is still being deleted. If you leave now, you will not see whether it was deleted. Leave anyway?';
+
 interface Guard {
   message: string;
-  page: string;
+  /** Path and search: one page can hold several addresses, as the Journal does. */
+  address: string;
   index: number | undefined;
 }
+
+const currentAddress = () => window.location.pathname + window.location.search;
 
 let guard: Guard | null = null;
 let returning = false;
@@ -22,7 +32,7 @@ window.addEventListener('popstate', (event) => {
     event.stopImmediatePropagation();
     return;
   }
-  if (!guard || window.location.pathname === guard.page || confirmLeave())
+  if (!guard || currentAddress() === guard.address || confirmLeave())
     return;
   event.stopImmediatePropagation();
   returning = true;
@@ -64,7 +74,7 @@ export function useLeaveWarning(active: boolean, message: string) {
   useEffect(() => {
     if (!active) return;
     const page = window.location.pathname;
-    guard = { message, page, index: historyIndex() };
+    guard = { message, address: currentAddress(), index: historyIndex() };
 
     function onClick(event: MouseEvent) {
       if (
@@ -81,7 +91,8 @@ export function useLeaveWarning(active: boolean, message: string) {
         !link ||
         (link.target && link.target !== '_self') ||
         link.origin !== window.location.origin ||
-        link.pathname === page
+        // The menu link to this page drops the tab or ledger in the address.
+        (link.pathname === page && link.search === window.location.search)
       )
         return;
       if (confirmLeave()) return;

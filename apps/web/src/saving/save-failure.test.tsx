@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { cents, JournalSuggestionKind, type StaffMember } from '@coffee-shop/shared';
 import { CompensationPage } from '../compensation/CompensationPage';
 import { JournalPage } from '../journal/JournalPage';
@@ -103,12 +104,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function openJournal() {
-  render(<JournalPage />);
+async function openJournal(search = '') {
+  render(
+    <MemoryRouter initialEntries={[`/journal${search}`]}>
+      <JournalPage />
+    </MemoryRouter>,
+  );
   await pass(0);
 }
-async function openCompensation() {
-  render(<CompensationPage />);
+async function openCompensation(search = '') {
+  render(
+    <MemoryRouter initialEntries={[`/compensation${search}`]}>
+      <CompensationPage />
+    </MemoryRouter>,
+  );
   await pass(0);
 }
 
@@ -127,8 +136,7 @@ const SAVES: [string, string, () => Promise<void>][] = [
     await press('Add ledger', screen.getByRole('dialog'));
   }],
   ['DepositsTogether', 'Check the list before you save again', async () => {
-    await openJournal();
-    await press('Bulk add');
+    await openJournal('?tab=bulk');
     await press('Save selected deposits');
   }],
   ['SuggestionSettings', 'Settings not confirmed', async () => {
@@ -137,15 +145,14 @@ const SAVES: [string, string, () => Promise<void>][] = [
     await press('Save settings');
   }],
   ['AnAdjustment', 'Adjustment not confirmed', async () => {
-    await openCompensation();
-    await press('Adjustments');
+    await openCompensation('?tab=adjustments');
     await press(/Add adjustment/);
     fireEvent.change(
       within(screen.getByRole('dialog')).getByLabelText(/Staff member/),
       { target: { value: 'staff-1' } },
     );
     type('Amount', '450');
-    type('Description', 'Transport');
+    type(/^Description/, 'Transport');
     await press('Add adjustment', screen.getByRole('dialog'));
   }],
   ['ADailyRecordWithLoad', 'Daily record not confirmed', async () => {
@@ -168,7 +175,7 @@ const SAVES: [string, string, () => Promise<void>][] = [
       <StaffCredentialDialog member={mara} onClose={vi.fn()} onUpdated={vi.fn()} />,
     );
     type('New password', 'typed');
-    await press('Save credential changes');
+    await press('Save password or PIN');
   }],
 ];
 
@@ -202,13 +209,13 @@ describe('a save that may be stored', () => {
   });
 
   it.each([
-    ['LosesItsReply', breaksOff, /^Withdrawal may be deleted.*could not confirm that this entry was deleted\. Check the list/],
-    ['IsRefused', async () => json({ message: 'Not allowed.' }, 422), /^Withdrawal not deleted.*Not allowed\.$/],
+    ['LosesItsReply', breaksOff, /^We could not confirm that this entry was deleted\. Check the list/],
+    ['IsRefused', async () => json({ message: 'Not allowed.' }, 422), /^Not allowed\.$/],
   ])('Delete_That%s_SaysWhatIsKnown', async (_name, answer, text) => {
     answerSave = answer;
     await openJournal();
     await press(/^Delete/);
-    await press('Delete withdrawal', screen.getByRole('dialog'));
+    await press('Delete withdrawal', screen.getByRole('alertdialog'));
     expect(screen.getByRole('alert')).toHaveTextContent(text);
   });
 });
