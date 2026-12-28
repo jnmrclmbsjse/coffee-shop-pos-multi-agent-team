@@ -16,6 +16,7 @@ import { ErrorSummary } from '../ui/ErrorSummary';
 import { Field } from '../ui/Field';
 import { formatDate, formatMoney } from '../ui/format';
 import { Notice } from '../ui/Notice';
+import { useMounted } from '../ui/use-mounted';
 import {
   CompensationApiError,
   createCompensationEntry,
@@ -30,6 +31,13 @@ import {
   formatCommissionRate,
 } from './money';
 import { StaffOptions } from './StaffOptions';
+
+/** What a save or delete ended with after its window was closed by Back. */
+export interface LateResult {
+  tone: 'success' | 'danger';
+  title: string;
+  message: string;
+}
 
 interface EntryDraft {
   id?: string;
@@ -147,6 +155,7 @@ export function EntryDialog({
   findEntry,
   onClose,
   onSaved,
+  onLate,
 }: {
   /** Null adds a new record. */
   entry: StaffCompensationEntry | null;
@@ -158,7 +167,9 @@ export function EntryDialog({
   ) => StaffCompensationEntry | undefined;
   onClose: () => void;
   onSaved: (saved: StaffCompensationEntry, message: string) => void;
+  onLate: (result: LateResult) => void;
 }) {
+  const mounted = useMounted();
   const [draft, setDraft] = useState<EntryDraft>(() =>
     entry ? draftOf(entry) : { ...EMPTY_DRAFT, workDate: shopDate() },
   );
@@ -519,30 +530,31 @@ export function EntryDialog({
         !draft.id && loadAllowanceResult?.cents !== undefined
           ? ` A ${formatMoney(loadAllowanceResult.cents)} load allowance was also recorded.`
           : '';
-      onSaved(
-        saved,
-        `${saved.staffMemberDisplayName}'s ${formatDate(saved.workDate)} record was ${draft.id ? 'updated' : 'added'}. Daily total: ${formatMoney(saved.dailyTotalCents)}.${allowanceNotice}`,
-      );
+      const message = `${saved.staffMemberDisplayName}'s ${formatDate(saved.workDate)} record was ${draft.id ? 'updated' : 'added'}. Daily total: ${formatMoney(saved.dailyTotalCents)}.${allowanceNotice}`;
+      if (mounted.current) onSaved(saved, message);
+      else onLate({ tone: 'success', title: 'Daily record saved', message });
     } catch (error) {
       setSaving(false);
-      if (error instanceof CompensationApiError && error.status === 409) {
-        setConflict(
-          `Nothing was changed. ${draft.staffMemberDisplayName} already has a record for ${formatDate(draft.workDate)}.${draft.includeLoadAllowance ? ' No load allowance was recorded either.' : ''}`,
-        );
-        return;
-      }
+      const conflictText =
+        error instanceof CompensationApiError && error.status === 409
+          ? `Nothing was changed. ${draft.staffMemberDisplayName} already has a record for ${formatDate(draft.workDate)}.${draft.includeLoadAllowance ? ' No load allowance was recorded either.' : ''}`
+          : '';
       const serverErrors =
         error instanceof CompensationApiError
           ? serverValidationErrors(error)
           : {};
-      if (Object.keys(serverErrors).length) showErrors(serverErrors);
-      else {
-        setModalError(
-          draft.includeLoadAllowance
-            ? 'Nothing was recorded. The daily record and the load allowance are saved together, so neither was saved. Try again.'
-            : errorText(error, 'The daily record could not be saved. Try again.'),
-        );
-      }
+      const failure = draft.includeLoadAllowance
+        ? 'Nothing was recorded. The daily record and the load allowance are saved together, so neither was saved. Try again.'
+        : errorText(error, 'The daily record could not be saved. Try again.');
+      if (!mounted.current) {
+        onLate({
+          tone: 'danger',
+          title: 'Daily record not saved',
+          message: `${draft.staffMemberDisplayName}, ${formatDate(draft.workDate)}: ${conflictText || Object.values(serverErrors).join(' ') || failure}`,
+        });
+      } else if (conflictText) setConflict(conflictText);
+      else if (Object.keys(serverErrors).length) showErrors(serverErrors);
+      else setModalError(failure);
     }
   }
 

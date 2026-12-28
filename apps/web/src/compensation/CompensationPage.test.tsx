@@ -234,6 +234,33 @@ function renderPage(
   );
 }
 
+/** Opens on the last address. The answer moves through them like the browser. */
+function renderHistory(...addresses: string[]) {
+  api.list.mockResolvedValue([entry]);
+  api.adjustList.mockResolvedValue([adjustment]);
+  api.listStaff.mockResolvedValue(staff);
+  api.gross.mockResolvedValue({
+    workDate: '2026-08-15',
+    hasBusinessDay: true,
+    grossSalesCents: cents(0),
+    suggestedCommissionCents: cents(0),
+    personalCommissionRateCents: null,
+    suggestedPersonalCommissionCents: cents(0),
+  });
+  let navigate!: ReturnType<typeof useNavigate>;
+  function History() {
+    navigate = useNavigate();
+    return null;
+  }
+  render(
+    <MemoryRouter initialEntries={addresses}>
+      <CompensationPage />
+      <History />
+    </MemoryRouter>,
+  );
+  return (steps: number) => act(() => navigate(steps));
+}
+
 async function openAddForm() {
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Add daily record' }));
@@ -2044,31 +2071,15 @@ describe('CompensationPage', () => {
   );
 
   it('AdjustmentWindow_WhenBackIsPressed_KeepsTheTypedAmount', async () => {
-    api.list.mockResolvedValue([entry]);
-    api.adjustList.mockResolvedValue([adjustment]);
-    api.listStaff.mockResolvedValue(staff);
-    let back!: () => void;
-    function Back() {
-      const navigate = useNavigate();
-      back = () => navigate(-1);
-      return null;
-    }
-    render(
-      <MemoryRouter
-        initialEntries={[
-          '/compensation?tab=adjustments&day=2026-07-20',
-          '/compensation?tab=adjustments',
-        ]}
-      >
-        <CompensationPage />
-        <Back />
-      </MemoryRouter>,
+    const go = renderHistory(
+      '/compensation?tab=adjustments&day=2026-07-20',
+      '/compensation?tab=adjustments',
     );
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Add adjustment' }));
     const amount = within(screen.getByRole('dialog')).getByLabelText(/Amount/);
     await user.type(amount, '123.45');
-    act(() => back());
+    go(-1);
 
     expect(amount).toBeInTheDocument();
     expect(amount).toHaveValue('123.45');
@@ -2098,6 +2109,163 @@ describe('CompensationPage', () => {
       expect(screen.getByLabelText('Staff member')).toHaveValue('');
     },
   );
+
+  it('CompensationPerson_WhenBackIsPressed_IsClearedOnRecords', async () => {
+    const go = renderHistory('/compensation?day=2026-07-20', '/compensation');
+    const person = screen.getByLabelText('Staff member');
+    await within(person).findByRole('option', { name: staff[0]!.displayName });
+    await userEvent.selectOptions(person, staff[0]!.id);
+    go(-1);
+    expect(screen.getByLabelText('From')).toHaveValue('2026-07-16');
+    expect(screen.getByLabelText('Staff member')).toHaveValue('');
+  });
+
+  const RECORDS = '/compensation';
+  const ADJUSTMENTS = '/compensation?tab=adjustments';
+
+  it.each([
+    ['Add daily record', ADJUSTMENTS, RECORDS],
+    ["Edit Mara Santos's 2026-08-14 record", ADJUSTMENTS, RECORDS],
+    ["Delete Mara Santos's 2026-08-14 record", ADJUSTMENTS, RECORDS],
+    ['Add adjustment', RECORDS, ADJUSTMENTS],
+  ])(
+    'CompensationWindow_WhenBackChangesTheTab_ClosesForGood (%s)',
+    async (name, other, own) => {
+      const go = renderHistory(other, own);
+      await userEvent.click(await screen.findByRole('button', { name }));
+      expect(document.querySelector('.ui-dialog')).toBeInTheDocument();
+      go(-1);
+      expect(document.querySelector('.ui-dialog')).toBeNull();
+      go(1);
+      await screen.findByRole('button', { name });
+      expect(document.querySelector('.ui-dialog')).toBeNull();
+    },
+  );
+
+  describe('a save that is still running when Back changes the tab', () => {
+    async function leaveDuring(
+      call: { mockReturnValue: (value: Promise<unknown>) => unknown },
+      own: string,
+      other: string,
+      start: string,
+      send: string,
+    ) {
+      let settle!: { ok: (value?: unknown) => void; no: (e: Error) => void };
+      call.mockReturnValue(
+        new Promise((ok, no) => {
+          settle = { ok, no };
+        }),
+      );
+      const go = renderHistory(other, own);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: start }));
+      await user.click(screen.getByRole('button', { name: send }));
+      expect(call).toHaveBeenCalledTimes(1);
+      go(-1);
+      return { settle, go, user };
+    }
+    const editRecord = () =>
+      leaveDuring(
+        api.update,
+        RECORDS,
+        ADJUSTMENTS,
+        "Edit Mara Santos's 2026-08-14 record",
+        'Save changes',
+      );
+    const editAdjustment = () =>
+      leaveDuring(
+        api.adjustUpdate,
+        ADJUSTMENTS,
+        RECORDS,
+        'Edit Transportation allowance for Mara Santos',
+        'Save changes',
+      );
+
+    it('DailyRecord_WhenSaved_SaysSoOnTheOtherTab', async () => {
+      const { settle } = await editRecord();
+      await act(async () => settle.ok(entry));
+      expect(
+        screen.getByText(/Mara Santos's 14 Aug 2026 record was updated/),
+      ).toBeVisible();
+    });
+
+    it('DailyRecord_WhenRefused_SaysSoOnTheOtherTab', async () => {
+      const { settle } = await editRecord();
+      await act(async () =>
+        settle.no(new CompensationApiError(500, ['No answer.'])),
+      );
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent('Daily record not saved');
+      expect(alert).toHaveTextContent('Mara Santos, 14 Aug 2026: No answer.');
+    });
+
+    it('Adjustment_WhenSaved_SaysSoAndLoadsTheListAgain', async () => {
+      const { settle, go, user } = await editAdjustment();
+      go(1);
+      await screen.findByText('Transportation allowance');
+      await user.click(screen.getByRole('button', { name: 'Add adjustment' }));
+      const changed = { ...adjustment, description: 'Taxi allowance' };
+      api.adjustList.mockResolvedValue([changed]);
+      await act(async () => settle.ok(changed));
+
+      expect(
+        screen.getByText(/“Taxi allowance” was updated for Mara Santos/),
+      ).toBeInTheDocument();
+      expect(await screen.findByRole('cell', { name: 'Taxi allowance' }))
+        .toBeInTheDocument();
+      // The answer belongs to the window that closed, not to this one.
+      expect(
+        screen.getByRole('dialog', { name: 'Add adjustment' }),
+      ).toBeInTheDocument();
+    });
+
+    it('Adjustment_WhenRefused_SaysSoOnTheOtherTab', async () => {
+      const { settle } = await editAdjustment();
+      await act(async () =>
+        settle.no(new CompensationApiError(500, ['No answer.'])),
+      );
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent('Adjustment not saved');
+      expect(alert).toHaveTextContent('Transportation allowance');
+      expect(alert).toHaveTextContent('No answer.');
+    });
+
+    it.each([
+      ['record', 'deleted'],
+      ['record', 'refused'],
+      ['adjustment', 'deleted'],
+      ['adjustment', 'refused'],
+    ])('Delete_OnTheOtherTab_IsReported (%s, %s)', async (kind, outcome) => {
+      const { settle } =
+        kind === 'record'
+          ? await leaveDuring(
+              api.remove,
+              RECORDS,
+              ADJUSTMENTS,
+              "Delete Mara Santos's 2026-08-14 record",
+              'Delete record',
+            )
+          : await leaveDuring(
+              api.adjustRemove,
+              ADJUSTMENTS,
+              RECORDS,
+              'Delete Transportation allowance for Mara Santos',
+              'Delete permanently',
+            );
+      await act(async () => {
+        if (outcome === 'deleted') settle.ok();
+        else settle.no(new CompensationApiError(500, ['No answer.']));
+      });
+      if (outcome === 'deleted') {
+        expect(
+          screen.getByText(/(record was|was permanently) deleted\./),
+        ).toBeVisible();
+      } else {
+        expect(screen.getByRole('alert')).toHaveTextContent(/not deleted/);
+        expect(screen.getByRole('alert')).toHaveTextContent('No answer.');
+      }
+    });
+  });
 
   it('Adjustments_AmountComesBeforeItsDescription', async () => {
     renderPage([entry], [adjustment], staff, undefined, '/compensation?tab=adjustments');

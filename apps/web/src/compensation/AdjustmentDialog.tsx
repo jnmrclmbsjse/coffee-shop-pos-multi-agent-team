@@ -11,13 +11,14 @@ import { Dialog } from '../ui/Dialog';
 import { ErrorSummary } from '../ui/ErrorSummary';
 import { Field } from '../ui/Field';
 import { Notice } from '../ui/Notice';
+import { useMounted } from '../ui/use-mounted';
 import {
   CompensationApiError,
   createCompensationAdjustment,
   updateCompensationAdjustment,
 } from './api';
 import { adjustmentDescriptionPresets, adjustmentKindLabel } from './domain';
-import { errorText } from './EntryDialog';
+import { errorText, type LateResult } from './EntryDialog';
 import { adjustmentAmountToCents, amountForInput } from './money';
 import { StaffOptions } from './StaffOptions';
 
@@ -71,12 +72,20 @@ function serverValidationErrors(error: CompensationApiError): DraftErrors {
   return next;
 }
 
+export function savedAdjustmentText(
+  saved: StaffCompensationAdjustment,
+  updated: boolean,
+): string {
+  return `${adjustmentKindLabel(saved.kind)} “${saved.description}” was ${updated ? 'updated' : 'added'} for ${saved.staffMemberDisplayName}.`;
+}
+
 export function AdjustmentDialog({
   adjustment,
   staff,
   onClose,
   onSaved,
   onDenied,
+  onLate,
 }: {
   /** Null adds a new one. */
   adjustment: StaffCompensationAdjustment | null;
@@ -84,7 +93,9 @@ export function AdjustmentDialog({
   onClose: () => void;
   onSaved: (saved: StaffCompensationAdjustment) => void;
   onDenied: () => void;
+  onLate: (result: LateResult) => void;
 }) {
+  const mounted = useMounted();
   const [draft, setDraft] = useState<AdjustmentDraft>(() =>
     adjustment
       ? {
@@ -158,18 +169,28 @@ export function AdjustmentDialog({
         amountCents: amountResult.cents!,
         description: draft.description.trim(),
       };
-      onSaved(
-        draft.id
-          ? await updateCompensationAdjustment(draft.id, editable)
-          : await createCompensationAdjustment({
-              staffMemberId: draft.staffMemberId,
-              kind: draft.kind,
-              ...editable,
-            }),
-      );
+      const saved = draft.id
+        ? await updateCompensationAdjustment(draft.id, editable)
+        : await createCompensationAdjustment({
+            staffMemberId: draft.staffMemberId,
+            kind: draft.kind,
+            ...editable,
+          });
+      if (mounted.current) onSaved(saved);
+      else {
+        onLate({
+          tone: 'success',
+          title: 'Adjustment saved',
+          message: savedAdjustmentText(saved, Boolean(draft.id)),
+        });
+      }
     } catch (error) {
       setSaving(false);
-      if (error instanceof CompensationApiError && error.status === 403) {
+      if (
+        mounted.current &&
+        error instanceof CompensationApiError &&
+        error.status === 403
+      ) {
         onDenied();
         return;
       }
@@ -177,12 +198,18 @@ export function AdjustmentDialog({
         error instanceof CompensationApiError
           ? serverValidationErrors(error)
           : {};
-      if (Object.keys(serverErrors).length) showErrors(serverErrors);
-      else {
-        setModalError(
-          errorText(error, 'The adjustment could not be saved. Try again.'),
-        );
-      }
+      const failure = errorText(
+        error,
+        'The adjustment could not be saved. Try again.',
+      );
+      if (!mounted.current) {
+        onLate({
+          tone: 'danger',
+          title: 'Adjustment not saved',
+          message: `${adjustmentKindLabel(draft.kind)} “${draft.description.trim()}”: ${Object.values(serverErrors).join(' ') || failure}`,
+        });
+      } else if (Object.keys(serverErrors).length) showErrors(serverErrors);
+      else setModalError(failure);
     }
   }
 

@@ -1,5 +1,11 @@
 import type { StaffCompensationEntry, StaffMember } from '@coffee-shop/shared';
-import { useCallback, useEffect, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { shopDate } from '../reporting/format';
 import { listStaffMembers } from '../staff/api';
 import { Button } from '../ui/Button';
@@ -21,7 +27,7 @@ import {
   type CompensationFilter,
 } from './CompensationFilters';
 import { cutoffContaining, type CompensationDateRange } from './domain';
-import { EntryDialog, errorText } from './EntryDialog';
+import { EntryDialog, errorText, type LateResult } from './EntryDialog';
 import { PayslipView } from './PayslipView';
 import './compensation.css';
 
@@ -89,10 +95,31 @@ export function CompensationPage() {
     useState<StaffCompensationEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const deleteTargetRef = useRef(deleteTarget);
+  deleteTargetRef.current = deleteTarget;
+  /** The answer to a save whose window Back had closed. Shows on every tab. */
+  const [late, setLate] = useState<LateResult | null>(null);
+  const [lateSaves, setLateSaves] = useState(0);
   const { from, to } = range;
   const filter: CompensationFilter = { staffMemberId, from, to };
   const datesRefused = Boolean(filterDateError(range));
   const endAdding = useCallback(() => setAddingAdjustment(false), []);
+
+  // Only Back and Forward can change the tab while a window is open.
+  const shownSection = useRef(section);
+  useLayoutEffect(() => {
+    if (shownSection.current === section) return;
+    shownSection.current = section;
+    setEditing(null);
+    setDeleteTarget(null);
+    setAddingAdjustment(false);
+  }, [section]);
+
+  function reportLate(result: LateResult) {
+    setLate(result);
+    // Either tab can have read its list before the save was done.
+    if (result.tone === 'success') setLateSaves((count) => count + 1);
+  }
 
   function changeRange(next: CompensationDateRange) {
     setRange({ from: next.from, to: next.to });
@@ -123,7 +150,7 @@ export function CompensationPage() {
       .catch(() =>
         setPageError('Compensation records could not be loaded. Try again.'),
       );
-  }, []);
+  }, [lateSaves]);
 
   useEffect(() => {
     if (datesRefused) {
@@ -155,10 +182,11 @@ export function CompensationPage() {
     return () => {
       current = false;
     };
-  }, [datesRefused, from, staffMemberId, to]);
+  }, [datesRefused, from, lateSaves, staffMemberId, to]);
 
   function openEntry(entry: StaffCompensationEntry | null) {
     setNotice('');
+    setLate(null);
     setEditing({ entry });
   }
 
@@ -182,6 +210,9 @@ export function CompensationPage() {
 
   async function confirmDelete() {
     if (!deleteTarget) return;
+    const target = deleteTarget;
+    const closed = () => deleteTargetRef.current !== target;
+    const name = `${target.staffMemberDisplayName}'s ${formatDate(target.workDate)} record`;
     setDeleting(true);
     setDeleteError('');
     try {
@@ -190,14 +221,25 @@ export function CompensationPage() {
         current.filter((entry) => entry.id !== deleteTarget.id);
       setEntries(others);
       setAllEntries((current) => others(current ?? []));
-      setNotice(
-        `${deleteTarget.staffMemberDisplayName}'s ${formatDate(deleteTarget.workDate)} record was deleted.`,
-      );
+      const message = `${name} was deleted.`;
+      if (closed()) {
+        reportLate({ tone: 'success', title: 'Daily record deleted', message });
+        return;
+      }
+      setNotice(message);
       setDeleteTarget(null);
     } catch (error) {
-      setDeleteError(
-        errorText(error, 'The daily record could not be deleted. Try again.'),
+      const failure = errorText(
+        error,
+        'The daily record could not be deleted. Try again.',
       );
+      if (closed()) {
+        reportLate({
+          tone: 'danger',
+          title: 'Daily record not deleted',
+          message: `${name}: ${failure}`,
+        });
+      } else setDeleteError(failure);
     } finally {
       setDeleting(false);
     }
@@ -227,7 +269,10 @@ export function CompensationPage() {
           ) : (
             section === 'adjustments' &&
             canAdjust && (
-              <Button kind="primary" onClick={() => setAddingAdjustment(true)}>
+              <Button kind="primary" onClick={() => {
+                  setLate(null);
+                  setAddingAdjustment(true);
+                }}>
                 <Icon name="plus" />
                 Add adjustment
               </Button>
@@ -238,7 +283,10 @@ export function CompensationPage() {
       <Tabs
         label="Compensation sections"
         value={section}
-        onChange={setSection}
+        onChange={(next) => {
+          setLate(null);
+          setSection(next);
+        }}
         tabs={[
           { value: 'records', label: 'Daily records' },
           { value: 'adjustments', label: 'Adjustments' },
@@ -246,6 +294,11 @@ export function CompensationPage() {
         ]}
       />
 
+      {late && (
+        <Notice tone={late.tone} title={late.title}>
+          <p>{late.message}</p>
+        </Notice>
+      )}
       {section === 'records' && notice && (
         <Notice tone="success" title="Compensation records updated">
           <p>{notice}</p>
@@ -354,6 +407,7 @@ export function CompensationPage() {
                             aria-label={`Delete ${entry.staffMemberDisplayName}'s ${entry.workDate} record`}
                             onClick={() => {
                               setNotice('');
+                              setLate(null);
                               setDeleteError('');
                               setDeleteTarget(entry);
                             }}
@@ -379,6 +433,8 @@ export function CompensationPage() {
           adding={addingAdjustment}
           onAddingEnd={endAdding}
           onAccessChange={setCanAdjust}
+          lateSaves={lateSaves}
+          onLate={reportLate}
         />
       )}
       {section === 'payslips' && (
@@ -404,6 +460,7 @@ export function CompensationPage() {
           }
           onClose={() => setEditing(null)}
           onSaved={reportSaved}
+          onLate={reportLate}
         />
       )}
       {deleteTarget && (

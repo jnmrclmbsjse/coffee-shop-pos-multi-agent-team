@@ -12,7 +12,8 @@ import { ResultCount } from '../ui/FilterBar';
 import { formatDate, formatDateRange, formatMoney } from '../ui/format';
 import { Notice } from '../ui/Notice';
 import { Panel } from '../ui/Panel';
-import { AdjustmentDialog } from './AdjustmentDialog';
+import { useMounted } from '../ui/use-mounted';
+import { AdjustmentDialog, savedAdjustmentText } from './AdjustmentDialog';
 import {
   CompensationApiError,
   deleteCompensationAdjustment,
@@ -28,7 +29,7 @@ import {
   signedAdjustmentAmount,
   sortAdjustments,
 } from './domain';
-import { errorText } from './EntryDialog';
+import { errorText, type LateResult } from './EntryDialog';
 
 const KIND_TONES: Record<CompensationAdjustmentKind, BadgeTone> = {
   [CompensationAdjustmentKind.ALLOWANCE]: 'success',
@@ -53,6 +54,8 @@ export function AdjustmentsView({
   adding,
   onAddingEnd,
   onAccessChange,
+  lateSaves,
+  onLate,
 }: {
   /** Goes up when a link, Back or Forward opens this page again. */
   opened: number;
@@ -63,7 +66,11 @@ export function AdjustmentsView({
   adding: boolean;
   onAddingEnd: () => void;
   onAccessChange: (allowed: boolean) => void;
+  /** Goes up when a save ends after its window was closed. Reads the list again. */
+  lateSaves: number;
+  onLate: (result: LateResult) => void;
 }) {
+  const mounted = useMounted();
   const [adjustments, setAdjustments] = useState<StaffCompensationAdjustment[]>(
     [],
   );
@@ -114,7 +121,7 @@ export function AdjustmentsView({
           setAccessDenied(true);
         }
       });
-  }, []);
+  }, [lateSaves]);
 
   useEffect(() => {
     if (datesRefused) {
@@ -152,7 +159,7 @@ export function AdjustmentsView({
     return () => {
       current = false;
     };
-  }, [datesRefused, from, staffMemberId, to]);
+  }, [datesRefused, from, lateSaves, staffMemberId, to]);
 
   function openAdjustment(adjustment: StaffCompensationAdjustment) {
     setNotice('');
@@ -181,9 +188,7 @@ export function AdjustmentsView({
     setAllAdjustments((current) =>
       sortAdjustments([...others(current ?? []), saved]),
     );
-    setNotice(
-      `${adjustmentKindLabel(saved.kind)} “${saved.description}” was ${editing ? 'updated' : 'added'} for ${saved.staffMemberDisplayName}.`,
-    );
+    setNotice(savedAdjustmentText(saved, Boolean(editing)));
     closeWindow();
   }
 
@@ -193,23 +198,32 @@ export function AdjustmentsView({
     setDeleteError('');
     try {
       await deleteCompensationAdjustment(deleteTarget.id);
+      const message = `${adjustmentKindLabel(deleteTarget.kind)} “${deleteTarget.description}” was permanently deleted.`;
+      if (!mounted.current) {
+        onLate({ tone: 'success', title: 'Adjustment deleted', message });
+        return;
+      }
       const others = (current: StaffCompensationAdjustment[]) =>
         current.filter((adjustment) => adjustment.id !== deleteTarget.id);
       setAdjustments(others);
       setAllAdjustments((current) => others(current ?? []));
-      setNotice(
-        `${adjustmentKindLabel(deleteTarget.kind)} “${deleteTarget.description}” was permanently deleted.`,
-      );
+      setNotice(message);
       setDeleteTarget(null);
     } catch (error) {
-      if (error instanceof CompensationApiError && error.status === 403) {
+      const failure = errorText(
+        error,
+        'The adjustment could not be deleted. Try again.',
+      );
+      if (!mounted.current) {
+        onLate({
+          tone: 'danger',
+          title: 'Adjustment not deleted',
+          message: `${adjustmentKindLabel(deleteTarget.kind)} “${deleteTarget.description}”: ${failure}`,
+        });
+      } else if (error instanceof CompensationApiError && error.status === 403) {
         setDeleteTarget(null);
         setAccessDenied(true);
-      } else {
-        setDeleteError(
-          errorText(error, 'The adjustment could not be deleted. Try again.'),
-        );
-      }
+      } else setDeleteError(failure);
     } finally {
       setDeleting(false);
     }
@@ -371,6 +385,7 @@ export function AdjustmentsView({
           staff={staff}
           onClose={closeWindow}
           onSaved={reportSaved}
+          onLate={onLate}
           onDenied={() => {
             closeWindow();
             setAccessDenied(true);
