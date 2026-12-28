@@ -66,7 +66,8 @@ const STAFF_DESTINATIONS = [
  * Destinations whose *existing* business prerequisite is an open business day.
  * The story requires the prerequisite to be preserved, not invented, so this
  * list mirrors what each screen already refused to do without an open day.
- * Close Day is not here: without an open day it shows the last closed day.
+ * `Close Day` is not one of them: without an open day it shows the last closed
+ * day (#402).
  */
 const REQUIRES_OPEN_DAY = new Set<string>([
   'Opening',

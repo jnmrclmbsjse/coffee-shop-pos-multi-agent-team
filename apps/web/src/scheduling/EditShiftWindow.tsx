@@ -7,6 +7,8 @@ import { formatDay } from '../ui/format';
 export interface SchedulePerson {
   staffMemberId: string;
   displayName: string;
+  /** False for someone who has left: only today's shift can be changed. */
+  isActive?: boolean;
 }
 export interface ShiftTimes {
   startMinute: number;

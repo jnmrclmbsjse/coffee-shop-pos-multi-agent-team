@@ -74,7 +74,7 @@ const FLOW_SCREENS: ScreenUnderTest[] = [
   {
     name: 'Cash & Expenses',
     path: '/pos/cash',
-    ready: (page) => page.locator('#cash-amount'),
+    ready: (page) => page.getByRole('radiogroup', { name: 'What happened?' }),
   },
   {
     name: 'Trading Day',
@@ -403,6 +403,12 @@ test.describe('Named controls stay reachable', () => {
     await signInAsStaff(page);
     await gotoScreen(page, FLOW_SCREENS[2]);
 
+    // The entry fields show only after staff say what happened.
+    await page
+      .getByRole('radiogroup', { name: 'What happened?' })
+      .locator('label')
+      .filter({ hasText: 'Add cash to drawer' })
+      .click();
     const amount = page.locator('#cash-amount');
     await amount.scrollIntoViewIfNeeded();
     await settle(page);
