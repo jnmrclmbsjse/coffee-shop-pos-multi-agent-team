@@ -25,6 +25,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { OptionalRequestId } from '../client-requests/request-id.decorator';
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DATABASE_INTEGER = 2_147_483_647;
@@ -105,6 +106,9 @@ export class CompensationEntryListQueryDto
 export class CreateCompensationEntryDto
   implements CreateStaffCompensationEntryInput
 {
+  @OptionalRequestId()
+  clientGeneratedId?: string;
+
   @IsDefined({ message: 'staffMemberId is required' })
   @IsUUID('4', { message: 'staffMemberId must be a valid identifier' })
   staffMemberId!: string;
@@ -216,6 +220,9 @@ export class CompensationAdjustmentListQueryDto
 export class CreateCompensationAdjustmentDto
   implements CreateStaffCompensationAdjustmentInput
 {
+  @OptionalRequestId()
+  clientGeneratedId?: string;
+
   @IsDefined({ message: 'staffMemberId is required' })
   @IsUUID('4', { message: 'staffMemberId must be a valid identifier' })
   staffMemberId!: string;

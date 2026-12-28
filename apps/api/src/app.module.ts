@@ -7,6 +7,8 @@ import { AuthModule } from './auth/auth.module';
 import { NoStoreInterceptor } from './auth/no-store.interceptor';
 import { CatalogModule } from './catalog/catalog.module';
 import { CompensationModule } from './compensation/compensation.module';
+import { DrawerSalaryModule } from './drawer-salary/drawer-salary.module';
+import { ExpensesModule } from './expenses/expenses.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { JournalModule } from './journal/journal.module';
 import { OrdersModule } from './orders/orders.module';
@@ -29,6 +31,8 @@ import { SchedulingModule } from './scheduling/scheduling.module';
     AuthModule,
     CatalogModule,
     CompensationModule,
+    DrawerSalaryModule,
+    ExpensesModule,
     InventoryModule,
     JournalModule,
     OrdersModule,

@@ -10,6 +10,7 @@ import {
   Max,
   Matches,
   Min,
+  ValidateIf,
   registerDecorator,
   type ValidationArguments,
   type ValidationOptions,
@@ -118,11 +119,21 @@ export class CreateCashMovementDto
   })
   amountCents!: CreateCashMovementInput['amountCents'];
 
+  // Whether an expense needs words depends on its category, so the service
+  // decides that.
+  @ValidateIf(
+    ({ kind, expenseCategoryId, description }: CreateCashMovementDto) =>
+      kind !== CashMovementKind.EXPENSE ||
+      !expenseCategoryId ||
+      (description !== null && description !== undefined),
+  )
   @Transform(optionalTrimmedString)
   @IsString({ message: 'description must be a string' })
   @IsNotEmpty({ message: 'description must not be blank' })
-  description!: string;
+  description?: string | null;
 
+  // Kept for a page from before the expense buttons. Without it, that page gets
+  // "property category should not exist" and not the request to reload.
   @IsOptional()
   @Transform(optionalTrimmedString)
   @IsString({ message: 'category must be a string' })
@@ -130,6 +141,24 @@ export class CreateCashMovementDto
     message: 'category is only allowed for EXPENSE',
   })
   category?: string | null;
+
+  @IsOptional()
+  @IsUUID(undefined, {
+    message: 'expenseCategoryId must be a valid UUID',
+  })
+  @IsExpenseOnlyCategory({
+    message: 'expenseCategoryId is only allowed for EXPENSE',
+  })
+  expenseCategoryId?: string | null;
+
+  @IsOptional()
+  @IsUUID(undefined, {
+    message: 'salaryStaffMemberId must be a valid UUID',
+  })
+  @IsExpenseOnlyCategory({
+    message: 'salaryStaffMemberId is only allowed for EXPENSE',
+  })
+  salaryStaffMemberId?: string | null;
 
   @IsOptional()
   @IsUUID(undefined, {

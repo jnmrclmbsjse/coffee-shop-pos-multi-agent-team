@@ -17,12 +17,19 @@ import {
   ServiceType,
   TradingDayStatus,
 } from '@prisma/client';
+import {
+  type ClientOperation,
+  type RememberRequest,
+  savedEntryRemoved,
+  saveRequestOnce,
+} from '../client-requests/client-requests';
 import { PrismaService } from '../prisma/prisma.service';
 import { SalesService } from '../sales/sales.service';
 import {
   AddOrderLineDto,
   CompleteOrderDto,
   CreateOrderDto,
+  OrderLineStepDto,
   UpdateOrderDto,
   UpdateOrderLineDto,
   VoidOrderDto,
@@ -42,6 +49,8 @@ export const CHANGE_RETURNED_WITH_VOID_MESSAGE =
 export const ORDER_FROZEN_MESSAGE = 'Completed orders cannot be changed';
 export const STAFF_VOID_OPEN_DAY_ONLY_MESSAGE =
   'Staff can only void orders from the business day that is open now. Ask an administrator to void an order from an earlier day.';
+export const ORDER_ALREADY_STARTED_MESSAGE =
+  'This order was already started. Open it again before you add to it.';
 export const VOID_REQUEST_ID_IN_USE_MESSAGE =
   'This void request ID is already used by another record';
 
@@ -256,14 +265,47 @@ export class OrdersService {
     private readonly salesService: SalesService,
   ) {}
 
-  async create(input: CreateOrderDto): Promise<OrderRecord> {
-    const replay = await this.findByClientGeneratedId(input.clientGeneratedId);
+  /**
+   * `requestId` names the tap that adds the first item. The order's own ID is
+   * reused after the last item is removed, so it cannot tell a repeated tap
+   * from a new one.
+   */
+  create(input: CreateOrderDto): Promise<OrderRecord> {
+    return saveRequestOnce(
+      this.prisma,
+      {
+        id: input.requestId,
+        operation: 'order.create',
+        content: {
+          clientGeneratedId: input.clientGeneratedId,
+          customerName: input.customerName ?? null,
+          serviceType: input.serviceType ?? ServiceType.DINE_IN,
+          line: this.lineContent(input),
+        },
+      },
+      async (saleId) => {
+        const order = await this.prisma.sale.findUnique({
+          where: { id: saleId },
+          include: orderInclude,
+        });
+        if (order === null) throw savedEntryRemoved();
+        return order;
+      },
+      (remember) => this.saveNewOrder(input, remember),
+    );
+  }
+
+  private async saveNewOrder(
+    input: CreateOrderDto,
+    remember: RememberRequest,
+  ): Promise<OrderRecord> {
+    const replay = await this.findStartedOrder(input, this.prisma);
     if (replay !== null) return replay;
 
     try {
       return await this.prisma.$transaction(async (transaction) => {
-        const transactionReplay = await this.findByClientGeneratedId(
-          input.clientGeneratedId,
+        const transactionReplay = await this.findStartedOrder(
+          input,
           transaction,
         );
         if (transactionReplay !== null) return transactionReplay;
@@ -284,10 +326,7 @@ export class OrdersService {
           throw new ConflictException(NO_OPEN_DAY_MESSAGE);
         }
 
-        const lockedReplay = await this.findByClientGeneratedId(
-          input.clientGeneratedId,
-          transaction,
-        );
+        const lockedReplay = await this.findStartedOrder(input, transaction);
         if (lockedReplay !== null) return lockedReplay;
 
         const [lastOrder, variant, cashier] = await Promise.all([
@@ -302,7 +341,7 @@ export class OrdersService {
         const line = this.lineCreateData(input, variant);
         const amounts = calculateLineAmounts(line);
 
-        return transaction.sale.create({
+        const order = await transaction.sale.create({
           data: {
             clientGeneratedId: input.clientGeneratedId,
             locationId: day.locationId,
@@ -323,19 +362,42 @@ export class OrdersService {
           },
           include: orderInclude,
         });
+        await Promise.all(remember(transaction, order.id));
+        return order;
       });
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        const replay = await this.findByClientGeneratedId(
-          input.clientGeneratedId,
-        );
+        const replay = await this.findStartedOrder(input, this.prisma);
         if (replay !== null) return replay;
       }
       throw error;
     }
+  }
+
+  /**
+   * A page that sends no request ID gets the started order back, as before
+   * request IDs existed. A page that sends one is adding a different item here,
+   * because its own repeat was answered already, so it must not see success.
+   */
+  private async findStartedOrder(
+    input: CreateOrderDto,
+    client: Prisma.TransactionClient | PrismaService,
+  ): Promise<OrderRecord | null> {
+    const order = await this.findByClientGeneratedId(
+      input.clientGeneratedId,
+      client,
+    );
+    if (order !== null && input.requestId != null) {
+      throw new ConflictException({
+        message: ORDER_ALREADY_STARTED_MESSAGE,
+        reason: 'ALREADY_SAVED_DIFFERENTLY',
+        savedId: order.id,
+      });
+    }
+    return order;
   }
 
   async listParked(): Promise<OrderRecord[]> {
@@ -382,7 +444,24 @@ export class OrdersService {
     clientGeneratedId: string,
     input: AddOrderLineDto,
   ): Promise<OrderRecord> {
+    const order = await this.changeLineOnce(
+      'order.line.add',
+      clientGeneratedId,
+      input,
+      this.lineContent(input),
+      (remember) => this.saveLine(clientGeneratedId, input, remember),
+    );
+    if (order === null) throw new NotFoundException('Order not found');
+    return order;
+  }
+
+  private saveLine(
+    clientGeneratedId: string,
+    input: AddOrderLineDto,
+    remember: RememberRequest,
+  ): Promise<OrderRecord> {
     return this.mutateParked(clientGeneratedId, async (transaction, order) => {
+      await Promise.all(remember(transaction, order.id));
       const variant = await this.requireSellableVariant(
         transaction,
         input.productVariantId,
@@ -455,35 +534,58 @@ export class OrdersService {
   async incrementLine(
     clientGeneratedId: string,
     lineId: string,
+    input: OrderLineStepDto = {},
   ): Promise<OrderRecord> {
-    return this.mutateParked(clientGeneratedId, async (transaction, order) => {
-      const line = this.requireOwnedLine(order, lineId);
-      const quantity = line.quantity + 1;
-      await transaction.saleLine.update({
-        where: { id: line.id },
-        data: { quantity, ...calculateLineAmounts({ ...line, quantity }) },
-      });
-    });
+    const order = await this.changeLineOnce(
+      'order.line.increment',
+      clientGeneratedId,
+      input,
+      { lineId },
+      (remember) =>
+        this.mutateParked(clientGeneratedId, async (transaction, order) => {
+          await Promise.all(remember(transaction, order.id));
+          const line = this.requireOwnedLine(order, lineId);
+          const quantity = line.quantity + 1;
+          await transaction.saleLine.update({
+            where: { id: line.id },
+            data: { quantity, ...calculateLineAmounts({ ...line, quantity }) },
+          });
+        }),
+    );
+    if (order === null) throw new NotFoundException('Order not found');
+    return order;
   }
 
   async decrementLine(
     clientGeneratedId: string,
     lineId: string,
+    input: OrderLineStepDto = {},
   ): Promise<OrderRecord | null> {
-    return this.mutateParkedWithDiscard(
+    return this.changeLineOnce(
+      'order.line.decrement',
       clientGeneratedId,
-      async (transaction, order) => {
-        const line = this.requireOwnedLine(order, lineId);
-        const quantity = line.quantity - 1;
-        if (quantity === 0) {
-          await transaction.saleLine.delete({ where: { id: line.id } });
-          return;
-        }
-        await transaction.saleLine.update({
-          where: { id: line.id },
-          data: { quantity, ...calculateLineAmounts({ ...line, quantity }) },
-        });
-      },
+      input,
+      { lineId },
+      (remember) =>
+        this.mutateParkedWithDiscard(
+          clientGeneratedId,
+          async (transaction, order) => {
+            await Promise.all(remember(transaction, order.id));
+            const line = this.requireOwnedLine(order, lineId);
+            const quantity = line.quantity - 1;
+            if (quantity === 0) {
+              await transaction.saleLine.delete({ where: { id: line.id } });
+              return;
+            }
+            await transaction.saleLine.update({
+              where: { id: line.id },
+              data: {
+                quantity,
+                ...calculateLineAmounts({ ...line, quantity }),
+              },
+            });
+          },
+        ),
     );
   }
 
@@ -764,6 +866,30 @@ export class OrdersService {
     });
   }
 
+  /** Null when the order has been discarded since, as after its last item. */
+  private changeLineOnce(
+    operation: ClientOperation,
+    clientGeneratedId: string,
+    input: OrderLineStepDto,
+    change: Prisma.InputJsonObject,
+    save: (remember: RememberRequest) => Promise<OrderRecord | null>,
+  ): Promise<OrderRecord | null> {
+    return saveRequestOnce(
+      this.prisma,
+      {
+        id: input.requestId,
+        operation,
+        content: { clientGeneratedId, change },
+      },
+      (saleId) =>
+        this.prisma.sale.findUnique({
+          where: { id: saleId },
+          include: orderInclude,
+        }),
+      save,
+    );
+  }
+
   private async mutateParked(
     clientGeneratedId: string,
     mutation: (
@@ -844,6 +970,17 @@ export class OrdersService {
         totalCents: subtotalCents - freeUpsizeCents - discountCents,
       },
     });
+  }
+
+  private lineContent(input: AddOrderLineDto) {
+    return {
+      productVariantId: input.productVariantId,
+      quantity: input.quantity ?? 1,
+      discountKind: input.discountKind ?? LineDiscountKind.NONE,
+      preferences: normalizePreferences(input.preferences ?? []),
+      preferenceNote: input.preferenceNote ?? null,
+      freeUpsizeCount: input.freeUpsizeCount ?? 0,
+    };
   }
 
   private lineCreateData(

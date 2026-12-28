@@ -94,6 +94,15 @@ function openPageFetch(
     if (path === '/trading-day/current/closing-summary') {
       return response(200, closingSummary);
     }
+    if (path === '/expense-categories') {
+      return response(200, [{
+        id: 'supplies',
+        name: 'Supplies',
+        needsStaffName: false,
+        needsDescription: false,
+        readyAmounts: [],
+      }]);
+    }
     if (path === '/inventory/counts/staff') return response(200, staff);
     return response(500);
   });
@@ -143,7 +152,7 @@ describe('cash and expenses page', () => {
     expect(screen.getByText('No cash entries yet')).toBeInTheDocument();
   });
 
-  it('uses programmatic single-selection semantics and clears a stale expense category', async () => {
+  it('uses programmatic single-selection semantics and shows the expense form only for Expense', async () => {
     openPageFetch(fetchMock);
     const user = userEvent.setup();
 
@@ -153,38 +162,30 @@ describe('cash and expenses page', () => {
     const cashOut = screen.getByRole('radio', { name: /Cash out/ });
     const expense = screen.getByRole('radio', { name: /Expense/ });
     expect(cashIn).toBeChecked();
-    expect(screen.getByLabelText(/^Category/)).toBeDisabled();
+    expect(screen.queryByRole('form', { name: 'New expense' })).toBeNull();
 
     await user.click(expense);
     expect(expense).toBeChecked();
     expect(cashIn).not.toBeChecked();
-    const category = screen.getByLabelText(/^Category/);
-    expect(category).toBeEnabled();
-    await user.type(category, 'Supplies');
+    expect(await screen.findByRole('radio', { name: 'Supplies' })).not.toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Record entry' })).toBeNull();
 
     await user.click(cashOut);
     expect(cashOut).toBeChecked();
-    expect(category).toBeDisabled();
-    expect(category).toHaveValue('');
+    expect(screen.queryByRole('form', { name: 'New expense' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Record entry' })).toBeVisible();
   });
 
   it.each([
     {
       label: 'Cash in',
       kind: CashMovementKind.CASH_IN,
-      category: undefined,
     },
     {
       label: 'Cash out',
       kind: CashMovementKind.CASH_OUT,
-      category: undefined,
     },
-    {
-      label: 'Expense',
-      kind: CashMovementKind.EXPENSE,
-      category: 'Supplies',
-    },
-  ])('records $label in integer cents and prepends the returned row', async ({ label, kind, category }) => {
+  ])('records $label in integer cents and prepends the returned row', async ({ label, kind }) => {
     openPageFetch(fetchMock);
     fetchMock.mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname;
@@ -194,7 +195,7 @@ describe('cash and expenses page', () => {
       }
       if (path === '/inventory/counts/staff') return response(200, staff);
       if (path === '/trading-day/cash-movements' && init?.method === 'POST') {
-        return response(201, movement({ id: `movement-${kind}`, kind, category: category ?? null, recordedByNameSnapshot: 'Maya Santos' }));
+        return response(201, movement({ id: `movement-${kind}`, kind, recordedByNameSnapshot: 'Maya Santos' }));
       }
       return response(500);
     });
@@ -204,7 +205,6 @@ describe('cash and expenses page', () => {
     await user.click(await screen.findByRole('radio', { name: new RegExp(label) }));
     await user.type(screen.getByLabelText(/^Amount/), '12.34');
     await user.type(screen.getByLabelText(/^Reason/), '  Test reason  ');
-    if (category) await user.type(screen.getByLabelText(/^Category/), `  ${category}  `);
     await user.selectOptions(screen.getByLabelText(/^Recorded by/), staff[0]!.id);
     await user.click(screen.getByRole('button', { name: 'Record entry' }));
 
@@ -219,8 +219,7 @@ describe('cash and expenses page', () => {
       recordedByStaffMemberId: staff[0]!.id,
     });
     expect(body.clientGeneratedId).toMatch(/^[0-9a-f-]{36}$/);
-    if (category) expect(body.category).toBe(category);
-    else expect(body).not.toHaveProperty('category');
+    expect(body).not.toHaveProperty('category');
     expect(screen.getByRole('cell', { name: '₱12.34' })).toBeInTheDocument();
   });
 
@@ -437,30 +436,115 @@ describe('cash and expenses page', () => {
     expect(within(finalRow!).getByRole('button', { name: /Amend Cash in ₱75.00/ })).toBeEnabled();
   });
 
-  it('prefills all correctable values, clears Expense category accessibly, and cancels without a request', async () => {
+  it('corrects an expense in the expense form, and cancels without a request', async () => {
     openPageFetch(fetchMock, [movement({
       id: 'expense-entry',
       kind: CashMovementKind.EXPENSE,
       amountCents: cents(2450),
       description: 'Cleaning cloths',
       category: 'Supplies',
+      expenseCategoryId: 'supplies',
     })]);
     const user = userEvent.setup();
     renderPage();
 
     await user.click(await screen.findByRole('button', { name: /Amend Expense ₱24.50/ }));
     expect(screen.getByRole('heading', { name: 'Amend entry' })).toHaveFocus();
-    expect(screen.getByLabelText(/^Correct amount/)).toHaveValue('24.50');
-    expect(screen.getByLabelText(/^Correct description/)).toHaveValue('Cleaning cloths');
-    expect(screen.getByLabelText(/^Category/)).toHaveValue('Supplies');
+    expect(await screen.findByRole('radio', { name: 'Supplies' })).toBeChecked();
+    expect(screen.getByLabelText(/^Amount in pesos/)).toHaveValue('24.50');
+    expect(screen.getByLabelText(/^Description/)).toHaveValue('Cleaning cloths');
 
     await user.click(screen.getByRole('radio', { name: /Cash out/ }));
-    expect(screen.queryByLabelText(/^Category/)).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Category was cleared and is no longer available');
+    expect(screen.queryByRole('radio', { name: 'Supplies' })).toBeNull();
+    expect(screen.getByLabelText(/^Correct amount/)).toHaveValue('24.50');
     await user.click(screen.getByRole('button', { name: 'Cancel, record nothing' }));
 
     expect(await screen.findByText('Correction cancelled. Nothing was recorded.')).toBeInTheDocument();
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+  });
+
+  it('keeps an unconfirmed expense: the type and Amend wait for a clear answer', async () => {
+    openPageFetch(fetchMock, [movement({ id: 'cash-in-entry' })]);
+    const pageFetch = fetchMock.getMockImplementation()!;
+    let saves = 0;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method !== 'POST') return pageFetch(url, init);
+      saves += 1;
+      if (saves === 1) throw new TypeError('Failed to fetch');
+      return response(201, movement({ kind: CashMovementKind.EXPENSE, category: 'Supplies' }));
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('radio', { name: /Expense/ }));
+    await user.click(await screen.findByRole('radio', { name: 'Supplies' }));
+    await user.type(screen.getByLabelText(/^Amount in pesos/), '50');
+    await user.click(screen.getByRole('button', { name: 'Save Supplies' }));
+    await screen.findByText(/could not confirm/);
+    for (const name of [/Cash in/, /Cash out/, /Expense/]) {
+      expect(screen.getByRole('radio', { name })).toBeDisabled();
+    }
+    expect(screen.getByRole('button', { name: /^Amend/ })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Save Supplies' }));
+    await screen.findByText('Saved.');
+    expect(screen.getByRole('radio', { name: /Cash in/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^Amend/ })).toBeEnabled();
+    const ids = fetchMock.mock.calls
+      .filter(([, init]) => init?.method === 'POST')
+      .map(([, init]) => JSON.parse(String(init?.body)).clientGeneratedId);
+    expect(ids[1]).toBe(ids[0]);
+  });
+
+  it('keeps a slow expense save when another type is tapped', async () => {
+    openPageFetch(fetchMock);
+    const pageFetch = fetchMock.getMockImplementation()!;
+    let fail: (error: Error) => void = () => undefined;
+    fetchMock.mockImplementation((url, init) =>
+      init?.method === 'POST'
+        ? new Promise<Response>((_, reject) => (fail = reject))
+        : pageFetch(url, init),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('radio', { name: /Expense/ }));
+    await user.click(await screen.findByRole('radio', { name: 'Supplies' }));
+    await user.type(screen.getByLabelText(/^Amount in pesos/), '50');
+    await user.click(screen.getByRole('button', { name: 'Save Supplies' }));
+    await user.click(screen.getByRole('radio', { name: /Cash out/ }));
+    fail(new TypeError('Failed to fetch'));
+    expect(await screen.findByText(/could not confirm/)).toBeVisible();
+    expect(screen.getByLabelText(/^Amount in pesos/)).toHaveValue('50');
+  });
+
+  it('keeps an unconfirmed correction, which can still be cancelled', async () => {
+    openPageFetch(fetchMock, [movement({
+      kind: CashMovementKind.EXPENSE,
+      category: 'Supplies',
+      expenseCategoryId: 'supplies',
+    }), movement({ id: 'other-entry' })]);
+    const pageFetch = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'POST') throw new TypeError('Failed to fetch');
+      return pageFetch(url, init);
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /Amend Expense/ }));
+    const amount = await screen.findByLabelText(/^Amount in pesos/);
+    await user.clear(amount);
+    await user.type(amount, '99');
+    await user.click(screen.getByRole('button', { name: 'Check correction' }));
+    await user.click(screen.getByRole('button', { name: 'Save correction' }));
+    await screen.findByText(/could not confirm/);
+    expect(screen.getByRole('radio', { name: /Cash out/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Amend Cash in/ })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('heading', { name: 'Record an entry' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Amend Cash in/ })).toBeEnabled();
   });
 
   it('validates amendment fields before review and cancelling review records nothing', async () => {

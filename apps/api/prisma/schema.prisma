@@ -105,6 +105,11 @@ enum CompensationAdjustmentKind {
   BONUS
 }
 
+enum DrawerSalaryAnswer {
+  NOT_SALARY
+  KEEP_ADVANCE
+}
+
 enum EmploymentType {
   REGULAR
   PROBATIONARY
@@ -157,6 +162,7 @@ model User {
   updatedStaffCustomFieldValues  StaffCustomFieldValue[]        @relation("StaffCustomFieldValueUpdatedBy")
   updatedScheduleWeeks           ScheduleWeek[]                  @relation("ScheduleWeekUpdatedBy")
   recipeSaves                    RecipeSave[]
+  drawerSalaryAnswers DrawerSalaryAnswerRecord[]
 
   @@map("users")
 }
@@ -201,6 +207,7 @@ model StaffMember {
   ledStockCounts          StockCount[]                  @relation("StockCountShiftLead")
   recordedStockMovements  StockMovement[]               @relation("StockMovementRecordedBy")
   recordedCashMovements   CashMovement[]                @relation("CashMovementRecordedBy")
+  salaryCashMovements     CashMovement[]                @relation("CashMovementSalaryStaff")
   cashCounts              CashCount[]
   dayClosings             DayClosing[]                  @relation("DayClosingClosedBy")
   cashierSales            Sale[]                        @relation("SaleCashier")
@@ -392,9 +399,27 @@ model StaffCompensationAdjustment {
   location        Location?                  @relation(fields: [locationId], references: [id], onDelete: Restrict)
   createdByUser   User                       @relation("CompensationAdjustmentCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
   updatedByUser   User                       @relation("CompensationAdjustmentUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  // The first entry of the drawer money, never a correction of it (ADR 0034).
+  drawerEntryId          String?       @unique @map("drawer_entry_id") @db.Uuid
+  // The version of that entry that the owner confirmed.
+  drawerConfirmedEntryId String?       @map("drawer_confirmed_entry_id") @db.Uuid
+  drawerEntry            CashMovement? @relation("AdvanceDrawerEntry", fields: [drawerEntryId], references: [id], onDelete: Restrict)
+  drawerConfirmedEntry   CashMovement? @relation("AdvanceConfirmedEntry", fields: [drawerConfirmedEntryId], references: [id], onDelete: Restrict)
 
   @@index([staffMemberId, effectiveDate])
   @@map("staff_compensation_adjustments")
+}
+
+model DrawerSalaryAnswerRecord {
+  cashMovementId   String             @map("cash_movement_id") @db.Uuid
+  answer           DrawerSalaryAnswer
+  answeredByUserId String             @map("answered_by_user_id") @db.Uuid
+  answeredAt       DateTime           @default(now()) @map("answered_at")
+  cashMovement     CashMovement       @relation(fields: [cashMovementId], references: [id], onDelete: Restrict)
+  answeredByUser   User               @relation(fields: [answeredByUserId], references: [id], onDelete: Restrict)
+
+  @@id([cashMovementId, answer])
+  @@map("drawer_salary_answers")
 }
 
 model JournalLedger {
@@ -791,17 +816,55 @@ model CashMovement {
   kind                    CashMovementKind
   amountCents             Int              @map("amount_cents")
   description             String
+  // Typed by staff before ADR 0032. Never written since, never changed.
   category                String?
+  expenseCategoryId       String?          @map("expense_category_id") @db.Uuid
+  expenseCategoryNameSnapshot String?      @map("expense_category_name_snapshot")
+  salaryStaffMemberId     String?          @map("salary_staff_member_id") @db.Uuid
+  salaryStaffNameSnapshot String?          @map("salary_staff_name_snapshot")
   recordedByStaffMemberId String?          @map("recorded_by_staff_member_id") @db.Uuid
   recordedByNameSnapshot  String?          @map("recorded_by_name_snapshot")
   recordedAt              DateTime         @default(now()) @map("recorded_at")
   tradingDay              TradingDay       @relation(fields: [tradingDayId], references: [id], onDelete: Restrict)
   recordedByStaffMember   StaffMember?     @relation("CashMovementRecordedBy", fields: [recordedByStaffMemberId], references: [id], onDelete: Restrict)
+  expenseCategory         ExpenseCategory? @relation(fields: [expenseCategoryId], references: [id], onDelete: Restrict)
+  salaryStaffMember       StaffMember?     @relation("CashMovementSalaryStaff", fields: [salaryStaffMemberId], references: [id], onDelete: Restrict)
   amendsCashMovement      CashMovement?    @relation("CashMovementAmendment", fields: [amendsCashMovementId], references: [id], onDelete: Restrict)
   amendedBy               CashMovement?    @relation("CashMovementAmendment")
+  advance                 StaffCompensationAdjustment?  @relation("AdvanceDrawerEntry")
+  confirmedAdvances       StaffCompensationAdjustment[] @relation("AdvanceConfirmedEntry")
+  drawerSalaryAnswers     DrawerSalaryAnswerRecord[]
 
   @@index([tradingDayId, recordedAt])
   @@map("cash_movements")
+}
+
+// One expense button. Hidden, never deleted, because entries point at it.
+model ExpenseCategory {
+  id               String               @id @default(uuid()) @db.Uuid
+  name             String
+  sortWeight       Int                  @map("sort_weight")
+  needsStaffName   Boolean              @default(false) @map("needs_staff_name")
+  needsDescription Boolean              @default(false) @map("needs_description")
+  isHidden         Boolean              @default(false) @map("is_hidden")
+  createdAt        DateTime             @default(now()) @map("created_at")
+  updatedAt        DateTime             @updatedAt @map("updated_at")
+  readyAmounts     ExpenseReadyAmount[]
+  cashMovements    CashMovement[]
+
+  @@map("expense_categories")
+}
+
+model ExpenseReadyAmount {
+  id                String          @id @default(uuid()) @db.Uuid
+  expenseCategoryId String          @map("expense_category_id") @db.Uuid
+  label             String?
+  amountCents       Int             @map("amount_cents")
+  sortWeight        Int             @map("sort_weight")
+  expenseCategory   ExpenseCategory @relation(fields: [expenseCategoryId], references: [id], onDelete: Restrict)
+
+  @@index([expenseCategoryId])
+  @@map("expense_ready_amounts")
 }
 
 // Immutable snapshot of the final cash reconciliation for one trading day.
@@ -943,4 +1006,17 @@ model SaleLine {
 
   @@index([saleId])
   @@map("sale_lines")
+}
+
+// Append-only: written in the same transaction as the save it names, so a
+// repeat of that save finds it. recordId has no relation because the record
+// may be deleted later, and a late repeat must not bring it back (ADR 0023).
+model ClientRequest {
+  id          String   @id @db.Uuid
+  operation   String
+  contentHash String   @map("content_hash")
+  recordId    String   @map("record_id") @db.Uuid
+  recordedAt  DateTime @default(now()) @map("recorded_at")
+
+  @@map("client_requests")
 }
