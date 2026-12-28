@@ -44,8 +44,11 @@ often made before the last sale.
       count as today's. Staff can still use it for one item, with its date beside
       it. Without a closing count there is no button.
     - A correction does not fill an item with a saved storage answer.
-    - **Known limit:** a delivery or wastage after the last count is not in the
-      filled amount. The page asks staff to change the number.
+    - **Known limits:** a delivery, wastage or refill of the counter after the
+      last count is not in the filled amount. When the last closing count is
+      itself old, because later days closed without one, its amounts are still
+      filled. The page shows from which day they are and asks staff to change
+      them.
 
 ### The cut-off time
 

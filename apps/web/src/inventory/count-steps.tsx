@@ -463,6 +463,11 @@ export function StorageControl({
   // Another day has another last count.
   const isFromLastCount = isFilled && quarters === lastStorageQuarters;
   const filledId = `${inputId}-filled`;
+  const filledMark = isFromLastCount && (
+    <span className="staff-fill-indicator" id={filledId}>
+      From last count
+    </span>
+  );
   const isTypedWrong = !isBlank(value) && quarters === null;
   const isNoStep = (change: 1 | -1) => change < 0 && !quarters;
   const quarterButton = (change: 1 | -1, label: string, action: string) => (
@@ -538,7 +543,7 @@ export function StorageControl({
       </div>
       {savedLine && (savedLine.storageQuarters ?? null) !== null ? (
         <p className="staff-storage-last">
-          Saved: {storageAmount(savedLine, item)}
+          Saved: {storageAmount(savedLine, item)} {filledMark}
         </p>
       ) : (
         lastStorageQuarters !== null && (
@@ -555,11 +560,7 @@ export function StorageControl({
             >
               Use {lastAmount}
             </Button>
-            {isFromLastCount && (
-              <span className="staff-fill-indicator" id={filledId}>
-                From last count
-              </span>
-            )}
+            {filledMark}
           </p>
         )
       )}

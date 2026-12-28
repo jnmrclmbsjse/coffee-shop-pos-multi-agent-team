@@ -275,13 +275,16 @@ describe('unfinished count', () => {
     const items = [{ ...item('cup', CountMethod.QUANTITY), reconciled: true }];
     const valuesAfter = (state: 'filled' | 'touched') => {
       const decision = decideCountDraft(
-        draft({ fillState: { cup: state } }),
+        draft({ fillState: { cup: state }, itemNotes: { cup: 'Two are torn' } }),
         sheet({ items }),
       );
-      return decision.action === 'resume' ? decision.draft.values : null;
+      if (decision.action !== 'resume') return null;
+      const { values, itemNotes } = decision.draft;
+      return { values, note: itemNotes.cup };
     };
-    expect(valuesAfter('touched')).toEqual({ cup: '9' });
-    expect(valuesAfter('filled')).toEqual({});
+    const note = 'Two are torn';
+    expect(valuesAfter('touched')).toEqual({ values: { cup: '9' }, note });
+    expect(valuesAfter('filled')).toEqual({ values: {}, note });
   });
 
   it('knows a reason that the saved count does not have yet', () => {

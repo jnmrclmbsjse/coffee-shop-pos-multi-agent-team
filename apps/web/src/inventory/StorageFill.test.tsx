@@ -171,6 +171,18 @@ describe('filling the storage of the opening count', () => {
     return opened;
   }
 
+  const openNextDay = (nextDay: CountSheet) =>
+    fetchMock.mockImplementation(async (url, init) =>
+      init?.method === 'POST'
+        ? json(409, {
+            code: 'OTHER_DAY_OPEN',
+            message: 'The open day is now 31 Jul 2026.',
+          })
+        : new URL(String(url)).pathname.endsWith('-sheet')
+          ? json(200, nextDay)
+          : json(500, {}),
+    );
+
   const storage = (name: RegExp) => screen.getByLabelText(name);
   const napkinsBox = () => storage(/^Storage for Napkins/);
   const beansBox = () => storage(/^Unopened packs for Beans/);
@@ -452,16 +464,7 @@ describe('filling the storage of the opening count', () => {
       items: [{ ...napkins, lastStorageQuarters: 20, lastStorageDate: '2026-07-30' }],
     });
     nextDay.businessDay = { ...sheet().businessDay, businessDate: '2026-07-31' };
-    fetchMock.mockImplementation(async (url, init) =>
-      init?.method === 'POST'
-        ? json(409, {
-            code: 'OTHER_DAY_OPEN',
-            message: 'The open day is now 31 Jul 2026.',
-          })
-        : new URL(String(url)).pathname.endsWith('-sheet')
-          ? json(200, nextDay)
-          : json(500, {}),
-    );
+    openNextDay(nextDay);
     await user.click(
       screen.getByRole('button', { name: 'Submit opening count' }),
     );
@@ -472,6 +475,41 @@ describe('filling the storage of the opening count', () => {
     expect(napkinsBox()).toHaveValue(6);
     expect(screen.queryByText(/^Filled \d/)).not.toBeInTheDocument();
     expect(screen.queryByText('From last count')).not.toBeInTheDocument();
+  });
+
+  it('empties a filled counter box when the item is a cup on the next day', async () => {
+    const line = {
+      inventoryItemId: 'napkins',
+      itemName: 'Napkins',
+      quantity: 12,
+      level: null,
+      storageQuarters: null,
+      totalQuantity: null,
+      notes: null,
+    };
+    const { user } = await open(
+      sheet({ lastClosingCount: closingOf('2026-07-29', [line]) }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Fill counter except cups and lids',
+      }),
+    );
+    const counterBox = () => screen.getByLabelText(/^Quantity for Napkins/);
+    expect(counterBox()).toHaveValue(12);
+
+    const nextDay = sheet({ items: [{ ...napkins, reconciled: true }] });
+    nextDay.businessDay = { ...sheet().businessDay, businessDate: '2026-07-31' };
+    openNextDay(nextDay);
+    await user.click(screen.getByRole('button', { name: '2. Storage' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Submit opening count' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Submit anyway' }));
+    await screen.findByText(/The open day is now 31 Jul 2026/);
+    await user.click(screen.getByRole('button', { name: '1. Counter' }));
+
+    expect(counterBox()).toHaveValue(null);
   });
 
   it('says so when no item has a last count', async () => {

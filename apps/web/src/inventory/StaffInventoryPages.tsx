@@ -57,6 +57,7 @@ import {
   keepRightStorage,
   openKey,
   readCountDraft,
+  withoutFilledCups,
   writeCountDraft,
   type CountStep,
   type StoredCountDraft,
@@ -946,6 +947,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     setStorage((typed) =>
       keepRightStorage(typed, current.items, packItems, filledStorage),
     );
+    setCountDraft((typed) => withoutFilledCups(typed, current.items));
     setRecordingAnother(current.submittedCount !== null);
   }
 

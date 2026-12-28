@@ -181,6 +181,20 @@ export function clearCountDraft(phase: StockCountPhase) {
   }
 }
 
+/** A cup or lid is never filled, also when it became one after the fill. */
+export function withoutFilledCups<
+  Typed extends Pick<StoredCountDraft, 'values' | 'fillState'>,
+>(typed: Typed, items: CountSheetItem[]): Typed {
+  const values = { ...typed.values };
+  const fillState = { ...typed.fillState };
+  for (const { id, reconciled } of items) {
+    if (!reconciled || fillState[id] !== 'filled') continue;
+    delete values[id];
+    delete fillState[id];
+  }
+  return { ...typed, values, fillState };
+}
+
 /** Leaves out items that left the sheet or are now counted another way. */
 function keepSheetItems(
   draft: StoredCountDraft,
@@ -192,8 +206,6 @@ function keepSheetItems(
       .filter((item) => {
         const value = draft.values[item.id];
         if (value === undefined) return false;
-        // A cup or lid is never filled, also when it became one after the fill.
-        if (item.reconciled && draft.fillState[item.id] === 'filled') return false;
         return item.countMethod === CountMethod.LEVEL
           ? levels.includes(value)
           : !levels.includes(value);
@@ -235,11 +247,16 @@ function keepSheetItems(
   );
   return {
     ...draft,
+    ...withoutFilledCups(
+      {
+        values: pick(draft.values, keptValues),
+        fillState: pick(draft.fillState),
+      },
+      sheet.items,
+    ),
     storage,
     filledStorage: draft.filledStorage.filter((id) => storage[id] !== undefined),
     packItems: sheet.items.filter(isStoredByPack).map(({ id }) => id),
-    values: pick(draft.values, keptValues),
-    fillState: pick(draft.fillState),
     itemNotes: pick(draft.itemNotes),
     cups: {
       expected: pick(draft.cups.expected, compared),
