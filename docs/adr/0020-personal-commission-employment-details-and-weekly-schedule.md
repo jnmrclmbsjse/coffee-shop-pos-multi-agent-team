@@ -285,11 +285,15 @@ history without any copy step: a saved past week is immutable, and an unsaved
 past week resolves to the saved week that was in force.
 
 **Staff who become inactive during a week** (added 2026-12-28). In a saved week,
-the days before today (Asia/Manila) keep the shifts of a person who is now
-inactive. `GET` returns them with `isActive: false`, and the page shows them
-without letting anyone change them. From today on such a person is left out, and
-a `PUT` that still names them is refused. A `PUT` that does not send their past
-shifts leaves those in the record, because an older open page does not know them.
+today (Asia/Manila) and the days before it keep the shifts of a person who is now
+inactive, because they may have worked today. `GET` returns them with
+`isActive: false`. The page lets an administrator change today's shift only, for
+example to take it out when the person did not work. After today such a person is
+left out. A `PUT` is refused when it names them after today, or gives them a
+shift for today that the record does not have. A `PUT` that does not send their
+worked shifts leaves those in the record, because an older open page may not know
+them. The page names each shift that was taken out on purpose in
+`removedShifts`, and only those go.
 A week that was never saved still drops them: it is only a repeat of an earlier
 week, so nothing says that they worked.
 
@@ -297,7 +301,10 @@ week, so nothing says that they worked.
 which is the `updatedAt` of the saved week, or null when the week is not saved.
 A `PUT` sends back the version it was made on. When the week was saved in the
 meantime, the answer is 409 `SCHEDULE_WEEK_CHANGED`, nothing is written, and the
-page keeps the changes and offers to load the newest week. A `PUT` with exactly
+page keeps the changes, lists them, and offers to load the saved schedule. The
+list stays after that load, until the week is saved or the list is dismissed. The
+answer to a `PUT` is read before its transaction ends, so its version always
+belongs to that save. A `PUT` with exactly
 what the record already holds succeeds, because a page repeats a save when the
 answer got lost. A `PUT` without a version still replaces the week, so a page
 from the previous release keeps working.

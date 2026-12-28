@@ -41,13 +41,27 @@ function input(week: string) {
 
 describe('SchedulingService', () => {
   const staffId = '9e55c455-879c-4ea8-8365-433e0e2cf4a3';
-  function setup(mockGetWeek = true) {
+  function setup() {
+    const staffMember = {
+      findMany: jest
+        .fn()
+        .mockResolvedValue([
+          { id: staffId, displayName: 'Anna', isActive: true },
+        ]),
+    };
     const tx = {
+      staffMember,
       $queryRaw: jest.fn(),
       scheduleWeek: {
         findFirst: jest
           .fn()
-          .mockResolvedValue({ id: 'week', updatedAt: new Date() }),
+          .mockResolvedValue({
+            id: 'week',
+            updatedAt: new Date(),
+            weekStartDate: new Date(`${currentWeek()}T00:00:00Z`),
+            shifts: [],
+            dayNotes: [],
+          }),
         create: jest.fn(),
         update: jest.fn(),
       },
@@ -59,38 +73,22 @@ describe('SchedulingService', () => {
       scheduleDayNote: { deleteMany: jest.fn(), createMany: jest.fn() },
     };
     const prisma = {
-      staffMember: {
-        findMany: jest
-          .fn()
-          .mockResolvedValue([
-            { id: staffId, displayName: 'Anna', isActive: true },
-          ]),
-      },
+      staffMember,
       $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) =>
         callback(tx),
       ),
     };
     const service = new SchedulingService(prisma as never);
-    if (mockGetWeek)
-      jest
-        .spyOn(service, 'getWeek')
-        .mockResolvedValue({
-          weekStartDate: currentWeek(),
-          source: 'SAVED',
-          copiedFromWeekStartDate: null,
-          editable: true,
-          days: [],
-        });
     return { service, prisma, tx };
   }
   it('refuses a non-Sunday week', async () => {
-    const { service } = setup(false);
+    const { service } = setup();
     await expect(
       service.getWeek(addDays(currentWeek(), 1)),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
   it('refuses an impossible calendar date', async () => {
-    const { service } = setup(false);
+    const { service } = setup();
     await expect(service.getWeek('2026-02-30')).rejects.toBeInstanceOf(
       BadRequestException,
     );
@@ -118,7 +116,7 @@ describe('SchedulingService', () => {
     [
       'a person who is no longer active',
       [{ id: staffId, displayName: 'Anna', isActive: false }],
-      'Anna is no longer active. Set their days from today on to Off, then save again.',
+      'Anna is no longer active. Set their days after today to Off, then save again.',
     ],
     [
       'an unknown person',
@@ -126,13 +124,13 @@ describe('SchedulingService', () => {
       'Someone in this week is no longer active. Set their days from today on to Off, then save again.',
     ],
   ])('refuses %s and says what to do', async (_, staff, message) => {
-    const { service, prisma } = setup();
+    const { service, prisma, tx } = setup();
     prisma.staffMember.findMany.mockResolvedValue(staff);
     const week = addDays(currentWeek(), 7);
     await expect(
       service.saveWeek(week, input(week), 'admin'),
     ).rejects.toMatchObject({ status: 400, message });
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.scheduleShift.deleteMany).not.toHaveBeenCalled();
   });
   it('says what to do when two people save the same new week at once', async () => {
     const { service, prisma } = setup();

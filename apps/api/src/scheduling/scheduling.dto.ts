@@ -23,10 +23,19 @@ class ScheduleDayDto {
   @Type(() => ScheduleShiftDto)
   shifts!: ScheduleShiftDto[];
 }
+class RemovedShiftDto {
+  @IsString() date!: string;
+  @IsUUID('4') staffMemberId!: string;
+}
 export class SaveScheduleWeekDto {
   @IsOptional() @IsString() version?: string | null;
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => ScheduleDayDto)
   days!: ScheduleDayDto[];
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => RemovedShiftDto)
+  removedShifts?: RemovedShiftDto[];
 }

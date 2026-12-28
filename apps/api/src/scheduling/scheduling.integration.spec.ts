@@ -135,11 +135,23 @@ describeWithDatabase('Saving the schedule of a week', () => {
       await setActive(ben, false);
     });
 
-    it('shows their shifts before today and does not offer them again', async () => {
+    /** What the page shows, and so what a page opened now sends back. */
+    const asShown: Record<string, Shift[]> = {
+      [SUNDAY]: [
+        [anna, 420, 900],
+        [ben, 480, 960],
+      ],
+      [TUESDAY]: [[ben, 480, 960]],
+      [WEDNESDAY]: [[ben, 480, 960]],
+      [THURSDAY]: [[anna, 600, 900]],
+    };
+
+    it('shows their shifts up to today and does not offer them again', async () => {
       expect(await shown()).toEqual([
         '3 Anna',
         '3 Ben (inactive)',
         '5 Ben (inactive)',
+        '6 Ben (inactive)',
         '7 Anna',
       ]);
       const { days } = await service.getWeek(WEEK);
@@ -149,24 +161,18 @@ describeWithDatabase('Saving the schedule of a week', () => {
     });
 
     it('saves the week as the page shows it', async () => {
-      await save({
-        [SUNDAY]: [
-          [anna, 420, 900],
-          [ben, 480, 960],
-        ],
-        [TUESDAY]: [[ben, 480, 960]],
-        [THURSDAY]: [[anna, 600, 900]],
-      });
+      await save(asShown);
 
       expect(await stored()).toEqual([
         '3 Anna 420-900',
         '3 Ben 480-960',
         '5 Ben 480-960',
+        '6 Ben 480-960',
         '7 Anna 600-900',
       ]);
     });
 
-    it('keeps the past shifts that an older page does not send', async () => {
+    it('keeps the worked shifts that an older page does not send', async () => {
       const saved = await save({
         [SUNDAY]: [[anna, 420, 900]],
         [TUESDAY]: [[anna, 420, 900]],
@@ -178,11 +184,38 @@ describeWithDatabase('Saving the schedule of a week', () => {
         '3 Ben 480-960',
         '5 Anna 420-900',
         '5 Ben 480-960',
+        '6 Ben 480-960',
         '7 Anna 600-900',
       ]);
       expect(saved.days[2]?.shifts.map(({ displayName }) => displayName)).toEqual(
         ['Anna', 'Ben'],
       );
+    });
+
+    it('removes only the worked shifts that the page took out', async () => {
+      const { version } = await service.getWeek(WEEK);
+      const removed = [SUNDAY, WEDNESDAY];
+      const days = Object.fromEntries(
+        Object.entries(asShown).map(([date, shifts]) => [
+          date,
+          removed.includes(date) ? shifts.filter(([id]) => id !== ben) : shifts,
+        ]),
+      );
+      await service.saveWeek(
+        WEEK,
+        {
+          ...week(days),
+          version,
+          removedShifts: removed.map((date) => ({ date, staffMemberId: ben })),
+        },
+        adminId,
+      );
+
+      expect(await stored()).toEqual([
+        '3 Anna 420-900',
+        '5 Ben 480-960',
+        '7 Anna 600-900',
+      ]);
     });
 
     it('still removes the past shift of someone who works here', async () => {
@@ -192,19 +225,31 @@ describeWithDatabase('Saving the schedule of a week', () => {
         '3 Ben 480-960',
         '4 Anna 420-900',
         '5 Ben 480-960',
+        '6 Ben 480-960',
       ]);
     });
 
-    it('refuses them from today on and changes nothing', async () => {
+    it('refuses them after today and changes nothing', async () => {
       const before = await stored();
       await expect(
-        save({ [SUNDAY]: [], [WEDNESDAY]: [[ben, 480, 960]] }),
+        save({ ...asShown, [THURSDAY]: [[ben, 480, 960]] }),
       ).rejects.toMatchObject({
+        status: 400,
+        message:
+          'Ben is no longer active. Set their days after today to Off, then save again.',
+      });
+      expect(await stored()).toEqual(before);
+    });
+
+    it('refuses a new shift for today', async () => {
+      await prisma.scheduleShift.deleteMany({
+        where: { staffMemberId: ben, shiftDate: new Date(WEDNESDAY) },
+      });
+      await expect(save(asShown)).rejects.toMatchObject({
         status: 400,
         message:
           'Ben is no longer active. Set their days from today on to Off, then save again.',
       });
-      expect(await stored()).toEqual(before);
     });
 
     it('leaves them out of the next week, which repeats this one', async () => {
@@ -218,7 +263,7 @@ describeWithDatabase('Saving the schedule of a week', () => {
       response: {
         reason: 'SCHEDULE_WEEK_CHANGED',
         message:
-          'Someone saved this week after you opened it. Load the newest week, then make your changes again.',
+          'This week was saved again after you opened it. Load the saved schedule, then make your changes again.',
       },
     };
     const saveOn = (
@@ -248,23 +293,87 @@ describeWithDatabase('Saving the schedule of a week', () => {
       expect(await stored()).toEqual(['7 Anna 480-960']);
     });
 
-    it.each([
-      ['a saved week', true],
-      ['a week that is not saved yet', false],
-    ])('lets one of two saves at the same moment win: %s', async (_, saved) => {
-      if (saved) await save({ [THURSDAY]: [[anna, 420, 900]] });
-      const { version } = await service.getWeek(WEEK);
+    /** Until this many saves wait for a lock on a week. */
+    const untilWaiting = async (count: number) => {
+      for (let tries = 0; tries < 300; tries += 1) {
+        const waiting = await prisma.$queryRaw<unknown[]>`
+          SELECT pid FROM pg_stat_activity
+          WHERE datname = current_database()
+            AND wait_event_type = 'Lock'
+            AND query ILIKE '%schedule_weeks%'
+        `;
+        if (waiting.length === count) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error(`There were never ${count} saves waiting`);
+    };
+    const saveBothAtOnce = (version: string | null | undefined) => {
       jest.setSystemTime(NOW.getTime() + 60_000);
-
-      const results = await Promise.allSettled([
+      return Promise.allSettled([
         saveOn(version, { [THURSDAY]: [[anna, 480, 960]] }),
         saveOn(version, { [THURSDAY]: [[ben, 600, 900]] }),
       ]);
-
+    };
+    const expectOneWinner = async (
+      results: PromiseSettledResult<unknown>[],
+    ) => {
       const refused = results.filter((result) => result.status === 'rejected');
       expect(refused).toHaveLength(1);
       expect(refused[0]).toMatchObject({ reason: changed });
       expect(await stored()).toHaveLength(1);
+    };
+
+    it('lets one of two saves win that wait for the same week', async () => {
+      await save({ [THURSDAY]: [[anna, 420, 900]] });
+      const { version } = await service.getWeek(WEEK);
+
+      // Someone else holds the week, so both saves are under way before either
+      // of them can finish.
+      const results = await prisma.$transaction(async (holder) => {
+        await holder.$queryRaw`
+          SELECT id FROM schedule_weeks
+          WHERE week_start_date = ${WEEK}::date
+          FOR UPDATE
+        `;
+        const saves = saveBothAtOnce(version);
+        await untilWaiting(2);
+        return { saves };
+      });
+      await expectOneWinner(await results.saves);
+    });
+
+    it('lets one of two first saves of a week win', async () => {
+      await expectOneWinner(await saveBothAtOnce(null));
+    });
+
+    it('answers with its own version when another save follows at once', async () => {
+      const first = await saveOn(null, { [THURSDAY]: [[anna, 480, 960]] });
+      // The other save comes right after this one is stored.
+      const followed = new SchedulingService(
+        new Proxy(prisma, {
+          get: (target, key) =>
+            key === '$transaction'
+              ? async (work: never) => {
+                  const answer = await target.$transaction(work);
+                  jest.setSystemTime(NOW.getTime() + 120_000);
+                  await saveOn(undefined, { [THURSDAY]: [[ben, 600, 900]] });
+                  return answer;
+                }
+              : Reflect.get(target, key, target),
+        }),
+      );
+      jest.setSystemTime(NOW.getTime() + 60_000);
+      const mine = await followed.saveWeek(
+        WEEK,
+        { ...week({ [THURSDAY]: [[anna, 540, 960]] }), version: first.version },
+        adminId,
+      );
+
+      expect(mine.days[4]?.shifts).toMatchObject([{ displayName: 'Anna' }]);
+      await expect(
+        saveOn(mine.version, { [THURSDAY]: [[anna, 600, 960]] }),
+      ).rejects.toMatchObject(changed);
+      expect(await stored()).toEqual(['7 Ben 600-900']);
     });
 
     it('saves again on the version that the last save gave', async () => {

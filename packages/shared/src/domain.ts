@@ -389,7 +389,7 @@ export interface UpdateStaffCustomFieldDefinitionInput {
 export interface ScheduleShiftView {
   staffMemberId: string;
   displayName: string;
-  /** False for someone who has left. Their past shifts stay as they are. */
+  /** False for someone who has left. Their shifts up to today stay. */
   isActive?: boolean;
   startMinute: number;
   endMinute: number;
@@ -423,6 +423,11 @@ export interface SaveScheduleWeekInput {
     eventNote: string | null;
     shifts: Array<{ staffMemberId: string; startMinute: number; endMinute: number }>;
   }>;
+  /**
+   * Shifts that were on the page and were taken out there. Without this, a
+   * worked shift of someone who is inactive now stays.
+   */
+  removedShifts?: Array<{ date: string; staffMemberId: string }>;
 }
 
 export enum JournalSuggestionKind {
