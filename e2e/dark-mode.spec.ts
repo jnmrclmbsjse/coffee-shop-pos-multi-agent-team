@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openBusinessDayDirect, seedStockCount } from './fixtures/business-day';
 import {
+  closeOpenBusinessDays,
   resetInventoryOperations,
   seedInventoryItems,
 } from './fixtures/inventory-operations';
@@ -318,6 +319,52 @@ test('DayWithProblems_CanBeRead, dark', async ({ page }) => {
   await expect(alerts).toContainText('40 short');
   await expect(alerts).toContainText('₱10.00 short');
   await expectReadable(page, 'dark', 'Dashboard with alerts');
+});
+
+test('CheckAgain_WithNoOpenDayOrNoNetwork_CanBeRead, dark', async ({
+  page,
+}) => {
+  closeOpenBusinessDays();
+  resetInventoryOperations();
+  seedStockCount({
+    businessDate: shopToday(),
+    phase: 'CLOSE',
+    submittedBy: { id: opener.id, displayName: `QA Theme Opener ${RUN}` },
+    lines: [],
+  });
+  const api = (url: URL) => url.origin === API && url.pathname !== '/auth/me';
+  const again = page.getByRole('button', { name: 'Check again' });
+  await rememberTheme(page, 'dark');
+
+  for (const [signIn, deliveries, list] of [
+    [signInAsStaff, '/pos/movements', '/pos/restock'],
+    [signInAsAdmin, '/deliveries', '/buy-list'],
+  ] as const) {
+    await signIn(page);
+    await page.goto(deliveries);
+    await again.click();
+    const checked = page.getByText(/^Checked at /);
+    await expect(checked).toBeVisible();
+    await expect(checked, deliveries).toHaveCSS('font-weight', '400');
+    await expectReadable(page, 'dark', `${deliveries}, checked again`);
+    await page.route(api, (route) => route.abort());
+    await again.click();
+    await expect(page.getByText(/may be (out of date|old)/)).toBeVisible();
+    await expectReadable(page, 'dark', `${deliveries}, not checked`);
+    await page.unroute(api);
+
+    await page.goto(list);
+    await page.waitForLoadState('networkidle');
+    await page.route(api, (route) => route.abort());
+    await page.evaluate(() => {
+      const later = Date.now() + 120_000;
+      Date.now = () => later;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(page.getByText(/may be out of date/)).toBeVisible();
+    await expectReadable(page, 'dark', `${list}, not loaded again`);
+    await page.unroute(api);
+  }
 });
 
 test('EmptyTickBox_InDarkMode_LooksReadyToUse', async ({ page }) => {

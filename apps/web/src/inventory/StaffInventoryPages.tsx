@@ -2455,7 +2455,11 @@ export function StockMovementsPage() {
             )}
             {listIsOld && <ListIsOld />}
             <NoOpenDay>
-              {checkedAt !== null && <p>Checked at {readTime(checkedAt)}.</p>}
+              {checkedAt !== null && (
+                <p className="staff-inventory-checked">
+                  Checked at {readTime(checkedAt)}.
+                </p>
+              )}
               <Button busy={checking} onClick={() => void checkAgain()}>
                 Check again
               </Button>

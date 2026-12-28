@@ -2911,6 +2911,12 @@ textarea {
   font-weight: 700;
 }
 
+.staff-inventory-blocking .staff-inventory-checked {
+  color: var(--ink-soft);
+  font-size: 16px;
+  font-weight: 400;
+}
+
 .staff-inventory-loading {
   display: grid;
   gap: var(--space-3);
