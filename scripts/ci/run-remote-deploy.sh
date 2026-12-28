@@ -98,7 +98,7 @@ if [[ "$status" != "Success" ]] || ! grep -qx 'remote_deployment=passed' <<<"$ou
     none)
       echo "ERROR: The shop is down now: neither the new version nor the one before it starts. Go back to the last good version now: infra/DEPLOYMENT.md §7." >&2
       ;;
-    *) echo "The new version did not start. Version ${running} is running again, with its own website." >&2 ;;
+    *) echo "The new version did not start. Version ${running} is running again, with its own website and the settings and secrets from before this deploy." >&2 ;;
   esac
   echo "The full output is in the newest file in /opt/coffee-shop-pos/logs on the server." >&2
   exit 1

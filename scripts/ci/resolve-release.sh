@@ -24,9 +24,11 @@ fi
 
 # ci_runs <query> <jq filter>: asks GitHub up to three times.
 ci_runs() {
-  local try
+  local try answer
   for try in 1 2 3; do
-    if gh api "repos/${GITHUB_REPOSITORY:?}/actions/workflows/ci.yml/runs?$1&event=push&branch=${GITHUB_REF_NAME:?}" --jq "$2"; then
+    # A failed call can print an error text, which must not mix with the next answer.
+    if answer="$(gh api "repos/${GITHUB_REPOSITORY:?}/actions/workflows/ci.yml/runs?$1&event=push&branch=${GITHUB_REF_NAME:?}" --jq "$2")"; then
+      printf '%s\n' "$answer"
       return 0
     fi
     ((try == 3)) || sleep "$RETRY_SECONDS"

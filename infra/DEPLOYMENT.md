@@ -523,10 +523,14 @@ What to do next depends on that step:
 - **`migrate`:** follow "After a failed migration" below first. Without it, every
   later deploy stops at the same step, also one that goes back.
 - **`start-api`:** look at `running_version=` in the log.
-  - A version: that one runs again, with its own website. Check the site and a
-    sign-in. There is no hurry: fix the problem and deploy again.
+  - A version: that one runs again, with its own website and the settings and
+    secrets from before this deploy. Check the site and a sign-in, then fix the
+    problem and deploy again. A secret that you were replacing is not replaced
+    yet.
   - `none`: **the shop is down now.** Go back to the last good version at once,
     as described below.
+  - No such line: the run could not tell. Check the site and a sign-in yourself.
+    If they fail, do the same as for `none`.
 - **A later step:** go back to the last good version.
 
 **After a failed migration (owner only).** Prisma remembers the failure and

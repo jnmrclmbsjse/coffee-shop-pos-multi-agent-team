@@ -21,7 +21,7 @@ cat > "$sandbox/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "gh $*" >> "$CALLS"
 answer="$(sed -n "$(wc -l < "$CALLS" | tr -d ' ')p" "$ANSWERS")"
-[[ "$answer" != "down" ]] || exit 1
+[[ "$answer" != "down" ]] || { echo '{"message":"Server Error"}'; exit 1; }
 printf '%s' "$answer" | jq -r "${@: -1}"
 STUB
 chmod +x "$sandbox/bin/gh"
