@@ -191,3 +191,28 @@ test('a new stock item is stored once when it is saved again in place', async ({
   await expect(page).toHaveURL(/\/inventory$/);
   expect(countStoredItems(name)).toBe(1);
 });
+
+test('an employment type that was stored first keeps its date, and the window says so', async ({ page }) => {
+  await page.goto('/staff');
+  await page.getByLabel(/Search/).fill(person.displayName);
+  await page.getByRole('row').filter({ hasText: person.displayName }).getByRole('button').last().click();
+  await page.getByRole('menuitem', { name: 'Employment details' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Employment type', { exact: true }).selectOption('TRAINEE');
+  await dialog.getByLabel('Type change date').fill('2026-06-01');
+  await loseNextReply(page, 'PUT', '/staff/*/employment');
+  const save = dialog.getByRole('button', { name: 'Save employment details' });
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('could not confirm');
+
+  await dialog.getByLabel('Type change date').fill('2026-06-15');
+  await save.click();
+  const stays = dialog.getByText(
+    'The employment details are saved. The change to Trainee was already saved with the date 1 Jun 2026. That date stays.',
+  );
+  await expect(stays).toBeInViewport();
+  await expect(dialog.getByText(/^1 Jun 2026 · Trainee/)).toBeAttached();
+  await expect(dialog.getByText(/^15 Jun 2026/)).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await expect(page.getByText(`${person.displayName}'s employment details were saved.`)).toBeVisible();
+});

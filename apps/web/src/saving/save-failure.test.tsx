@@ -321,7 +321,7 @@ describe('a save that may be stored', () => {
     );
     await pass(0);
   }
-  const AGAIN = /Save again.*: nothing is saved twice\./;
+  const AGAIN = /(Save|Tap Add rate) again.*: nothing is saved twice\./;
 
   it.each([
     ['TheSchedule', 'that this week was saved.', async () => {

@@ -32,6 +32,11 @@ function activeValue(filter: ActiveFilter): boolean | undefined {
   return filter === 'all' ? undefined : filter === 'true';
 }
 
+function rateNotConfirmed(startDates: string[]): string {
+  if (startDates.length === 0) return '';
+  return `The rate from ${startDates.map(formatDate).join(' or ')} is not confirmed. Open Employment details to check it.`;
+}
+
 export function StaffPage() {
   const [members, setMembers] = useState<StaffMember[]>([]);
   const [search, setSearch] = useState('');
@@ -44,6 +49,7 @@ export function StaffPage() {
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
+  const [warning, setWarning] = useState('');
   const [openWindow, setOpenWindow] = useState<OpenWindow | null>(null);
   const [updatingId, setUpdatingId] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
@@ -92,6 +98,7 @@ export function StaffPage() {
 
   function open(next: OpenWindow) {
     setNotice('');
+    setWarning('');
     setOpenWindow(next);
   }
 
@@ -187,6 +194,7 @@ export function StaffPage() {
       />
 
       {notice && <Notice tone="success" title={notice} />}
+      {warning && <Notice tone="warning" title={warning} />}
       {pageError && <Notice tone="danger" title={pageError} />}
 
       <FilterBar
@@ -380,12 +388,16 @@ export function StaffPage() {
       {openWindow?.kind === 'employment' && (
         <EmploymentDetailsDialog
           member={openWindow.member}
-          onClose={close}
-          onSaved={() =>
-            reportSaved(
-              `${openWindow.member.displayName}'s employment details were saved.`,
-            )
-          }
+          onClose={(ratesInDoubt) => {
+            close();
+            setWarning(rateNotConfirmed(ratesInDoubt));
+          }}
+          onSaved={(ratesInDoubt) => {
+            const saved = `${openWindow.member.displayName}'s employment details were saved.`;
+            const warning = rateNotConfirmed(ratesInDoubt);
+            reportSaved(warning ? '' : saved);
+            setWarning(warning && `${saved} ${warning}`);
+          }}
         />
       )}
       {openWindow?.kind === 'fields' && <CustomFieldsDialog onClose={close} />}

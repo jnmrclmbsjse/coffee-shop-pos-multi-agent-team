@@ -257,7 +257,7 @@ describe('EmploymentDetailsDialog', () => {
         id: 'change-1',
         employmentType: EmploymentType.TRAINEE,
         effectiveDate: '2026-10-05',
-        changedAt: '2026-10-05T00:00:00.000Z',
+        createdAt: '2026-10-05T00:00:00.000Z',
         changedBy: { id: 'admin', username: 'admin', displayName: 'Ana' },
       };
       api.save.mockResolvedValueOnce({
@@ -282,6 +282,39 @@ describe('EmploymentDetailsDialog', () => {
         [EmploymentType.TRAINEE, true],
         [EmploymentType.REGULAR, true],
       ]);
+    });
+
+    it.each([
+      ['AnEarlierDate', '2026-10-05', 'The employment details are saved. The change to Trainee was already saved with the date 5 Oct 2026. That date stays.'],
+      ['TheDateThatWasSent', '2026-10-12', null],
+    ])('EmploymentType_StoredWithoutAnAnswerWith%s_ShowsTheStoredDate', async (_name, storedDate, text) => {
+      api.save.mockRejectedValueOnce(lost).mockResolvedValueOnce({
+        ...details,
+        employmentType: EmploymentType.TRAINEE,
+        typeHistory: [
+          {
+            id: 'change-1',
+            employmentType: EmploymentType.TRAINEE,
+            effectiveDate: storedDate,
+            createdAt: '2026-10-05T00:00:00.000Z',
+            changedBy: { username: 'admin', displayName: 'Ana' },
+          },
+        ],
+      });
+      const onSaved = await openAndChooseTrainee();
+      await press('Save employment details');
+      await screen.findByRole('alert');
+      fireEvent.change(screen.getByLabelText('Type change date'), {
+        target: { value: '2026-10-12' },
+      });
+      await press('Save employment details');
+      if (text) {
+        expect(await screen.findByText(text)).toBeInTheDocument();
+        expect(screen.getByText(/5 Oct 2026 · Trainee/)).toBeInTheDocument();
+        expect(onSaved).not.toHaveBeenCalled();
+        await userEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+      }
+      await waitFor(() => expect(onSaved).toHaveBeenCalledExactlyOnceWith([]));
     });
 
     it('EmploymentType_SetBackAfterNoAnswer_IsSentAsAChange', async () => {
@@ -327,7 +360,7 @@ describe('EmploymentDetailsDialog', () => {
     const march = rate('2026-03-01', 2_000);
     const april = rate('2026-04-01', 2_500);
     const NOT_CONFIRMED =
-      'We could not confirm that the rate from 1 Mar 2026 was saved.';
+      'We could not confirm that the rate from 1 Mar 2026 was saved. Tap Add rate again with the same start date: nothing is saved twice.';
     const form = () =>
       within(document.querySelector<HTMLElement>('.employment-rate-form')!);
     const setDate = (value: string) =>
@@ -339,9 +372,11 @@ describe('EmploymentDetailsDialog', () => {
     };
     const table = () => screen.queryByRole('table', { name: 'Personal commission rates' });
 
+    const onClose = vi.fn();
+    const onSaved = vi.fn();
     async function loseMarch() {
       render(
-        <EmploymentDetailsDialog member={member} onClose={vi.fn()} onSaved={vi.fn()} />,
+        <EmploymentDetailsDialog member={member} onClose={onClose} onSaved={onSaved} />,
       );
       await screen.findByDisplayValue('•••• 7890');
       api.saveRate.mockRejectedValueOnce(lost);
@@ -349,6 +384,68 @@ describe('EmploymentDetailsDialog', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
       expect(api.rates).toHaveBeenCalledTimes(1);
     }
+
+    it('CurrentRate_WhileARateIsInDoubt_IsTheLastConfirmedOne', async () => {
+      api.rates.mockResolvedValueOnce([march]);
+      const { unmount } = render(
+        <EmploymentDetailsDialog member={member} onClose={onClose} onSaved={onSaved} />,
+      );
+      await screen.findByText(/^Current rate: ₱20 per ₱1,000\./);
+      api.saveRate.mockRejectedValueOnce(lost);
+      await add('2026-04-01', '25');
+      expect(await screen.findByText(/^Last confirmed rate: ₱20 per ₱1,000\./)).toBeVisible();
+      expect(screen.queryByText(/Current rate/)).toBeNull();
+      unmount();
+      api.rates.mockClear();
+
+      await loseMarch();
+      expect(screen.getByText(/^Last confirmed rate: No personal rate\./)).toBeVisible();
+      api.saveRate.mockResolvedValueOnce(march);
+      await press('Add rate');
+      expect(await screen.findByText(/^Current rate: ₱20 per ₱1,000\./)).toBeVisible();
+    });
+
+    it('Message_AndItsButton_ComeIntoViewTogether', async () => {
+      const scrolled = vi.fn();
+      Element.prototype.scrollIntoView = function (this: Element) {
+        scrolled(this.textContent);
+      };
+      try {
+        await loseMarch();
+        expect(scrolled).toHaveBeenLastCalledWith(
+          expect.stringMatching(/We could not confirm that the rate.*Add rate$/),
+        );
+        api.saveRate.mockResolvedValueOnce(april);
+        api.rates.mockRejectedValueOnce(lost);
+        await add('2026-04-01', '25');
+        await screen.findByRole('button', { name: 'Try again' });
+        expect(scrolled).toHaveBeenLastCalledWith(
+          expect.stringMatching(/The rates could not be loaded\.Try again.*Add rate$/),
+        );
+      } finally {
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    });
+
+    it.each([
+      ['Cancel', onClose],
+      ['Save employment details', onSaved],
+    ])('Rate_InDoubtWhenTheWindowClosesWith%s_IsPassedOn', async (button, handler) => {
+      await loseMarch();
+      await press(button);
+      await waitFor(() => expect(handler).toHaveBeenCalledExactlyOnceWith(['2026-03-01']));
+    });
+
+    it('Rate_StillOnItsWayWhenTheWindowCloses_IsPassedOn', async () => {
+      render(
+        <EmploymentDetailsDialog member={member} onClose={onClose} onSaved={onSaved} />,
+      );
+      await screen.findByDisplayValue('•••• 7890');
+      api.saveRate.mockReturnValueOnce(new Promise(() => undefined));
+      await add('2026-03-01', '20');
+      await press('Cancel');
+      expect(onClose).toHaveBeenCalledExactlyOnceWith(['2026-03-01']);
+    });
 
     it('Rate_OnAnotherDateAfterwards_ReadsTheListOfTheServer', async () => {
       await loseMarch();
