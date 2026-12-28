@@ -1488,6 +1488,25 @@ describeWithDatabase('Cups are counted first, against Postgres', () => {
       expect(await closingCounts()).toHaveLength(3);
     });
 
+    it('is right again when staff do what Close Day says about a late delivery', async () => {
+      const { day } = await reopenedDay();
+      await countAgainAt(at(0, '12:50'), cups(38, 60));
+      await moveAt(at(0, '12:55'), 50);
+      // It counts as before the new count, so the figures of now are wrong.
+      expect(await cupFigures(day)).toMatchObject({
+        expectedQty: 148,
+        varianceQty: -50,
+      });
+      await closeDay(day, at(0, '13:00'));
+      await reopenDay(day, at(0, '13:10'));
+      await countAgainAt(at(0, '13:20'), cups(38, 110));
+      expect(await cupFigures(day)).toMatchObject({
+        expectedQty: 148,
+        varianceQty: 0,
+      });
+      await expect(alertOf(day)).resolves.toEqual({ open: [], explained: [] });
+    });
+
     it('saves one of two new counts that arrive together, and tells the other till', async () => {
       await reopenedDay();
       const [one, two] = [
