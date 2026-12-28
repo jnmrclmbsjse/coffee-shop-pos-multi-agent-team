@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import type { StockLevel } from '@coffee-shop/shared';
 import { LevelDrawing } from './LevelDrawing';
 import type { LevelView } from './LevelViewSwitch';
@@ -7,9 +6,6 @@ import {
   STOCK_LEVEL_NAMES,
   STOCK_LEVELS,
 } from './stock-levels';
-
-/** Rows get another height with the view. A tap aimed before that is dropped. */
-const SETTLE_MS = 400;
 
 const HALVES = [STOCK_LEVELS.slice(0, 4), STOCK_LEVELS.slice(4)];
 
@@ -45,14 +41,6 @@ export function LevelChoice({
   disabled?: boolean;
   onChange: (level: StockLevel) => void;
 }) {
-  const shownView = useRef(view);
-  const changedAt = useRef(-Infinity);
-  useEffect(() => {
-    if (shownView.current === view) return;
-    shownView.current = view;
-    changedAt.current = Date.now();
-  }, [view]);
-
   return (
     <div className={`level-choice level-choice--${view}`}>
       {HALVES.map((levels) => (
@@ -68,9 +56,7 @@ export function LevelChoice({
                   value={level}
                   checked={value === level}
                   disabled={disabled}
-                  onChange={() => {
-                    if (Date.now() - changedAt.current >= SETTLE_MS) onChange(level);
-                  }}
+                  onChange={() => onChange(level)}
                 />
                 <label htmlFor={id}>
                   {view !== 'words' && <LevelDrawing level={level} />}

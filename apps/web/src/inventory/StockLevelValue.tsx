@@ -36,7 +36,7 @@ export function LevelTargets({ targets }: { targets: ParLevel[] }) {
     ({ dayType, parLevel }) =>
       parLevel !== null && (
         <span className="level-target" key={dayType}>
-          {dayType === DayType.NORMAL ? 'Normal day' : 'Peak day'}{' '}
+          {dayType === DayType.NORMAL ? 'Target, normal day' : 'Target, peak day'}{' '}
           <StockLevelValue level={parLevel} />
         </span>
       ),

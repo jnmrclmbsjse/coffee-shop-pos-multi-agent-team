@@ -498,6 +498,10 @@ test('"Next" and "Go back" open the reasons below the steps, and a double tap ch
 
   const lists = page.locator('.cup-gap-reasons');
   const openList = page.locator('.staff-count-row:has(.cup-gap-reasons)');
+  // In every row: a second tap could also choose a level.
+  const chosen = page
+    .locator('.staff-count-groups')
+    .getByRole('radio', { checked: true });
   const afterQuickTaps = () => page.waitForTimeout(600);
   const left = page.locator('.staff-count-steps');
   await expect(lists).toHaveCount(0);
@@ -509,7 +513,7 @@ test('"Next" and "Go back" open the reasons below the steps, and a double tap ch
     .dblclick();
   await expect(lists).toHaveCount(1);
   await expect(page.locator(':focus')).toHaveAttribute('type', 'radio');
-  await expect(openList.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(chosen).toHaveCount(0);
   await expect
     .poll(() =>
       isBelowSteps('.staff-count-row:has(:focus) .staff-count-item-name'),
@@ -525,7 +529,7 @@ test('"Next" and "Go back" open the reasons below the steps, and a double tap ch
   // At once, and twice: one gap further, not two, and no reason chosen.
   await page.getByRole('button', { name: 'Next', exact: true }).dblclick();
   await expect(lists).toHaveCount(1);
-  await expect(openList.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(chosen).toHaveCount(0);
   await expect(left).toContainText(`${before - 1} reason`);
   const second = await openList.locator('.staff-count-item-name').innerText();
   expect(second).not.toBe(first);

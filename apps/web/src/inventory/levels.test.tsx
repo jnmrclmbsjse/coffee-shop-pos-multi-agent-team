@@ -86,7 +86,7 @@ describe('A level on an owner screen', () => {
         ]}
       />,
     );
-    expect(container).toHaveTextContent(/^Normal day Half$/);
+    expect(container).toHaveTextContent(/^Target, normal day Half$/);
     expect(container.querySelectorAll('svg')).toHaveLength(1);
   });
 });
@@ -116,17 +116,16 @@ function Count({ onSave }: { onSave?: (values: unknown) => void }) {
 
 const item = (name: string) => within(screen.getByRole('group', { name }));
 const viewChoice = (name: string) => screen.getByRole('radio', { name });
-const later = () => vi.setSystemTime(Date.now() + 1000);
+/** Where a finger lands: the radio itself is 1 px and takes no tap. */
+const tapTarget = (radio: HTMLElement) => (radio as HTMLInputElement).labels![0]!;
 
 describe('Choosing a level in words or pictures', () => {
   const user = userEvent.setup();
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['Date'] });
     window.localStorage.clear();
   });
   afterEach(() => {
-    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -167,7 +166,6 @@ describe('Choosing a level in words or pictures', () => {
     await user.click(viewChoice('Pictures'));
     expect(item('Syrup').getByRole('radio', { name: 'Half' })).toBeChecked();
 
-    later();
     await user.click(item('Milk').getByRole('radio', { name: 'Two-thirds' }));
     await user.click(viewChoice('Words'));
     expect(item('Milk').getByRole('radio', { name: 'Two-thirds' })).toBeChecked();
@@ -179,23 +177,29 @@ describe('Choosing a level in words or pictures', () => {
     });
   });
 
-  it('takes no answer from a tap that comes right after the view changed', async () => {
-    render(<Count />);
+  it('saves a level that is chosen directly after the switch', async () => {
+    const onSave = vi.fn();
+    render(<Count onSave={onSave} />);
     await user.click(viewChoice('Pictures'));
-    const half = item('Syrup').getByRole('radio', { name: 'Half' });
-    await user.click(half);
-    expect(half).not.toBeChecked();
+    await user.click(tapTarget(item('Syrup').getByRole('radio', { name: 'Half' })));
 
-    later();
-    await user.click(half);
-    expect(half).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onSave).toHaveBeenCalledWith({ Syrup: StockLevel.HALF });
   });
 
-  it('takes the first tap after the count opens', async () => {
+  it('follows another tab, on every row at once', () => {
     render(<Count />);
-    const half = item('Syrup').getByRole('radio', { name: 'Half' });
-    await user.click(half);
-    expect(half).toBeChecked();
+    const [syrup, milk] = ['Syrup', 'Milk'].map((name) =>
+      screen.getByRole('group', { name }),
+    );
+    window.localStorage.setItem('ucm.level-view.v1', 'pictures');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'ucm.level-view.v1' }));
+    });
+
+    expect(viewChoice('Pictures')).toBeChecked();
+    expect(syrup!.querySelectorAll('.level-drawing')).toHaveLength(8);
+    expect(milk!.querySelectorAll('.level-drawing')).toHaveLength(8);
   });
 
   it('remembers pictures in this browser', async () => {

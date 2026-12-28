@@ -116,6 +116,20 @@
   overflow-wrap: anywhere;
 }
 
+/* A line ends between two facts, so a drawing stays with its word. */
+.restock-fact {
+  display: inline-block;
+}
+
+/* Room for the drawings, also when the line wraps. */
+.restock-item-facts:has(.level-drawing) {
+  line-height: 30px;
+}
+
+.restock-item-facts .level-value .level-drawing {
+  margin-block: 0;
+}
+
 .restock-reason {
   font-size: 15px;
   line-height: 1.7;

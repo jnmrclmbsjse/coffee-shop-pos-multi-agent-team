@@ -236,7 +236,7 @@ function RestockItem({
         {facts.map((fact, index) => (
           <Fragment key={index}>
             {index > 0 && ' · '}
-            {fact}
+            <span className="restock-fact">{fact}</span>
           </Fragment>
         ))}
       </p>

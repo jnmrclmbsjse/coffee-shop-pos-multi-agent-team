@@ -28,8 +28,11 @@ const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
+  // The browser sends this when another tab changed the view.
+  window.addEventListener('storage', listener);
   return () => {
     listeners.delete(listener);
+    window.removeEventListener('storage', listener);
   };
 }
 

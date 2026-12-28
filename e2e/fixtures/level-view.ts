@@ -19,12 +19,9 @@ export async function expectPictures(page: Page): Promise<void> {
   ).toBeChecked();
 }
 
-/** Taps again when the first tap came too soon after the view changed. */
 export async function chooseLevel(row: Locator, name: string): Promise<void> {
   const radio = row.getByRole('radio', { name, exact: true });
   const id = await radio.getAttribute('id');
-  await expect(async () => {
-    await row.locator(`label[for="${id}"]`).click();
-    await expect(radio).toBeChecked({ timeout: 200 });
-  }).toPass({ timeout: 5_000 });
+  await row.locator(`label[for="${id}"]`).click();
+  await expect(radio).toBeChecked();
 }

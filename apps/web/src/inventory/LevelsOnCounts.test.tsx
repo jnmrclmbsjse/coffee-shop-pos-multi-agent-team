@@ -82,10 +82,8 @@ describe.each(['open', 'close'] as const)('Levels on the count sheet: %s', (phas
   beforeEach(() => {
     sent = null;
     window.localStorage.clear();
-    vi.useFakeTimers({ toFake: ['Date'] });
   });
   afterEach(() => {
-    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -134,7 +132,6 @@ describe.each(['open', 'close'] as const)('Levels on the count sheet: %s', (phas
   const openCarton = () =>
     within(screen.getByRole('group', { name: 'How full is the open carton? (Milk)' }));
   const drawings = () => document.querySelectorAll('.level-drawing');
-  const later = () => vi.setSystemTime(Date.now() + 1000);
 
   it('changes every level at once, keeps the answers and sends the same level', async () => {
     await show([syrup, milk, straws]);
@@ -145,7 +142,6 @@ describe.each(['open', 'close'] as const)('Levels on the count sheet: %s', (phas
     await user.click(radio('Pictures'));
     expect(drawings()).toHaveLength(16);
     expect(syrupLevel().getByRole('radio', { name: 'Half' })).toBeChecked();
-    later();
     await user.type(screen.getByLabelText(/^Quantity for Milk/), '9');
     await user.click(openCarton().getByRole('radio', { name: 'Low' }));
     await user.click(screen.getByRole('button', { name: /^Submit (open|clos)ing/ }));

@@ -611,8 +611,8 @@ describe('Restock', () => {
         'From the closing count of 30 Jul 2026, 8:05 PM. Sales, deliveries and refills after this count are not included.',
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText(/· Last counted Thu 30 Jul$/)).toBeInTheDocument();
-    expect(screen.getByText(/· Last counted Sat 25 Jul$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Last counted Thu 30 Jul$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Last counted Sat 25 Jul$/)).toBeInTheDocument();
   });
 
   it('puts the most urgent item of each list first', async () => {
