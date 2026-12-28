@@ -118,7 +118,7 @@ describe('Void order window', () => {
       await waitFor(() =>
         expect(onVoided).toHaveBeenCalledWith(
           correction,
-          'Order #3 marked void. Enter a new order for any correction.',
+          'Order #3 marked void. Return the online payment of ₱150.00 separately. Enter a new order for any correction.',
           0,
         ),
       );

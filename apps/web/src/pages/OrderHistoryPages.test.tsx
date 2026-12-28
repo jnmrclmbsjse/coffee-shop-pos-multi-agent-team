@@ -621,7 +621,7 @@ describe('Order History pages', () => {
     expect(screen.queryByRole('button', { name: 'Void order' })).not.toBeInTheDocument();
     expect(
       screen.getByText(
-        'Order #3 marked void. Hand back ₱130.00 in cash. Enter a new order for any correction.',
+        'Order #3 marked void. Hand back ₱130.00 in cash. Return the online payment of ₱120.00 separately. Enter a new order for any correction.',
       ),
     ).toBeInTheDocument();
     expect(

@@ -220,13 +220,41 @@ function PaymentBreakdown({ order }: { order: StaffOrderLedgerOrderWithVoid }) {
   );
 }
 
+/** What the customer gets back. Its sum is not on the order itself. */
+function HandBack({
+  cashCents,
+  onlineCents,
+}: {
+  cashCents: number;
+  onlineCents: number;
+}) {
+  if (cashCents <= 0 && onlineCents <= 0) return null;
+  return (
+    <div className="pos-note is-warning staff-order-hand-back">
+      {cashCents > 0 && (
+        <p>
+          <strong>Hand back {formatMoney(cashCents)} in cash.</strong>
+        </p>
+      )}
+      {onlineCents > 0 && (
+        <p>
+          Return the online payment of {formatMoney(onlineCents)} separately.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function StaffOrderCard({
   order,
+  handBackCents,
   isSettling = false,
   onSettleChange,
   onVoid,
 }: {
   order: StaffOrderLedgerOrderWithVoid;
+  /** The cash to give back, right after this page voided the order. */
+  handBackCents?: number;
   isSettling?: boolean;
   onSettleChange?: (order: StaffOrderLedgerOrderWithVoid) => void;
   onVoid?: (order: StaffOrderLedgerOrderWithVoid) => void;
@@ -285,6 +313,13 @@ export function StaffOrderCard({
             </div>
           </dl>
         </header>
+
+        {handBackCents !== undefined && (
+          <HandBack
+            cashCents={handBackCents}
+            onlineCents={order.onlinePortionCents ?? 0}
+          />
+        )}
 
         <PaymentBreakdown order={order} />
 
@@ -406,6 +441,8 @@ export function StaffOrderHistoryPage() {
   const [voidTarget, setVoidTarget] = useState<StaffOrderLedgerOrderWithVoid | null>(
     null,
   );
+  /** By order, for the voids of this visit. */
+  const [handBacks, setHandBacks] = useState<Record<string, number>>({});
   // A void removes the button that opened the window.
   const voidHeadingRef = useRef<HTMLElement | null>(null);
   const paramsKey = searchParams.toString();
@@ -547,9 +584,14 @@ export function StaffOrderHistoryPage() {
     }
   }
 
-  function showVoided(correction: Order, message: string) {
+  function showVoided(
+    correction: Order,
+    message: string,
+    handBackCents: number,
+  ) {
     if (voidTarget === null) return;
     const original = voidTarget;
+    setHandBacks((current) => ({ ...current, [original.id]: handBackCents }));
     setLedger((current) =>
       current
         ? {
@@ -742,6 +784,7 @@ export function StaffOrderHistoryPage() {
                 <StaffOrderCard
                   key={order.id}
                   order={order}
+                  handBackCents={handBacks[order.id]}
                   isSettling={settlingOrderId === order.id}
                   onSettleChange={(selectedOrder) => {
                     void confirmChangeHandover(selectedOrder);

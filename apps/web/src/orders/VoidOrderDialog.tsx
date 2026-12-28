@@ -153,11 +153,16 @@ export function VoidOrderDialog({
         voidReason: sent.voidReason,
       });
       unansweredVoids.delete(clientGeneratedId);
-      const { totalCents } = sent.handBack.cash;
+      const { cash, onlineCents } = sent.handBack;
+      const { totalCents } = cash;
       onVoided(
         correction,
         `${label} marked void. ${
           totalCents > 0 ? `Hand back ${formatMoney(totalCents)} in cash. ` : ''
+        }${
+          onlineCents > 0
+            ? `Return the online payment of ${formatMoney(onlineCents)} separately. `
+            : ''
         }Enter a new order for any correction.`,
         totalCents,
       );

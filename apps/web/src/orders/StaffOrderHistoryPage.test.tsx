@@ -846,6 +846,8 @@ describe('staff order history page', () => {
       expect(within(card).getByText('Void', { selector: '.ui-badge' }))
         .toBeInTheDocument();
       expect(card).toHaveTextContent('Void reason: Wrong drink');
+      // Beside the order, because the message is at the top of the page.
+      expect(card).toHaveTextContent('Hand back ₱150.00 in cash.');
       // The button that opened the window is gone, so focus stays on its order.
       expect(within(card).getByRole('heading')).toHaveFocus();
       expect(within(card).queryByRole('button', { name: 'Void order' }))
