@@ -12,6 +12,10 @@
 
 > **Amended 2026-12-28.** A selection ends when the person's PIN is replaced or
 > first set (ADR 0022).
+>
+> **Amended 2026-12-28.** A selection also ends when the person is switched off
+> (#407), so that no new order is attributed to them. A till that stays open
+> shows the old name until it asks the server again.
 
 ---
 
