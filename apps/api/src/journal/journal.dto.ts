@@ -3,6 +3,7 @@ import type {
   CreateJournalDepositInput,
   CreateJournalLedgerInput,
   CreateJournalWithdrawalInput,
+  JournalDepositRowInput,
   UpdateJournalDepositInput,
   UpdateJournalLedgerInput,
   UpdateJournalSuggestionRateInput,
@@ -24,6 +25,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { OptionalRequestId } from '../client-requests/request-id.decorator';
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DATABASE_INTEGER = 2_147_483_647;
@@ -99,9 +101,9 @@ export class UpdateJournalLedgerDto implements UpdateJournalLedgerInput {
   startingBalanceCents!: UpdateJournalLedgerInput['startingBalanceCents'];
 }
 
-export class CreateJournalDepositDto
+export class JournalDepositRowDto
   extends JournalNoteDto
-  implements CreateJournalDepositInput
+  implements JournalDepositRowInput
 {
   @DateField('businessDate')
   businessDate!: string;
@@ -112,7 +114,15 @@ export class CreateJournalDepositDto
   @Max(MAX_DATABASE_INTEGER, {
     message: `amountCents must not exceed ${MAX_DATABASE_INTEGER}`,
   })
-  amountCents!: CreateJournalDepositInput['amountCents'];
+  amountCents!: JournalDepositRowInput['amountCents'];
+}
+
+export class CreateJournalDepositDto
+  extends JournalDepositRowDto
+  implements CreateJournalDepositInput
+{
+  @OptionalRequestId()
+  clientGeneratedId?: string;
 }
 
 export class UpdateJournalDepositDto
@@ -135,6 +145,9 @@ export class CreateJournalWithdrawalDto
   extends JournalNoteDto
   implements CreateJournalWithdrawalInput
 {
+  @OptionalRequestId()
+  clientGeneratedId?: string;
+
   @DateField('withdrawnOn')
   withdrawnOn!: string;
 
@@ -196,6 +209,9 @@ export class UpdateJournalSuggestionRateDto
 export class BulkCreateJournalDepositsDto
   implements BulkCreateJournalDepositsInput
 {
+  @OptionalRequestId()
+  clientGeneratedId?: string;
+
   @IsDefined({ message: 'deposits is required' })
   @IsArray({ message: 'deposits must be a list of deposits' })
   @ArrayNotEmpty({ message: 'deposits must not be empty' })
@@ -203,6 +219,6 @@ export class BulkCreateJournalDepositsDto
     message: `deposits must not exceed ${MAX_BULK_DEPOSITS} days`,
   })
   @ValidateNested({ each: true })
-  @Type(() => CreateJournalDepositDto)
-  deposits!: CreateJournalDepositDto[];
+  @Type(() => JournalDepositRowDto)
+  deposits!: JournalDepositRowDto[];
 }

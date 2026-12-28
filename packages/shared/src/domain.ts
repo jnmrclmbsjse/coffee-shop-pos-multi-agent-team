@@ -177,6 +177,8 @@ export interface StaffCompensationEntryListQuery {
 }
 
 export interface CreateStaffCompensationEntryInput {
+  // One id per save. Sending the same id again returns the stored entry.
+  clientGeneratedId?: string;
   staffMemberId: string;
   workDate: string;
   salaryCents: MoneyCents;
@@ -237,6 +239,8 @@ export interface StaffCompensationAdjustmentListQuery {
 }
 
 export interface CreateStaffCompensationAdjustmentInput {
+  // One id per save. Sending the same id again returns the stored adjustment.
+  clientGeneratedId?: string;
   staffMemberId: string;
   kind: CompensationAdjustmentKind;
   effectiveDate: string;
@@ -493,10 +497,15 @@ export interface UpdateJournalLedgerInput {
   startingBalanceCents: MoneyCents;
 }
 
-export interface CreateJournalDepositInput {
+export interface JournalDepositRowInput {
   businessDate: string;
   amountCents: MoneyCents;
   note?: string | null;
+}
+
+export interface CreateJournalDepositInput extends JournalDepositRowInput {
+  // One id per save. Sending the same id again returns the stored deposit.
+  clientGeneratedId?: string;
 }
 
 export interface UpdateJournalDepositInput {
@@ -506,10 +515,14 @@ export interface UpdateJournalDepositInput {
 }
 
 export interface BulkCreateJournalDepositsInput {
-  deposits: CreateJournalDepositInput[];
+  // One id for the whole batch, not one per deposit.
+  clientGeneratedId?: string;
+  deposits: JournalDepositRowInput[];
 }
 
 export interface CreateJournalWithdrawalInput {
+  // One id per save. Sending the same id again returns the stored withdrawal.
+  clientGeneratedId?: string;
   withdrawnOn: string;
   amountCents: MoneyCents;
   note?: string | null;
@@ -1052,6 +1065,8 @@ export interface LineItem {
 }
 
 export interface OrderLineInput {
+  // One id per tap, reused only when that tap is retried. Not the order's own id.
+  requestId?: string;
   productVariantId: string;
   quantity?: number;
   discountKind?: LineDiscountKind;
@@ -1065,6 +1080,11 @@ export interface CreateOrderInput extends OrderLineInput {
   deviceId: string;
   customerName?: string | null;
   serviceType?: ServiceType;
+}
+
+// Body of the one-step quantity changes. One id per tap, as for a new line.
+export interface OrderLineStepInput {
+  requestId?: string;
 }
 
 export interface UpdateOrderInput {
