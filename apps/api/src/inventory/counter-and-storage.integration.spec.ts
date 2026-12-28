@@ -919,6 +919,23 @@ describeWithDatabase('Counter and storage against Postgres', () => {
       expect((await cupFigures(second)).soldQty).toBe(2 - figures.soldQty);
     });
 
+    it('compares a corrected closing count with the time of the first count', async () => {
+      const day = await startDay(0);
+      await countAt(at(0, '01:00'), 'open', cups(20, 80));
+      await countAt(at(0, '13:00'), 'close', cups(20, 80));
+      const { id } = await prisma.stockCount.findFirstOrThrow({
+        where: { locationId, phase: 'CLOSE' },
+      });
+      await closeAt(day, at(0, '13:10'));
+      await reopen(day);
+      await saleAt(at(0, '13:40'), 1);
+      expect(await cupFigures(day)).toMatchObject({ soldQty: 0, varianceQty: 0 });
+
+      // So counting again after a sale looks like a missing cup.
+      await counts.submit(countInput('close', cups(19, undefined), id));
+      expect(await cupFigures(day)).toMatchObject({ soldQty: 0, varianceQty: -1 });
+    });
+
     it('keeps the hours of a day that was first closed the next morning', async () => {
       const first = await startDay(0);
       await countAt(at(0, '01:00'), 'open', cups(20, 80));
