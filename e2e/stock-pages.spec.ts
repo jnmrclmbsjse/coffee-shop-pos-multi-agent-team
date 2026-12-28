@@ -137,6 +137,8 @@ for (const [who, path, signIn] of [
   ['the owner', '/deliveries', signInAsOwner],
 ] as const) {
   test(`Deliveries_AtEachWidth_UsesTheRoom for ${who}`, async ({ page }) => {
+    // The page slides in when it opens, so its places would still move.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await signIn(page);
     await page.goto(path);
     await expect(itemField(page)).toBeEnabled();
@@ -317,6 +319,8 @@ test('RestockLink_WhenTapped_ShowsItsHeading', async ({ page }) => {
 });
 
 test('Restock_AtEachWidth_UsesTheRoom', async ({ page }) => {
+  // The page slides in when it opens, so its places would still move.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await signInAsStaff(page);
   await showLongRestock(page);
   await page.goto('/pos/restock');
