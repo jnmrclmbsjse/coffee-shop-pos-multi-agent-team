@@ -553,9 +553,9 @@ function EntryFields({
           >
             Back
           </Button>
-          <Button kind="primary" busy={saving} onClick={() => void save()}>
+          <LateButton kind="primary" busy={saving} onClick={() => void save()}>
             {saving ? 'Saving…' : 'Save correction'}
-          </Button>
+          </LateButton>
         </div>
       </section>
     );

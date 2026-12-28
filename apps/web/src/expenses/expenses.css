@@ -177,7 +177,7 @@
 .expense-review small {
   display: block;
   color: var(--focus);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 /* The owner's window */

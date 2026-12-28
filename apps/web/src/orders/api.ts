@@ -100,7 +100,10 @@ export function listBusinessDays(): Promise<BusinessDayList> {
   return request('/trading-day');
 }
 
-/** For a background check, which must not sign the person out of their work. */
+/**
+ * For a background check: an expired session does not take the person away from
+ * their work. A changed password or PIN still signs them out.
+ */
 export function refreshBusinessDays(): Promise<BusinessDayList> {
   return request('/trading-day', { handleUnauthorized: false });
 }
