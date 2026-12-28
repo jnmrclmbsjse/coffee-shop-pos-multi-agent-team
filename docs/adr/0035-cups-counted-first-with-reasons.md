@@ -164,8 +164,9 @@ count says nothing. So the number has to come after the count.
     before.
   - The gap is smaller, or the other way round: the alert is as strong, with the gap
     at the count beside it.
-  - The gap is gone: a quiet line says what the gap was, and that a later change
-    explains it.
+  - The gap is gone: a quiet line says what the gap was and what was changed later,
+    and asks the owner to check that change. It does not say that the change is
+    right. A quiet line alone puts no warning mark on the panel.
   This holds for opening and closing counts, and for days that were never opened
   again.
 - The alert names the change (`laterChange`) only when the records show it for
