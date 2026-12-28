@@ -6,7 +6,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type {
   CatalogCategorySummary,
   InventoryItemOption,
@@ -32,6 +32,7 @@ import { Loading, Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Switch, SwitchSetting } from '../ui/Switch';
+import { withArrivalNotice } from '../ui/use-arrival-notice';
 import { useLeaveWarning } from '../ui/use-leave-warning';
 import { PromotionBadge, StateBadge } from './components';
 import { formatCentsAsPesosInput, parsePesosToCents } from './money';
@@ -121,6 +122,8 @@ export function ProductEditorPage() {
   const { id } = useParams<{ id: string }>();
   const isEditing = Boolean(id);
   const navigate = useNavigate();
+  // The address carries the list's search, so the list opens as it was.
+  const listPath = `/catalog/products${useLocation().search}`;
   const [draft, setDraft] = useState<ProductDraft>(emptyDraft);
   // What the server holds, to tell when there is something to lose.
   const [saved, setSaved] = useState(draft);
@@ -205,7 +208,7 @@ export function ProductEditorPage() {
       nextErrors.categoryId = 'Choose a category.';
     }
     if (!name) {
-      nextErrors.name = 'Enter a product name after trimming spaces.';
+      nextErrors.name = 'Enter a product name.';
     }
     const packagingServings = Number(draft.packagingServings);
     if (
@@ -292,7 +295,11 @@ export function ProductEditorPage() {
       } else {
         await createProduct(input);
       }
-      navigate('/catalog/products', { replace: true });
+      // A new product may not match the search, so it shows in the whole list.
+      navigate(id ? listPath : '/catalog/products', {
+        replace: true,
+        state: withArrivalNotice(`${input.name} was saved.`),
+      });
     } catch (error) {
       const message =
         error instanceof CatalogApiError
@@ -460,10 +467,10 @@ export function ProductEditorPage() {
     <main className="ui-page">
       <PageHeader
         title={title}
-        help="Catalog state decides if the POS lists a product. Availability decides if it can be ordered today."
+        help="“On the menu” decides if the POS lists a product. Availability decides if it can be ordered today."
         actions={
           <div className="ui-actions">
-            <Link className={buttonClass()} to="/catalog/products">
+            <Link className={buttonClass()} to={listPath}>
               Cancel
             </Link>
             <Button
@@ -599,9 +606,8 @@ export function ProductEditorPage() {
 
               <div className="ui-settings">
                 <SwitchSetting
-                  title="Catalog state"
+                  title="On the menu"
                   help="Inactive products are hidden from the POS."
-                  label="Catalog active"
                   states={['Active', 'Inactive']}
                   checked={draft.active}
                   onChange={(active) => setDraft({ ...draft, active })}

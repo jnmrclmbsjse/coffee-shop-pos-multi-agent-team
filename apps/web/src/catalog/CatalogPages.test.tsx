@@ -1,4 +1,4 @@
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -254,6 +254,128 @@ describe('catalog management pages', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByDisplayValue('Large')).toBeInTheDocument();
+  });
+
+  describe('the way back from the product editor', () => {
+    const product = {
+      id: '9bbf25dd-dfe1-449a-b613-86662980f6b1',
+      sku: 'LATTE',
+      name: 'Spanish Latte',
+      categoryId: categories[0]!.id,
+      category: categories[0]!,
+      packagingServings: 1,
+      active: true,
+      available: true,
+      variants: [
+        {
+          id: 'size-regular',
+          name: 'Regular',
+          priceCents: 14500,
+          sortWeight: 10,
+          active: true,
+          cupInventoryItemId: null,
+          lidInventoryItemId: null,
+        },
+      ],
+    };
+
+    function Address() {
+      const { pathname, search } = useLocation();
+      return <output>{pathname + search}</output>;
+    }
+
+    function renderCatalog(path: string) {
+      fetchMock.mockImplementation(async (url) => {
+        const { pathname } = new URL(String(url));
+        if (pathname === '/catalog/categories') return response(200, categories);
+        if (pathname === '/catalog/products') return response(200, [product]);
+        if (pathname.startsWith('/catalog/products/')) return response(200, product);
+        return response(200, inventoryItems);
+      });
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <Address />
+          <Routes>
+            <Route path="/catalog/products" element={<ProductsPage />} />
+            <Route path="/catalog/products/new" element={<ProductEditorPage />} />
+            <Route
+              path="/catalog/products/:id/edit"
+              element={<ProductEditorPage />}
+            />
+          </Routes>
+        </MemoryRouter>,
+      );
+    }
+    const listRequests = () =>
+      fetchMock.mock.calls
+        .map(([url]) => new URL(String(url)))
+        .filter(({ pathname }) => pathname === '/catalog/products');
+
+    it('ProductSearch_WhenTyped_IsInTheAddress', async () => {
+      const user = userEvent.setup();
+      renderCatalog('/catalog/products');
+      await screen.findByText('Spanish Latte');
+      await user.type(screen.getByLabelText('Product name'), 'latte');
+      await user.selectOptions(
+        screen.getByLabelText('Category'),
+        categories[0]!.id,
+      );
+      await user.selectOptions(screen.getByLabelText('On the menu'), 'active');
+      expect(document.querySelector('output')).toHaveTextContent(
+        `/catalog/products?search=latte&category=${categories[0]!.id}&status=active`,
+      );
+    });
+
+    it.each(['Save product', 'Cancel'])(
+      'ProductSearch_AfterTheEditor_IsKept (%s)',
+      async (leave) => {
+        const user = userEvent.setup();
+        renderCatalog('/catalog/products?search=latte&status=active');
+        expect(await screen.findByDisplayValue('latte')).toBeInTheDocument();
+        await user.click(await screen.findByRole('link', { name: 'Edit' }));
+        await user.click((await screen.findAllByText(leave))[0]!);
+
+        expect(await screen.findByDisplayValue('latte')).toBeInTheDocument();
+        expect(screen.getByLabelText('On the menu')).toHaveValue('active');
+        expect(document.querySelector('output')).toHaveTextContent(
+          '/catalog/products?search=latte&status=active',
+        );
+        expect(listRequests().at(-1)!.search).toContain('search=latte');
+        expect(listRequests().at(-1)!.search).toContain('active=true');
+      },
+    );
+
+    it('ProductSave_WhenDone_SaysSoOnce', async () => {
+      const user = userEvent.setup();
+      renderCatalog(`/catalog/products/${product.id}/edit`);
+      await user.click((await screen.findAllByText('Save product'))[0]!);
+      expect(
+        await screen.findByText('Spanish Latte was saved.'),
+      ).toBeInTheDocument();
+
+      await user.click(await screen.findByRole('link', { name: 'Edit' }));
+      await user.click(await screen.findByText('Cancel'));
+      await screen.findByLabelText('Product name');
+      expect(
+        screen.queryByText('Spanish Latte was saved.'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('ProductCreate_WhenSaved_ShowsTheWholeList', async () => {
+      const user = userEvent.setup();
+      renderCatalog('/catalog/products/new?search=mocha');
+      await user.selectOptions(
+        await screen.findByLabelText(/Category/),
+        categories[0]!.id,
+      );
+      await user.type(screen.getByLabelText(/Product name/), 'Spanish Latte');
+      await user.type(screen.getByLabelText(/^Label/), 'Solo');
+      await user.click(screen.getAllByText('Save product')[0]!);
+      await screen.findByText('Spanish Latte was saved.');
+      expect(document.querySelector('output')).toHaveTextContent(
+        /^\/catalog\/products$/,
+      );
+    });
   });
 
   it('ProductEditor_WithUnsavedEdits_AsksBeforeLeaving', async () => {

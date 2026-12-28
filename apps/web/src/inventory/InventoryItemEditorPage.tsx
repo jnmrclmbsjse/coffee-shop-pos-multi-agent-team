@@ -19,6 +19,7 @@ import { Loading, Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { SwitchSetting } from '../ui/Switch';
+import { withArrivalNotice } from '../ui/use-arrival-notice';
 import { useLeaveWarning } from '../ui/use-leave-warning';
 import {
   createInventoryItem,
@@ -391,7 +392,10 @@ export function InventoryItemEditorPage() {
         requestAnimationFrame(() => validationRef.current?.focus());
         return;
       }
-      navigate('/inventory', { replace: true });
+      navigate('/inventory', {
+        replace: true,
+        state: withArrivalNotice(`${saved.name} was saved.`),
+      });
     } catch (error) {
       const message =
         error instanceof InventoryApiError
@@ -411,7 +415,12 @@ export function InventoryItemEditorPage() {
     setPageError('');
     try {
       await deleteInventoryItem(id);
-      navigate('/inventory', { replace: true });
+      navigate('/inventory', {
+        replace: true,
+        state: withArrivalNotice(
+          `${original?.name ?? 'The stock item'} was deleted.`,
+        ),
+      });
     } catch (error) {
       setDeleteError(
         error instanceof InventoryApiError
@@ -594,7 +603,7 @@ export function InventoryItemEditorPage() {
 
         <Panel
           title="Item settings"
-          help="Each setting is saved on its own."
+          help="These change when you save the stock item."
         >
           <div className="ui-panel-body ui-settings">
             <SwitchSetting

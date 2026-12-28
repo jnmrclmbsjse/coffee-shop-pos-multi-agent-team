@@ -96,7 +96,7 @@ export function CategoriesPage() {
   function validateName(): string {
     const name = draft?.name.trim() ?? '';
     if (!name) {
-      return 'Enter a category name after trimming spaces.';
+      return 'Enter a category name.';
     }
     const duplicate = categories.some(
       (category) =>
@@ -331,10 +331,7 @@ export function CategoriesPage() {
               label: 'Actions',
               cell: (category) => (
                 <div className="ui-row-actions">
-                  <Button onClick={() => openForm(category)}>
-                    <Icon name="edit" />
-                    Edit
-                  </Button>
+                  <Button onClick={() => openForm(category)}>Edit</Button>
                 </div>
               ),
             },
@@ -385,7 +382,7 @@ export function CategoriesPage() {
           </Field>
           <Field
             id="category-state"
-            label="Catalog state"
+            label="On the menu"
             help="Inactive categories stay out of the POS."
           >
             {(control) => (

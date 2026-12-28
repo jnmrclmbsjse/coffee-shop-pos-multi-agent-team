@@ -14,6 +14,7 @@ import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Switch } from '../ui/Switch';
 import { Tabs, useTab } from '../ui/Tabs';
+import { useArrivalNotice } from '../ui/use-arrival-notice';
 import {
   createStockCategory,
   deleteStockCategory,
@@ -67,7 +68,7 @@ export function InventoryPage() {
   const [loadingItems, setLoadingItems] = useState(true);
   const [loadingCategories, setLoadingCategories] = useState(true);
   const [pageError, setPageError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(useArrivalNotice());
   const [categoryDraft, setCategoryDraft] = useState<CategoryDraft | null>(null);
   const [categoryErrors, setCategoryErrors] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState('');

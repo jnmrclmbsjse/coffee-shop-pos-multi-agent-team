@@ -14,6 +14,8 @@ import { Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Switch } from '../ui/Switch';
+import { useAddress } from '../ui/useAddress';
+import { useArrivalNotice } from '../ui/use-arrival-notice';
 import {
   listCategories,
   listProducts,
@@ -22,22 +24,25 @@ import {
 import { PromotionBadge, StateBadge } from './components';
 import './catalog.css';
 
-type ActiveFilter = 'all' | 'active' | 'inactive';
+const STATUSES = ['active', 'inactive'];
 
 export function ProductsPage() {
   const [categories, setCategories] = useState<CatalogCategorySummary[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [categoryId, setCategoryId] = useState('');
-  const [active, setActive] = useState<ActiveFilter>('all');
+  // In the address, so a refresh and the way back from a product keep them.
+  const [params, updateAddress] = useAddress();
+  const query = params.toString() && `?${params}`;
+  const search = params.get('search') ?? '';
+  const [debouncedSearch, setDebouncedSearch] = useState(search.trim());
+  const categoryId = params.get('category') ?? '';
+  const status = STATUSES.find((value) => value === params.get('status'));
   const [sort, setSort] = useState<SortState<ProductListSort>>({
     key: 'category',
     direction: 'asc',
   });
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(useArrivalNotice());
   const [updatingId, setUpdatingId] = useState('');
 
   useEffect(() => {
@@ -59,7 +64,7 @@ export function ProductsPage() {
     void listProducts({
       search: debouncedSearch || undefined,
       categoryId: categoryId || undefined,
-      active: active === 'all' ? undefined : active === 'active',
+      active: status ? status === 'active' : undefined,
       sort: sort.key,
     })
       .then((result) => {
@@ -76,7 +81,7 @@ export function ProductsPage() {
     return () => {
       activeRequest = false;
     };
-  }, [active, categoryId, debouncedSearch, sort.key]);
+  }, [status, categoryId, debouncedSearch, sort.key]);
 
   async function changeAvailability(product: Product, available: boolean) {
     const previous = products;
@@ -104,15 +109,13 @@ export function ProductsPage() {
   }
 
   function clearFilters() {
-    setSearch('');
-    setCategoryId('');
-    setActive('all');
+    updateAddress({ search: undefined, category: undefined, status: undefined });
   }
 
   // The server sorts in one direction only, and the whole list is here.
   const shown =
     sort.direction === 'asc' ? products : [...products].reverse();
-  const hasFilters = Boolean(search || categoryId || active !== 'all');
+  const hasFilters = Boolean(search || categoryId || status);
 
   return (
     <main className="ui-page">
@@ -122,7 +125,7 @@ export function ProductsPage() {
         actions={
           <Link
             className={buttonClass('primary')}
-            to="/catalog/products/new"
+            to={`/catalog/products/new${query}`}
           >
             <Icon name="plus" />
             Create product
@@ -142,7 +145,9 @@ export function ProductsPage() {
               autoComplete="off"
               placeholder="Search product name"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) =>
+                updateAddress({ search: event.target.value })
+              }
             />
           )}
         </Field>
@@ -151,7 +156,9 @@ export function ProductsPage() {
             <select
               {...control}
               value={categoryId}
-              onChange={(event) => setCategoryId(event.target.value)}
+              onChange={(event) =>
+                updateAddress({ category: event.target.value })
+              }
             >
               <option value="">All</option>
               {categories.map((category) => (
@@ -162,16 +169,16 @@ export function ProductsPage() {
             </select>
           )}
         </Field>
-        <Field label="Catalog state">
+        <Field label="On the menu">
           {(control) => (
             <select
               {...control}
-              value={active}
+              value={status ?? ''}
               onChange={(event) =>
-                setActive(event.target.value as ActiveFilter)
+                updateAddress({ status: event.target.value })
               }
             >
-              <option value="all">All</option>
+              <option value="">All</option>
               <option value="active">Active</option>
               <option value="inactive">Inactive</option>
             </select>
@@ -202,7 +209,7 @@ export function ProductsPage() {
             ) : (
               <EmptyState title="No products yet">
                 <p>Create the first product to add it to the catalog.</p>
-                <Link className={buttonClass()} to="/catalog/products/new">
+                <Link className={buttonClass()} to={`/catalog/products/new${query}`}>
                   Create product
                 </Link>
               </EmptyState>
@@ -238,7 +245,7 @@ export function ProductsPage() {
             },
             {
               key: 'active',
-              heading: 'Catalog state',
+              heading: 'On the menu',
               sortable: true,
               cell: (product) => (
                 <StateBadge
@@ -275,7 +282,7 @@ export function ProductsPage() {
                 <div className="ui-row-actions">
                   <Link
                     className={buttonClass()}
-                    to={`/catalog/products/${product.id}/edit`}
+                    to={`/catalog/products/${product.id}/edit${query}`}
                   >
                     Edit
                   </Link>

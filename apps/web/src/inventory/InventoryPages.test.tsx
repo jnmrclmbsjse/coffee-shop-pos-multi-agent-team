@@ -250,6 +250,58 @@ describe('inventory management pages', () => {
     expect(name).not.toBeInTheDocument();
   });
 
+  it('ItemEditor_WithUnsavedSizes_AsksBeforeLeaving', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    fetchMock.mockImplementation(async (url) =>
+      new URL(String(url)).pathname === '/inventory/categories'
+        ? response(200, [category])
+        : response(200, item),
+    );
+    const user = userEvent.setup();
+    renderEditor(`/inventory/items/${item.id}/edit`);
+    await user.type(await screen.findByLabelText('Pack name'), 'sleeve');
+    await user.click(screen.getByRole('link', { name: 'Cancel' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Pack name')).toHaveValue('sleeve');
+  });
+
+  it.each([
+    ['saved', 'Save stock item'],
+    ['deleted', 'Delete stock item'],
+  ])('ItemEditor_WhenDone_SaysSoOnTheList (%s)', async (outcome, action) => {
+    fetchMock.mockImplementation(async (url, init) => {
+      const { pathname } = new URL(String(url));
+      if (init?.method === 'DELETE') return response(204);
+      if (pathname === '/inventory/categories') return response(200, [category]);
+      if (pathname === '/inventory/items') return response(200, []);
+      return response(200, item);
+    });
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={[`/inventory/items/${item.id}/edit`]}>
+        <Routes>
+          <Route
+            path="/inventory/items/:id/edit"
+            element={<InventoryItemEditorPage />}
+          />
+          <Route path="/inventory" element={<InventoryPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByRole('button', { name: action }));
+    if (outcome === 'deleted') {
+      await user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', {
+          name: action,
+        }),
+      );
+    }
+    expect(
+      await screen.findByText(`16oz PET Cup was ${outcome}.`),
+    ).toBeInTheDocument();
+  });
+
   it('ItemDelete_WhenTapped_AsksFirst', async () => {
     fetchMock.mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname;
