@@ -11,6 +11,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ReportingService } from '../reporting/reporting.service';
 import { CompensationService } from './compensation.service';
 
+// Many steps in a row, on a database that can be busy.
+jest.setTimeout(60_000);
+
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
 

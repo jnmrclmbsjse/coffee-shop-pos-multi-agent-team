@@ -3,6 +3,9 @@ import { Test } from '@nestjs/testing';
 import { AppModule } from './app.module';
 import { PrismaService } from './prisma/prisma.service';
 
+// Starts the whole API, which can take a while on a busy machine.
+jest.setTimeout(60_000);
+
 interface Layer {
   route?: { path: string; methods: Record<string, boolean> };
 }

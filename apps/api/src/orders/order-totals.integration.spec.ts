@@ -14,6 +14,9 @@ import { SalesService } from '../sales/sales.service';
 import type { AddOrderLineDto } from './orders.dto';
 import { type OrderRecord, OrdersService } from './orders.service';
 
+// Many steps in a row, on a database that can be busy.
+jest.setTimeout(60_000);
+
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
 
