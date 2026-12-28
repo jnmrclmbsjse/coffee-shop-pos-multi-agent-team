@@ -86,7 +86,7 @@
 
 .ingredient-guide-strip [data-mark='short'],
 .ingredient-guide-strip [data-mark='over'] {
-  background: var(--danger);
+  background: var(--danger-fill);
   color: var(--on-accent);
   font-weight: 700;
 }
