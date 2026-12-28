@@ -73,6 +73,14 @@ describe('useAddress', () => {
     expect(page.waiting().at(-1)).toBe('?z=26&c=3');
   });
 
+  it('starts from a link to the address that is already shown', () => {
+    const page = openLate('/list?a=1');
+    page.change({ b: 2 });
+    page.showOutside('/list?a=1', NavigationType.Push);
+    page.change({ c: 3 });
+    expect(page.waiting().at(-1)).toBe('?a=1&c=3');
+  });
+
   it('starts from an older address of its own after Back', async () => {
     const { result } = renderHook(
       () => ({ address: useAddress(), navigate: useNavigate() }),
