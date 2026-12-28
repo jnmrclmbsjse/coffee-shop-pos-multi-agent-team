@@ -201,7 +201,7 @@ One phase was added on 28 Dec 2026, after the owner used the pages: "Restock and
 | The other POS screens match | none yet | none yet | no | Open Day, Close Day, Cash & Expenses and Order History are built, on the same branch and with the same evidence as the row above. Restock and Deliveries & Wastage are not in it. |
 | One Menu button on every POS screen | none yet | none yet | no | Built on top of the two rows above. The second reviews are done, and it now has the last fixes of the Take Order row. The full check and the browser tests must run again on them. The Menu with an open day was looked at in WebKit, the engine of Safari. Not yet checked with no open day or no connection there, or on a real iPad. [Before and after pictures](before-after/5-pos-menu.html). |
 | The owner pages match: page parts, grouped menu, sales, menu and stock, Journal and team | none yet | none yet | no | Built. The code and UX reviews are done. It comes after the change that signs tills out when a password or PIN changes. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/6-admin-pages.html). |
-| Restock and Deliveries use the whole page | none yet | none yet | no | In progress on `feat/stock-pages`. |
+| Restock and Deliveries use the whole page | none yet | none yet | no | Built on `feat/stock-pages`, on top of the Menu and the owner pages. The reviews, the full check and the full browser run come next. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/9-restock-deliveries.html). |
 
 ### Proposed: a dark mode
 
