@@ -69,7 +69,8 @@ with sales.
   they give exactly the saved amount. Otherwise it opens in the total. It never
   guesses.
 - A correction writes the pack words again for the new amount, and keeps what the
-  person typed after them. A new total, or 0, removes them.
+  person typed after them. A new total, or 0, removes them. Pack words that a
+  person typed at the start look the same, so they are treated the same.
 
 ### History
 

@@ -27,6 +27,7 @@ import {
   savedAmountWords,
   sizeOfOne,
   unitWord,
+  withoutWords,
   type EntryPack,
   type MeasuredItem,
 } from './delivery-words';
@@ -101,7 +102,7 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
   const [quantity, setQuantity] = useState(String(movement.quantity));
   // Without the pack words, which are written again from the amount.
   const [reason, setReason] = useState(
-    (entered ? reasonPacks?.ownWords : movement.reason) ?? '',
+    (entered ? entered.ownWords : movement.reason) ?? '',
   );
   const [correctedBy, setCorrectedBy] = useState(defaultCorrectedBy);
   const [errors, setErrors] = useState<{
@@ -140,10 +141,12 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
       ? savedAmountWords(Number(quantity), totalBaseUnit, oldItem)
       : '';
   const newReason = [wordsOfPacks(), reason.trim()].filter(Boolean).join(', ');
+  // The person can have changed the rest of the reason.
+  const oldWords = entered ? undefined : reasonPacks?.words;
+  const withoutOldWords = oldWords ? withoutWords(reason, oldWords) : null;
   const oldWordsStay =
-    reasonPacks !== null &&
-    reason === movement.reason &&
-    (amount !== movement.quantity || reasonPacks.isFromForm);
+    withoutOldWords !== null &&
+    (amount !== movement.quantity || reasonPacks!.isOtherAmount);
   const originalIsListed = items.some(
     (item) => item.id === movement.inventoryItemId,
   );
@@ -211,8 +214,8 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
       packSize: String(size),
     });
     // New pack words are written, so old ones that are not true must go.
-    if (reasonPacks?.isFromForm && reason === movement.reason) {
-      setReason(reasonPacks.ownWords);
+    if (reasonPacks?.isFromForm && withoutOldWords !== null) {
+      setReason(withoutOldWords);
     }
   }
 
@@ -420,7 +423,7 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
         label="Reason (optional)"
         help={
           oldWordsStay &&
-          `This still says “${reasonPacks.words}”. Change it if that is not right.`
+          `This still says “${oldWords}”. Change it if that is not right.`
         }
         error={errors.reason}
       >

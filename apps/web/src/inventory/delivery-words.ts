@@ -157,19 +157,48 @@ function sizeUnitWord(unit: string | undefined, size: number): string {
 }
 
 const NUMBER_WORD = String.raw`\d{1,3}(?:,\d{3})+|\d+`;
-const PACK_WORDS = new RegExp(
-  `(^|, )((${NUMBER_WORD}) ([^\\s,][^,]*?) of (${NUMBER_WORD})(?: ([^,]+))?)(?:, |$)`,
-);
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The owner's name for a pack can have a comma or " of " in it. */
+function packPattern(packName: string | null | undefined): RegExp {
+  const names = packName
+    ? [packWord(packName, 1), packWord(packName, 2)].map(escaped)
+    : [];
+  const name = [...names, String.raw`[^\s,][^,]*?`].join('|');
+  return new RegExp(
+    `(^|, )((${NUMBER_WORD}) (${name}) of (${NUMBER_WORD})(?: ([^,]+))?)(?:, |$)`,
+  );
+}
+
+/** The text without these words, or null when it does not have them. */
+export function withoutWords(text: string, words: string): string | null {
+  const found = new RegExp(
+    `(^|[^\\w.,]|\\D[.,])${escaped(words)}(?!\\w|[.,]\\d)`,
+  ).exec(text);
+  if (!found) return null;
+  return [
+    text.slice(0, found.index + found[1]!.length).replace(/[\s,]+$/, ''),
+    text.slice(found.index + found[0].length).replace(/^[\s,]+/, ''),
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
 
 export interface ReasonPacks {
   /** `2 cases of 12 cartons` */
   words: string;
-  /** What the person typed after those words. */
-  ownWords: string;
-  /** False for words that a person can have typed. */
+  /** Where and how a form writes them. A person can type the same. */
   isFromForm: boolean;
+  /** The words are in the unit of the entry, but give another amount. */
+  isOtherAmount: boolean;
   /** Null when the words do not give exactly the saved amount. */
-  entered: { packs: number; size: number; pack: EntryPack } | null;
+  entered: {
+    packs: number;
+    size: number;
+    pack: EntryPack;
+    /** The rest of the reason. */
+    ownWords: string;
+  } | null;
 }
 
 /** The packs of an entry. They are saved only as words in its reason. */
@@ -177,7 +206,7 @@ export function packsInReason(
   { reason, quantity, baseUnit = null }: StockMovementListItem,
   item: MeasuredItem | undefined,
 ): ReasonPacks | null {
-  const found = PACK_WORDS.exec(reason ?? '');
+  const found = packPattern(item?.packName).exec(reason ?? '');
   if (!found) return null;
   const [all, before, words, packsText, name, sizeText, unit = ''] = found;
   const packs = Number(packsText!.replaceAll(',', ''));
@@ -196,8 +225,8 @@ export function packsInReason(
       // Packs of an item without a size are saved without a unit.
       (unit === '' && baseUnit === null),
   );
-  const isFromForm = before === '' && known.length > 0;
-  const exact = isFromForm
+  const isFirst = before === '';
+  const exact = isFirst
     ? known.find(
         ({ sizeOfUnit }) =>
           quantity > 0 && packs * size * sizeOfUnit === quantity,
@@ -207,12 +236,14 @@ export function packsInReason(
     item?.packName != null && packWord(item.packName, packs) === name;
   return {
     words: words!,
-    ownWords: isFromForm ? reason!.slice(all.length) : reason!,
-    isFromForm,
+    // One unknown word is a unit with another name now. More words are a note.
+    isFromForm: isFirst && (known.length > 0 || !/\s/.test(unit)),
+    isOtherAmount: isFirst && known.length > 0 && !exact,
     entered: exact
       ? {
           packs,
           size,
+          ownWords: reason!.slice(all.length),
           pack: {
             ...exact,
             packName: isItemPack
@@ -229,7 +260,7 @@ export function packsInReason(
   };
 }
 
-/** The same as the MaxLength of `reason` in the API. */
+/** The longest reason that the forms save. The API has no limit. */
 export const LONGEST_REASON = 120;
 
 export function itemLabel(item: { name: string; size: string | null }): string {

@@ -92,12 +92,15 @@ describe.each([
   const fetchMock = vi.fn<typeof fetch>();
   let today: StockMovementListItem[];
   let saves: CreateStockMovementInput[];
-  let answers: [number, unknown][];
+  /** `null` is a reply that never arrives. */
+  let answers: ([number, unknown] | null)[];
+  let items: object[];
 
   beforeEach(() => {
     today = [];
     saves = [];
     answers = [];
+    items = [milk, straws, syrup, oatMilk, cups];
     vi.stubGlobal('fetch', fetchMock);
   });
   afterEach(() => {
@@ -117,6 +120,7 @@ describe.each([
         const input = JSON.parse(String(init.body)) as CreateStockMovementInput;
         saves.push(input);
         const answer = answers.shift();
+        if (answer === null) throw new TypeError('Failed to fetch');
         if (answer) return json(...answer);
         const saved = entry({
           id: `saved-${saves.length}`,
@@ -147,13 +151,13 @@ describe.each([
         return json(200, {
           phase: 'close',
           businessDay,
-          items: [milk, straws, syrup, oatMilk, cups],
+          items,
           submittedCount: null,
           lastClosingCount: null,
         });
       }
       if (path.endsWith('/staff')) return json(200, []);
-      if (path.endsWith('/items')) return json(200, [milk, straws, syrup, oatMilk, cups]);
+      if (path.endsWith('/items')) return json(200, items);
       return json(200, []);
     });
     render(
@@ -562,6 +566,151 @@ describe.each([
     await type(dialog.getByLabelText(/^How many sleeves/), '3');
     await save();
     expect(await dialog.findByRole('alert')).toHaveTextContent(message);
+  });
+
+  it.each([
+    ['a comma', 'Box, large', '1 Box, large of 50', '3 Box, larges of 50'],
+    ['"of"', 'Box of 6', '1 Box of 6 of 50', '3 Box of 6s of 50'],
+    ['signs', 'Box (+)', '1 Box (+) of 50', '3 Box (+)s of 50'],
+  ])('fixes packs with %s in the name', async (_name, packName, before, after) => {
+    items = [{ ...cups, packName }];
+    today = [sleeve({ reason: `${before}, Morning van` })];
+    const { dialog, type, save } = await openFix();
+    await type(dialog.getAllByRole('spinbutton')[0]!, '3');
+    await save();
+    expect(saves[0]).toMatchObject({
+      quantity: 150,
+      reason: `${after}, Morning van`,
+    });
+  });
+
+  describe('old pack words in a reason that was edited', () => {
+    async function openEdited(typed: string, reason = '1 sleeve of 50, Morning van') {
+      today = [sleeve({ quantity: 3, reason })];
+      const window = await openFix();
+      const field = window.dialog.getByLabelText(/^Reason/);
+      await window.type(field, typed);
+      return { ...window, field };
+    }
+    const warning = /^This still says “1 sleeve of 50”/;
+
+    it.each([
+      ['1 sleeve of 50, Morning van late', 'Morning van late'],
+      ['Late, 1 sleeve of 50, Morning van', 'Late, Morning van'],
+    ])('go when “%s” is saved in packs', async (typed, own) => {
+      const { user, dialog, type, save } = await openEdited(typed);
+      await user.click(dialog.getByRole('radio', { name: 'Packs' }));
+      await type(dialog.getByLabelText(/^How many sleeves/), '3');
+      await save();
+      expect(saves[0]).toMatchObject({
+        quantity: 150,
+        reason: `3 sleeves of 50, ${own}`,
+      });
+    });
+
+    it('are still pointed at in the total', async () => {
+      const { dialog, type } = await openEdited(
+        '1 sleeve of 50, Morning van late',
+      );
+      await type(dialog.getByLabelText(/^Total amount \(/), '150');
+      expect(dialog.getByText(warning)).toBeInTheDocument();
+    });
+
+    it('are gone when the person changed the number', async () => {
+      const { user, dialog, field } = await openEdited('1 sleeve of 500');
+      expect(dialog.queryByText(warning)).toBeNull();
+      await user.click(dialog.getByRole('radio', { name: 'Packs' }));
+      expect(field).toHaveValue('1 sleeve of 500');
+    });
+  });
+
+  it('removes old words with a unit that has another name now', async () => {
+    today = [sleeve({ reason: '1 sleeve of 50 lids, Morning van' })];
+    const { user, dialog, type, save } = await openFix();
+    expect(dialog.queryByText(/^This still says/)).toBeNull();
+    await user.click(dialog.getByRole('radio', { name: 'Packs' }));
+    await type(dialog.getByLabelText(/^How many sleeves/), '3');
+    await save();
+    expect(saves[0]).toMatchObject({
+      quantity: 150,
+      reason: '3 sleeves of 50, Morning van',
+    });
+  });
+
+  it('keeps a note that only starts like pack words', async () => {
+    today = [sleeve({ quantity: 3, reason: '2 boxes of 50 for Bruno' })];
+    const { user, dialog } = await openFix();
+    await user.click(dialog.getByRole('radio', { name: 'Packs' }));
+    expect(dialog.getByLabelText(/^Reason/)).toHaveValue(
+      '2 boxes of 50 for Bruno',
+    );
+  });
+
+  it('changes only the type, and keeps the packs', async () => {
+    today = [sleeve({ reason: '1 sleeve of 50, Morning van' })];
+    const { user, dialog, save } = await openFix();
+    await user.selectOptions(dialog.getByLabelText(/^Type/), 'WASTAGE');
+    await save();
+    expect(saves[0]).toMatchObject({
+      type: 'WASTAGE',
+      quantity: 50,
+      baseUnit: 'PIECE',
+      reason: '1 sleeve of 50, Morning van',
+    });
+  });
+
+  it('fixes a correction again in packs', async () => {
+    today = [
+      sleeve({
+        id: 'second',
+        quantity: 150,
+        reason: '3 sleeves of 50',
+        correctsStockMovementId: 'first',
+      }),
+      sleeve({ correctedByStockMovementId: 'second' }),
+    ];
+    const { dialog, type, save } = await openFix();
+    const packs = dialog.getByLabelText(/^How many sleeves/);
+    expect(packs).toHaveValue(3);
+    await type(packs, '2');
+    await save();
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toContainEqual(
+      expect.stringMatching(/\/movements\/second\/corrections$/),
+    );
+    expect(saves[0]).toMatchObject({
+      quantity: 100,
+      reason: '2 sleeves of 50',
+    });
+  });
+
+  it('counts the pack words in the length of the reason', async () => {
+    today = [sleeve()];
+    const { dialog, type, save } = await openFix();
+    await type(dialog.getByLabelText(/^How many sleeves/), '3');
+    const reason = dialog.getByLabelText(/^Reason/);
+    await type(reason, 'x'.repeat(104));
+    await save();
+    expect(reason).toHaveAccessibleDescription('Make this shorter.');
+    expect(saves).toEqual([]);
+
+    await type(reason, 'x'.repeat(103));
+    await save();
+    expect(saves[0]!.reason).toHaveLength(120);
+  });
+
+  it('sends the same packs with the same id after a lost reply', async () => {
+    today = [sleeve()];
+    const { dialog, type, save } = await openFix();
+    answers = [null];
+    await type(dialog.getByLabelText(/^How many sleeves/), '3');
+    await save();
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      /^We could not confirm/,
+    );
+    await save();
+    expect(saves).toHaveLength(2);
+    expect(saves[1]).toEqual(saves[0]);
+    expect(saves[1]).toMatchObject({ quantity: 150, reason: '3 sleeves of 50' });
   });
 
   it('corrects a total in its own unit, and never moves it to another', async () => {

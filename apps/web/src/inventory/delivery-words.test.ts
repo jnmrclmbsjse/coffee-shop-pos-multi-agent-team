@@ -14,6 +14,7 @@ import {
   savedAmountWords,
   parseAmount,
   recordedTime,
+  withoutWords,
 } from './delivery-words';
 
 describe('the words of a delivery', () => {
@@ -27,6 +28,20 @@ describe('the words of a delivery', () => {
     [12, undefined, '12'],
   ])('writes %s %s as %s', (quantity, unit, words) => {
     expect(amountWords(quantity, unit)).toBe(words);
+  });
+
+  it.each([
+    ['1 sleeve of 50', ''],
+    ['1 sleeve of 50, van', 'van'],
+    ['van,1 sleeve of 50', 'van'],
+    ['van 1 sleeve of 50 late', 'van, late'],
+    ['van (1 sleeve of 50)', 'van (, )'],
+    ['1 sleeve of 500', null],
+    ['1 sleeve of 50,000', null],
+    ['11 sleeve of 50', null],
+    ['van', null],
+  ])('takes the pack words out of “%s”', (reason, rest) => {
+    expect(withoutWords(reason, '1 sleeve of 50')).toBe(rest);
   });
 
   it('writes one pack and more packs', () => {
