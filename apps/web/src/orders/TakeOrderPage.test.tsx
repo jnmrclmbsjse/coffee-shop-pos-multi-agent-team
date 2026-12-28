@@ -1556,6 +1556,22 @@ describe('Take Order workspace', () => {
       confirm.mockRestore();
     });
 
+    it('SignOut_WithAnOpenWarning_IsQuestioned', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await startOrder();
+      mocks.incrementOrderLine.mockRejectedValue(LOST);
+      mocks.getOrder.mockResolvedValue(order());
+      await userEvent.click(plus());
+      await screen.findByText(CHECK_ORDER);
+      await everythingIsSaved();
+      await signOut();
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/^A change to an order may not be saved\..*Sign out\?$/),
+      );
+      expect(mocks.logout).not.toHaveBeenCalled();
+      confirm.mockRestore();
+    });
+
     it('SignOut_WhenEverythingIsSaved_IsNotQuestioned', async () => {
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
       await startOrder();

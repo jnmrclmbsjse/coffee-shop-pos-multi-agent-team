@@ -29,6 +29,20 @@ function readMark(page: Page): UnconfirmedMark | null {
   return kind ? { kind, openedAt: openedAt || null } : null;
 }
 
+const NOT_SAVED: Record<UnconfirmedKind, string> = {
+  entry: 'A cash entry may not be saved.',
+  correction: 'A correction may not be saved.',
+  order: 'A change to an order may not be saved.',
+};
+
+/** What to ask before a sign-out, because it removes the reminders. */
+export function signOutQuestion(): string | null {
+  const marks = PAGES.map(readMark).filter((mark) => mark !== null);
+  if (marks.length === 0) return null;
+  const facts = marks.map(({ kind }) => NOT_SAVED[kind]).join(' ');
+  return `${facts} The reminder goes away when you sign out, so check this first or tell the owner. Sign out?`;
+}
+
 /** After a sign-out that staff confirmed. */
 export function clearUnconfirmedMarks() {
   for (const page of PAGES) {

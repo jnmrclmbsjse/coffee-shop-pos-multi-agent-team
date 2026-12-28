@@ -30,9 +30,13 @@ window.addEventListener('popstate', (event) => {
   window.history.go((guard.index ?? 1) - (historyIndex() ?? 0));
 });
 
-/** For a button that leaves the page, such as Sign out. */
-export function confirmLeave(): boolean {
-  return !guard || window.confirm(guard.message);
+/**
+ * For a button that leaves the page, such as Sign out. It asks once: the page's
+ * own question, or else `otherwise`.
+ */
+export function confirmLeave(otherwise: string | null = null): boolean {
+  const question = guard?.message ?? otherwise;
+  return question === null || window.confirm(question);
 }
 
 /**
