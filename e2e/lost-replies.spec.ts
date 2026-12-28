@@ -279,3 +279,51 @@ for (const viewport of [{ width: 1180, height: 820 }, { width: 820, height: 1180
     await expect(notice).toHaveClass(/is-warning/);
   });
 }
+
+for (const button of ['Save employment details', 'Cancel']) {
+  test(`a rate in doubt is named inside the view after ${button}`, async ({ page }) => {
+    await page.setViewportSize({ width: 820, height: 1180 });
+    const stamp = Date.now();
+    const people = Object.values(
+      seedStaffMembers(
+        Object.fromEntries(
+          [1, 2, 3, 4, 5, 6, 7, 8].map((number) => [
+            `row${number}`,
+            { displayName: `QA Long List ${stamp} ${number}`, isActive: true },
+          ]),
+        ),
+      ),
+    );
+    const last = people.at(-1)!;
+    await page.goto('/staff');
+    const more = page.getByRole('button', { name: `More actions for ${last.displayName}` });
+    await more.scrollIntoViewIfNeeded();
+    await more.click();
+    await page.getByRole('menuitem', { name: 'Employment details' }).click();
+    const dialog = page.getByRole('dialog');
+    const form = dialog.locator('.employment-rate-form');
+    await form.getByLabel('Start date').fill('2026-06-01');
+    await form.getByLabel(/^Rate/).fill('20');
+    await page.route(`${API}/compensation/staff/*/commission-rates`, (route) => route.abort());
+    await form.getByRole('button', { name: 'Add rate' }).click();
+    await expect(dialog.getByText(/could not confirm/)).toBeVisible();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+
+    const listed = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/staff' && response.ok(),
+    );
+    await dialog.getByRole('button', { name: button }).click();
+    await expect(dialog).toHaveCount(0);
+    await listed;
+    const text = page.getByText(/^(.*were saved\. )?The rate from 1 Jun 2026 is not confirmed/);
+    await expect(page.locator('.ui-notice', { has: text })).toBeFocused();
+    const { top, bottom, isOnTop } = await text.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const front = document.elementFromPoint(box.x + 2, box.y + 2);
+      return { top: box.top, bottom: box.bottom, isOnTop: element.contains(front) };
+    });
+    expect(top).toBeGreaterThanOrEqual(0);
+    expect(bottom).toBeLessThanOrEqual(1180);
+    expect(isOnTop).toBe(true);
+  });
+}

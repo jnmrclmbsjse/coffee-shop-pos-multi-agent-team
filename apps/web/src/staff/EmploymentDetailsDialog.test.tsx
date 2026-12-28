@@ -233,6 +233,41 @@ describe('EmploymentDetailsDialog', () => {
     userEvent.click(screen.getByRole('button', { name }));
 
   describe('an employment type that is changed twice', () => {
+    it.each([
+      ['a field', () => fireEvent.change(screen.getByLabelText('Contact number'), { target: { value: '0917' } })],
+      ['a number that is removed', async () => {
+        await press('Change SSS number');
+        await press('Remove SSS number');
+      }],
+      ['a number that is typed', async () => {
+        await press('Change SSS number');
+        fireEvent.change(screen.getByLabelText('SSS number'), { target: { value: '12' } });
+      }],
+    ])('EditAfterTheStoredDateIsNamed_Of_%s_IsNotCalledSaved', async (_what, edit) => {
+      const stored = {
+        ...details,
+        employmentType: EmploymentType.TRAINEE,
+        typeHistory: [
+          {
+            id: 'change-1',
+            employmentType: EmploymentType.TRAINEE,
+            effectiveDate: '2026-06-01',
+            createdAt: '2026-10-05T00:00:00.000Z',
+            changedBy: { id: 'admin', username: 'admin', displayName: 'Ana' },
+          },
+        ],
+      };
+      api.save.mockResolvedValueOnce(stored);
+      const onSaved = await openAndChooseTrainee();
+      await press('Save employment details');
+      await screen.findByText(/^The employment details are saved\./);
+      await edit();
+      expect(screen.queryByText(/employment details are saved/)).toBeNull();
+      expect(screen.getByText(/That date stays\./)).toBeInTheDocument();
+      await press('Cancel');
+      expect(onSaved).not.toHaveBeenCalled();
+    });
+
     async function openAndChooseTrainee() {
       const onSaved = vi.fn();
       render(

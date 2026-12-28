@@ -194,7 +194,8 @@ export function StaffPage() {
       />
 
       {notice && <Notice tone="success" title={notice} />}
-      {warning && <Notice tone="warning" title={warning} />}
+      {/* Focus, because the person can be far down the list. */}
+      {warning && <Notice tone="warning" title={warning} takeFocus />}
       {pageError && <Notice tone="danger" title={pageError} />}
 
       <FilterBar
@@ -391,6 +392,8 @@ export function StaffPage() {
           onClose={(ratesInDoubt) => {
             close();
             setWarning(rateNotConfirmed(ratesInDoubt));
+            // Part of it can be saved by now.
+            setRefreshKey((key) => key + 1);
           }}
           onSaved={(ratesInDoubt) => {
             const saved = `${openWindow.member.displayName}'s employment details were saved.`;

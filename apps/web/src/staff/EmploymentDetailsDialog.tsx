@@ -180,6 +180,7 @@ export function EmploymentDetailsDialog({
   const [typeInDoubt, setTypeInDoubt] = useState(false);
   /** Set when the server had this type already, with an earlier typed date. */
   const [keptTypeDate, setKeptTypeDate] = useState('');
+  /** All that the window shows is saved, until a field changes. */
   const [savedHere, setSavedHere] = useState(false);
   const [rateDate, setRateDate] = useState(shopDate());
   const [rateAmount, setRateAmount] = useState('');
@@ -258,6 +259,7 @@ export function EmploymentDetailsDialog({
   }
 
   function setIdRemoval(key: keyof StaffGovernmentIds, removed: boolean) {
+    setSavedHere(false);
     setRemovingIds((current) => {
       const next = new Set(current);
       if (removed) next.add(key);
@@ -270,6 +272,7 @@ export function EmploymentDetailsDialog({
   }
 
   function change(key: string, value: string) {
+    setSavedHere(false);
     setDraft((current) => ({ ...current, [key]: value }));
     setFieldErrors((current) => ({ ...current, [key]: '' }));
     setError('');
@@ -630,6 +633,7 @@ export function EmploymentDetailsDialog({
                   onShow={() => void reveal(key)}
                   onChange={() => startChange(key)}
                   onType={(value) => {
+                    setSavedHere(false);
                     setIds((current) => ({ ...current, [key]: value }));
                     setChanging((current) => new Set(current).add(key));
                     setFieldErrors((current) => ({ ...current, [key]: '' }));

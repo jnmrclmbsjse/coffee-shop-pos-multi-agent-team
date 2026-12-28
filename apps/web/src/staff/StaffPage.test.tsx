@@ -153,6 +153,8 @@ describe('staff roster page', () => {
       `${saved}The rate from 1 Jun 2026 is not confirmed. Open Employment details to check it.`,
     );
     expect(notice.closest('.ui-notice')).toHaveClass('is-warning');
+    // The window has given its focus back by now, and the text has it.
+    expect(notice.closest('.ui-notice')).toHaveFocus();
     expect(document.querySelector('.ui-notice.is-success')).toBeNull();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
