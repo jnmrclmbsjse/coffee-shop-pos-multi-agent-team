@@ -58,7 +58,9 @@ export type MeasuredItem = Partial<StockItemSizes> & {
   countMethod?: CountMethod;
 };
 
-const MEASURE = /^(ml|cl|l|g|kg|oz|lbs?|(milli)?lit(er|re)s?|(kilo)?grams?)$/i;
+const MEASURE_WORD =
+  '(?:ml|cl|l|g|kg|oz|lbs?|(?:milli)?lit(?:er|re)s?|(?:kilo)?grams?)';
+const MEASURE = new RegExp(`^${MEASURE_WORD}$`, 'i');
 
 /**
  * What one carton, bag or cup holds. Null when it is not known, and for an item
@@ -159,6 +161,28 @@ function sizeUnitWord(unit: string | undefined, size: number): string {
 const NUMBER_WORD = String.raw`\d{1,3}(?:,\d{3})+|\d+`;
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const toNumber = (text: string) => Number(text.replaceAll(',', ''));
+const isSameWord = (a: string, b: string) =>
+  a.toLowerCase() === b.toLowerCase();
+
+/** Packs that a person can name in a note, for an item with another pack. */
+const COMMON_PACKS = [
+  'bag',
+  'box',
+  'bundle',
+  'carton',
+  'case',
+  'crate',
+  'pack',
+  'packet',
+  'roll',
+  'sack',
+  'sleeve',
+  'tray',
+];
+/** `big ` in `10 big boxes`, but not `from the ` in `5 from the box`. */
+const PACK_KIND = String.raw`(?:(?!(?:an?|the|of|out|from|in|on|with|per|and|or|for|to)\b)[^\s,\d]+ ){0,2}`;
+/** The name of a pack that the item had before. */
+const OLD_PACK = String.raw`(?:(?!\b(?:of|out|from)\b)[^,])+?`;
 
 export interface ReasonPacks {
   /** `2 cases of 12 cartons` */
@@ -176,7 +200,8 @@ export interface ReasonPacks {
 
 /**
  * The packs that a reason names. An entry saves its packs only as these words,
- * and a person can type the same ones.
+ * and a person can type the same ones. `3 out of 50 cracked` and `1 bottle of
+ * 750 ml` are notes, not packs.
  */
 export function packsInReason(
   {
@@ -200,65 +225,81 @@ export function packsInReason(
     sizeUnitWord(unit, 1),
     sizeUnitWord(unit, 2),
   ];
+  const both = (name: string | null) => [packWord(name, 1), packWord(name, 2)];
+  const isItemUnit = (name: string) =>
+    item?.unit !== undefined &&
+    isSameWord(unitWord(item.unit, 1), packWord(name, 1));
   // The owner's name for a pack can have a comma or " of " in it.
   const names = packNames
     .filter((name) => name != null)
-    .flatMap((name) => [packWord(name, 1), packWord(name, 2)])
+    .flatMap(both)
     .map(escaped);
-  const anyName = String.raw`[^\s,\d]+(?: [^\s,\d]+){0,2}?`;
+  // `2 boxes of 50` are 2, for an item that is itself counted in boxes.
+  const common = COMMON_PACKS.filter((name) => !isItemUnit(name)).flatMap(both);
+  const knownName = [...names, `${PACK_KIND}(?:${common.join('|')})`].join('|');
   const unitWords = units
     .flatMap(({ sizeUnit }) => wordsOf(sizeUnit))
     .filter(Boolean)
     .map(escaped);
   const unitPart = unitWords.length ? `(?: (${unitWords.join('|')}))?` : '()';
-  const found = new RegExp(
-    `(^|[^\\w.,]|\\D[.,])((${NUMBER_WORD}) (${[...names, anyName].join('|')}) of (${NUMBER_WORD})${unitPart})(?!\\w|[.,]\\d)`,
-  ).exec(text);
-  if (!found) return null;
+  const find = (lead: string, name: string) =>
+    new RegExp(
+      `(${lead})((${NUMBER_WORD}) (${name}) of (${NUMBER_WORD})${unitPart})(?!\\w|[.,]\\d| ${MEASURE_WORD}\\b)`,
+      'i',
+    ).exec(text);
 
-  const [, lead, words, packsText, name, sizeText, unit = ''] = found;
-  const before = text.slice(0, found.index + lead!.length);
-  const after = text.slice(before.length + words!.length);
-  const isInBrackets = before.endsWith('(') && after.startsWith(')');
-  const packs = toNumber(packsText!);
-  const size = toNumber(sizeText!);
-  const known = units.filter(
-    ({ sizeUnit }) =>
-      wordsOf(sizeUnit).includes(unit) ||
-      // Packs of an item without a size are saved without a unit.
-      (unit === '' && baseUnit === null),
-  );
-  const exact = known.find(
-    ({ sizeOfUnit }) => packs * size * sizeOfUnit === quantity,
-  );
-  const inUnit = exact ?? known[0];
-  const isItemPack =
-    item?.packName != null && packWord(item.packName, packs) === name;
-  return {
-    words: words!,
-    rest: [
-      (isInBrackets ? before.slice(0, -1) : before).replace(/[\s,]+$/, ''),
-      (isInBrackets ? after.slice(1) : after).replace(/^[\s,]+/, ''),
-    ]
-      .filter(Boolean)
-      .join(', '),
-    packs,
-    pack: inUnit
-      ? {
-          ...inUnit,
-          packName: isItemPack
-            ? item.packName!
-            : name === packWord(null, packs)
-              ? null
-              : name!,
-          baseUnit,
-          size,
-          isOneItem: size * inUnit.sizeOfUnit === one,
-        }
-      : null,
-    isExact: exact !== undefined,
-    isFromForm: before === '' && /^(, |$)/.test(after),
-  };
+  const first = find('^', OLD_PACK);
+  const asSaved = first && read(first);
+  if (asSaved?.isExact) return asSaved;
+  const found = find('^|[^\\w.,]|\\D[.,]', knownName);
+  return found && read(found);
+
+  function read(found: RegExpExecArray): ReasonPacks {
+    const [, lead, words, packsText, name, sizeText, unit = ''] = found;
+    const before = text.slice(0, found.index + lead!.length);
+    const after = text.slice(before.length + words!.length);
+    const isInBrackets = before.endsWith('(') && after.startsWith(')');
+    const packs = toNumber(packsText!);
+    const size = toNumber(sizeText!);
+    const known = units.filter(
+      ({ sizeUnit }) =>
+        wordsOf(sizeUnit).some((word) => isSameWord(word, unit)) ||
+        // Packs of an item without a size are saved without a unit.
+        (unit === '' && baseUnit === null),
+    );
+    const exact = known.find(
+      ({ sizeOfUnit }) => packs * size * sizeOfUnit === quantity,
+    );
+    const inUnit = exact ?? known[0];
+    const isItemPack =
+      item?.packName != null &&
+      isSameWord(packWord(item.packName, packs), name!);
+    return {
+      words: words!,
+      rest: [
+        (isInBrackets ? before.slice(0, -1) : before).replace(/[\s,]+$/, ''),
+        (isInBrackets ? after.slice(1) : after).replace(/^[\s,]+/, ''),
+      ]
+        .filter(Boolean)
+        .join(', '),
+      packs,
+      pack: inUnit
+        ? {
+            ...inUnit,
+            packName: isItemPack
+              ? item.packName!
+              : isSameWord(name!, packWord(null, packs))
+                ? null
+                : name!,
+            baseUnit,
+            size,
+            isOneItem: size * inUnit.sizeOfUnit === one,
+          }
+        : null,
+      isExact: exact !== undefined,
+      isFromForm: before === '' && /^(, |$)/.test(after),
+    };
+  }
 }
 
 /** The longest reason that the forms save. The API has no limit. */

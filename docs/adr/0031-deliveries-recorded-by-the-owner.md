@@ -74,6 +74,10 @@ with sales.
 - The window compares the pack words in the reason, as it is now, with the
   amount. When they do not match, a warning under the amount says so. It does not
   stop the save.
+- Only the name of the item's own pack, or a common one such as box or case, is
+  read as packs. A note such as "3 out of 50 cracked" or "1 bottle of 750 ml" is
+  not. Any other name counts only at the start, and only when it gives exactly
+  the amount, because the owner can rename a pack.
 - The owner can fix every entry in packs. An item without a pack size takes the
   size from the reason, or starts empty. The POS offers packs only when the item
   or the reason gives a size.

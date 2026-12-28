@@ -788,10 +788,38 @@ describe.each([
     });
   });
 
-  it('does not read a longer sentence as packs', async () => {
-    today = [sleeve({ quantity: 5, reason: '5 pieces from the box of 50' })];
+  it.each([
+    [5, '5 pieces from the box of 50'],
+    [5, '5 from the box of 50'],
+    [3, '3 out of 50 cracked'],
+    [2, '2 pieces of 50 broken'],
+    [2, '2 broken out of 50'],
+    [2, '2 cups of 16 oz dropped'],
+  ])('does not warn about %i for the note “%s”', async (quantity, reason) => {
+    today = [sleeve({ quantity, reason })];
     const { dialog } = await openFix();
     expect(dialog.queryByText(/^The reason says/)).toBeNull();
+  });
+
+  it('does not read 750 ml as a pack of 750 bottles', async () => {
+    items = [{ ...syrup, ...NO_ITEM_SIZES }];
+    today = [
+      entry({
+        inventoryItemId: 'syrup',
+        itemName: 'Syrup',
+        quantity: 1,
+        baseUnit: null,
+        reason: '1 bottle of 750 ml broke',
+      }),
+    ];
+    const { user, dialog } = await openFix();
+    expect(dialog.queryByText(/^The reason says/)).toBeNull();
+    if (!isOwner) {
+      expect(dialog.queryByRole('radio')).toBeNull();
+      return;
+    }
+    await user.click(dialog.getByRole('radio', { name: 'Packs' }));
+    expect(dialog.getByLabelText(/^In one pack \(bottles\)/)).toHaveValue(null);
   });
 
   it('changes only the type, and keeps the packs', async () => {
