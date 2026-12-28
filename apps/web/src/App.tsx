@@ -470,8 +470,8 @@ function AdminLayout() {
           <p className="admin-identity">
             Signed in as {auth.user?.username}
           </p>
-          <AppearanceButton />
           <AdminLogoutControl />
+          <AppearanceButton />
         </div>
       </aside>
       <div className="admin-workspace">

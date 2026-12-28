@@ -10,6 +10,7 @@
   color-scheme: light;
   --bg: oklch(98% 0.005 250);
   --surface: oklch(100% 0 0);
+  --surface-raised: oklch(100% 0 0);
   --fg: oklch(22% 0.02 240);
   --muted: oklch(50% 0.018 240);
   --border: oklch(90% 0.008 240);
@@ -54,6 +55,7 @@
     color-scheme: dark;
     --bg: oklch(18.5% 0.008 130);
     --surface: oklch(23% 0.01 130);
+    --surface-raised: oklch(34% 0.014 130);
     --fg: oklch(94% 0.008 110);
     --muted: oklch(73.5% 0.015 120);
     --border: oklch(36% 0.012 130);

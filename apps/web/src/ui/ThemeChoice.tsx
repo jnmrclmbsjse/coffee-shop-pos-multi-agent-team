@@ -40,10 +40,10 @@ export function AppearanceButton() {
         className="admin-appearance"
         aria-haspopup="dialog"
         aria-label="Appearance"
+        title="Appearance"
         onClick={() => setOpen(true)}
       >
         <Icon name="contrast" />
-        <span>Appearance</span>
       </Button>
       {open && (
         <Dialog

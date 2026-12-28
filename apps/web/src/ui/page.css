@@ -146,7 +146,7 @@
 
 .ui-tabs > [aria-current='page'] {
   color: var(--focus);
-  background: var(--surface);
+  background: var(--surface-raised);
   box-shadow: 0 1px 3px color-mix(in oklab, var(--shadow-strong) 18%, transparent);
 }
 
