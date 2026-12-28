@@ -1279,6 +1279,33 @@ describe('Take Order workspace', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
+    it('OrderType_WhenEveryReplyIsLost_ShowsWhatIsStored', async () => {
+      await startOrder();
+      mocks.updateOrder.mockRejectedValueOnce(LOST).mockRejectedValueOnce(LOST);
+      mocks.getOrder.mockResolvedValue({ ...order(), serviceType: ServiceType.TAKE_OUT });
+      await userEvent.click(screen.getByRole('button', { name: 'Take-out' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'The connection was lost for a moment. Check the customer name and order type.',
+      );
+      expect(screen.getByRole('button', { name: 'Take-out' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+    });
+
+    it('CustomerName_WithoutAConnection_DoesNotBlockTheOrder', async () => {
+      await startOrder();
+      mocks.updateOrder.mockRejectedValueOnce(LOST).mockRejectedValueOnce(LOST);
+      mocks.getOrder.mockRejectedValue(LOST);
+      const name = screen.getByRole('textbox', { name: /Customer name/ });
+      await userEvent.type(name, 'Mina');
+      await userEvent.tab();
+      expect(await screen.findByRole('alert')).toHaveTextContent('could not be saved');
+      expect(name).toHaveValue('Mina');
+      expect(charge()).toBeEnabled();
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    });
+
     it('EditItem_WhenOneReplyIsLost_IsSentAgainUnchanged', async () => {
       await startOrder();
       mocks.updateOrderLine.mockRejectedValueOnce(LOST).mockResolvedValueOnce(order());

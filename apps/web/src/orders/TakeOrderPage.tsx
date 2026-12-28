@@ -84,7 +84,11 @@ function isNotFound(error: unknown): boolean {
 }
 
 /** For the name and order type, which do not change the amount due. */
-const NO_WAIT = { waitForAnswer: false };
+const NO_WAIT = {
+  waitForAnswer: false,
+  notConfirmedMessage:
+    'The connection was lost for a moment. Check the customer name and order type.',
+};
 const NO_CONNECTION_MESSAGE =
   'No connection. Check the order before you take payment.';
 const CHECK_ITEMS_MESSAGE =
@@ -327,6 +331,7 @@ export function TakeOrderPage() {
   const sendUntilKnown = async (
     draft: Draft,
     send: () => Promise<Order | null>,
+    waitForAnswer: boolean,
   ): Promise<{ order: Order | null; isConfirmed: boolean }> => {
     try {
       return { order: await send(), isConfirmed: true };
@@ -344,7 +349,7 @@ export function TakeOrderPage() {
           return { order: await getOrder(draft.clientId), isConfirmed: false };
         } catch (error) {
           if (isNotFound(error)) return { order: null, isConfirmed: false };
-          if (!isUnanswered(error)) throw error;
+          if (!isUnanswered(error) || !waitForAnswer) throw error;
         }
         await new Promise<void>((retry) =>
           setUnanswered({ retry, isRetrying: false }),
@@ -424,9 +429,11 @@ export function TakeOrderPage() {
       try {
         const send = change(draft);
         if (!send) return true;
-        const { order: result, isConfirmed } = waitForAnswer
-          ? await sendUntilKnown(draft, send)
-          : { order: await send(), isConfirmed: true };
+        const { order: result, isConfirmed } = await sendUntilKnown(
+          draft,
+          send,
+          waitForAnswer,
+        );
         if (result === null) {
           if (!isConfirmed) {
             if (before) dropDraft(draft);
@@ -576,7 +583,7 @@ export function TakeOrderPage() {
       },
     );
     setPendingAction(null);
-    if (saved || !lineIsThere()) setEditedLineId(null);
+    if (saved) setEditedLineId(null);
   };
 
   const parkCurrentOrder = async () => {
