@@ -329,7 +329,7 @@ function variance(key: ArithmeticKey): number {
 }
 
 function signed(value: number): string {
-  return value > 0 ? `+${value}` : String(value);
+  return value > 0 ? `+${value}` : String(value).replace('-', '−');
 }
 
 /**
@@ -604,8 +604,8 @@ test('variance is signed: surplus positive, shortage negative, exact match zero'
   const shortage = packagingRow(page, catalog.items.cup!).locator('.report-variance');
   await expect(shortage).toHaveClass(/is-short/);
   // A shortage must not be rendered as a positive number.
-  await expect(shortage.locator('.num')).toHaveText(String(variance('cup')));
-  expect(String(variance('cup')).startsWith('-')).toBe(true);
+  await expect(shortage.locator('.num')).toHaveText(signed(variance('cup')));
+  expect(signed(variance('cup')).startsWith('−')).toBe(true);
 
   const even = packagingRow(page, catalog.items.lidLarge!).locator('.report-variance');
   await expect(even).toHaveClass(/is-even/);
@@ -656,7 +656,7 @@ test('the report uses the latest corrected opening and closing counts, keeps the
     opening: '100',
     expected: '125',
     actual: '60',
-    variance: '-65 Short',
+    variance: '−65 Short',
   });
 
   // Correct the opening upward and the closing downward. The opening
@@ -683,7 +683,7 @@ test('the report uses the latest corrected opening and closing counts, keeps the
     opening: '140',
     expected: '165',
     actual: '55',
-    variance: '-110 Short',
+    variance: '−110 Short',
   });
 
   // A second link in the opening chain is followed all the way to its leaf.

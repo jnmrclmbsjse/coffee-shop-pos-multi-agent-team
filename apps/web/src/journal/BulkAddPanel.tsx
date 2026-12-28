@@ -219,6 +219,7 @@ type BulkAddPanelProps = {
 
 /** Ticks, amounts and totals belong to one ledger. */
 export function BulkAddPanel(props: BulkAddPanelProps) {
+  // For one render, the page still passes the days of the last ledger.
   const days = useOwnDays(props.ledgerId, props.days, props.loading);
   return <LedgerBulkAdd key={props.ledgerId} {...props} days={days} />;
 }
@@ -521,11 +522,7 @@ function LedgerBulkAdd({
             ))}
           </fieldset>
           <div className="journal-bulk-actions gcash-bulk-end">
-            <span>
-              {selectedDays.length}{' '}
-              {selectedDays.length === 1 ? 'day' : 'days'} selected
-            </span>
-            <BulkTotal total={total} />
+            <BulkTotal total={total} short />
             <Button
               kind="primary"
               type="submit"

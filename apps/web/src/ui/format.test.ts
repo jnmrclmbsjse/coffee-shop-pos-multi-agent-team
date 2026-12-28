@@ -7,6 +7,7 @@ import {
   formatDayNear,
   formatMoney,
   formatPrice,
+  formatTime,
 } from './format';
 
 describe('formats', () => {
@@ -56,5 +57,6 @@ describe('formats', () => {
     expect(formatDateTime('2026-12-27T11:10:00Z')).toBe('27 Dec 2026, 7:10 PM');
     // Past midnight in Manila while it is still the day before in UTC.
     expect(formatDateTime('2026-12-26T16:05:00Z')).toBe('27 Dec 2026, 12:05 AM');
+    expect(formatTime('2026-12-26T16:05:00Z')).toBe('12:05 AM');
   });
 });

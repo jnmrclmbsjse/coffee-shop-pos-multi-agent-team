@@ -6,6 +6,7 @@ import type {
   StockGapsReport,
 } from '@coffee-shop/shared';
 import { Button } from '../ui/Button';
+import { formatTime } from '../ui/format';
 import { Loading, Notice } from '../ui/Notice';
 import { Panel } from '../ui/Panel';
 import { getStockGaps } from './api';
@@ -14,7 +15,6 @@ import {
   gapWords,
   NUMBER_NOT_LOADED,
   reasonWords,
-  timeWords,
 } from './gap-words';
 import './stock-gaps-panel.css';
 
@@ -122,13 +122,13 @@ function SeenWithoutCount({
   return (
     <div className="stock-gaps-count">
       <h3>
-        {name} number seen {timeWords(seen[0]!.seenAt)}, no {count} count saved
+        {name} number seen {formatTime(seen[0]!.seenAt)}, no {count} count saved
       </h3>
       <ul>
         {seen.map((item) => (
           <li key={item.inventoryItemId}>
             {itemName(item)}: {countWords(item.firstQty)} typed at{' '}
-            {timeWords(item.seenAt)}, then the expected number{' '}
+            {formatTime(item.seenAt)}, then the expected number{' '}
             {countWords(item.expectedQty)} was shown.
           </li>
         ))}
@@ -201,7 +201,7 @@ function GapsOfCount({ count }: { count: StockGapCount }) {
 }
 
 function firstCountWords(row: StockGapRow): string {
-  const first = `First count: ${countWords(row.firstQty!)}${row.firstSeenAt === null ? '' : ` at ${timeWords(row.firstSeenAt)}`}.`;
+  const first = `First count: ${countWords(row.firstQty!)}${row.firstSeenAt === null ? '' : ` at ${formatTime(row.firstSeenAt)}`}.`;
   return row.countedQty === null
     ? `${first} The expected number was shown, but this item was not saved.`
     : `${first} Changed to ${countWords(row.countedQty)} after the expected number was shown. A second count is often right.`;

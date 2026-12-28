@@ -845,7 +845,10 @@ describe('JournalPage', () => {
       const row = (await screen.findByText('Outstanding day')).closest('tr')!;
       expect(row).toHaveTextContent('₱0.00 suggested, not saved');
       expect(row).toHaveTextContent(SOURCES);
-      expect(row).toHaveTextContent(SHORTFALL);
+      expect(within(row).getByText('Outstanding day').closest('td, th')).toHaveTextContent(
+        `${SHORTFALL} Record a withdrawal for it.`,
+      );
+      expect(within(row).getAllByText(/more GCash was sent/)).toHaveLength(1);
       expect(row).not.toHaveTextContent('Gross');
 
       await user.click(within(row).getByRole('button', { name: /^Record deposit/ }));

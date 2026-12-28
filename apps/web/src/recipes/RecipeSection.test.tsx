@@ -127,7 +127,7 @@ describe('RecipeSection', () => {
     expect(screen.getByText('No recipe yet')).toBeVisible();
     expect(
       screen.getByText(
-        'When this drink is sold, the suggestions for all ingredients may be too high. Tick its ingredients now. You can enter the amounts later.',
+        'When this drink is sold, the suggested stock counts of all ingredients may be too high. Press Add ingredient and tick what this drink uses. You can enter the amounts later.',
       ),
     ).toBeVisible();
     expect(saveButton()).toBeDisabled();
