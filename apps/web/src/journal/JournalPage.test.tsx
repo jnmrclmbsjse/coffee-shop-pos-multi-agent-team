@@ -783,6 +783,80 @@ describe('JournalPage', () => {
       });
     });
 
+    describe('when Back opens another ledger', () => {
+      async function openRentAfterMeals() {
+        api.getLedger.mockImplementation(async (id: string) =>
+          id === rent.id
+            ? detail
+            : { ...manual, deposits: [], withdrawals: [] },
+        );
+        api.getRate.mockResolvedValue({ rentPercentBasisPoints: 1_000 });
+        api.listLedgers.mockResolvedValue([rent, manual]);
+        api.listMissingDays.mockResolvedValue([]);
+        window.history.pushState({ idx: 0 }, '', '/journal?ledger=ledger-manual');
+        window.history.pushState({ idx: 1 }, '', '/journal?ledger=ledger-rent');
+        render(
+          <BrowserRouter>
+            <JournalPage />
+          </BrowserRouter>,
+        );
+        await screen.findByRole('heading', { name: 'Rent' });
+      }
+      async function back() {
+        act(() => window.history.back());
+        await screen.findByRole('heading', { name: 'Staff meals' });
+      }
+      afterEach(() => window.history.pushState({}, '', '/'));
+
+      it.each([
+        'Record withdrawal',
+        'Suggestion settings',
+        /^Edit withdrawal from/,
+        /^Delete withdrawal from/,
+      ])('Window_OfTheFirstLedger_Closes (%s)', async (button) => {
+        await openRentAfterMeals();
+        await user.click(await screen.findByRole('button', { name: button }));
+        expect(document.querySelector('.ui-dialog')).toBeInTheDocument();
+        await back();
+        expect(document.querySelector('.ui-dialog')).toBeNull();
+      });
+
+      it('Withdrawal_ThatIsNotConfirmed_IsStillNamedWithItsLedger', async () => {
+        api.createWithdrawal.mockRejectedValue(lost);
+        await openRentAfterMeals();
+        await save(await openWindow());
+        await screen.findByText(UNCONFIRMED);
+        await back();
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'Withdrawal not confirmed' +
+            'We could not confirm that this withdrawal was saved. Check the Rent ledger before you record it again.',
+        );
+        // It stays while the owner looks in that ledger.
+        await user.click(screen.getByRole('button', { name: /^Rent/ }));
+        await screen.findByRole('heading', { name: 'Rent' });
+        expect(screen.getByText('Withdrawal not confirmed')).toBeVisible();
+        await openWindow();
+        expect(screen.queryByText('Withdrawal not confirmed')).toBeNull();
+      });
+
+      it('Withdrawal_SavedAfterItsWindowClosed_NamesItsLedger', async () => {
+        vi.stubGlobal('confirm', () => true);
+        let answer!: () => void;
+        api.createWithdrawal.mockReturnValue(
+          new Promise<void>((resolve) => (answer = resolve)),
+        );
+        await openRentAfterMeals();
+        await save(await openWindow());
+        await back();
+        await act(async () => answer());
+        expect(api.createWithdrawal.mock.calls[0]![0]).toBe(rent.id);
+        expect(screen.getByText('Withdrawal saved')).toBeVisible();
+        expect(screen.getByText(/is in the Rent ledger\.$/)).toBeVisible();
+        vi.unstubAllGlobals();
+      });
+    });
+
     it('does not say that a change of an entry failed', async () => {
       api.updateWithdrawal.mockRejectedValue(lost);
       renderPage();

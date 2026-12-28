@@ -10,6 +10,7 @@ import {
   shortfallText,
 } from '../gcash/bulk-total';
 import { useSaveId } from '../inventory/saving';
+import type { SaveFailure } from '../saving/save-failure';
 import { shopDate } from '../reporting/format';
 import { AmountInput } from '../ui/AmountInput';
 import { Button } from '../ui/Button';
@@ -17,6 +18,7 @@ import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { formatDate, formatMoney } from '../ui/format';
 import { Notice } from '../ui/Notice';
+import { useMounted } from '../ui/use-mounted';
 import {
   createJournalDeposit,
   createJournalWithdrawal,
@@ -87,6 +89,8 @@ export function EntryDialog({
   onClose,
   onSaved,
   onCheckList,
+  onDoubt,
+  onLate,
 }: {
   ledger: JournalLedgerDetail;
   target: EntryTarget;
@@ -99,6 +103,10 @@ export function EntryDialog({
    * nobody knows whether this day was saved.
    */
   onCheckList: (unconfirmed: JournalMissingDay[]) => void;
+  /** What the page must still say when the window closes by itself. */
+  onDoubt: (problem: SaveFailure) => void;
+  /** The answer came after the window closed. */
+  onLate: (tone: 'success' | 'danger', result: SaveFailure) => void;
 }) {
   const { kind, entry } = target;
   const isDeposit = kind === 'deposit';
@@ -119,10 +127,8 @@ export function EntryDialog({
   );
   const [note, setNote] = useState(entry?.note ?? '');
   const [errors, setErrors] = useState<EntryErrors>({});
-  const [formError, setFormError] = useState<{
-    title: string;
-    text: string;
-  } | null>(null);
+  const [formError, setFormError] = useState<SaveFailure | null>(null);
+  const mounted = useMounted();
   const withdrawalSaveId = useSaveId();
   const [saving, setSaving] = useState(false);
   const dateRef = useRef<HTMLInputElement>(null);
@@ -200,6 +206,13 @@ export function EntryDialog({
           });
         }
       }
+      if (!mounted.current) {
+        onLate('success', {
+          title: `${label} saved`,
+          text: `${formatMoney(parsed.cents)} for ${formatDate(date)} is in the ${ledger.name} ledger.`,
+        });
+        return;
+      }
       onSaved(
         `${label} ${formatMoney(parsed.cents)} was ${entry ? 'updated' : 'recorded'}.`,
         day && !entry && isShort(day) ? [day] : [],
@@ -207,6 +220,17 @@ export function EntryDialog({
     } catch (error) {
       setSaving(false);
       const refusal = refusalOf(error);
+      const ifClosed = entryProblem(error, {
+        kind,
+        isEdit: entry !== undefined,
+        isRetry,
+        closedLedger: ledger.name,
+      });
+      if (!mounted.current) {
+        onLate('danger', ifClosed);
+        return;
+      }
+      if (!refusal || isRetry) onDoubt(ifClosed);
       if (isDeposit && refusal?.status === 409) {
         setFormError({
           title: 'Nothing was saved this time',

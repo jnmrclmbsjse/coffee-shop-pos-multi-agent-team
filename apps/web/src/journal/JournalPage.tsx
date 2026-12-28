@@ -5,9 +5,10 @@ import {
   type JournalMissingDay,
   type JournalWithdrawal,
 } from '@coffee-shop/shared';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { gcashSources, shortfallText } from '../gcash/bulk-total';
 import { WithdrawalsToDo, useWithdrawalsToDo } from '../gcash/WithdrawalsToDo';
+import type { SaveFailure } from '../saving/save-failure';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -127,6 +128,12 @@ export function JournalPage() {
   /** The title of the message, or empty when the page is up to date. */
   const [refreshFailed, setRefreshFailed] = useState('');
   const [deleteDoubt, setDeleteDoubt] = useState(false);
+  /** About an entry of another ledger, whose window Back or Forward closed. */
+  const [left, setLeft] = useState<
+    ({ tone: 'success' | 'danger' } & SaveFailure) | null
+  >(null);
+  /** What `left` becomes if that happens to the window that is open now. */
+  const doubtRef = useRef<SaveFailure | null>(null);
   const [notice, setNotice] = useState('');
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -138,6 +145,8 @@ export function JournalPage() {
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const deleteTargetRef = useRef(deleteTarget);
+  deleteTargetRef.current = deleteTarget;
   /** The newest refresh. An older one that ends later changes nothing. */
   const refreshRef = useRef(0);
   /**
@@ -149,6 +158,21 @@ export function JournalPage() {
   const workspaceHeadingRef = useRef<HTMLHeadingElement>(null);
   const selectedLedgerIdRef = useRef('');
   selectedLedgerIdRef.current = selectedLedgerId;
+
+  // Only Back and Forward can change the ledger while a window is open. What is
+  // typed for one ledger must not be saved in another.
+  const shownLedgerId = useRef(selectedLedgerId);
+  useLayoutEffect(() => {
+    const before = shownLedgerId.current;
+    shownLedgerId.current = selectedLedgerId;
+    if (!before || before === selectedLedgerId) return;
+    if (doubtRef.current) setLeft({ tone: 'danger', ...doubtRef.current });
+    doubtRef.current = null;
+    setEntryTarget(null);
+    setDeleteTarget(null);
+    setSettingsOpen(false);
+    setLedgerWindow((current) => (current?.ledger ? null : current));
+  }, [selectedLedgerId]);
 
   const ownMissing = missing?.ledgerId === selectedLedgerId ? missing : null;
   const missingDays = useMemo(
@@ -309,7 +333,13 @@ export function JournalPage() {
   function openWindow(open: () => void) {
     setNotice('');
     setDeleteDoubt(false);
+    setLeft(null);
     open();
+  }
+
+  function closeEntry() {
+    doubtRef.current = null;
+    setEntryTarget(null);
   }
 
   async function confirmDelete() {
@@ -334,12 +364,12 @@ export function JournalPage() {
         checkAfterDoubt();
         return;
       }
-      setDeleteError(
-        journalErrorText(
-          error,
-          'The Journal entry could not be deleted. Try again.',
-        ),
+      const text = journalErrorText(
+        error,
+        'The Journal entry could not be deleted. Try again.',
       );
+      if (deleteTargetRef.current === deleteTarget) setDeleteError(text);
+      else setLeft({ tone: 'danger', title: 'Entry not deleted', text });
     } finally {
       setDeleting(false);
     }
@@ -387,6 +417,11 @@ export function JournalPage() {
           workspaceHeadingRef.current?.focus({ preventScroll: true })
         }
       />
+      {left && (
+        <Notice tone={left.tone} title={left.title}>
+          <p>{left.text}</p>
+        </Notice>
+      )}
       {deleteDoubt && (
         <Notice
           tone="danger"
@@ -630,15 +665,22 @@ export function JournalPage() {
           ledger={detail}
           target={entryTarget}
           missingDays={missingDays}
-          onClose={() => setEntryTarget(null)}
+          onClose={closeEntry}
           onSaved={(message, shortDays) => {
-            setEntryTarget(null);
+            closeEntry();
             todo.add(shortDays);
             reportSaved(message);
           }}
           onCheckList={(unconfirmed) => {
             todo.addUnconfirmed(unconfirmed);
             checkAfterDoubt();
+          }}
+          onDoubt={(problem) => {
+            doubtRef.current = problem;
+          }}
+          onLate={(tone, result) => {
+            setLeft({ tone, ...result });
+            void refreshSelectedLedger();
           }}
         />
       )}

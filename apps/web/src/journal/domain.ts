@@ -101,10 +101,23 @@ export function entryProblem(
     kind,
     isEdit,
     isRetry,
-  }: { kind: 'deposit' | 'withdrawal'; isEdit: boolean; isRetry: boolean },
+    closedLedger,
+  }: {
+    kind: 'deposit' | 'withdrawal';
+    isEdit: boolean;
+    isRetry: boolean;
+    /** The ledger of the entry, when its window is not open any more. */
+    closedLedger?: string;
+  },
 ): SaveFailure {
   if (kind === 'withdrawal' && !isEdit) {
-    return newEntryFailure(error, kind, { isRetry });
+    return newEntryFailure(
+      error,
+      kind,
+      closedLedger
+        ? { isRetry, isWindowOpen: false, place: `the ${closedLedger} ledger` }
+        : { isRetry },
+    );
   }
   const label = kind === 'deposit' ? 'Deposit' : 'Withdrawal';
   const refusal = refusalOf(error);
@@ -113,6 +126,10 @@ export function entryProblem(
   }
   return {
     title: `${label} not confirmed`,
-    text: `We could not confirm that this ${isEdit ? 'change' : kind} was saved. Close this window and check the list before you save again.`,
+    text: `We could not confirm that this ${isEdit ? 'change' : kind} was saved. ${
+      closedLedger
+        ? `Check the ${closedLedger} ledger`
+        : 'Close this window and check the list'
+    } before you save again.`,
   };
 }
