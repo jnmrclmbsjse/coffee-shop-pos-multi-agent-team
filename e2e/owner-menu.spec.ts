@@ -479,10 +479,6 @@ for (const state of MENU_STATES) {
     await page.goto('/dashboard');
     await expectMenu(page, state);
     const list = ownerMenu(page).locator('nav');
-    // Stop between two resting places too, as a finger does.
-    await list.evaluate((element) => {
-      element.style.scrollSnapType = 'none';
-    });
     const firstLink = async () => (await links(page).first().boundingBox())!.y;
     const start = await firstLink();
     const end = await list.evaluate(
@@ -500,7 +496,7 @@ for (const state of MENU_STATES) {
     await expect(links(page).last()).toHaveCSS('opacity', '1');
   });
 
-  test(`MenuList_AtRest_HasAWholeLinkAtTheTop, ${state}`, async ({ page }) => {
+  test(`MenuList_OnEachPage_HasAWholeLinkAtTheTop, ${state}`, async ({ page }) => {
     await rememberMenu(page, state);
     for (const height of [600, 734]) {
       await page.setViewportSize({ width: 1180, height });
@@ -514,23 +510,63 @@ for (const state of MENU_STATES) {
         expect(await holeAtTheTop(page), `${path}, ${height} high`).toBeLessThanOrEqual(9);
       }
     }
+  });
 
-    await page.setViewportSize({ width: 1180, height: 600 });
+  test(`MenuList_WhenTheIpadTurns_KeepsTheCurrentPageInSight, ${state}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 820, height: 1106 });
+    await rememberMenu(page, state);
+    await page.goto('/compensation');
+    await expectMenu(page, state);
+    const current = ownerMenu(page).locator('a[aria-current="page"]');
+    await expectInSight(current, 'the current page, upright');
+    await page.setViewportSize({ width: 1180, height: 734 });
+    await expectInSight(current, 'the current page, sideways');
+    await expect(current).toHaveCSS('opacity', '1');
+    expect(await partlyShown(page)).toEqual([]);
+  });
+
+  test(`MenuList_InAVeryLowWindow_LetsEveryLinkBeTapped, ${state}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 844, height: 320 });
+    await rememberMenu(page, state);
     await page.goto('/dashboard');
     await expectMenu(page, state);
-    await ownerMenu(page).locator('nav').hover();
-    for (const step of [70, 45, 90, 2000, -65, -110, -2000]) {
-      await page.mouse.wheel(0, step);
-      await expect
-        .poll(() => holeAtTheTop(page), { message: `after a scroll of ${step}` })
-        .toBeLessThanOrEqual(9);
-    }
-    await page.mouse.wheel(0, 2000);
-    await expect(links(page).last()).toHaveCSS('opacity', '1');
-    await page.mouse.wheel(0, -2000);
-    await expect(links(page).first()).toHaveCSS('opacity', '1');
-    // Playwright's WebKit crashes when a page closes while its list still settles.
-    await page.waitForTimeout(1500);
+    const tappable = await ownerMenu(page)
+      .locator('nav')
+      .evaluate(async (list) => {
+        const found = new Set<string>();
+        for (let place = 0; place <= list.scrollHeight; place += 6) {
+          list.scrollTo(0, place);
+          for (let frame = 0; frame < 2; frame += 1)
+            await new Promise(requestAnimationFrame);
+          const edge = list.getBoundingClientRect();
+          for (let y = edge.top + 2; y < edge.bottom; y += 6) {
+            const link = document
+              .elementFromPoint(edge.left + edge.width / 2, y)
+              ?.closest('nav a');
+            if (link && getComputedStyle(link).opacity === '1')
+              found.add(link.textContent!);
+          }
+        }
+        return [...found];
+      });
+    expect(tappable).toEqual(await links(page).allTextContents());
+  });
+
+  test(`MenuList_WhenLinksGetHigher_ShowsNoPartOfALink, ${state}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1180, height: 600 });
+    await rememberMenu(page, state);
+    await page.goto('/dashboard');
+    await expectMenu(page, state);
+    await page.addStyleTag({
+      content: '.admin-sidebar nav a { min-height: 63px !important; }',
+    });
+    await expect.poll(() => partlyShown(page)).toEqual([]);
   });
 
   test(`MenuList_WithTheKeyboard_ShowsEveryLinkItReaches, ${state}`, async ({
@@ -548,6 +584,7 @@ for (const state of MENU_STATES) {
     for (let index = 0; index < count; index += 1) {
       await expect(links(page).nth(index)).toBeFocused();
       await expect(links(page).nth(index)).toHaveCSS('opacity', '1');
+      expect(await holeAtTheTop(page)).toBeLessThanOrEqual(9);
       if (index < count - 1) await page.keyboard.press(key);
     }
     for (let index = count - 2; index >= 0; index -= 1) {

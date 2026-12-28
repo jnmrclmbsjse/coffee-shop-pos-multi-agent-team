@@ -443,8 +443,8 @@ const adminMenu = deviceChoice('ucm.admin-menu.v1', ['open', 'closed']);
 /** As high as `.admin-menu-more` in styles.css. */
 const ARROW_ROW = 20;
 
-/** Where the list rests with each link at its top, under the arrow. */
-function restingPlaces(list: HTMLElement): number[] {
+/** The scroll places that put each link at the top of the list, under the arrow. */
+function linkPlaces(list: HTMLElement): number[] {
   const zero = list.getBoundingClientRect().top - list.scrollTop;
   return Array.from(list.querySelectorAll('a'), (link, index) =>
     index === 0 ? 0 : link.getBoundingClientRect().top - zero - ARROW_ROW,
@@ -453,18 +453,24 @@ function restingPlaces(list: HTMLElement): number[] {
 
 /** Shows a link whole, with a whole link at the top of the list. */
 function bringIntoView(list: HTMLElement, link: Element) {
-  const places = restingPlaces(list);
-  const own = places[Array.from(list.querySelectorAll('a')).indexOf(
-    link as HTMLAnchorElement,
-  )];
-  if (own === undefined) return;
   const lowest =
     link.getBoundingClientRect().bottom -
     list.getBoundingClientRect().bottom +
     list.scrollTop +
     ARROW_ROW;
+  const places = linkPlaces(list);
+  const own = places[Array.from<Element>(list.querySelectorAll('a')).indexOf(link)];
+  if (own === undefined) return;
   const wanted = Math.min(own, Math.max(list.scrollTop, lowest));
   list.scrollTop = places.find((place) => place >= wanted - 1) ?? own;
+}
+
+function showCurrentPage(list: HTMLElement | null, isPhone: boolean) {
+  const current = list?.querySelector('a.active');
+  if (!list || !current) return;
+  if (isPhone)
+    current.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  else bringIntoView(list, current);
 }
 
 /**
@@ -481,17 +487,20 @@ function useMenuList(
   const measure = useCallback(() => {
     const list = listRef.current;
     if (!list) return;
-    const links = Array.from(list.querySelectorAll('a'));
+    const links = Array.from(list.querySelectorAll('a'), (link) =>
+      link.getBoundingClientRect(),
+    );
     const edge = list.getBoundingClientRect();
+    const end = (links.at(-1)?.bottom ?? 0) - edge.bottom + list.scrollTop;
+    // With no room for a whole link, the links show cut and without arrows.
+    const hasRoom =
+      edge.height - 2 * ARROW_ROW >=
+      Math.max(...links.map((link) => link.height));
+    const scrolls = !isPhone && end > 1 && hasRoom;
 
-    // Room after the last link, so that the end also has a whole link on top.
-    const end =
-      (links.at(-1)?.getBoundingClientRect().bottom ?? 0) -
-      edge.bottom +
-      list.scrollTop;
-    const scrolls = !isPhone && end > 1;
+    // Room after the last link: the last pages too get a whole link at the top.
     const lastPlace = scrolls
-      ? restingPlaces(list).find((place) => place >= end)
+      ? linkPlaces(list).find((place) => place >= end)
       : undefined;
     list.style.paddingBottom =
       lastPlace === undefined ? '' : `${lastPlace - end}px`;
@@ -530,11 +539,22 @@ function useMenuList(
   useLayoutEffect(measure);
 
   useEffect(() => {
-    if (!listRef.current || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(listRef.current);
+    const list = listRef.current;
+    if (!list || typeof ResizeObserver === 'undefined') return;
+    let height = list.clientHeight;
+    const observer = new ResizeObserver(() => {
+      measure();
+      if (list.clientHeight === height) return;
+      // The iPad turned. A scroll never changes the height.
+      height = list.clientHeight;
+      if (!isPhone) showCurrentPage(list, isPhone);
+    });
+    // The border box: `measure` changes the padding.
+    observer.observe(list, { box: 'border-box' });
+    // Not the groups: with the menu open they have no box.
+    for (const link of list.querySelectorAll('a')) observer.observe(link);
     return () => observer.disconnect();
-  }, [listRef, measure]);
+  }, [listRef, isPhone, measure]);
 
   return { ...outOfSight, measure };
 }
@@ -566,12 +586,7 @@ function AdminLayout() {
   }
 
   useEffect(() => {
-    const list = navigationRef.current;
-    const current = list?.querySelector('a.active');
-    if (!list || !current) return;
-    if (isPhone)
-      current.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    else bringIntoView(list, current);
+    showCurrentPage(navigationRef.current, isPhone);
   }, [location.pathname, menu, isPhone]);
 
   const appearance = <AppearanceButton key="appearance" />;

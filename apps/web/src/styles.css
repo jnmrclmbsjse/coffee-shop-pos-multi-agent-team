@@ -556,8 +556,6 @@ textarea {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior-block: contain;
-  /* It comes to rest with a whole link at the top. */
-  scroll-snap-type: y proximity;
 }
 
 .admin-nav-group,
@@ -578,12 +576,6 @@ textarea {
   font-weight: 600;
   /* Clear of the arrow when the list scrolls to this link. */
   scroll-margin-block: 20px;
-  scroll-snap-align: start;
-}
-
-/* Its group name comes into view with it. */
-.admin-nav-group:first-child a:first-child {
-  scroll-margin-top: 80px;
 }
 
 @media (hover: hover) {
@@ -622,13 +614,13 @@ textarea {
   height: 20px;
   display: grid;
   place-items: end center;
-  color: var(--muted);
+  color: var(--ink-soft);
   pointer-events: none;
 }
 
 .admin-menu-more svg {
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
@@ -1111,7 +1103,6 @@ textarea {
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-inline: contain;
-    scroll-snap-type: none;
     scrollbar-width: none;
   }
 
@@ -1156,10 +1147,6 @@ textarea {
     font-size: 11px;
     white-space: nowrap;
     scroll-margin-block: 0;
-  }
-
-  .admin-nav-group:first-child a:first-child {
-    scroll-margin-top: 0;
   }
 
   .admin-sidebar nav a.active {
