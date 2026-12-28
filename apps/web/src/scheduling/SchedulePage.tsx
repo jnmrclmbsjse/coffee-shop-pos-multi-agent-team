@@ -305,6 +305,7 @@ export function SchedulePage() {
     const load = loads.current;
     setSaving(true);
     setError('');
+    setNotice('');
     setSavedElsewhere(false);
     const removed = removedShifts(changes);
     try {

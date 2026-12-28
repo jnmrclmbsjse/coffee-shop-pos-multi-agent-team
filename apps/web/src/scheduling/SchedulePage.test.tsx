@@ -835,6 +835,30 @@ describe('SchedulePage', () => {
       expect(listed()).toEqual(['Anna, Mon 28 Dec: Off']);
     });
 
+    it('SaveWeek_WhenRefusedAfterAnEarlierSave_DropsTheOldMessage', async () => {
+      const refused = new ScheduleApiError(
+        409,
+        'Saved again.',
+        'SCHEDULE_WEEK_CHANGED',
+      );
+      replyWithSavedWeek();
+      render(<SchedulePage />);
+      await screen.findByRole('table');
+      await press('Save week');
+      expect(await screen.findByText('Schedule saved.')).toBeVisible();
+
+      api.save.mockRejectedValue(refused);
+      await press('Save week');
+      expect(await screen.findByText('Schedule not saved')).toBeVisible();
+      expect(screen.queryByText('Schedule saved.')).not.toBeInTheDocument();
+
+      await press('Load saved schedule');
+      expect(
+        await screen.findByText('This is the saved schedule.'),
+      ).toBeVisible();
+      expect(screen.queryByText(/Schedule saved\./)).not.toBeInTheDocument();
+    });
+
     it('Dismiss_WithChangesListed_AsksFirst', async () => {
       await saveAndGetRefused();
       await press('Load saved schedule');
