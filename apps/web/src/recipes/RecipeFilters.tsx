@@ -8,13 +8,13 @@ import './recipes.css';
 export type RecipeFilter = '' | 'no-list' | 'amount-missing';
 
 const FILTERS: [Exclude<RecipeFilter, ''>, string, keyof RecipeTask][] = [
-  ['no-list', 'No ingredient list', 'noList'],
+  ['no-list', 'No recipe', 'noList'],
   ['amount-missing', 'Amount missing', 'amountMissing'],
 ];
 
 /** The title of the list when a filter has nothing left. */
 export const NOTHING_LEFT: Record<Exclude<RecipeFilter, ''>, string> = {
-  'no-list': 'No active product here is without an ingredient list',
+  'no-list': 'Every active product here has a recipe or uses no ingredients',
   'amount-missing': 'No amounts are missing here',
 };
 
@@ -47,6 +47,8 @@ export function useRecipeTasks() {
       const flag = FILTERS.find(([value]) => value === filter)?.[2];
       return flag === undefined || Boolean(tasks?.get(productId)?.[flag]);
     },
+    usesNoIngredients: (productId: string) =>
+      Boolean(tasks?.get(productId)?.usesNoIngredients),
   };
 }
 

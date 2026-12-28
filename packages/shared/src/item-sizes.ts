@@ -180,3 +180,26 @@ export function missingSizes(item: SizedItem): MissingSize[] {
   }
   return missing;
 }
+
+/** An item as the forms know it. Older answers of the API have no sizes. */
+export type MeasuredItem = Partial<StockItemSizes> & {
+  unit?: string;
+  countMethod?: CountMethod;
+};
+
+/** The words for ml, g and other measures, as part of a pattern. */
+export const MEASURE_WORD =
+  '(?:mls?|cl|l|g|kgs?|kilos?|oz|lbs?|(?:milli)?lit(?:er|re)s?|(?:kilo)?grams?)';
+const MEASURE = new RegExp(`^${MEASURE_WORD}$`, 'i');
+
+/**
+ * What one carton, bag or cup holds. Null when it is not known, and for an item
+ * that is itself counted in ml or g.
+ */
+export function sizeOfOne(item: MeasuredItem | undefined): number | null {
+  if (!item?.baseUnit || !item.unit || MEASURE.test(item.unit)) return null;
+  const isPiece =
+    item.baseUnit === StockBaseUnit.PIECE &&
+    item.countMethod !== CountMethod.LEVEL;
+  return item.fullSize ?? (isPiece ? 1 : null);
+}

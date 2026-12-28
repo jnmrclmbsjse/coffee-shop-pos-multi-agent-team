@@ -20,6 +20,16 @@ const NEEDED_ANSWERS = {
   COUNTER_AND_STORAGE: Prisma.sql`
     AND line.storage_quarters IS NOT NULL
     AND line.quantity IS NOT NULL`,
+  // Every answer that the count asked for, also of an item counted by level.
+  ALL_ASKED: Prisma.sql`
+    AND line.storage_quarters IS NOT NULL
+    AND (
+      line.level IS NOT NULL
+      OR (
+        line.quantity IS NOT NULL
+        AND (line.open_one_measured IS NOT TRUE OR line.open_level IS NOT NULL)
+      )
+    )`,
 };
 
 /**
@@ -33,6 +43,7 @@ export function newestCountedLines(
     locationId: string | null;
     itemIds: string[];
     businessDate: { upTo: Date } | { before: Date };
+    since?: Date;
     cutOffBefore?: Date;
     needs: keyof typeof NEEDED_ANSWERS;
   },
@@ -41,6 +52,9 @@ export function newestCountedLines(
     'upTo' in scope.businessDate
       ? Prisma.sql`stock_count.business_date <= ${utcDate(scope.businessDate.upTo)}`
       : Prisma.sql`stock_count.business_date < ${utcDate(scope.businessDate.before)}`;
+  const sinceScope = scope.since
+    ? Prisma.sql`AND stock_count.business_date >= ${utcDate(scope.since)}`
+    : Prisma.empty;
   const cutOffScope = scope.cutOffBefore
     ? Prisma.sql`AND stock_count.cut_off_at < ${utcTimestamp(scope.cutOffBefore)}`
     : Prisma.empty;
@@ -68,6 +82,7 @@ export function newestCountedLines(
     WHERE line.inventory_item_id = ANY(${scope.itemIds}::uuid[])
       AND stock_count.location_id IS NOT DISTINCT FROM ${scope.locationId}::uuid
       AND ${dateScope}
+      ${sinceScope}
       ${cutOffScope}
       ${NEEDED_ANSWERS[scope.needs]}
       AND NOT EXISTS (

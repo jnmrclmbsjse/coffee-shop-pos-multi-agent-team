@@ -13,11 +13,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { TradingDayService } from '../trading-day/trading-day.service';
 import { firstShown } from './expected-amounts.service';
 import {
-  latestStockCountCorrection,
   PackagingReconciliationService,
   type PackagingReconciliationTradingDay,
 } from './packaging-reconciliation.service';
 import { linePieces, savedLineSelect } from './saved-count-line';
+import { latestStockCountCorrection } from './stock-changes';
 
 const gapCountSelect = {
   id: true,
