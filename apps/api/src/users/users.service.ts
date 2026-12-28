@@ -8,7 +8,11 @@ import {
   Role,
 } from '@coffee-shop/shared';
 import { Prisma, type User } from '@prisma/client';
+import type { AuthTokenPayload } from '../auth/auth.types';
+import { credentialsMark } from '../auth/credentials-mark';
 import { PrismaService } from '../prisma/prisma.service';
+
+export type SessionState = 'allowed' | 'ended' | 'credentialsChanged';
 
 /** Prisma compares case-insensitively with ILIKE, where these are wildcards. */
 function literalUsername(username: string): string {
@@ -46,22 +50,36 @@ export class UsersService {
    * Whether a session that is already signed in may still be used. A staff
    * login stops working as soon as its person is made inactive, and works again
    * when they are made active. The person's own status is the only switch.
+   * Replacing the password or PIN ends every session that began before it.
    */
-  async sessionIsAllowed(userId: string, role: Role): Promise<boolean> {
+  async sessionState(session: AuthTokenPayload): Promise<SessionState> {
     const user = await this.prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: session.sub },
       select: {
         isActive: true,
         role: true,
+        passwordHash: true,
+        pinHash: true,
+        updatedAt: true,
         staffMember: { select: { isActive: true } },
       },
     });
-    return (
-      user !== null &&
-      user.isActive &&
-      user.role === role &&
-      user.staffMember?.isActive !== false
-    );
+    if (
+      user === null ||
+      !user.isActive ||
+      user.role !== session.role ||
+      user.staffMember?.isActive === false
+    ) {
+      return 'ended';
+    }
+    // An older token has no mark, and an account changes only when its password
+    // or PIN does. `iat` is in whole seconds. This can go once every token has
+    // the mark: eight hours after the release.
+    const unchanged =
+      session.credentials === undefined
+        ? user.updatedAt.getTime() < ((session.iat ?? 0) + 1) * 1000
+        : session.credentials === credentialsMark(user);
+    return unchanged ? 'allowed' : 'credentialsChanged';
   }
 
   findLinkedStaffMember(userId: string): Promise<{

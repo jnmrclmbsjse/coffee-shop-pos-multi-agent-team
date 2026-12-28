@@ -198,18 +198,18 @@
   }
 
   /* A connection error takes a second row, so the title and the cashier fit. */
-  .staff-workspace-header:has(.cashier-refresh, .is-unavailable) {
+  .staff-workspace-header:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty)) {
     height: auto;
   }
 
-  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable) {
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty)) {
     height: auto;
     flex-wrap: wrap;
     padding-top: var(--space-2);
     padding-bottom: var(--space-2);
   }
 
-  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable)
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty))
     > .staff-workspace-day-context {
     flex: 1 0 100%;
     order: 1;
@@ -306,30 +306,30 @@
     content: ' ';
   }
 
-  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable) {
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty)) {
     height: auto;
     padding-top: var(--space-2);
     padding-bottom: var(--space-2);
     row-gap: var(--space-2);
   }
 
-  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable) > * {
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty)) > * {
     grid-row: auto;
   }
 
-  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable)
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty))
     .staff-workspace-brand
     > * {
     grid-row: 1;
     align-self: center;
   }
 
-  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable)
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty))
     .pos-menu-button {
     grid-row: 1;
   }
 
-  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable)
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty))
     > :is(.cashier-shell-control, .staff-workspace-day-context) {
     width: auto;
     max-width: none;
