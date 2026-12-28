@@ -322,6 +322,10 @@ test('MaybePaid_AfterAnotherScreen_StaysUntilSignOut', async ({ page }) => {
   await expect(warning).toBeVisible();
 
   await page.getByRole('button', { name: 'Sign out' }).tap();
+  await page
+    .getByRole('dialog', { name: 'Sign out of this session?' })
+    .getByRole('button', { name: 'Sign out' })
+    .tap();
   await expect(page).toHaveURL(/\/staff\/sign-in/);
   await signIn(page);
   await expect(product(page, 0)).toBeVisible();
