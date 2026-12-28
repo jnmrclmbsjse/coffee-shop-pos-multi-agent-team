@@ -1,5 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cents,
@@ -60,6 +61,8 @@ describe('DrawerSalary', () => {
   let list: Answer;
   let pay: (query: URLSearchParams) => Response;
   let saves: Answer[];
+  /** The IDs of Maya's Advances in Adjustments. */
+  let advances: string[];
   let waited: number;
   let sent: { method: string; path: string; body: Record<string, unknown> }[];
 
@@ -73,6 +76,7 @@ describe('DrawerSalary', () => {
     list = () => reply(200, stored);
     pay = () => reply(200, { netPayableCents: 300_000 });
     saves = [];
+    advances = [];
     sent = [];
     vi.stubGlobal(
       'fetch',
@@ -80,8 +84,9 @@ describe('DrawerSalary', () => {
         const url = new URL(address);
         const method = init.method ?? 'GET';
         if (method === 'GET') {
-          return url.pathname === '/drawer-salaries'
-            ? list()
+          if (url.pathname === '/drawer-salaries') return list();
+          return url.pathname === '/compensation/adjustments'
+            ? reply(200, advances.map((id) => ({ id })))
             : pay(url.searchParams);
         }
         sent.push({
@@ -144,6 +149,33 @@ describe('DrawerSalary', () => {
     await press('Try again');
     expect(await screen.findByText('₱500.00')).toBeVisible();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([
+    ['its own heading', [unconfirmed()], 'Salary taken from the drawer'],
+    ['the page heading when nothing waits', [], 'Compensation'],
+  ])('moves the focus to %s after Try again', async (_, left, heading) => {
+    list = lost;
+    function Page() {
+      const headingRef = useRef<HTMLHeadingElement>(null);
+      return (
+        <>
+          <h1 ref={headingRef} tabIndex={-1}>
+            Compensation
+          </h1>
+          <DrawerSalary pageHeadingRef={headingRef} />
+        </>
+      );
+    }
+    render(<Page />);
+    await screen.findByRole('alert');
+    expect(screen.queryByText(/not confirmed yet/)).toBeNull();
+
+    list = () => reply(200, left);
+    await press('Try again');
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: heading })).toHaveFocus(),
+    );
   });
 
   it('shows the entry beside the pay of that person for the period', async () => {
@@ -214,7 +246,7 @@ describe('DrawerSalary', () => {
     );
     expect(question).not.toHaveTextContent('has ended');
     expect(question).not.toHaveTextContent('still open');
-    expect(question).not.toHaveTextContent('more than Maya');
+    expect(question).not.toHaveTextContent('more than the pay');
     expect(sent).toEqual([]);
 
     await pressInWindow('Confirm');
@@ -296,12 +328,12 @@ describe('DrawerSalary', () => {
       expect(onPayChanged).toHaveBeenCalledTimes(1);
     });
 
-    it('says that the entry is still waiting when it was not saved', async () => {
+    it('says only that the entry still waits, because the save can land later', async () => {
       saves = [lost];
       await open();
       await loseAnswer();
       expect(
-        await screen.findByText('Not saved. ₱500.00 for Maya is still waiting.'),
+        await screen.findByText('₱500.00 for Maya is still waiting. Try again.'),
       ).toHaveFocus();
       expect(screen.getByRole('button', { name: /^Confirm/ })).toBeVisible();
     });
@@ -330,28 +362,42 @@ describe('DrawerSalary', () => {
       await loseAnswer('Not salary');
       expect(
         await screen.findByText(
-          '₱500.00 for Maya is no longer waiting. Check Adjustments to see if it was taken off the pay.',
+          '₱500.00 for Maya is no longer waiting. Check Adjustments for an Advance dated 27 Dec 2026. If there is none, it was not taken off the pay.',
         ),
       ).toHaveFocus();
       expect(onPayChanged).not.toHaveBeenCalled();
     });
 
-    it('knows a cancelled Advance from one that is still there', async () => {
+    it.each([
+      [
+        'and the new amount waits',
+        [unconfirmed({ id: 'entry-2', amountCents: cents(40_000) })],
+        [],
+        'The Advance of ₱500.00 for Maya is cancelled. ₱400.00 is waiting below.',
+      ],
+      [
+        'and nothing waits',
+        [],
+        ['another'],
+        'The Advance of ₱500.00 for Maya is cancelled.',
+      ],
+      // Another owner chose Keep at the same time.
+      [
+        'only when it is gone',
+        [],
+        ['advance-1'],
+        'The changed entry for Maya is no longer waiting. Check Adjustments to see if the Advance is still there.',
+      ],
+    ])('says that the Advance is cancelled, %s', async (_, left, there, words) => {
       stored = [changed()];
-      // Cancelled: the same entry waits for a first answer again.
-      saves = [
-        savedButLost([unconfirmed({ id: 'entry-2', amountCents: cents(40_000) })]),
-      ];
+      saves = [savedButLost(left)];
       await open();
       await press(/^Cancel the Advance/);
       await pressInWindow('Cancel the Advance');
       await within(screen.getByRole('dialog')).findByRole('alert');
+      advances = there;
       await pressInWindow('Go back');
-      expect(
-        await screen.findByText(
-          'The changed entry for Maya is no longer waiting. Check Adjustments to see if the Advance is still there.',
-        ),
-      ).toHaveFocus();
+      expect(await screen.findByText(words)).toHaveFocus();
     });
 
     it('uses a new ID when the entry comes back later', async () => {
@@ -371,6 +417,66 @@ describe('DrawerSalary', () => {
       expect(sent[0]!.body.clientGeneratedId).not.toBe(
         sent[1]!.body.clientGeneratedId,
       );
+    });
+  });
+
+  describe('while the list loads after another answer', () => {
+    let finishLoad: (left: DrawerSalaryEntry[]) => void;
+
+    /** Confirms the first entry, then opens the second before the list is back. */
+    async function openSecondWhileLoading() {
+      stored = [
+        unconfirmed(),
+        unconfirmed({ id: 'entry-3', amountCents: cents(20_000) }),
+      ];
+      await open();
+      saves.unshift(() => {
+        list = () =>
+          new Promise((resolve) => {
+            finishLoad = (left) => resolve(reply(200, left));
+          });
+        return reply(201, { id: 'advance-1' });
+      });
+      await press(/^Confirm ₱500/);
+      await pressInWindow('Confirm');
+      await screen.findByText(/counts as already paid/);
+      await press(/^Confirm ₱200/);
+    }
+
+    it('keeps the window open when its entry is gone', async () => {
+      await openSecondWhileLoading();
+      await act(async () => finishLoad([]));
+      expect(
+        screen.getByRole('dialog', {
+          name: 'Count ₱200.00 as already paid to Maya?',
+        }),
+      ).toBeVisible();
+      await pressInWindow('Cancel');
+      expect(screen.queryByRole('region')).toBeNull();
+    });
+
+    it('keeps the ID of a save that has no answer yet', async () => {
+      let loseSecond = () => {};
+      saves = [
+        () =>
+          new Promise((_, reject) => {
+            loseSecond = () => reject(new TypeError('Failed to fetch'));
+          }),
+        saved(201, { id: 'advance-2' }),
+      ];
+      await openSecondWhileLoading();
+      await pressInWindow('Confirm');
+      await act(async () => finishLoad([]));
+      await act(async () => loseSecond());
+      await within(screen.getByRole('dialog')).findByRole('alert');
+      list = () => reply(200, []);
+      await pressInWindow('Confirm');
+      await screen.findByText(/₱200\.00 counts as already paid/);
+      const ids = sent
+        .filter(({ path }) => path.includes('entry-3'))
+        .map(({ body }) => body.clientGeneratedId);
+      expect(ids).toHaveLength(2);
+      expect(ids[0]).toBe(ids[1]);
     });
   });
 
@@ -396,7 +502,7 @@ describe('DrawerSalary', () => {
     );
     expect(screen.queryByRole('button', { name: /^Confirm ₱500/ })).toBeNull();
     expect(
-      screen.getByText('Pay so far for 16 to 31 Dec 2026: checking…'),
+      screen.getByText('Pay so far for 16 to 31 Dec 2026 could not be loaded.'),
     ).toBeVisible();
     await press(/^Confirm ₱200/);
     expect(screen.getByRole('dialog')).toHaveTextContent(
@@ -497,16 +603,16 @@ describe('DrawerSalary', () => {
   });
 
   it.each([
-    [0, '₱500.00'],
-    [30_000, '₱200.00'],
-    [-10_000, '₱500.00'],
-  ])('says what is lost when pay of %i goes below zero', async (net, notTaken) => {
+    [0, 'the ₱500.00 is'],
+    [30_000, '₱200.00 of it is'],
+    [-10_000, 'the ₱500.00 is'],
+  ])('says what is lost when pay of %i goes below zero', async (net, lostPart) => {
     pay = () => reply(200, { netPayableCents: net });
     await open();
     await screen.findByText(/^Pay so far .*₱\d/);
     await press(/^Confirm/);
     expect(screen.getByRole('dialog')).toHaveTextContent(
-      `This is more than Maya has earned so far in this period. If no more pay is added, the ${notTaken} is not taken from a later period.`,
+      `This is more than the pay left for this period. If no more pay is added, ${lostPart} not taken from a later period.`,
     );
   });
 
@@ -574,6 +680,10 @@ describe('DrawerSalary', () => {
     // A changed entry is never the hidden one.
     expect(screen.getByRole('button', { name: /^Keep/ })).toBeVisible();
 
+    // The words change, so an open or closed state would say it twice.
+    expect(
+      screen.getByRole('button', { name: 'Show all 12' }),
+    ).not.toHaveAttribute('aria-expanded');
     await press('Show all 12');
     expect(screen.getAllByRole('listitem')).toHaveLength(12);
     await press('Show fewer');

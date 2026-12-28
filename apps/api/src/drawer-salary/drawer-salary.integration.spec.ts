@@ -670,6 +670,33 @@ describeWithDatabase('Salary from the drawer through the running API', () => {
       );
     });
 
+    it.each([
+      ['the first time', false],
+      ['again', true],
+    ])('DrawerSalary_KeepFromAnOldPageAfterANewConfirm, %s, IsRefused', async (_, keptBefore) => {
+      const first = await take();
+      const { body: saved } = await confirm(first);
+      const second = await correct(first, { amountCents: 40_000 });
+      if (keptBefore) await answer(second, 'KEEP_ADVANCE');
+      await cancel(saved.id);
+      const { body: newer } = await confirm(second);
+
+      // The old page would say that the Advance of 500 stays.
+      expect(await answer(second, 'KEEP_ADVANCE')).toEqual(
+        refusal('DRAWER_SALARY_ALREADY_CONFIRMED'),
+      );
+
+      const third = await correct(second, { amountCents: 30_000 });
+      expect(await answer(second, 'KEEP_ADVANCE')).toEqual(
+        refusal('DRAWER_ENTRY_CHANGED'),
+      );
+      await cancel(newer.id);
+      await confirm(third);
+      expect(await answer(second, 'KEEP_ADVANCE')).toEqual(
+        refusal('DRAWER_ENTRY_CHANGED'),
+      );
+    });
+
     it('DrawerSalary_ListWhileAnAdvanceIsCancelled_NeverFails', async () => {
       const failed: number[] = [];
       for (let round = 0; round < 40; round += 1) {
@@ -785,6 +812,11 @@ describeWithDatabase('Salary from the drawer through the running API', () => {
       ]);
       // A late repeat of the first answer is still answered.
       expect((await answer(first, 'NOT_SALARY')).status).toBe(204);
+      // Not after a Confirm: the page would say that pay did not change.
+      await confirm(second);
+      expect(await answer(first, 'NOT_SALARY')).toEqual(
+        refusal('DRAWER_SALARY_ALREADY_CONFIRMED'),
+      );
     });
 
     it('DrawerSalary_ConfirmAndNotSalaryAtOnce_OnlyOneWins', async () => {

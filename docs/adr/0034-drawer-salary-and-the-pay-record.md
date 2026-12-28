@@ -63,7 +63,8 @@ is no longer an expense. The owner can:
 A change is reported only when a version after the confirmed one has another
 amount, person or category, and the newest version differs from the Advance. A
 correction of the words only is therefore not reported, also when the owner gave
-the Advance another amount before it.
+the Advance another amount before it, unless the owner chose Keep before. Keep
+belongs to one version, so the next correction of any kind asks again.
 
 ### "Not salary" is asked first, and has no undo
 
@@ -88,7 +89,7 @@ entry. A corrected entry is therefore asked about again.
 - **Entries from before ADR 0032**, with typed words and no person. Never listed.
   Nobody guesses the person from the words. The owner adds an Advance by hand
   where one is missing.
-- **More money than the person has earned.** Can be confirmed. A payslip below
+- **More money than the pay that is left.** Can be confirmed. A payslip below
   zero is not carried into the next period (ADR 0014), so the question names the
   amount that is lost if no more pay is added.
 - **An Advance for the same person within 3 days.** Shown as a warning with its
@@ -108,11 +109,12 @@ because the page would say something about pay that is no longer true.
 
 When an answer is lost and the owner closes the question, the page loads the list
 again and says whether the entry still waits. It never says "saved", because the
-entry can be gone for another reason.
+entry can be gone for another reason, or "not saved", because the save can still
+arrive. It says "cancelled" only when the Advance is no longer there.
 
 | Refusal, all `409` | When |
 |---|---|
-| `DRAWER_SALARY_ALREADY_CONFIRMED` | The money is an Advance already |
+| `DRAWER_SALARY_ALREADY_CONFIRMED` | The money is an Advance already. Also for "Keep", when this version was confirmed after the Advance that the page shows |
 | `DRAWER_ENTRY_CHANGED` | The page showed an older version of the entry |
 | `DRAWER_ENTRY_NOT_SALARY` | It is another expense, or the owner said "Not salary" |
 | `DRAWER_SALARY_NOT_CONFIRMED` | "Keep" was sent, but there is no Advance |

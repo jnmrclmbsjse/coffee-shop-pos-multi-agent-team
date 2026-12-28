@@ -1827,4 +1827,26 @@ describe('CompensationPage', () => {
       note.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
+
+  it('says on the payslip, but not in its picture, that the drawer was not checked', async () => {
+    api.drawerList.mockRejectedValue(new TypeError('Failed to fetch'));
+    api.payslip.mockResolvedValue(payslip);
+    renderPage([entry], []);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Payslips' }));
+    await screen.findByRole('option', { name: 'Mara Santos' });
+    await user.click(screen.getByRole('button', { name: 'Generate payslip' }));
+
+    const note = await screen.findByText(
+      'Could not check the drawer for Mara Santos.',
+    );
+    expect(
+      document.getElementById('payslip-capture-node'),
+    ).not.toContainElement(note);
+
+    api.drawerList.mockResolvedValue([]);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(note).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'Compensation' })).toHaveFocus();
+  });
 });

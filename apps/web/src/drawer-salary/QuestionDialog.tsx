@@ -191,6 +191,7 @@ function ConfirmText({
   const amount = formatMoney(amountCents);
   const ended = periodHasEnded(businessDate);
   const payAfter = typeof pay === 'number' ? pay - amountCents : undefined;
+  const lost = payAfter === undefined ? 0 : Math.min(amountCents, -payAfter);
   const nearby = nearbyText(entry);
   return (
     <>
@@ -205,12 +206,12 @@ function ConfirmText({
           `, from ${formatMoney(payAfter + amountCents)} to ${formatMoney(payAfter)}`}
         .
       </p>
-      {payAfter !== undefined && payAfter < 0 && (
+      {lost > 0 && (
         <p className="drawer-salary-warning">
-          This is more than {staffMemberName} has earned{ended ? '' : ' so far'}{' '}
-          in this period. If no more pay is added, the{' '}
-          {formatMoney(Math.min(amountCents, -payAfter))} is not taken from a
-          later period.
+          This is more than the pay left for this period. If no more pay is
+          added,{' '}
+          {lost === amountCents ? `the ${amount}` : `${formatMoney(lost)} of it`}{' '}
+          is not taken from a later period.
         </p>
       )}
       {nearby && <p className="drawer-salary-warning">{nearby}</p>}

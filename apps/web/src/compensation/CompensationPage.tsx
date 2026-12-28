@@ -177,7 +177,8 @@ export function CompensationPage() {
   // Raised when pay changed here, and when it changed in the drawer list.
   const [payVersion, setPayVersion] = useState(0);
   const [drawerVersion, setDrawerVersion] = useState(0);
-  const [drawerEntries, setDrawerEntries] = useState<DrawerSalaryEntry[]>([]);
+  const [drawerEntries, setDrawerEntries] = useState<DrawerSalaryEntry[] | null>([]);
+  const pageHeadingRef = useRef<HTMLHeadingElement>(null);
   const payChanged = () => setPayVersion((version) => version + 1);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const firstFieldRef = useRef<HTMLSelectElement>(null);
@@ -616,7 +617,7 @@ export function CompensationPage() {
     <main className="catalog-page compensation-page">
       <header className="catalog-page-head">
         <div>
-          <h1>Compensation</h1>
+          <h1 ref={pageHeadingRef} tabIndex={-1}>Compensation</h1>
           <p>
             {section === 'records'
               ? 'Daily salary and commission records'
@@ -656,6 +657,7 @@ export function CompensationPage() {
         payVersion={payVersion}
         onPayChanged={() => setDrawerVersion((version) => version + 1)}
         onEntriesChange={setDrawerEntries}
+        pageHeadingRef={pageHeadingRef}
       />
       {section === 'records' && notice && <Notice tone="success" title="Compensation records updated"><p>{notice}</p></Notice>}
       {pageError && <Notice tone="danger" title="Compensation unavailable"><p>{pageError}</p></Notice>}

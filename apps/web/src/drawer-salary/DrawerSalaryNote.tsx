@@ -9,11 +9,19 @@ export function DrawerSalaryNote({
   from,
   to,
 }: {
-  entries: DrawerSalaryEntry[];
+  /** `null` when the drawer could not be checked. */
+  entries: DrawerSalaryEntry[] | null;
   staffMember: { id: string; displayName: string };
   from: string;
   to: string;
 }) {
+  if (entries === null) {
+    return (
+      <p className="drawer-salary-warning drawer-salary-note">
+        Could not check the drawer for {staffMember.displayName}.
+      </p>
+    );
+  }
   const waiting = entries.filter(
     (entry) =>
       entry.status === 'UNCONFIRMED' &&

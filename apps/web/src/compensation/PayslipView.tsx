@@ -34,7 +34,7 @@ interface PayslipViewProps {
   initialRange: { from: string; to: string };
   /** A new number generates the open payslip again. */
   version: number;
-  drawerEntries: DrawerSalaryEntry[];
+  drawerEntries: DrawerSalaryEntry[] | null;
 }
 
 function visibleRangeError(from: string, to: string): string {

@@ -199,11 +199,18 @@ export class DrawerSalaryService {
       if (answer === DrawerSalaryAnswer.NOT_SALARY && entry.advance) {
         throw alreadyConfirmed();
       }
-      if (answer === DrawerSalaryAnswer.KEEP_ADVANCE && !entry.advance) {
-        throw refusal(
-          'DRAWER_SALARY_NOT_CONFIRMED',
-          'Not saved. The Advance for this entry was cancelled.',
-        );
+      if (answer === DrawerSalaryAnswer.KEEP_ADVANCE) {
+        if (!entry.advance) {
+          throw refusal(
+            'DRAWER_SALARY_NOT_CONFIRMED',
+            'Not saved. The Advance for this entry was cancelled.',
+          );
+        }
+        if (entry.isCorrected) throw entryChanged();
+        // The page still shows an earlier Advance that was cancelled since.
+        if (entry.advance.drawerConfirmedEntryId === entry.id) {
+          throw alreadyConfirmed();
+        }
       }
       const key = { cashMovementId: entry.id, answer };
       const earlier = await transaction.drawerSalaryAnswerRecord.findUnique({
@@ -273,7 +280,7 @@ export class DrawerSalaryService {
       }),
       transaction.staffCompensationAdjustment.findUnique({
         where: { drawerEntryId: first!.id },
-        select: { id: true },
+        select: { id: true, drawerConfirmedEntryId: true },
       }),
     ]);
     return {

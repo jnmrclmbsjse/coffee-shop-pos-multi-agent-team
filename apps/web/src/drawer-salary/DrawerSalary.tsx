@@ -4,11 +4,19 @@ import {
   type DrawerSalaryEntry,
   type UnconfirmedDrawerSalary,
 } from '@coffee-shop/shared';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import {
   CompensationApiError,
   deleteCompensationAdjustment,
   getPayslip,
+  listCompensationAdjustments,
 } from '../compensation/api';
 import { cutoffContaining } from '../compensation/domain';
 import { Badge } from '../ui/Badge';
@@ -57,28 +65,38 @@ export function DrawerSalary({
   payVersion = 0,
   onPayChanged,
   onEntriesChange,
+  pageHeadingRef,
 }: {
   /** Raise it when pay changed on another part of the page. */
   payVersion?: number;
   /** An Advance was added or cancelled here. */
   onPayChanged?: () => void;
-  onEntriesChange?: (entries: DrawerSalaryEntry[]) => void;
+  /** `null` when the list could not be loaded even once. */
+  onEntriesChange?: (entries: DrawerSalaryEntry[] | null) => void;
+  /** Takes the focus when "Try again" finds that nothing waits. */
+  pageHeadingRef?: RefObject<HTMLElement | null>;
 }) {
   const titleId = useId();
   const [entries, setEntries] = useState<DrawerSalaryEntry[]>([]);
-  const [checked, setChecked] = useState(false);
+  const [loadedOnce, setLoadedOnce] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [pay, setPay] = useState<Pay>({});
   const [question, setQuestion] = useState<Question | null>(null);
   const [message, setMessage] = useState<Message>();
   const [showAll, setShowAll] = useState(false);
+  const [retries, setRetries] = useState(0);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const messageRef = useRef<HTMLDivElement>(null);
   const requestIds = useRef(new Map<string, string>());
   /** A question whose answer was lost. The next load tells what happened. */
   const unsure = useRef<Question | null>(null);
   const newestLoad = useRef(0);
+  const openEntryId = useRef<string>(undefined);
+  useEffect(() => {
+    openEntryId.current = question?.entry.id;
+  }, [question]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (isRetry = false) => {
     const thisLoad = (newestLoad.current += 1);
     const isNewest = () => thisLoad === newestLoad.current;
     const asked = unsure.current;
@@ -87,22 +105,28 @@ export function DrawerSalary({
       loaded = await listDrawerSalaries();
     } catch {
       if (!isNewest()) return;
-      setChecked(true);
       setLoadFailed(true);
       if (asked) setMessage(couldNotCheck(asked));
       return;
     }
     if (!isNewest()) return;
-    setChecked(true);
+    setLoadedOnce(true);
     setLoadFailed(false);
     setEntries(loaded);
-    if (asked) {
-      unsure.current = null;
-      setMessage(afterLostAnswer(asked, loaded));
-    }
-    // An entry can come back later, and that is a new request.
+    if (isRetry && !asked) setRetries((count) => count + 1);
+    // An entry can come back later, and that is a new request. The open window
+    // may still wait for the answer to its save.
     for (const id of requestIds.current.keys()) {
-      if (!loaded.some((entry) => entry.id === id)) requestIds.current.delete(id);
+      if (id !== openEntryId.current && !loaded.some((entry) => entry.id === id)) {
+        requestIds.current.delete(id);
+      }
+    }
+
+    if (asked) {
+      const result = await afterLostAnswer(asked, loaded).catch(() => null);
+      if (!isNewest()) return;
+      if (result) unsure.current = null;
+      setMessage(result ?? couldNotCheck(asked));
     }
 
     const groups = new Map(
@@ -133,7 +157,16 @@ export function DrawerSalary({
     };
   }, [load, payVersion]);
 
-  useEffect(() => onEntriesChange?.(entries), [entries, onEntriesChange]);
+  const neverLoaded = loadFailed && !loadedOnce;
+  useEffect(
+    () => onEntriesChange?.(neverLoaded ? null : entries),
+    [entries, neverLoaded, onEntriesChange],
+  );
+
+  // The "Try again" button is gone by now.
+  useEffect(() => {
+    if (retries > 0) (headingRef.current ?? pageHeadingRef?.current)?.focus();
+  }, [retries, pageHeadingRef]);
 
   // After the window gave the focus back to a button that may be gone.
   useEffect(() => {
@@ -215,10 +248,10 @@ export function DrawerSalary({
     reloadAfter(asked);
   }
 
-  if (!checked) {
+  if (!loadedOnce && !loadFailed) {
     return <p className="drawer-salary-checking">Checking the drawer…</p>;
   }
-  if (entries.length === 0 && !loadFailed && !message) return null;
+  if (entries.length === 0 && !loadFailed && !message && !question) return null;
 
   const changed = entries.filter((entry) => entry.status === 'CHANGED');
   const unconfirmed = entries.filter((entry) => entry.status === 'UNCONFIRMED');
@@ -233,7 +266,7 @@ export function DrawerSalary({
     <section className="drawer-salary" aria-labelledby={titleId}>
       <header>
         <div>
-          <h2 id={titleId}>Salary taken from the drawer</h2>
+          <h2 id={titleId} ref={headingRef} tabIndex={-1}>Salary taken from the drawer</h2>
           <p>
             Confirm takes the amount off that person&apos;s pay. Until then, pay
             does not change.
@@ -258,14 +291,14 @@ export function DrawerSalary({
         >
           {message.text}
           {message.canRetry && (
-            <Button onClick={() => void load()}>Try again</Button>
+            <Button onClick={() => void load(true)}>Try again</Button>
           )}
         </div>
       )}
       {loadFailed && !message?.canRetry && (
         <div className="drawer-salary-message is-failed" role="alert">
           <span>Could not check the money taken from the drawer.</span>
-          <Button onClick={() => void load()}>Try again</Button>
+          <Button onClick={() => void load(true)}>Try again</Button>
         </div>
       )}
 
@@ -301,14 +334,15 @@ export function DrawerSalary({
         <PersonEntries
           key={key}
           entries={group}
-          pay={pay[key]}
+          // After a failed load, nothing is on its way.
+          pay={loadFailed && pay[key] === undefined ? null : pay[key]}
           onAsk={(kind, entry) => ask({ kind, entry })}
         />
       ))}
 
       {entries.length > SHORT_LIST && (
         <div className="drawer-salary-more">
-          <Button aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+          <Button onClick={() => setShowAll(!showAll)}>
             {showAll ? 'Show fewer' : `Show all ${entries.length}`}
           </Button>
         </div>
@@ -350,23 +384,46 @@ function couldNotCheck(asked: Question): Message {
   };
 }
 
-/** The entry can be gone for another reason, so this never says "saved". */
-function afterLostAnswer(asked: Question, loaded: DrawerSalaryEntry[]): Message {
+/**
+ * The entry can be gone for another reason, so this says "cancelled" only after
+ * a look at the Advances, and never "saved".
+ */
+async function afterLostAnswer(
+  asked: Question,
+  loaded: DrawerSalaryEntry[],
+): Promise<Message> {
   const what = askedAbout(asked);
   const waits = loaded.some(
     ({ id, status }) => id === asked.entry.id && status === asked.entry.status,
   );
   if (waits) {
-    return { text: `Not saved. ${what} is still waiting.`, tone: 'failed' };
+    // The save can still arrive after this list was read.
+    return { text: `${what} is still waiting. Try again.`, tone: 'check' };
+  }
+  if (asked.kind === 'cancel') {
+    const { advance } = asked.entry;
+    const there = await listCompensationAdjustments({
+      staffMemberId: advance.staffMemberId,
+    });
+    if (!there.some(({ id }) => id === advance.id)) {
+      const next = loaded.find(({ id }) => id === asked.entry.id);
+      const waiting = next
+        ? ` ${formatMoney(next.amountCents)} is waiting below.`
+        : '';
+      return {
+        text: `The ${advanceName(asked.entry)} is cancelled.${waiting}`,
+        tone: 'done',
+      };
+    }
   }
   const check = {
-    confirm: 'it was saved',
-    'not-salary': 'it was taken off the pay',
-    cancel: 'the Advance is still there',
-    keep: 'the Advance is still there',
+    confirm: 'to see if it was saved',
+    'not-salary': `for an Advance dated ${formatDate(asked.entry.businessDate)}. If there is none, it was not taken off the pay`,
+    cancel: 'to see if the Advance is still there',
+    keep: 'to see if the Advance is still there',
   }[asked.kind];
   return {
-    text: `${what} is no longer waiting. Check Adjustments to see if ${check}.`,
+    text: `${what} is no longer waiting. Check Adjustments ${check}.`,
     tone: 'check',
   };
 }
