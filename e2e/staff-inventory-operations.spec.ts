@@ -13,6 +13,11 @@ import {
   type SeededStaff,
   deactivateStaleInventoryItems,
 } from './fixtures/inventory-operations';
+import {
+  chooseLevel,
+  expectPictures,
+  switchToPictures,
+} from './fixtures/level-view';
 
 /**
  * End-to-end coverage for story #108 — "Record opening and closing stock counts,
@@ -629,6 +634,36 @@ test.describe('closing count sheet (#108)', () => {
       counts[0].lines.some((line) => line.itemName === items.napkins.name),
     ).toBe(false);
   });
+});
+
+test('levels in pictures: saved as Half, and still pictures on every count', async ({
+  page,
+}) => {
+  await signInAsStaff(page);
+  await gotoScreen(page, '/pos/closing');
+  await page.getByLabel('Submitted by').selectOption({
+    label: staff.ada.displayName,
+  });
+  const level = countRow(page, items.sanitizer.name);
+  await switchToPictures(page);
+  await chooseLevel(level, 'Half');
+  await submitWithGaps(page, 'closing');
+  await expect(page.getByText('Count submitted')).toBeVisible();
+  expect(readStockCounts()[0].lines).toEqual([
+    { itemName: items.sanitizer.name, quantity: null, level: 'HALF' },
+  ]);
+
+  await page.reload();
+  await expect(page.getByText('Count submitted')).toBeVisible();
+  await expect(level).toContainText('Half');
+  await expect(level.locator('.level-drawing')).toHaveCount(1);
+
+  await page
+    .getByRole('button', { name: 'Record another closing count' })
+    .click();
+  await expectPictures(page);
+  await gotoScreen(page, '/pos/opening');
+  await expectPictures(page);
 });
 
 // ---------------------------------------------------------------------------

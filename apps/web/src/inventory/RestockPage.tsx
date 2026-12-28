@@ -1,4 +1,10 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import {
   STORAGE_QUARTERS_PER_UNIT,
   type NoRestockReason,
@@ -7,7 +13,7 @@ import {
   type RestockStatusRow,
   type StockAmount,
 } from '@coffee-shop/shared';
-import { formatStockLevel, shopDate } from '../reporting/format';
+import { shopDate } from '../reporting/format';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -15,6 +21,7 @@ import { formatDateTime, formatDay } from '../ui/format';
 import { getRestockStatus } from './api';
 import { amountWords, packOf, packWords, type ItemPack } from './delivery-words';
 import { packAmount } from './stock-words';
+import { StaffLevelValue } from './StockLevelValue';
 import './restock.css';
 
 const RANK: Record<RestockStatus, number> = {
@@ -95,13 +102,17 @@ function missingStep(row: RestockStatusRow): MissingStep | null {
     : OPEN_ONE_NOT_COUNTED;
 }
 
-function counterWords(row: RestockStatusRow): string {
-  if (row.level !== null) return formatStockLevel(row.level);
+function counterWords(row: RestockStatusRow): ReactNode {
+  if (row.level !== null) return <StaffLevelValue level={row.level} />;
   if (row.quantity === null) return 'not counted';
   const amount = amountWords(row.quantity, undefined);
-  return row.openLevel
-    ? `${amount}, open one ${formatStockLevel(row.openLevel)}`
-    : amount;
+  return row.openLevel ? (
+    <>
+      {amount}, open one <StaffLevelValue level={row.openLevel} />
+    </>
+  ) : (
+    amount
+  );
 }
 
 /** The owner called the pack of 12 a carton too, so `packOf` gives it no name. */
@@ -123,11 +134,13 @@ function storageWords(row: RestockStatusRow): string {
     : amountWords(row.storageQuarters / STORAGE_QUARTERS_PER_UNIT, undefined);
 }
 
-function targetWords(row: RestockStatusRow): string {
-  if (!hasTarget(row)) return 'not set';
-  return row.par === null
-    ? formatStockLevel(row.parLevel)
-    : amountWords(row.par, undefined);
+function targetWords(row: RestockStatusRow): ReactNode {
+  if (row.par !== null) return amountWords(row.par, undefined);
+  return row.parLevel === null ? (
+    'not set'
+  ) : (
+    <StaffLevelValue level={row.parLevel} />
+  );
 }
 
 function taskAmount(task: StockAmount, row: RestockStatusRow): string {
@@ -197,15 +210,13 @@ function RestockItem({
   why?: string | null;
 }) {
   const facts = [
-    `Counter ${counterWords(row)}`,
+    <>Counter {counterWords(row)}</>,
     `Storage ${storageWords(row)}`,
-    `Target ${targetWords(row)}`,
+    <>Target {targetWords(row)}</>,
     row.countedOn !== undefined &&
       row.countedOn !== today &&
       `Last counted ${formatDay(row.countedOn)}`,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  ].filter(Boolean);
   return (
     <li className="restock-item">
       <div className="restock-item-head">
@@ -213,7 +224,15 @@ function RestockItem({
         <StatusBadge status={status} />
         {task && <p className="restock-item-task">{task}</p>}
       </div>
-      <p className="restock-item-facts">{why ? `${why} ${facts}` : facts}</p>
+      <p className="restock-item-facts">
+        {why && `${why} `}
+        {facts.map((fact, index) => (
+          <Fragment key={index}>
+            {index > 0 && ' · '}
+            {fact}
+          </Fragment>
+        ))}
+      </p>
     </li>
   );
 }

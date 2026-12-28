@@ -1,0 +1,29 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+
+/** Shows the levels as pictures. The switch must stay under the finger. */
+export async function switchToPictures(page: Page): Promise<void> {
+  const toggle = page.locator('.level-view-switch');
+  await toggle.scrollIntoViewIfNeeded();
+  const before = await toggle.boundingBox();
+  expect(before).not.toBeNull();
+  await toggle.getByText('Pictures', { exact: true }).click();
+  await expectPictures(page);
+  await expect(page.locator('.level-choice .level-drawing').first()).toBeVisible();
+  expect(await toggle.boundingBox()).toEqual(before);
+}
+
+export async function expectPictures(page: Page): Promise<void> {
+  await expect(
+    page.getByRole('radio', { name: 'Pictures', exact: true }),
+  ).toBeChecked();
+}
+
+/** Taps again when the first tap came too soon after the view changed. */
+export async function chooseLevel(row: Locator, name: string): Promise<void> {
+  const radio = row.getByRole('radio', { name, exact: true });
+  const id = await radio.getAttribute('id');
+  await expect(async () => {
+    await row.locator(`label[for="${id}"]`).click();
+    await expect(radio).toBeChecked({ timeout: 200 });
+  }).toPass({ timeout: 5_000 });
+}
