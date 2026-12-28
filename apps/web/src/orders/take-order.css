@@ -625,7 +625,9 @@
 .take-order-state {
   min-height: 100%;
   display: grid;
-  place-items: center;
+  align-content: center;
+  justify-items: center;
+  gap: var(--space-6);
   padding: var(--space-6);
   text-align: center;
 }
@@ -638,6 +640,11 @@
 .take-order-state p {
   margin: var(--space-2) 0 var(--space-5);
   color: var(--muted);
+}
+
+.take-order-state .take-order-error p {
+  margin: 0;
+  color: inherit;
 }
 
 .take-order-state-icon {
