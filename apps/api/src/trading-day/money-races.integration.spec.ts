@@ -3,12 +3,16 @@ import { CashMovementKind, cents, DayType, Role } from '@coffee-shop/shared';
 import {
   LineDiscountKind,
   PaymentMethod,
+  Prisma,
   TradingDayStatus,
 } from '@prisma/client';
 import type { AuthService } from '../auth/auth.service';
 import { PackagingReconciliationService } from '../inventory/packaging-reconciliation.service';
 import type { CompleteOrderDto } from '../orders/orders.dto';
-import { OrdersService } from '../orders/orders.service';
+import {
+  CHANGE_NEEDS_OPEN_DAY_MESSAGE,
+  OrdersService,
+} from '../orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { shopDate } from '../reporting/reporting.service';
 import { CashierSelectionService } from '../sales/cashier-selection.service';
@@ -17,6 +21,9 @@ import { TradingDayService } from './trading-day.service';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
+
+// Many saves in a row, on a database that can be busy.
+jest.setTimeout(60_000);
 
 const PRICE = 15_000;
 const COFFEE = 12_000;
@@ -153,11 +160,20 @@ describeWithDatabase('Money actions at the same moment', () => {
       role,
     );
 
+  const closeInput = (actualCashCents: number) => ({
+    clientGeneratedId: randomUUID(),
+    actualCashCents: cents(actualCashCents),
+    closedByStaffMemberId: staffId,
+  });
+
   const close = (actualCashCents: number) =>
-    days.close({
-      clientGeneratedId: randomUUID(),
-      actualCashCents: cents(actualCashCents),
-      closedByStaffMemberId: staffId,
+    days.close(closeInput(actualCashCents));
+
+  /** A paid order that still owes its customer change. */
+  const orderOwingChange = () =>
+    paidOrder({
+      cashReceivedCents: PRICE + CHANGE,
+      changeOwedCents: CHANGE,
     });
 
   const movement = (kind: CashMovementKind, amountCents: number) => ({
@@ -166,6 +182,24 @@ describeWithDatabase('Money actions at the same moment', () => {
     amountCents: cents(amountCents),
     description: 'Race',
   });
+
+  /** The day service as one request sees it, inside its own transaction. */
+  const daysWithin = (transaction: Prisma.TransactionClient) => {
+    const client = new Proxy(transaction, {
+      get: (target, key) =>
+        key === '$transaction'
+          ? (work: (inner: typeof transaction) => unknown) => work(transaction)
+          : (Reflect.get(target, key) as unknown),
+    }) as unknown as PrismaService;
+    return new TradingDayService(
+      client,
+      new PackagingReconciliationService(client),
+    );
+  };
+
+  /** Long enough for actions that just started to reach the lock they need. */
+  const letOthersStart = () =>
+    new Promise((resolve) => setTimeout(resolve, 300));
 
   /** Starts the actions after the day is marked closed, before that is saved. */
   async function closeWhile(
@@ -179,7 +213,7 @@ describeWithDatabase('Money actions at the same moment', () => {
         data: { status: TradingDayStatus.CLOSED, closedAt: new Date() },
       });
       results = Promise.allSettled(actions());
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await letOthersStart();
     });
     return results!;
   }
@@ -279,10 +313,7 @@ describeWithDatabase('Money actions at the same moment', () => {
   it('hands owed change over once when it is paid and voided on a later day', async () => {
     for (let attempt = 0; attempt < ROUNDS; attempt += 1) {
       await openDay();
-      const { clientGeneratedId: id } = await paidOrder({
-        cashReceivedCents: PRICE + CHANGE,
-        changeOwedCents: CHANGE,
-      });
+      const { clientGeneratedId: id } = await orderOwingChange();
       await close(PRICE + CHANGE);
       await openDay();
       await accepted([orders.settleChange(id), voidOrder(id, Role.ADMIN)]);
@@ -296,10 +327,7 @@ describeWithDatabase('Money actions at the same moment', () => {
 
   it('hands owed change over once when two people press the button', async () => {
     await openDay();
-    const { clientGeneratedId: id } = await paidOrder({
-      cashReceivedCents: PRICE + CHANGE,
-      changeOwedCents: CHANGE,
-    });
+    const { clientGeneratedId: id } = await orderOwingChange();
     await close(PRICE + CHANGE);
     await openDay();
     await Promise.all([
@@ -312,31 +340,41 @@ describeWithDatabase('Money actions at the same moment', () => {
 
   it('takes nothing more for a day whose closing is in progress', async () => {
     await openDay();
+    const paid = await paidOrder();
+    const owing = await orderOwingChange();
     const entry = await days.recordCashMovement(
       movement(CashMovementKind.CASH_IN, 900),
     );
     const attempts = await closeWhile(entry.tradingDayId, () => [
       start(),
+      voidOrder(paid.clientGeneratedId),
+      orders.settleChange(owing.clientGeneratedId),
       days.recordCashMovement(movement(CashMovementKind.CASH_IN, 100)),
       days.amendCashMovement(entry.id, movement(CashMovementKind.CASH_IN, 700)),
     ]);
 
-    expect(attempts.map(({ status }) => status)).toEqual([
-      'rejected',
-      'rejected',
-      'rejected',
-    ]);
-    expect(messages(attempts)).toEqual([
+    expect(
+      attempts.map((attempt) =>
+        attempt.status === 'rejected'
+          ? (attempt.reason as Error).message
+          : 'accepted',
+      ),
+    ).toEqual([
       'No business day is open',
+      'No business day is open',
+      CHANGE_NEEDS_OPEN_DAY_MESSAGE,
       'No business day is open',
       'Cash movement belongs to a closed business day',
     ]);
     const mine = { tradingDayId: entry.tradingDayId };
-    expect(await prisma.sale.count({ where: mine })).toBe(0);
+    expect(await prisma.sale.count({ where: mine })).toBe(2);
     expect(await prisma.cashMovement.count({ where: mine })).toBe(1);
+    expect(
+      (await orders.get(owing.clientGeneratedId)).changeSettledAt,
+    ).toBeNull();
   });
 
-  it('opens one day when two people open it', async () => {
+  it('opens one day when several people open it', async () => {
     const open = () =>
       days.open({
         businessDate: shopDate(new Date()),
@@ -344,12 +382,16 @@ describeWithDatabase('Money actions at the same moment', () => {
         openingFloatCents: cents(1_000),
         openedByStaffMemberId: staffId,
       });
-    const results = await Promise.allSettled([open(), open(), open()]);
+    const refusals = messages(
+      await Promise.allSettled([open(), open(), open()]),
+    );
 
-    expect(messages(results)).toEqual([
+    expect(refusals).toHaveLength(2);
+    // It depends on how far the first one was when the others looked.
+    expect([
       'A business day is already open',
-      'A business day is already open',
-    ]);
+      'A business day already exists for this business date',
+    ]).toEqual(expect.arrayContaining(refusals));
     expect(
       await prisma.tradingDay.count({
         where: { openedByStaffMemberId: staffId },
@@ -357,22 +399,50 @@ describeWithDatabase('Money actions at the same moment', () => {
     ).toBe(1);
   });
 
-  it('closes a day once and answers everyone with that closing', async () => {
+  it('closes a day once when several people close it', async () => {
     await openDay();
     await paidOrder();
-    const closings = await Promise.all([
+    const results = await Promise.allSettled([
       close(PRICE),
       close(PRICE - 100),
       close(PRICE - 200),
     ]);
 
-    expect(new Set(closings.map(({ id }) => id)).size).toBe(1);
-    expect(new Set(closings.map((row) => row.actualCashCents)).size).toBe(1);
-    expect(
-      await prisma.cashCount.count({
-        where: { tradingDay: { openedByStaffMemberId: staffId } },
-      }),
-    ).toBe(1);
+    const mine = { tradingDay: { openedByStaffMemberId: staffId } };
+    const [closing, ...more] = await prisma.dayClosing.findMany({
+      where: mine,
+    });
+    expect(more).toEqual([]);
+    expect(await prisma.cashCount.count({ where: mine })).toBe(1);
+    // Everyone gets that closing, or came after it and finds no open day.
+    for (const result of results) {
+      if (result.status === 'fulfilled') {
+        expect(result.value).toEqual(
+          expect.objectContaining({
+            id: closing!.id,
+            actualCashCents: closing!.actualCashCents,
+          }),
+        );
+      } else {
+        expect(messages([result])).toEqual(['No business day is open']);
+      }
+    }
+    expect(results.map(({ status }) => status)).toContain('fulfilled');
+  });
+
+  it('answers a second closing with the one in progress', async () => {
+    await openDay();
+    await paidOrder();
+    let first: Awaited<ReturnType<typeof close>> | undefined;
+    let second: ReturnType<typeof close> | undefined;
+    await prisma.$transaction(async (transaction) => {
+      first = await daysWithin(transaction).close(closeInput(PRICE));
+      second = close(PRICE - 100);
+      await letOthersStart();
+    });
+
+    expect(await second).toEqual(first);
+    expect(first!.actualCashCents).toBe(PRICE);
   });
 
   it('counts a cash entry in the closing record or refuses it', async () => {
@@ -403,20 +473,12 @@ describeWithDatabase('Money actions at the same moment', () => {
 
     await prisma.$transaction(async (transaction) => {
       // A correction has started and holds its day, but has not committed.
-      const inProgress = new TradingDayService(
-        {
-          cashMovement: transaction.cashMovement,
-          $transaction: (work: (tx: typeof transaction) => unknown) =>
-            work(transaction),
-        } as unknown as PrismaService,
-        {} as PackagingReconciliationService,
-      );
-      await inProgress.amendCashMovement(
+      await daysWithin(transaction).amendCashMovement(
         id,
         movement(CashMovementKind.CASH_IN, 700),
       );
       closing = close(0);
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await letOthersStart();
     });
 
     expect(await closing).toEqual(
