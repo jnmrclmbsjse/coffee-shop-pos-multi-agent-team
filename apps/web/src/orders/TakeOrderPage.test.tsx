@@ -2077,7 +2077,7 @@ describe('Take Order workspace', () => {
       await screen.findByText(NO_CONNECTION);
       await signOut();
       expect(confirm).toHaveBeenCalledExactlyOnceWith(
-        expect.stringMatching(/may not be saved yet.*Leave this page\?$/),
+        expect.stringMatching(/^A change to an order may not be saved\..*Sign out\?$/),
       );
       expect(mocks.logout).not.toHaveBeenCalled();
       expect(screen.getByText(NO_CONNECTION)).toBeInTheDocument();
@@ -2097,6 +2097,23 @@ describe('Take Order workspace', () => {
         expect.stringMatching(/^A change to an order may not be saved\..*Sign out\?$/),
       );
       expect(mocks.logout).not.toHaveBeenCalled();
+      confirm.mockRestore();
+    });
+
+    it('SignOut_WhileATapIsSent_NamesTheOpenReminders', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      window.sessionStorage.setItem('ucm.unconfirmed-save.v1.cash', 'entry');
+      await startOrder();
+      const tap = held<Order>();
+      mocks.incrementOrderLine.mockReturnValueOnce(tap.promise);
+      await userEvent.click(plus());
+      await signOut();
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/A cash entry may not be saved\..*Sign out\?$/),
+      );
+      expect(mocks.logout).not.toHaveBeenCalled();
+      tap.release(twoLattes());
+      await everythingIsSaved();
       confirm.mockRestore();
     });
 

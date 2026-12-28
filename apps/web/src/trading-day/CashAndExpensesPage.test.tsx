@@ -1830,13 +1830,31 @@ describe('cash and expenses page', () => {
         await record(user);
         await screen.findByText(NOT_CONFIRMED);
         const dialog = await signOut(user);
-        expect(confirm).toHaveBeenCalledExactlyOnceWith(question);
+        expect(confirm).toHaveBeenCalledExactlyOnceWith(
+          'A cash entry may not be saved. The reminder goes away when you sign out, so check this first or tell the owner. Sign out?',
+        );
         expect(auth.logout).not.toHaveBeenCalled();
         expect(screen.getByLabelText(/^Amount/)).toHaveValue('12.34');
 
         confirm.mockReturnValue(true);
         await user.click(within(dialog).getByRole('button', { name: 'Sign out' }));
         await waitFor(() => expect(auth.logout).toHaveBeenCalledOnce());
+      });
+
+      it('SignOut_WithRemindersOfOtherPages_NamesThemAll', async () => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        for (const kind of ['payment', 'order']) {
+          window.sessionStorage.setItem(`ucm.unconfirmed-save.v1.${kind}`, kind);
+        }
+        answerSaves([lost]);
+        renderPage();
+        const user = await fillRequiredFields();
+        await record(user);
+        await screen.findByText(NOT_CONFIRMED);
+        await signOut(user);
+        expect(confirm).toHaveBeenCalledExactlyOnceWith(
+          'A payment may already be saved. A change to an order may not be saved. A cash entry may not be saved. The reminder goes away when you sign out, so check this first or tell the owner. Sign out?',
+        );
       });
 
       it('SignOut_WhenNothingWaits_IsNotQuestioned', async () => {

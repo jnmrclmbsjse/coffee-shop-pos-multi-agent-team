@@ -31,11 +31,11 @@ window.addEventListener('popstate', (event) => {
 });
 
 /**
- * For a button that leaves the page, such as Sign out. It asks once: the page's
- * own question, or else `otherwise`.
+ * For a button that leaves the page, such as Sign out. It asks once: `first`,
+ * or else the page's own question.
  */
-export function confirmLeave(otherwise: string | null = null): boolean {
-  const question = guard?.message ?? otherwise;
+export function confirmLeave(first: string | null = null): boolean {
+  const question = first ?? guard?.message ?? null;
   return question === null || window.confirm(question);
 }
 
