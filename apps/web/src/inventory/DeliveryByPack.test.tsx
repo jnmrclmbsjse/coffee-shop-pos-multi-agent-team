@@ -520,7 +520,7 @@ describe.each([
         warning(
           '4 sleeves of 50',
           '50 pieces',
-          'Change the reason if that is not right.',
+          'Check the amount, or change the reason.',
         ),
       ),
     ).toBeInTheDocument();
@@ -881,8 +881,8 @@ describe.each([
     expect(
       screen.getByText(
         isOwner
-          ? 'Record what arrived or was thrown away. The Buy list shows what to buy. It changes when the item is counted again, not after a delivery. Staff see the same entries on the POS.'
-          : 'Record what arrived or was thrown away. Restock shows what to bring to the counter or buy. It changes when the item is counted again, not after a delivery.',
+          ? 'Record what arrived or was thrown away. The Buy list shows what to buy. It changes when an item is counted again, not after a delivery. Staff see the same entries on the POS.'
+          : 'Record what arrived or was thrown away. Restock shows what to bring to the counter or buy. It changes when an item is counted again, not after a delivery.',
       ),
     ).toBeInTheDocument();
   });

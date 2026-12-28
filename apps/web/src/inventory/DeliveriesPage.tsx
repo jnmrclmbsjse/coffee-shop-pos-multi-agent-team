@@ -126,7 +126,7 @@ export function DeliveriesPage() {
           <h1>Deliveries and wastage</h1>
           <p>
             Record what arrived or was thrown away. The Buy list shows what to
-            buy. It changes when the item is counted again, not after a
+            buy. It changes when an item is counted again, not after a
             delivery. Staff see the same entries on the POS.
           </p>
           <a

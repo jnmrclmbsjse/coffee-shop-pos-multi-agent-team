@@ -484,7 +484,7 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
         <p className="correction-warning" role="status">
           {`The reason says “${reasonPacks.words}”, but the amount is ${savedAmountWords(amount!, baseUnit, item)}. ${
             byPack
-              ? 'Change the reason if that is not right.'
+              ? 'Check the amount, or change the reason.'
               : pack
                 ? 'To fix the amount, choose Packs.'
                 : 'Enter the total amount.'

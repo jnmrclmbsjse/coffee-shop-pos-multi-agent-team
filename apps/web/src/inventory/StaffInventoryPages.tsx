@@ -1895,7 +1895,7 @@ function CorrectionMessage({ result }: { result: CorrectionResult | null }) {
 }
 
 const MOVEMENTS_DESCRIPTION =
-  'Record what arrived or was thrown away. Restock shows what to bring to the counter or buy. It changes when the item is counted again, not after a delivery.';
+  'Record what arrived or was thrown away. Restock shows what to bring to the counter or buy. It changes when an item is counted again, not after a delivery.';
 
 export function StockMovementsPage() {
   useDocumentTitle('Deliveries & wastage');
