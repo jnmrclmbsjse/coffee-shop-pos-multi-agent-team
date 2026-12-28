@@ -99,6 +99,10 @@ export function RecipeSection({
   const undoRef = useRef<HTMLButtonElement>(null);
   const messageRef = useRef<HTMLDivElement>(null);
   const listLinkRef = useRef<HTMLAnchorElement>(null);
+  // In state, so that it belongs to the change that it comes with.
+  const [nextFocus, setNextFocus] = useState<{
+    find: () => HTMLElement | null | undefined;
+  } | null>(null);
 
   const load = useCallback(async () => {
     setFailed(false);
@@ -160,6 +164,10 @@ export function RecipeSection({
   useEffect(() => {
     if (removed) undoRef.current?.focus();
   }, [removed]);
+  // After the change is on the screen and a closed window gave the focus back.
+  useEffect(() => {
+    nextFocus?.find()?.focus();
+  }, [nextFocus]);
 
   const sizes = (loaded?.recipe.sizes ?? []).filter(
     ({ id }) => !removedSizeIds.includes(id),
@@ -250,9 +258,9 @@ export function RecipeSection({
   }
 
   function focusFirst(selector: string) {
-    requestAnimationFrame(() =>
-      listRef.current?.querySelector<HTMLElement>(selector)?.focus(),
-    );
+    setNextFocus({
+      find: () => listRef.current?.querySelector<HTMLElement>(selector),
+    });
   }
 
   function goToNextAmount(event: KeyboardEvent<HTMLElement>) {
@@ -307,12 +315,11 @@ export function RecipeSection({
         .filter(Boolean)
         .join(' '),
     });
-    requestAnimationFrame(() =>
-      (
+    setNextFocus({
+      find: () =>
         listRef.current?.querySelector<HTMLElement>('.ui-control.is-missing') ??
-        saveRef.current
-      )?.focus(),
-    );
+        saveRef.current,
+    });
   }
 
   /** Names the first item that cannot be saved, and goes there. */

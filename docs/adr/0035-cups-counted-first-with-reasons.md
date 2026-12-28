@@ -59,6 +59,8 @@ count says nothing. So the number has to come after the count.
   under "Cannot tell yet" until staff count it. So the list of cups to buy is
   there after the closing count, until the day is closed.
 - Only `GET /inventory/buy-list`, for administrators, keeps those numbers. Restock hides them from an administrator too, because the counter iPad is shared.
+- After closing, the owner still sees which cups and lids are below their target, in
+  "Restock needs" of the daily inventory report.
 - A saved cup or lid is always read in pieces, with the sizes on its count line. A
   delivery by pack is saved in pieces and counts for the expected number.
 - An item can have been stored by pack before the owner had it compared. A
