@@ -307,9 +307,14 @@ async function chooseMovementType(
   await expect(page.getByLabel(label, { exact: true })).toBeChecked();
 }
 
-/** One for each counted item. "Cannot tell yet" has names only. */
+/**
+ * The items of this file only: Restock also names items of other specs that
+ * nobody counted. "Cannot tell yet" has names only.
+ */
 function restockRows(page: Page): Locator {
-  return page.locator('.restock-item, .restock-reason > span');
+  return page
+    .locator('.restock-item, .restock-reason > span')
+    .filter({ hasText: TAG });
 }
 
 function restockRow(page: Page, item: SeededItem): Locator {
@@ -748,7 +753,8 @@ test.describe('submitted counts are immutable (#108)', () => {
 
     // The corrected figure is the one that appears afterwards.
     await gotoScreen(page, '/pos/restock');
-    await expect(restockRows(page)).toHaveCount(counts[0].lines.length);
+    // And the napkins, which nobody counted.
+    await expect(restockRows(page)).toHaveCount(counts[0].lines.length + 1);
     await page.getByText(/items? ha(s|ve) enough$/).click();
     await expect(restockRow(page, items.beans)).toContainText(
       'Counter 12 · Storage not counted · Target 10',
@@ -1148,7 +1154,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await submitSeededClosingCount(page);
 
     await gotoScreen(page, '/pos/restock');
-    await expect(restockRows(page)).toHaveCount(7);
+    await expect(restockRows(page)).toHaveCount(8);
     const before = await restockRows(page).allInnerTexts();
 
     await gotoScreen(page, '/pos/movements');
@@ -1158,7 +1164,7 @@ test.describe('deliveries and wastage (#108)', () => {
     await expect(movementRows(page)).toHaveCount(1);
 
     await gotoScreen(page, '/pos/restock');
-    await expect(restockRows(page)).toHaveCount(7);
+    await expect(restockRows(page)).toHaveCount(8);
     expect(await restockRows(page).allInnerTexts()).toEqual(before);
   });
 });
@@ -1242,7 +1248,7 @@ test.describe('restock (#108)', () => {
     await submitSeededClosingCount(page);
     await gotoScreen(page, '/pos/restock');
 
-    await expect(restockRows(page)).toHaveCount(7);
+    await expect(restockRows(page)).toHaveCount(8);
     await expect(section(page, /^Refill/)).toContainText(
       'Nothing to refill among the items we can check.',
     );
@@ -1256,7 +1262,9 @@ test.describe('restock (#108)', () => {
       items.sanitizer.name,
     );
     // Left blank is not counted, and not zero.
-    await expect(restockRow(page, items.napkins)).toHaveCount(0);
+    await expect(restockReason(page, 'Not counted yet')).toContainText(
+      items.napkins.name,
+    );
   });
 
   test('uses the opening count when only one exists, and then the closing count', async ({
@@ -1269,14 +1277,20 @@ test.describe('restock (#108)', () => {
     await expect(page.locator('.restock-source')).toContainText(
       /^From the opening count of /,
     );
-    await expect(restockRows(page)).toHaveCount(4);
+    // Four counted, and three with a target that are not on this count.
+    await expect(restockRows(page)).toHaveCount(7);
+    const notCounted = restockReason(page, 'Not counted yet');
+    for (const item of [items.almondMilk, items.syrup, items.napkins]) {
+      await expect(notCounted).toContainText(item.name);
+    }
 
     await submitSeededClosingCount(page);
     await gotoScreen(page, '/pos/restock');
     await expect(page.locator('.restock-source')).toContainText(
       /^From the closing count of /,
     );
-    await expect(restockRows(page)).toHaveCount(7);
+    await expect(restockRows(page)).toHaveCount(8);
+    await expect(notCounted).toContainText(items.napkins.name);
   });
 
   test('still shows what to buy after the day is closed', async ({ page }) => {
