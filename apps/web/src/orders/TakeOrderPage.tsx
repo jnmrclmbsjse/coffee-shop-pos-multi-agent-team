@@ -175,9 +175,15 @@ export function TakeOrderPage() {
     dismiss: dismissMaybePaid,
     clear: clearMaybePaid,
     isUnknown: isMaybePaid,
+    isCurrent: isCurrentWarning,
     labelFor: maybePaidLabel,
     messageFor: maybePaidMessage,
   } = useMaybePaidOrders();
+  const [checkResults, setCheckResults] = useState<
+    { id: string; label: string; text: string }[]
+  >([]);
+  const removeCheckResult = (id: string) =>
+    setCheckResults((results) => results.filter((result) => result.id !== id));
   const [checkedAgainId, setCheckedAgainId] = useState<string | null>(null);
 
   if (deviceIdRef.current === null) deviceIdRef.current = getDeviceId();
@@ -262,6 +268,8 @@ export function TakeOrderPage() {
   ): Promise<'paid' | 'unpaid' | 'discarded' | 'unknown'> => {
     setPendingAction('check-payment');
     try {
+      // A change that is still saving would make this answer an old one.
+      await changesRef.current;
       const current = await getOrder(unsure.clientGeneratedId);
       paymentIsUnknownRef.current = false;
       clearMaybePaid(current.clientGeneratedId);
@@ -546,29 +554,37 @@ export function TakeOrderPage() {
 
   /** From the warning. The order can be of another day, or not on the screen. */
   const checkAgain = async (unsure: Order) => {
+    const id = unsure.clientGeneratedId;
     const label = maybePaidLabel(unsure);
+    const showResult = (text: string) =>
+      setCheckResults((results) => [
+        ...results.filter((result) => result.id !== id),
+        { id, label, text },
+      ]);
     setMessage(null);
-    if (unsure.clientGeneratedId === order?.clientGeneratedId) {
+    if (id === order?.clientGeneratedId) {
       const payment = await checkPayment(unsure);
-      if (payment === 'unpaid') setMessage(`${label} is not paid.`);
+      if (payment === 'unpaid') showResult(`${label} is not paid.`);
       if (payment === 'unknown') setMessage(STILL_NO_ANSWER_MESSAGE);
       return;
     }
-    setCheckedAgainId(unsure.clientGeneratedId);
+    setCheckedAgainId(id);
     try {
-      const current = await getOrder(unsure.clientGeneratedId);
-      clearMaybePaid(unsure.clientGeneratedId);
+      const current = await getOrder(id);
+      if (!isCurrentWarning(unsure)) return;
+      clearMaybePaid(id);
       if (current.status === OrderStatus.PARKED) {
-        setMessage(`${label} is not paid.`);
+        showResult(`${label} is not paid.`);
       } else {
         removeFromParkedList(current.id);
-        setMessage(`${label} was paid.`);
+        showResult(`${label} was paid.`);
       }
     } catch (error) {
+      if (!isCurrentWarning(unsure)) return;
       if (isDiscarded(error)) {
         removeFromParkedList(unsure.id);
-        clearMaybePaid(unsure.clientGeneratedId);
-        setMessage(discardedMessage(unsure));
+        clearMaybePaid(id);
+        showResult(discardedMessage(unsure));
       } else {
         setMessage(STILL_NO_ANSWER_MESSAGE);
       }
@@ -606,6 +622,7 @@ export function TakeOrderPage() {
     completionInFlightRef.current = true;
     setPendingAction('complete-order');
     setSettlementError(null);
+    removeCheckResult(order.clientGeneratedId);
     try {
       await changesRef.current;
       completionIdRef.current ??= newClientGeneratedId();
@@ -714,9 +731,22 @@ export function TakeOrderPage() {
       </div>
     );
   });
+  const checkNotices = (
+    <div className="take-order-results" aria-live="polite">
+      {checkResults.map(({ id, label, text }) => (
+        <div className="take-order-error is-result" key={id}>
+          <p>{text}</p>
+          <Button aria-label={`Dismiss: ${label}`} onClick={() => removeCheckResult(id)}>
+            Dismiss
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
   const stateNotices = (
     <>
       {paymentWarnings}
+      {checkNotices}
       {message && (
         <p className="take-order-message" role="status">
           {message}
@@ -794,6 +824,7 @@ export function TakeOrderPage() {
               </div>
             )}
             {paymentWarnings}
+            {checkNotices}
           </>
         }
         messages={
@@ -815,6 +846,7 @@ export function TakeOrderPage() {
         order={order}
         isVoid={voidRecord !== null}
         dayIsClosed={dayIsClosed}
+        isChecking={pendingAction === 'check-payment'}
         busy={isBusy}
         isAdding={unsavedLines > 0 && !order?.lines.length}
         headingRef={orderHeadingRef}
