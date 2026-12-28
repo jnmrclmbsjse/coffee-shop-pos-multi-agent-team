@@ -157,7 +157,10 @@ test('the owner saves a recipe, finds it again and copies it to another drink', 
     recipe(page).getByRole('button', { name: 'Save recipe' }),
   ).toBeFocused();
   await page.keyboard.press('Enter');
-  await recipe(page).getByRole('link', { name: 'Back to the list' }).click();
+  await expect(
+    recipe(page).getByRole('link', { name: 'Back to the list' }),
+  ).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/catalog\/products\?recipe=no-list$/);
   await page.getByPlaceholder('Search product name').fill(TAG);
   await page.getByRole('button', { name: 'Amount missing 1' }).click();
@@ -175,6 +178,7 @@ test('the owner saves a recipe, finds it again and copies it to another drink', 
   await expect(recipe(page)).toContainText(`Copied 3 ingredients from ${LATTE}`);
   await expect(amount(page, MILK, 'Regular')).toHaveValue('150');
   await expect(amount(page, MILK, 'Extra large')).toHaveValue('');
+  await expect(amount(page, STRAW, 'Extra large', 'pc')).toBeFocused();
 
   // Both leave the page: the link, and saving the product.
   for (const leave of [

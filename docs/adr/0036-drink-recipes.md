@@ -82,6 +82,8 @@ What it used is worked out when the guide needs it.
   ingredient list". The guide must not run for all drinks before that is settled.
 - A size that is switched off keeps its last recipe. It is not in the list of
   recipes to complete. After it is switched on again, an ingredient that the drink
-  got in the meantime shows as missing for this size.
+  got in the meantime is missing for this size. One that was removed in the
+  meantime does not come back in the other sizes. One function, `completeLines`,
+  decides this from the save numbers, for the page, the list and the guide.
 - An older version of the app ignores the new tables. It still works, except that
   it cannot delete a stock item that a recipe names.

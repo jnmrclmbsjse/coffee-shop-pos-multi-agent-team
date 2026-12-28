@@ -14,7 +14,7 @@ const FILTERS: [Exclude<RecipeFilter, ''>, string, keyof RecipeTask][] = [
 
 /** The title of the list when a filter has nothing left. */
 export const NOTHING_LEFT: Record<Exclude<RecipeFilter, ''>, string> = {
-  'no-list': 'Every product here has an ingredient list',
+  'no-list': 'No active product here is without an ingredient list',
   'amount-missing': 'No amounts are missing here',
 };
 

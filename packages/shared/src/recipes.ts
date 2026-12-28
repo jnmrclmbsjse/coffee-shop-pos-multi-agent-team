@@ -121,6 +121,31 @@ export function recipeOn(
   return valid;
 }
 
+/**
+ * The lines of one size. A size that was switched off while the recipe changed
+ * does not know a newer ingredient, so its amount is missing. An ingredient
+ * that the newest version does not name was removed, and stays out.
+ */
+export function completeLines(
+  version: RecipeVersion,
+  otherSizes: readonly RecipeVersion[],
+): RecipeLine[] {
+  // An empty list is "no ingredient list", which says more.
+  if (version.lines.length === 0) return [];
+  const named = new Set(version.lines.map((line) => line.inventoryItemId));
+  const later = otherSizes
+    .filter(({ number }) => number > version.number)
+    .flatMap(({ lines }) => lines.map((line) => line.inventoryItemId))
+    .filter((itemId) => !named.has(itemId));
+  return [
+    ...version.lines,
+    ...[...new Set(later)].map((inventoryItemId) => ({
+      inventoryItemId,
+      use: RecipeUse.AMOUNT_MISSING as const,
+    })),
+  ];
+}
+
 export interface SoldLine {
   /** The date of the business day, not of the clock. */
   businessDate: string;
@@ -152,17 +177,24 @@ function reasonUnknown(
 /**
  * The ingredients that one sold line used. Cups and lids are left out, because
  * the drink size subtracts them.
+ *
+ * `otherSizes` holds the versions of each other active size of the drink. They
+ * tell which ingredients this size does not know yet.
  */
 export function ingredientsUsed(
   sold: SoldLine,
   versions: readonly RecipeVersion[],
+  otherSizes: readonly (readonly RecipeVersion[])[],
   items: ReadonlyMap<string, RecipeItem>,
 ): IngredientsUsed {
   const recipe = recipeOn(versions, sold.businessDate);
   if (recipe === null || recipe.lines.length === 0) {
     return { status: 'NO_INGREDIENT_LIST' };
   }
-  const ingredients = recipe.lines.flatMap((line): UsedIngredient[] => {
+  const others = otherSizes.flatMap(
+    (size) => recipeOn(size, sold.businessDate) ?? [],
+  );
+  const ingredients = completeLines(recipe, others).flatMap((line): UsedIngredient[] => {
     const item = items.get(line.inventoryItemId);
     if (item === undefined) {
       throw new Error(`Stock item ${line.inventoryItemId} was not loaded`);

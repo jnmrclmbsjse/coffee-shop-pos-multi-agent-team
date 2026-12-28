@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  completeLines,
   type CountMethod as SharedCountMethod,
   type ProductRecipe,
   RECIPE_AMOUNT_MESSAGE,
@@ -143,30 +144,20 @@ export class RecipesService {
     );
 
     return products.map(({ id, name, variants }) => {
-      const lists = variants.map((size) => versions.get(size.id)?.[0]?.lines ?? []);
-      // The size of a cup or lid subtracts it, so its amount is not needed.
-      const named = new Set(
-        lists
-          .flat()
-          .map(({ inventoryItemId }) => inventoryItemId)
-          .filter((itemId) => !items.get(itemId)!.isPackaging),
-      );
-      const isMissing = (lines: RecipeLine[], itemId: string) => {
-        const line = lines.find(({ inventoryItemId }) => inventoryItemId === itemId);
-        // A size that was switched off can miss a newer ingredient.
-        if (line === undefined) return lines.length > 0;
-        return (
-          line.use !== RecipeUse.NOT_USED &&
-          usableAmountParts(line, items.get(itemId)!) === null
-        );
-      };
+      const lists = this.linesOf(variants, versions).map((lines) => lines ?? []);
       return {
         productId: id,
         productName: name,
         noList: lists.some((lines) => lines.length === 0),
-        amountMissing: lists.some((lines) =>
-          [...named].some((itemId) => isMissing(lines, itemId)),
-        ),
+        amountMissing: lists.flat().some((line) => {
+          const item = items.get(line.inventoryItemId)!;
+          return (
+            line.use !== RecipeUse.NOT_USED &&
+            // The size of a cup or lid subtracts it, so no amount is needed.
+            !item.isPackaging &&
+            usableAmountParts(line, item) === null
+          );
+        }),
         canCopy: lists.some((lines) => lines.length > 0),
       };
     });
@@ -191,6 +182,7 @@ export class RecipesService {
       product.variants.map(({ id }) => id),
       { newestOnly: true },
     );
+    const lines = this.linesOf(product.variants, versions);
     return {
       productId,
       productName: product.name,
@@ -198,12 +190,22 @@ export class RecipesService {
       saveId: newest?.id ?? null,
       startsOn: newest ? isoDate(newest.startsOn) : null,
       nextStartsOn,
-      sizes: product.variants.map(({ id, name }) => ({
+      sizes: product.variants.map(({ id, name }, index) => ({
         id,
         name,
-        lines: versions.get(id)?.[0]?.lines ?? null,
+        lines: lines[index]!,
       })),
     };
+  }
+
+  /** The newest lines of each size of one drink, or null without a recipe. */
+  private linesOf(
+    sizes: { id: string }[],
+    versions: Map<string, RecipeVersion[]>,
+  ): (RecipeLine[] | null)[] {
+    const newest = sizes.map(({ id }) => versions.get(id)?.[0] ?? null);
+    const known = newest.filter((version) => version !== null);
+    return newest.map((version) => version && completeLines(version, known));
   }
 
   /** The versions of each size, newest first. A size without one is left out. */

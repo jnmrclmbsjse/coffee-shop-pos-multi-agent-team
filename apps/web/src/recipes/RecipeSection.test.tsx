@@ -294,6 +294,32 @@ describe('RecipeSection', () => {
     );
   });
 
+  it('moves from Save recipe to the link, so Enter goes to the next drink', async () => {
+    const { user } = await show(recipe([ml('milk', 150)], [ml('milk', 200)]));
+    await user.type(amount('Full cream milk', 'Large'), '0{Enter}{Enter}');
+
+    await screen.findByText('Recipe saved');
+    expect(screen.getByRole('link', { name: 'Back to the list' })).toHaveFocus();
+  });
+
+  it('leaves the focus where the owner went during the save', async () => {
+    let answer: () => void = () => {};
+    vi.mocked(saveRecipe).mockReturnValue(
+      new Promise((resolve) => {
+        answer = () => resolve({ id: 'save-2', number: 2, startsOn: '2026-12-29' });
+      }),
+    );
+    const { user } = await show(recipe([ml('milk', 150)]));
+    const field = amount('Full cream milk', 'Regular');
+    await user.type(field, '0');
+    await user.click(saveButton());
+    await user.click(field);
+    answer();
+
+    await screen.findByText('Recipe saved');
+    expect(field).toHaveFocus();
+  });
+
   it('says today by the clock of the shop', async () => {
     // 00:30 on 29 December in the shop.
     vi.setSystemTime('2026-12-28T16:30:00Z');
@@ -440,13 +466,23 @@ describe('RecipeSection', () => {
   });
 
   it('explains why a new size has no column yet', async () => {
-    await show(recipe([ml('milk', 150)]), { newSize: true });
+    const { user } = await show(recipe([ml('milk', 150)]), { newSize: true });
 
     expect(
       screen.getByText(
         'Save the product first, then enter the amounts for the new size.',
       ),
     ).toBeVisible();
+
+    // Saving the product first would lose the recipe changes.
+    await user.type(amount('Full cream milk', 'Regular'), '0');
+
+    expect(
+      screen.getByText(
+        'Save the recipe, then save the product. After that you can enter the amounts for the new size.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/Save the product first/)).not.toBeInTheDocument();
   });
 
   it('never sends an amount in the new unit after the unit changed in another tab', async () => {
@@ -472,6 +508,76 @@ describe('RecipeSection', () => {
       { inventoryItemId: 'condensed', use: 'AMOUNT', amount: 40, unit: 'G' },
       { inventoryItemId: 'condensed', use: 'AMOUNT_MISSING' },
     ]);
+  });
+
+  it('gives an amount back when a wrong unit is set right again', async () => {
+    const stockIn = (unit: StockBaseUnit) =>
+      vi.mocked(listRecipeIngredients).mockResolvedValue([
+        ingredient('milk', 'Full cream milk'),
+        ingredient('condensed', 'Condensed milk', { unit }),
+      ]);
+    const comeBack = () => window.dispatchEvent(new Event('focus'));
+    const { user } = await show(recipe([ml('condensed', 35), ml('milk', 150)]));
+
+    stockIn(StockBaseUnit.G);
+    act(() => void comeBack());
+    await screen.findByRole('textbox', { name: 'Condensed milk, Regular (g)' });
+    stockIn(StockBaseUnit.ML);
+    act(() => void comeBack());
+
+    await waitFor(() => expect(amount('Condensed milk', 'Regular')).toHaveValue('35'));
+    expect(saveButton()).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Remove Condensed milk' }));
+    stockIn(StockBaseUnit.G);
+    act(() => void comeBack());
+    await waitFor(() => expect(listRecipeIngredients).toHaveBeenCalledTimes(4));
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+
+    expect(amount('Condensed milk', 'Regular', 'g')).toHaveAccessibleDescription(
+      'It was 35 ml. Enter it in g.',
+    );
+    stockIn(StockBaseUnit.ML);
+    act(() => void comeBack());
+    await waitFor(() => expect(amount('Condensed milk', 'Regular')).toHaveValue('35'));
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it('does not show an amount as saved when it was saved as missing', async () => {
+    const stockIn = (unit: StockBaseUnit) =>
+      vi.mocked(listRecipeIngredients).mockResolvedValue([
+        ingredient('condensed', 'Condensed milk', { unit }),
+        ingredient('milk', 'Full cream milk'),
+      ]);
+    stockIn(StockBaseUnit.G);
+    const { user } = await show(recipe([ml('condensed', 35), ml('milk', 150)]));
+    await user.type(amount('Full cream milk', 'Regular'), '0');
+    await user.click(saveButton());
+    await screen.findByText('Recipe saved');
+    expect(sent().sizes[0]!.lines[0]).toMatchObject({ use: 'AMOUNT_MISSING' });
+
+    stockIn(StockBaseUnit.ML);
+    act(() => void window.dispatchEvent(new Event('focus')));
+
+    await waitFor(() => expect(amount('Condensed milk', 'Regular')).toHaveValue('35'));
+    expect(screen.getByText('Not saved yet')).toBeVisible();
+    expect(saveButton()).toBeEnabled();
+  });
+
+  it('shows the saved amounts of a size that was switched on elsewhere', async () => {
+    const both = recipe([ml('milk', 150)], [ml('milk', 220)]);
+    vi.mocked(saveRecipe).mockRejectedValueOnce(refusal('SIZES_CHANGED'));
+    const { user } = await show({ ...both, sizes: [both.sizes[0]!] });
+    const field = amount('Full cream milk', 'Regular');
+    await user.type(field, '0');
+    vi.mocked(getRecipe).mockResolvedValue(both);
+    await user.click(saveButton());
+    await screen.findByText(/The sizes of this product changed/);
+
+    expect(amount('Full cream milk', 'Large')).toHaveValue('220');
+    expect(field).toHaveValue('1500');
+    await user.type(field, '{Backspace}');
+    expect(saveButton()).toBeDisabled();
   });
 
   it('is still not saved after a lost answer when the old amount is typed back', async () => {
@@ -675,6 +781,30 @@ describe('RecipeSection', () => {
     expect(amount('Condensed milk', 'Regular')).toHaveValue('35');
     expect(saveRecipe).not.toHaveBeenCalled();
     expect(saveButton()).toBeEnabled();
+    await waitFor(() => expect(amount('Condensed milk', 'Large')).toHaveFocus());
+  });
+
+  it('goes to Save recipe after a copy that has every amount', async () => {
+    vi.mocked(listRecipeTasks).mockResolvedValue([
+      {
+        productId: 'mocha',
+        productName: 'Mocha',
+        canCopy: true,
+        noList: false,
+        amountMissing: false,
+      },
+    ]);
+    const { user } = await show(recipe(null));
+    await user.click(screen.getByRole('button', { name: 'Copy from another drink' }));
+    await screen.findByRole('option', { name: 'Mocha' });
+    vi.mocked(getRecipe).mockResolvedValue(
+      recipe([ml('milk', 200)], undefined, { productName: 'Mocha' }),
+    );
+    await user.selectOptions(screen.getByLabelText('Drink'), 'mocha');
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+
+    await screen.findByText(/Copied 1 ingredient from Mocha/);
+    await waitFor(() => expect(saveButton()).toHaveFocus());
   });
 
   it.each([

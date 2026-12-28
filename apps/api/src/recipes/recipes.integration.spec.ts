@@ -375,6 +375,7 @@ describeWithDatabase('Drink recipes through the running API', () => {
             servings: line.packagingServingsSnapshot,
           },
           versions.get(line.productVariantId) ?? [],
+          [],
           new Map(items.map((item) => [item.id, item])),
         );
         if (used.status !== 'LISTED') throw new Error(used.status);
@@ -725,6 +726,29 @@ describeWithDatabase('Drink recipes through the running API', () => {
       await setLarge(true);
 
       expect(await taskOf()).toMatchObject({ noList: false, amountMissing: true });
+      expect((await read()).sizes[1]!.lines).toEqual([
+        expect.objectContaining({ inventoryItemId: condensedId, use: 'AMOUNT' }),
+        { inventoryItemId: milkId, use: 'AMOUNT_MISSING' },
+      ]);
+    });
+
+    it('does not ask for an ingredient that was removed while a size was switched off', async () => {
+      await save(recipe([ml(condensedId, 35), ml(milkId, 150)]));
+      const setLarge = (active: boolean) =>
+        prisma.productVariant.update({ where: { id: largeId }, data: { active } });
+      await setLarge(false);
+      await save(
+        recipe([], [], {
+          basedOnNumber: 1,
+          sizes: [{ sizeId: regularId, lines: [ml(milkId, 150)] }],
+        }),
+      );
+      await setLarge(true);
+
+      expect(await taskOf()).toMatchObject({ noList: false, amountMissing: false });
+      const [regular, large] = (await read()).sizes;
+      expect(regular!.lines!.map((line) => line.inventoryItemId)).toEqual([milkId]);
+      expect(large!.lines).toHaveLength(2);
     });
 
     it('asks about a new size, and not about one that is switched off', async () => {

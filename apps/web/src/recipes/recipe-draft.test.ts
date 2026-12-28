@@ -7,6 +7,7 @@ import {
 } from '@coffee-shop/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  addSizes,
   cellOf,
   copyInto,
   draftOf,
@@ -118,7 +119,7 @@ describe('draftOf and toSizes', () => {
     expect(cellOf(milk!, 'latte-New')).toEqual({ text: '', notUsed: false });
   });
 
-  it('shows an ingredient as missing in a size whose recipe never named it', () => {
+  it('shows an ingredient as not used in a size that does not name it', () => {
     const loaded = recipe({
       Regular: [ml('condensed', 35), ml('milk', 150)],
       Large: [ml('milk', 200)],
@@ -126,7 +127,8 @@ describe('draftOf and toSizes', () => {
 
     const [condensed] = draftOf(loaded, items);
 
-    expect(cellOf(condensed!, 'latte-Large')).toEqual({ text: '', notUsed: false });
+    // The server names it as missing when the size does not know about it.
+    expect(cellOf(condensed!, 'latte-Large')).toEqual({ text: '', notUsed: true });
   });
 
   it('asks again for an amount in a unit that the item no longer has', () => {
@@ -135,7 +137,7 @@ describe('draftOf and toSizes', () => {
     expect(cellOf(cocoa!, 'latte-Regular')).toEqual({
       text: '',
       notUsed: false,
-      was: '35 ml',
+      was: { text: '35', unit: 'ML' },
     });
   });
 });
@@ -156,7 +158,23 @@ describe('inUnitsOf', () => {
     expect(cellOf(milk!, 'regular')).toEqual({
       text: '',
       notUsed: false,
-      was: '35 ml',
+      was: { text: '35', unit: 'ML' },
+    });
+  });
+
+  it('gives the amount back when the unit is right again', () => {
+    expect(inUnitsOf(inUnitsOf([amount()], inGrams), items)).toEqual([amount()]);
+  });
+
+  it('gives it back also after an amount was typed in the wrong unit', () => {
+    const [milk] = inUnitsOf([amount()], inGrams);
+    const typed = row('milk', {
+      regular: { ...cellOf(milk!, 'regular'), text: '40', unit: StockBaseUnit.G },
+    });
+
+    expect(cellOf(inUnitsOf([typed], items)[0]!, 'regular')).toMatchObject({
+      text: '35',
+      unit: 'ML',
     });
   });
 
@@ -172,6 +190,35 @@ describe('inUnitsOf', () => {
     for (const now of [items, unknown, new Map()]) {
       expect(inUnitsOf([amount()], now)).toEqual([amount()]);
     }
+  });
+});
+
+describe('addSizes', () => {
+  const loaded = draftOf(
+    recipe({
+      Regular: [ml('milk', 150)],
+      Large: [ml('condensed', 35), ml('milk', 220)],
+    }),
+    items,
+  );
+  const typed = [row('milk', { 'latte-Regular': { text: '180', notUsed: false } })];
+
+  it('takes the saved amounts of a new size, and keeps what was typed', () => {
+    const [milk, condensed] = addSizes(typed, loaded, ['latte-Large'], []);
+
+    expect(cellOf(milk!, 'latte-Regular').text).toBe('180');
+    expect(cellOf(milk!, 'latte-Large').text).toBe('220');
+    expect(condensed!.itemId).toBe('condensed');
+    expect(cellOf(condensed!, 'latte-Large').text).toBe('35');
+    expect(cellOf(condensed!, 'latte-Regular').notUsed).toBe(true);
+  });
+
+  it('does not bring back an ingredient that the owner just removed', () => {
+    expect(
+      addSizes(typed, loaded, ['latte-Large'], ['condensed']).map(
+        ({ itemId }) => itemId,
+      ),
+    ).toEqual(['milk']);
   });
 });
 
@@ -232,7 +279,7 @@ describe('copyInto', () => {
 
   it('keeps the note about an old unit when there is nothing to fill in', () => {
     const typed = [
-      row('milk', { regular: { text: '', notUsed: false, was: '35 g' } }),
+      row('milk', { regular: { text: '', notUsed: false, was: { text: '35', unit: StockBaseUnit.G } } }),
     ];
     const missing = recipe({
       Regular: [{ inventoryItemId: 'milk', use: RecipeUse.AMOUNT_MISSING }],
@@ -241,7 +288,10 @@ describe('copyInto', () => {
     const result = copyInto(typed, sizes, missing, items);
 
     expect(result.copied).toBe(0);
-    expect(cellOf(result.draft[0]!, 'regular').was).toBe('35 g');
+    expect(cellOf(result.draft[0]!, 'regular').was).toEqual({
+      text: '35',
+      unit: 'G',
+    });
   });
 
   it('leaves out an inactive item, and names it', () => {

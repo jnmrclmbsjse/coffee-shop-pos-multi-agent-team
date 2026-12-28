@@ -26,6 +26,7 @@ import { AddIngredientsDialog } from './AddIngredientsDialog';
 import { getRecipe, listRecipeIngredients, saveRecipe } from './api';
 import { CopyRecipeDialog } from './CopyRecipeDialog';
 import {
+  addSizes,
   cellOf,
   copyInto,
   type DraftCell,
@@ -35,6 +36,7 @@ import {
   inUnitsOf,
   isMissing,
   isWrong,
+  savedDraft,
   toSizes,
 } from './recipe-draft';
 import { RecipeRow } from './RecipeRow';
@@ -96,6 +98,7 @@ export function RecipeSection({
   const listRef = useRef<HTMLUListElement>(null);
   const undoRef = useRef<HTMLButtonElement>(null);
   const messageRef = useRef<HTMLDivElement>(null);
+  const listLinkRef = useRef<HTMLAnchorElement>(null);
 
   const load = useCallback(async () => {
     setFailed(false);
@@ -148,6 +151,11 @@ export function RecipeSection({
 
   useEffect(() => {
     messageRef.current?.scrollIntoView?.({ block: 'nearest' });
+    // Save recipe is switched off after a save, and then loses the focus.
+    const focused = document.activeElement;
+    if (focused === saveRef.current || focused === document.body) {
+      listLinkRef.current?.focus({ preventScroll: true });
+    }
   }, [message]);
   useEffect(() => {
     if (removed) undoRef.current?.focus();
@@ -236,7 +244,8 @@ export function RecipeSection({
 
   function undoRemove() {
     if (!removed) return;
-    edit(draft.toSpliced(removed.at, 0, removed.row));
+    // The unit can have changed since the row was removed.
+    edit(draft.toSpliced(removed.at, 0, ...inUnitsOf([removed.row], items)));
     focusFirst(`[data-item="${removed.row.itemId}"] input:not(:disabled)`);
   }
 
@@ -298,6 +307,12 @@ export function RecipeSection({
         .filter(Boolean)
         .join(' '),
     });
+    requestAnimationFrame(() =>
+      (
+        listRef.current?.querySelector<HTMLElement>('.ui-control.is-missing') ??
+        saveRef.current
+      )?.focus(),
+    );
   }
 
   /** Names the first item that cannot be saved, and goes there. */
@@ -359,7 +374,7 @@ export function RecipeSection({
         (current) =>
           current && {
             ...current,
-            saved: inUnitsOf(draft, current.items),
+            saved: inUnitsOf(savedDraft(draft), current.items),
             recipe: { ...current.recipe, saveId: id, number, startsOn },
           },
       );
@@ -399,11 +414,24 @@ export function RecipeSection({
     }
     if (reason === 'SIZES_CHANGED') {
       try {
-        const { sizes: now } = await getRecipe(productId);
+        const newest = await getRecipe(productId);
+        const known = recipe.sizes.map(({ id }) => id);
+        const added = newest.sizes
+          .map(({ id }) => id)
+          .filter((id) => !known.includes(id));
+        const rows = draftOf(newest, items);
+        const removedIds = saved
+          .map(({ itemId }) => itemId)
+          .filter((itemId) => !draft.some((row) => row.itemId === itemId));
         setLoaded(
           (current) =>
-            current && { ...current, recipe: { ...current.recipe, sizes: now } },
+            current && {
+              ...current,
+              saved: addSizes(current.saved, rows, added, []),
+              recipe: { ...current.recipe, sizes: newest.sizes },
+            },
         );
+        setDraft((current) => addSizes(current, rows, added, removedIds));
         setMessage({
           tone: 'danger',
           title: 'Not saved. The sizes of this product changed.',
@@ -500,7 +528,9 @@ export function RecipeSection({
       )}
       {newSize && (
         <p className="recipe-quiet">
-          Save the product first, then enter the amounts for the new size.
+          {changed
+            ? 'Save the recipe, then save the product. After that you can enter the amounts for the new size.'
+            : 'Save the product first, then enter the amounts for the new size.'}
         </p>
       )}
       {farAhead ? (
@@ -566,7 +596,7 @@ export function RecipeSection({
                   product.
                 </p>
               )}
-              <Link className="recipe-size-link" to={listPath}>
+              <Link ref={listLinkRef} className="recipe-size-link" to={listPath}>
                 Back to the list
               </Link>
             </Notice>

@@ -17,8 +17,8 @@ export interface DraftCell {
   notUsed: boolean;
   /** The unit of `text`. It can differ from the unit that the item has now. */
   unit?: StockBaseUnit | null;
-  /** The amount in a unit that the item no longer has. */
-  was?: string;
+  /** An amount in another unit. It comes back when that unit does. */
+  was?: { text: string; unit: StockBaseUnit | null };
 }
 
 export interface DraftRow {
@@ -63,9 +63,12 @@ function toCell(
   items: RecipeItems,
 ): DraftCell {
   if (lines === null) return EMPTY_CELL;
-  // A size that was switched off can miss an ingredient that came later.
   const line = lines.find(({ inventoryItemId }) => inventoryItemId === itemId);
-  if (line?.use === RecipeUse.NOT_USED) return { text: '', notUsed: true };
+  // The server names every ingredient of a size, also one with no amount yet.
+  // An empty list is no recipe.
+  if (line ? line.use === RecipeUse.NOT_USED : lines.length > 0) {
+    return { text: '', notUsed: true };
+  }
   if (line?.use !== RecipeUse.AMOUNT) return EMPTY_CELL;
   return inUnit(
     {
@@ -79,14 +82,49 @@ function toCell(
 
 /** 35 ml is not 35 g, so after a change of unit the amount is asked again. */
 function inUnit(cell: DraftCell, item: RecipeIngredient | undefined): DraftCell {
-  if (!item?.unit || cell.text.trim() === '' || cell.unit === item.unit) {
-    return cell;
-  }
-  return {
-    text: '',
-    notUsed: cell.notUsed,
-    was: `${cell.text.trim()} ${unitWord(cell.unit ?? null)}`.trim(),
-  };
+  const text = cell.text.trim();
+  if (!item?.unit || (text !== '' && cell.unit === item.unit)) return cell;
+  const { notUsed, was } = cell;
+  const other = text === '' ? undefined : { text, unit: cell.unit ?? null };
+  if (was?.unit === item.unit) return { ...was, notUsed, was: other };
+  return other ? { text: '', notUsed, was: other } : cell;
+}
+
+/** What the server has after a save. It keeps no amount in an old unit. */
+export function savedDraft(draft: DraftRow[]): DraftRow[] {
+  return draft.map(({ itemId, cells }) => ({
+    itemId,
+    cells: Object.fromEntries(
+      Object.entries(cells).map(([sizeId, cell]) => [
+        sizeId,
+        { ...cell, was: undefined },
+      ]),
+    ),
+  }));
+}
+
+/** Adds the saved amounts of sizes that were not on the screen before. */
+export function addSizes(
+  draft: DraftRow[],
+  loaded: DraftRow[],
+  sizeIds: string[],
+  /** Ingredients that the owner removed. They do not come back. */
+  removedIds: string[],
+): DraftRow[] {
+  const from = new Map(loaded.map((row) => [row.itemId, row]));
+  const filled = draft.map((row) => {
+    const other = from.get(row.itemId);
+    if (!other) return row;
+    const cells = sizeIds.map((id) => [id, cellOf(other, id)]);
+    return { ...row, cells: { ...row.cells, ...Object.fromEntries(cells) } };
+  });
+  const added = loaded.filter(
+    (row) =>
+      !removedIds.includes(row.itemId) &&
+      !draft.some(({ itemId }) => itemId === row.itemId) &&
+      sizeIds.some((id) => !cellOf(row, id).notUsed),
+  );
+  return [...filled, ...added];
 }
 
 /** Call with the stock items each time they were loaded again. */

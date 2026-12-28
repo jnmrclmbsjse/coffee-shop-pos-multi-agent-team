@@ -350,7 +350,7 @@ describe('working through the menu', () => {
   });
 
   it.each([
-    ['no-list', 'Every product here has an ingredient list'],
+    ['no-list', 'No active product here is without an ingredient list'],
     ['amount-missing', 'No amounts are missing here'],
   ])('says that %s is done', async (filter, title) => {
     vi.mocked(recipes.listRecipeTasks).mockResolvedValue([
@@ -372,13 +372,13 @@ describe('working through the menu', () => {
     );
     await open('/catalog/products?recipe=no-list');
     await screen.findByRole('option', { name: 'Coffee' });
-    expect(screen.queryByText(/Every product here/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No active product here/)).not.toBeInTheDocument();
     expect(screen.getByText('Loading products…')).toBeVisible();
 
     fail(new TypeError('Failed to fetch'));
 
     expect(await screen.findByText('Recipes could not be checked.')).toBeVisible();
     expect(within(screen.getByRole('table')).getByText('Matcha')).toBeVisible();
-    expect(screen.queryByText(/Every product here/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No active product here/)).not.toBeInTheDocument();
   });
 });

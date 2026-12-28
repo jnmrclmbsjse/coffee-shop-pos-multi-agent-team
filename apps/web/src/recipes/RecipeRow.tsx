@@ -38,7 +38,7 @@ function AmountCell({
   const note = wrong
     ? RECIPE_AMOUNT_MESSAGE
     : cell.was && isMissing(cell)
-      ? `It was ${cell.was}.${unit && ` Enter it in ${unit}.`}`
+      ? `It was ${`${cell.was.text} ${unitWord(cell.was.unit)}`.trim()}.${unit && ` Enter it in ${unit}.`}`
       : '';
 
   return (

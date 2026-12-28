@@ -6,6 +6,7 @@ import {
   type SizedItem,
 } from './item-sizes.js';
 import {
+  completeLines,
   ingredientsUsed,
   recipeAmount,
   recipeAmountParts,
@@ -66,7 +67,7 @@ const recipes = [
 
 /** What is left of one full bottle and nothing in storage. */
 function leftInBottle(line: SoldLine): number {
-  const used = ingredientsUsed(line, recipes, items);
+  const used = ingredientsUsed(line, recipes, [], items);
   if (used.status !== 'LISTED') throw new Error('No ingredient list');
   const answer = suggestStock(bottle, {
     start: {
@@ -102,14 +103,14 @@ describe('The recipe that was valid on a business date', () => {
 
   it('has no recipe before the first one starts', () => {
     expect(
-      ingredientsUsed(sold({ businessDate: '2026-12-19' }), recipes, items),
+      ingredientsUsed(sold({ businessDate: '2026-12-19' }), recipes, [], items),
     ).toEqual({ status: 'NO_INGREDIENT_LIST' });
   });
 });
 
 describe('The ingredients that one sold line used', () => {
   const used = (lines: RecipeLine[], line = sold()) =>
-    ingredientsUsed(line, [version(1, '2026-12-01', lines)], items);
+    ingredientsUsed(line, [version(1, '2026-12-01', lines)], [], items);
 
   it('Expected_BuyOneTakeOne_UsesEveryServing', () => {
     expect(used([ml('condensed', 35)], sold({ servings: 2 }))).toEqual({
@@ -153,7 +154,7 @@ describe('The ingredients that one sold line used', () => {
       ['condensed', recipeItem({ ...bottle, baseUnit: StockBaseUnit.G }, false)],
     ]);
 
-    expect(ingredientsUsed(sold(), recipes, inGrams)).toMatchObject({
+    expect(ingredientsUsed(sold(), recipes, [], inGrams)).toMatchObject({
       ingredients: [{ usedParts: null, reason: 'UNIT_CHANGED' }],
     });
   });
@@ -175,6 +176,44 @@ describe('The ingredients that one sold line used', () => {
 
   it('stops when a stock item was not loaded', () => {
     expect(() => used([ml('unknown', 1)])).toThrow('unknown was not loaded');
+  });
+});
+
+describe('A size that was switched off while the recipe changed', () => {
+  const first = version(1, '2026-12-01', [ml('milk', 150)]);
+  const added = version(2, '2026-12-20', [ml('milk', 150), ml('condensed', 35)]);
+  const missing = { inventoryItemId: 'condensed', use: RecipeUse.AMOUNT_MISSING };
+
+  it('misses the amount of an ingredient that came later', () => {
+    expect(completeLines(first, [added])).toEqual([ml('milk', 150), missing]);
+    // Named by two sizes, and still one ingredient.
+    expect(completeLines(first, [added, added])).toHaveLength(2);
+  });
+
+  it('does not bring back an ingredient that was removed later', () => {
+    const removed = version(3, '2026-12-28', [ml('milk', 150)]);
+
+    expect(completeLines(removed, [added])).toEqual([ml('milk', 150)]);
+    expect(completeLines(added, [removed])).toEqual(added.lines);
+  });
+
+  it('keeps an empty list empty', () => {
+    expect(completeLines(version(1, '2026-12-01', []), [added])).toEqual([]);
+  });
+
+  it('is unknown for the guide from the day of the change, not before', () => {
+    const on = (businessDate: string) =>
+      ingredientsUsed(sold({ businessDate }), [first], [[added]], items);
+
+    expect(on('2026-12-19')).toMatchObject({
+      ingredients: [{ inventoryItemId: 'milk', reason: null }],
+    });
+    expect(on('2026-12-20')).toMatchObject({
+      ingredients: [
+        { inventoryItemId: 'milk', reason: null },
+        { inventoryItemId: 'condensed', usedParts: null, reason: 'AMOUNT_MISSING' },
+      ],
+    });
   });
 });
 
