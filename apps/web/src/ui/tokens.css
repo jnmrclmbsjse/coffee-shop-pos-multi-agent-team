@@ -27,6 +27,9 @@
   --surface-subtle: oklch(96.5% 0.007 240);
   --border-strong: oklch(76% 0.012 240);
   --raised-border: oklch(90% 0.008 240);
+  --raised-hover: oklch(96.5% 0.007 240);
+  --raised-chosen: oklch(96% 0.028 145);
+  --raised-chosen-hover: oklch(96.5% 0.007 240);
   --success-surface: oklch(96% 0.028 145);
   --promotion-ink: oklch(40% 0.09 250);
   --promotion-surface: oklch(96% 0.025 250);
@@ -74,6 +77,9 @@
     --surface-subtle: oklch(27% 0.012 130);
     --border-strong: oklch(46% 0.014 130);
     --raised-border: oklch(46% 0.014 130);
+    --raised-hover: oklch(39% 0.014 130);
+    --raised-chosen: oklch(39% 0.06 148);
+    --raised-chosen-hover: oklch(42% 0.065 148);
     --success-surface: oklch(29% 0.045 148);
     --promotion-ink: oklch(81% 0.08 250);
     --promotion-surface: oklch(29% 0.04 250);

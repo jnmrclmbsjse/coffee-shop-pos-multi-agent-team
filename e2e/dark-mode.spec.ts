@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openBusinessDayDirect, seedStockCount } from './fixtures/business-day';
 import {
   resetInventoryOperations,
@@ -174,6 +174,16 @@ for (const theme of THEMES) {
 }
 
 test('ItemList_WhenOpen_CanBeReadAndStandsOut, dark', async ({ page }) => {
+  const item = {
+    unit: 'pcs',
+    countMethod: 'QUANTITY',
+    critical: false,
+    par: null,
+  } as const;
+  seedInventoryItems(`${RUN}L`, {
+    one: { ...item, name: `QA Theme Straw ${RUN}` },
+    two: { ...item, name: `QA Theme Napkin ${RUN}` },
+  });
   await rememberTheme(page, 'dark');
   await signInAsStaff(page);
   await page.goto('/pos/movements');
@@ -184,7 +194,8 @@ test('ItemList_WhenOpen_CanBeReadAndStandsOut, dark', async ({ page }) => {
 });
 
 async function expectItemListReadable(page: Page, where: string) {
-  const field = page.getByRole('combobox', { name: /^Item/ }).first();
+  // The history under the form has an Item field too, and can load first.
+  const field = page.getByPlaceholder(/^(Choose an item|Select item)$/);
   await expect(field).toBeEnabled();
   await expectReadable(page, 'dark', `${where}, item list closed`);
   await field.click();
@@ -212,8 +223,35 @@ async function expectItemListReadable(page: Page, where: string) {
   expect(line! - popup!, 'a line between the items').toBeGreaterThan(15);
   await field.fill('zz');
   await expectReadable(page, 'dark', `${where}, no item matches`);
+
+  await field.fill('QA Theme');
+  await list.getByRole('option').first().click();
+  await field.click();
+  const chosen = list.locator('[aria-selected="true"]');
+  const other = list.locator('[aria-selected="false"]').first();
+  await other.hover();
+  await expectReadable(page, 'dark', `${where}, mouse on another item`);
+  const [, listGreen] = await fillOf(list);
+  expect((await fillOf(other))[1], 'item under the mouse').toBeGreaterThan(
+    listGreen,
+  );
+  expect((await fillOf(chosen))[1], 'chosen item').toBeGreaterThan(listGreen);
+  await chosen.hover();
+  await expectReadable(page, 'dark', `${where}, mouse on the chosen item`);
+  const [red, green] = await fillOf(chosen);
+  expect(green - red, 'the chosen item stays green').toBeGreaterThan(12);
   await page.keyboard.press('Escape');
 }
+
+/** The red and the green of a fill. */
+const fillOf = (part: Locator) =>
+  part.evaluate((element) => {
+    const context = new OffscreenCanvas(1, 1).getContext('2d')!;
+    context.fillStyle = getComputedStyle(element).backgroundColor;
+    context.fillRect(0, 0, 1, 1);
+    const [red, green] = context.getImageData(0, 0, 1, 1).data;
+    return [red!, green!] as const;
+  });
 
 test('DayWithProblems_CanBeRead, dark', async ({ page }) => {
   test.setTimeout(120_000);

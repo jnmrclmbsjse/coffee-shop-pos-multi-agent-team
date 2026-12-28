@@ -410,12 +410,16 @@ textarea.ui-control {
 }
 
 .ui-search-popup li[aria-selected='true'] {
-  background: var(--success-surface);
+  background: var(--raised-chosen);
 }
 
 @media (hover: hover) {
   .ui-search-popup li:hover {
-    background: var(--surface-subtle);
+    background: var(--raised-hover);
+  }
+
+  .ui-search-popup li[aria-selected='true']:hover {
+    background: var(--raised-chosen-hover);
   }
 }
 
