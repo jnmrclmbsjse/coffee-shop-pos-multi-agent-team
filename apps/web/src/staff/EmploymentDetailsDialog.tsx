@@ -54,6 +54,84 @@ function focusField(key: string) {
   );
 }
 
+/** A saved number stays masked until Show or Change. Only Remove clears it. */
+function GovernmentIdField({
+  id,
+  label,
+  saved,
+  isEditing,
+  isRemoved,
+  value,
+  error,
+  onShow,
+  onChange,
+  onType,
+  onRemove,
+}: {
+  id: string;
+  label: string;
+  saved: StaffEmploymentDetails['governmentIds'][keyof StaffGovernmentIds];
+  isEditing: boolean;
+  isRemoved: boolean;
+  value: string;
+  error?: string;
+  onShow: () => void;
+  onChange: () => void;
+  onType: (value: string) => void;
+  onRemove: (removed: boolean) => void;
+}) {
+  let help: string | undefined;
+  if (isRemoved) help = 'This number is removed when you save.';
+  else if (saved.isSet && isEditing)
+    help = `Leave empty to keep the number ending in ${saved.last4}.`;
+
+  return (
+    <Field id={id} label={label} help={help} error={error}>
+      {(control) => (
+        <div className="staff-field-row">
+          {isRemoved || (saved.isSet && !isEditing) ? (
+            <input {...control} readOnly value={`•••• ${saved.last4}`} />
+          ) : (
+            <input
+              {...control}
+              value={value}
+              onChange={(event) => onType(event.target.value)}
+            />
+          )}
+          {isRemoved ? (
+            <Button
+              id={`${id}-undo`}
+              aria-label={`Undo removing ${label}`}
+              onClick={() => onRemove(false)}
+            >
+              Undo
+            </Button>
+          ) : (
+            saved.isSet &&
+            (isEditing ? (
+              <Button
+                aria-label={`Remove ${label}`}
+                onClick={() => onRemove(true)}
+              >
+                Remove
+              </Button>
+            ) : (
+              <>
+                <Button aria-label={`Show ${label}`} onClick={onShow}>
+                  Show
+                </Button>
+                <Button aria-label={`Change ${label}`} onClick={onChange}>
+                  Change
+                </Button>
+              </>
+            ))
+          )}
+        </div>
+      )}
+    </Field>
+  );
+}
+
 export function EmploymentDetailsDialog({
   member,
   onClose,
@@ -68,6 +146,9 @@ export function EmploymentDetailsDialog({
   const [ids, setIds] = useState<StaffGovernmentIds>(EMPTY_IDS);
   const [revealed, setRevealed] = useState(false);
   const [changing, setChanging] = useState<Set<keyof StaffGovernmentIds>>(
+    new Set(),
+  );
+  const [removingIds, setRemovingIds] = useState<Set<keyof StaffGovernmentIds>>(
     new Set(),
   );
   const [rates, setRates] = useState<StaffCommissionRate[]>([]);
@@ -136,6 +217,18 @@ export function EmploymentDetailsDialog({
     focusField(key);
   }
 
+  function setIdRemoval(key: keyof StaffGovernmentIds, removed: boolean) {
+    setRemovingIds((current) => {
+      const next = new Set(current);
+      if (removed) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+    setIds((current) => ({ ...current, [key]: null }));
+    setFieldErrors((current) => ({ ...current, [key]: '' }));
+    focusField(removed ? `${key}-undo` : key);
+  }
+
   function change(key: string, value: string) {
     setDraft((current) => ({ ...current, [key]: value }));
     setFieldErrors((current) => ({ ...current, [key]: '' }));
@@ -168,7 +261,9 @@ export function EmploymentDetailsDialog({
       if (draft.employmentType !== (details.employmentType ?? ''))
         input.employmentTypeEffectiveDate =
           draft.employmentTypeEffectiveDate || shopDate();
-      for (const key of changing) input[key] = ids[key];
+      // The server erases a number that is sent empty, so only Remove does that.
+      for (const key of changing) if (ids[key]?.trim()) input[key] = ids[key];
+      for (const key of removingIds) input[key] = null;
       await updateStaffEmployment(member.id, input);
       await saveStaffCustomFieldValues(
         member.id,
@@ -389,49 +484,24 @@ export function EmploymentDetailsDialog({
           <div className="ui-form-grid">
             {(Object.keys(EMPTY_IDS) as (keyof StaffGovernmentIds)[]).map(
               (key) => (
-                <Field
+                <GovernmentIdField
                   key={key}
                   id={`employment-${key}`}
                   label={ID_LABELS[key]}
+                  saved={details.governmentIds[key]}
+                  isEditing={revealed || changing.has(key)}
+                  isRemoved={removingIds.has(key)}
+                  value={ids[key] ?? ''}
                   error={fieldErrors[key]}
-                >
-                  {(control) =>
-                    details.governmentIds[key].isSet &&
-                    !revealed &&
-                    !changing.has(key) ? (
-                      <div className="staff-field-row">
-                        <input
-                          {...control}
-                          readOnly
-                          value={`•••• ${details.governmentIds[key].last4}`}
-                        />
-                        <Button
-                          aria-label={`Show ${ID_LABELS[key]}`}
-                          onClick={() => void reveal(key)}
-                        >
-                          Show
-                        </Button>
-                        <Button
-                          aria-label={`Change ${ID_LABELS[key]}`}
-                          onClick={() => startChange(key)}
-                        >
-                          Change
-                        </Button>
-                      </div>
-                    ) : (
-                      <input
-                        {...control}
-                        value={ids[key] ?? ''}
-                        onChange={(event) => {
-                          const { value } = event.target;
-                          setIds((current) => ({ ...current, [key]: value }));
-                          setChanging((current) => new Set(current).add(key));
-                          setFieldErrors((current) => ({ ...current, [key]: '' }));
-                        }}
-                      />
-                    )
-                  }
-                </Field>
+                  onShow={() => void reveal(key)}
+                  onChange={() => startChange(key)}
+                  onType={(value) => {
+                    setIds((current) => ({ ...current, [key]: value }));
+                    setChanging((current) => new Set(current).add(key));
+                    setFieldErrors((current) => ({ ...current, [key]: '' }));
+                  }}
+                  onRemove={(removed) => setIdRemoval(key, removed)}
+                />
               ),
             )}
           </div>

@@ -11,6 +11,8 @@ import { EmploymentDetailsDialog } from './EmploymentDetailsDialog';
 const api = vi.hoisted(() => ({
   get: vi.fn(),
   reveal: vi.fn(),
+  save: vi.fn(),
+  saveFields: vi.fn(),
   rates: vi.fn(),
   deleteRate: vi.fn(),
 }));
@@ -19,6 +21,8 @@ vi.mock('./api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api')>()),
   getStaffEmployment: api.get,
   revealStaffGovernmentIds: api.reveal,
+  updateStaffEmployment: api.save,
+  saveStaffCustomFieldValues: api.saveFields,
 }));
 vi.mock('../compensation/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../compensation/api')>()),
@@ -93,6 +97,81 @@ describe('EmploymentDetailsDialog', () => {
       expect(screen.getByDisplayValue('1234567890')).toBeInTheDocument(),
     );
     expect(api.reveal).toHaveBeenCalledWith(member.id);
+  });
+
+  describe('saving a government ID that is on record', () => {
+    async function openWindow() {
+      const onSaved = vi.fn();
+      render(
+        <EmploymentDetailsDialog
+          member={member}
+          onClose={vi.fn()}
+          onSaved={onSaved}
+        />,
+      );
+      await screen.findByDisplayValue('•••• 7890');
+      return async () => {
+        await userEvent.click(
+          screen.getByRole('button', { name: 'Save employment details' }),
+        );
+        await waitFor(() => expect(onSaved).toHaveBeenCalled());
+        return api.save.mock.calls[0]![1] as Record<string, unknown>;
+      };
+    }
+    const press = (name: string) =>
+      userEvent.click(screen.getByRole('button', { name }));
+
+    it.each([
+      ['nothing', ''],
+      ['only spaces', '   '],
+    ])('GovernmentId_ChangedWithNoNumber_IsKept (%s)', async (_, typed) => {
+      const save = await openWindow();
+      await press('Change SSS number');
+      if (typed) await userEvent.type(screen.getByLabelText('SSS number'), typed);
+      expect(await save()).not.toHaveProperty('sssNumber');
+      expect(
+        screen.getByText('Leave empty to keep the number ending in 7890.'),
+      ).toBeInTheDocument();
+    });
+
+    it('GovernmentId_ShownThenEmptied_IsKept', async () => {
+      const save = await openWindow();
+      await press('Show SSS number');
+      await userEvent.clear(await screen.findByDisplayValue('1234567890'));
+      expect(await save()).not.toHaveProperty('sssNumber');
+    });
+
+    it('GovernmentId_WhenTyped_IsSent', async () => {
+      const save = await openWindow();
+      await press('Change SSS number');
+      await userEvent.type(screen.getByLabelText('SSS number'), '0987654321');
+      expect(await save()).toHaveProperty('sssNumber', '0987654321');
+    });
+
+    it('GovernmentId_WhenRemoved_IsClearedOnSave', async () => {
+      const save = await openWindow();
+      await press('Change SSS number');
+      await press('Remove SSS number');
+      expect(
+        screen.getByText('This number is removed when you save.'),
+      ).toBeInTheDocument();
+      const undo = screen.getByRole('button', {
+        name: 'Undo removing SSS number',
+      });
+      await waitFor(() => expect(undo).toHaveFocus());
+      expect(await save()).toHaveProperty('sssNumber', null);
+    });
+
+    it('GovernmentId_WhenRemovalIsUndone_IsKept', async () => {
+      const save = await openWindow();
+      await press('Change SSS number');
+      await press('Remove SSS number');
+      await press('Undo removing SSS number');
+      await waitFor(() =>
+        expect(screen.getByLabelText('SSS number')).toHaveFocus(),
+      );
+      expect(await save()).not.toHaveProperty('sssNumber');
+    });
   });
 
   it('EmploymentWindow_WhenOpen_HoldsFocusAndClosesOnEsc', async () => {
