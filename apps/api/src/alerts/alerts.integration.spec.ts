@@ -585,7 +585,7 @@ describeWithDatabase('Owner alerts against Postgres', () => {
 
       it.each([
         ['a past week', '2031-03-02', '2031-03-06', noon],
-        // The Schedule page hides an inactive person only in this week and next.
+        // In a saved week, the Schedule page also keeps them up to today.
         ['the current week', undefined, undefined, new Date()],
       ])('still names them in %s', async (_name, week, day, now) => {
         const today = shopDate(now);
