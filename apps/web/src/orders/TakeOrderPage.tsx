@@ -175,14 +175,24 @@ function closedSinceMessage(order: Order | null): string {
     : 'Your last item may be saved in an order, and its business day was closed after that. Check Order History before you add it again.';
 }
 
-/** Differs after a reopening too: the day was closed, so its orders are settled. */
+/** An API older than this page gives no ID, so then the dates must be equal. */
+function isOfDay(
+  { tradingDayId }: Order,
+  orderDate: string | undefined,
+  day: TillBusinessDay,
+): boolean {
+  if (!day.isOpen) return false;
+  return day.id ? day.id === tradingDayId : day.businessDate === orderDate;
+}
+
 /** Staff can void only orders of the open day. The owner can void any order. */
 function mayBeVoidMessage(
-  { dayOrderNumber, tradingDayId }: Order,
+  order: Order,
   orderDate: string | undefined,
   openDay: TillBusinessDay,
 ): string {
-  if (openDay.isOpen && openDay.id === tradingDayId) {
+  const { dayOrderNumber } = order;
+  if (isOfDay(order, orderDate, openDay)) {
     return mayBeVoidText(
       dayOrderNumber,
       openDay.businessDate!,
@@ -202,6 +212,7 @@ function mayBeVoidMessage(
     .join(' ');
 }
 
+/** Differs after a reopening too: the day was closed, so its orders are settled. */
 function orderMarkOf(day: TillBusinessDay | null): string | null {
   if (!day?.openedAt) return null;
   return [day.openedAt, day.reopening?.id].filter(Boolean).join();
@@ -1398,8 +1409,7 @@ export function TakeOrderPage() {
         .filter((unsure) => isVoidUnanswered(unsure.clientGeneratedId))
         .map((unsure) => ({
           clientGeneratedId: unsure.clientGeneratedId,
-          isOfOpenDay:
-            businessDay.isOpen && businessDay.id === unsure.tradingDayId,
+          isOfOpenDay: isOfDay(unsure, dateOf(unsure), businessDay),
           text: mayBeVoidMessage(unsure, dateOf(unsure), businessDay),
         }))
     : [];

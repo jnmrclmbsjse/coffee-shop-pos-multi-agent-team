@@ -1073,6 +1073,14 @@ describe('Take Order workspace', () => {
       await waitFor(() => expect(screen.getByText(text)).toBeInTheDocument());
     });
 
+    it('knows the open day by its date when the answer has no ID', async () => {
+      mocks.businessDay = { ...mocks.businessDay, id: undefined };
+      await loseTheVoid('void-without-a-day-id');
+      await cancelAndStartNew();
+      expect(await screen.findByText(REMINDER)).toBeInTheDocument();
+      expect(screen.queryByText(/Do not void/)).not.toBeInTheDocument();
+    });
+
     it('does not send anybody to the wrong order while the day is not known', async () => {
       await loseTheVoid('void-of-an-unknown-day', 'unknown-day');
       await cancelAndStartNew();
