@@ -10,6 +10,11 @@ import {
   type SeededItem,
   type SeededStaff,
 } from './fixtures/inventory-operations';
+import {
+  chooseLevel,
+  expectPictures,
+  switchToPictures,
+} from './fixtures/level-view';
 import { seedHistoricalClosingCount } from './fixtures/opening-count-fill';
 
 /**
@@ -237,7 +242,7 @@ test('uses the latest older correction and fills only eligible untouched fields'
   // keeps it and does not infer provenance by comparing values.
   await quantity(page, items.preserved).fill('7');
   await page
-    .getByRole('button', { name: 'Fill all from last closing count' })
+    .getByRole('button', { name: 'Fill counter except cups and lids' })
     .click();
   await expect(quantity(page, items.preserved)).toHaveValue('7');
   await expect(indicator(page, items.preserved)).toHaveCount(0);
@@ -265,7 +270,7 @@ test('uses the latest older correction and fills only eligible untouched fields'
   // indicators remain present.
   await quantity(page, items.individual).fill('12');
   await page
-    .getByRole('button', { name: 'Fill all from last closing count' })
+    .getByRole('button', { name: 'Fill counter except cups and lids' })
     .click();
   await expect(quantity(page, items.individual)).toHaveValue('12');
   await expect(quantity(page, items.cleared)).toHaveValue('');
@@ -287,6 +292,7 @@ test('uses the latest older correction and fills only eligible untouched fields'
 
   await page.getByLabel('Submitted by').selectOption({ label: staff.ada.displayName });
   await page.getByRole('button', { name: 'Submit opening count' }).click();
+  await page.getByRole('button', { name: 'Submit anyway' }).click();
   await expect(page.getByText('Count submitted')).toBeVisible();
 
   const counts = readStockCounts();
@@ -318,10 +324,11 @@ test('a re-count draft offers the same closing-source actions, not opening value
   await quantity(page, items.individual).fill('42');
   await page.getByLabel('Submitted by').selectOption({ label: staff.ada.displayName });
   await page.getByRole('button', { name: 'Submit opening count' }).click();
+  await page.getByRole('button', { name: 'Submit anyway' }).click();
   await expect(page.getByText('Count submitted')).toBeVisible();
 
   await expect(
-    page.getByRole('button', { name: 'Fill all from last closing count' }),
+    page.getByRole('button', { name: 'Fill counter except cups and lids' }),
   ).toHaveCount(0);
   await page
     .getByRole('button', { name: 'Record another opening count' })
@@ -337,6 +344,40 @@ test('a re-count draft offers the same closing-source actions, not opening value
   await perItemFill(page, items.individual).click();
   await expect(quantity(page, items.individual)).toHaveValue('4');
   await expect(quantity(page, items.individual)).not.toHaveValue('42');
+});
+
+test('pictures stay on after a reload, and Half is saved as Half', async ({
+  page,
+}) => {
+  await signInAsStaff(page);
+  await gotoOpening(page);
+  const level = row(page, items.level);
+  const half = level.getByRole('radio', { name: 'Half', exact: true });
+  await expect(page.getByRole('radio', { name: 'Words', exact: true })).toBeChecked();
+  await expect(page.locator('.level-drawing')).toHaveCount(0);
+
+  await switchToPictures(page);
+  await expect(level.locator('.level-drawing')).toHaveCount(8);
+  await chooseLevel(level, 'Half');
+
+  // The unfinished count, with the answer that was given.
+  await page.reload();
+  await expectPictures(page);
+  await expect(half).toBeChecked();
+
+  await page.getByLabel('Submitted by').selectOption({ label: staff.ada.displayName });
+  await page.getByRole('button', { name: 'Submit opening count' }).click();
+  await page.getByRole('button', { name: 'Submit anyway' }).click();
+  await expect(page.getByText('Count submitted')).toBeVisible();
+  expect(readStockCounts()[0]!.lines).toEqual([
+    { itemName: items.level.name, quantity: null, level: 'HALF' },
+  ]);
+
+  // The saved count is only read: one drawing beside the word.
+  await page.reload();
+  await expect(page.getByText('Count submitted')).toBeVisible();
+  await expect(level).toContainText('Half');
+  await expect(level.locator('.level-drawing')).toHaveCount(1);
 });
 
 test('filled and typed drafts submit the same payload shape and stored lines', async ({
@@ -373,9 +414,10 @@ test('filled and typed drafts submit the same payload shape and stored lines', a
   await gotoOpening(page);
   await page.getByLabel('Submitted by').selectOption({ label: staff.ada.displayName });
   await page
-    .getByRole('button', { name: 'Fill all from last closing count' })
+    .getByRole('button', { name: 'Fill counter except cups and lids' })
     .click();
   await page.getByRole('button', { name: 'Submit opening count' }).click();
+  await page.getByRole('button', { name: 'Submit anyway' }).click();
   await expect(page.getByText('Count submitted')).toBeVisible();
   const filledLines = readStockCounts().find((count) => count.phase === 'OPEN')!.lines;
 
@@ -386,6 +428,7 @@ test('filled and typed drafts submit the same payload shape and stored lines', a
   await quantity(page, items.zero).fill('0');
   await row(page, items.level).getByText('Empty', { exact: true }).click();
   await page.getByRole('button', { name: 'Submit opening count' }).click();
+  await page.getByRole('button', { name: 'Submit anyway' }).click();
   await expect(page.getByText('Count submitted')).toBeVisible();
   const typedLines = readStockCounts().find((count) => count.phase === 'OPEN')!.lines;
 
@@ -393,4 +436,90 @@ test('filled and typed drafts submit the same payload shape and stored lines', a
   expect(submittedPayloads[0]).toEqual(submittedPayloads[1]);
   expect(JSON.stringify(submittedPayloads)).not.toMatch(/filled|provenance|source/i);
   expect(typedLines).toEqual(filledLines);
+});
+
+test('fills the counter, then the storage, and Restock can tell what to do', async ({
+  page,
+}) => {
+  const tag = `${TAG}-storage`;
+  const counted = (name: string, reconciled = false): SeedItemSpec => ({
+    name: `QA ${name} ${tag}`,
+    unit: 'pcs',
+    countMethod: 'QUANTITY',
+    critical: true,
+    reconciled,
+    par: { parQty: 5, lowThreshold: null, urgentThreshold: null },
+  });
+  const stock = seedInventoryItems(tag, {
+    beans: counted('Beans'),
+    milk: counted('Milk'),
+    straws: counted('Straws'),
+    cup: counted('Cup', true),
+  });
+  const sourceDate = shiftDate(businessDate, -1);
+  seedHistoricalClosingCount({
+    businessDate: sourceDate,
+    recordedAt: `${sourceDate}T12:00:00.000Z`,
+    submittedByStaffMemberId: staff.ada.id,
+    submittedByNameSnapshot: staff.ada.displayName,
+    lines: [
+      { inventoryItemId: stock.beans.id, quantity: 2, storageQuarters: 24 },
+      { inventoryItemId: stock.milk.id, quantity: 3, storageQuarters: 16 },
+      // Its storage was never counted.
+      { inventoryItemId: stock.straws.id, quantity: 4 },
+      { inventoryItemId: stock.cup.id, quantity: 30, storageQuarters: 800 },
+    ],
+  });
+  const storage = (item: SeededItem) =>
+    page.getByLabel(`Storage for ${item.name}`);
+
+  await signInAsStaff(page);
+  await gotoOpening(page);
+  await page
+    .getByLabel('Submitted by')
+    .selectOption({ label: staff.ada.displayName });
+  await page
+    .getByRole('button', { name: 'Fill counter except cups and lids' })
+    .click();
+  await expect(quantity(page, stock.beans)).toHaveValue('2');
+  await expect(quantity(page, stock.cup)).toHaveValue('');
+  await quantity(page, stock.cup).fill('30');
+
+  await page.getByRole('button', { name: '2. Storage', exact: true }).click();
+  const fill = page.getByRole('button', {
+    name: 'Fill storage except cups and lids',
+  });
+  await expect(fill).toBeInViewport();
+  await expect(storage(stock.beans)).toHaveValue('');
+  await storage(stock.milk).fill('5');
+  await fill.click();
+  await expect(storage(stock.beans)).toHaveValue('6');
+  await expect(storage(stock.milk)).toHaveValue('5');
+  await expect(storage(stock.straws)).toHaveValue('');
+  await expect(storage(stock.cup)).toHaveValue('');
+  await expect(
+    page.getByText('Filled 1 item from its last count.'),
+  ).toBeVisible();
+
+  await page.reload();
+  await expect(storage(stock.beans)).toHaveValue('6');
+  await expect(row(page, stock.beans)).toContainText('From last count');
+  await expect(row(page, stock.milk)).not.toContainText('From last count');
+  await storage(stock.cup).fill('200');
+  await page.getByRole('button', { name: 'Submit opening count' }).click();
+  await page.getByRole('button', { name: 'Submit anyway' }).click();
+  await expect(page.getByText('Count submitted')).toBeVisible();
+  await expect(row(page, stock.beans)).toContainText('6 pcs');
+
+  await page.goto('/pos/restock');
+  await expect(page.locator('.restock-source')).toContainText(
+    'This list is only to read.',
+  );
+  const notCounted = page
+    .locator('.restock-reason')
+    .filter({ hasText: 'Storage not counted' });
+  await expect(notCounted).toContainText(stock.straws.name);
+  for (const item of [stock.beans, stock.milk, stock.cup]) {
+    await expect(notCounted).not.toContainText(item.name);
+  }
 });

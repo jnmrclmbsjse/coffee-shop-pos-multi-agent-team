@@ -158,10 +158,13 @@ describe('POS menu', () => {
     expect(locked.map((link) => link.textContent)).toEqual([
       'Opening',
       'Closing',
-      'Restock',
       'Deliveries & Wastage',
       'Cash & Expenses',
     ]);
+    expect(within(menu()).getByRole('link', { name: 'Restock' })).toHaveAttribute(
+      'href',
+      '/pos/restock',
+    );
     for (const link of locked) {
       expect(link).toHaveAttribute('aria-disabled', 'true');
       expect(link).not.toHaveAttribute('href');
@@ -414,6 +417,22 @@ describe('business day refresh', () => {
     await act(async () => failFirst(new Error('offline')));
     expect(context()).toHaveTextContent('Peak day');
     expect(screen.queryByText('Business day unavailable')).not.toBeInTheDocument();
+  });
+
+  it('BusinessDay_WhenANewerCheckFails_StillUsesAnEarlierReply', async () => {
+    const offline = async () => Promise.reject(new Error('offline'));
+    day = offline;
+    renderWorkspace();
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    let release!: (value: Response) => void;
+    day = () => new Promise((resolve) => (release = resolve));
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    day = offline;
+    await act(async () => retry.click());
+    expect(await screen.findByText('Business day unavailable')).toBeInTheDocument();
+
+    await act(async () => release(response(200, openDay)));
+    expect(context()).toHaveTextContent('Peak day');
   });
 
   it('BusinessDay_WhenThisTabletOpensTheDay_IgnoresAnEarlierRequest', async () => {

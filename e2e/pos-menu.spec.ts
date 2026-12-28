@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   openBusinessDayDirect,
   resetBusinessDayWorld,
@@ -23,7 +23,7 @@ const SCREENS = [
   ['Order History', '/pos/orders', 'Order History', false],
   ['Opening', '/pos/opening', 'Opening count', true],
   ['Closing', '/pos/closing', 'Closing count', true],
-  ['Restock', '/pos/restock', 'Restock status', true],
+  ['Restock', '/pos/restock', 'Restock', false],
   ['Deliveries & Wastage', '/pos/movements', 'Deliveries & wastage', true],
   ['Cash & Expenses', '/pos/cash', 'Cash & Expenses', true],
   ['Open Day', '/pos/open', 'Open business day', false],
@@ -196,6 +196,59 @@ test('PosHeader_WithADayStatus_IsOneRowOf64Pixels', async ({ page }) => {
       sideways: document.documentElement.scrollWidth > innerWidth,
     }));
     expect(cut, what).toEqual({ height: 121, text: [], sideways: false });
+  }
+});
+
+test('PosHeader_WhenTheCashierIsLost_ShowsTheWholeNotice', async ({ page }) => {
+  openDay();
+  let cashier: { id: string; displayName: string } | null = null;
+  await page.route('**/active-cashier*', (route) => route.fulfill({ json: { cashier } }));
+  const notice = page.locator('.cashier-notice');
+  for (const size of [...IPAD_SIZES, { width: 390, height: 844 }]) {
+    cashier = { id: staff.lead.id, displayName: 'Maria Clara Sample' };
+    await page.setViewportSize(size);
+    await page.goto('/pos/order');
+    await expect(page.getByRole('button', { name: 'Cashier: Maria Clara Sample' })).toBeVisible();
+    await expect(notice).toBeEmpty();
+    // The PIN was changed on another device while this till slept.
+    cashier = null;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(notice).toHaveText(
+      'Choose the cashier again. If the PIN was changed, enter the new one.',
+    );
+    const layout = await page.locator('header.staff-workspace-header').evaluate((header) => {
+      const frame = header.getBoundingClientRect();
+      const parts = Array.from(
+        header.querySelectorAll('h1, .cashier-notice, .cashier-indicator > span, button'),
+      );
+      return {
+        cut: parts.filter((part) => part.scrollWidth > part.clientWidth + 1).map((part) => part.textContent),
+        outside: parts
+          .filter((part) => {
+            const box = part.getBoundingClientRect();
+            return box.top < frame.top || box.bottom > frame.bottom || box.right > innerWidth;
+          })
+          .map((part) => part.textContent),
+        sideways: document.documentElement.scrollWidth > innerWidth,
+      };
+    });
+    expect(layout, `at ${size.width}px`).toEqual({ cut: [], outside: [], sideways: false });
+    if (size.width !== 820) continue;
+    // Upright, the message is the only thing below the first row.
+    const middle = async (part: Locator) => {
+      const box = (await part.boundingBox())!;
+      return Math.round(box.y + box.height / 2);
+    };
+    const header = page.locator('header.staff-workspace-header');
+    const row = await middle(header.getByRole('button', { name: 'Menu' }));
+    for (const part of [
+      header.getByRole('heading', { level: 1 }),
+      header.locator('.cashier-indicator'),
+      header.locator('.staff-workspace-day-context'),
+    ]) {
+      expect(Math.abs((await middle(part)) - row)).toBeLessThanOrEqual(2);
+    }
+    expect(await middle(notice)).toBeGreaterThan(row + 20);
   }
 });
 

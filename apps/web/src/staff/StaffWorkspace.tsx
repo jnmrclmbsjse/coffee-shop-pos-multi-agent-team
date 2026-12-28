@@ -15,6 +15,7 @@ import {
   useConnectionWatch,
 } from '../connection/use-connection-watch';
 import { UcmLogo } from '../Logo';
+import { MaybePaidOrdersProvider } from '../orders/MaybePaidOrders';
 import {
   getCurrentBusinessDay,
   refreshCurrentBusinessDay,
@@ -169,27 +170,31 @@ export function StaffWorkspaceLayout() {
     setBusinessDayState(day);
   }, []);
 
-  /** Call before a request. What it returns says if the reply is still wanted. */
+  /** Call before a request. What it returns says if the result is still wanted. */
   const startDayRequest = useCallback(() => {
     const requests = dayRequestsRef.current;
     const request = ++requests.sent;
     const changes = dayChangesRef.current;
-    return () => {
-      // This tablet opened or closed the day, or a newer reply came first.
-      if (changes !== dayChangesRef.current || request < requests.shown) return false;
+    // This tablet opened or closed the day, or a newer reply came first.
+    const isWanted = () =>
+      changes === dayChangesRef.current && request >= requests.shown;
+    /** A failure does not count as shown, so an earlier reply can still come. */
+    const markShown = () => {
       requests.shown = request;
-      return true;
     };
+    return { isWanted, markShown };
   }, []);
 
   useEffect(() => {
     let active = true;
-    const isWanted = startDayRequest();
+    const { isWanted, markShown } = startDayRequest();
     setLoadError(false);
 
     void getCurrentBusinessDay()
       .then((day) => {
-        if (active && isWanted()) setBusinessDayState(day);
+        if (!active || !isWanted()) return;
+        markShown();
+        setBusinessDayState(day);
       })
       .catch(() => {
         if (active && isWanted()) setLoadError(true);
@@ -202,10 +207,11 @@ export function StaffWorkspaceLayout() {
 
   const refreshDay = useCallback(() => {
     if (document.hidden) return;
-    const isWanted = startDayRequest();
+    const { isWanted, markShown } = startDayRequest();
     void refreshCurrentBusinessDay()
       .then((day) => {
         if (!isWanted()) return;
+        markShown();
         setBusinessDayState((current) =>
           JSON.stringify(current) === JSON.stringify(day) ? current : day,
         );
@@ -280,14 +286,16 @@ export function StaffWorkspaceLayout() {
         <div
           className={`staff-workspace-content${isFittedWorkspace ? ' is-fitted' : ''}`}
         >
-          {/* Waits for its place in the header, so a title never moves. */}
-          {titleSlot && (
-            <StaffTitleSlotContext.Provider value={titleSlot}>
-              <PageBoundary id="staff-main" waysBack={WAYS_BACK}>
-                <Outlet />
-              </PageBoundary>
-            </StaffTitleSlotContext.Provider>
-          )}
+          <MaybePaidOrdersProvider>
+            {/* Waits for its place in the header, so a title never moves. */}
+            {titleSlot && (
+              <StaffTitleSlotContext.Provider value={titleSlot}>
+                <PageBoundary id="staff-main" waysBack={WAYS_BACK}>
+                  <Outlet />
+                </PageBoundary>
+              </StaffTitleSlotContext.Provider>
+            )}
+          </MaybePaidOrdersProvider>
         </div>
         {menuOpen && (
           <PosMenu

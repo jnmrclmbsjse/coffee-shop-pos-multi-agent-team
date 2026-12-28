@@ -1,0 +1,220 @@
+/* Restock, for staff. Lists and not a table, so a phone needs no sideways
+   scroll. */
+
+.restock-page {
+  max-width: 960px;
+}
+
+.restock-source {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.restock-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.restock-links a {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.restock-section {
+  margin-top: var(--space-5);
+}
+
+.restock-section > h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.restock-section > h2:focus {
+  outline: none;
+}
+
+.restock-section-number {
+  margin-left: var(--space-1);
+  color: var(--muted);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.restock-section-about {
+  margin: 0 0 var(--space-2);
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.restock-empty,
+.restock-list {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.restock-empty {
+  padding: var(--space-3) var(--space-4);
+  color: var(--ink-soft);
+}
+
+.restock-old-count {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.restock-list {
+  padding: 0;
+  list-style: none;
+}
+
+.restock-list > li {
+  padding: var(--space-2) var(--space-4);
+}
+
+.restock-list > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.restock-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+}
+
+.restock-item h3 {
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.restock-item p {
+  margin: 0;
+}
+
+.restock-item-head > .restock-item-task {
+  margin-left: auto;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.restock-item-facts {
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * A line ends between two facts, so a drawing stays with its word. The dot of
+ * the fact that starts a line falls outside the edge, and is cut off there.
+ */
+.restock-item-facts {
+  overflow: hidden;
+}
+
+.restock-facts {
+  display: block;
+  margin-left: calc(-1 * var(--space-3));
+}
+
+.restock-fact {
+  position: relative;
+  display: inline-block;
+  padding-left: var(--space-3);
+}
+
+.restock-dot {
+  position: absolute;
+  left: 0;
+  width: var(--space-3);
+  text-align: center;
+}
+
+/* Room for the drawings, also when the line wraps. */
+.restock-item-facts:has(.level-drawing) {
+  line-height: 30px;
+}
+
+.restock-item-facts .level-value .level-drawing {
+  margin-block: 0;
+}
+
+.restock-item > .restock-item-link {
+  margin: 0;
+  font-size: 15px;
+}
+
+.restock-item-link a,
+.restock-reason a {
+  color: var(--focus);
+  font-weight: 650;
+  text-underline-offset: 3px;
+}
+
+.restock-item-link a {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Easier to tap, without more room between the lines. */
+.restock-reason a {
+  padding: var(--space-2) 0;
+}
+
+.restock-reason {
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+.restock-enough {
+  margin-top: var(--space-5);
+}
+
+.restock-enough > summary {
+  min-height: var(--touch-min);
+  padding: var(--space-3) 0;
+  color: var(--focus);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+@media (max-width: 760px) {
+  .restock-item-head > .restock-item-task {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .restock-reason > span {
+    display: block;
+  }
+
+  .restock-reason-comma {
+    display: none;
+  }
+
+  .restock-reason a {
+    min-height: var(--touch-min);
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+  }
+}

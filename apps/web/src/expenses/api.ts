@@ -18,6 +18,8 @@ export class ExpensesApiError extends Error {
     readonly savedId: string | null = null,
     /** The entry that already corrects the one being corrected. */
     readonly correctedById: string | null = null,
+    /** The server is older than this page, and does not know a field. */
+    readonly isOlderServer = false,
   ) {
     super(message);
   }
@@ -50,6 +52,7 @@ async function request<T>(
     string,
     unknown
   >;
+  const problems = Array.isArray(problem.message) ? problem.message : [];
   const text = (key: string) =>
     typeof problem[key] === 'string' ? problem[key] : null;
   throw new ExpensesApiError(
@@ -58,6 +61,7 @@ async function request<T>(
     text('reason'),
     text('savedId'),
     text('supersededByCashMovementId'),
+    problems.some((line) => /^property .+ should not exist$/.test(String(line))),
   );
 }
 

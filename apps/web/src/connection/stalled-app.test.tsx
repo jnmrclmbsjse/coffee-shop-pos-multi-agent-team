@@ -359,7 +359,14 @@ describe('a page that breaks', () => {
 
   it('PosPage_ThatBreaks_OffersTakeOrder', async () => {
     answers['/auth/session'] = signedInAs(staff);
-    answers['/inventory/restock'] = () => json({ unexpected: true });
+    answers['/inventory/restock'] = () =>
+      json({
+        hasCount: true,
+        selectedCountRecordedAt: null,
+        rows: [
+          { itemName: { broken: true }, par: null, parLevel: null, refill: null, buy: null },
+        ],
+      });
     await open('/pos/restock');
     expect(
       screen.getByRole('heading', { name: 'This page could not be shown' }),

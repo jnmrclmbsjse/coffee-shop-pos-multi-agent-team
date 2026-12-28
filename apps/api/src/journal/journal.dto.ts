@@ -1,13 +1,15 @@
-import type {
-  BulkCreateJournalDepositsInput,
-  CreateJournalDepositInput,
-  CreateJournalLedgerInput,
-  CreateJournalWithdrawalInput,
-  JournalDepositRowInput,
-  UpdateJournalDepositInput,
-  UpdateJournalLedgerInput,
-  UpdateJournalSuggestionRateInput,
-  UpdateJournalWithdrawalInput,
+import {
+  JournalSuggestionKind,
+  type BulkCreateJournalDepositsInput,
+  type CreateJournalDepositInput,
+  type CreateJournalLedgerInput,
+  type CreateJournalWithdrawalInput,
+  type JournalDepositRowInput,
+  type UpdateJournalDepositInput,
+  type UpdateJournalLedgerInput,
+  type UpdateJournalSuggestionInput,
+  type UpdateJournalSuggestionRateInput,
+  type UpdateJournalWithdrawalInput,
 } from '@coffee-shop/shared';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -16,6 +18,7 @@ import {
   IsArray,
   IsDateString,
   IsDefined,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -26,6 +29,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { OptionalRequestId } from '../client-requests/request-id.decorator';
+import { OptionalNotNull, ShortName } from '../request-fields';
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DATABASE_INTEGER = 2_147_483_647;
@@ -66,6 +70,7 @@ export class CreateJournalLedgerDto implements CreateJournalLedgerInput {
   @IsDefined({ message: 'name is required' })
   @IsString({ message: 'name must be text' })
   @IsNotEmpty({ message: 'name must not be empty' })
+  @ShortName()
   name!: string;
 
   @DateField('startDate')
@@ -99,6 +104,15 @@ export class UpdateJournalLedgerDto implements UpdateJournalLedgerInput {
     message: `startingBalanceCents must not exceed ${MAX_DATABASE_INTEGER}`,
   })
   startingBalanceCents!: UpdateJournalLedgerInput['startingBalanceCents'];
+}
+
+export class UpdateJournalSuggestionDto
+  implements UpdateJournalSuggestionInput
+{
+  @IsIn([JournalSuggestionKind.NONE, JournalSuggestionKind.ONLINE_SALES], {
+    message: 'suggestionKind must be NONE or ONLINE_SALES',
+  })
+  suggestionKind!: UpdateJournalSuggestionInput['suggestionKind'];
 }
 
 export class JournalDepositRowDto
@@ -179,7 +193,7 @@ export class UpdateJournalWithdrawalDto
 export class UpdateJournalSuggestionRateDto
   implements UpdateJournalSuggestionRateInput
 {
-  @IsOptional()
+  @OptionalNotNull()
   @IsInt({
     message: 'rentPercentBasisPoints must be an integer number of basis points',
   })
@@ -189,7 +203,7 @@ export class UpdateJournalSuggestionRateDto
   })
   rentPercentBasisPoints?: number;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsInt({ message: 'chairAmountCents must be an integer number of cents' })
   @Min(0, { message: 'chairAmountCents must not be negative' })
   @Max(MAX_DATABASE_INTEGER, {
@@ -197,7 +211,7 @@ export class UpdateJournalSuggestionRateDto
   })
   chairAmountCents?: UpdateJournalSuggestionRateInput['chairAmountCents'];
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsInt({ message: 'chairThresholdCents must be an integer number of cents' })
   @Min(0, { message: 'chairThresholdCents must not be negative' })
   @Max(MAX_DATABASE_INTEGER, {

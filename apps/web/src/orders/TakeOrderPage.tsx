@@ -41,12 +41,14 @@ import {
   updateOrderLine,
   voidOrder,
 } from './api';
+import { plainMessage } from './plain-message';
 import {
   ChargeSheet,
   CompletedOrderDialog,
   VoidOrderDialog,
 } from './OrderSettlementDialogs';
 import { EditItemDialog } from './EditItemDialog';
+import { useMaybePaidOrders } from './MaybePaidOrders';
 import { OrderPanel } from './OrderPanel';
 import { lineSummary, voidErrorMessage } from './orderText';
 import { ParkedOrdersDialog } from './ParkedOrdersDialog';
@@ -61,6 +63,7 @@ import {
 } from './stored-value';
 import { Button, buttonClass } from '../ui/Button';
 import { useLeaveWarning } from '../ui/use-leave-warning';
+import { formatTime } from '../ui/format';
 import './take-order.css';
 
 type OrderWindow = 'charge' | 'completed' | 'void' | 'parked' | null;
@@ -75,8 +78,6 @@ interface Draft {
   order: Order | null;
   /** Set when the order no longer exists, so the taps after it are skipped. */
   isGone?: boolean;
-  /** Nobody knows if the first item, and with it the order, is stored. */
-  firstItemIsUnknown?: boolean;
   /**
    * Values that can be stored after saves without an answer: the one before
    * them, then each one that was sent. Empty when it is known.
@@ -122,7 +123,7 @@ interface OrderWarning {
 
 function orderErrorMessage(error: unknown): string {
   return error instanceof OrderCaptureApiError
-    ? error.message
+    ? plainMessage(error.message)
     : 'The order change could not be saved. Try again.';
 }
 
@@ -150,7 +151,7 @@ const REMOVAL_NOT_CONFIRMED_MESSAGE =
 const FIRST_ITEM_NOT_CONFIRMED_MESSAGE =
   'We could not confirm that the item was added. Tap it again: it will not be added twice.';
 const DISCARDED_NOT_CONFIRMED_MESSAGE =
-  'The item may be saved in a parked order. Check Parked.';
+  'The item may be saved in a parked order. Check Parked before you add it again.';
 const ITEM_GONE_MESSAGE =
   'This item is no longer in the order, so your change was not saved.';
 
@@ -191,34 +192,47 @@ function gotNoReply(error: unknown): boolean {
 
 const PAYMENT_NO_REPLY_MESSAGE =
   'No reply from the shop system. The payment may already be saved. Tap Complete again to check. It will not charge twice.';
+const PAYMENT_LEAVE_WARNING =
+  'A payment may already be saved. If you leave, check Order History before you collect it again. Leave this page?';
+/** After the page was closed or reloaded, so nobody knows which order it was. */
+const LEFT_PAYMENT_MESSAGE =
+  'An earlier payment may already be saved. Check Order History before you collect a payment again.';
+const EARLIER_DAY_PAYMENT_MESSAGE =
+  'A payment from an earlier day may already be saved. Do not collect it again. Ask the owner to check that day.';
+const STILL_NO_ANSWER_MESSAGE = 'Still no answer. Try again later.';
 const DAY_CLOSED_MESSAGE =
   'The business day has been closed. Open a business day before the next order.';
+/** Never for an order that may be paid: entering it again would charge twice. */
 const DAY_CLOSED_WITH_ORDER_MESSAGE =
-  'The business day has been closed. This order cannot be changed or paid. Park it, or open a business day.';
+  'The business day has been closed, so this order cannot be changed or paid. Open a business day, then enter it again.';
 
-function maybePaidMessage(order: Order): string {
-  return `Order #${order.dayOrderNumber} may already be paid, but this could not be checked. Check Order history before you collect payment again.`;
+function discardedMessage(order: Order): string {
+  return `Order #${order.dayOrderNumber} was discarded and can no longer be opened.`;
 }
 
 /** Worded to stay true for an order that was paid and then voided. */
 function alreadyPaidMessage(order: Order): string {
-  return `Order #${order.dayOrderNumber} was already charged. Do not collect payment for it again. Check Order history.`;
+  return `Order #${order.dayOrderNumber} was already charged. Do not collect payment for it again. Check Order History.`;
 }
 
 function TakeOrderState({
   heading,
   isWarning = false,
+  warnings,
   children,
   ...rest
 }: {
   heading: string;
   isWarning?: boolean;
+  /** Payment warnings, which the cashier must see on every page state. */
+  warnings: ReactNode;
   children: ReactNode;
   'aria-live'?: 'polite';
 }) {
   return (
     <main id="staff-main" className="take-order-state" {...rest}>
       <StaffPageTitle>Take order</StaffPageTitle>
+      {warnings}
       <div>
         {isWarning && (
           <span className="take-order-state-icon" aria-hidden="true">!</span>
@@ -250,11 +264,13 @@ export function TakeOrderPage() {
   const togglingRef = useRef(new Set<string>());
   const lineEditRef = useRef<LineEdit | null>(null);
   /** When the day that this order belongs to was opened. */
-  const dayOpenedAtRef = useRef<string | null>(null);
+  const [dayOpenedAt, setDayOpenedAt] = useState<string | null>(null);
   const [categories, setCategories] = useState<CatalogCategorySummary[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [parkedOrders, setParkedOrders] = useState<Order[]>([]);
   const [order, setOrderState] = useState<Order | null>(null);
+  /** Nobody knows if the first item, and with it the order, is stored. */
+  const [firstItemIsUnknown, setFirstItemIsUnknown] = useState(false);
   const [customerName, setCustomerNameState] = useState('');
   const [serviceType, setServiceTypeState] = useState(ServiceType.DINE_IN);
   const [unsavedLines, setUnsavedLines] = useState(0);
@@ -268,6 +284,26 @@ export function TakeOrderPage() {
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  /** Kept apart from errors, which the next tap clears. */
+  const {
+    orders: maybePaidOrders,
+    warn: warnMaybePaid,
+    setSendingOn,
+    left: leftPayment,
+    dismissLeft: dismissLeftPayment,
+    dismiss: dismissMaybePaid,
+    clear: clearMaybePaid,
+    isUnknown: isMaybePaid,
+    isCurrent: isCurrentWarning,
+    labelFor: maybePaidLabel,
+    messageFor: maybePaidMessage,
+  } = useMaybePaidOrders();
+  const [checkResults, setCheckResults] = useState<
+    { id: string; label: string; text: string }[]
+  >([]);
+  const removeCheckResult = (id: string) =>
+    setCheckResults((results) => results.filter((result) => result.id !== id));
+  const [checkedAgainId, setCheckedAgainId] = useState<string | null>(null);
   /** One for each order. */
   const [orderWarnings, setOrderWarnings] = useState<OrderWarning[]>([]);
   /** A change that nothing answered. The order waits until the server does. */
@@ -275,14 +311,22 @@ export function TakeOrderPage() {
     retry: () => void;
     isRetrying: boolean;
   } | null>(null);
-  useLeaveWarning(unsavedLines > 0, LEAVE_WARNING);
+  // After this window closes, the warning stays above the pages.
+  const isPaying =
+    pendingAction === 'complete-order' ||
+    (openWindow === 'charge' &&
+      order !== null &&
+      isMaybePaid(order.clientGeneratedId));
+  useLeaveWarning(
+    isPaying || unsavedLines > 0,
+    isPaying ? PAYMENT_LEAVE_WARNING : LEAVE_WARNING,
+  );
   const { left, dismissLeft } = useUnconfirmedMark(
     'order',
-    unsavedLines > 0 ||
-      orderWarnings.length > 0 ||
-      errorMessage === FIRST_ITEM_NOT_CONFIRMED_MESSAGE
+    unsavedLines > 0 || orderWarnings.length > 0 || firstItemIsUnknown
       ? 'order'
       : null,
+    dayOpenedAt,
   );
 
   if (deviceIdRef.current === null) deviceIdRef.current = getDeviceId();
@@ -354,6 +398,7 @@ export function TakeOrderPage() {
 
   const clearDraft = (reuseClientId: boolean) => {
     if (!reuseClientId) draftRef.current = newDraft();
+    setFirstItemIsUnknown(false);
     setOrder(null);
     setCustomerName('');
     setServiceType(ServiceType.DINE_IN);
@@ -366,16 +411,51 @@ export function TakeOrderPage() {
     voidClientGeneratedIdRef.current = null;
   };
 
+  /** Asks if a payment without a reply was saved, and shows the order if so. */
+  const checkPayment = async (
+    unsure: Order,
+  ): Promise<'paid' | 'unpaid' | 'discarded' | 'unknown'> => {
+    setPendingAction('check-payment');
+    try {
+      // A change that is still saving would make this answer an old one.
+      await changesRef.current;
+      const current = await getOrder(unsure.clientGeneratedId);
+      paymentIsUnknownRef.current = false;
+      clearMaybePaid(current.clientGeneratedId);
+      setOrder(current);
+      if (current.status === OrderStatus.PARKED) return 'unpaid';
+      removeFromParkedList(current.id);
+      clearWarningsOf(current);
+      setOpenWindow('completed');
+      setMessage(`Order #${current.dayOrderNumber} completed.`);
+      return 'paid';
+    } catch (error) {
+      if (isNotFound(error)) {
+        removeFromParkedList(unsure.id);
+        clearWarningsOf(unsure);
+        clearDraft(false);
+        setErrorMessage(discardedMessage(unsure));
+        return 'discarded';
+      }
+      warnMaybePaid(unsure, dayOpenedAt);
+      return 'unknown';
+    } finally {
+      setSettlementError(null);
+      setPendingAction(null);
+    }
+  };
+
   // A tablet can stay on this page overnight, or sleep through the change of
   // day. It decides when nothing is saving, because only then is it known which
   // order is on the screen.
   useEffect(() => {
     if (!businessDay?.isOpen || isBusy) return;
     const { openedAt } = businessDay;
-    const previous = dayOpenedAtRef.current;
-    dayOpenedAtRef.current = openedAt;
+    const previous = dayOpenedAt;
+    setDayOpenedAt(openedAt);
+    // The orders of another day are not in Parked.
+    if (left && left.openedAt !== openedAt) dismissLeft();
     if (previous === null || previous === openedAt) return;
-    dismissLeft();
     // Order numbers start again, so an old warning would name another order.
     setOrderWarnings((current) =>
       current.filter(
@@ -391,12 +471,18 @@ export function TakeOrderPage() {
       (current.status === OrderStatus.COMPLETED ||
         Date.parse(current.recordedAt) >= Date.parse(openedAt!));
     if (isKept) return;
-    const mayBePaid = paymentIsUnknownRef.current;
-    clearDraft(false);
-    setErrorMessage(current && mayBePaid ? maybePaidMessage(current) : null);
-    if (current) {
-      setMessage('A new business day is open, so this is a new order.');
+    setErrorMessage(null);
+    const startEmpty = () => {
+      clearDraft(false);
+      if (current) setMessage('A new business day is open, so this is a new order.');
+    };
+    if (!current || !paymentIsUnknownRef.current) {
+      startEmpty();
+      return;
     }
+    void checkPayment(current).then((payment) => {
+      if (payment !== 'paid') startEmpty();
+    });
   }, [businessDay?.isOpen, businessDay?.openedAt, isBusy]);
 
   const removeFromParkedList = (orderId: string) => {
@@ -422,6 +508,7 @@ export function TakeOrderPage() {
   /** What they ask staff to check can no longer change. */
   const clearWarningsOf = (settled: Order) => {
     dismissWarning(settled.clientGeneratedId);
+    clearMaybePaid(settled.clientGeneratedId);
     clearDetailMessage(settled, 'customerName');
     clearDetailMessage(settled, 'serviceType');
   };
@@ -429,7 +516,6 @@ export function TakeOrderPage() {
   const showOrder = (draft: Draft, next: Order) => {
     const before = draft.order;
     draft.order = next;
-    draft.firstItemIsUnknown = false;
     for (const detail of ['customerName', 'serviceType'] as const) {
       const tries = draft.tries[detail];
       if (tries.length === 0 || tries.at(-1) !== (next[detail] ?? '')) continue;
@@ -442,6 +528,7 @@ export function TakeOrderPage() {
     }
     // The order may have been parked while its name was saving.
     if (draftRef.current !== draft) return;
+    setFirstItemIsUnknown(false);
     // Keep a name that is still being typed.
     if (customerNameRef.current.trim() === (before?.customerName ?? '')) {
       setCustomerName(next.customerName ?? '');
@@ -654,13 +741,16 @@ export function TakeOrderPage() {
           if (!isConfirmed) {
             if (before) dropDraft(draft);
             else {
-              draft.firstItemIsUnknown = true;
+              setFirstItemIsUnknown(true);
               reportError(FIRST_ITEM_NOT_CONFIRMED_MESSAGE);
             }
             return false;
           }
           draft.order = null;
-          if (before) removeFromParkedList(before.id);
+          if (before) {
+            removeFromParkedList(before.id);
+            clearWarningsOf(before);
+          }
           if (draftRef.current === draft) {
             clearDraft(true);
             setMessage('Empty order discarded.');
@@ -908,20 +998,23 @@ export function TakeOrderPage() {
     );
   };
 
+  /** The next order has its own ID, so another tap would add the item again. */
+  const warnAboutFirstItem = (clientId: string) =>
+    setOrderWarnings((current) => [
+      ...current,
+      { clientId, text: DISCARDED_NOT_CONFIRMED_MESSAGE, startedAt: null },
+    ]);
+
   const parkCurrentOrder = async () => {
     if (!order) {
-      const { clientId, firstItemIsUnknown } = draftRef.current!;
+      const { clientId } = draftRef.current!;
       clearDraft(false);
       if (!firstItemIsUnknown) {
         setMessage('Empty order discarded.');
         return;
       }
-      // The next order has its own ID, so another tap would add the item again.
       setErrorMessage(null);
-      setOrderWarnings((current) => [
-        ...current,
-        { clientId, text: DISCARDED_NOT_CONFIRMED_MESSAGE, startedAt: null },
-      ]);
+      warnAboutFirstItem(clientId);
       try {
         setParkedOrders(await listParkedOrders());
       } catch {
@@ -929,7 +1022,7 @@ export function TakeOrderPage() {
       }
       return;
     }
-    if (paymentIsUnknownRef.current) setErrorMessage(maybePaidMessage(order));
+    if (paymentIsUnknownRef.current) warnMaybePaid(order, dayOpenedAt);
     clearDraft(false);
     setMessage(`Order #${order.dayOrderNumber} parked.`);
     try {
@@ -946,7 +1039,14 @@ export function TakeOrderPage() {
   const resumeOrder = async (parkedOrder: Order) => {
     if (isBusy) return;
     if (dayIsClosed) {
-      setErrorMessage(DAY_CLOSED_MESSAGE);
+      const id = parkedOrder.clientGeneratedId;
+      if (maybePaidOrders.some((unsure) => unsure.clientGeneratedId === id)) {
+        setErrorMessage(maybePaidMessage(parkedOrder));
+      } else {
+        setErrorMessage(
+          isMaybePaid(id) ? DAY_CLOSED_MESSAGE : DAY_CLOSED_WITH_ORDER_MESSAGE,
+        );
+      }
       return;
     }
     const label = `Order #${parkedOrder.dayOrderNumber}`;
@@ -955,6 +1055,7 @@ export function TakeOrderPage() {
     setMessage(null);
     try {
       const current = await getOrder(parkedOrder.clientGeneratedId);
+      clearMaybePaid(current.clientGeneratedId);
       if (current.status !== OrderStatus.PARKED) {
         removeFromParkedList(parkedOrder.id);
         clearWarningsOf(current);
@@ -963,6 +1064,11 @@ export function TakeOrderPage() {
       }
       completionIdRef.current = null;
       paymentIsUnknownRef.current = false;
+      const { clientId: previousId } = draftRef.current!;
+      if (firstItemIsUnknown && previousId !== current.clientGeneratedId) {
+        warnAboutFirstItem(previousId);
+      }
+      setFirstItemIsUnknown(false);
       draftRef.current = newDraft(current.clientGeneratedId, current);
       // The item that this order was discarded with is on the screen now.
       setOrderWarnings((warnings) =>
@@ -977,10 +1083,10 @@ export function TakeOrderPage() {
       setOpenWindow(null);
       setMessage(`${label} resumed.`);
     } catch (error) {
-      if (error instanceof OrderCaptureApiError && error.status === 404) {
+      if (isNotFound(error)) {
         removeFromParkedList(parkedOrder.id);
         clearWarningsOf(parkedOrder);
-        setErrorMessage(`${label} was discarded and can no longer be opened.`);
+        setErrorMessage(discardedMessage(parkedOrder));
       } else {
         setErrorMessage(
           `${label} could not be opened. Check the connection and try again.`,
@@ -991,12 +1097,58 @@ export function TakeOrderPage() {
     }
   };
 
+  /** From the warning. The order can be of another day, or not on the screen. */
+  const checkAgain = async (unsure: Order) => {
+    const id = unsure.clientGeneratedId;
+    const label = maybePaidLabel(unsure);
+    const showResult = (text: string) =>
+      setCheckResults((results) => [
+        ...results.filter((result) => result.id !== id),
+        { id, label, text },
+      ]);
+    // It can be paid later on another device, so the text says when it was true.
+    const notPaid = () =>
+      `${label} is not paid. Checked at ${formatTime(new Date().toISOString())}.`;
+    setMessage(null);
+    if (id === order?.clientGeneratedId) {
+      const payment = await checkPayment(unsure);
+      if (payment === 'unpaid') showResult(notPaid());
+      if (payment === 'unknown') setMessage(STILL_NO_ANSWER_MESSAGE);
+      return;
+    }
+    setCheckedAgainId(id);
+    try {
+      const current = await getOrder(id);
+      if (!isCurrentWarning(unsure)) return;
+      clearMaybePaid(id);
+      if (current.status === OrderStatus.PARKED) {
+        showResult(notPaid());
+      } else {
+        removeFromParkedList(current.id);
+        clearWarningsOf(current);
+        showResult(`${label} was paid.`);
+      }
+    } catch (error) {
+      if (!isCurrentWarning(unsure)) return;
+      if (isNotFound(error)) {
+        removeFromParkedList(unsure.id);
+        clearWarningsOf(unsure);
+        showResult(discardedMessage(unsure));
+      } else {
+        setMessage(STILL_NO_ANSWER_MESSAGE);
+      }
+    } finally {
+      setCheckedAgainId(null);
+    }
+  };
+
   /** Shows the stored order when the server refused a second payment. */
   const showIfAlreadyPaid = async (
     clientId: string,
   ): Promise<'paid' | 'unpaid' | 'unknown'> => {
     try {
       const current = await getOrder(clientId);
+      clearMaybePaid(clientId);
       if (current.status === OrderStatus.PARKED) return 'unpaid';
       setOrder(current);
       removeFromParkedList(current.id);
@@ -1019,7 +1171,9 @@ export function TakeOrderPage() {
     }
     completionInFlightRef.current = true;
     setPendingAction('complete-order');
+    setSendingOn(dayOpenedAt);
     setSettlementError(null);
+    removeCheckResult(order.clientGeneratedId);
     try {
       await changesRef.current;
       completionIdRef.current ??= newClientGeneratedId();
@@ -1028,6 +1182,7 @@ export function TakeOrderPage() {
         completionId: completionIdRef.current,
       });
       paymentIsUnknownRef.current = false;
+      clearMaybePaid(completed.clientGeneratedId);
       removeFromParkedList(completed.id);
       clearWarningsOf(completed);
       setOrder(completed);
@@ -1038,17 +1193,21 @@ export function TakeOrderPage() {
     } catch (error) {
       if (gotNoReply(error)) {
         paymentIsUnknownRef.current = true;
+        // Now, because the cashier can leave the page from this window.
+        warnMaybePaid(order, dayOpenedAt);
         setSettlementError(PAYMENT_NO_REPLY_MESSAGE);
         return;
       }
       if (error instanceof OrderCaptureApiError && error.status === 409) {
         const stored = await showIfAlreadyPaid(order.clientGeneratedId);
         paymentIsUnknownRef.current = stored === 'unknown';
+        if (stored === 'unknown') warnMaybePaid(order, dayOpenedAt);
         if (stored === 'paid') return;
       }
       setSettlementError(orderErrorMessage(error));
     } finally {
       completionInFlightRef.current = false;
+      setSendingOn(null);
       setPendingAction(null);
     }
   };
@@ -1059,26 +1218,7 @@ export function TakeOrderPage() {
       setOpenWindow(null);
       return;
     }
-    setPendingAction('check-payment');
-    try {
-      const current = await getOrder(order.clientGeneratedId);
-      paymentIsUnknownRef.current = false;
-      setOrder(current);
-      if (current.status === OrderStatus.PARKED) {
-        setOpenWindow(null);
-      } else {
-        removeFromParkedList(current.id);
-        clearWarningsOf(current);
-        setOpenWindow('completed');
-        setMessage(`Order #${current.dayOrderNumber} completed.`);
-      }
-    } catch {
-      setOpenWindow(null);
-      setErrorMessage(maybePaidMessage(order));
-    } finally {
-      setSettlementError(null);
-      setPendingAction(null);
-    }
+    if ((await checkPayment(order)) !== 'paid') setOpenWindow(null);
   };
 
   const voidCurrentOrder = async (reason: string) => {
@@ -1112,9 +1252,76 @@ export function TakeOrderPage() {
     setMessage('New walk-in order ready.');
   };
 
+  // The charge window has its own message about its order.
+  const shownWarnings = maybePaidOrders.filter(
+    ({ clientGeneratedId }) =>
+      openWindow !== 'charge' || clientGeneratedId !== order?.clientGeneratedId,
+  );
+  const paymentWarnings = shownWarnings.map((unsure) => {
+    const id = unsure.clientGeneratedId;
+    const isChecking =
+      checkedAgainId === id ||
+      (pendingAction === 'check-payment' && order?.clientGeneratedId === id);
+    const action = isChecking ? 'Checking…' : 'Check again';
+    return (
+      <div className="take-order-error" key={id}>
+        <p role="alert">{maybePaidMessage(unsure)}</p>
+        <div className="take-order-error-actions">
+          <Button
+            aria-label={`${action}: ${maybePaidLabel(unsure)}`}
+            busy={isChecking || isBusy || checkedAgainId !== null}
+            onClick={() => void checkAgain(unsure)}
+          >
+            {action}
+          </Button>
+          <Button
+            aria-label={`Dismiss: ${maybePaidLabel(unsure)}`}
+            onClick={() => dismissMaybePaid(id)}
+          >
+            Dismiss
+          </Button>
+        </div>
+      </div>
+    );
+  });
+  const checkNotices = (
+    <div className="take-order-results" aria-live="polite">
+      {checkResults.map(({ id, label, text }) => (
+        <div className="take-order-error is-result" key={id}>
+          <p>{text}</p>
+          <Button aria-label={`Dismiss: ${label}`} onClick={() => removeCheckResult(id)}>
+            Dismiss
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+  const leftPaymentNotice = leftPayment && businessDay && (
+    <div className="take-order-error">
+      <p role="alert">
+        {businessDay.isOpen && leftPayment.openedAt === businessDay.openedAt
+          ? LEFT_PAYMENT_MESSAGE
+          : EARLIER_DAY_PAYMENT_MESSAGE}
+      </p>
+      <Button onClick={dismissLeftPayment}>Dismiss</Button>
+    </div>
+  );
+  const stateNotices = (
+    <>
+      {leftPaymentNotice}
+      {paymentWarnings}
+      {checkNotices}
+      {message && (
+        <p className="take-order-message" role="status">
+          {message}
+        </p>
+      )}
+    </>
+  );
+
   if (businessDayLoadError && !isInUse) {
     return (
-      <TakeOrderState heading="Business day could not be checked">
+      <TakeOrderState heading="Business day could not be checked" warnings={stateNotices}>
         <p>Check the connection before starting an order.</p>
         <Button kind="primary" onClick={retryBusinessDay}>Try again</Button>
       </TakeOrderState>
@@ -1123,7 +1330,7 @@ export function TakeOrderPage() {
 
   if (businessDay === null || (isLoading && !isInUse)) {
     return (
-      <TakeOrderState heading="Loading Take Order" aria-live="polite">
+      <TakeOrderState heading="Loading Take Order" aria-live="polite" warnings={stateNotices}>
         <p>Checking the business day, catalog, and parked orders.</p>
       </TakeOrderState>
     );
@@ -1131,7 +1338,7 @@ export function TakeOrderPage() {
 
   if (dayIsClosed && !isInUse) {
     return (
-      <TakeOrderState heading="No business day is open" isWarning>
+      <TakeOrderState heading="No business day is open" isWarning warnings={stateNotices}>
         <p>
           An order cannot be started until today’s business day is open.
         </p>
@@ -1144,7 +1351,7 @@ export function TakeOrderPage() {
 
   if (loadError && !isInUse) {
     return (
-      <TakeOrderState heading="Take Order could not be loaded">
+      <TakeOrderState heading="Take Order could not be loaded" warnings={stateNotices}>
         <p>Check the connection, then reload the catalog and parked orders.</p>
         <Button kind="primary" onClick={() => void loadWorkspace()}>Try again</Button>
       </TakeOrderState>
@@ -1164,21 +1371,30 @@ export function TakeOrderPage() {
         canAdd={
           !dayIsClosed &&
           unanswered === null &&
-          order?.status !== OrderStatus.COMPLETED
+          order?.status !== OrderStatus.COMPLETED &&
+          pendingAction !== 'check-payment'
         }
         onAdd={addVariant}
         onToggleAvailability={(product) => void toggleAvailability(product)}
-        messages={
+        notices={
           <>
             {dayIsClosed && (
               <div className="take-order-error">
                 <p role="status">
-                  {order?.status === OrderStatus.PARKED
+                  {order?.status === OrderStatus.PARKED &&
+                  !paymentIsUnknownRef.current
                     ? DAY_CLOSED_WITH_ORDER_MESSAGE
                     : DAY_CLOSED_MESSAGE}
                 </p>
               </div>
             )}
+            {leftPaymentNotice}
+            {paymentWarnings}
+            {checkNotices}
+          </>
+        }
+        messages={
+          <>
             <div aria-live="polite" aria-atomic="true">
               {message && <p className="take-order-message">{message}</p>}
             </div>
@@ -1220,7 +1436,11 @@ export function TakeOrderPage() {
       <OrderPanel
         order={order}
         isVoid={voidRecord !== null}
-        changesAreBlocked={dayIsClosed || unanswered !== null}
+        changesAreBlocked={
+          dayIsClosed ||
+          unanswered !== null ||
+          pendingAction === 'check-payment'
+        }
         busy={isBusy}
         isAdding={
           unsavedLines > 0 && unanswered === null && !order?.lines.length
@@ -1246,7 +1466,10 @@ export function TakeOrderPage() {
         }}
         onPark={() => void parkCurrentOrder()}
         onCharge={() => {
-          setSettlementError(null);
+          // This window hides the warning on the page, so it must say it too.
+          setSettlementError(
+            paymentIsUnknownRef.current ? PAYMENT_NO_REPLY_MESSAGE : null,
+          );
           setOpenWindow('charge');
         }}
         onReview={() => {

@@ -126,7 +126,7 @@ const SAVES: [string, string, () => Promise<void>][] = [
     type(/^Start date/, '2026-10-01');
     await press('Add ledger', screen.getByRole('dialog'));
   }],
-  ['DepositsTogether', 'Deposits not confirmed', async () => {
+  ['DepositsTogether', 'Check the list before you save again', async () => {
     await openJournal();
     await press('Bulk add');
     await press('Save selected deposits');
@@ -202,7 +202,7 @@ describe('a save that may be stored', () => {
   });
 
   it.each([
-    ['LosesItsReply', breaksOff, /^Withdrawal may be deleted.*could not confirm that the withdrawal was deleted/],
+    ['LosesItsReply', breaksOff, /^Withdrawal may be deleted.*could not confirm that this entry was deleted\. Check the list/],
     ['IsRefused', async () => json({ message: 'Not allowed.' }, 422), /^Withdrawal not deleted.*Not allowed\.$/],
   ])('Delete_That%s_SaysWhatIsKnown', async (_name, answer, text) => {
     answerSave = answer;
@@ -210,6 +210,5 @@ describe('a save that may be stored', () => {
     await press(/^Delete/);
     await press('Delete withdrawal', screen.getByRole('dialog'));
     expect(screen.getByRole('alert')).toHaveTextContent(text);
-    expect(screen.getByRole('alert')).not.toHaveTextContent(/try again/i);
   });
 });

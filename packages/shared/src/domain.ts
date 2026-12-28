@@ -1,4 +1,10 @@
+import type { StockBaseUnit, StockItemSizes } from './item-sizes.js';
 import type { MoneyCents } from './money.js';
+import type {
+  BuyAmount,
+  NoRestockReason,
+  StockAmount,
+} from './stock-guide.js';
 
 export interface Product {
   id: string;
@@ -76,7 +82,7 @@ export interface StockCategorySummary extends StockCategory {
   itemCount: number;
 }
 
-export interface InventoryItem {
+export interface InventoryItem extends StockItemSizes {
   id: string;
   sku: string;
   name: string;
@@ -383,6 +389,8 @@ export interface UpdateStaffCustomFieldDefinitionInput {
 export interface ScheduleShiftView {
   staffMemberId: string;
   displayName: string;
+  /** False for someone who has left. Their shifts up to today stay. */
+  isActive?: boolean;
   startMinute: number;
   endMinute: number;
 }
@@ -399,21 +407,41 @@ export interface ScheduleWeekView {
   source: 'SAVED' | 'COPIED' | 'EMPTY';
   copiedFromWeekStartDate: string | null;
   editable: boolean;
+  /** Which save of this week it is. Null while the week is not saved. */
+  version?: string | null;
   days: ScheduleDayView[];
 }
 
 export interface SaveScheduleWeekInput {
+  /**
+   * The version the changes were made on. Another save since then refuses this
+   * one. Left out by an older page, which still replaces the week.
+   */
+  version?: string | null;
   days: Array<{
     date: string;
     eventNote: string | null;
     shifts: Array<{ staffMemberId: string; startMinute: number; endMinute: number }>;
   }>;
+  /**
+   * Shifts that were on the page and were taken out there. Without this, a
+   * worked shift of someone who is inactive now stays.
+   */
+  removedShifts?: Array<{ date: string; staffMemberId: string }>;
 }
 
 export enum JournalSuggestionKind {
   NONE = 'NONE',
   RENT_PERCENT_OF_ROUNDED_GROSS = 'RENT_PERCENT_OF_ROUNDED_GROSS',
   CHAIR_FLAT_ABOVE_THRESHOLD = 'CHAIR_FLAT_ABOVE_THRESHOLD',
+  /** Online sales, plus GCash received, less GCash sent (ADR 0037). */
+  ONLINE_SALES = 'ONLINE_SALES',
+}
+
+export interface UpdateJournalSuggestionInput {
+  suggestionKind:
+    | JournalSuggestionKind.NONE
+    | JournalSuggestionKind.ONLINE_SALES;
 }
 
 export interface JournalLedger {
@@ -473,6 +501,17 @@ export interface JournalMissingDay {
   businessDate: string;
   grossSalesCents: MoneyCents;
   suggestedAmountCents: MoneyCents | null;
+  /** Only for a ledger that suggests from online sales. */
+  gcash?: JournalGcashDay;
+}
+
+/** Where a suggestion from online sales comes from. */
+export interface JournalGcashDay {
+  onlineSalesCents: MoneyCents;
+  receivedCents: MoneyCents;
+  sentCents: MoneyCents;
+  /** How much more went out than came in. The suggestion is then zero. */
+  shortfallCents: MoneyCents;
 }
 
 export interface CreateJournalLedgerInput {
@@ -624,16 +663,50 @@ export interface StockCount {
   // given. Immutable once submitted, like the counts it accompanies.
   notes: string | null;
   recordedAt: string;
+  // Sales and deliveries up to this time are already in the count. A correction
+  // keeps the time of the count it corrects.
+  cutOffAt: string;
   lines: StockCountLine[];
+}
+
+/** Why a cup or lid count differs from what should be there (ADR 0035). */
+export enum StockGapReason {
+  DAMAGED = 'DAMAGED',
+  SPILLED_OR_REMADE = 'SPILLED_OR_REMADE',
+  EXTRA_GIVEN = 'EXTRA_GIVEN',
+  USED_BY_STAFF = 'USED_BY_STAFF',
+  ORDER_CHANGED = 'ORDER_CHANGED',
+  DELIVERY_NOT_RECORDED = 'DELIVERY_NOT_RECORDED',
+  DRINK_NOT_MADE = 'DRINK_NOT_MADE',
+  EARLIER_COUNT_WRONG = 'EARLIER_COUNT_WRONG',
+  UNKNOWN = 'UNKNOWN',
+  OTHER = 'OTHER',
 }
 
 export interface StockCountLine {
   inventoryItemId: string;
   quantity: number | null;
   level: StockLevel | null;
+  // How full the open one is, for an item counted by number that asks for it.
+  openLevel?: StockLevel | null;
+  // Quarters of a unit in storage. Null means storage was not counted.
+  storageQuarters: number | null;
+  // The unit of `storageQuarters`: a pack, or one of what is counted. Null on a
+  // line from before sizes were saved.
+  storageByPack?: boolean | null;
+  // Counter plus storage, for an item counted by number with both counted.
+  totalQuantity: number | null;
   // Note about this item during the count. Null when none was given. Distinct
   // from StockCount.notes, which is about the session as a whole.
   notes: string | null;
+  // What should have been there when the count was saved. Only for a cup or lid
+  // compared with sales, with both places counted. An older server leaves out
+  // these three.
+  expectedQuantity?: number | null;
+  gapReason?: StockGapReason | null;
+  gapReasonNotes?: string | null;
+  // False when the expected number did not load, so nobody asked for a reason.
+  numberShown?: boolean;
 }
 
 export interface StockMovement {
@@ -643,6 +716,8 @@ export interface StockMovement {
   inventoryItemId: string;
   type: MovementType;
   quantity: number;
+  // What `quantity` is in. Null means in the item's own unit, one by one.
+  baseUnit?: StockBaseUnit | null;
   recordedByStaffMemberId: string | null;
   recordedByNameSnapshot: string | null;
   reason: string | null;
@@ -696,26 +771,46 @@ export interface TradingDayClosingSummary {
   cashExpensesCents: MoneyCents | null;
   outstandingChangeCents: MoneyCents | null;
   expectedCashCents: MoneyCents | null;
-  packaging: PackagingReconciliationRow[];
+  packaging: ClosingPackagingRow[];
   hasClosingStockCount: boolean;
 }
+
+/** A cup or lid on the Close Day screen (ADR 0035). */
+export type ClosingPackagingRow = Partial<PackagingReconciliationRow> &
+  Pick<
+    PackagingReconciliationRow,
+    'inventoryItemId' | 'itemName' | 'expectedQty' | 'actualQty' | 'varianceQty'
+  > & {
+    /** There is an expected number. Staff see it once the item is counted. */
+    expectedAfterCount?: boolean;
+  };
 
 export interface InventoryStaffOption {
   id: string;
   displayName: string;
 }
 
-export interface CountSheetItem {
+export interface CountSheetItem extends Partial<StockItemSizes> {
   id: string;
   name: string;
   size: string | null;
   unit: string;
   countMethod: CountMethod;
   critical: boolean;
+  // A cup or lid that is compared with sales. Staff always count it themselves.
+  reconciled: boolean;
   // Category the count sheet groups this item under. Carried on the item
   // rather than as a nested list so the sheet stays a flat, ordered array.
   categoryId: string;
   categoryName: string;
+  // The newest storage answer for this item, from any earlier count. Null when
+  // it was counted in another unit than today, or by pack for a counted item.
+  lastStorageQuarters: number | null;
+  // The same for a counted item that is stored by pack. It has its own field so
+  // that a page from before packs never shows 3 packs as 3 pieces.
+  lastStoragePackQuarters?: number | null;
+  // The business day of that count.
+  lastStorageDate: string | null;
 }
 
 export interface SubmittedStockCountLine extends StockCountLine {
@@ -739,14 +834,48 @@ export interface CountSheet {
 
 export interface SubmitStockCountLineInput {
   inventoryItemId: string;
+  // At the counter: a number or a level, matching how the item is counted.
   quantity?: number;
   level?: StockLevel;
+  // How full the open one is. Null means asked and not answered, left out means
+  // that the page did not ask.
+  openLevel?: StockLevel | null;
+  // Left out means "not counted". In a correction it keeps the saved answer.
+  storageQuarters?: number | null;
+  // For an item counted by number: the page asked for packs. Left out means it
+  // asked for single pieces, as every older page does.
+  storageByPack?: boolean;
   notes?: string | null;
+  // Only kept when the saved count has a gap that the reason fits. In a
+  // correction, null takes the saved reason away.
+  gapReason?: StockGapReason | null;
+  gapReasonNotes?: string | null;
+}
+
+/** Asks for the expected numbers of items with both places counted. */
+export interface ExpectedAmountsInput {
+  businessDate?: string;
+  phase: StockCountPhase;
+  lines: {
+    inventoryItemId: string;
+    quantity: number;
+    storageQuarters: number;
+  }[];
+}
+
+export interface ExpectedAmounts {
+  lines: {
+    inventoryItemId: string;
+    // Null when there is no earlier full count to start from.
+    expectedQuantity: number | null;
+  }[];
 }
 
 export interface SubmitStockCountInput {
   // One id per save. Sending the same id again returns the stored count.
   clientGeneratedId?: string;
+  // The day on the screen. The count is refused when another day is open.
+  businessDate?: string;
   phase: StockCountPhase;
   submittedByStaffMemberId: string;
   shiftLeadStaffMemberId?: string | null;
@@ -763,12 +892,25 @@ export interface CreateStockMovementInput {
   inventoryItemId: string;
   type: MovementType;
   quantity: number;
+  // Set when `quantity` is an amount in pieces, ml or g, worked out from packs.
+  // Left out in a correction of the same item, it keeps the saved unit.
+  baseUnit?: StockBaseUnit | null;
   recordedByStaffMemberId?: string | null;
   reason?: string | null;
+  // The deliveries of this item on the open day that the person has seen. When
+  // it is sent and there is another one, nothing is saved and the answer is a
+  // StockMovementLikelyRepeat.
+  seenDeliveryIds?: string[];
+  // The open day that the person sees. When another day is open, nothing is
+  // saved and the answer is 409 OTHER_DAY_OPEN.
+  businessDate?: string;
 }
 
 // The corrected values in full. Quantity 0 means the entry should not count.
-export type CorrectStockMovementInput = CreateStockMovementInput;
+export type CorrectStockMovementInput = Omit<
+  CreateStockMovementInput,
+  'seenDeliveryIds' | 'businessDate'
+>;
 
 export interface StockMovementListItem extends StockMovement {
   itemName: string;
@@ -782,23 +924,82 @@ export interface StockMovementList {
   movements: StockMovementListItem[];
 }
 
+export interface StockMovementLikelyRepeat {
+  reason: 'LIKELY_REPEAT';
+  repeats: StockMovementListItem[];
+}
+
+export interface StockMovementHistoryQuery {
+  from?: string;
+  to?: string;
+  inventoryItemId?: string;
+  type?: MovementType;
+  page?: number;
+}
+
+export interface StockMovementHistoryEntry extends StockMovementListItem {
+  // Its business day is open now, which includes a day that was opened again.
+  canCorrect: boolean;
+  // The entries it replaced, newest first. No total uses them.
+  replaced: StockMovementListItem[];
+}
+
+export interface StockMovementHistory {
+  entries: StockMovementHistoryEntry[];
+  page: number;
+  pageSize: number;
+  totalEntries: number;
+  totalPages: number;
+}
+
 export type RestockStatus =
   | 'URGENT'
   | 'LOW'
   | 'BELOW_PAR'
   | 'ENOUGH';
 
-export interface RestockStatusRow {
+export interface RestockTask extends StockAmount {
+  status: RestockStatus;
+}
+
+export interface RestockBuyTask extends BuyAmount {
+  status: RestockStatus;
+}
+
+export interface RestockStatusRow extends Partial<StockItemSizes> {
   inventoryItemId: string;
   itemName: string;
   critical: boolean;
   countMethod: CountMethod;
+  // At the counter.
   quantity: number | null;
   level: StockLevel | null;
+  openLevel?: StockLevel | null;
+  storageQuarters?: number | null;
+  // How storage was counted in this count. `storageByPack` is how it is today.
+  countedByPack?: boolean;
+  totalQuantity?: number | null;
+  size?: string | null;
+  unit?: string;
+  // The business day and the kind of the count this row comes from.
+  countedOn?: string;
+  countedPhase?: StockCountPhase;
+  // What to take from storage, and what to buy. An item can need both.
+  refill?: RestockTask | null;
+  buy?: RestockBuyTask | null;
+  // STORAGE_LOW: only the owner's storage limit asks for it.
+  buyReason?: 'BELOW_TARGET' | 'STORAGE_LOW' | null;
+  // Why the app cannot tell if (more) must be bought. `refill` can still be set,
+  // and `buy` by the owner's storage limit. COUNT_FIRST: staff count this cup or
+  // lid again before they see a number, so the row has none (ADR 0035).
+  // NOT_COUNTED_YET: no count has this item, so the row has no `countedOn`.
+  reason?: NoRestockReason | 'COUNT_FIRST' | 'NOT_COUNTED_YET' | null;
   // Quantity-counted items carry a numeric par; level-counted items carry a
   // level-valued par. Exactly one side is populated, matching countMethod.
   par: number | null;
   parLevel: StockLevel | null;
+  // The worse of `refill` and `buy`. With neither known, or without a target, the
+  // counter counts too.
   status: RestockStatus;
   // The counter's note about this item on the count this row came from.
   notes: string | null;
@@ -813,16 +1014,93 @@ export interface RestockStatusResult {
   rows: RestockStatusRow[];
 }
 
+/** One item in one count. The total is null until both places are counted. */
+export interface StockPlacesCount {
+  counterQty: number | null;
+  storageQty: number | null;
+  totalQty: number | null;
+}
+
+/** The count that the expected number starts from. */
+export interface StockStartingPoint {
+  qty: number;
+  phase: StockCountPhase;
+  businessDate: string;
+}
+
 export interface PackagingReconciliationRow {
   inventoryItemId: string;
   itemName: string;
+  // COUNTER_ONLY: days before the shop started to count storage (ADR 0030).
+  basis?: 'COUNTER_ONLY' | 'COUNTER_AND_STORAGE';
+  openingCount?: StockPlacesCount | null;
+  closingCount?: StockPlacesCount | null;
+  // Often the opening count, or an earlier count when that one is not full.
+  startingPoint?: StockStartingPoint | null;
   openingQty: number | null;
+  // Deliveries, wastage and sales between the starting point and the closing
+  // count. Without a starting point: those of the day.
   deliveriesQty: number;
   wastageQty: number;
   soldQty: number;
   expectedQty: number | null;
   actualQty: number | null;
   varianceQty: number | null;
+}
+
+/** One cup or lid in one count, for the owner (ADR 0035). */
+export interface StockGapRow {
+  inventoryItemId: string;
+  itemName: string;
+  size: string | null;
+  unit: string;
+  state: 'COUNTED' | 'HALF_COUNTED' | 'NOT_COUNTED';
+  // The place that a half-counted item is missing.
+  missingPlace: 'COUNTER' | 'STORAGE' | null;
+  countedQty: number | null;
+  // As saved with the count. An estimate when the item was not fully counted.
+  expectedQty: number | null;
+  gapQty: number | null;
+  // Staff saw the gap and were asked for a reason.
+  reasonAsked: boolean;
+  // Staff never saw the gap, because the expected number did not load.
+  numberNotLoaded: boolean;
+  reason: StockGapReason | null;
+  reasonNotes: string | null;
+  // Counter plus storage as first entered, when the expected number was shown.
+  firstQty: number | null;
+  // Null when the first value is the total of a corrected count.
+  firstSeenAt: string | null;
+  // Set when a sale or a delivery of the day was corrected after the count.
+  laterExpectedQty: number | null;
+}
+
+export interface StockGapCount {
+  phase: StockCountPhase;
+  submittedByNameSnapshot: string;
+  recordedAt: string;
+  rows: StockGapRow[];
+}
+
+/** Expected numbers that staff saw for a count that nobody saved. */
+export interface StockGapSeen {
+  phase: StockCountPhase;
+  // The first one seen comes first.
+  items: {
+    inventoryItemId: string;
+    itemName: string;
+    size: string | null;
+    firstQty: number;
+    expectedQty: number;
+    seenAt: string;
+  }[];
+}
+
+/** The newest opening and closing count of a day, when there is one. */
+export interface StockGapsReport {
+  businessDate: string;
+  counts: StockGapCount[];
+  seenWithoutCount: StockGapSeen[];
 }
 
 export interface DailyInventoryItemNote {
@@ -854,6 +1132,8 @@ export interface DailyInventoryReport {
   businessDate: string;
   locationId: string | null;
   hasInventoryInformation: boolean;
+  // A completed sale of any product, also one without a cup.
+  hasSales?: boolean;
   reconciliation: PackagingReconciliationRow[];
   restock: RestockStatusResult;
   // Only counts carrying a session note or at least one item note, oldest
@@ -1022,14 +1302,25 @@ export enum CashMovementKind {
   EXPENSE = 'EXPENSE',
 }
 
+/** Why cash moved. Sent and received are the GCash of the shop (ADR 0037). */
+export enum CashMovementPurpose {
+  ORDINARY = 'ORDINARY',
+  /** The customer gave cash, so the drawer goes up. Always `CASH_IN`. */
+  GCASH_SENT = 'GCASH_SENT',
+  /** The customer sent GCash, so the drawer goes down. Always `CASH_OUT`. */
+  GCASH_RECEIVED = 'GCASH_RECEIVED',
+}
+
 export interface CashMovement {
   id: string;
   tradingDayId: string;
   amendsCashMovementId: string | null;
   supersededByCashMovementId: string | null;
   kind: CashMovementKind;
+  /** Missing from an API without GCash swaps. It then means `ORDINARY`. */
+  purpose?: CashMovementPurpose;
   amountCents: MoneyCents;
-  /** Empty when staff wrote nothing about an expense. */
+  /** Empty when staff wrote nothing about an expense or a GCash swap. */
   description: string;
   /** The button's name when the entry was saved, or the typed words of an old entry. */
   category: string | null;
@@ -1046,8 +1337,13 @@ export interface CashMovement {
 export interface CreateCashMovementInput {
   clientGeneratedId: string;
   kind: CashMovementKind;
+  /**
+   * A new entry without it is ordinary. A correction without it keeps the
+   * purpose of the entry that it corrects.
+   */
+  purpose?: CashMovementPurpose;
   amountCents: MoneyCents;
-  /** Optional for an expense, unless its category needs words. */
+  /** Optional for a GCash swap, and for most expenses. */
   description?: string | null;
   /** Only a page from before the expense buttons sends typed words. */
   category?: string | null;
@@ -1062,6 +1358,84 @@ export interface ExpenseReadyAmount {
   /** Such as "Both", when one button has several amounts. */
   label: string | null;
   amountCents: MoneyCents;
+}
+
+/** An Advance near the date of a drawer entry. It may be the same money. */
+export interface NearbyAdvance {
+  id: string;
+  effectiveDate: string;
+  amountCents: MoneyCents;
+  description: string;
+  /** It came from another drawer entry, so it is often other money. */
+  fromDrawer: boolean;
+}
+
+interface DrawerSalaryEntryBase {
+  /** The newest version of the entry. An answer names this version. */
+  id: string;
+  businessDate: string;
+  /** Staff can still correct the entry. */
+  dayIsOpen: boolean;
+  amountCents: MoneyCents;
+  description: string;
+  recordedByName: string | null;
+}
+
+/** Salary taken from the drawer that is not in anybody's pay. */
+export interface UnconfirmedDrawerSalary extends DrawerSalaryEntryBase {
+  status: 'UNCONFIRMED';
+  staffMemberId: string;
+  staffMemberName: string;
+  staffMemberIsActive: boolean;
+  nearbyAdvances: NearbyAdvance[];
+}
+
+/** A drawer entry that was corrected after the owner confirmed it. */
+export interface ChangedDrawerSalary extends DrawerSalaryEntryBase {
+  status: 'CHANGED';
+  /** Missing when the entry is no longer salary. */
+  staffMemberId: string | null;
+  staffMemberName: string | null;
+  /** The button it has now. Missing when it is no longer an expense. */
+  category: string | null;
+  confirmed: {
+    amountCents: MoneyCents;
+    staffMemberName: string;
+  };
+  /** The Advance as it is now. The owner can have edited it. */
+  advance: {
+    id: string;
+    amountCents: MoneyCents;
+    staffMemberId: string;
+    effectiveDate: string;
+  };
+}
+
+export type DrawerSalaryEntry = UnconfirmedDrawerSalary | ChangedDrawerSalary;
+
+/** The Advance that Confirm made. */
+export interface DrawerSalaryAdvance {
+  id: string;
+  staffMemberId: string;
+  staffMemberName: string;
+  amountCents: MoneyCents;
+  effectiveDate: string;
+  description: string;
+}
+
+export interface ConfirmDrawerSalaryInput {
+  clientGeneratedId: string;
+}
+
+export enum DrawerSalaryAnswer {
+  /** Take the entry off the list. Pay does not change. */
+  NOT_SALARY = 'NOT_SALARY',
+  /** The entry changed, and the Advance stays as it is. */
+  KEEP_ADVANCE = 'KEEP_ADVANCE',
+}
+
+export interface AnswerDrawerSalaryInput {
+  answer: DrawerSalaryAnswer;
 }
 
 /** One expense button, as staff see it. */
@@ -1125,6 +1499,7 @@ export interface DayClosingLine {
   dayClosingId: string;
   inventoryItemId: string;
   itemNameSnapshot: string;
+  // Staff get only the difference, so these two are null for them.
   expectedQty: number | null;
   actualQty: number | null;
   varianceQty: number | null;

@@ -76,7 +76,7 @@ export function OrderPanel({
 }: {
   order: Order | null;
   isVoid: boolean;
-  /** The day is closed, or it is not known what the server stored. */
+  /** The day is closed, a payment is checked, or a save has no answer. */
   changesAreBlocked: boolean;
   busy: boolean;
   /** The first item is still being saved. */

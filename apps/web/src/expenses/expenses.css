@@ -24,10 +24,6 @@
   outline: none;
 }
 
-.expense-form .staff-inventory-message {
-  margin: 0;
-}
-
 .expense-note {
   color: var(--muted);
   font-size: 14px;
@@ -111,10 +107,10 @@
 }
 
 .expense-choice-grid input:checked + span {
-  border-color: var(--focus);
+  border-color: var(--accent);
   color: var(--focus);
   background: var(--success-surface);
-  box-shadow: inset 0 0 0 1px var(--focus);
+  box-shadow: inset 0 -3px 0 var(--accent);
 }
 
 .expense-choice-grid input:checked + span svg {
@@ -141,13 +137,6 @@
 
 .expense-ready-amounts .ui-button {
   flex: 1 1 auto;
-}
-
-.expense-ready-amounts .ui-button[aria-pressed='true'] {
-  border-color: var(--focus);
-  color: var(--focus);
-  background: var(--success-surface);
-  box-shadow: inset 0 0 0 1px var(--focus);
 }
 
 .expense-actions {
@@ -188,7 +177,7 @@
 .expense-review small {
   display: block;
   color: var(--focus);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 /* The owner's window */

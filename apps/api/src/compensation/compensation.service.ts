@@ -134,7 +134,7 @@ export class CompensationService {
           staffMemberId: query.staffMemberId,
           workDate: {
             gte: this.toDate(query.from),
-            lt: this.dayAfter(query.to),
+            lte: this.toDate(query.to),
           },
         },
         orderBy: { workDate: 'asc' },
@@ -144,7 +144,7 @@ export class CompensationService {
           staffMemberId: query.staffMemberId,
           effectiveDate: {
             gte: this.toDate(query.from),
-            lt: this.dayAfter(query.to),
+            lte: this.toDate(query.to),
           },
         },
         include: compensationAdjustmentInclude,
@@ -535,12 +535,6 @@ export class CompensationService {
 
   private toDate(value: string): Date {
     return new Date(`${value}T00:00:00.000Z`);
-  }
-
-  private dayAfter(value: string): Date {
-    const date = this.toDate(value);
-    date.setUTCDate(date.getUTCDate() + 1);
-    return date;
   }
 
   private toEntry(record: CompensationEntryRecord): StaffCompensationEntry {

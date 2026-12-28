@@ -65,11 +65,11 @@ const STAFF_DESTINATIONS = [
  * Destinations whose *existing* business prerequisite is an open business day.
  * The story requires the prerequisite to be preserved, not invented, so this
  * list mirrors what each screen already refused to do without an open day.
- * Close Day is not here: without an open day it shows the last closed day.
+ * `Close Day` is not one of them: without an open day it shows the last closed
+ * day (#402).
  */
 const REQUIRES_OPEN_DAY = new Set<string>([
   'Opening',
-  'Restock',
   'Deliveries & Wastage',
   'Cash & Expenses',
   'Closing',
@@ -96,9 +96,13 @@ const ADMIN_ROUTES = [
   '/catalog/categories',
   '/catalog/products',
   '/inventory',
+  '/buy-list',
+  '/deliveries',
   '/staff',
+  '/schedule',
   '/reports',
   '/compensation',
+  '/journal',
   '/order-history',
 ] as const;
 
@@ -400,7 +404,8 @@ test.describe('staff POS menu — one coherent navigation experience', () => {
     ] as const) {
       await openPosMenu(page);
       await staffNavItem(page, label).click();
-      await expect(page).toHaveURL(new RegExp(`${path}(\\?|$)`));
+      // Order History adds its business day to the address once it knows it.
+      await expect(page).toHaveURL(new RegExp(`${path}(\\?day=[^&]+)?$`));
       await expect(posMenu(page)).toHaveCount(0);
       await openPosMenu(page);
       await expect(staffNavItem(page, label)).toHaveAttribute(
@@ -656,7 +661,8 @@ test.describe('staff POS shell — keyboard and assistive-technology access', ()
     // the first stop after the skip link.
     await gotoStaffMenu(page, '/pos');
     await staffNavItem(page, 'Order History').click();
-    await expect(page).toHaveURL(/\/pos\/orders$/);
+    // The page adds its business day to the address as soon as it knows it.
+    await expect(page).toHaveURL(/\/pos\/orders(\?day=[^&]+)?$/);
     await expect(page.locator('main#staff-main')).toBeVisible();
     await expect(posMenu(page)).toHaveCount(0);
   });
@@ -734,13 +740,14 @@ test.describe('administrator shell — distinct from the staff POS, internally c
   }) => {
     await gotoAdmin(page, '/dashboard');
 
+    // Journal has the wallet of Compensation on purpose.
     const glyphs = await page
-      .locator('.admin-sidebar nav a svg')
+      .locator('.admin-sidebar nav a:not([href="/journal"]) svg')
       .evaluateAll((elements) =>
         elements.map((element) => element.innerHTML.trim()),
       );
 
-    expect(glyphs.length).toBe(ADMIN_ROUTES.length);
+    expect(glyphs.length).toBe(ADMIN_ROUTES.length - 1);
     expect(new Set(glyphs).size, 'distinct icon shapes').toBe(glyphs.length);
   });
 

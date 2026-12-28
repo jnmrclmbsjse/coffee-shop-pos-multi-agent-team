@@ -30,6 +30,7 @@ describe('ReportingService', () => {
       stockCount: {
         findMany: jest.fn().mockResolvedValue([]),
       },
+      sale: { findFirst: jest.fn().mockResolvedValue(null) },
       $queryRaw: jest.fn(),
       $transaction: jest.fn(
         async (queries: Promise<unknown>[]) => Promise.all(queries),
@@ -141,7 +142,7 @@ describe('ReportingService', () => {
       findByBusinessDate: jest.fn().mockResolvedValue(day),
     };
     const packaging = {
-      getForTradingDay: jest.fn().mockResolvedValue([
+      getReportForTradingDay: jest.fn().mockResolvedValue([
         {
           inventoryItemId: 'cup-id',
           itemName: '12 oz Cup',
@@ -193,7 +194,7 @@ describe('ReportingService', () => {
         ],
       },
     });
-    expect(packaging.getForTradingDay).toHaveBeenCalledWith(day);
+    expect(packaging.getReportForTradingDay).toHaveBeenCalledWith(day);
     expect(restock.getStatusForDay).toHaveBeenCalledWith(day);
   });
 
@@ -228,7 +229,7 @@ describe('ReportingService', () => {
     const tradingDayService = {
       findByBusinessDate: jest.fn().mockResolvedValue(day),
     };
-    const packaging = { getForTradingDay: jest.fn().mockResolvedValue([]) };
+    const packaging = { getReportForTradingDay: jest.fn().mockResolvedValue([]) };
     const restock = {
       getStatusForDay: jest.fn().mockResolvedValue({
         businessDay: { businessDate: '2026-08-15' },
@@ -313,7 +314,7 @@ describe('ReportingService', () => {
     const tradingDayService = {
       findByBusinessDate: jest.fn().mockResolvedValue(day),
     };
-    const packaging = { getForTradingDay: jest.fn().mockResolvedValue([]) };
+    const packaging = { getReportForTradingDay: jest.fn().mockResolvedValue([]) };
     const restock = {
       getStatusForDay: jest.fn().mockResolvedValue({
         businessDay: { businessDate: '2026-08-17' },
@@ -387,7 +388,7 @@ describe('ReportingService', () => {
           dayType: 'NORMAL',
         }),
       } as never,
-      { getForTradingDay: jest.fn().mockResolvedValue([]) } as never,
+      { getReportForTradingDay: jest.fn().mockResolvedValue([]) } as never,
       {
         getStatusForDay: jest.fn().mockResolvedValue({
           businessDay: { businessDate: '2026-08-17' },
@@ -433,7 +434,7 @@ describe('ReportingService', () => {
       findByBusinessDate: jest.fn().mockResolvedValue(day),
     };
     // Nothing else to report: no counts for restock, no packaging movement.
-    const packaging = { getForTradingDay: jest.fn().mockResolvedValue([]) };
+    const packaging = { getReportForTradingDay: jest.fn().mockResolvedValue([]) };
     const restock = {
       getStatusForDay: jest.fn().mockResolvedValue({
         businessDay: { businessDate: '2026-08-16' },
@@ -459,6 +460,32 @@ describe('ReportingService', () => {
     expect(report.countNotes).toHaveLength(1);
   });
 
+  it.each([
+    ['nothing was sold', null, false],
+    ['only products without a cup were sold', { id: 'sale-id' }, true],
+  ])('says when %s on a day without a count', async (_, sale, hasSales) => {
+    const prisma = createPrisma();
+    prisma.sale.findFirst.mockResolvedValue(sale);
+    const service = new ReportingService(
+      prisma as unknown as PrismaService,
+      {
+        findByBusinessDate: jest.fn().mockResolvedValue({
+          id: 'day-id',
+          locationId: null,
+          businessDate: new Date('2026-08-16T00:00:00.000Z'),
+        }),
+      } as never,
+      { getReportForTradingDay: jest.fn().mockResolvedValue([]) } as never,
+      {
+        getStatusForDay: jest.fn().mockResolvedValue({ hasCount: false, rows: [] }),
+      } as never,
+    );
+
+    await expect(
+      service.getDailyInventory('2026-08-16'),
+    ).resolves.toMatchObject({ hasInventoryInformation: false, hasSales });
+  });
+
   it('returns a safe empty report when the date has no trading day', async () => {
     const prisma = createPrisma();
     const tradingDayService = {
@@ -468,7 +495,7 @@ describe('ReportingService', () => {
         businessDate: null,
       }),
     };
-    const packaging = { getForTradingDay: jest.fn() };
+    const packaging = { getReportForTradingDay: jest.fn() };
     const restock = { getStatusForDay: jest.fn() };
     const service = new ReportingService(
       prisma as unknown as PrismaService,
@@ -494,7 +521,7 @@ describe('ReportingService', () => {
         rows: [],
       },
     });
-    expect(packaging.getForTradingDay).not.toHaveBeenCalled();
+    expect(packaging.getReportForTradingDay).not.toHaveBeenCalled();
     expect(restock.getStatusForDay).not.toHaveBeenCalled();
   });
 
@@ -814,7 +841,7 @@ describe('ReportingService', () => {
     });
 
     expect(csv).toBe(
-      'Date,Status,Cash sales,Online sales,Gross,Tips,Cash in,Cash out,Cash expenses,Outstanding change,Expected cash,Actual cash,Variance,Variance reason\r\n' +
+      'Date,Status,Cash sales,Online sales,Gross,Tips,Cash added to drawer,Cash taken from drawer,Cash expenses,Outstanding change,Expected cash,Actual cash,Variance,Variance reason\r\n' +
         '2026-07-20,open,0.00,0.01,-0.50,1.05,-0.25,2.50,100.00,0.75,-89.44,,,\r\n',
     );
   });

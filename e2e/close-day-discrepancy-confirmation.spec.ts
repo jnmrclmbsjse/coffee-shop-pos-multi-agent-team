@@ -374,7 +374,7 @@ test('an item with no closing count submitted is a discrepancy, shown as unknown
 
   const figures = await dialogFigures(page, items.Cup!.name);
   expect(figures).toEqual({
-    Expected: '50',
+    Expected: '— shown after the count',
     Actual: '— no closing count',
     Balance: '— needs closing count',
   });
@@ -402,7 +402,7 @@ test('missing opening, missing closing and missing-both counts each render as un
   expect(names).not.toContain(items.Steady!.name);
 
   expect(await dialogFigures(page, items.Cup!.name)).toEqual({
-    Expected: '50',
+    Expected: '— shown after the count',
     Actual: '— not in count',
     Balance: '— needs closing count',
   });

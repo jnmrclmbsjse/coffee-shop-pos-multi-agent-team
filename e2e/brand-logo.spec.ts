@@ -159,6 +159,11 @@ interface LogoMetrics {
  * so the numbers all describe the same layout pass.
  */
 async function measure(logo: Locator): Promise<LogoMetrics> {
+  // A visible image can still be loading. A failed load also ends as complete,
+  // with no intrinsic size, so `expectDecoded` still catches a broken picture.
+  await expect
+    .poll(() => logo.evaluate((element) => (element as HTMLImageElement).complete))
+    .toBe(true);
   return logo.evaluate((element) => {
     const image = element as HTMLImageElement;
     const box = image.getBoundingClientRect();
@@ -510,6 +515,8 @@ for (const viewport of VIEWPORTS) {
         const count = Math.min(await controls.count(), 12);
         for (let index = 0; index < count; index += 1) {
           const control = controls.nth(index);
+          // A long menu scrolls inside itself, so a line can start out of sight.
+          await control.scrollIntoViewIfNeeded();
           expect(
             await isReachable(control),
             `${placement.name} @ ${viewport.name}: control ${index} reachable`,

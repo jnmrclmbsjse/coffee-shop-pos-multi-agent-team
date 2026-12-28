@@ -126,6 +126,12 @@ describe('RestockService', () => {
       stockCount: {
         findMany: jest.fn(),
       },
+      stockCountLine: { findMany: jest.fn() },
+      inventoryItem: { findMany: jest.fn() },
+      tradingDay: {
+        findFirst: jest.fn(),
+      },
+      $queryRaw: jest.fn(),
     };
   }
 
@@ -164,6 +170,8 @@ describe('RestockService', () => {
       inventoryItemId: id,
       quantity,
       level: null,
+      openLevel: null,
+      storageQuarters: null,
       notes: null,
       inventoryItem: {
         id,
@@ -205,6 +213,8 @@ describe('RestockService', () => {
       inventoryItemId: id,
       quantity: null,
       level,
+      openLevel: null,
+      storageQuarters: null,
       notes: null,
       inventoryItem: {
         id,
@@ -262,7 +272,7 @@ describe('RestockService', () => {
       countRecord(StockCountPhase.CLOSE),
     ]);
 
-    const result = await service.getStatus();
+    const result = await service.getStatusForDay(openDay);
 
     expect(result.selectedPhase).toBe('close');
     expect(prisma.stockCount.findMany).toHaveBeenCalledTimes(1);
@@ -283,7 +293,7 @@ describe('RestockService', () => {
       countRecord(StockCountPhase.OPEN),
     ]);
 
-    const result = await service.getStatus();
+    const result = await service.getStatusForDay(openDay);
 
     expect(result.selectedPhase).toBe('open');
     expect(prisma.stockCount.findMany).toHaveBeenCalledTimes(1);
@@ -301,7 +311,7 @@ describe('RestockService', () => {
       ]),
     ]);
 
-    const result = await service.getStatus();
+    const result = await service.getStatusForDay(openDay);
 
     expect(result.rows.map((row) => row.inventoryItemId)).toEqual([
       'urgent-c',
@@ -325,7 +335,7 @@ describe('RestockService', () => {
       ]),
     ]);
 
-    await expect(service.getStatus()).resolves.toMatchObject({
+    await expect(service.getStatusForDay(openDay)).resolves.toMatchObject({
       rows: [
         {
           inventoryItemId: 'level-item',
@@ -347,7 +357,7 @@ describe('RestockService', () => {
       ]),
     ]);
 
-    const result = await service.getStatus();
+    const result = await service.getStatusForDay(openDay);
 
     expect(
       result.rows.map((row) => [row.inventoryItemId, row.status]),
@@ -365,7 +375,7 @@ describe('RestockService', () => {
       ]),
     ]);
 
-    await expect(service.getStatus()).resolves.toMatchObject({
+    await expect(service.getStatusForDay(openDay)).resolves.toMatchObject({
       rows: [
         {
           inventoryItemId: 'level-item',
@@ -384,7 +394,7 @@ describe('RestockService', () => {
       ]),
     ]);
 
-    await expect(service.getStatus()).resolves.toMatchObject({
+    await expect(service.getStatusForDay(openDay)).resolves.toMatchObject({
       rows: [
         {
           inventoryItemId: 'threshold-only',
@@ -400,7 +410,7 @@ describe('RestockService', () => {
     const { prisma, service } = createService();
     prisma.stockCount.findMany.mockResolvedValue([]);
 
-    await expect(service.getStatus()).resolves.toMatchObject({
+    await expect(service.getStatusForDay(openDay)).resolves.toMatchObject({
       businessDay: {
         isOpen: true,
         businessDate: '2026-07-23',
@@ -411,8 +421,9 @@ describe('RestockService', () => {
     });
   });
 
-  it('returns an explicit no-open-day result without reading counts', async () => {
+  it('has nothing to show before the first business day', async () => {
     const { prisma, service } = createService(null);
+    prisma.tradingDay.findFirst.mockResolvedValue(null);
 
     await expect(service.getStatus()).resolves.toEqual({
       businessDay: {
@@ -427,6 +438,108 @@ describe('RestockService', () => {
       rows: [],
     });
     expect(prisma.stockCount.findMany).not.toHaveBeenCalled();
+  });
+
+  it('gives last night\'s cups to the Buy list, and never to Restock', async () => {
+    const { prisma, service } = createService();
+    const line = quantityLine('cup', 'Cup', 3, true);
+    const lastNight = {
+      ...countRecord(StockCountPhase.CLOSE, []),
+      businessDate: new Date('2026-07-22T00:00:00.000Z'),
+      cutOffAt: new Date('2026-07-22T12:00:00.000Z'),
+    };
+    prisma.stockCount.findMany.mockResolvedValue([]);
+    prisma.inventoryItem.findMany.mockResolvedValue([
+      { id: 'cup', reconciled: true, countMethod: CountMethod.QUANTITY },
+    ]);
+    prisma.$queryRaw.mockResolvedValue([{ id: line.id }]);
+    prisma.stockCountLine.findMany.mockResolvedValue([
+      {
+        ...line,
+        storageQuarters: 8,
+        stockCount: lastNight,
+        inventoryItem: {
+          ...line.inventoryItem,
+          baseUnit: null,
+          fullSize: null,
+          packName: null,
+          packSize: null,
+          storageByPack: false,
+          openOneMeasured: false,
+          buyWhenStorageBelow: null,
+        },
+      },
+    ]);
+
+    const buyList = await service.getBuyList();
+    expect(buyList).toMatchObject({
+      hasCount: true,
+      rows: [
+        {
+          inventoryItemId: 'cup',
+          quantity: 3,
+          totalQuantity: 5,
+          countedOn: '2026-07-22',
+          buy: { quantity: 5, unit: 'ITEM' },
+        },
+      ],
+    });
+    expect((await service.getStatus()).rows).toEqual([
+      expect.objectContaining({
+        inventoryItemId: 'cup',
+        reason: 'COUNT_FIRST',
+        quantity: null,
+        storageQuarters: null,
+        totalQuantity: null,
+        buy: null,
+      }),
+    ]);
+  });
+
+  it('lists an item with a target that nobody ever counted', async () => {
+    const { prisma, service } = createService();
+    const neverCounted = (id: string, changes: object = {}) => ({
+      ...quantityLine(id, id, 0, true).inventoryItem,
+      reconciled: true,
+      baseUnit: null,
+      fullSize: null,
+      packName: null,
+      packSize: null,
+      storageByPack: false,
+      openOneMeasured: false,
+      buyWhenStorageBelow: null,
+      ...changes,
+    });
+    prisma.stockCount.findMany.mockResolvedValue([
+      countRecord(StockCountPhase.OPEN, []),
+    ]);
+    prisma.inventoryItem.findMany.mockResolvedValue([
+      neverCounted('new-cup'),
+      neverCounted('storage-limit', { parLevels: [], buyWhenStorageBelow: 2 }),
+      neverCounted('nothing-set', { parLevels: [] }),
+    ]);
+    prisma.$queryRaw.mockResolvedValue([]);
+    prisma.stockCountLine.findMany.mockResolvedValue([]);
+
+    for (const { rows } of [
+      await service.getBuyList(),
+      await service.getStatus(),
+    ]) {
+      expect(
+        rows.map((row) => [row.inventoryItemId, row.reason, row.par]),
+      ).toEqual([
+        ['new-cup', 'NOT_COUNTED_YET', 10],
+        ['storage-limit', 'NOT_COUNTED_YET', null],
+      ]);
+      expect(rows[0]).toMatchObject({
+        quantity: null,
+        totalQuantity: null,
+        refill: null,
+        buy: null,
+        status: 'ENOUGH',
+      });
+      expect(rows[0]).not.toHaveProperty('countedOn');
+    }
   });
 
   it('uses an out-of-order correction leaf for the restock count', async () => {

@@ -27,7 +27,7 @@ const STAFF_DESTINATIONS: readonly {
     links: [
       { label: 'Opening', to: '/pos/opening', requiresOpenDay: true },
       { label: 'Closing', to: '/pos/closing', requiresOpenDay: true },
-      { label: 'Restock', to: '/pos/restock', requiresOpenDay: true },
+      { label: 'Restock', to: '/pos/restock', requiresOpenDay: false },
       {
         label: 'Deliveries & Wastage',
         to: '/pos/movements',

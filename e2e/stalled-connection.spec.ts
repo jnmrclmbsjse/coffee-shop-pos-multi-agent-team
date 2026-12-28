@@ -249,7 +249,13 @@ test('a page that breaks keeps the menu', async ({ page }) => {
   await signInAsStaff(page);
   await page.route(`${API}/inventory/restock`, (route) =>
     route.fulfill({
-      json: { unexpected: true },
+      json: {
+        hasCount: true,
+        selectedCountRecordedAt: null,
+        rows: [
+          { itemName: { broken: true }, par: null, parLevel: null, refill: null, buy: null },
+        ],
+      },
       headers: {
         'access-control-allow-origin': new URL(page.url()).origin,
         'access-control-allow-credentials': 'true',

@@ -213,7 +213,7 @@
     gap: var(--space-2);
   }
 
-  /* A connection error takes a second row, so the title and the cashier fit. */
+  /* A connection error or a message about the cashier takes a second row. */
   .staff-workspace-header:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty)) {
     height: auto;
   }
@@ -225,12 +225,21 @@
     padding-bottom: var(--space-2);
   }
 
-  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty))
-    > .staff-workspace-day-context {
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable) > .staff-workspace-day-context {
     flex: 1 0 100%;
     order: 1;
     justify-content: space-between;
     text-align: left;
+  }
+
+  /* Only the message goes below. The cashier button stays beside the title. */
+  .cashier-shell-control:has(.cashier-notice:not(:empty)) {
+    display: contents;
+  }
+
+  .cashier-shell-control .cashier-notice:not(:empty) {
+    flex: 1 0 100%;
+    order: 1;
   }
 }
 
@@ -350,6 +359,15 @@
     width: auto;
     max-width: none;
     grid-column: 1 / -1;
+  }
+
+  .cashier-shell-control:has(.cashier-notice:not(:empty)) {
+    display: flex;
+  }
+
+  .cashier-shell-control .cashier-notice:not(:empty) {
+    flex: 0 1 auto;
+    order: 0;
   }
 
   .staff-workspace-day-context.is-unavailable > div {

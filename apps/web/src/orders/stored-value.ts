@@ -12,14 +12,23 @@ function isSame(one: unknown, other: unknown): boolean {
   return text(one) === text(other);
 }
 
-/** `known` has the value before the first try, and each value sent since. */
+/**
+ * `known` has the value before the first try, and each value sent since. A
+ * different one can still arrive, so then the value is sent again even when the
+ * order has it already.
+ *
+ * Another till that puts back a known value cannot be told apart from no change.
+ */
 export function compareValue(
   stored: unknown,
   wanted: unknown,
   known: unknown[],
 ): StoredValue {
-  if (isSame(stored, wanted)) return 'saved';
-  return known.some((value) => isSame(stored, value))
+  const [, ...sent] = known;
+  if (isSame(stored, wanted) && sent.every((value) => isSame(value, wanted))) {
+    return 'saved';
+  }
+  return [wanted, ...known].some((value) => isSame(stored, value))
     ? 'unchanged'
     : 'changedElsewhere';
 }
