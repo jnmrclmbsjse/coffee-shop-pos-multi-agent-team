@@ -54,7 +54,21 @@
   white-space: nowrap;
 }
 
+/* The level under its label, so the table fits beside the menu. */
+.inventory-items-table .level-target {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
 @media (max-width: 760px) {
+  .inventory-items-table .level-target {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
   .inventory-items-table td:has(.level-target) {
     grid-column: span 2;
   }

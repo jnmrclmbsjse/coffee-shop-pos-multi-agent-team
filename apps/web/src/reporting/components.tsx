@@ -5,58 +5,50 @@ import type {
   ProductSales,
   RestockStatusRow,
   SalesReportTotals,
+  StockPlacesCount,
 } from '@coffee-shop/shared';
-import { useMemo, useRef, useState } from 'react';
-import { addMoney, CountMethod } from '@coffee-shop/shared';
-import { NavLink } from 'react-router-dom';
-import { StockLevelValue } from '../inventory/StockLevelValue';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
-  formatBusinessDate,
+  addMoney,
+  CountMethod,
+  STORAGE_QUARTERS_PER_UNIT,
+} from '@coffee-shop/shared';
+import { StockLevelValue } from '../inventory/StockLevelValue';
+import { packAmount } from '../inventory/stock-words';
+import { Badge, type BadgeTone } from '../ui/Badge';
+import { DataTable, EmptyState, type SortState } from '../ui/DataTable';
+import { formatDate, formatDateTime, formatMoney } from '../ui/format';
+import { Loading, Notice } from '../ui/Notice';
+import { Pagination } from '../ui/Pagination';
+import { Panel } from '../ui/Panel';
+import { TabLinks } from '../ui/Tabs';
+import {
   formatCount,
-  formatMoney,
   formatOptionalCount,
   formatQuantity,
   formatRestockStatus,
   formatSignedCount,
-  formatSubmissionTime,
 } from './format';
+import './reporting.css';
 
 export function ReportTypeNavigation() {
   return (
-    <nav className="page-context-switch" aria-label="Report type">
-      <NavLink end to="/reports">Sales</NavLink>
-      <NavLink to="/reports/expenses">Expenses</NavLink>
-      <NavLink to="/reports/daily-inventory">Daily inventory</NavLink>
-    </nav>
-  );
-}
-
-export function ReportingNotice({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="reporting-notice" role="alert">
-      <strong>{children}</strong>
-    </div>
-  );
-}
-
-export function ReportingLoading({ label }: { label: string }) {
-  return (
-    <div className="reporting-loading" role="status">
-      <span className="spinner spinner-dark" aria-hidden="true" />
-      <span>{label}</span>
-    </div>
+    <TabLinks
+      label="Report type"
+      tabs={[
+        { to: '/reports', label: 'Sales', end: true },
+        { to: '/reports/expenses', label: 'Expenses' },
+        { to: '/reports/daily-inventory', label: 'Daily inventory' },
+      ]}
+    />
   );
 }
 
 export function StatusBadge({ status }: { status: 'open' | 'closed' }) {
   return (
-    <span className={`report-status report-status-${status}`}>
+    <Badge tone={status === 'open' ? 'success' : 'neutral'}>
       {status === 'open' ? 'Open' : 'Closed'}
-    </span>
+    </Badge>
   );
 }
 
@@ -97,12 +89,12 @@ function Variance({ value }: { value: number | null }) {
     return <span aria-label="Variance not available">—</span>;
   }
   if (value === 0) {
-    return <span className="variance variance-even">{formatMoney(value)}</span>;
+    return <span className="report-variance is-even">{formatMoney(value)}</span>;
   }
   const state = value > 0 ? 'Over' : 'Short';
   return (
     <span
-      className={`variance ${value > 0 ? 'variance-over' : 'variance-short'}`}
+      className={`report-variance ${value > 0 ? 'is-over' : 'is-short'}`}
     >
       <small>{state}</small>
       {formatMoney(value)}
@@ -110,194 +102,153 @@ function Variance({ value }: { value: number | null }) {
   );
 }
 
-export function ReconciliationTable({
-  rows,
-  page,
-  onPageChange,
-}: {
-  rows: DailyReconciliation[];
-  page: number;
-  onPageChange: (page: number) => void;
-}) {
-  const pageSize = 15;
-  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
-  const currentPage = Math.min(page, totalPages);
-  const firstIndex = (currentPage - 1) * pageSize;
-  const visibleRows = rows.slice(firstIndex, firstIndex + pageSize);
-  const paginationStatusRef = useRef<HTMLParagraphElement>(null);
+const RECONCILIATION_PAGE_SIZE = 15;
 
-  function changePage(nextPage: number) {
-    onPageChange(nextPage);
-    if (nextPage === 1 || nextPage === totalPages) {
-      paginationStatusRef.current?.focus();
-    }
-  }
+export function ReconciliationTable({ rows }: { rows: DailyReconciliation[] }) {
+  const [page, setPage] = useState(1);
+  const totalPages = Math.max(
+    1,
+    Math.ceil(rows.length / RECONCILIATION_PAGE_SIZE),
+  );
+  const firstIndex = (page - 1) * RECONCILIATION_PAGE_SIZE;
+  const visibleRows = rows.slice(
+    firstIndex,
+    firstIndex + RECONCILIATION_PAGE_SIZE,
+  );
 
   return (
-    <section className="report-panel" aria-labelledby="reconciliation-title">
-      <header className="report-panel-head">
-        <div>
-          <h2 id="reconciliation-title">Daily reconciliation</h2>
-          <p>
-            Trading days are ordered from newest to oldest. The CSV export
-            keeps its original oldest-to-newest order. Variance reason is what
-            staff entered when closing the day; the cash figures reflect
-            current records.
-          </p>
-        </div>
-      </header>
-      {rows.length === 0 ? (
-        <p className="report-empty">No days in this range.</p>
-      ) : (
-        <>
-          <p className="report-scroll-hint">
-            Scroll horizontally to inspect all reconciliation columns.
-          </p>
-          <div
-            className="report-table-region"
-            tabIndex={0}
-            aria-label="Daily reconciliation table, horizontally scrollable"
-          >
-            <table
-              className="report-table reconciliation-table"
-              aria-label="Daily reconciliation"
-            >
-              <thead>
-                <tr>
-                  <th scope="col">Date</th>
-                  <th scope="col">Status</th>
-                  <th scope="col" className="num">Cash sales</th>
-                  <th scope="col" className="num">Online sales</th>
-                  <th scope="col" className="num">Gross</th>
-                  <th scope="col" className="num">Tips</th>
-                  <th scope="col" className="num">Cash float</th>
-                  <th scope="col" className="num">Cash added to drawer</th>
-                  <th scope="col" className="num">Cash taken from drawer</th>
-                  <th scope="col" className="num">Cash expenses</th>
-                  <th scope="col" className="num">Outstanding change</th>
-                  <th scope="col" className="num">Expected cash</th>
-                  <th scope="col" className="num">Actual cash</th>
-                  <th scope="col" className="num">Variance</th>
-                  <th scope="col">Variance reason</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleRows.map((row) => (
-                  <tr key={row.tradingDayId}>
-                    <td className="num">{row.date}</td>
-                    <td><StatusBadge status={row.status} /></td>
-                    <td className="num">{formatMoney(row.cashSalesCents)}</td>
-                    <td className="num">{formatMoney(row.onlineSalesCents)}</td>
-                    <td className="num">{formatMoney(row.grossSalesCents)}</td>
-                    <td className="num">{formatMoney(row.tipsCents)}</td>
-                    <td className="num">
-                      {formatMoney(row.openingFloatCents)}
-                    </td>
-                    <td className="num">{formatMoney(row.cashInCents)}</td>
-                    <td className="num">{formatMoney(row.cashOutCents)}</td>
-                    <td className="num">
-                      {formatMoney(row.cashExpensesCents)}
-                    </td>
-                    <td className="num">
-                      {formatMoney(row.outstandingChangeCents)}
-                    </td>
-                    <td className="num">{formatMoney(row.expectedCashCents)}</td>
-                    <td className="num">
-                      {row.actualCashCents === null ? (
-                        <span aria-label="Actual cash not recorded">—</span>
-                      ) : (
-                        formatMoney(row.actualCashCents)
-                      )}
-                    </td>
-                    <td className="num">
-                      <Variance value={row.varianceCents} />
-                    </td>
-                    <td className="variance-reason">
-                      {row.varianceReason ?? (
-                        <span className="variance-reason-empty">
-                          <span aria-hidden="true">—</span>
-                          <span className="sr-only">No reason recorded</span>
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {totalPages > 1 && (
-            <nav
-              className="order-pagination report-pagination"
-              aria-label="Daily reconciliation pages"
-            >
-              <button
-                type="button"
-                disabled={currentPage <= 1}
-                onClick={() => changePage(currentPage - 1)}
-              >
-                Previous
-              </button>
-              <p
-                ref={paginationStatusRef}
-                className="report-pagination-status"
-                role="status"
-                tabIndex={-1}
-              >
-                Page {currentPage} of {totalPages} · Trading days{' '}
-                {firstIndex + 1}–{Math.min(firstIndex + pageSize, rows.length)} of{' '}
-                {rows.length}
-              </p>
-              <button
-                type="button"
-                disabled={currentPage >= totalPages}
-                onClick={() => changePage(currentPage + 1)}
-              >
-                Next
-              </button>
-            </nav>
-          )}
-        </>
+    <Panel
+      title="Daily reconciliation"
+      help="Newest day first. Open Details for tips, cash float, cash in and out, and the reason for a variance. Cash figures include corrections made while the day was open. The CSV file starts with the oldest day and leaves out the cash float."
+    >
+      <DataTable
+        label="Daily reconciliation"
+        stacked
+        rows={visibleRows}
+        rowKey={(row) => row.tradingDayId}
+        empty={<EmptyState title="No days in this range." />}
+        detailsLabel={(row) => formatDate(row.date)}
+        details={(row) => (
+          <dl className="ui-facts">
+            <Fact label="Tips" value={formatMoney(row.tipsCents)} />
+            <Fact
+              label="Cash float"
+              value={formatMoney(row.openingFloatCents)}
+            />
+            <Fact label="Cash added to drawer" value={formatMoney(row.cashInCents)} />
+            <Fact label="Cash taken from drawer" value={formatMoney(row.cashOutCents)} />
+            <Fact
+              label="Cash expenses"
+              value={formatMoney(row.cashExpensesCents)}
+            />
+            <Fact
+              label="Outstanding change"
+              value={formatMoney(row.outstandingChangeCents)}
+            />
+            <Fact
+              label="Variance reason"
+              value={row.varianceReason ?? 'No reason recorded'}
+            />
+          </dl>
+        )}
+        columns={[
+          {
+            key: 'date',
+            heading: 'Date',
+            cell: (row) => (
+              <span className="report-date">{formatDate(row.date)}</span>
+            ),
+          },
+          {
+            key: 'status',
+            heading: 'Status',
+            cell: (row) => <StatusBadge status={row.status} />,
+          },
+          {
+            key: 'cash',
+            heading: 'Cash sales',
+            numeric: true,
+            cell: (row) => formatMoney(row.cashSalesCents),
+          },
+          {
+            key: 'online',
+            heading: 'Online sales',
+            numeric: true,
+            cell: (row) => formatMoney(row.onlineSalesCents),
+          },
+          {
+            key: 'gross',
+            heading: 'Gross',
+            numeric: true,
+            cell: (row) => formatMoney(row.grossSalesCents),
+          },
+          {
+            key: 'expected',
+            heading: 'Expected cash',
+            numeric: true,
+            cell: (row) => formatMoney(row.expectedCashCents),
+          },
+          {
+            key: 'actual',
+            heading: 'Actual cash',
+            numeric: true,
+            cell: (row) =>
+              row.actualCashCents === null ? (
+                <span aria-label="Actual cash not recorded">—</span>
+              ) : (
+                formatMoney(row.actualCashCents)
+              ),
+          },
+          {
+            key: 'variance',
+            heading: 'Variance',
+            numeric: true,
+            cell: (row) => <Variance value={row.varianceCents} />,
+          },
+        ]}
+      />
+      {totalPages > 1 && (
+        <Pagination
+          label="Daily reconciliation pages"
+          page={page}
+          totalPages={totalPages}
+          onPage={setPage}
+          status={
+            <>
+              Page {page} of {totalPages} · Trading days {firstIndex + 1}–
+              {Math.min(firstIndex + RECONCILIATION_PAGE_SIZE, rows.length)} of{' '}
+              {rows.length}
+            </>
+          }
+        />
       )}
-    </section>
+    </Panel>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
   );
 }
 
 type ProductSalesSort = 'quantity' | 'cups' | 'revenue';
 
+const PRODUCT_SALES_VALUE: Record<
+  ProductSalesSort,
+  (product: ProductSales) => number
+> = {
+  quantity: (product) => product.quantitySold,
+  cups: (product) => product.cupsSold,
+  revenue: (product) => product.revenueCents,
+};
+
 function compareText(left: string, right: string): number {
   if (left === right) return 0;
   return left < right ? -1 : 1;
-}
-
-function ProductSalesSortHeader({
-  label,
-  sort,
-  activeSort,
-  onSort,
-}: {
-  label: string;
-  sort: ProductSalesSort;
-  activeSort: ProductSalesSort;
-  onSort: (sort: ProductSalesSort) => void;
-}) {
-  const active = sort === activeSort;
-  return (
-    <th
-      scope="col"
-      className="num"
-      aria-sort={active ? 'descending' : 'none'}
-    >
-      <button
-        className="order-sort order-sort-numeric"
-        type="button"
-        aria-label={`${label}, ${active ? 'sorted descending' : 'not sorted'}`}
-        onClick={() => onSort(sort)}
-      >
-        {label}
-        <span aria-hidden="true">{active ? '↓' : ''}</span>
-      </button>
-    </th>
-  );
 }
 
 export function ProductSalesTable({
@@ -313,25 +264,21 @@ export function ProductSalesTable({
   allTimeError: string;
   onScopeChange: (scope: 'range' | 'allTime') => void;
 }) {
-  const [sort, setSort] = useState<ProductSalesSort>('revenue');
+  const [sort, setSort] = useState<SortState<ProductSalesSort>>({
+    key: 'revenue',
+    direction: 'desc',
+  });
   const allTime = scope === 'allTime';
-  const sortedProducts = useMemo(
-    () =>
-      [...products].sort((left, right) => {
-        const valueDifference =
-          sort === 'revenue'
-            ? right.revenueCents - left.revenueCents
-            : sort === 'cups'
-              ? right.cupsSold - left.cupsSold
-              : right.quantitySold - left.quantitySold;
-        return (
-          valueDifference ||
-          compareText(left.productName, right.productName) ||
-          compareText(left.productId, right.productId)
-        );
-      }),
-    [products, sort],
-  );
+  const sortedProducts = useMemo(() => {
+    const value = PRODUCT_SALES_VALUE[sort.key];
+    const order = sort.direction === 'asc' ? 1 : -1;
+    return [...products].sort(
+      (left, right) =>
+        (value(left) - value(right)) * order ||
+        compareText(left.productName, right.productName) ||
+        compareText(left.productId, right.productId),
+    );
+  }, [products, sort]);
   const totals = useMemo(
     () => ({
       quantitySold: products.reduce(
@@ -348,119 +295,125 @@ export function ProductSalesTable({
   );
 
   return (
-    <section className="report-panel" aria-labelledby="product-sales-title">
-      <header className="report-panel-head">
-        <div>
-          <h2 id="product-sales-title">Product sales</h2>
-          <p>Base products, with all variants combined.</p>
-        </div>
-        {allTime && (
-          <span className="state-badge promotion">
-            <span aria-hidden="true" />
-            All time
-          </span>
-        )}
-      </header>
+    <Panel
+      title="Product sales"
+      help="Base products, with all variants combined."
+      actions={allTime && <Badge tone="information">All time</Badge>}
+    >
       <p
         className={`product-sales-scope${allTime ? ' is-all-time' : ''}`}
         role="status"
       >
         {allTime
-          ? 'Showing all time — every recorded business day. The totals, Daily reconciliation and the CSV export still cover the selected report range.'
+          ? 'Showing all time: every recorded business day. The totals, Daily reconciliation and the CSV export still cover the selected report range.'
           : 'Showing the selected report range.'}
       </p>
-      <div className="restock-scope-toggle">
-        <label htmlFor="product-sales-all-time">
-          <input
-            id="product-sales-all-time"
-            type="checkbox"
-            checked={allTime}
-            onChange={(event) =>
-              onScopeChange(event.target.checked ? 'allTime' : 'range')
-            }
-          />
-          <span>Show all time</span>
-        </label>
-      </div>
+      <ScopeToggle
+        label="Show all time"
+        checked={allTime}
+        onChange={(checked) => onScopeChange(checked ? 'allTime' : 'range')}
+      />
       {allTimeLoading ? (
-        <ReportingLoading label="Loading all-time product sales…" />
+        <Loading label="Loading all-time product sales…" />
       ) : allTimeError ? (
-        <ReportingNotice>{allTimeError}</ReportingNotice>
-      ) : sortedProducts.length === 0 ? (
-        <p className="report-empty">
-          {allTime
-            ? 'No product sales have been recorded yet.'
-            : 'No sales in this range.'}
-        </p>
+        <Notice tone="danger" title={allTimeError} />
       ) : (
-        <div className="report-table-region">
-          <table
-            className="report-table product-sales-table"
-            aria-label="Product sales"
-          >
-            <thead>
-              <tr>
-                <th scope="col">Product</th>
-                <ProductSalesSortHeader
-                  label="Qty sold"
-                  sort="quantity"
-                  activeSort={sort}
-                  onSort={setSort}
-                />
-                <ProductSalesSortHeader
-                  label="Cups"
-                  sort="cups"
-                  activeSort={sort}
-                  onSort={setSort}
-                />
-                <ProductSalesSortHeader
-                  label="Revenue"
-                  sort="revenue"
-                  activeSort={sort}
-                  onSort={setSort}
-                />
-              </tr>
-            </thead>
-            <tbody>
-              {sortedProducts.map((product) => (
-                <tr key={product.productId}>
-                  <td>{product.productName}</td>
-                  <td className="num">{formatQuantity(product.quantitySold)}</td>
-                  <td className="num">{formatQuantity(product.cupsSold)}</td>
-                  <td className="num">{formatMoney(product.revenueCents)}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <th scope="row">Total</th>
-                <td className="num">{formatQuantity(totals.quantitySold)}</td>
-                <td className="num">{formatQuantity(totals.cupsSold)}</td>
-                <td className="num">{formatMoney(totals.revenueCents)}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+        <DataTable<ProductSales, ProductSalesSort>
+          label="Product sales"
+          rows={sortedProducts}
+          rowKey={(product) => product.productId}
+          sort={sort}
+          onSort={setSort}
+          empty={
+            <EmptyState
+              title={
+                allTime
+                  ? 'No product sales have been recorded yet.'
+                  : 'No sales in this range.'
+              }
+            />
+          }
+          columns={[
+            {
+              key: 'product',
+              heading: 'Product',
+              cell: (product) => product.productName,
+            },
+            {
+              key: 'quantity',
+              heading: 'Qty sold',
+              numeric: true,
+              sortable: true,
+              firstDirection: 'desc',
+              cell: (product) => formatQuantity(product.quantitySold),
+            },
+            {
+              key: 'cups',
+              heading: 'Cups',
+              numeric: true,
+              sortable: true,
+              firstDirection: 'desc',
+              cell: (product) => formatQuantity(product.cupsSold),
+            },
+            {
+              key: 'revenue',
+              heading: 'Revenue',
+              numeric: true,
+              sortable: true,
+              firstDirection: 'desc',
+              cell: (product) => formatMoney(product.revenueCents),
+            },
+          ]}
+          footer={
+            <tr>
+              <th scope="row">Total</th>
+              <td className="num">{formatQuantity(totals.quantitySold)}</td>
+              <td className="num">{formatQuantity(totals.cupsSold)}</td>
+              <td className="num">{formatMoney(totals.revenueCents)}</td>
+            </tr>
+          }
+        />
       )}
-    </section>
+    </Panel>
   );
 }
 
-export function DateRangeLabel({ from, to }: { from: string; to: string }) {
+function ScopeToggle({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
   return (
-    <span>
-      {formatBusinessDate(from, 'short')} to {formatBusinessDate(to, 'short')}
-    </span>
+    <div className="report-scope-toggle">
+      <label>
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        <span>{label}</span>
+      </label>
+    </div>
   );
 }
 
-function UnavailableCount({ reason }: { reason: string }) {
+function UnavailableCount({
+  reason,
+  words = 'Unavailable',
+}: {
+  reason: string;
+  words?: string;
+}) {
   return (
     <span
-      className="unavailable"
-      aria-label={`Unavailable: ${reason}. No count was taken; this is not a count of zero.`}
+      className="report-unavailable"
+      aria-label={`${words}: ${reason}. No count was taken; this is not a count of zero.`}
     >
-      Unavailable
+      {words}
     </span>
   );
 }
@@ -479,21 +432,131 @@ function OptionalCount({
   );
 }
 
+/** From this day on, the shop counts the counter and the storage separately. */
+const countsStorage = (row: PackagingReconciliationRow) =>
+  row.basis === 'COUNTER_AND_STORAGE';
+
+/** Both places were counted later, but the closing was saved without a total. */
+const closedWithoutFullCount = (
+  row: PackagingReconciliationRow,
+  value: number | null,
+  count: StockPlacesCount | null | undefined,
+) => countsStorage(row) && value === null && count?.totalQty != null;
+
+function Places({
+  counter,
+  storage,
+}: {
+  counter: string | null;
+  storage: string | null;
+}) {
+  return (
+    <small className="report-places">
+      <span>Counter {counter ?? 'not counted'} ·</span>{' '}
+      <span>Storage {storage ?? 'not counted'}</span>
+    </small>
+  );
+}
+
+const countWords = (value: number | null) =>
+  value === null ? null : formatCount(value);
+
+/** A cup or lid count, with its two places once the shop counts both. */
+function PackagingCount({
+  row,
+  value,
+  count,
+  reason,
+}: {
+  row: PackagingReconciliationRow;
+  value: number | null;
+  count: StockPlacesCount | null | undefined;
+  reason: string;
+}) {
+  if (closedWithoutFullCount(row, value, count)) {
+    return <span className="report-unavailable">Unavailable</span>;
+  }
+  const isHalf = value === null && count != null && count.totalQty === null;
+  if (countsStorage(row) && !count && value === null) {
+    return <UnavailableCount words="Not counted" reason={reason} />;
+  }
+  if (!countsStorage(row) || !count || (!isHalf && count.totalQty !== value)) {
+    return <OptionalCount value={value} reason={reason} />;
+  }
+  return (
+    <>
+      {isHalf ? (
+        <span className="report-unavailable">Half counted</span>
+      ) : (
+        <OptionalCount value={value} reason={reason} />
+      )}
+      <Places
+        counter={countWords(count.counterQty)}
+        storage={countWords(count.storageQty)}
+      />
+    </>
+  );
+}
+
+function ExpectedClosing({
+  row,
+  businessDate,
+}: {
+  row: PackagingReconciliationRow;
+  businessDate: string;
+}) {
+  if (countsStorage(row) && row.expectedQty === null) {
+    return <span className="report-unavailable">No full count yet</span>;
+  }
+  const start = row.startingPoint;
+  const isTodaysOpening =
+    start?.phase === 'open' && start.businessDate === businessDate;
+  return (
+    <>
+      <OptionalCount
+        value={row.expectedQty}
+        reason="expected closing cannot be calculated without an opening count"
+      />
+      {start && !isTodaysOpening && (
+        <small className="report-places">
+          <span>From {formatCount(start.qty)},</span>{' '}
+          <span>{start.phase === 'open' ? 'opening' : 'closing'} count</span>{' '}
+          <span>of {formatDate(start.businessDate)}</span>
+        </small>
+      )}
+    </>
+  );
+}
+
 function PackagingVariance({ row }: { row: PackagingReconciliationRow }) {
   if (row.varianceQty === null) {
+    if (closedWithoutFullCount(row, row.actualQty, row.closingCount)) {
+      return <span className="report-unavailable">Unavailable</span>;
+    }
+    if (countsStorage(row)) {
+      const onlyStartMissing =
+        row.expectedQty === null && row.closingCount?.totalQty != null;
+      return (
+        <span className="report-unavailable">
+          {onlyStartMissing
+            ? 'Needs an earlier full count'
+            : 'Needs counter and storage'}
+        </span>
+      );
+    }
     return (
       <UnavailableCount reason="variance cannot be calculated without both opening and closing counts" />
     );
   }
 
   const state = row.varianceQty > 0
-    ? { label: 'Surplus', className: 'variance-over' }
+    ? { label: 'Surplus', className: 'is-over' }
     : row.varianceQty < 0
-      ? { label: 'Short', className: 'variance-short' }
-      : { label: 'Even', className: 'variance-even' };
+      ? { label: 'Short', className: 'is-short' }
+      : { label: 'Even', className: 'is-even' };
 
   return (
-    <span className={`variance ${state.className}`}>
+    <span className={`report-variance ${state.className}`}>
       <strong className="num">{formatSignedCount(row.varianceQty)}</strong>
       <small>{state.label}</small>
     </span>
@@ -509,106 +572,175 @@ export function PackagingReconciliationTable({
   businessDate: string;
   location: string;
 }) {
+  const hasStorage = rows.some(countsStorage);
   return (
-    <section className="report-panel" aria-labelledby="packaging-reconciliation-title">
-      <header className="report-panel-head">
-        <div>
-          <h2 id="packaging-reconciliation-title">Cup and lid reconciliation</h2>
-          <p>
-            Physical item counts for the selected business day. Variance equals
-            actual closing minus expected closing.
-          </p>
-        </div>
-      </header>
-      {rows.length === 0 ? (
-        <div className="report-empty">
-          <strong>No cup or lid activity</strong>
-          <span>No reconciled packaging items participated on this day.</span>
-        </div>
-      ) : (
-        <>
-          <p className="report-scroll-hint">
-            Swipe or scroll horizontally to review all columns.
-          </p>
-          <div
-            className="report-table-region"
-            tabIndex={0}
-            role="region"
-            aria-label="Cup and lid reconciliation table. Scroll horizontally for more columns."
-          >
-            <table className="report-table packaging-report-table">
-              <caption>
-                Cup and lid counts for {formatBusinessDate(businessDate)} at {location}.
-                All values are physical item counts.
-              </caption>
-              <thead>
-                <tr>
-                  <th rowSpan={2} scope="col">Item</th>
-                  <th colSpan={4} scope="colgroup">
-                    Derivation: opening + deliveries - wastage - used
-                  </th>
-                  <th className="outcome-start" colSpan={3} scope="colgroup">Outcome</th>
-                </tr>
-                <tr>
-                  <th scope="col" className="num">Opening</th>
-                  <th scope="col" className="num">Deliveries</th>
-                  <th scope="col" className="num">Wastage</th>
-                  <th scope="col" className="num">Used by completed sales</th>
-                  <th scope="col" className="num outcome-start">Expected closing</th>
-                  <th scope="col" className="num outcome-cell">Actual closing</th>
-                  <th scope="col" className="num outcome-cell">Variance</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.inventoryItemId}>
-                    <th scope="row">{row.itemName}</th>
-                    <td className="num">
-                      <OptionalCount
-                        value={row.openingQty}
-                        reason="opening count not submitted"
-                      />
-                    </td>
-                    <td className="num">{formatCount(row.deliveriesQty)}</td>
-                    <td className="num">{formatCount(row.wastageQty)}</td>
-                    <td className="num">{formatCount(row.soldQty)}</td>
-                    <td className="num outcome-start">
-                      <OptionalCount
-                        value={row.expectedQty}
-                        reason="expected closing cannot be calculated without an opening count"
-                      />
-                    </td>
-                    <td className="num outcome-cell">
-                      <OptionalCount
-                        value={row.actualQty}
-                        reason="closing count not submitted"
-                      />
-                    </td>
-                    <td className="num outcome-cell"><PackagingVariance row={row} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="report-footnote">
-            <strong>Unavailable</strong> means no count was taken. It is not the
-            same as a count of zero. Expected closing and variance are also
-            Unavailable when a required count is missing.
-          </p>
-        </>
+    <Panel
+      title="Cup and lid reconciliation"
+      help={
+        hasStorage
+          ? 'Physical item counts, counter and storage together. Expected closing is the starting total plus deliveries, less wastage and cups or lids used since then. The starting total is the opening count, or the last full count before it. Variance is actual closing less expected closing.'
+          : 'Physical item counts. Expected closing is opening plus deliveries, less wastage and cups or lids used. Variance is actual closing less expected closing.'
+      }
+    >
+      <DataTable
+        label={`Cup and lid counts for ${formatDate(businessDate)} at ${location}`}
+        className="packaging-report-table"
+        stacked
+        rows={rows}
+        rowKey={(row) => row.inventoryItemId}
+        empty={
+          <EmptyState title="No cup or lid activity">
+            <p>No reconciled packaging items participated on this day.</p>
+          </EmptyState>
+        }
+        columns={[
+          {
+            key: 'item',
+            heading: 'Item',
+            rowHeader: true,
+            cell: (row) => row.itemName,
+          },
+          {
+            key: 'opening',
+            heading: 'Opening',
+            numeric: true,
+            cell: (row) => (
+              <PackagingCount
+                row={row}
+                value={row.openingQty}
+                count={row.openingCount}
+                reason="opening count not submitted"
+              />
+            ),
+          },
+          {
+            key: 'deliveries',
+            heading: 'Deliveries',
+            numeric: true,
+            cell: (row) => formatCount(row.deliveriesQty),
+          },
+          {
+            key: 'wastage',
+            heading: 'Wastage',
+            numeric: true,
+            cell: (row) => formatCount(row.wastageQty),
+          },
+          {
+            key: 'used',
+            heading: 'Used by completed sales',
+            numeric: true,
+            cell: (row) => formatCount(row.soldQty),
+          },
+          {
+            key: 'expected',
+            heading: 'Expected closing',
+            numeric: true,
+            cell: (row) => (
+              <ExpectedClosing row={row} businessDate={businessDate} />
+            ),
+          },
+          {
+            key: 'actual',
+            heading: 'Actual closing',
+            numeric: true,
+            cell: (row) => (
+              <PackagingCount
+                row={row}
+                value={row.actualQty}
+                count={row.closingCount}
+                reason="closing count not submitted"
+              />
+            ),
+          },
+          {
+            key: 'variance',
+            heading: 'Variance',
+            numeric: true,
+            cell: (row) => <PackagingVariance row={row} />,
+          },
+        ]}
+      />
+      {rows.length > 0 && (
+        <p className="report-footnote">
+          {hasStorage ? (
+            <>
+              <strong>Not counted</strong> means no count was taken. It is not
+              the same as a count of zero. <strong>Half counted</strong> means
+              that only the counter or only the storage was counted.{' '}
+              <strong>No full count yet</strong> means that no earlier count has
+              both, so Variance cannot be given.
+              {rows.some((row) =>
+                closedWithoutFullCount(row, row.actualQty, row.closingCount),
+              ) && (
+                <>
+                  {' '}
+                  <strong>Unavailable</strong> means that the day was closed
+                  without a full count.
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <strong>Unavailable</strong> means no count was taken. It is not
+              the same as a count of zero. Expected closing and variance are
+              also Unavailable when a required count is missing.
+            </>
+          )}
+        </p>
       )}
-    </section>
+    </Panel>
   );
 }
 
-function RestockCount({ row }: { row: RestockStatusRow }) {
+const RESTOCK_TONE: Record<RestockStatusRow['status'], BadgeTone> = {
+  URGENT: 'danger',
+  LOW: 'warning',
+  BELOW_PAR: 'information',
+  ENOUGH: 'success',
+};
+
+function RestockCount({
+  row,
+  hasStorage,
+}: {
+  row: RestockStatusRow;
+  /** Whether this count has storage at all. Older counts have the counter only. */
+  hasStorage: boolean;
+}) {
+  const quarters = row.storageQuarters ?? null;
+  const storage =
+    quarters === null
+      ? null
+      : row.countedByPack
+        ? packAmount(quarters, row.packName)
+        : formatQuantity(quarters / STORAGE_QUARTERS_PER_UNIT);
+
   if (row.countMethod === CountMethod.LEVEL) {
-    return <StockLevelValue className="restock-level" level={row.level} />;
+    return (
+      <>
+        <StockLevelValue className="restock-level" level={row.level} />
+        {hasStorage && (
+          <small className="report-places">
+            Storage {storage ?? 'not counted'}
+          </small>
+        )}
+      </>
+    );
   }
-  return row.quantity === null ? (
-    <UnavailableCount reason="counted quantity not submitted" />
-  ) : (
-    <span className="num">{formatCount(row.quantity)}</span>
+  if (!hasStorage) {
+    return row.quantity === null ? (
+      <UnavailableCount reason="counted quantity not submitted" />
+    ) : (
+      <span className="num">{formatCount(row.quantity)}</span>
+    );
+  }
+  return (
+    <>
+      {row.totalQuantity != null && (
+        <span className="num">{formatQuantity(row.totalQuantity)}</span>
+      )}
+      <Places counter={countWords(row.quantity)} storage={storage} />
+    </>
   );
 }
 
@@ -617,7 +749,7 @@ function RestockTarget({ row }: { row: RestockStatusRow }) {
     row.countMethod === CountMethod.LEVEL ? row.parLevel : row.par;
   if (target === null) {
     return (
-      <span className="unavailable" aria-label="Unavailable: no par target is configured for this item and day type.">
+      <span className="report-unavailable" aria-label="Unavailable: no par target is configured for this item and day type.">
         Unavailable
       </span>
     );
@@ -653,25 +785,18 @@ export function CountNotesPanel({
     .filter((note) => note.notes !== null || note.itemNotes.length > 0);
 
   return (
-    <section className="report-panel" aria-labelledby="count-notes-title">
-      <header className="report-panel-head">
-        <div>
-          <h2 id="count-notes-title">Inventory session notes</h2>
-          <p>
-            Notes recorded by staff while counting, opening and closing. Item
-            notes for the count used above appear in the Restock needs table.
-          </p>
-        </div>
-      </header>
+    <Panel
+      title="Inventory session notes"
+      help="Notes recorded by staff while counting, opening and closing. Item notes for the count used above appear in the Restock needs table."
+    >
       {visible.length === 0 ? (
-        <div className="report-empty">
-          <strong>No session notes for this day</strong>
-          <span>
-            No opening or closing count for {formatBusinessDate(businessDate)} at{' '}
+        <EmptyState title="No session notes for this day">
+          <p>
+            No opening or closing count for {formatDate(businessDate)} at{' '}
             {location} carried a session note. Item notes, if any, are in the
             Restock needs table. Notes are optional.
-          </span>
-        </div>
+          </p>
+        </EmptyState>
       ) : (
         <ul className="count-notes-list">
           {visible.map((note) => (
@@ -679,15 +804,13 @@ export function CountNotesPanel({
               <div className="count-note-meta">
                 <strong>{note.phase === 'open' ? 'Opening' : 'Closing'}</strong>
                 <span>
-                  {formatSubmissionTime(note.recordedAt)} ·{' '}
+                  {formatDateTime(note.recordedAt)} ·{' '}
                   {note.submittedByNameSnapshot}
                 </span>
                 {/* Counts are append-only, so a day can carry an original note
                     and a later correction's note. Labelling the correction is
                     what stops the pair reading as a contradiction. */}
-                {note.isCorrection && (
-                  <span className="count-note-correction">Correction</span>
-                )}
+                {note.isCorrection && <Badge tone="warning">Correction</Badge>}
               </div>
               {note.notes && <p className="count-note-body">{note.notes}</p>}
               {note.itemNotes.length > 0 && (
@@ -711,7 +834,7 @@ export function CountNotesPanel({
           ))}
         </ul>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -726,7 +849,7 @@ export function RestockNeedsPanel({
 }) {
   const phase = restock.selectedPhase === 'close' ? 'closing' : 'opening';
   const submittedAt = restock.selectedCountRecordedAt
-    ? formatSubmissionTime(restock.selectedCountRecordedAt)
+    ? formatDateTime(restock.selectedCountRecordedAt)
     : '';
   // Defaults to restock-needs-only, which is what this panel has always shown.
   // The toggle reveals ENOUGH items so the same count can be read as a full
@@ -735,6 +858,7 @@ export function RestockNeedsPanel({
   const rows = showAll
     ? restock.rows
     : restock.rows.filter((row) => row.status !== 'ENOUGH');
+  const hasStorage = restock.rows.some((row) => row.storageQuarters != null);
   const enoughCount = restock.rows.length - restock.rows.filter(
     (row) => row.status !== 'ENOUGH',
   ).length;
@@ -744,28 +868,26 @@ export function RestockNeedsPanel({
   ).length;
 
   return (
-    <section className="report-panel" aria-labelledby="restock-needs-title">
-      <header className="report-panel-head">
-        <div>
-          <h2 id="restock-needs-title">Restock needs</h2>
-          <p>Read-only priorities for the selected business day.</p>
-        </div>
-      </header>
+    <Panel
+      title="Restock needs"
+      help="Priorities for the selected business day."
+    >
       {!restock.hasCount ? (
-        <div className="report-empty">
-          <strong>No count submitted for this day</strong>
-          <span>
+        <EmptyState title="No count submitted for this day">
+          <p>
             No opening or closing count was submitted for{' '}
-            {formatBusinessDate(businessDate)} at {location}, so a restock list
-            cannot be prepared.
-          </span>
-        </div>
+            {formatDate(businessDate)} at {location}, so a restock list cannot be
+            prepared.
+          </p>
+        </EmptyState>
       ) : (
         <>
           <p className="restock-copy">
             This list uses the {phase} count submitted on {submittedAt}.
+            {!hasStorage &&
+              ' Storage was not counted separately.'}
           </p>
-          <p className="restock-copy restock-copy-secondary">
+          <p className="restock-copy">
             {showAll
               ? `Showing all ${restock.rows.length} counted items, including those with Enough stock.`
               : `Showing Urgent, Low, and Below par items only.${
@@ -778,87 +900,89 @@ export function RestockNeedsPanel({
                     : ''
                 }`}
           </p>
-          <div className="restock-scope-toggle">
-            <label htmlFor="restock-show-all">
-              <input
-                id="restock-show-all"
-                type="checkbox"
-                checked={showAll}
-                onChange={(event) => setShowAll(event.target.checked)}
-              />
-              <span>Show all counted items</span>
-            </label>
-          </div>
-          {rows.length === 0 ? (
-            <div className="report-empty report-empty-positive">
-              <strong>
-                {showAll ? 'No items counted' : 'Nothing needs restocking'}
-              </strong>
-              <span>
-                {showAll
-                  ? `The ${phase} count for ${formatBusinessDate(businessDate)} at ${location} recorded no items.`
-                  : `The ${phase} count for ${formatBusinessDate(businessDate)} at ${location} has no Urgent, Low, or Below par items.`}
-              </span>
-            </div>
-          ) : (
-            <>
-              <p className="report-scroll-hint">
-                Swipe or scroll horizontally to review all columns.
-              </p>
-              <div
-                className="report-table-region"
-                tabIndex={0}
-                role="region"
-                aria-label="Restock needs table. Scroll horizontally for more columns."
+          <ScopeToggle
+            label="Show all counted items"
+            checked={showAll}
+            onChange={setShowAll}
+          />
+          <DataTable
+            label={
+              showAll
+                ? 'All counted items, ordered by status, Critical setting, then item name.'
+                : 'Items below their restock threshold, ordered by status, Critical setting, then item name.'
+            }
+            className="restock-report-table"
+            stacked
+            rows={rows}
+            rowKey={(row) => row.inventoryItemId}
+            empty={
+              <EmptyState
+                title={showAll ? 'No items counted' : 'Nothing needs restocking'}
               >
-                <table className="report-table restock-report-table">
-                  <caption>
-                    {showAll
-                      ? 'All counted items, ordered by status, Critical setting, then item name.'
-                      : 'Items below their restock threshold, ordered by status, Critical setting, then item name.'}
-                  </caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Item</th>
-                      <th scope="col" className="num">Counted amount</th>
-                      <th scope="col" className="num">Target (par)</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Notes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => (
-                      <tr key={row.inventoryItemId}>
-                        <th scope="row">
-                          {row.itemName}
-                          {row.critical && <span className="critical-marker">Critical</span>}
-                        </th>
-                        <td className="num"><RestockCount row={row} /></td>
-                        <td className="num"><RestockTarget row={row} /></td>
-                        <td>
-                          <span
-                            className={`staff-restock-status ${row.status.toLowerCase().replace('_', '-')}`}
-                          >
-                            {formatRestockStatus(row.status)}
-                          </span>
-                        </td>
-                        <td className="restock-note">
-                          {row.notes ?? (
-                            <span className="restock-note-empty">
-                              <span aria-hidden="true">—</span>
-                              <span className="sr-only">No note</span>
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
+                <p>
+                  {showAll
+                    ? `The ${phase} count for ${formatDate(businessDate)} at ${location} recorded no items.`
+                    : `The ${phase} count for ${formatDate(businessDate)} at ${location} has no Urgent, Low, or Below par items.`}
+                </p>
+              </EmptyState>
+            }
+            columns={[
+              {
+                key: 'item',
+                heading: 'Item',
+                rowHeader: true,
+                cell: (row) => (
+                  <>
+                    {row.itemName}
+                    {row.critical && (
+                      <>
+                        {' '}
+                        <Badge tone="danger">Critical</Badge>
+                      </>
+                    )}
+                  </>
+                ),
+              },
+              {
+                key: 'counted',
+                heading: 'Counted amount',
+                numeric: true,
+                cell: (row) => (
+                  <RestockCount row={row} hasStorage={hasStorage} />
+                ),
+              },
+              {
+                key: 'target',
+                heading: 'Target (par)',
+                numeric: true,
+                cell: (row) => <RestockTarget row={row} />,
+              },
+              {
+                key: 'status',
+                heading: 'Status',
+                cell: (row) => (
+                  <Badge tone={RESTOCK_TONE[row.status]}>
+                    {formatRestockStatus(row.status)}
+                  </Badge>
+                ),
+              },
+              {
+                key: 'notes',
+                heading: 'Notes',
+                cell: (row) =>
+                  row.notes ? (
+                    <span className="restock-note">{row.notes}</span>
+                  ) : (
+                    <>
+                      <span aria-hidden="true">—</span>
+                      <span className="sr-only">No note</span>
+                    </>
+                  ),
+              },
+            ]}
+          />
         </>
       )}
-    </section>
+    </Panel>
   );
 }

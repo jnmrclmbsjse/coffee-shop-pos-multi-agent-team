@@ -117,9 +117,13 @@ async function openEditor() {
 const regularMilk = () =>
   screen.getByRole('textbox', { name: 'Full cream milk, Regular (ml)' });
 const price = () => screen.getAllByLabelText(/^Price/)[0]!;
-const leave = () => screen.getByRole('link', { name: 'Products' });
+const leave = () => screen.getByRole('link', { name: 'Cancel' });
 const saveProduct = () =>
   screen.getAllByRole('button', { name: 'Save product' })[0]!;
+async function removeLarge(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Remove Large' }));
+  await user.click(screen.getByRole('button', { name: 'Remove size' }));
+}
 const saveRecipe = () => screen.getByRole('button', { name: 'Save recipe' });
 
 beforeEach(() => {
@@ -231,7 +235,7 @@ describe('leaving a product with its recipe', () => {
     screen.getByRole('button', { name: /^Reorder Regular/ }).focus();
     await user.keyboard(' {ArrowDown} ');
     await waitFor(() => expect(catalog.reorderSizes).toHaveBeenCalled());
-    await user.click(screen.getByRole('button', { name: 'Remove Large' }));
+    await removeLarge(user);
     await waitFor(() =>
       expect(screen.queryByDisplayValue('Large')).not.toBeInTheDocument(),
     );
@@ -246,17 +250,21 @@ describe('leaving a product with its recipe', () => {
     await user.type(regularMilk(), '0');
     await user.click(saveProduct());
 
-    expect(confirm.mock.calls).toEqual([
-      [
-        'The recipe is not saved yet. If you save the product now, your recipe changes are lost. Save the product anyway?',
-      ],
-    ]);
+    const question = screen.getByRole('alertdialog', {
+      name: 'Save the product without its recipe?',
+    });
+    expect(question).toHaveTextContent(
+      'The recipe is not saved yet. If you save the product now, your recipe changes are lost.',
+    );
+    await user.click(within(question).getByRole('button', { name: 'Cancel' }));
     expect(catalog.updateProduct).not.toHaveBeenCalled();
+    expect(regularMilk()).toHaveValue('1500');
 
-    confirm.mockReturnValue(true);
     await user.click(saveProduct());
+    await user.click(screen.getByRole('button', { name: 'Save product anyway' }));
     await waitFor(() => expect(address()).toBe('/catalog/products'));
     expect(catalog.updateProduct).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it('saves the product without a question when the recipe has no changes', async () => {
@@ -283,7 +291,7 @@ describe('the sizes of the page and of the recipe', () => {
 
   it('hides a size that this page removed, and shows one from another screen', async () => {
     const user = await openEditor();
-    await user.click(screen.getByRole('button', { name: 'Remove Large' }));
+    await removeLarge(user);
     await waitFor(() =>
       expect(
         screen.queryByRole('textbox', { name: 'Full cream milk, Large (ml)' }),

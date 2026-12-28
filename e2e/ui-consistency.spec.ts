@@ -105,6 +105,8 @@ const ADMIN_ROUTES = [
   '/order-history',
 ] as const;
 
+const ADMIN_GROUPS = ['Sales', 'Menu and stock', 'Team', 'Money'] as const;
+
 /** The two supported viewports named by the acceptance criteria. */
 const VIEWPORTS = [
   { name: 'landscape tablet 1024x768', width: 1024, height: 768 },
@@ -685,12 +687,12 @@ test.describe('administrator shell — distinct from the staff POS, internally c
     }
   });
 
-  test('AC: the sidebar keeps the Workspace, Catalog and Operations groups', async ({
+  test('AC: the sidebar keeps the Sales, Menu and stock, Team and Money groups', async ({
     page,
   }) => {
     await gotoAdmin(page, '/dashboard');
 
-    for (const group of ['Workspace', 'Catalog', 'Operations']) {
+    for (const group of ADMIN_GROUPS) {
       await expect(
         page.locator('.admin-sidebar .admin-nav-label', { hasText: group }),
       ).toHaveCount(1);
@@ -780,6 +782,62 @@ test.describe('administrator shell — distinct from the staff POS, internally c
   });
 });
 
+test.describe('administrator pages share one layout', () => {
+  test.beforeEach(async ({ page }) => {
+    await signInAsAdmin(page);
+  });
+
+  /** The pages people compare side by side, editors included. */
+  const TITLED_PAGES = [
+    '/dashboard',
+    '/order-history',
+    '/reports',
+    '/catalog/categories',
+    '/catalog/products',
+    '/catalog/products/new',
+    '/inventory',
+    '/inventory/items/new',
+    '/staff',
+    '/compensation',
+    '/schedule',
+    '/journal',
+  ] as const;
+
+  test('AdminPages_WhenOpened_ShareHeaderPosition', async ({ page }) => {
+    for (const route of TITLED_PAGES) {
+      await gotoAdmin(page, route);
+      const title = page.locator('main h1');
+      await expect(title, route).toBeVisible();
+      const look = await title.evaluate((element) => ({
+        size: getComputedStyle(element).fontSize,
+        top: Math.round(element.getBoundingClientRect().top + window.scrollY),
+      }));
+      expect(look, route).toEqual({ size: '26px', top: 32 });
+    }
+  });
+
+  test('PageTab_WhenReloaded_StaysSelected', async ({ page }) => {
+    for (const [route, tab] of [
+      ['/inventory', 'Categories'],
+      ['/journal', 'Bulk add'],
+      ['/compensation', 'Payslips'],
+    ] as const) {
+      await gotoAdmin(page, route);
+      const chosen = page.locator('.ui-tabs').getByRole('button', { name: tab });
+      await chosen.click();
+      await expect(chosen, route).toHaveAttribute('aria-current', 'page');
+      await page.reload();
+      await expect(chosen, route).toHaveAttribute('aria-current', 'page');
+
+      // Another page and Back also returns to it.
+      await page.locator('.admin-sidebar').getByRole('link', { name: 'Dashboard' }).click();
+      await expect(page).toHaveURL(/\/dashboard$/);
+      await page.goBack();
+      await expect(chosen, route).toHaveAttribute('aria-current', 'page');
+    }
+  });
+});
+
 test.describe('workspace separation from the staff side', () => {
   test('AC: staff sent to an administrator route land back in the staff workspace', async ({
     page,
@@ -843,7 +901,7 @@ for (const viewport of VIEWPORTS) {
       }
 
       await gotoAdmin(page, '/dashboard');
-      for (const group of ['Workspace', 'Catalog', 'Operations']) {
+      for (const group of ADMIN_GROUPS) {
         await expect(
           page.locator('.admin-sidebar .admin-nav-label', { hasText: group }),
           `${group} label at ${viewport.name}`,
@@ -885,7 +943,7 @@ test.describe('mobile interaction resilience', () => {
   }) => {
     for (const route of ['/inventory', '/staff', '/catalog/products']) {
       await gotoAdmin(page, route);
-      const controls = page.locator('.catalog-button.small, .catalog-switch');
+      const controls = page.locator('main .ui-button, .ui-switch');
       const count = await controls.count();
 
       for (let index = 0; index < count; index += 1) {

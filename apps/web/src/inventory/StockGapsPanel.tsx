@@ -6,6 +6,8 @@ import type {
   StockGapsReport,
 } from '@coffee-shop/shared';
 import { Button } from '../ui/Button';
+import { Loading, Notice } from '../ui/Notice';
+import { Panel } from '../ui/Panel';
 import { getStockGaps } from './api';
 import {
   countWords,
@@ -66,20 +68,19 @@ export function StockGapsPanel({ businessDate }: { businessDate: string }) {
   // The first render of another day still has the answer for the last one.
   const shown = loaded?.date === businessDate ? loaded : null;
   return (
-    <section className="stock-gaps" aria-labelledby="stock-gaps-title">
-      <header>
-        <h2 id="stock-gaps-title">Gaps in cups and lids</h2>
-        <p>Counter and storage together, compared with the expected number.</p>
-      </header>
+    <Panel
+      className="stock-gaps"
+      title="Gaps in cups and lids"
+      help="Counter and storage together, compared with the expected number."
+    >
       {shown === null ? (
-        <p>Loading gaps…</p>
+        <Loading label="Loading gaps…" />
       ) : shown.report === null ? (
-        <div className="stock-gaps-error" role="alert">
-          <p>The gaps could not be loaded.</p>
+        <Notice tone="danger" title="The gaps could not be loaded.">
           <Button onClick={() => setAttempt((current) => current + 1)}>
             Try again
           </Button>
-        </div>
+        </Notice>
       ) : (
         <>
           {shown.report.seenWithoutCount.map((seen) => (
@@ -89,11 +90,11 @@ export function StockGapsPanel({ businessDate }: { businessDate: string }) {
             <GapsOfCount key={count.phase} count={count} />
           ))}
           {shown.report.counts.length === 0 && (
-            <p>No count to compare on this day.</p>
+            <p className="stock-gaps-none">No count to compare on this day.</p>
           )}
         </>
       )}
-    </section>
+    </Panel>
   );
 }
 

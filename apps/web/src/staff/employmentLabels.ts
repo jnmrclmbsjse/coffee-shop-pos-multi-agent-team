@@ -12,5 +12,5 @@ export const MILESTONE_LABELS: Record<StaffMilestone['kind'], string> = {
   TRAINING_END: 'End of training',
   PROBATION_END: 'End of probation',
   THIRD_MONTH_REVIEW: '3rd month review',
-  REGULARIZATION: 'Regularization',
+  REGULARIZATION: 'Regularisation',
 };

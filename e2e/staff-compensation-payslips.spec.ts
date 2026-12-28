@@ -5,7 +5,7 @@ import {
   readStoredEntriesForStaff,
   readStoredEntry,
 } from './fixtures/compensation';
-import { isoShift, longDate, shopToday } from './fixtures/reporting-seed';
+import { adminDate, isoShift, shopToday } from './fixtures/reporting-seed';
 
 /**
  * End-to-end coverage for story #309 — "Record daily staff compensation and
@@ -158,7 +158,7 @@ function payslipsTab(page: Page) {
 }
 
 const filters = (page: Page) =>
-  page.locator('form[aria-label="Filter compensation records"]');
+  page.locator('section[aria-label="Filter compensation records"]');
 
 /** Scope the records list to one member and an explicit inclusive range. */
 async function applyFilters(
@@ -194,7 +194,7 @@ function editorDialog(page: Page) {
 
 async function openAddDialog(page: Page): Promise<void> {
   await page
-    .locator('.catalog-page-head')
+    .locator('.ui-page-head')
     .getByRole('button', { name: 'Add daily record' })
     .click();
   await expect(
@@ -221,6 +221,14 @@ async function fillDraft(
   if (values.workDate !== undefined) {
     await dialog.locator('#compensation-workDate').fill(values.workDate);
   }
+  // A new person or date brings new suggestions. Wait for them, or they land
+  // on top of what is filled next.
+  const workDate = dialog.locator('#compensation-workDate');
+  if ((await workDate.count()) && (await workDate.inputValue())) {
+    await expect(
+      dialog.locator('#compensation-personalCommission'),
+    ).not.toHaveValue('');
+  }
   if (values.salary !== undefined) {
     await dialog.locator('#compensation-salary').fill(values.salary);
   }
@@ -235,6 +243,9 @@ async function generatePayslip(
 ): Promise<void> {
   const form = page.locator('.payslip-filter form');
   const staffSelect = form.locator('select');
+  // First the dates: people who left are listed only with records in them.
+  await form.locator('input[type="date"]').first().fill(options.from);
+  await form.locator('input[type="date"]').nth(1).fill(options.to);
   if (options.staffName) {
     // The view preselects the first selectable member from an effect that runs
     // once the roster request resolves. Choosing before that effect lands lets
@@ -246,8 +257,6 @@ async function generatePayslip(
       options.staffName,
     );
   }
-  await form.locator('input[type="date"]').first().fill(options.from);
-  await form.locator('input[type="date"]').nth(1).fill(options.to);
   if (options.staffName) {
     await expect(staffSelect.locator('option:checked')).toHaveText(
       options.staffName,
@@ -431,7 +440,7 @@ test.describe('Daily compensation records (story #309)', () => {
     await expect(row).toHaveCount(1);
     const cells = row.locator('td');
     await expect(cells.nth(0)).toHaveText(name);
-    await expect(cells.nth(1)).toHaveText(longDate(workDate));
+    await expect(cells.nth(1)).toHaveText(adminDate(workDate));
     await expect(cells.nth(2)).toHaveText(peso(123456));
     await expect(cells.nth(3)).toHaveText(peso(7));
     await expect(cells.nth(4)).toHaveText(peso(123463));
@@ -485,7 +494,7 @@ test.describe('Daily compensation records (story #309)', () => {
     // `allInnerTexts()` is a one-shot read with no auto-waiting. Changing the
     // filter refetches the list, so the three seeded rows have to be on screen
     // before the read or it returns the pre-refetch rows — or none at all.
-    await expect(page.locator('.results-meta')).not.toContainText('Loading');
+    await expect(page.locator('.ui-results')).not.toContainText('Loading');
     for (const seeded of [newerA, newerB, older]) {
       await expect(names.filter({ hasText: seeded })).toHaveCount(1);
     }
@@ -683,10 +692,10 @@ test.describe('Compensation amount validation (story #309)', () => {
     await editorDialog(page)
       .getByRole('button', { name: 'Add record' })
       .click();
-    await expect(page.locator('#compensation-staff-error')).toHaveText(
-      'Choose an active staff member.',
+    await expect(page.locator('#compensation-staffMemberId-error')).toHaveText(
+      'Choose a staff member.',
     );
-    await expect(page.locator('#compensation-date-error')).toHaveText(
+    await expect(page.locator('#compensation-workDate-error')).toHaveText(
       'Choose a work date.',
     );
 
@@ -695,8 +704,8 @@ test.describe('Compensation amount validation (story #309)', () => {
     await editorDialog(page)
       .getByRole('button', { name: 'Add record' })
       .click();
-    await expect(page.locator('#compensation-staff-error')).toHaveCount(0);
-    await expect(page.locator('#compensation-date-error')).toHaveText(
+    await expect(page.locator('#compensation-staffMemberId-error')).toHaveCount(0);
+    await expect(page.locator('#compensation-workDate-error')).toHaveText(
       'Choose a work date.',
     );
 
@@ -753,7 +762,7 @@ test.describe('Compensation amount validation (story #309)', () => {
       .getByRole('button', { name: 'Add record' })
       .click();
 
-    await expect(page.locator('#compensation-date-error')).toHaveText(
+    await expect(page.locator('#compensation-workDate-error')).toHaveText(
       'Choose today or an earlier date.',
     );
     await expect(editorDialog(page)).toBeVisible();
@@ -768,7 +777,7 @@ test.describe('Deactivated staff members (story #309)', () => {
     await signInAsAdmin(page);
   });
 
-  test('deactivating a member keeps their records listed and payslip-able, but they can no longer be given new daily records', async ({
+  test('deactivating a member keeps their records listed and payslip-able, and they can still be paid for their last days', async ({
     page,
   }) => {
     const name = newName('Deactivated');
@@ -790,7 +799,7 @@ test.describe('Deactivated staff members (story #309)', () => {
     await gotoCompensation(page);
     // Both filter lists mark a deactivated member rather than dropping them.
     await applyFilters(page, {
-      staffName: `${name} (inactive)`,
+      staffName: `${name} (No longer active)`,
       from: workDate,
       to: workDate,
     });
@@ -806,21 +815,66 @@ test.describe('Deactivated staff members (story #309)', () => {
       row.getByRole('button', { name: /^Delete / }),
     ).toBeVisible();
 
-    // But no new record can be assigned to them: the add dialog only offers
-    // active members.
+    // Their last days can still be paid: they are listed after everyone active.
+    const lastDay = daysAgo(2);
     await openAddDialog(page);
     await expect(
-      editorDialog(page).locator(
-        `#compensation-staffMemberId option:text-is("${name}")`,
-      ),
-    ).toHaveCount(0);
-    await editorDialog(page).getByRole('button', { name: 'Cancel' }).click();
+      editorDialog(page).locator('#compensation-staffMemberId'),
+    ).toHaveValue('');
+    await fillDraft(page, {
+      staffName: `${name} (No longer active)`,
+      workDate: lastDay,
+      salary: '300.00',
+      commission: '0',
+    });
+    await editorDialog(page).getByRole('button', { name: 'Add record' }).click();
     await expect(editorDialog(page)).toHaveCount(0);
+    await applyFilters(page, {
+      staffName: `${name} (No longer active)`,
+      from: lastDay,
+      to: lastDay,
+    });
+    await expect(
+      recordRow(page, name, lastDay).locator('td').nth(4),
+    ).toHaveText(peso(30000));
+
+    // Someone whose only record is an adjustment is offered a payslip too.
+    await page.getByRole('button', { name: 'Adjustments', exact: true }).click();
+    const adjustedName = newName('AdjustedOnly');
+    const adjusted = await seedStaffMember(page, adjustedName);
+    const left = await page.request.patch(
+      `${API_BASE_URL}/staff/${adjusted.id}`,
+      { data: { isActive: false } },
+    );
+    expect(left.ok(), await left.text()).toBeTruthy();
+    await page.reload();
+    await page.getByRole('button', { name: 'Add adjustment' }).first().click();
+    const adjustmentDialog = page.getByRole('dialog', {
+      name: 'Add adjustment',
+    });
+    await adjustmentDialog
+      .getByLabel(/^Staff member/)
+      .selectOption({ label: `${adjustedName} (No longer active)` });
+    await adjustmentDialog.getByLabel('Effective date').fill(lastDay);
+    await adjustmentDialog.getByLabel('Description').fill('Final allowance');
+    await adjustmentDialog.getByLabel('Amount').fill('150.00');
+    await adjustmentDialog
+      .getByRole('button', { name: 'Add adjustment' })
+      .click();
+    await expect(adjustmentDialog).toHaveCount(0);
+
+    await payslipsTab(page).click();
+    await generatePayslip(page, {
+      staffName: `${adjustedName} (No longer active)`,
+      from: lastDay,
+      to: lastDay,
+    });
+    await expect(payslipTotal(page, OVERALL_TOTAL)).toContainText(peso(15000));
 
     // A payslip can still be generated for them.
     await payslipsTab(page).click();
     await generatePayslip(page, {
-      staffName: `${name} (inactive)`,
+      staffName: `${name} (No longer active)`,
       from: workDate,
       to: workDate,
     });
@@ -963,7 +1017,7 @@ test.describe('Deleting a daily record (story #309)', () => {
     await page
       .getByRole('button', { name: `Delete ${name}'s ${workDate} record` })
       .click();
-    const confirm = page.getByRole('dialog', {
+    const confirm = page.getByRole('alertdialog', {
       name: 'Delete daily record?',
     });
     await expect(confirm).toBeVisible();
@@ -997,7 +1051,7 @@ test.describe('Deleting a daily record (story #309)', () => {
       .getByRole('button', { name: `Delete ${name}'s ${workDate} record` })
       .click();
     await page
-      .getByRole('dialog', { name: 'Delete daily record?' })
+      .getByRole('alertdialog', { name: 'Delete daily record?' })
       .getByRole('button', { name: 'Delete record' })
       .click();
 
@@ -1054,7 +1108,7 @@ test.describe('Deleting a daily record (story #309)', () => {
       .getByRole('button', { name: `Delete ${name}'s ${deletedDay} record` })
       .click();
     await page
-      .getByRole('dialog', { name: 'Delete daily record?' })
+      .getByRole('alertdialog', { name: 'Delete daily record?' })
       .getByRole('button', { name: 'Delete record' })
       .click();
     await expect(recordRow(page, name, deletedDay)).toHaveCount(0);
@@ -1130,7 +1184,7 @@ test.describe('Payslip generation (story #309)', () => {
       payslipResult(page).getByRole('heading', { level: 2 }),
     ).toContainText(name);
     await expect(payslipResult(page)).toContainText(
-      `${longDate(RANGE.start)} to ${longDate(RANGE.end)}`,
+      `${adminDate(RANGE.start)} to ${adminDate(RANGE.end)}`,
     );
 
     // Inclusive at both ends: exactly the three in-range entries.
@@ -1139,13 +1193,13 @@ test.describe('Payslip generation (story #309)', () => {
       await expect(payslipResult(page)).toContainText(
         peso(amounts[key].salaryCents),
       );
-      await expect(payslipResult(page)).toContainText(longDate(RANGE[key]));
+      await expect(payslipResult(page)).toContainText(adminDate(RANGE[key]));
     }
     // An off-by-one at either end silently underpays or overpays someone.
     await expect(payslipResult(page)).not.toContainText(peso(90000));
     await expect(payslipResult(page)).not.toContainText(peso(80000));
-    await expect(payslipResult(page)).not.toContainText(longDate(RANGE.before));
-    await expect(payslipResult(page)).not.toContainText(longDate(RANGE.after));
+    await expect(payslipResult(page)).not.toContainText(adminDate(RANGE.before));
+    await expect(payslipResult(page)).not.toContainText(adminDate(RANGE.after));
 
     // Totals, from independently summed integer cents.
     const included = [amounts.start, amounts.middle, amounts.end];
@@ -1280,10 +1334,10 @@ test.describe('Payslip generation (story #309)', () => {
 
     await expect(page.locator('#payslip-range-error')).toBeVisible();
     await expect(page.locator('#payslip-range-error')).toContainText(
-      'End date must be on or after the start date',
+      'The To date must be on or after the From date.',
     );
     await expect(payslipResult(page)).toHaveCount(0);
-    await expect(page.locator('.payslip-empty')).toHaveCount(0);
+    await expect(page.locator('.payslip-view .ui-empty')).toHaveCount(0);
 
     // Silently swapping the dates would produce a plausible-looking payslip.
     const form = page.locator('.payslip-filter form');
@@ -1311,7 +1365,7 @@ test.describe('Payslip generation (story #309)', () => {
       to: emptyTo,
     });
 
-    const empty = page.locator('.payslip-empty');
+    const empty = page.locator('.payslip-view .ui-empty');
     await expect(empty).toBeVisible();
     await expect(empty).toContainText('No records in this range');
     await expect(empty).toContainText(name);
@@ -1323,7 +1377,7 @@ test.describe('Payslip generation (story #309)', () => {
     await expect(page.locator('.payslip-view')).not.toContainText(peso(0));
     // #346: an empty range offers no export either.
     await expect(
-      page.getByRole('button', { name: 'Download PNG' }),
+      page.getByRole('button', { name: 'Download payslip' }),
     ).toHaveCount(0);
   });
 
@@ -1412,7 +1466,7 @@ test.describe('Payslip generation (story #309)', () => {
     const view = page.locator('.payslip-view');
     // The one export affordance #346 accepted, and nothing else that exports.
     await expect(
-      view.getByRole('button', { name: 'Download PNG' }),
+      view.getByRole('button', { name: 'Download payslip' }),
     ).toHaveCount(1);
 
     for (const forbidden of [

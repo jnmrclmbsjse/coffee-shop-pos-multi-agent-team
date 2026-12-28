@@ -12,7 +12,10 @@ import { shopDate } from '../reporting/format';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { EmptyState } from '../ui/DataTable';
 import { formatDateTime, formatDay, formatDayAndMonth } from '../ui/format';
+import { Loading, Notice } from '../ui/Notice';
+import { Panel } from '../ui/Panel';
 import { getBuyList, getRestockStatus } from './api';
 import { amountWords, packOf, packWords, type ItemPack } from './delivery-words';
 import {
@@ -519,6 +522,23 @@ export function RestockLoader({
     };
   }, [forOwner, loadVersion]);
 
+  if (forOwner && state === 'loading') return <Loading label="Loading stock…" />;
+  if (forOwner && (state === 'failed' || !result)) {
+    return (
+      <Notice tone="danger" title={`${failed} Try again.`}>
+        <Button onClick={() => setLoadVersion((version) => version + 1)}>
+          Try again
+        </Button>
+      </Notice>
+    );
+  }
+  if (forOwner && !result?.hasCount) {
+    return (
+      <Panel>
+        <EmptyState title="No stock count has been saved yet." />
+      </Panel>
+    );
+  }
   if (state === 'loading') return <p role="status">Loading stock…</p>;
   if (state === 'failed' || !result) {
     return (

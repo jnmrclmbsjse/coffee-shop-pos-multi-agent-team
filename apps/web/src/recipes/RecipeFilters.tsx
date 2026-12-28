@@ -24,16 +24,6 @@ export function recipeFilterOf(params: URLSearchParams): RecipeFilter {
   return FILTERS.find(([filter]) => filter === value)?.[0] ?? '';
 }
 
-/** The product list with the same filter. */
-export function productListPath(filter: RecipeFilter): string {
-  return `/catalog/products${filter && `?recipe=${filter}`}`;
-}
-
-/** The product, or its recipe while the owner works through a filter. */
-export function productEditPath(productId: string, filter: RecipeFilter): string {
-  return `/catalog/products/${productId}/edit${filter && `?recipe=${filter}#recipe`}`;
-}
-
 /** What the recipes of the active products still miss, for the product list. */
 export function useRecipeTasks() {
   const [tasks, setTasks] = useState<Map<string, RecipeTask> | null>(null);

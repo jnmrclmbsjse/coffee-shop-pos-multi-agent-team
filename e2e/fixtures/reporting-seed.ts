@@ -93,6 +93,16 @@ export function shortDate(isoDate: string): string {
   }).format(new Date(Date.UTC(year!, month! - 1, day!)));
 }
 
+/** Render an ISO date the way every admin page does: `27 Dec 2026`. */
+export function adminDate(isoDate: string): string {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const name = new Date(Date.UTC(year!, month! - 1, day!)).toLocaleString(
+    'en-US',
+    { month: 'short', timeZone: 'UTC' },
+  );
+  return `${day} ${name} ${year}`;
+}
+
 /** Render an ISO date the way the dashboard's long business-date label does. */
 export function longDate(isoDate: string): string {
   const [year, month, day] = isoDate.split('-').map(Number);

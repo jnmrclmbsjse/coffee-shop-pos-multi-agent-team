@@ -187,7 +187,7 @@ async function readRememberedStaff(page: Page) {
 /** Filter the administrator product list down to this run's seeded row. */
 async function findSeededProduct(page: Page, seeded: SeededLogoutProduct) {
   await page.goto(ADMIN_PROTECTED_PATH);
-  await page.getByLabel('Search product name').fill(seeded.productName);
+  await page.getByPlaceholder('Search product name').fill(seeded.productName);
   await expect(page.getByText(seeded.productName)).toBeVisible();
 }
 

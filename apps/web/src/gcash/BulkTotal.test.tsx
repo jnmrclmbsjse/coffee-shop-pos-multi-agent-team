@@ -280,6 +280,8 @@ describe('the total to move in Bulk add', () => {
     const view = render(panel(DAYS));
     const save = () =>
       screen.getByRole('button', { name: 'Save selected deposits' });
+    // Saved days leave the list at once, so one day stays to look at.
+    await user.click(screen.getAllByRole('checkbox').at(-1)!);
     await user.dblClick(save());
     await waitFor(() => expect(save()).toBeDisabled());
     await user.click(save());

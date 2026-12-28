@@ -3,6 +3,11 @@ import {
   type StaffCustomFieldDefinition,
 } from '@coffee-shop/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { Dialog } from '../ui/Dialog';
+import { Field } from '../ui/Field';
+import { Notice } from '../ui/Notice';
 import {
   createStaffCustomField,
   listStaffCustomFields,
@@ -27,6 +32,10 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
   const [draft, setDraft] = useState<FieldDraft>(emptyDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<{
+    label?: string;
+    choices?: string;
+  }>({});
   const [saving, setSaving] = useState(false);
   const labelRef = useRef<HTMLInputElement>(null);
 
@@ -34,7 +43,6 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
     void listStaffCustomFields(true)
       .then(setFields)
       .catch(() => setError('Employment fields could not be loaded.'));
-    requestAnimationFrame(() => labelRef.current?.focus());
   }, []);
 
   function edit(field: StaffCustomFieldDefinition) {
@@ -45,17 +53,35 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
       choices: field.choices.join('\n'),
     });
     setError('');
-    requestAnimationFrame(() => labelRef.current?.focus());
+    setFieldErrors({});
+    labelRef.current?.focus();
   }
 
   function resetForm() {
     setEditingId(null);
     setDraft(emptyDraft());
     setError('');
+    setFieldErrors({});
+    labelRef.current?.focus();
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const isChoice = draft.fieldType === StaffCustomFieldType.CHOICE;
+    const refused = {
+      label: draft.label.trim() ? undefined : 'Enter a label.',
+      choices:
+        isChoice && !draft.choices.trim()
+          ? 'Enter at least one option.'
+          : undefined,
+    };
+    setFieldErrors(refused);
+    if (refused.label || refused.choices) {
+      document
+        .getElementById(`staff-field-${refused.label ? 'label' : 'choices'}`)
+        ?.focus();
+      return;
+    }
     setSaving(true);
     setError('');
     const input = {
@@ -114,149 +140,142 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
 
   const editing = fields.find((field) => field.id === editingId);
   return (
-    <div className="inventory-modal-backdrop">
-      <section
-        className="inventory-modal staff-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="fields-title"
-      >
-        <header className="inventory-modal-head">
-          <div>
-            <h2 id="fields-title">Employment fields</h2>
-            <p>Define extra fields shown for every staff member.</p>
-          </div>
-          <button className="catalog-button small" onClick={onClose}>
-            Close
-          </button>
-        </header>
+    <Dialog
+      wide
+      title="Employment fields"
+      description="Define extra fields shown for every staff member."
+      busy={saving}
+      initialFocusRef={labelRef}
+      onClose={onClose}
+      onSubmit={submit}
+      actions={
+        <>
+          {editingId ? (
+            <Button onClick={resetForm}>Cancel edit</Button>
+          ) : (
+            <Button onClick={onClose}>Done</Button>
+          )}
+          <Button kind="primary" type="submit" busy={saving}>
+            {editingId ? 'Save field' : 'Add field'}
+          </Button>
+        </>
+      }
+    >
+      {error && <Notice tone="danger" title={error} takeFocus />}
 
-        {error && (
-          <p
-            id="custom-field-error"
-            className="catalog-field-error"
-            role="alert"
-          >
-            {error}
-          </p>
-        )}
-
-        <ul className="employment-field-list">
+      {fields.length > 0 && (
+        <ul className="staff-field-list">
           {fields.map((field, index) => (
             <li key={field.id}>
-              <span>
-                <strong>{field.label}</strong> · {field.fieldType.toLowerCase()}
-                {field.isArchived ? ' · Archived' : ''}
-              </span>
-              <span className="employment-field-actions">
-                <button
-                  className="catalog-button small"
+              <div>
+                <strong>{field.label}</strong>
+                <small>{field.fieldType.toLowerCase()}</small>
+                {field.isArchived && <Badge>Archived</Badge>}
+              </div>
+              <div className="ui-actions">
+                <Button
                   onClick={() => void move(index, -1)}
                   disabled={index === 0}
                   aria-label={`Move ${field.label} up`}
                 >
                   Up
-                </button>
-                <button
-                  className="catalog-button small"
+                </Button>
+                <Button
                   onClick={() => void move(index, 1)}
                   disabled={index === fields.length - 1}
                   aria-label={`Move ${field.label} down`}
                 >
                   Down
-                </button>
-                <button
-                  className="catalog-button small"
+                </Button>
+                <Button
+                  aria-label={`Edit ${field.label}`}
                   onClick={() => edit(field)}
                 >
                   Edit
-                </button>
-                <button
-                  className="catalog-button small"
+                </Button>
+                <Button
+                  aria-label={`${field.isArchived ? 'Restore' : 'Archive'} ${field.label}`}
                   onClick={() => void toggleArchive(field)}
                 >
                   {field.isArchived ? 'Restore' : 'Archive'}
-                </button>
-              </span>
+                </Button>
+              </div>
             </li>
           ))}
         </ul>
+      )}
 
-        <form
-          onSubmit={submit}
-          aria-describedby={error ? 'custom-field-error' : undefined}
+      <h3 className="staff-window-heading">
+        {editingId ? 'Edit field' : 'Add field'}
+      </h3>
+      <div className="ui-form-grid">
+        <Field
+          id="staff-field-label"
+          label="Label"
+          required
+          error={fieldErrors.label}
         >
-          <h3>{editingId ? 'Edit field' : 'Add field'}</h3>
-          <div className="inventory-modal-grid">
-            <label className="catalog-field">
-              <span>Label</span>
-              <input
-                ref={labelRef}
-                value={draft.label}
-                onChange={(event) =>
-                  setDraft((current) => ({
-                    ...current,
-                    label: event.target.value,
-                  }))
-                }
-                required
-                maxLength={60}
-              />
-            </label>
-            <label className="catalog-field">
-              <span>Type</span>
-              <select
-                value={draft.fieldType}
-                disabled={Boolean(editing?.hasValues)}
-                onChange={(event) =>
-                  setDraft((current) => ({
-                    ...current,
-                    fieldType: event.target.value as StaffCustomFieldType,
-                  }))
-                }
-              >
-                {Object.values(StaffCustomFieldType).map((value) => (
-                  <option key={value} value={value}>
-                    {value.toLowerCase()}
-                  </option>
-                ))}
-              </select>
-              {editing?.hasValues && (
-                <small>Type is locked after values are saved.</small>
-              )}
-            </label>
-            {draft.fieldType === StaffCustomFieldType.CHOICE && (
-              <label className="catalog-field">
-                <span>Options, one per line</span>
-                <textarea
-                  value={draft.choices}
-                  onChange={(event) =>
-                    setDraft((current) => ({
-                      ...current,
-                      choices: event.target.value,
-                    }))
-                  }
-                  required
-                />
-              </label>
-            )}
-          </div>
-          <div className="staff-modal-actions">
-            {editingId && (
-              <button
-                className="catalog-button"
-                type="button"
-                onClick={resetForm}
-              >
-                Cancel edit
-              </button>
-            )}
-            <button className="catalog-button primary" disabled={saving}>
-              {saving ? 'Saving…' : editingId ? 'Save field' : 'Add field'}
-            </button>
-          </div>
-        </form>
-      </section>
-    </div>
+          {(control) => (
+            <input
+              {...control}
+              ref={labelRef}
+              maxLength={60}
+              value={draft.label}
+              onChange={(event) => {
+                setDraft((current) => ({ ...current, label: event.target.value }));
+                setFieldErrors((current) => ({ ...current, label: undefined }));
+              }}
+            />
+          )}
+        </Field>
+        <Field
+          label="Type"
+          help={editing?.hasValues && 'Type is locked after values are saved.'}
+        >
+          {(control) => (
+            <select
+              {...control}
+              value={draft.fieldType}
+              disabled={Boolean(editing?.hasValues)}
+              onChange={(event) =>
+                setDraft((current) => ({
+                  ...current,
+                  fieldType: event.target.value as StaffCustomFieldType,
+                }))
+              }
+            >
+              {Object.values(StaffCustomFieldType).map((value) => (
+                <option key={value} value={value}>
+                  {value.toLowerCase()}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      </div>
+      {draft.fieldType === StaffCustomFieldType.CHOICE && (
+        <Field
+          id="staff-field-choices"
+          label="Options, one per line"
+          required
+          error={fieldErrors.choices}
+        >
+          {(control) => (
+            <textarea
+              {...control}
+              rows={4}
+              value={draft.choices}
+              onChange={(event) => {
+                setDraft((current) => ({
+                  ...current,
+                  choices: event.target.value,
+                }));
+                setFieldErrors((current) => ({ ...current, choices: undefined }));
+              }}
+            />
+          )}
+        </Field>
+      )}
+    </Dialog>
   );
 }

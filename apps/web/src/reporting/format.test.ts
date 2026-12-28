@@ -37,7 +37,7 @@ describe('reporting format helpers', () => {
       'Choose both a From date and a To date.',
     );
     expect(rangeError('2026-07-27', '2026-07-26')).toBe(
-      'From date must be on or before To date.',
+      'The To date must be on or after the From date.',
     );
     expect(rangeError('2026-07-13', '2026-07-26')).toBe('');
   });

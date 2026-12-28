@@ -21,6 +21,8 @@ import {
 import { cutoffContaining } from '../compensation/domain';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { Icon } from '../ui/Icon';
+import { Loading, Notice } from '../ui/Notice';
 import { formatDate, formatMoney } from '../ui/format';
 import {
   answerDrawerSalary,
@@ -36,6 +38,8 @@ import {
 } from './drawer-salary-text';
 import { QuestionDialog, type Question } from './QuestionDialog';
 import './drawer-salary.css';
+
+const NOTICE_TONE = { done: 'success', check: 'warning', failed: 'danger' };
 
 /** How many entries show before "Show all". */
 const SHORT_LIST = 5;
@@ -249,7 +253,7 @@ export function DrawerSalary({
   }
 
   if (!loadedOnce && !loadFailed) {
-    return <p className="drawer-salary-checking">Checking the drawer…</p>;
+    return <Loading label="Checking the drawer…" />;
   }
   if (entries.length === 0 && !loadFailed && !message && !question) return null;
 
@@ -263,8 +267,8 @@ export function DrawerSalary({
   }
 
   return (
-    <section className="drawer-salary" aria-labelledby={titleId}>
-      <header>
+    <section className="ui-panel drawer-salary" aria-labelledby={titleId}>
+      <header className="ui-panel-head">
         <div>
           <h2 id={titleId} ref={headingRef} tabIndex={-1}>Salary taken from the drawer</h2>
           <p>
@@ -286,9 +290,10 @@ export function DrawerSalary({
         <div
           ref={messageRef}
           tabIndex={-1}
-          className={`drawer-salary-message is-${message.tone}`}
+          className={`ui-notice drawer-salary-message is-${NOTICE_TONE[message.tone]}`}
           role={message.tone === 'failed' ? 'alert' : undefined}
         >
+          <Icon name={message.tone === 'done' ? 'check' : 'alert'} />
           {message.text}
           {message.canRetry && (
             <Button onClick={() => void load(true)}>Try again</Button>
@@ -296,10 +301,12 @@ export function DrawerSalary({
         </div>
       )}
       {loadFailed && !message?.canRetry && (
-        <div className="drawer-salary-message is-failed" role="alert">
-          <span>Could not check the money taken from the drawer.</span>
+        <Notice
+          tone="danger"
+          title="Could not check the money taken from the drawer."
+        >
           <Button onClick={() => void load(true)}>Try again</Button>
-        </div>
+        </Notice>
       )}
 
       {changed.length > 0 && (

@@ -147,6 +147,8 @@ const netPayable = (page: Page) =>
 /** The figure the owner reads on the payslip, not the one the API returns. */
 async function expectNetPay(page: Page, amount: string): Promise<void> {
   await page.getByRole('button', { name: 'Payslips', exact: true }).click();
+  // The last tab has a field with the same name.
+  await expect(page.getByRole('button', { name: 'Generate payslip' })).toBeVisible();
   await page.getByLabel('Staff member').selectOption(people.maya.id);
   await page.getByRole('button', { name: 'Generate payslip' }).click();
   await expect(netPayable(page)).toContainText(amount);

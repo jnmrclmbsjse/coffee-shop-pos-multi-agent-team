@@ -1,5 +1,5 @@
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CategoriesPage } from './CategoriesPage';
@@ -249,6 +249,7 @@ describe('catalog management pages', () => {
 
     await screen.findByRole('heading', { name: 'Edit Spanish Latte' });
     await user.click(screen.getByRole('button', { name: 'Remove Large' }));
+    await user.click(screen.getByRole('button', { name: 'Remove size' }));
 
     expect(
       await screen.findByText(
@@ -256,6 +257,331 @@ describe('catalog management pages', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByDisplayValue('Large')).toBeInTheDocument();
+  });
+
+  describe('the way back from the product editor', () => {
+    const product = {
+      id: '9bbf25dd-dfe1-449a-b613-86662980f6b1',
+      sku: 'LATTE',
+      name: 'Spanish Latte',
+      categoryId: categories[0]!.id,
+      category: categories[0]!,
+      packagingServings: 1,
+      active: true,
+      available: true,
+      variants: [
+        {
+          id: 'size-regular',
+          name: 'Regular',
+          priceCents: 14500,
+          sortWeight: 10,
+          active: true,
+          cupInventoryItemId: null,
+          lidInventoryItemId: null,
+        },
+        {
+          id: 'size-large',
+          name: 'Large',
+          priceCents: 14500,
+          sortWeight: 20,
+          active: true,
+          cupInventoryItemId: null,
+          lidInventoryItemId: null,
+        },
+      ],
+    };
+
+    function Address() {
+      const { pathname, search } = useLocation();
+      return <output>{pathname + search}</output>;
+    }
+
+    function renderCatalog(path: string) {
+      fetchMock.mockImplementation(async (url) => {
+        const { pathname } = new URL(String(url));
+        if (pathname === '/catalog/categories') return response(200, categories);
+        if (pathname === '/catalog/products') return response(200, [product]);
+        if (pathname.startsWith('/catalog/products/')) return response(200, product);
+        return response(200, inventoryItems);
+      });
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <Address />
+          <Routes>
+            <Route path="/catalog/products" element={<ProductsPage />} />
+            <Route path="/catalog/products/new" element={<ProductEditorPage />} />
+            <Route
+              path="/catalog/products/:id/edit"
+              element={<ProductEditorPage />}
+            />
+          </Routes>
+        </MemoryRouter>,
+      );
+    }
+    const listRequests = () =>
+      fetchMock.mock.calls
+        .map(([url]) => new URL(String(url)))
+        .filter(({ pathname }) => pathname === '/catalog/products');
+
+    it('ProductSearch_WhenTyped_IsInTheAddress', async () => {
+      const user = userEvent.setup();
+      renderCatalog('/catalog/products');
+      await screen.findByText('Spanish Latte');
+      await user.type(screen.getByLabelText('Product name'), 'latte');
+      await user.selectOptions(
+        screen.getByLabelText('Category'),
+        categories[0]!.id,
+      );
+      await user.selectOptions(screen.getByLabelText('On the menu'), 'active');
+      expect(document.querySelector('output')).toHaveTextContent(
+        `/catalog/products?search=latte&category=${categories[0]!.id}&status=active`,
+      );
+    });
+
+    it.each(['Save product', 'Cancel'])(
+      'ProductSearch_AfterTheEditor_IsKept (%s)',
+      async (leave) => {
+        const user = userEvent.setup();
+        renderCatalog('/catalog/products?search=latte&status=active');
+        expect(await screen.findByDisplayValue('latte')).toBeInTheDocument();
+        await user.click(await screen.findByRole('link', { name: 'Edit' }));
+        await user.click((await screen.findAllByText(leave))[0]!);
+
+        expect(await screen.findByDisplayValue('latte')).toBeInTheDocument();
+        expect(screen.getByLabelText('On the menu')).toHaveValue('active');
+        expect(document.querySelector('output')).toHaveTextContent(
+          '/catalog/products?search=latte&status=active',
+        );
+        expect(listRequests().at(-1)!.search).toContain('search=latte');
+        expect(listRequests().at(-1)!.search).toContain('active=true');
+      },
+    );
+
+    it('ProductEditor_WhileSaving_LocksItsFields', async () => {
+      let answer!: (reply: Response) => void;
+      const user = userEvent.setup();
+      renderCatalog(`/catalog/products/${product.id}/edit`);
+      const name = await screen.findByLabelText(/Product name/);
+      fetchMock.mockImplementation(
+        () => new Promise((resolve) => (answer = resolve)),
+      );
+      await user.type(name, 's');
+      await user.click(screen.getAllByText('Save product')[0]!);
+      await waitFor(() => expect(name.closest('[inert]')).not.toBeNull());
+
+      act(() => answer(response(500, {})));
+      await waitFor(() => expect(name.closest('[inert]')).toBeNull());
+      expect(name).toHaveValue(`${product.name}s`);
+      expect(screen.getByRole('alert')).toHaveFocus();
+    });
+
+    it('ProductEditor_LeftDuringASave_AsksAndStaysAway', async () => {
+      const confirm = vi.fn().mockReturnValue(false);
+      vi.stubGlobal('confirm', confirm);
+      const user = userEvent.setup();
+      renderCatalog(`/catalog/products/${product.id}/edit?search=latte`);
+      const name = await screen.findByLabelText(/Product name/);
+      let answer!: (reply: Response) => void;
+      const reads = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((url, init) =>
+        init?.method === 'PATCH'
+          ? new Promise((resolve) => (answer = resolve))
+          : reads(url, init),
+      );
+      await user.click(screen.getAllByText('Save product')[0]!);
+      await user.click(screen.getByRole('link', { name: 'Cancel' }));
+      expect(confirm).toHaveBeenCalledWith(
+        'This is still being saved. If you leave now, you will not see whether it was saved. Leave anyway?',
+      );
+      expect(name).toBeInTheDocument();
+
+      confirm.mockReturnValue(true);
+      await user.click(screen.getByRole('link', { name: 'Cancel' }));
+      await screen.findByLabelText('Product name');
+      await act(async () => answer(response(200, product)));
+      expect(screen.queryByText('Spanish Latte was saved.')).toBeNull();
+    });
+
+    it('ProductEditor_LeftDuringASizeDelete_AsksAboutTheDelete', async () => {
+      const confirm = vi.fn().mockReturnValue(false);
+      vi.stubGlobal('confirm', confirm);
+      const user = userEvent.setup();
+      renderCatalog(`/catalog/products/${product.id}/edit`);
+      await screen.findByLabelText(/Product name/);
+      fetchMock.mockImplementation(() => new Promise(() => undefined));
+      await user.click(screen.getAllByRole('button', { name: /^Remove / })[0]!);
+      await user.click(screen.getByRole('button', { name: 'Remove size' }));
+      // The window covers the page, so the click goes to the link itself.
+      fireEvent.click(screen.getByText('Cancel', { selector: 'a' }));
+      expect(confirm).toHaveBeenCalledWith(
+        'This is still being deleted. If you leave now, you will not see whether it was deleted. Leave anyway?',
+      );
+    });
+
+    it('ProductSave_WhenDone_SaysSoOnce', async () => {
+      const user = userEvent.setup();
+      renderCatalog(`/catalog/products/${product.id}/edit`);
+      await user.click((await screen.findAllByText('Save product'))[0]!);
+      expect(
+        await screen.findByText('Spanish Latte was saved.'),
+      ).toBeInTheDocument();
+
+      await user.click(await screen.findByRole('link', { name: 'Edit' }));
+      await user.click(await screen.findByText('Cancel'));
+      await screen.findByLabelText('Product name');
+      expect(
+        screen.queryByText('Spanish Latte was saved.'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('ProductCreate_WhenSaved_ShowsTheWholeList', async () => {
+      const user = userEvent.setup();
+      renderCatalog('/catalog/products/new?search=mocha');
+      await user.selectOptions(
+        await screen.findByLabelText(/Category/),
+        categories[0]!.id,
+      );
+      await user.type(screen.getByLabelText(/Product name/), 'Spanish Latte');
+      await user.type(screen.getByLabelText(/^Label/), 'Solo');
+      await user.click(screen.getAllByText('Save product')[0]!);
+      await screen.findByText('Spanish Latte was saved.');
+      expect(document.querySelector('output')).toHaveTextContent(
+        /^\/catalog\/products$/,
+      );
+    });
+  });
+
+  it('ProductEditor_WithUnsavedEdits_AsksBeforeLeaving', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    fetchMock
+      .mockResolvedValueOnce(response(200, categories))
+      .mockResolvedValueOnce(response(200, inventoryItems));
+    const user = userEvent.setup();
+    renderEditor();
+    const name = await screen.findByLabelText(/^Product name/);
+    const cancel = () => user.click(screen.getByRole('link', { name: 'Cancel' }));
+
+    await user.type(name, 'Latte');
+    await cancel();
+    expect(confirm).toHaveBeenCalledWith(
+      'The product has changes that are not saved. Leave without saving them?',
+    );
+    expect(name).toHaveValue('Latte');
+
+    // Back to how it was: nothing to lose, so nothing to ask.
+    await user.clear(name);
+    await cancel();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(name).not.toBeInTheDocument();
+  });
+
+  it('SizeOrder_WhenSaved_StillAsksAboutTypedPrices', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    const productId = '9bbf25dd-dfe1-449a-b613-86662980f6b1';
+    const size = {
+      priceCents: 14500,
+      active: true,
+      cupInventoryItemId: null,
+      lidInventoryItemId: null,
+    };
+    fetchMock
+      .mockResolvedValueOnce(response(200, categories))
+      .mockResolvedValueOnce(response(200, inventoryItems))
+      .mockResolvedValueOnce(
+        response(200, {
+          id: productId,
+          sku: 'LATTE',
+          name: 'Spanish Latte',
+          categoryId: categories[0]!.id,
+          category: categories[0]!,
+          packagingServings: 1,
+          active: true,
+          available: true,
+          variants: [
+            { ...size, id: 'size-regular', name: 'Regular', sortWeight: 10 },
+            { ...size, id: 'size-large', name: 'Large', sortWeight: 20 },
+          ],
+        }),
+      )
+      .mockResolvedValue(response(204));
+    const user = userEvent.setup();
+    renderEditor(`/catalog/products/${productId}/edit`);
+    const large = await screen.findByDisplayValue('Large');
+    const cancel = () => user.click(screen.getByRole('link', { name: 'Cancel' }));
+    const move = async (key: string) => {
+      document
+        .querySelector<HTMLButtonElement>('[data-size-handle="size-large"]')!
+        .focus();
+      await user.keyboard(key);
+      await screen.findByText('Size order saved.');
+      // The page gives focus back to the handle in the next frame.
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    };
+
+    await user.type(large, 'r');
+    await move(' {ArrowUp}');
+    await cancel();
+    expect(confirm).toHaveBeenCalledTimes(1);
+
+    // With the typing undone, only the saved order is left.
+    await user.type(screen.getByDisplayValue('Larger'), '{Backspace}');
+    await cancel();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.queryByDisplayValue('Large')).not.toBeInTheDocument();
+  });
+
+  it('SizeDelete_WhenSaved_AsksFirst', async () => {
+    const productId = '9bbf25dd-dfe1-449a-b613-86662980f6b1';
+    const size = {
+      priceCents: 14500,
+      active: true,
+      cupInventoryItemId: null,
+      lidInventoryItemId: null,
+    };
+    fetchMock
+      .mockResolvedValueOnce(response(200, categories))
+      .mockResolvedValueOnce(response(200, inventoryItems))
+      .mockResolvedValueOnce(
+        response(200, {
+          id: productId,
+          sku: 'LATTE',
+          name: 'Spanish Latte',
+          categoryId: categories[0]!.id,
+          category: categories[0]!,
+          packagingServings: 1,
+          active: true,
+          available: true,
+          variants: [
+            { ...size, id: 'size-regular', name: 'Regular', sortWeight: 10 },
+            { ...size, id: 'size-large', name: 'Large', sortWeight: 20 },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(response(204));
+    const user = userEvent.setup();
+    renderEditor(`/catalog/products/${productId}/edit`);
+    await screen.findByRole('heading', { name: 'Edit Spanish Latte' });
+
+    await user.click(screen.getByRole('button', { name: 'Remove Large' }));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await user.click(
+      within(screen.getByRole('alertdialog', { name: 'Remove Large?' })).getByRole(
+        'button',
+        { name: 'Remove size' },
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByDisplayValue('Large')).not.toBeInTheDocument(),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    // A size that was never saved has nothing to lose, so it goes at once.
+    await user.click(screen.getByRole('button', { name: 'Add size' }));
+    await user.click(screen.getByRole('button', { name: 'Remove size 2' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it('loads and saves a product servings count', async () => {
