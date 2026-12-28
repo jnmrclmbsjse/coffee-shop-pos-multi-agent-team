@@ -6,7 +6,6 @@ import {
   useState,
   type ChangeEvent,
 } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import {
   LineDiscountKind,
   type BusinessDayList,
@@ -29,6 +28,7 @@ import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
 import { formatDate, formatDateTime, formatMoney } from '../ui/format';
+import { useAddress } from '../ui/useAddress';
 import {
   getStaffOrderLedger,
   listBusinessDays,
@@ -374,7 +374,7 @@ function LoadError({ retry }: { retry: () => void }) {
 }
 
 export function StaffOrderHistoryPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, updateParams] = useAddress();
   const [days, setDays] = useState<BusinessDayList | null>(null);
   const [ledger, setLedger] = useState<StaffOrderLedger | null>(null);
   const [loadedLedgerKey, setLoadedLedgerKey] = useState('');
@@ -430,10 +430,7 @@ export function StaffOrderHistoryPage() {
             ? requestedDayId
             : defaultBusinessDay(result);
         if (nextDayId !== requestedDayId) {
-          const next = new URLSearchParams(searchParams);
-          if (nextDayId) next.set('day', nextDayId);
-          else next.delete('day');
-          setSearchParams(next, { replace: true });
+          updateParams({ day: nextDayId });
         }
       })
       .catch(() => {
@@ -483,15 +480,6 @@ export function StaffOrderHistoryPage() {
       active = false;
     };
   }, [ledgerRequestKey]);
-
-  function updateParams(changes: Record<string, string | undefined>) {
-    const next = new URLSearchParams(searchParams);
-    Object.entries(changes).forEach(([key, value]) => {
-      if (value) next.set(key, value);
-      else next.delete(key);
-    });
-    setSearchParams(next, { replace: true });
-  }
 
   function updateSelect(
     key: 'day' | 'status' | 'payment',

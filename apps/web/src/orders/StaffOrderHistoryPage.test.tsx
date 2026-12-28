@@ -12,6 +12,7 @@ import {
   type StaffOrderLedger,
   type StaffOrderLedgerOrder,
 } from '@coffee-shop/shared';
+import { lateRouter } from '../ui/late-router';
 import { StaffOrderHistoryPage } from './StaffOrderHistoryPage';
 
 const businessDays: BusinessDayList = {
@@ -198,6 +199,70 @@ describe('staff order history page', () => {
       expect(lastUrl.searchParams.get('status')).toBe('Completed');
       expect(lastUrl.searchParams.get('paymentMethod')).toBe('Online');
       expect(lastUrl.searchParams.get('search')).toBe('Senior');
+    });
+  });
+
+  describe('when a filter changes before the address of the last one arrives', () => {
+    async function openLate(address: string) {
+      fetchMock.mockImplementation(async (url) =>
+        new URL(String(url)).pathname === '/trading-day'
+          ? response(200, businessDays)
+          : response(200, ledger([])),
+      );
+      const router = lateRouter(address);
+      render(<StaffOrderHistoryPage />, { wrapper: router.LateRouter });
+      await screen.findByText('No orders to show');
+      return router;
+    }
+
+    const choose = (name: string, value: string) =>
+      fireEvent.change(screen.getByRole('combobox', { name }), {
+        target: { value },
+      });
+    const search = (value: string) =>
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Customer name' }), {
+        target: { value },
+      });
+
+    it('keeps the status when the payment follows', async () => {
+      const { waiting } = await openLate('/pos/orders?day=day-open');
+      choose('Status', 'Completed');
+      choose('Payment', 'Online');
+      expect(waiting().at(-1)).toBe('?day=day-open&status=Completed&payment=Online');
+    });
+
+    it('keeps the search text when a filter follows', async () => {
+      const { waiting } = await openLate('/pos/orders?day=day-open');
+      search('Senior');
+      choose('Status', 'Void');
+      expect(waiting().at(-1)).toBe('?day=day-open&search=Senior&status=Void');
+    });
+
+    it('clears every filter, and a choice after that does not bring one back', async () => {
+      const { waiting } = await openLate('/pos/orders?day=day-open&status=Void');
+      choose('Payment', 'Online');
+      fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
+      expect(waiting().at(-1)).toBe('?day=day-open');
+      choose('Payment', 'Cash');
+      expect(waiting().at(-1)).toBe('?day=day-open&payment=Cash');
+    });
+
+    it('keeps a filter chosen while the business days still load', async () => {
+      let sendDays!: (days: Response) => void;
+      fetchMock.mockImplementation((url) =>
+        new URL(String(url)).pathname === '/trading-day'
+          ? new Promise<Response>((resolve) => {
+              sendDays = resolve;
+            })
+          : Promise.resolve(response(200, ledger([]))),
+      );
+      const router = lateRouter('/pos/orders');
+      render(<StaffOrderHistoryPage />, { wrapper: router.LateRouter });
+      choose('Status', 'Completed');
+      sendDays(response(200, businessDays));
+      await waitFor(() =>
+        expect(router.waiting().at(-1)).toBe('?status=Completed&day=day-open'),
+      );
     });
   });
 
