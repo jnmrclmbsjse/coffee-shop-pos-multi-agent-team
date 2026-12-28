@@ -194,7 +194,7 @@ export class ReportingService {
     }
 
     const [reconciliation, restock, countNotes] = await Promise.all([
-      this.packagingReconciliation.getForTradingDay(day),
+      this.packagingReconciliation.getReportForTradingDay(day),
       this.restockService.getStatusForDay(day),
       this.loadCountNotes(day.businessDate, day.locationId),
     ]);

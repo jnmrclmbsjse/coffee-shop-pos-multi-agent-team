@@ -252,6 +252,9 @@ tables. Catalog and Sales/Orders are read across the module boundary through
 their own services; neither gains a stock concern, and Inventory gains no sales
 concern beyond reading completed lines for one day.
 
+> **ADR 0030** replaces this formula once a location counts its storage: the
+> total of counter and storage, from the last full count to the closing count.
+
 For each `InventoryItem` with `reconciled = true`, on a trading day with
 `businessDate` *D* and location *L*:
 
