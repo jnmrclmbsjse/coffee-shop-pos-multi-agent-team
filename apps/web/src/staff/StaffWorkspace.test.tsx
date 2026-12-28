@@ -449,6 +449,28 @@ describe('business day refresh', () => {
     expect(context()).toHaveTextContent('Peak day');
   });
 
+  it.each([
+    ['OfTheSameDay', {}, true],
+    ['OfAnotherDay', { openedAt: '2027-01-02T00:00:00.000Z' }, false],
+  ])('Reopening_WhenAnAnswer%sLeavesItOut_StaysOnlyOnThatDay', async (_what, changes, stays) => {
+    function ShowAnswer() {
+      const { setBusinessDay } = useStaffWorkspaceBusinessDay();
+      const answer = { ...openDay, ...changes } as CurrentOpenBusinessDay;
+      return <button onClick={() => setBusinessDay(answer)}>Load the list</button>;
+    }
+    const reopening = {
+      id: 'reopening',
+      reopenedByName: 'Ana',
+      reason: 'Missed expense',
+      reopenedAt: '2026-12-28T01:00:00.000Z',
+    };
+    day = async () => response(200, { ...openDay, reopening });
+    renderWorkspace('/pos/order', <ShowAnswer />);
+    await screen.findByText(/is open again/);
+    act(() => screen.getByRole('button', { name: 'Load the list' }).click());
+    expect(screen.queryByText(/is open again/) !== null).toBe(stays);
+  });
+
   it('BusinessDay_WhenThisTabletOpensTheDay_IgnoresAnEarlierRequest', async () => {
     function OpenDay() {
       const { setBusinessDay } = useStaffWorkspaceBusinessDay();

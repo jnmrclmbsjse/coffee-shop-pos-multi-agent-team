@@ -186,7 +186,12 @@ export function StaffWorkspaceLayout() {
 
   const setBusinessDay = useCallback((day: CurrentOpenBusinessDay) => {
     dayChangesRef.current += 1;
-    setBusinessDayState(day);
+    // Some answers have the day without its reopening.
+    setBusinessDayState((current) =>
+      'reopening' in day || !day.isOpen || current?.openedAt !== day.openedAt
+        ? day
+        : { ...day, reopening: current.reopening },
+    );
   }, []);
 
   /** Call before a request. What it returns says if the result is still wanted. */

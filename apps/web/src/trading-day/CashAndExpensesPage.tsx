@@ -89,6 +89,13 @@ const LEFT_ON_EARLIER_DAY: Partial<Record<UnconfirmedKind, string>> = {
   correction:
     'A correction from an earlier day may not be saved. Ask the owner to check that day.',
 };
+/** After a reopening, the day of the save can be a later one. */
+const LEFT_ON_ANOTHER_DAY: Partial<Record<UnconfirmedKind, string>> = {
+  entry:
+    'An entry from another day may not be saved. Do not record it again. Ask the owner to check that day.',
+  correction:
+    'A correction from another day may not be saved. Ask the owner to check that day.',
+};
 const LEFT_BEFORE_CLOSE =
   'Your last entry may not be saved, and the day is closed now. Ask the owner to check that day.';
 const FIRST_TRY_SAVED =
@@ -676,7 +683,7 @@ function NoOpenDay({
 }
 
 export function CashAndExpensesPage() {
-  const { setBusinessDay: setWorkspaceBusinessDay } =
+  const { businessDay: tillDay, setBusinessDay: setWorkspaceBusinessDay } =
     useStaffWorkspaceBusinessDay();
   const [businessDay, setBusinessDay] = useState<CurrentOpenBusinessDay | null>(null);
   const [staff, setStaff] = useState<InventoryStaffOption[]>([]);
@@ -1166,7 +1173,9 @@ export function CashAndExpensesPage() {
               <p>
                 {left.openedAt === businessDay.openedAt
                   ? LEFT_UNCONFIRMED[left.kind]
-                  : LEFT_ON_EARLIER_DAY[left.kind]}
+                  : (tillDay?.reopening
+                      ? LEFT_ON_ANOTHER_DAY
+                      : LEFT_ON_EARLIER_DAY)[left.kind]}
               </p>
               <div><Button onClick={dismissLeft}>Dismiss</Button></div>
             </div>

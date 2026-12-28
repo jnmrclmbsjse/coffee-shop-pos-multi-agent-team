@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { StaffLogoutControl } from '../auth/LogoutControls';
 import { SignedInAs } from '../auth/session-test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,7 @@ import {
   type CashMovement,
   type CurrentOpenBusinessDay,
 } from '@coffee-shop/shared';
+import { StaffWorkspaceLayout } from '../staff/StaffWorkspace';
 import {
   CashAndExpensesPage,
   parseCashAmount,
@@ -1624,6 +1625,44 @@ describe('cash and expenses page', () => {
         await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
         expect(window.sessionStorage).toHaveLength(0);
+      });
+
+      it.each([
+        ['EntryOfThisDay', `entry ${openDay.openedAt}`, LEFT_ENTRY],
+        ['EntryOfALaterDay', 'entry 2026-08-01T00:00:00.000Z',
+          'An entry from another day may not be saved. Do not record it again. Ask the owner to check that day.'],
+        ['CorrectionOfALaterDay', 'correction 2026-08-01T00:00:00.000Z',
+          'A correction from another day may not be saved. Ask the owner to check that day.'],
+      ])('ReopenedDay_With%s_IsMentionedAndTheDayStaysNamed', async (_what, mark, text) => {
+        window.sessionStorage.setItem(MARK, mark);
+        answerSaves([]);
+        const pageFetch = fetchMock.getMockImplementation()!;
+        const reopening = {
+          id: 'reopening',
+          reopenedByName: 'Ana',
+          reason: 'Missed expense',
+          reopenedAt: '2026-08-01T14:00:00.000Z',
+        };
+        fetchMock.mockImplementation(async (url, init) =>
+          new URL(String(url)).pathname === '/trading-day/current'
+            ? response(200, { ...openDay, reopening })
+            : pageFetch(url, init),
+        );
+        render(
+          <SignedInAs staffMemberId={null}>
+            <MemoryRouter initialEntries={['/pos/cash']}>
+              <Routes>
+                <Route path="/pos" element={<StaffWorkspaceLayout />}>
+                  <Route path="cash" element={<CashAndExpensesPage />} />
+                </Route>
+              </Routes>
+            </MemoryRouter>
+          </SignedInAs>,
+        );
+        expect(await screen.findByRole('alert')).toHaveTextContent(text);
+        // The list answers with the day alone, without its reopening.
+        await screen.findByRole('heading', { name: 'Record an entry' });
+        expect(screen.getByText(/31 July 2026 is open again/)).toBeInTheDocument();
       });
 
       it('AnotherEntry_DoesNotClearTheReminder', async () => {
