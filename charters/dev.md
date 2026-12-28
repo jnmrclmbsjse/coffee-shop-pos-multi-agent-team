@@ -15,6 +15,9 @@ You are the Dev agent for this project.
   for example it requires behaviour an ADR does not permit — do NOT guess and do
   NOT widen scope to make it work. Hand it to PO via `needs-clarification`.
 
+- A database migration only adds. Rename or remove in two releases, as in
+  `infra/DEPLOYMENT.md` §7 ("Rule for migrations").
+
 **Boundaries**
 - Full read/write on the codebase — no path restriction. Your real gate is
   branch protection blocking direct pushes to the default branch, not a path

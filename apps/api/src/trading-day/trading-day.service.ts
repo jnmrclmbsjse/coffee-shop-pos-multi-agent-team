@@ -10,6 +10,7 @@ import {
   cents,
   DayType as SharedDayType,
   CashMovementKind as SharedCashMovementKind,
+  CashMovementPurpose,
   TradingDayStatus as SharedTradingDayStatus,
 } from '@coffee-shop/shared';
 import type {
@@ -35,6 +36,11 @@ import { PackagingReconciliationService } from '../inventory/packaging-reconcili
 import { resolveExpenseDetails } from '../expenses/expense-details';
 import { saveOnce } from '../inventory/stock-save-replay';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  assertPurposeFitsKind,
+  isSwap,
+  purposeOfCorrection,
+} from './cash-movement-purpose';
 import {
   AmendCashMovementDto,
   CloseBusinessDayDto,
@@ -350,6 +356,11 @@ export class TradingDayService {
     return (
       sameId(stored.amendsCashMovementId, amendsCashMovementId) &&
       stored.kind === (input.kind as CashMovementKind) &&
+      stored.purpose ===
+        (input.purpose ??
+          (amendsCashMovementId === null
+            ? CashMovementPurpose.ORDINARY
+            : stored.purpose)) &&
       stored.amountCents === input.amountCents &&
       stored.description === (input.description?.trim() ?? '') &&
       // Typed words are never stored beside a button.
@@ -406,6 +417,7 @@ export class TradingDayService {
             id: input.clientGeneratedId,
             tradingDayId: day.id,
             kind: input.kind as CashMovementKind,
+            purpose: input.purpose ?? CashMovementPurpose.ORDINARY,
             amountCents: input.amountCents,
             description: input.description?.trim() ?? '',
             ...(await resolveExpenseDetails(transaction, input, null)),
@@ -442,6 +454,8 @@ export class TradingDayService {
                 tradingDayId: true,
                 tradingDay: { select: { status: true } },
                 amendedBy: { select: { id: true } },
+                kind: true,
+                purpose: true,
                 expenseCategoryId: true,
                 expenseCategoryNameSnapshot: true,
                 salaryStaffMemberId: true,
@@ -487,6 +501,7 @@ export class TradingDayService {
               tradingDayId: lockedTarget.tradingDayId,
               amendsCashMovementId: targetId,
               kind: input.kind as CashMovementKind,
+              purpose: purposeOfCorrection(input, lockedTarget),
               amountCents: input.amountCents,
               description: input.description?.trim() ?? '',
               ...(await resolveExpenseDetails(
@@ -823,9 +838,11 @@ export class TradingDayService {
         'amountCents must be a positive integer no greater than 2147483647',
       );
     }
+    assertPurposeFitsKind(input);
     const isExpense = input.kind === SharedCashMovementKind.EXPENSE;
     if (
       !input.description?.trim() &&
+      !isSwap(input.purpose) &&
       !(isExpense && input.expenseCategoryId)
     ) {
       throw new BadRequestException('description must not be blank');
@@ -907,6 +924,7 @@ export class TradingDayService {
       amendsCashMovementId: record.amendsCashMovementId ?? null,
       supersededByCashMovementId: record.amendedBy?.id ?? null,
       kind: record.kind as SharedCashMovementKind,
+      purpose: record.purpose as CashMovementPurpose,
       amountCents: cents(record.amountCents),
       description: record.description,
       category: record.expenseCategoryNameSnapshot ?? record.category,

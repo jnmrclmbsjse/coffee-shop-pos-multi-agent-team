@@ -1,13 +1,15 @@
-import type {
-  BulkCreateJournalDepositsInput,
-  CreateJournalDepositInput,
-  CreateJournalLedgerInput,
-  CreateJournalWithdrawalInput,
-  JournalDepositRowInput,
-  UpdateJournalDepositInput,
-  UpdateJournalLedgerInput,
-  UpdateJournalSuggestionRateInput,
-  UpdateJournalWithdrawalInput,
+import {
+  JournalSuggestionKind,
+  type BulkCreateJournalDepositsInput,
+  type CreateJournalDepositInput,
+  type CreateJournalLedgerInput,
+  type CreateJournalWithdrawalInput,
+  type JournalDepositRowInput,
+  type UpdateJournalDepositInput,
+  type UpdateJournalLedgerInput,
+  type UpdateJournalSuggestionInput,
+  type UpdateJournalSuggestionRateInput,
+  type UpdateJournalWithdrawalInput,
 } from '@coffee-shop/shared';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -16,6 +18,7 @@ import {
   IsArray,
   IsDateString,
   IsDefined,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -99,6 +102,15 @@ export class UpdateJournalLedgerDto implements UpdateJournalLedgerInput {
     message: `startingBalanceCents must not exceed ${MAX_DATABASE_INTEGER}`,
   })
   startingBalanceCents!: UpdateJournalLedgerInput['startingBalanceCents'];
+}
+
+export class UpdateJournalSuggestionDto
+  implements UpdateJournalSuggestionInput
+{
+  @IsIn([JournalSuggestionKind.NONE, JournalSuggestionKind.ONLINE_SALES], {
+    message: 'suggestionKind must be NONE or ONLINE_SALES',
+  })
+  suggestionKind!: UpdateJournalSuggestionInput['suggestionKind'];
 }
 
 export class JournalDepositRowDto

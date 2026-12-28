@@ -1,0 +1,32 @@
+# Fails, so GitHub emails the owner, when the live site is down, its database
+# does not answer, or the server asks for the owner. It only reads the public
+# health page and needs no access to AWS.
+#
+# Uses the SITE_URL repository variable, as deploy.yml does. The notes in
+# backup-check.yml on paused schedules and on who gets the email apply here too.
+name: Uptime check
+
+on:
+  schedule:
+    - cron: "8,38 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime-check
+  cancel-in-progress: false
+
+jobs:
+  live-site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Check the live site
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: bash scripts/ci/check-site-health.sh

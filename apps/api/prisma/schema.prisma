@@ -114,6 +114,12 @@ enum CashMovementKind {
   EXPENSE
 }
 
+enum CashMovementPurpose {
+  ORDINARY
+  GCASH_SENT
+  GCASH_RECEIVED
+}
+
 enum CompensationAdjustmentKind {
   ADVANCE
   ALLOWANCE
@@ -148,6 +154,7 @@ enum JournalSuggestionKind {
   NONE
   RENT_PERCENT_OF_ROUNDED_GROSS
   CHAIR_FLAT_ABOVE_THRESHOLD
+  ONLINE_SALES
 }
 
 model User {
@@ -857,6 +864,7 @@ model CashMovement {
   tradingDayId            String           @map("trading_day_id") @db.Uuid
   amendsCashMovementId    String?          @unique @map("amends_cash_movement_id") @db.Uuid
   kind                    CashMovementKind
+  purpose                 CashMovementPurpose @default(ORDINARY)
   amountCents             Int              @map("amount_cents")
   description             String
   // Typed by staff before ADR 0032. Never written since, never changed.
@@ -962,6 +970,7 @@ model CashierSelection {
   staffMemberId    String?      @map("staff_member_id") @db.Uuid
   selectedByUserId String       @map("selected_by_user_id") @db.Uuid
   selectedAt       DateTime     @default(now()) @map("selected_at")
+  pinMark          String?      @map("pin_mark")
   location         Location?    @relation(fields: [locationId], references: [id], onDelete: Restrict)
   staffMember      StaffMember? @relation(fields: [staffMemberId], references: [id], onDelete: Restrict)
   selectedByUser   User         @relation("CashierSelectionSelectedBy", fields: [selectedByUserId], references: [id], onDelete: Restrict)
