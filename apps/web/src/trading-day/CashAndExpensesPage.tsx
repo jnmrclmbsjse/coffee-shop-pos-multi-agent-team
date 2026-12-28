@@ -684,7 +684,7 @@ export function CashAndExpensesPage() {
   const [isUnconfirmed, setIsUnconfirmed] = useState(false);
   // Another form would save the same thing again under another id.
   const mustKeepForm = expenseBusy || isUnconfirmed;
-  useLeaveWarning(mustKeepForm, LEAVE_WARNING);
+  useLeaveWarning(mustKeepForm || isSubmitting, LEAVE_WARNING);
   const signedInStaffMemberId = useSignedInStaffMemberId();
   const submitInFlight = useRef(false);
   const entrySaveId = useSaveId();

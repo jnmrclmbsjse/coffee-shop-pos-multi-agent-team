@@ -1313,6 +1313,26 @@ describe('Take Order workspace', () => {
       confirm.mockRestore();
     });
 
+    it('LeavingThePage_WhileATapIsSent_IsQuestioned', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      const leave = () => fireEvent.click(screen.getByRole('link', { name: 'Cash & Expenses' }));
+      await startOrder();
+      const tap = held<Order>();
+      mocks.incrementOrderLine.mockReturnValueOnce(tap.promise);
+      await userEvent.click(plus());
+      leave();
+      expect(confirm).toHaveBeenCalledOnce();
+
+      tap.release(twoLattes());
+      await screen.findByRole('button', { name: 'Charge ₱300.00' });
+      leave();
+      const unload = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(unload);
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(unload.defaultPrevented).toBe(false);
+      confirm.mockRestore();
+    });
+
     it('SignOut_WhileAChangeIsUnknown_IsQuestioned', async () => {
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
       await startOrder();

@@ -791,11 +791,12 @@ describe('cash and expenses page', () => {
     type Answer = Response | Error;
     /**
      * Each POST takes the next answer. The ledger shows what `stored` returns
-     * after that many of them, and the day is closed when it returns null.
+     * after that many of them. The day is closed when it returns null, and the
+     * ledger does not load when it returns undefined.
      */
     function answerSaves(
       answers: Array<(body: Record<string, unknown>) => Answer>,
-      stored: (saves: number) => CashMovement[] | null = () => [],
+      stored: (saves: number) => CashMovement[] | null | undefined = () => [],
     ) {
       const bodies: Array<Record<string, unknown>> = [];
       openPageFetch(fetchMock);
@@ -811,12 +812,13 @@ describe('cash and expenses page', () => {
         }
         if (path === '/trading-day/current/cash-movements') {
           const movements = stored(bodies.length);
+          if (movements === undefined) return response(500);
           return response(200, {
             businessDay: movements ? openDay : noOpenDay,
             movements: movements ?? [],
           });
         }
-        if (path === '/trading-day/current' && !stored(bodies.length)) {
+        if (path === '/trading-day/current' && stored(bodies.length) === null) {
           return response(200, noOpenDay);
         }
         return pageFetch(url, init);
@@ -1232,6 +1234,53 @@ describe('cash and expenses page', () => {
       });
     });
 
+    describe('when the ledger does not load after a repeat', () => {
+      function answerOnceWithoutLedger() {
+        let failed = false;
+        answerSaves([lost, () => response(201, movement({ id: 'saved' }))], (saves) => {
+          if (saves < 2 || failed) return [movement({ id: 'other' })];
+          failed = true;
+          return undefined;
+        });
+      }
+
+      it('Entry_CountsAsRecorded', async () => {
+        answerOnceWithoutLedger();
+        renderPage();
+        const user = await fillRequiredFields();
+        await record(user);
+        await screen.findByRole('alert');
+        await record(user);
+        expect(await screen.findByText(/Entry recorded/)).toHaveTextContent(
+          'The ledger could not be loaded again, so it may not show this entry yet.',
+        );
+        expect(screen.queryByText(SAVED_BEFORE_CLOSE)).not.toBeInTheDocument();
+      });
+
+      it('Correction_CountsAsRecorded', async () => {
+        answerOnceWithoutLedger();
+        const user = await amendTo('20');
+        await screen.findByRole('alert');
+        await user.click(screen.getByRole('button', { name: 'Confirm correction' }));
+        expect(await screen.findByText(/Correction recorded once/)).toBeInTheDocument();
+        expect(screen.queryByText(SAVED_BEFORE_CLOSE)).not.toBeInTheDocument();
+      });
+    });
+
+    it('CorrectionForm_AfterNoAnswer_ShowsItsMessage', async () => {
+      const scrollIntoView = vi.fn();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      answerSaves([lost], () => [movement()]);
+      const user = await amendTo('20');
+      await screen.findByRole('alert');
+      expect(scrollIntoView.mock.contexts.at(-1)).toContainElement(
+        screen.getByRole('button', { name: 'Confirm correction' }),
+      );
+      await user.click(screen.getByRole('button', { name: 'Edit corrected values' }));
+      expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByRole('alert'));
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+
     async function saveSupplies() {
       const user = userEvent.setup();
       renderPage();
@@ -1290,6 +1339,32 @@ describe('cash and expenses page', () => {
         await screen.findByText(/Entry recorded/);
         leave();
         expect(confirm).toHaveBeenCalledTimes(1);
+      });
+
+      it.each(['Entry', 'Correction'])('%s_WhileTheFirstSaveRuns_IsQuestioned', async (what) => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        let answer: (reply: Response) => void = () => undefined;
+        answerSaves([], () => [movement()]);
+        const pageFetch = fetchMock.getMockImplementation()!;
+        fetchMock.mockImplementation((url, init) =>
+          init?.method === 'POST'
+            ? new Promise<Response>((resolve) => (answer = resolve))
+            : pageFetch(url, init),
+        );
+        if (what === 'Entry') {
+          renderPage();
+          await record(await fillRequiredFields());
+        } else await amendTo('20');
+        leave();
+        expect(confirm).toHaveBeenCalledExactlyOnceWith(question);
+
+        answer(response(201, movement({ id: 'saved' })));
+        await screen.findByText(/recorded(\. It is now| once)/);
+        leave();
+        expect(confirm).toHaveBeenCalledTimes(1);
+        const unload = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(unload);
+        expect(unload.defaultPrevented).toBe(false);
       });
 
       it('Expense_WhileNotConfirmed_IsQuestioned', async () => {
