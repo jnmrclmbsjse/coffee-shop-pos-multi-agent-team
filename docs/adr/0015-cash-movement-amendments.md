@@ -3,6 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-08-22
 - **Decision owner:** Technical Lead
+- **Amended by:** ADR 0032 (the category of an expense)
 - **Supersedes / extends:** **Amends ADR 0006 §1** (replaces the signed-row
   correction pattern for `CashMovement`) and, for cash movements only, narrows
   ADR 0004 §4's "corrections are recorded as new signed rows". Extends ADR 0001

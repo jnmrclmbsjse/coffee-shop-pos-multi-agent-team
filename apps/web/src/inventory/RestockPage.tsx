@@ -56,7 +56,14 @@ const OPEN_ONE_NOT_COUNTED: MissingStep = {
   title: 'Open one not counted',
   step: 'Count how full it is for these:',
 };
-const MISSING: Record<Exclude<NoRestockReason, 'HALF_COUNTED'>, MissingStep> = {
+const MISSING: Record<
+  Exclude<NoRestockReason, 'HALF_COUNTED'> | 'COUNT_FIRST',
+  MissingStep
+> = {
+  COUNT_FIRST: {
+    title: 'Not counted today',
+    step: 'Cups and lids show here after the next count:',
+  },
   SIZE_MISSING: {
     title: 'Size missing',
     step: 'Ask the owner to enter these in Inventory:',

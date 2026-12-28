@@ -1,0 +1,306 @@
+/* The expense form of the POS, and the owner's window for its buttons. */
+
+.expense-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* Below the choice of the kind of entry. A "pos-stack" already leaves that space. */
+:not(.pos-stack) > form + .expense-form {
+  margin-top: var(--space-4);
+}
+
+.expense-form:focus {
+  outline: none;
+}
+
+.expense-form h3,
+.expense-form p {
+  margin: 0;
+}
+
+.expense-form p:focus,
+.expense-form h3:focus {
+  outline: none;
+}
+
+.expense-form .staff-inventory-message {
+  margin: 0;
+}
+
+.expense-note {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.expense-choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.expense-choices legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  color: var(--ink-soft);
+  font-size: var(--ui-label-text);
+  font-weight: 650;
+}
+
+.expense-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: var(--space-2);
+}
+
+.expense-choice-grid label {
+  position: relative;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.expense-choice-grid input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.expense-choices .ui-field-error {
+  margin-top: var(--space-2);
+}
+
+.expense-choice-grid label > span {
+  height: 100%;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.expense-choices[aria-invalid='true'] label > span {
+  border-color: var(--danger);
+}
+
+/* In the corner, so the name does not move when it is chosen. */
+.expense-choice-grid svg {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 14px;
+  height: 14px;
+  display: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.expense-choice-grid input:checked + span {
+  border-color: var(--focus);
+  color: var(--focus);
+  background: var(--success-surface);
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+.expense-choice-grid input:checked + span svg {
+  display: block;
+}
+
+.expense-choice-grid input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.expense-choice-grid input:disabled + span {
+  color: var(--muted);
+  background: var(--surface-subtle);
+  cursor: not-allowed;
+}
+
+.expense-ready-amounts,
+.expense-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.expense-ready-amounts .ui-button {
+  flex: 1 1 auto;
+}
+
+.expense-ready-amounts .ui-button[aria-pressed='true'] {
+  border-color: var(--focus);
+  color: var(--focus);
+  background: var(--success-surface);
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+.expense-actions {
+  justify-content: flex-end;
+}
+
+.expense-amount .ui-control {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.expense-review {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.expense-review th,
+.expense-review td {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.expense-review th {
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.expense-review .is-changed td:last-child {
+  background: var(--success-surface);
+  font-weight: 700;
+}
+
+.expense-review small {
+  display: block;
+  color: var(--focus);
+  font-size: 13px;
+}
+
+/* The owner's window */
+
+.expense-buttons {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+
+.expense-buttons li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.expense-buttons-text {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.expense-buttons-text strong {
+  margin-right: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.expense-buttons-text p {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.expense-buttons-controls {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.expense-buttons-controls .ui-button {
+  min-width: var(--touch-min);
+}
+
+/* "Hide" and "Show" take the same room, so the columns stay straight. */
+.expense-buttons-controls .ui-button:last-child {
+  min-width: 76px;
+}
+
+.expense-amount-list {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.expense-amount-list legend {
+  padding: 0;
+  font-weight: 700;
+}
+
+.expense-amount-list > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.expense-amount-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-2);
+}
+
+/* Clear of the buttons that stay at the bottom of the window. */
+.expense-amount-row .ui-control {
+  scroll-margin-block: 144px;
+}
+
+/* Level with the boxes, below the labels. */
+.expense-amount-row > .ui-button {
+  margin-top: 24px;
+}
+
+.expense-amount-list > .ui-button {
+  justify-self: start;
+}
+
+@media (max-width: 760px) {
+  .expense-buttons-open {
+    margin-top: var(--space-3);
+  }
+
+  .expense-amount-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .expense-amount-row > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .expense-buttons-controls {
+    width: 100%;
+  }
+
+  .expense-buttons-controls .ui-button:nth-child(n + 3) {
+    flex: 1;
+  }
+}

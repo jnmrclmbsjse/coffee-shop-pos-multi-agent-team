@@ -1,21 +1,34 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { Role } from '@coffee-shop/shared';
 import type {
   CountSheet,
+  ExpectedAmounts,
   InventoryStaffOption,
   SubmittedStockCount,
 } from '@coffee-shop/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
-import { SubmitStockCountDto } from './inventory.dto';
+import { ExpectedAmountsService } from './expected-amounts.service';
+import { ExpectedAmountsDto, SubmitStockCountDto } from './inventory.dto';
 import { StockCountsService } from './stock-counts.service';
 
 @Controller('inventory/counts')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.ADMIN, Role.STAFF)
 export class StockCountsController {
-  constructor(private readonly stockCountsService: StockCountsService) {}
+  constructor(
+    private readonly stockCountsService: StockCountsService,
+    private readonly expectedAmounts: ExpectedAmountsService,
+  ) {}
 
   @Get('opening-sheet')
   openingSheet(): Promise<CountSheet> {
@@ -30,6 +43,15 @@ export class StockCountsController {
   @Get('staff')
   listActiveStaff(): Promise<InventoryStaffOption[]> {
     return this.stockCountsService.listActiveStaff();
+  }
+
+  /** Keeps the answers it is asked with, so it is not a GET. */
+  @Post('expected-amounts')
+  @HttpCode(HttpStatus.OK)
+  showExpectedAmounts(
+    @Body() input: ExpectedAmountsDto,
+  ): Promise<ExpectedAmounts> {
+    return this.expectedAmounts.show(input);
   }
 
   @Post()

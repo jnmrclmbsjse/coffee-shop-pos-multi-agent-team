@@ -177,6 +177,8 @@ export interface StaffCompensationEntryListQuery {
 }
 
 export interface CreateStaffCompensationEntryInput {
+  // One id per save. Sending the same id again returns the stored entry.
+  clientGeneratedId?: string;
   staffMemberId: string;
   workDate: string;
   salaryCents: MoneyCents;
@@ -237,6 +239,8 @@ export interface StaffCompensationAdjustmentListQuery {
 }
 
 export interface CreateStaffCompensationAdjustmentInput {
+  // One id per save. Sending the same id again returns the stored adjustment.
+  clientGeneratedId?: string;
   staffMemberId: string;
   kind: CompensationAdjustmentKind;
   effectiveDate: string;
@@ -493,10 +497,15 @@ export interface UpdateJournalLedgerInput {
   startingBalanceCents: MoneyCents;
 }
 
-export interface CreateJournalDepositInput {
+export interface JournalDepositRowInput {
   businessDate: string;
   amountCents: MoneyCents;
   note?: string | null;
+}
+
+export interface CreateJournalDepositInput extends JournalDepositRowInput {
+  // One id per save. Sending the same id again returns the stored deposit.
+  clientGeneratedId?: string;
 }
 
 export interface UpdateJournalDepositInput {
@@ -506,10 +515,14 @@ export interface UpdateJournalDepositInput {
 }
 
 export interface BulkCreateJournalDepositsInput {
-  deposits: CreateJournalDepositInput[];
+  // One id for the whole batch, not one per deposit.
+  clientGeneratedId?: string;
+  deposits: JournalDepositRowInput[];
 }
 
 export interface CreateJournalWithdrawalInput {
+  // One id per save. Sending the same id again returns the stored withdrawal.
+  clientGeneratedId?: string;
   withdrawnOn: string;
   amountCents: MoneyCents;
   note?: string | null;
@@ -623,6 +636,20 @@ export interface StockCount {
   lines: StockCountLine[];
 }
 
+/** Why a cup or lid count differs from what should be there (ADR 0035). */
+export enum StockGapReason {
+  DAMAGED = 'DAMAGED',
+  SPILLED_OR_REMADE = 'SPILLED_OR_REMADE',
+  EXTRA_GIVEN = 'EXTRA_GIVEN',
+  USED_BY_STAFF = 'USED_BY_STAFF',
+  ORDER_CHANGED = 'ORDER_CHANGED',
+  DELIVERY_NOT_RECORDED = 'DELIVERY_NOT_RECORDED',
+  DRINK_NOT_MADE = 'DRINK_NOT_MADE',
+  EARLIER_COUNT_WRONG = 'EARLIER_COUNT_WRONG',
+  UNKNOWN = 'UNKNOWN',
+  OTHER = 'OTHER',
+}
+
 export interface StockCountLine {
   inventoryItemId: string;
   quantity: number | null;
@@ -639,6 +666,14 @@ export interface StockCountLine {
   // Note about this item during the count. Null when none was given. Distinct
   // from StockCount.notes, which is about the session as a whole.
   notes: string | null;
+  // What should have been there when the count was saved. Only for a cup or lid
+  // compared with sales, with both places counted. An older server leaves out
+  // these three.
+  expectedQuantity?: number | null;
+  gapReason?: StockGapReason | null;
+  gapReasonNotes?: string | null;
+  // False when the expected number did not load, so nobody asked for a reason.
+  numberShown?: boolean;
 }
 
 export interface StockMovement {
@@ -703,9 +738,19 @@ export interface TradingDayClosingSummary {
   cashExpensesCents: MoneyCents | null;
   outstandingChangeCents: MoneyCents | null;
   expectedCashCents: MoneyCents | null;
-  packaging: PackagingReconciliationRow[];
+  packaging: ClosingPackagingRow[];
   hasClosingStockCount: boolean;
 }
+
+/** A cup or lid on the Close Day screen (ADR 0035). */
+export type ClosingPackagingRow = Partial<PackagingReconciliationRow> &
+  Pick<
+    PackagingReconciliationRow,
+    'inventoryItemId' | 'itemName' | 'expectedQty' | 'actualQty' | 'varianceQty'
+  > & {
+    /** There is an expected number. Staff see it once the item is counted. */
+    expectedAfterCount?: boolean;
+  };
 
 export interface InventoryStaffOption {
   id: string;
@@ -768,6 +813,29 @@ export interface SubmitStockCountLineInput {
   // asked for single pieces, as every older page does.
   storageByPack?: boolean;
   notes?: string | null;
+  // Only kept when the saved count has a gap that the reason fits. In a
+  // correction, null takes the saved reason away.
+  gapReason?: StockGapReason | null;
+  gapReasonNotes?: string | null;
+}
+
+/** Asks for the expected numbers of items with both places counted. */
+export interface ExpectedAmountsInput {
+  businessDate?: string;
+  phase: StockCountPhase;
+  lines: {
+    inventoryItemId: string;
+    quantity: number;
+    storageQuarters: number;
+  }[];
+}
+
+export interface ExpectedAmounts {
+  lines: {
+    inventoryItemId: string;
+    // Null when there is no earlier full count to start from.
+    expectedQuantity: number | null;
+  }[];
 }
 
 export interface SubmitStockCountInput {
@@ -889,8 +957,9 @@ export interface RestockStatusRow extends Partial<StockItemSizes> {
   // STORAGE_LOW: only the owner's storage limit asks for it.
   buyReason?: 'BELOW_TARGET' | 'STORAGE_LOW' | null;
   // Why the app cannot tell if (more) must be bought. `refill` can still be set,
-  // and `buy` by the owner's storage limit.
-  reason?: NoRestockReason | null;
+  // and `buy` by the owner's storage limit. COUNT_FIRST: staff count this cup or
+  // lid again before they see a number, so the row has none (ADR 0035).
+  reason?: NoRestockReason | 'COUNT_FIRST' | null;
   // Quantity-counted items carry a numeric par; level-counted items carry a
   // level-valued par. Exactly one side is populated, matching countMethod.
   par: number | null;
@@ -943,6 +1012,61 @@ export interface PackagingReconciliationRow {
   expectedQty: number | null;
   actualQty: number | null;
   varianceQty: number | null;
+}
+
+/** One cup or lid in one count, for the owner (ADR 0035). */
+export interface StockGapRow {
+  inventoryItemId: string;
+  itemName: string;
+  size: string | null;
+  unit: string;
+  state: 'COUNTED' | 'HALF_COUNTED' | 'NOT_COUNTED';
+  // The place that a half-counted item is missing.
+  missingPlace: 'COUNTER' | 'STORAGE' | null;
+  countedQty: number | null;
+  // As saved with the count. An estimate when the item was not fully counted.
+  expectedQty: number | null;
+  gapQty: number | null;
+  // Staff saw the gap and were asked for a reason.
+  reasonAsked: boolean;
+  // Staff never saw the gap, because the expected number did not load.
+  numberNotLoaded: boolean;
+  reason: StockGapReason | null;
+  reasonNotes: string | null;
+  // Counter plus storage as first entered, when the expected number was shown.
+  firstQty: number | null;
+  // Null when the first value is the total of a corrected count.
+  firstSeenAt: string | null;
+  // Set when a sale or a delivery of the day was corrected after the count.
+  laterExpectedQty: number | null;
+}
+
+export interface StockGapCount {
+  phase: StockCountPhase;
+  submittedByNameSnapshot: string;
+  recordedAt: string;
+  rows: StockGapRow[];
+}
+
+/** Expected numbers that staff saw for a count that nobody saved. */
+export interface StockGapSeen {
+  phase: StockCountPhase;
+  // The first one seen comes first.
+  items: {
+    inventoryItemId: string;
+    itemName: string;
+    size: string | null;
+    firstQty: number;
+    expectedQty: number;
+    seenAt: string;
+  }[];
+}
+
+/** The newest opening and closing count of a day, when there is one. */
+export interface StockGapsReport {
+  businessDate: string;
+  counts: StockGapCount[];
+  seenWithoutCount: StockGapSeen[];
 }
 
 export interface DailyInventoryItemNote {
@@ -1052,6 +1176,8 @@ export interface LineItem {
 }
 
 export interface OrderLineInput {
+  // One id per tap, reused only when that tap is retried. Not the order's own id.
+  requestId?: string;
   productVariantId: string;
   quantity?: number;
   discountKind?: LineDiscountKind;
@@ -1065,6 +1191,11 @@ export interface CreateOrderInput extends OrderLineInput {
   deviceId: string;
   customerName?: string | null;
   serviceType?: ServiceType;
+}
+
+// Body of the one-step quantity changes. One id per tap, as for a new line.
+export interface OrderLineStepInput {
+  requestId?: string;
 }
 
 export interface UpdateOrderInput {
@@ -1142,8 +1273,15 @@ export interface CashMovement {
   supersededByCashMovementId: string | null;
   kind: CashMovementKind;
   amountCents: MoneyCents;
+  /** Empty when staff wrote nothing about an expense. */
   description: string;
+  /** The button's name when the entry was saved, or the typed words of an old entry. */
   category: string | null;
+  /** Missing on an entry from before the expense buttons. */
+  expenseCategoryId?: string | null;
+  /** Who took salary from the drawer. */
+  salaryStaffMemberId?: string | null;
+  salaryStaffName?: string | null;
   recordedByStaffMemberId: string | null;
   recordedByNameSnapshot: string | null;
   recordedAt: string;
@@ -1153,9 +1291,126 @@ export interface CreateCashMovementInput {
   clientGeneratedId: string;
   kind: CashMovementKind;
   amountCents: MoneyCents;
-  description: string;
+  /** Optional for an expense, unless its category needs words. */
+  description?: string | null;
+  /** Only a page from before the expense buttons sends typed words. */
   category?: string | null;
+  /** Required for an expense. */
+  expenseCategoryId?: string | null;
+  /** Required for a category with `needsStaffName`. */
+  salaryStaffMemberId?: string | null;
   recordedByStaffMemberId?: string | null;
+}
+
+export interface ExpenseReadyAmount {
+  /** Such as "Both", when one button has several amounts. */
+  label: string | null;
+  amountCents: MoneyCents;
+}
+
+/** An Advance near the date of a drawer entry. It may be the same money. */
+export interface NearbyAdvance {
+  id: string;
+  effectiveDate: string;
+  amountCents: MoneyCents;
+  description: string;
+  /** It came from another drawer entry, so it is often other money. */
+  fromDrawer: boolean;
+}
+
+interface DrawerSalaryEntryBase {
+  /** The newest version of the entry. An answer names this version. */
+  id: string;
+  businessDate: string;
+  /** Staff can still correct the entry. */
+  dayIsOpen: boolean;
+  amountCents: MoneyCents;
+  description: string;
+  recordedByName: string | null;
+}
+
+/** Salary taken from the drawer that is not in anybody's pay. */
+export interface UnconfirmedDrawerSalary extends DrawerSalaryEntryBase {
+  status: 'UNCONFIRMED';
+  staffMemberId: string;
+  staffMemberName: string;
+  staffMemberIsActive: boolean;
+  nearbyAdvances: NearbyAdvance[];
+}
+
+/** A drawer entry that was corrected after the owner confirmed it. */
+export interface ChangedDrawerSalary extends DrawerSalaryEntryBase {
+  status: 'CHANGED';
+  /** Missing when the entry is no longer salary. */
+  staffMemberId: string | null;
+  staffMemberName: string | null;
+  /** The button it has now. Missing when it is no longer an expense. */
+  category: string | null;
+  confirmed: {
+    amountCents: MoneyCents;
+    staffMemberName: string;
+  };
+  /** The Advance as it is now. The owner can have edited it. */
+  advance: {
+    id: string;
+    amountCents: MoneyCents;
+    staffMemberId: string;
+    effectiveDate: string;
+  };
+}
+
+export type DrawerSalaryEntry = UnconfirmedDrawerSalary | ChangedDrawerSalary;
+
+/** The Advance that Confirm made. */
+export interface DrawerSalaryAdvance {
+  id: string;
+  staffMemberId: string;
+  staffMemberName: string;
+  amountCents: MoneyCents;
+  effectiveDate: string;
+  description: string;
+}
+
+export interface ConfirmDrawerSalaryInput {
+  clientGeneratedId: string;
+}
+
+export enum DrawerSalaryAnswer {
+  /** Take the entry off the list. Pay does not change. */
+  NOT_SALARY = 'NOT_SALARY',
+  /** The entry changed, and the Advance stays as it is. */
+  KEEP_ADVANCE = 'KEEP_ADVANCE',
+}
+
+export interface AnswerDrawerSalaryInput {
+  answer: DrawerSalaryAnswer;
+}
+
+/** One expense button, as staff see it. */
+export interface ExpenseCategory {
+  id: string;
+  name: string;
+  needsStaffName: boolean;
+  needsDescription: boolean;
+  readyAmounts: ExpenseReadyAmount[];
+}
+
+/** One expense button, as the owner sees it. */
+export interface ManagedExpenseCategory extends ExpenseCategory {
+  isHidden: boolean;
+}
+
+export interface CreateExpenseCategoryInput {
+  clientGeneratedId: string;
+  name: string;
+  readyAmounts: ExpenseReadyAmount[];
+}
+
+export interface UpdateExpenseCategoryInput {
+  name?: string;
+  isHidden?: boolean;
+  /** Replaces the whole list. */
+  readyAmounts?: ExpenseReadyAmount[];
 }
 
 export type AmendCashMovementInput = CreateCashMovementInput;
@@ -1192,6 +1447,7 @@ export interface DayClosingLine {
   dayClosingId: string;
   inventoryItemId: string;
   itemNameSnapshot: string;
+  // Staff get only the difference, so these two are null for them.
   expectedQty: number | null;
   actualQty: number | null;
   varianceQty: number | null;
@@ -1260,6 +1516,8 @@ export interface ExpenseReportItem {
   category: string | null;
   description: string;
   amountCents: MoneyCents;
+  /** Who took salary from the drawer. */
+  salaryStaffName?: string | null;
   recordedByName: string | null;
   amended: boolean;
 }

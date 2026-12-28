@@ -30,7 +30,10 @@ import {
   StockCountPhase,
   TradingDayStatus,
 } from '@prisma/client';
+import { differencesOnly, withoutUncountedExpected } from '../inventory/closing-packaging';
 import { PackagingReconciliationService } from '../inventory/packaging-reconciliation.service';
+import { resolveExpenseDetails } from '../expenses/expense-details';
+import { saveOnce } from '../inventory/stock-save-replay';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AmendCashMovementDto,
@@ -248,7 +251,7 @@ export class TradingDayService {
 
     const [cash, packaging, closingCount] = await Promise.all([
       this.calculateCash(day, this.prisma, 'OPEN', null),
-      this.packagingReconciliation.getForTradingDay(day),
+      this.packagingReconciliation.getForTradingDay(day).then(withoutUncountedExpected),
       this.prisma.stockCount.findFirst({
         where: {
           locationId: day.locationId,
@@ -304,88 +307,14 @@ export class TradingDayService {
     input: CreateCashMovementDto,
   ): Promise<CashMovementResponse> {
     this.validateCashMovementInput(input);
-
-    const replay = await this.prisma.cashMovement.findUnique({
-      where: { id: input.clientGeneratedId },
-      include: cashMovementInclude,
-    });
-    if (replay !== null) return this.toCashMovement(replay);
-
-    const initiallyOpenDay = await this.findCurrentOpenDay();
-    if (initiallyOpenDay === null) {
-      throw new ConflictException('No business day is open');
-    }
-
-    try {
-      const movement = await this.prisma.$transaction(
-        async (transaction) => {
-          await this.lockTradingDay(transaction, initiallyOpenDay.id);
-
-          const transactionReplay =
-            await transaction.cashMovement.findUnique({
-              where: { id: input.clientGeneratedId },
-              include: cashMovementInclude,
-            });
-          if (transactionReplay !== null) return transactionReplay;
-
-          const [day, recorder] = await Promise.all([
-            transaction.tradingDay.findFirst({
-              where: {
-                id: initiallyOpenDay.id,
-                status: TradingDayStatus.OPEN,
-              },
-              select: { id: true },
-            }),
-            input.recordedByStaffMemberId
-              ? transaction.staffMember.findFirst({
-                  where: {
-                    id: input.recordedByStaffMemberId,
-                    isActive: true,
-                  },
-                  select: { id: true, displayName: true },
-                })
-              : Promise.resolve(null),
-          ]);
-
-          if (day === null) {
-            throw new ConflictException('No business day is open');
-          }
-          if (input.recordedByStaffMemberId && recorder === null) {
-            throw new BadRequestException(
-              'recordedByStaffMemberId must reference an active staff member',
-            );
-          }
-
-          return transaction.cashMovement.create({
-            data: {
-              id: input.clientGeneratedId,
-              tradingDayId: day.id,
-              kind: input.kind as CashMovementKind,
-              amountCents: input.amountCents,
-              description: input.description.trim(),
-              category: input.category?.trim() || null,
-              recordedByStaffMemberId: recorder?.id ?? null,
-              recordedByNameSnapshot: recorder?.displayName ?? null,
-            },
-            include: cashMovementInclude,
-          });
-        },
-      );
-
-      return this.toCashMovement(movement);
-    } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
-      ) {
-        const existing = await this.prisma.cashMovement.findUnique({
-          where: { id: input.clientGeneratedId },
-          include: cashMovementInclude,
-        });
-        if (existing !== null) return this.toCashMovement(existing);
-      }
-      throw error;
-    }
+    return this.toCashMovement(
+      await saveOnce(
+        input.clientGeneratedId,
+        (id) => this.findCashMovement(id),
+        (stored) => this.isSameCashMovement(stored, input, null),
+        () => this.saveCashMovement(input),
+      ),
+    );
   }
 
   async amendCashMovement(
@@ -393,13 +322,106 @@ export class TradingDayService {
     input: AmendCashMovementDto,
   ): Promise<CashMovementResponse> {
     this.validateCashMovementInput(input);
+    return this.toCashMovement(
+      await saveOnce(
+        input.clientGeneratedId,
+        (id) => this.findCashMovement(id),
+        (stored) => this.isSameCashMovement(stored, input, targetId),
+        () => this.saveCashMovementAmendment(targetId, input),
+      ),
+    );
+  }
 
-    const replay = await this.prisma.cashMovement.findUnique({
-      where: { id: input.clientGeneratedId },
+  private findCashMovement(id: string): Promise<CashMovementRecord | null> {
+    return this.prisma.cashMovement.findUnique({
+      where: { id },
       include: cashMovementInclude,
     });
-    if (replay !== null) return this.toCashMovement(replay);
+  }
 
+  private isSameCashMovement(
+    stored: CashMovementRecord,
+    input: CreateCashMovementDto,
+    amendsCashMovementId: string | null,
+  ): boolean {
+    // The database returns UUIDs in lower case; a client may send either.
+    const sameId = (left: string | null, right: string | null | undefined) =>
+      left === (right?.toLowerCase() ?? null);
+    return (
+      sameId(stored.amendsCashMovementId, amendsCashMovementId) &&
+      stored.kind === (input.kind as CashMovementKind) &&
+      stored.amountCents === input.amountCents &&
+      stored.description === (input.description?.trim() ?? '') &&
+      // Typed words are never stored beside a button.
+      stored.category ===
+        (input.expenseCategoryId ? null : input.category?.trim() || null) &&
+      sameId(stored.expenseCategoryId, input.expenseCategoryId) &&
+      sameId(stored.salaryStaffMemberId, input.salaryStaffMemberId) &&
+      sameId(stored.recordedByStaffMemberId, input.recordedByStaffMemberId)
+    );
+  }
+
+  private async saveCashMovement(
+    input: CreateCashMovementDto,
+  ): Promise<CashMovementRecord> {
+    const initiallyOpenDay = await this.findCurrentOpenDay();
+    if (initiallyOpenDay === null) {
+      throw new ConflictException('No business day is open');
+    }
+
+    return this.prisma.$transaction(
+      async (transaction) => {
+        await this.lockTradingDay(transaction, initiallyOpenDay.id);
+
+        const [day, recorder] = await Promise.all([
+          transaction.tradingDay.findFirst({
+            where: {
+              id: initiallyOpenDay.id,
+              status: TradingDayStatus.OPEN,
+            },
+            select: { id: true },
+          }),
+          input.recordedByStaffMemberId
+            ? transaction.staffMember.findFirst({
+                where: {
+                  id: input.recordedByStaffMemberId,
+                  isActive: true,
+                },
+                select: { id: true, displayName: true },
+              })
+            : Promise.resolve(null),
+        ]);
+
+        if (day === null) {
+          throw new ConflictException('No business day is open');
+        }
+        if (input.recordedByStaffMemberId && recorder === null) {
+          throw new BadRequestException(
+            'recordedByStaffMemberId must reference an active staff member',
+          );
+        }
+
+        return transaction.cashMovement.create({
+          data: {
+            id: input.clientGeneratedId,
+            tradingDayId: day.id,
+            kind: input.kind as CashMovementKind,
+            amountCents: input.amountCents,
+            description: input.description?.trim() ?? '',
+            ...(await resolveExpenseDetails(transaction, input, null)),
+            recordedByStaffMemberId: recorder?.id ?? null,
+            recordedByNameSnapshot: recorder?.displayName ?? null,
+          },
+          include: cashMovementInclude,
+        });
+      },
+    );
+  }
+
+  private async saveCashMovementAmendment(
+    targetId: string,
+    input: AmendCashMovementDto,
+  ): Promise<CashMovementRecord> {
     const target = await this.prisma.cashMovement.findUnique({
       where: { id: targetId },
       select: { tradingDayId: true },
@@ -409,16 +431,9 @@ export class TradingDayService {
     }
 
     try {
-      const correction = await this.prisma.$transaction(
+      return await this.prisma.$transaction(
         async (transaction) => {
           await this.lockTradingDay(transaction, target.tradingDayId);
-
-          const transactionReplay =
-            await transaction.cashMovement.findUnique({
-              where: { id: input.clientGeneratedId },
-              include: cashMovementInclude,
-            });
-          if (transactionReplay !== null) return transactionReplay;
 
           const [lockedTarget, recorder] = await Promise.all([
             transaction.cashMovement.findUnique({
@@ -427,6 +442,10 @@ export class TradingDayService {
                 tradingDayId: true,
                 tradingDay: { select: { status: true } },
                 amendedBy: { select: { id: true } },
+                expenseCategoryId: true,
+                expenseCategoryNameSnapshot: true,
+                salaryStaffMemberId: true,
+                salaryStaffNameSnapshot: true,
               },
             }),
             input.recordedByStaffMemberId
@@ -469,8 +488,12 @@ export class TradingDayService {
               amendsCashMovementId: targetId,
               kind: input.kind as CashMovementKind,
               amountCents: input.amountCents,
-              description: input.description.trim(),
-              category: input.category?.trim() || null,
+              description: input.description?.trim() ?? '',
+              ...(await resolveExpenseDetails(
+                transaction,
+                input,
+                lockedTarget,
+              )),
               recordedByStaffMemberId: recorder?.id ?? null,
               recordedByNameSnapshot: recorder?.displayName ?? null,
             },
@@ -478,22 +501,11 @@ export class TradingDayService {
           });
         },
       );
-
-      return this.toCashMovement(correction);
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        const replayAfterConflict =
-          await this.prisma.cashMovement.findUnique({
-            where: { id: input.clientGeneratedId },
-            include: cashMovementInclude,
-          });
-        if (replayAfterConflict !== null) {
-          return this.toCashMovement(replayAfterConflict);
-        }
-
         const superseding = await this.prisma.cashMovement.findUnique({
           where: { amendsCashMovementId: targetId },
           select: { id: true },
@@ -811,16 +823,17 @@ export class TradingDayService {
         'amountCents must be a positive integer no greater than 2147483647',
       );
     }
+    const isExpense = input.kind === SharedCashMovementKind.EXPENSE;
     if (
-      typeof input.description !== 'string' ||
-      input.description.trim().length === 0
+      !input.description?.trim() &&
+      !(isExpense && input.expenseCategoryId)
     ) {
       throw new BadRequestException('description must not be blank');
     }
     if (
-      input.kind !== SharedCashMovementKind.EXPENSE &&
-      input.category !== undefined &&
-      input.category !== null
+      !isExpense &&
+      (input.category ?? input.expenseCategoryId ?? input.salaryStaffMemberId) !=
+        null
     ) {
       throw new BadRequestException(
         'category is only allowed for EXPENSE',
@@ -881,15 +894,7 @@ export class TradingDayService {
       closedByStaffMemberId: record.closedByStaffMemberId,
       closedByNameSnapshot: record.closedByNameSnapshot,
       closedAt: record.closedAt.toISOString(),
-      lines: record.lines.map((line) => ({
-        id: line.id,
-        dayClosingId: line.dayClosingId,
-        inventoryItemId: line.inventoryItemId,
-        itemNameSnapshot: line.itemNameSnapshot,
-        expectedQty: line.expectedQty,
-        actualQty: line.actualQty,
-        varianceQty: line.varianceQty,
-      })),
+      lines: differencesOnly(record.lines),
     };
   }
 
@@ -904,7 +909,10 @@ export class TradingDayService {
       kind: record.kind as SharedCashMovementKind,
       amountCents: cents(record.amountCents),
       description: record.description,
-      category: record.category,
+      category: record.expenseCategoryNameSnapshot ?? record.category,
+      expenseCategoryId: record.expenseCategoryId,
+      salaryStaffMemberId: record.salaryStaffMemberId,
+      salaryStaffName: record.salaryStaffNameSnapshot,
       recordedByStaffMemberId: record.recordedByStaffMemberId,
       recordedByNameSnapshot: record.recordedByNameSnapshot,
       recordedAt: record.recordedAt.toISOString(),

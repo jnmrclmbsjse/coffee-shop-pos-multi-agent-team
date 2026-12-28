@@ -83,6 +83,7 @@ const STAFF = [
   'GET /auth/session',
   'GET /catalog/categories',
   'GET /catalog/products',
+  'GET /expense-categories',
   'GET /inventory/counts/closing-sheet',
   'GET /inventory/counts/opening-sheet',
   'GET /inventory/counts/staff',
@@ -102,6 +103,7 @@ const STAFF = [
   'PATCH /orders/:clientGeneratedId',
   'PATCH /orders/:clientGeneratedId/lines/:lineId',
   'POST /inventory/counts',
+  'POST /inventory/counts/expected-amounts',
   'POST /inventory/movements',
   'POST /inventory/movements/:id/corrections',
   'POST /orders',
@@ -146,6 +148,18 @@ describe('Route access', () => {
     expect(staff.sort()).toEqual(STAFF);
   });
 
+  it('keeps salary from the drawer for administrators only', () => {
+    expect(
+      routes
+        .filter(({ route }) => route.includes('/drawer-salaries'))
+        .map(({ route, roles }) => [route, roles]),
+    ).toEqual([
+      ['GET /drawer-salaries', [Role.ADMIN]],
+      ['POST /drawer-salaries/:id/confirm', [Role.ADMIN]],
+      ['PUT /drawer-salaries/:id/answer', [Role.ADMIN]],
+    ]);
+  });
+
   it('keeps the history of deliveries for the owner', () => {
     const history = routes.find(
       ({ route }) => route === 'GET /inventory/movements/history',
@@ -161,6 +175,33 @@ describe('Route access', () => {
 
     expect(restock.map(({ route, roles }) => [route, [...roles].sort()])).toEqual([
       ['GET /inventory/restock', [Role.ADMIN, Role.STAFF].sort()],
+    ]);
+  });
+
+  it("keeps the gaps in cups and lids for the owner, and lets staff ask for one count's number", () => {
+    const rolesOf = (path: string) =>
+      routes
+        .filter(({ route }) => route.endsWith(path))
+        .map(({ route, roles }) => [route, roles]);
+
+    expect(rolesOf('/inventory/gaps')).toEqual([
+      ['GET /inventory/gaps', [Role.ADMIN]],
+    ]);
+    expect(rolesOf('/expected-amounts')).toEqual([
+      ['POST /inventory/counts/expected-amounts', [Role.ADMIN, Role.STAFF]],
+    ]);
+  });
+
+  it('keeps the recipes for administrators', () => {
+    expect(
+      routes
+        .filter(({ route }) => route.includes(' /recipes'))
+        .map(({ route, roles }) => [route, roles]),
+    ).toEqual([
+      ['GET /recipes/ingredients', [Role.ADMIN]],
+      ['GET /recipes/products', [Role.ADMIN]],
+      ['GET /recipes/products/:productId', [Role.ADMIN]],
+      ['POST /recipes/products/:productId', [Role.ADMIN]],
     ]);
   });
 
