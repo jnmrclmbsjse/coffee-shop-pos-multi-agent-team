@@ -2182,7 +2182,7 @@ test.describe('Order detail (story #93)', () => {
 // Read-only — the story's central criterion
 // ===========================================================================
 
-test.describe('Order History is read-only (story #93)', () => {
+test.describe('Order History writes nothing except a void (story #93, ADR 0019)', () => {
   test.beforeEach(async ({ page }, testInfo) => {
     if (testInfo.title.includes('non-admin staff user')) return;
     await signInAsAdmin(page);

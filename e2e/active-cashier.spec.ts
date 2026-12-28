@@ -663,7 +663,14 @@ test('AC13: a deactivated active cashier is dropped from the till and is no long
   await expect(indicatorName(page)).toHaveText(member.displayName);
 
   await updateMember(member.id, { isActive: false });
+  // The till shows no cashier until the server answers, so wait for the answer.
+  const answer = page.waitForResponse(
+    (response) =>
+      response.url().includes('/sales/active-cashier') &&
+      response.request().method() === 'GET',
+  );
   await page.reload();
+  expect((await answer).ok()).toBe(true);
 
   await expect(indicatorName(page)).toHaveText(NO_CASHIER_LABEL);
   expect(await serverActiveCashier(page)).toBeNull();
