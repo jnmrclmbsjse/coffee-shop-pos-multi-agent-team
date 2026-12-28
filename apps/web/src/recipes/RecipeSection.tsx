@@ -104,13 +104,17 @@ export function RecipeSection({
     find: () => HTMLElement | null | undefined;
   } | null>(null);
 
+  const newestLoad = useRef(0);
   const load = useCallback(async () => {
+    // Only the newest load counts. An older answer would undo what is typed.
+    const thisLoad = ++newestLoad.current;
     setFailed(false);
     try {
       const [recipe, items] = await Promise.all([
         getRecipe(productId),
         listRecipeIngredients().then(byId),
       ]);
+      if (thisLoad !== newestLoad.current) return;
       const saved = draftOf(recipe, items);
       setLoaded({ recipe, items, saved });
       setDraft(saved);
@@ -120,6 +124,7 @@ export function RecipeSection({
       setUnconfirmed(false);
       saveId.renew();
     } catch {
+      if (thisLoad !== newestLoad.current) return;
       setLoaded(null);
       setFailed(true);
     }
