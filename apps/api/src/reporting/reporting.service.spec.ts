@@ -1186,6 +1186,35 @@ describe('order history read model', () => {
     ).toBe('Completed');
   });
 
+  it('keeps the change of an older void unknown on the owner page', async () => {
+    const prisma = createPrisma();
+    prisma.$queryRaw.mockResolvedValueOnce([
+      {
+        ...baseOrder,
+        hasCorrection: true,
+        voidReason: 'Charged twice',
+        voidedAt: new Date('2026-07-20T07:00:00.000Z'),
+        tipReturnedCents: 1_000,
+        changeOwedCents: 3_000,
+        changeSettledAt: new Date('2026-07-20T07:00:00.000Z'),
+        changeReturnedCents: null,
+        lines: [],
+      },
+    ]);
+    const service = createReportingService(
+      prisma as unknown as PrismaService,
+    );
+    await expect(service.getOrderHistoryDetail(baseOrder.id)).resolves.toMatchObject({
+      status: 'Void',
+      cashBack: {
+        cashPaymentCents: 8_000,
+        cashTipCents: 1_000,
+        owedChangeCents: null,
+        totalCents: null,
+      },
+    });
+  });
+
   it('derives split, cash, online, and parked payment methods', () => {
     expect(deriveOrderHistoryPaymentMethod(true, true)).toBe('Split');
     expect(deriveOrderHistoryPaymentMethod(true, false)).toBe('Cash');
