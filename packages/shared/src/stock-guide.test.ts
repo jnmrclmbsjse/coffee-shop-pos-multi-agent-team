@@ -730,6 +730,23 @@ describe('target and restock', () => {
     });
   });
 
+  it('rounds up once, in the packs that are bought', () => {
+    const limited: SizedItem = {
+      ...milk,
+      fullSize: 750,
+      openOneMeasured: false,
+      packName: 'pack',
+      packSize: 500,
+      buyWhenStorageBelow: 2,
+    };
+    const onePack = { quantity: 9, storageQuarters: 4, storageByPack: true };
+
+    expect(need(limited, onePack, null).buy).toEqual({
+      quantity: 2,
+      unit: 'PACK',
+    });
+  });
+
   it('knows that storage is low before the sizes are complete', () => {
     const item = { ...bag, packSize: null, buyWhenStorageBelow: 2 };
 
@@ -1076,10 +1093,7 @@ describe('target and restock', () => {
           for (const one of cases) {
             const size = unit === 'PACK' ? one.pack : one.full;
             expect(isShort(one, quantity * size), story).toBe(false);
-            // Other packs can be one too many: the limit is rounded up first.
-            if (one.pack % one.full === 0) {
-              expect(isShort(one, (quantity - 1) * size), story).toBe(true);
-            }
+            expect(isShort(one, (quantity - 1) * size), story).toBe(true);
           }
         }
       } else if (answer.reason === null) {

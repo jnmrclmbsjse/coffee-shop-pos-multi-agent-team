@@ -268,6 +268,52 @@ describe('Restock', () => {
     );
   });
 
+  it('says pack when the pack has the same name as the item', async () => {
+    const cartons = {
+      ...straws,
+      unit: 'carton',
+      baseUnit: StockBaseUnit.ML,
+      fullSize: 1000,
+      packName: 'Carton',
+      packSize: 12_000,
+      countedByPack: true,
+      storageQuarters: 5,
+      buyReason: 'BELOW_TARGET' as const,
+    };
+    const task = (quantity: number) => ({
+      quantity,
+      unit: 'PACK' as const,
+      status: 'BELOW_PAR' as const,
+    });
+    show(
+      result([
+        { ...cartons, refill: task(1.25), buy: task(1) },
+        {
+          ...cartons,
+          inventoryItemId: 'bottles',
+          itemName: 'Water',
+          unit: 'bottle',
+          fullSize: 750,
+          packName: 'bottle',
+          packSize: 750,
+          refill: task(1),
+        },
+      ]),
+    );
+
+    const [pack, bottle] = rowsOf(await list(/^Refill/));
+    expect(pack!.slice(2)).toEqual([
+      'Take 1¼ packs of 12 cartons from storage. That is all of it. Also on the Buy list.',
+      'Counter 10 · Storage 1¼ packs of 12 cartons · Target 50',
+    ]);
+    // One pack is one bottle, so its name is clear.
+    expect(bottle!.slice(2)).toEqual([
+      'Take 1 bottle from storage',
+      'Counter 10 · Storage 1¼ bottles · Target 50',
+    ]);
+    expect(rowsOf(await list(/^Buy/))[0]![2]).toBe('Buy 1 pack of 12 cartons');
+  });
+
   it('goes to each list from the top', async () => {
     show(
       result([

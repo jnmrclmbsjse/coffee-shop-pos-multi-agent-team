@@ -640,19 +640,22 @@ function knownRestockNeed(
     ? refillAmount(sizes, inStorage, targetParts - counterParts)
     : null;
 
-  const shortage = storageShortage(item, counted);
+  // Not rounded here: only the amount to buy is, or it can be a pack too many.
   const today = guideSizes(item);
-  const shortageParts =
-    shortage && today
-      ? exact(shortage.quantity * today.storageUnitSize * PARTS_PER_BASE_UNIT)
+  const limitParts =
+    today && item.buyWhenStorageBelow !== null
+      ? exact(
+          item.buyWhenStorageBelow * today.storageUnitSize * PARTS_PER_BASE_UNIT,
+        )
       : 0;
   const missingParts = Math.max(
+    0,
     belowTarget ? targetParts - totalParts : 0,
-    shortageParts,
+    limitParts - storageParts,
   );
   const buy: StockAmount | null =
     missingParts === 0
-      ? shortage
+      ? null
       : item.packSize !== null
         ? {
             quantity: Math.ceil(

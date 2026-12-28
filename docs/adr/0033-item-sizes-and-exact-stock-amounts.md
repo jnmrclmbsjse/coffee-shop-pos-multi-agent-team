@@ -80,7 +80,8 @@ pack has no exact decimal, and a small error would return every night.
   list has its own amount and its own state. The state of the row is the worse of
   the two.
 - To buy, amounts are rounded up to whole packs when the pack size is known, else
-  to whole ones.
+  to whole ones. The larger shortage, of the target or of the owner's limit, is
+  rounded once, at the end.
 - A refill is only what the counter needs, in whole ones when the pack divides
   into them: one carton and not a case. It is never more than storage has.
 - The owner's low and urgent limits only rank an item that is already in a list.
