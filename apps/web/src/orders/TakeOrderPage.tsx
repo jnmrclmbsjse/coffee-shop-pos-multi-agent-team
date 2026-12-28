@@ -5,7 +5,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   OrderStatus,
   ServiceType,
@@ -50,6 +50,11 @@ import type { RemoveOrderOutcome } from './RemoveOrderDialog';
 import { ProductList } from './ProductList';
 import { Button, buttonClass } from '../ui/Button';
 import './take-order.css';
+
+/** Close Day sends staff here to take payment for one of its unpaid orders. */
+export interface TakeOrderNavigation {
+  resumeOrderId?: string;
+}
 
 type OrderWindow = 'charge' | 'completed' | 'void' | 'parked' | null;
 
@@ -97,6 +102,8 @@ const CHECK_ITEMS_MESSAGE =
 const CHECK_EDIT_MESSAGE =
   'This change may not be saved. Check it, then try again.';
 const NOT_ADDED_MESSAGE = 'The item was not added. Tap it again.';
+const NOT_PARKED_MESSAGE =
+  'That order is not parked any more. Check Order history: it may already be paid or removed.';
 const ORDER_REMOVED_MESSAGE = 'This order was removed. Start a new order.';
 
 /** The payment can be stored even when its reply never came. */
@@ -187,6 +194,9 @@ export function TakeOrderPage() {
   const [settlementError, setSettlementError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -254,6 +264,7 @@ export function TakeOrderPage() {
       setCategories(activeCategories);
       setProducts(nextProducts.filter((product) => product.active));
       setParkedOrders(nextParkedOrders);
+      setHasLoaded(true);
     } catch {
       setLoadError(true);
     } finally {
@@ -711,6 +722,19 @@ export function TakeOrderPage() {
       .then(setParkedOrders)
       .catch(() => undefined);
   };
+
+  const resumeOrderId = (location.state as TakeOrderNavigation | null)
+    ?.resumeOrderId;
+  useEffect(() => {
+    if (!hasLoaded || !resumeOrderId) return;
+    // Once: a reload or Back must not open the order again.
+    navigate(location.pathname, { replace: true });
+    const asked = parkedOrders.find(
+      ({ clientGeneratedId }) => clientGeneratedId === resumeOrderId,
+    );
+    if (asked) void resumeOrder(asked);
+    else setErrorMessage(NOT_PARKED_MESSAGE);
+  }, [hasLoaded, resumeOrderId]);
 
   /** Shows the stored order when the server refused a second payment. */
   const showIfAlreadyPaid = async (

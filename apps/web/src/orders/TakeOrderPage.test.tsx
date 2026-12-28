@@ -12,7 +12,7 @@ import {
   type Product,
 } from '@coffee-shop/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { TakeOrderPage } from './TakeOrderPage';
 import { OrderCaptureApiError } from './api';
 
@@ -1497,6 +1497,36 @@ describe('Take Order workspace', () => {
     });
   });
 
+  describe('sent here from Close Day to take payment', () => {
+    function arriveFor(resumeOrderId: string) {
+      view = render(
+        <MemoryRouter initialEntries={[{ pathname: '/pos/order', state: { resumeOrderId } }]}>
+          <TakeOrderPage />
+          <ShowState />
+        </MemoryRouter>,
+      );
+    }
+    const ShowState = () => <output data-testid="state">{JSON.stringify(useLocation().state)}</output>;
+
+    it('TakePayment_ForAParkedOrder_OpensItOnce', async () => {
+      mocks.listParkedOrders.mockResolvedValue([order()]);
+      mocks.getOrder.mockResolvedValue(order());
+      arriveFor(order().clientGeneratedId);
+      expect(await screen.findByRole('heading', { name: 'Order #12' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Charge ₱150.00' })).toBeEnabled();
+      expect(mocks.getOrder).toHaveBeenCalledOnce();
+      // A reload must not open it again.
+      expect(screen.getByTestId('state')).toHaveTextContent('null');
+    });
+
+    it('TakePayment_ForAnOrderPaidSince_SaysSo', async () => {
+      mocks.listParkedOrders.mockResolvedValue([]);
+      arriveFor(order().clientGeneratedId);
+      expect(await screen.findByText(/That order is not parked any more/)).toBeInTheDocument();
+      expect(mocks.getOrder).not.toHaveBeenCalled();
+    });
+  });
+
   describe('removing an unpaid order', () => {
     async function removeParked() {
       mocks.listParkedOrders.mockResolvedValueOnce([order()]);
@@ -1510,7 +1540,7 @@ describe('Take Order workspace', () => {
 
     it('Remove_FromTheParkedWindow_TakesTheOrderOffTheList', async () => {
       mocks.removeParkedOrder.mockResolvedValue(completedOrder());
-      mocks.listParkedOrders.mockResolvedValue([]);
+      mocks.listParkedOrders.mockRejectedValue(new TypeError('Failed to fetch'));
       await removeParked();
       expect(await screen.findByText('Order #12 removed.')).toBeInTheDocument();
       expect(screen.getByText('No parked orders.')).toBeInTheDocument();

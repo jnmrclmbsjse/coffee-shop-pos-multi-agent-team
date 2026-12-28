@@ -155,6 +155,14 @@ function renderClosePage(signedInStaffMemberId: string | null = null) {
   );
 }
 
+async function confirmClose(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    within(screen.getByRole('dialog')).getByRole('button', {
+      name: /^Close day/,
+    }),
+  );
+}
+
 describe('staff business-day pages', () => {
   const fetchMock = vi.fn<typeof fetch>();
 
@@ -930,6 +938,9 @@ describe('staff business-day pages', () => {
       actualCashCents: 63000,
       varianceReason: null,
       closedByStaffMemberId: activeStaff[0]!.id,
+      expectedCashCents: 63100,
+      businessDate: '2026-07-30',
+      reopeningId: null,
     });
   });
 
@@ -956,9 +967,7 @@ describe('staff business-day pages', () => {
     await user.click(screen.getByRole('button', { name: 'Close day' }));
     await user.click(screen.getByRole('button', { name: 'Close day anyway' }));
     expect(
-      await screen.findByText(
-        'The business day request could not be completed. Try again.',
-      ),
+      await screen.findByText(/It will not be closed twice/),
     ).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
@@ -1037,9 +1046,11 @@ describe('staff business-day pages', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Close day' }));
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await confirmClose(user);
     expect(
-      screen.getByRole('button', { name: 'Closing day…' }),
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Closing day…',
+      }),
     ).toHaveAttribute('aria-disabled', 'true');
     const closeCall = fetchMock.mock.calls.find(
       ([url, init]) =>
@@ -1052,6 +1063,9 @@ describe('staff business-day pages', () => {
       actualCashCents: 63100,
       varianceReason: 'Balanced',
       closedByStaffMemberId: activeStaff[1]!.id,
+      expectedCashCents: 63100,
+      businessDate: '2026-07-30',
+      reopeningId: null,
     });
   });
 
@@ -1156,19 +1170,20 @@ describe('staff business-day pages', () => {
     expect(within(row).queryByText('— not in count')).not.toBeInTheDocument();
   });
 
-  it('shows the confirmation and stored panel immediately after close', async () => {
-    const closing = latestClosing();
+  it('CloseDay_WhenItWorks_ShowsTheAnswerAndNotTheLatestClosing', async () => {
     fetchMock.mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname;
       if (path === '/trading-day/current/closing-summary') {
         return response(200, closingSummary());
       }
       if (path === '/inventory/counts/staff') return response(200, activeStaff);
-      if (path === '/trading-day/close' && init?.method === 'POST') {
-        return response(201, closing);
+      if (path === '/trading-day/close') {
+        const { clientGeneratedId: id } = JSON.parse(String(init?.body));
+        return response(201, latestClosing({ id, varianceReason: 'From the answer' }));
       }
+      // An older day was closed again, so the latest closing is another day.
       if (path === '/trading-day/latest-closing') {
-        return response(200, { closing });
+        return response(200, { closing: latestClosing({ businessDate: '2026-07-31' }) });
       }
       return response(500);
     });
@@ -1177,38 +1192,14 @@ describe('staff business-day pages', () => {
     renderClosePage(activeStaff[0]!.id);
     await user.type(await screen.findByLabelText('Actual cash counted *'), '631.00');
     await user.click(screen.getByRole('button', { name: 'Close day' }));
+    await confirmClose(user);
 
     expect(await screen.findByText('Business day closed.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Last closed day' })).toBeInTheDocument();
+    expect(screen.getByText('From the answer')).toBeInTheDocument();
+    expect(screen.getByText('30 Jul 2026')).toBeInTheDocument();
     expect(
-      await screen.findByRole('heading', { name: 'Last closed day' }),
-    ).toBeInTheDocument();
-  });
-
-  it('keeps the close confirmation visible when loading the stored closing fails', async () => {
-    fetchMock.mockImplementation(async (url, init) => {
-      const path = new URL(String(url)).pathname;
-      if (path === '/trading-day/current/closing-summary') {
-        return response(200, closingSummary());
-      }
-      if (path === '/inventory/counts/staff') return response(200, activeStaff);
-      if (path === '/trading-day/close' && init?.method === 'POST') {
-        return response(201, latestClosing());
-      }
-      if (path === '/trading-day/latest-closing') return response(500);
-      return response(500);
-    });
-    const user = userEvent.setup();
-
-    renderClosePage(activeStaff[0]!.id);
-    await user.type(await screen.findByLabelText('Actual cash counted *'), '631.00');
-    await user.click(screen.getByRole('button', { name: 'Close day' }));
-
-    expect(await screen.findByText('Business day closed.')).toBeInTheDocument();
-    expect(
-      await screen.findByText(
-        'The last closed day could not be loaded. Try again.',
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      fetchMock.mock.calls.filter(([url]) => String(url).includes('latest-closing')),
+    ).toHaveLength(0);
   });
 });

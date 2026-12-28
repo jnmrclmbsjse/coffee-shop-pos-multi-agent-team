@@ -1,0 +1,460 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { SignedInAs } from '../auth/session-test-utils';
+import { CloseBusinessDayPage } from './StaffTradingDayPages';
+
+type Body = Record<string, unknown>;
+type Answer = Response | Error | ((body: Body) => Response);
+
+const DAY = '2026-12-27';
+const staff = { id: '8ce77958-342f-4c1a-a8dd-bc3fcd71a96a', displayName: 'Ana' };
+const order = {
+  clientGeneratedId: 'order-3',
+  dayOrderNumber: 3,
+  customerName: null,
+  serviceType: 'DINE_IN',
+  totalCents: 15_000,
+  recordedAt: '2026-12-27T04:00:00.000Z',
+};
+const summary = (changes: Body = {}) => ({
+  isOpen: true,
+  businessDate: DAY,
+  openingFloatCents: 50_000,
+  cashSalesCents: 50_000,
+  onlineSalesCents: 0,
+  grossSalesCents: 50_000,
+  cashTipsCents: 0,
+  cashInCents: 0,
+  cashOutCents: 0,
+  cashExpensesCents: 0,
+  outstandingChangeCents: 0,
+  expectedCashCents: 100_000,
+  packaging: [],
+  hasClosingStockCount: true,
+  reopeningId: null,
+  ...changes,
+});
+const NO_DAY = summary({ isOpen: false, businessDate: null });
+const closing = (id: unknown, changes: Body = {}) => ({
+  id,
+  businessDate: DAY,
+  openingFloatCents: 50_000,
+  cashSalesCents: 50_000,
+  onlineSalesCents: 0,
+  cashTipsCents: 0,
+  cashInCents: 0,
+  cashOutCents: 0,
+  cashExpensesCents: 0,
+  outstandingChangeCents: 0,
+  expectedCashCents: 100_000,
+  actualCashCents: 100_000,
+  varianceCents: 0,
+  varianceReason: null,
+  closedByNameSnapshot: 'Ana',
+  closedAt: '2026-12-27T14:00:00.000Z',
+  lines: [],
+  ...changes,
+});
+const reply = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status });
+const saved = (body: Body) => reply(201, closing(body.clientGeneratedId));
+
+/** What each request gets, first to last. The last answer repeats. */
+let summaries: Array<unknown>;
+let parked: Array<unknown>;
+let closes: Answer[];
+let latest: unknown;
+const fetchMock = vi.fn<typeof fetch>();
+
+function next<Value>(answers: Value[]): Value {
+  return answers.length > 1 ? answers.shift()! : answers[0]!;
+}
+
+function answer(value: unknown): Response {
+  if (value instanceof Error) throw value;
+  return value instanceof Response ? value : reply(200, value);
+}
+
+const sentCloses = () =>
+  fetchMock.mock.calls
+    .filter(([url]) => String(url).endsWith('/trading-day/close'))
+    .map(([, init]) => JSON.parse(String(init?.body)) as Body);
+
+function Address() {
+  const location = useLocation();
+  return (
+    <output>{`${location.pathname} ${JSON.stringify(location.state)}`}</output>
+  );
+}
+
+function open() {
+  render(
+    <SignedInAs staffMemberId={staff.id}>
+      <MemoryRouter initialEntries={['/pos/close']}>
+        <Routes>
+          <Route path="/pos/close" element={<CloseBusinessDayPage />} />
+          <Route path="*" element={<Address />} />
+        </Routes>
+      </MemoryRouter>
+    </SignedInAs>,
+  );
+}
+
+const cash = () => screen.findByLabelText('Actual cash counted *');
+const closeButton = () => screen.getByRole('button', { name: 'Close day' });
+const confirm = async () =>
+  userEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', {
+      name: /^Close day/,
+    }),
+  );
+
+async function countAndClose(amount = '1000.00') {
+  await userEvent.type(await cash(), amount);
+  await userEvent.click(closeButton());
+  await confirm();
+}
+
+describe('closing rules', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+    summaries = [summary()];
+    parked = [[]];
+    closes = [saved];
+    latest = { closing: null };
+    fetchMock.mockImplementation(async (url, init) => {
+      const { pathname } = new URL(String(url));
+      switch (pathname) {
+        case '/trading-day/current/closing-summary':
+          return answer(next(summaries));
+        case '/orders/parked':
+          return answer(next(parked));
+        case '/inventory/counts/staff':
+          return reply(200, [staff]);
+        case '/trading-day/latest-closing':
+          return answer(latest);
+        case '/orders/order-3/remove':
+          return reply(201, { cashierNameSnapshot: 'Ana' });
+        case '/trading-day/close': {
+          const result = next(closes);
+          return typeof result === 'function'
+            ? result(JSON.parse(String(init?.body)) as Body)
+            : answer(result);
+        }
+        default:
+          return reply(500, {});
+      }
+    });
+  });
+
+  describe('unpaid orders', () => {
+    it('Unpaid_OnTheScreen_BlockClosingUntilTheLastOneIsRemoved', async () => {
+      summaries = [summary(), summary({ expectedCashCents: 90_000 })];
+      parked = [[order], []];
+      open();
+      const block = await screen.findByRole('region', {
+        name: 'Finish these orders first',
+      });
+      expect(block).toHaveTextContent('#3 · Walk-in');
+      expect(block).toHaveTextContent('Dine-in · ₱150.00 · Started 12:00 PM');
+      expect(closeButton()).toBeDisabled();
+
+      await userEvent.type(await cash(), '900.00');
+      await userEvent.click(
+        within(block).getByRole('button', { name: 'Remove order #3' }),
+      );
+      const dialog = screen.getByRole('dialog', { name: 'Remove order #3?' });
+      await userEvent.type(within(dialog).getByRole('textbox'), 'Left');
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Remove order' }),
+      );
+      expect(await screen.findByText('Order #3 removed.')).toBeInTheDocument();
+      expect(block).not.toBeInTheDocument();
+      // The figures were loaded again, and the count was kept.
+      expect(await screen.findByText('₱0.00 Balanced')).toBeInTheDocument();
+      await waitFor(() => expect(closeButton()).toBeEnabled());
+    });
+
+    it('TakePayment_ForAnUnpaidOrder_OpensItOnTakeOrder', async () => {
+      parked = [[order]];
+      open();
+      await userEvent.click(
+        await screen.findByRole('link', { name: 'Take payment for order #3' }),
+      );
+      expect(screen.getByRole('status')).toHaveTextContent(
+        '/pos/order {"resumeOrderId":"order-3"}',
+      );
+    });
+
+    it('Unpaid_ParkedOnAnotherTill_ShowsTheBlockAndKeepsTheCount', async () => {
+      parked = [[], new TypeError('offline')];
+      closes = [
+        reply(409, {
+          code: 'PARKED_ORDERS',
+          message: 'Pay or remove these unpaid orders.',
+          parkedOrders: [order],
+        }),
+      ];
+      open();
+      await countAndClose();
+      const heading = await screen.findByRole('heading', {
+        name: 'Finish these orders first',
+      });
+      await waitFor(() => expect(heading).toHaveFocus());
+      expect(closeButton()).toBeDisabled();
+      expect(await cash()).toHaveValue('1000.00');
+    });
+
+    it('Unpaid_WhenTheListFails_DoesNotBlock', async () => {
+      parked = [new TypeError('offline')];
+      open();
+      await cash();
+      expect(closeButton()).toBeEnabled();
+    });
+  });
+
+  describe('what is sent', () => {
+    it('Close_OfAReopenedDay_SendsTheDayAndFiguresOfTheScreen', async () => {
+      summaries = [summary({ expectedCashCents: -500, reopeningId: 'again' })];
+      open();
+      await countAndClose('0.00');
+      await screen.findByText('Business day closed.');
+      expect(sentCloses()).toEqual([
+        expect.objectContaining({
+          businessDate: DAY,
+          reopeningId: 'again',
+          expectedCashCents: -500,
+        }),
+      ]);
+    });
+
+    it('Close_WithoutAnExpectedFigure_LeavesItOut', async () => {
+      summaries = [summary({ expectedCashCents: null })];
+      open();
+      await countAndClose();
+      await screen.findByText('Business day closed.');
+      expect(sentCloses()[0]).not.toHaveProperty('expectedCashCents');
+    });
+  });
+
+  describe('asking first', () => {
+    it('Confirm_WhenEverythingBalances_SaysWhatClosingMeans', async () => {
+      open();
+      await userEvent.type(await cash(), '1000.00');
+      await userEvent.click(closeButton());
+      const dialog = screen.getByRole('dialog', {
+        name: 'Close Sunday, 27 December 2026?',
+      });
+      expect(dialog).toHaveTextContent(
+        'After you close, staff cannot change this day. Only an admin can reopen it.',
+      );
+      expect(dialog).not.toHaveTextContent('unfinished closing count');
+      expect(sentCloses()).toHaveLength(0);
+    });
+
+    it.each([
+      [DAY, true],
+      ['2026-12-26', false],
+    ])('Confirm_WithAnUnfinishedCountOf%s_Warns%s', async (date, warns) => {
+      window.localStorage.setItem(
+        'ucm.stock-count.close.v1',
+        JSON.stringify({
+          businessDate: date,
+          submittedBy: '',
+          shiftLead: '',
+          notes: '',
+          changedAt: '',
+          correctsStockCountId: null,
+          signedInStaffMemberId: null,
+          saveId: null,
+          values: { cup: '4' },
+          fillState: {},
+          itemNotes: {},
+          sentItemIds: [],
+        }),
+      );
+      open();
+      await userEvent.type(await cash(), '900.00');
+      await userEvent.click(closeButton());
+      const warning = within(screen.getByRole('dialog')).queryByText(
+        'You have an unfinished closing count on this device. Submit it first, or its numbers are not used.',
+      );
+      expect(warning !== null).toBe(warns);
+    });
+  });
+
+  describe('refusals', () => {
+    it('ExpectedCashChanged_ShowsTheNewFigureAndKeepsTheCount', async () => {
+      const message =
+        'Expected cash changed after you opened this screen. Check the new figure, then close again.';
+      summaries = [summary(), summary({ expectedCashCents: 137_500 })];
+      closes = [
+        reply(409, { code: 'EXPECTED_CASH_CHANGED', message, expectedCashCents: 137_500 }),
+        saved,
+      ];
+      open();
+      await userEvent.type(
+        await screen.findByLabelText('Discrepancy reason (optional)'),
+        'Counted twice',
+      );
+      await countAndClose();
+      const notice = await screen.findByText(message);
+      expect(
+        screen.getByRole('region', { name: 'Cash summary' }),
+      ).toContainElement(notice);
+      await waitFor(() => expect(notice).toHaveFocus());
+      expect(screen.getByText('▾ Short ₱375.00')).toBeInTheDocument();
+      expect(await cash()).toHaveValue('1000.00');
+      expect(screen.getByLabelText('Discrepancy reason (optional)')).toHaveValue(
+        'Counted twice',
+      );
+      expect(sentCloses()).toHaveLength(1);
+
+      await userEvent.click(closeButton());
+      await confirm();
+      await screen.findByText('Business day closed.');
+      expect(sentCloses()[1]).toHaveProperty('expectedCashCents', 137_500);
+    });
+
+    it('OtherDayOpen_LoadsThatDayAndEmptiesTheCount', async () => {
+      const message = 'The open day is now 28 Dec 2026. Open this page again before you close it.';
+      summaries = [summary(), summary({ businessDate: '2026-12-28', reopeningId: 'x' })];
+      closes = [
+        reply(409, { code: 'OTHER_DAY_OPEN', message, openBusinessDate: '2026-12-28' }),
+      ];
+      open();
+      await countAndClose();
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(await cash()).toHaveValue('');
+      expect(closeButton()).toBeEnabled();
+    });
+
+    it('Refusal_WhenTheNewFiguresDoNotLoad_KeepsClosingOff', async () => {
+      summaries = [summary(), new TypeError('offline'), summary()];
+      closes = [reply(409, { code: 'EXPECTED_CASH_CHANGED', message: 'Changed.' })];
+      open();
+      await countAndClose();
+      const again = await screen.findByRole('button', {
+        name: 'Load the figures again',
+      });
+      expect(closeButton()).toBeDisabled();
+      await waitFor(() => expect(again.parentElement).toHaveFocus());
+      await userEvent.click(again);
+      await waitFor(() => expect(closeButton()).toBeEnabled());
+      expect(again).not.toBeInTheDocument();
+    });
+  });
+
+  describe('another till', () => {
+    const OTHER_TILL =
+      'This day was already closed on another till. These are the figures it saved.';
+
+    it('Close_AnsweredWithAnotherId_SaysThatAnotherTillClosedIt', async () => {
+      closes = [reply(201, closing('not-mine', { varianceReason: 'Theirs' }))];
+      open();
+      await countAndClose();
+      expect(await screen.findByText(OTHER_TILL)).toBeInTheDocument();
+      expect(screen.getByText('Theirs')).toBeInTheDocument();
+    });
+
+    it('Close_WhenNoDayIsOpen_ShowsTheClosingOfTheOtherTill', async () => {
+      closes = [reply(409, { message: 'No business day is open' })];
+      latest = { closing: closing('not-mine') };
+      open();
+      await countAndClose();
+      expect(await screen.findByText(OTHER_TILL)).toBeInTheDocument();
+    });
+  });
+
+  describe('a close that gets no answer', () => {
+    const lost = new TypeError('Failed to fetch');
+
+    it('LostReply_WhenItWasSaved_ReadsTheClosingWithTheSameId', async () => {
+      summaries = [summary(), NO_DAY];
+      closes = [lost, saved];
+      open();
+      await countAndClose();
+      expect(await screen.findByText('Business day closed.')).toBeInTheDocument();
+      expect(sentCloses()).toHaveLength(2);
+      expect(sentCloses()[1]).toEqual(sentCloses()[0]);
+    });
+
+    it('LostReply_WhenAnotherDayOpenedSince_StillShowsTheClosing', async () => {
+      summaries = [summary(), summary({ businessDate: '2026-12-28' })];
+      closes = [lost, saved];
+      open();
+      await countAndClose();
+      expect(await screen.findByText('Business day closed.')).toBeInTheDocument();
+      expect(screen.getByText('27 Dec 2026')).toBeInTheDocument();
+    });
+
+    it('LostReply_WhenItWasNotSaved_WaitsForThePerson', async () => {
+      closes = [lost, saved];
+      open();
+      await countAndClose();
+      expect(
+        await screen.findByText(
+          'We could not confirm that the day was closed. Check the figures, then tap Close day again. It will not be closed twice.',
+        ),
+      ).toBeInTheDocument();
+      expect(sentCloses()).toHaveLength(1);
+      const leaving = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(leaving);
+      expect(leaving.defaultPrevented).toBe(true);
+
+      await userEvent.click(closeButton());
+      await confirm();
+      await screen.findByText('Business day closed.');
+      expect(sentCloses()[1]).toEqual(sentCloses()[0]);
+    });
+
+    it('LostReply_WhileOffline_OffersToCheckAgain', async () => {
+      summaries = [summary(), lost, NO_DAY];
+      closes = [lost, saved];
+      open();
+      await countAndClose();
+      const check = await screen.findByRole('button', { name: 'Check again' });
+      expect(closeButton()).toBeDisabled();
+      await userEvent.click(check);
+      expect(await screen.findByText('Business day closed.')).toBeInTheDocument();
+    });
+
+    it('LostReply_WhenAnotherTillClosedFirst_SaysSo', async () => {
+      summaries = [summary(), NO_DAY];
+      closes = [lost, reply(409, { message: 'No business day is open' })];
+      latest = { closing: closing('not-mine') };
+      open();
+      await countAndClose();
+      expect(
+        await screen.findByText(/already closed on another till/),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('LastClosedDay_AfterAReload_ShowsTheSizeOfEachCup', async () => {
+    summaries = [NO_DAY];
+    latest = {
+      closing: closing('a', {
+        lines: [
+          {
+            id: 'line',
+            inventoryItemId: 'cup',
+            itemNameSnapshot: 'Paper cup',
+            size: '16oz',
+            expectedQty: 4,
+            actualQty: 4,
+            varianceQty: 0,
+          },
+        ],
+      }),
+    };
+    open();
+    expect(
+      await screen.findByRole('rowheader', { name: 'Paper cup · 16oz' }),
+    ).toBeInTheDocument();
+  });
+});
