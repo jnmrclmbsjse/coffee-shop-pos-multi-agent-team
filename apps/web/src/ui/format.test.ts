@@ -3,6 +3,8 @@ import {
   formatDate,
   formatDateTime,
   formatDay,
+  formatFullDate,
+  formatMoment,
   formatMoney,
   formatPrice,
   formatTime,
@@ -25,6 +27,21 @@ describe('formats', () => {
     [120000, '₱1,200'],
   ])('FormatPrice_For%i_DropsEmptyCentavos', (cents, text) => {
     expect(formatPrice(cents)).toBe(text);
+  });
+
+  it.each([
+    ['2026-12-27', 'Sunday, 27 December 2026'],
+    ['2026-09-01', 'Tuesday, 1 September 2026'],
+    ['not a date', 'not a date'],
+  ])('FormatFullDate_For%s_NamesTheDay', (value, text) => {
+    expect(formatFullDate(value)).toBe(text);
+  });
+
+  it('FormatMoment_InASentence_SaysAt', () => {
+    expect(formatMoment('2026-12-28T04:10:00.000Z')).toBe(
+      '28 Dec 2026 at 12:10 PM',
+    );
+    expect(formatMoment('not a time')).toBe('not a time');
   });
 
   it.each([

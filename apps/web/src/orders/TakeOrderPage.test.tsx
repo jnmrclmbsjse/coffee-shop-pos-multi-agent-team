@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   removeOrderLine: vi.fn(),
   completeOrder: vi.fn(),
   voidOrder: vi.fn(),
+  removeParkedOrder: vi.fn(),
 }));
 
 vi.mock('../staff/StaffWorkspace', () => ({
@@ -79,6 +80,7 @@ vi.mock('./api', async () => {
     removeOrderLine: mocks.removeOrderLine,
     completeOrder: mocks.completeOrder,
     voidOrder: mocks.voidOrder,
+    removeParkedOrder: mocks.removeParkedOrder,
   };
 });
 
@@ -1492,6 +1494,45 @@ describe('Take Order workspace', () => {
       await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('removing an unpaid order', () => {
+    async function removeParked() {
+      mocks.listParkedOrders.mockResolvedValueOnce([order()]);
+      renderPage();
+      await userEvent.click(await screen.findByRole('button', { name: 'Parked (1)' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Remove order #12' }));
+      const dialog = screen.getByRole('dialog', { name: 'Remove order #12?' });
+      await userEvent.type(within(dialog).getByRole('textbox'), 'Customer left');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Remove order' }));
+    }
+
+    it('Remove_FromTheParkedWindow_TakesTheOrderOffTheList', async () => {
+      mocks.removeParkedOrder.mockResolvedValue(completedOrder());
+      mocks.listParkedOrders.mockResolvedValue([]);
+      await removeParked();
+      expect(await screen.findByText('Order #12 removed.')).toBeInTheDocument();
+      expect(screen.getByText('No parked orders.')).toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: 'Parked orders' })).toContainElement(
+        document.activeElement as HTMLElement,
+      );
+      expect(mocks.removeParkedOrder).toHaveBeenCalledWith(
+        order().clientGeneratedId,
+        expect.objectContaining({ deviceId: 'test-device', voidReason: 'Customer left' }),
+      );
+    });
+
+    it('Remove_WhenAnotherTillWasFirst_SaysWhyAndLoadsTheListAgain', async () => {
+      mocks.removeParkedOrder.mockRejectedValue(
+        new OrderCaptureApiError(409, ['This order is already paid, so it cannot be removed.']),
+      );
+      const other = { ...order(), id: 'other-id', dayOrderNumber: 14 };
+      mocks.listParkedOrders.mockResolvedValue([other]);
+      await removeParked();
+      expect(await screen.findByText(/already paid, so it cannot be removed/)).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Resume order #14' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Resume order #12' })).not.toBeInTheDocument();
     });
   });
 

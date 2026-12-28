@@ -5,8 +5,8 @@ import type {
   Order,
   OrderLineInput,
   OrderLineStepInput,
-  StaffOrderLedger,
   StaffOrderLedgerQuery,
+  StaffOrderLedgerWithVoids,
   UpdateOrderInput,
   UpdateOrderLineInput,
   VoidOrderInput,
@@ -32,6 +32,11 @@ export class OrderCaptureApiError extends Error {
   ) {
     super(messages[0] ?? 'The order change could not be saved.');
   }
+}
+
+/** The change may be stored: the server gave no clear answer. */
+export function gotNoAnswer(error: unknown): boolean {
+  return !(error instanceof OrderCaptureApiError) || error.status >= 500;
 }
 
 async function request<T>(path: string): Promise<T> {
@@ -114,7 +119,7 @@ export function listBusinessDays(): Promise<BusinessDayList> {
 export function getStaffOrderLedger(
   businessDayId: string,
   query: StaffOrderLedgerQuery,
-): Promise<StaffOrderLedger> {
+): Promise<StaffOrderLedgerWithVoids> {
   const params = new URLSearchParams();
   if (query.status) params.set('status', query.status);
   if (query.paymentMethod) {
@@ -229,6 +234,17 @@ export function voidOrder(
 ): Promise<Order> {
   return captureRequest<Order>(
     `/orders/${encodeURIComponent(clientGeneratedId)}/void`,
+    { method: 'POST', body: JSON.stringify(input) },
+  ).then(noteCashierOf);
+}
+
+/** For an order that nobody paid. It stays in the history. */
+export function removeParkedOrder(
+  clientGeneratedId: string,
+  input: VoidOrderInput,
+): Promise<Order> {
+  return captureRequest<Order>(
+    `/orders/${encodeURIComponent(clientGeneratedId)}/remove`,
     { method: 'POST', body: JSON.stringify(input) },
   ).then(noteCashierOf);
 }

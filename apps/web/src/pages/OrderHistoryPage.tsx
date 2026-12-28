@@ -12,13 +12,13 @@ import {
 } from 'react-router-dom';
 import {
   ServiceType,
-  type OrderHistoryList,
-  type OrderHistoryListItem,
+  type OrderHistoryListItemWithVoid,
   type OrderHistoryListQuery,
   type OrderHistoryListSort,
-  type OrderHistoryStatus,
+  type OrderHistoryListWithVoids,
   type SortDirection,
 } from '@coffee-shop/shared';
+import { VoidRecord } from '../orders/VoidRecord';
 import { getOrderHistory } from '../reporting/api';
 import { ReportingLoading, ReportingNotice } from '../reporting/components';
 import {
@@ -32,14 +32,29 @@ import {
   formatBusinessDate,
   formatMoney,
 } from '../reporting/format';
+import { REMOVED_LABEL } from './OrderStatusBadge';
 
 const PAGE_SIZES = [5, 10, 25, 50] as const;
 
-function StatusBadge({ status }: { status: OrderHistoryStatus }) {
+/** Nobody paid these, so they have no payment figures. */
+function isUnpaid(order: OrderHistoryListItemWithVoid): boolean {
+  return order.status === 'Parked' || order.removedUnpaid;
+}
+
+function OrderStatus({ order }: { order: OrderHistoryListItemWithVoid }) {
   return (
-    <span className={`order-status order-status-${status.toLowerCase()}`}>
-      {status}
-    </span>
+    <>
+      {order.removedUnpaid ? (
+        <span className="order-status">{REMOVED_LABEL}</span>
+      ) : (
+        <span
+          className={`order-status order-status-${order.status.toLowerCase()}`}
+        >
+          {order.status}
+        </span>
+      )}
+      <VoidRecord order={order} className="order-line-note" />
+    </>
   );
 }
 
@@ -61,8 +76,8 @@ function Money({
   );
 }
 
-function ChangeOwed({ order }: { order: OrderHistoryListItem }) {
-  if (order.status === 'Parked') {
+function ChangeOwed({ order }: { order: OrderHistoryListItemWithVoid }) {
+  if (isUnpaid(order)) {
     return <Unavailable label="Change owed not available" />;
   }
 
@@ -168,7 +183,7 @@ export function OrderHistoryPage() {
   }, [searchParams]);
   const query = parseOrderHistoryQuery(searchParams);
   const queryKey = searchParams.toString();
-  const [orders, setOrders] = useState<OrderHistoryList | null>(null);
+  const [orders, setOrders] = useState<OrderHistoryListWithVoids | null>(null);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
 
@@ -459,7 +474,7 @@ export function OrderHistoryPage() {
                             {order.customerName ?? 'Walk-in'}
                           </td>
                           <td>{formatServiceType(order.serviceType)}</td>
-                          <td><StatusBadge status={order.status} /></td>
+                          <td><OrderStatus order={order} /></td>
                           <td>
                             <TableCellUnavailable>
                               {unavailablePayment
@@ -473,7 +488,7 @@ export function OrderHistoryPage() {
                             <Money cents={order.totalCents} />
                           </td>
                           <td className="num">
-                            {order.status === 'Parked' ? (
+                            {isUnpaid(order) ? (
                               <Unavailable label="Tip not available" />
                             ) : (
                               <Money

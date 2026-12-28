@@ -1,9 +1,9 @@
 import type {
   DailyInventoryReport,
   ExpenseReport,
-  OrderHistoryDetail,
-  OrderHistoryList,
+  OrderHistoryDetailWithVoid,
   OrderHistoryListQuery,
+  OrderHistoryListWithVoids,
   ProductSales,
   ReportingDashboard,
   SalesRangeReport,
@@ -61,7 +61,7 @@ export function getDailyInventoryReport(
 
 export function getOrderHistory(
   query: OrderHistoryListQuery,
-): Promise<OrderHistoryList> {
+): Promise<OrderHistoryListWithVoids> {
   const params = new URLSearchParams();
   if (query.status) params.set('status', query.status);
   if (query.paymentMethod) {
@@ -82,7 +82,7 @@ export function getOrderHistory(
 
 export function getOrderHistoryDetail(
   id: string,
-): Promise<OrderHistoryDetail> {
+): Promise<OrderHistoryDetailWithVoid> {
   return request(`/reporting/order-history/${encodeURIComponent(id)}`);
 }
 

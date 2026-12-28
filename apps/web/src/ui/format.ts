@@ -36,7 +36,7 @@ function parts(date: Date, options: Intl.DateTimeFormatOptions) {
   }).formatToParts(date);
   return (type: Intl.DateTimeFormatPartTypes) =>
     (found.find((part) => part.type === type)?.value ?? '').replace(
-      'Sept',
+      /^Sept$/,
       'Sep',
     );
 }
@@ -57,6 +57,19 @@ export function formatDay(isoDate: string): string {
   return `${part('weekday')} ${part('day')} ${part('month')}`;
 }
 
+/** `Sunday, 27 December 2026`, to name a day that is not today. */
+export function formatFullDate(isoDate: string): string {
+  const date = calendarDate(isoDate);
+  if (!date) return isoDate;
+  const part = parts(date, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  return `${part('weekday')}, ${part('day')} ${part('month')} ${part('year')}`;
+}
+
 /** `7:10 PM` in shop time, where the day is already on the screen. */
 export function formatTime(timestamp: string): string {
   const date = new Date(timestamp);
@@ -71,4 +84,9 @@ export function formatDateTime(timestamp: string): string {
   if (Number.isNaN(date.getTime())) return timestamp;
   const part = parts(date, { day: 'numeric', month: 'short', year: 'numeric' });
   return `${part('day')} ${part('month')} ${part('year')}, ${formatTime(timestamp)}`;
+}
+
+/** `27 Dec 2026 at 7:10 PM` in shop time, inside a sentence. */
+export function formatMoment(timestamp: string): string {
+  return formatDateTime(timestamp).replace(', ', ' at ');
 }

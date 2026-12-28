@@ -13,9 +13,9 @@ import {
   type BusinessDayListItem,
   type OrderHistoryPaymentMethod,
   type OrderHistoryStatus,
-  type StaffOrderLedger,
-  type StaffOrderLedgerOrder,
+  type StaffOrderLedgerOrderWithVoid,
   type StaffOrderLedgerQuery,
+  type StaffOrderLedgerWithVoids,
 } from '@coffee-shop/shared';
 import {
   formatLinePreferences,
@@ -40,6 +40,7 @@ import {
   CHANGE_RETURNED_LABEL,
   VoidOrderDialog,
 } from './OrderSettlementDialogs';
+import { VoidRecord } from './VoidRecord';
 import '../staff/pos-page.css';
 import './staff-order-history.css';
 
@@ -106,7 +107,7 @@ function LinePreferences({
   preferences,
   note,
 }: {
-  preferences: StaffOrderLedgerOrder['lines'][number]['preferences'];
+  preferences: StaffOrderLedgerOrderWithVoid['lines'][number]['preferences'];
   note: string | null;
 }) {
   const label = formatLinePreferences(preferences, note);
@@ -144,16 +145,17 @@ function StaffPaymentFact({
   );
 }
 
-function changeLabel(order: StaffOrderLedgerOrder): string {
+function changeLabel(order: StaffOrderLedgerOrderWithVoid): string {
   if (order.status === 'Void') return CHANGE_RETURNED_LABEL;
   return order.changeSettled ? 'Change given' : 'Change still owed';
 }
 
-function PaymentBreakdown({ order }: { order: StaffOrderLedgerOrder }) {
+function PaymentBreakdown({ order }: { order: StaffOrderLedgerOrderWithVoid }) {
   const noteId = `staff-order-payment-note-${order.id}`;
   const contextId = `staff-order-payment-context-${order.id}`;
+  const isPaidVoid = order.status === 'Void' && !order.removedUnpaid;
   const describedBy =
-    order.status === 'Void' ? `${contextId} ${noteId}` : noteId;
+    isPaidVoid ? `${contextId} ${noteId}` : noteId;
 
   return (
     <div
@@ -192,7 +194,7 @@ function PaymentBreakdown({ order }: { order: StaffOrderLedgerOrder }) {
         className="staff-order-payment-facts"
         aria-describedby={describedBy}
       >
-        {order.status === 'Void' && (
+        {isPaidVoid && (
           <p className="staff-order-payment-context" id={contextId}>
             Original payment record
           </p>
@@ -227,10 +229,10 @@ export function StaffOrderCard({
   onSettleChange,
   onVoid,
 }: {
-  order: StaffOrderLedgerOrder;
+  order: StaffOrderLedgerOrderWithVoid;
   isSettling?: boolean;
-  onSettleChange?: (order: StaffOrderLedgerOrder) => void;
-  onVoid?: (order: StaffOrderLedgerOrder) => void;
+  onSettleChange?: (order: StaffOrderLedgerOrderWithVoid) => void;
+  onVoid?: (order: StaffOrderLedgerOrderWithVoid) => void;
 }) {
   const customerName = order.customerName ?? 'Walk-in';
   const showsCompletionFacts = order.status !== 'Parked';
@@ -245,7 +247,10 @@ export function StaffOrderCard({
               {' · '}
               {customerName}
             </h3>
-            <OrderStatusBadge status={order.status} />
+            <OrderStatusBadge
+              status={order.status}
+              removedUnpaid={order.removedUnpaid}
+            />
           </div>
           <dl className="staff-order-meta">
             <div>
@@ -331,10 +336,18 @@ export function StaffOrderCard({
           </div>
         )}
 
-        {order.status === 'Void' && order.voidReason && (
-          <p className="staff-order-void-reason">
-            <strong>Void reason:</strong> {order.voidReason}
-          </p>
+        {order.status === 'Void' && (order.voidedAt || order.voidReason) && (
+          <div className="staff-order-void-reason">
+            <VoidRecord order={order} />
+            {order.voidReason && (
+              <p>
+                <strong>
+                  {order.removedUnpaid ? 'Reason:' : 'Void reason:'}
+                </strong>{' '}
+                {order.voidReason}
+              </p>
+            )}
+          </div>
         )}
 
         {order.status === 'Completed' && onVoid && (
@@ -376,7 +389,7 @@ function LoadError({ retry }: { retry: () => void }) {
 export function StaffOrderHistoryPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [days, setDays] = useState<BusinessDayList | null>(null);
-  const [ledger, setLedger] = useState<StaffOrderLedger | null>(null);
+  const [ledger, setLedger] = useState<StaffOrderLedgerWithVoids | null>(null);
   const [loadedLedgerKey, setLoadedLedgerKey] = useState('');
   const [daysLoading, setDaysLoading] = useState(true);
   const [ledgerLoading, setLedgerLoading] = useState(false);
@@ -387,7 +400,7 @@ export function StaffOrderHistoryPage() {
   const [settlingOrderId, setSettlingOrderId] = useState<string | null>(null);
   const [settlementMessage, setSettlementMessage] = useState<string | null>(null);
   const [settlementError, setSettlementError] = useState<string | null>(null);
-  const [voidTarget, setVoidTarget] = useState<StaffOrderLedgerOrder | null>(
+  const [voidTarget, setVoidTarget] = useState<StaffOrderLedgerOrderWithVoid | null>(
     null,
   );
   const [isVoiding, setIsVoiding] = useState(false);
@@ -504,7 +517,7 @@ export function StaffOrderHistoryPage() {
     updateParams({ status: undefined, payment: undefined, search: undefined });
   }
 
-  async function confirmChangeHandover(order: StaffOrderLedgerOrder) {
+  async function confirmChangeHandover(order: StaffOrderLedgerOrderWithVoid) {
     if (settlingOrderId !== null) return;
     setSettlingOrderId(order.id);
     setSettlementMessage(null);
@@ -565,6 +578,8 @@ export function StaffOrderHistoryPage() {
                       ...candidate,
                       status: 'Void',
                       voidReason: correction.voidReason ?? reason,
+                      voidedAt: correction.recordedAt,
+                      voidedByName: correction.cashierNameSnapshot,
                       changeSettled: true,
                     }
                   : candidate,

@@ -3,8 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import type {
   LineDiscountKind,
-  OrderHistoryDetail,
-  OrderHistoryStatus,
+  OrderHistoryDetailWithVoid,
 } from '@coffee-shop/shared';
 import {
   getOrderHistoryDetail,
@@ -22,11 +21,18 @@ import { formatBusinessDate, formatMoney } from '../reporting/format';
 import { getDeviceId } from '../auth/device';
 import { OrderCaptureApiError, voidOrder } from '../orders/api';
 import { VoidOrderDialog } from '../orders/OrderSettlementDialogs';
+import { VoidRecord } from '../orders/VoidRecord';
+import { REMOVED_LABEL } from './OrderStatusBadge';
 
-function StatusBadge({ status }: { status: OrderHistoryStatus }) {
+function StatusBadge({ order }: { order: OrderHistoryDetailWithVoid }) {
+  if (order.removedUnpaid) {
+    return <span className="order-status">{REMOVED_LABEL}</span>;
+  }
   return (
-    <span className={`order-status order-status-${status.toLowerCase()}`}>
-      {status}
+    <span
+      className={`order-status order-status-${order.status.toLowerCase()}`}
+    >
+      {order.status}
     </span>
   );
 }
@@ -54,7 +60,7 @@ function discountLabel(kind: LineDiscountKind): string {
 export function OrderHistoryDetailPage() {
   const { id = '' } = useParams();
   const location = useLocation();
-  const [order, setOrder] = useState<OrderHistoryDetail | null>(null);
+  const [order, setOrder] = useState<OrderHistoryDetailWithVoid | null>(null);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
   const [voidDialogOpen, setVoidDialogOpen] = useState(false);
@@ -99,7 +105,7 @@ export function OrderHistoryDetailPage() {
   }, [id]);
 
   const backTo = `/order-history${location.search}`;
-  const isParked = order?.status === 'Parked';
+  const isUnpaid = order?.status === 'Parked' || order?.removedUnpaid;
 
   const closeVoidDialog = useCallback(() => {
     setVoidError(null);
@@ -125,6 +131,8 @@ export function OrderHistoryDetailPage() {
               ...current,
               status: 'Void',
               voidReason: correction.voidReason ?? reason,
+              voidedAt: correction.recordedAt,
+              voidedByName: correction.cashierNameSnapshot,
               changeSettledAt:
                 current.changeOwedCents > 0
                   ? (current.changeSettledAt ?? correction.recordedAt)
@@ -167,7 +175,7 @@ export function OrderHistoryDetailPage() {
               </p>
             </div>
             <div className="order-detail-head-actions">
-              <StatusBadge status={order.status} />
+              <StatusBadge order={order} />
               {order.status === 'Completed' && (
                 <button
                   type="button"
@@ -282,7 +290,7 @@ export function OrderHistoryDetailPage() {
                   <dd>
                     <MoneyValue
                       cents={order.cashPortionCents}
-                      unavailable={isParked}
+                      unavailable={isUnpaid}
                     />
                   </dd>
                 </div>
@@ -291,14 +299,14 @@ export function OrderHistoryDetailPage() {
                   <dd>
                     <MoneyValue
                       cents={order.onlinePortionCents}
-                      unavailable={isParked}
+                      unavailable={isUnpaid}
                     />
                   </dd>
                 </div>
                 <div className="is-group-start">
                   <dt>Tip</dt>
                   <dd>
-                    <MoneyValue cents={order.tipCents} unavailable={isParked} />
+                    <MoneyValue cents={order.tipCents} unavailable={isUnpaid} />
                   </dd>
                 </div>
                 <div>
@@ -306,7 +314,7 @@ export function OrderHistoryDetailPage() {
                   <dd>
                     <MoneyValue
                       cents={order.cashReceivedCents}
-                      unavailable={isParked}
+                      unavailable={isUnpaid}
                     />
                   </dd>
                 </div>
@@ -315,7 +323,7 @@ export function OrderHistoryDetailPage() {
                   <dd>
                     <MoneyValue
                       cents={order.changeOwedCents}
-                      unavailable={isParked}
+                      unavailable={isUnpaid}
                     />
                   </dd>
                 </div>
@@ -324,7 +332,7 @@ export function OrderHistoryDetailPage() {
                   <dd>
                     <DetailValue
                       unavailable={
-                        isParked ||
+                        isUnpaid ||
                         (!order.changeSettledAt &&
                           !(order.status === 'Void' && order.changeOwedCents > 0))
                       }
@@ -353,10 +361,13 @@ export function OrderHistoryDetailPage() {
                   Cash and online portions exclude tip and together equal Total.
                 </p>
               )}
-              {order.voidReason && (
+              {(order.voidedAt || order.voidReason) && (
                 <div className="order-void-reason">
-                  <h3>Void reason</h3>
-                  <p>{order.voidReason}</p>
+                  <h3>{order.removedUnpaid ? REMOVED_LABEL : 'Void reason'}</h3>
+                  <p>
+                    <VoidRecord order={order} />
+                  </p>
+                  {order.voidReason && <p>{order.voidReason}</p>}
                 </div>
               )}
             </section>

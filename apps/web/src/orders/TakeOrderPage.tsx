@@ -46,6 +46,7 @@ import { EditItemDialog } from './EditItemDialog';
 import { OrderPanel } from './OrderPanel';
 import { lineSummary } from './orderText';
 import { ParkedOrdersDialog } from './ParkedOrdersDialog';
+import type { RemoveOrderOutcome } from './RemoveOrderDialog';
 import { ProductList } from './ProductList';
 import { Button, buttonClass } from '../ui/Button';
 import './take-order.css';
@@ -703,6 +704,14 @@ export function TakeOrderPage() {
     }
   };
 
+  const finishRemoval = (removed: Order, outcome: RemoveOrderOutcome) => {
+    if (outcome !== 'unknown') removeFromParkedList(removed.id);
+    if (outcome === 'removed') clearMaybePaid(removed.clientGeneratedId);
+    void listParkedOrders()
+      .then(setParkedOrders)
+      .catch(() => undefined);
+  };
+
   /** Shows the stored order when the server refused a second payment. */
   const showIfAlreadyPaid = async (
     clientId: string,
@@ -971,6 +980,7 @@ export function TakeOrderPage() {
             setOpenWindow(null);
           }}
           onResume={(parkedOrder) => void resumeOrder(parkedOrder)}
+          onRemoveFinish={finishRemoval}
         />
       )}
 

@@ -15,7 +15,7 @@ import {
   LinePreference,
   ServiceType,
   cents,
-  type OrderHistoryDetail,
+  type OrderHistoryDetailWithVoid as OrderHistoryDetail,
 } from '@coffee-shop/shared';
 import { OrderHistoryPage } from './OrderHistoryPage';
 import { OrderHistoryDetailPage } from './OrderHistoryDetailPage';
@@ -117,6 +117,10 @@ const splitDetail: OrderHistoryDetail = {
   changeSettledAt: '2026-07-28T06:16:00.000Z',
   completedAt: '2026-07-28T06:15:00.000Z',
   voidReason: null,
+  voidedAt: null,
+  voidedByName: null,
+  removedUnpaid: false,
+  tipReturnedCents: null,
 };
 
 function renderList(path = '/order-history') {
@@ -401,6 +405,40 @@ describe('Order History pages', () => {
       selector: 'dt',
     }).at(-1);
     expect(completedTerm?.parentElement).toHaveTextContent('—');
+  });
+
+  it('History_WithARemovedOrder_ShowsWhoRemovedItAndNoPayment', async () => {
+    const removal = {
+      status: 'Void',
+      paymentMethod: null,
+      completedAt: null,
+      voidedAt: '2026-12-28T04:10:00.000Z',
+      voidedByName: null,
+      removedUnpaid: true,
+    } as const;
+    const told = 'Removed on 28 Dec 2026 at 12:10 PM. No cashier was selected.';
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        ...orderList,
+        items: [{ ...orderList.items[2], ...removal }],
+      }),
+    );
+    renderList();
+    const row = (await screen.findByText('Removed, not paid')).closest('tr')!;
+    expect(row).toHaveTextContent(told);
+    expect(within(row).getByLabelText('Tip not available')).toBeInTheDocument();
+    expect(within(row).queryByText('Void')).not.toBeInTheDocument();
+    cleanup();
+
+    renderDetail(
+      { ...splitDetail, ...removal, voidReason: 'Customer left' },
+      `/order-history/${voidId}`,
+    );
+    const heading = await screen.findByRole('heading', { name: 'Removed, not paid' });
+    expect(heading.parentElement).toHaveTextContent(told);
+    expect(heading.parentElement).toHaveTextContent('Customer left');
+    const summary = screen.getByRole('heading', { name: 'Payment summary' }).parentElement!;
+    expect(within(summary).getAllByText('—').length).toBeGreaterThanOrEqual(7);
   });
 
   it('does not list change on a voided order as outstanding', async () => {

@@ -9,8 +9,8 @@ import {
   TradingDayStatus,
   cents,
   type BusinessDayList,
-  type StaffOrderLedger,
-  type StaffOrderLedgerOrder,
+  type StaffOrderLedgerOrderWithVoid as StaffOrderLedgerOrder,
+  type StaffOrderLedgerWithVoids as StaffOrderLedger,
 } from '@coffee-shop/shared';
 import { StaffOrderHistoryPage } from './StaffOrderHistoryPage';
 
@@ -63,6 +63,11 @@ function order(
     changeOwedCents: cents(0),
     changeSettled: false,
     changeSettledAt: null,
+    voidedAt: null,
+    voidedByName: null,
+    removedUnpaid: false,
+    tipCents: cents(0),
+    tipReturnedCents: null,
     ...input,
   };
 }
@@ -320,6 +325,39 @@ describe('staff order history page', () => {
     expect(discountCard).toHaveTextContent('PWD discount');
     expect(discountCard).toHaveTextContent('Sweeter, Less ice, Extra hot');
     expect(discountCard).toHaveTextContent('Take-out');
+  });
+
+  it('Ledger_WithARemovedOrder_SaysThatNobodyPaidAndWhoRemovedIt', async () => {
+    fetchMock.mockImplementation(async (url) =>
+      new URL(String(url)).pathname === '/trading-day'
+        ? response(200, businessDays)
+        : response(
+            200,
+            ledger([
+              order({
+                id: 'removed',
+                dayOrderNumber: 3,
+                status: 'Void',
+                paymentMethod: null,
+                completedAt: null,
+                cashPortionCents: null,
+                cashReceivedCents: null,
+                expectedChangeCents: null,
+                voidReason: 'Customer left',
+                voidedAt: '2026-07-31T04:10:00.000Z',
+                voidedByName: 'Ana',
+                removedUnpaid: true,
+              }),
+            ]),
+          ),
+    );
+    renderPage();
+    const card = await screen.findByRole('article', { name: /Order #3/ });
+    expect(within(card).getByText('Removed, not paid')).toBeInTheDocument();
+    expect(within(card).queryByText('Void')).not.toBeInTheDocument();
+    expect(card).toHaveTextContent('Removed by Ana on 31 Jul 2026 at 12:10 PM');
+    expect(card).toHaveTextContent('Reason: Customer left');
+    expect(within(card).queryByText('Original payment record')).not.toBeInTheDocument();
   });
 
   it('shows independently nullable cash settlement facts without recomputing them', async () => {
