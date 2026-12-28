@@ -554,6 +554,7 @@ describe('TradingDayService', () => {
       packaging: packagingRows,
       hasClosingStockCount: true,
       closingCountCutOffAt: '2026-07-23T12:00:00.000Z',
+      countAgain: null,
     });
     expect(packaging.getForTradingDay).toHaveBeenCalledWith(day);
   });
@@ -579,6 +580,7 @@ describe('TradingDayService', () => {
       packaging: [],
       hasClosingStockCount: false,
       closingCountCutOffAt: null,
+      countAgain: null,
     });
     expect(packaging.getForTradingDay).not.toHaveBeenCalled();
   });

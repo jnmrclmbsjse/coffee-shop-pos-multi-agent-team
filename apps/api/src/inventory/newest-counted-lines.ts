@@ -45,6 +45,8 @@ export function newestCountedLines(
     businessDate: { upTo: Date } | { before: Date };
     since?: Date;
     cutOffBefore?: Date;
+    /** Leaves out the closing counts of this day, for a count that replaces them. */
+    notClosingOf?: Date;
     needs: keyof typeof NEEDED_ANSWERS;
   },
 ): Promise<NewestCountedLine[]> {
@@ -57,6 +59,9 @@ export function newestCountedLines(
     : Prisma.empty;
   const cutOffScope = scope.cutOffBefore
     ? Prisma.sql`AND stock_count.cut_off_at < ${utcTimestamp(scope.cutOffBefore)}`
+    : Prisma.empty;
+  const closingScope = scope.notClosingOf
+    ? Prisma.sql`AND NOT (stock_count.phase = 'CLOSE' AND stock_count.business_date = ${utcDate(scope.notClosingOf)})`
     : Prisma.empty;
 
   return client.$queryRaw<NewestCountedLine[]>(Prisma.sql`
@@ -84,6 +89,7 @@ export function newestCountedLines(
       AND ${dateScope}
       ${sinceScope}
       ${cutOffScope}
+      ${closingScope}
       ${NEEDED_ANSWERS[scope.needs]}
       AND NOT EXISTS (
         SELECT 1

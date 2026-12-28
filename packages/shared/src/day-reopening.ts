@@ -1,5 +1,6 @@
 import type {
   CloseBusinessDayInput,
+  CountAgain,
   CurrentOpenBusinessDay,
   DailyReconciliation,
   DashboardTradingDaySummary,
@@ -52,6 +53,8 @@ export type TradingDayClosingSummaryWithReopening = TradingDayClosingSummary & {
   reopeningId: string | null;
   /** Up to when the closing count of this day goes, or null without one. */
   closingCountCutOffAt: string | null;
+  /** As on the closing count sheet. Missing from a server older than the page. */
+  countAgain?: CountAgain | null;
 };
 
 export type CloseBusinessDayInputWithScreen = CloseBusinessDayInput & {

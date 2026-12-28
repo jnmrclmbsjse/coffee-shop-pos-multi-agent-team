@@ -1,8 +1,11 @@
+import { stockGap } from '@coffee-shop/shared';
 import type { CupsAlertDay, StockGapsReport } from '@coffee-shop/shared';
 
 /**
- * What the owner should see of one closed day, from its saved gaps. Null when
- * there is nothing. `comparedIds` are the cups and lids that the closing of this
+ * What the owner should see of one closed day, from its saved gaps. When a later
+ * record moved the expected number, the gap is the one with the new number: the
+ * missing cup of a forgotten sale is not missing any more. Null when there is
+ * nothing. `comparedIds` are the cups and lids that the closing of this
  * day compared. An item compared since then gets no line for this day. A shop
  * that compares none any more is not told that a day or an item has no count.
  *
@@ -17,7 +20,12 @@ export function cupsDay(
   const rowsOf = (wanted: 'open' | 'close') =>
     counts
       .find(({ phase }) => phase === wanted)
-      ?.rows.filter(({ inventoryItemId }) => comparedIds.has(inventoryItemId));
+      ?.rows.filter(({ inventoryItemId }) => comparedIds.has(inventoryItemId))
+      .map((row) =>
+        row.laterExpectedQty === null
+          ? row
+          : { ...row, gapQty: stockGap(row.countedQty, row.laterExpectedQty) },
+      );
   const opening = rowsOf('open') ?? [];
   const closingRows = rowsOf('close');
   const closing = closingRows ?? [];

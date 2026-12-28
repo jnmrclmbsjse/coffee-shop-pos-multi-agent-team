@@ -332,6 +332,10 @@ export class ExpectedAmountsDto implements ExpectedAmountsInput {
   @IsIn(['open', 'close'])
   phase!: 'open' | 'close';
 
+  @IsOptional()
+  @IsUUID()
+  reopeningId?: string;
+
   @IsArray()
   @ArrayMinSize(1, { message: 'at least one line is required' })
   @ArrayMaxSize(200)
@@ -363,6 +367,10 @@ export class SubmitStockCountDto implements SubmitStockCountInput {
   @IsOptional()
   @IsUUID()
   correctsStockCountId?: string | null;
+
+  @IsOptional()
+  @IsUUID()
+  reopeningId?: string;
 
   // Trimmed to null first, so a whitespace-only note is stored as absent rather
   // than as a blank note. Applies to both phases — opening and closing counts

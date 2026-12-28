@@ -42,8 +42,31 @@ type GapCount = Prisma.StockCountGetPayload<{ select: typeof gapCountSelect }>;
 
 const NOT_COUNTED = { counterQty: null, storageQty: null, totalQty: null };
 
-const toPhase = (phase: StockCountPhase) =>
+const toPhase = (phase: StockCountPhase): StockGapSeen['phase'] =>
   phase === StockCountPhase.OPEN ? 'open' : 'close';
+
+const seenOrder = [
+  { shownAt: 'asc' as const },
+  { inventoryItem: { name: 'asc' as const } },
+];
+const seenSelect = {
+  quantity: true,
+  storageQuarters: true,
+  expectedQuantity: true,
+  shownAt: true,
+  inventoryItem: { select: { id: true, name: true, size: true } },
+} satisfies Prisma.ShownCountAgainAmountSelect;
+
+const toSeenItem = (
+  row: Prisma.ShownCountAgainAmountGetPayload<{ select: typeof seenSelect }>,
+) => ({
+  inventoryItemId: row.inventoryItem.id,
+  itemName: row.inventoryItem.name,
+  size: row.inventoryItem.size,
+  firstQty: countedPieces(row),
+  expectedQty: row.expectedQuantity,
+  seenAt: row.shownAt.toISOString(),
+});
 
 /** Counted, expected, gap and reason of each cup and lid, for the owner. */
 @Injectable()
@@ -109,48 +132,52 @@ export class StockGapsService {
 
   /**
    * The numbers that staff saw for an opening or closing count that nobody
-   * saved. Without this, the owner would never know.
+   * saved, also when they began to count again. Without this, the owner would
+   * never know.
    */
   async getSeenWithoutCount({
     id,
     locationId,
     businessDate,
   }: PackagingReconciliationTradingDay): Promise<StockGapSeen[]> {
-    const [shown, saved] = await Promise.all([
+    const [shown, reopenings, saved] = await Promise.all([
       this.prisma.shownExpectedAmount.findMany({
         where: { tradingDayId: id },
-        orderBy: [{ shownAt: 'asc' }, { inventoryItem: { name: 'asc' } }],
+        orderBy: seenOrder,
+        select: { phase: true, ...seenSelect },
+      }),
+      this.prisma.dayReopening.findMany({
+        where: { tradingDayId: id, shownCountAgain: { some: {} } },
+        orderBy: { reopenedAt: 'asc' },
         select: {
-          phase: true,
-          quantity: true,
-          storageQuarters: true,
-          expectedQuantity: true,
-          shownAt: true,
-          inventoryItem: { select: { id: true, name: true, size: true } },
+          reopenedAt: true,
+          shownCountAgain: { orderBy: seenOrder, select: seenSelect },
         },
       }),
       this.prisma.stockCount.findMany({
         where: { locationId, businessDate },
-        distinct: ['phase'],
-        select: { phase: true },
+        select: { phase: true, cutOffAt: true },
       }),
     ]);
-    const savedPhases = new Set(saved.map(({ phase }) => phase));
-    return [StockCountPhase.OPEN, StockCountPhase.CLOSE].flatMap((phase) => {
-      const seen = shown.filter((row) => row.phase === phase);
-      if (seen.length === 0 || savedPhases.has(phase)) return [];
-      return {
-        phase: toPhase(phase),
-        items: seen.map((row) => ({
-          inventoryItemId: row.inventoryItem.id,
-          itemName: row.inventoryItem.name,
-          size: row.inventoryItem.size,
-          firstQty: countedPieces(row),
-          expectedQty: row.expectedQuantity,
-          seenAt: row.shownAt.toISOString(),
+    const isCounted = (phase: StockCountPhase, after?: Date) =>
+      saved.some(
+        (count) => count.phase === phase && (!after || count.cutOffAt > after),
+      );
+    return [
+      ...[StockCountPhase.OPEN, StockCountPhase.CLOSE].flatMap((phase) => {
+        const seen = shown.filter((row) => row.phase === phase);
+        return seen.length === 0 || isCounted(phase)
+          ? []
+          : [{ phase: toPhase(phase), items: seen.map(toSeenItem) }];
+      }),
+      ...reopenings
+        .filter(({ reopenedAt }) => !isCounted(StockCountPhase.CLOSE, reopenedAt))
+        .map(({ shownCountAgain }) => ({
+          phase: 'close' as const,
+          isCountAgain: true,
+          items: shownCountAgain.map(toSeenItem),
         })),
-      };
-    });
+    ];
   }
 
   private async toGapCount(
@@ -167,7 +194,7 @@ export class StockGapsService {
         where: { id: { in: comparedRows.map((row) => row.inventoryItemId) } },
         select: { id: true, size: true, unit: true, createdAt: true },
       }),
-      firstShown(this.prisma, day.id, count.phase),
+      firstShown(this.prisma, day, count),
     ]);
     const itemById = new Map(items.map((item) => [item.id, item]));
     const lines = new Map(

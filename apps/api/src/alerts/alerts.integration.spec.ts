@@ -441,6 +441,26 @@ describeWithDatabase('Owner alerts against Postgres', () => {
       ).toBe(-4);
     });
 
+    it('does not call a cup missing after its forgotten sale was entered', async () => {
+      const { id } = await closeWithCup('2031-03-13');
+      await count(StockCountPhase.OPEN, '01:00', 20);
+      await count(StockCountPhase.CLOSE, '12:00', 19, 30);
+      await expect(ofCup()).resolves.toEqual([['2031-03-13', 'close', -1]]);
+
+      // What the closing after the sale saves.
+      await prisma.dayClosingLine.updateMany({
+        where: { dayClosingId: id },
+        data: { expectedQty: 29, actualQty: 29, varianceQty: 0 },
+      });
+      await expect(ofCup()).resolves.toEqual([]);
+      const report = await app.get(StockGapsService).getForDate('2031-03-13');
+      expect(
+        report.counts
+          .find(({ phase }) => phase === 'close')
+          ?.rows.find((row) => row.inventoryItemId === cupId),
+      ).toMatchObject({ gapQty: -1, laterExpectedQty: 29 });
+    });
+
     it('says when a closed day has no count of cups', async () => {
       await closeWithCup('2031-03-13');
 

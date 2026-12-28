@@ -62,6 +62,21 @@ describe('the cups and lids of one day', () => {
     });
   });
 
+  it('goes by the expected number of now when a later record moved it', () => {
+    const items = cupsDay(
+      report(
+        count(
+          'close',
+          row('Cup', { countedQty: 97, expectedQty: 98, gapQty: -1, laterExpectedQty: 97 }),
+          row('Lid', { countedQty: 98, expectedQty: 98, gapQty: 0, laterExpectedQty: 97 }),
+        ),
+      ),
+      COMPARED,
+      true,
+    )?.items;
+    expect(items).toMatchObject([{ itemName: 'Lid', gapQty: 1 }]);
+  });
+
   it('has nothing to say about a day without a gap', () => {
     expect(
       cupsDay(

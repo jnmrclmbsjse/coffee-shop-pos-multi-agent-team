@@ -845,6 +845,19 @@ export interface CountSheet {
   // starting point. Null when none exists, and always null on the closing
   // sheet.
   lastClosingCount: SubmittedStockCount | null;
+  /** Missing from a server older than the page. Always null on the opening sheet. */
+  countAgain?: CountAgain | null;
+}
+
+/**
+ * Set when the open day was opened again after its last closing count. A new
+ * count then says what is there now. A correction says what was there then.
+ */
+export interface CountAgain {
+  /** The new count sends it back. */
+  reopeningId: string;
+  /** A later day was opened already, so a new count is refused. */
+  laterBusinessDate: string | null;
 }
 
 export interface SubmitStockCountLineInput {
@@ -871,6 +884,8 @@ export interface SubmitStockCountLineInput {
 export interface ExpectedAmountsInput {
   businessDate?: string;
   phase: StockCountPhase;
+  // Set while staff count again, as in SubmitStockCountInput.
+  reopeningId?: string;
   lines: {
     inventoryItemId: string;
     quantity: number;
@@ -898,6 +913,9 @@ export interface SubmitStockCountInput {
   // Set by "Record another count": the count on screen that this one corrects.
   // Absent for a first count.
   correctsStockCountId?: string | null;
+  // Set by "Count again": the reopening on the count sheet. When someone saved a
+  // newer closing count since, nothing is saved: 409 NEWER_COUNT_SAVED.
+  reopeningId?: string;
   lines: SubmitStockCountLineInput[];
 }
 
@@ -1100,6 +1118,8 @@ export interface StockGapCount {
 /** Expected numbers that staff saw for a count that nobody saved. */
 export interface StockGapSeen {
   phase: StockCountPhase;
+  // Staff began to count again on a day that was opened again.
+  isCountAgain?: boolean;
   // The first one seen comes first.
   items: {
     inventoryItemId: string;
