@@ -65,8 +65,9 @@ For a closed day:
 - It is never below zero. What is missing is given as `shortfallCents`. Bulk add,
   the Activity list and the deposit window all say so. After the deposit is saved,
   the page says for each such day which withdrawal is still to do, until the owner
-  presses Done. After a lost answer it says so for the days that have left the
-  list. A reload of the page forgets this. It never records one by itself.
+  presses Done. After a lost answer, in Bulk add or in the deposit window, it says
+  so for the days that have left the list. A reload of the page forgets this. It
+  never records one by itself.
 - `JournalSuggestionKind.ONLINE_SALES` is the third rule. It has no rate, so no
   history of rates: it applies to every closed day without a deposit.
 - It is calculated on every read and never stored, as in ADR 0018. A saved deposit
@@ -87,7 +88,8 @@ For a closed day:
 - Ticks and amounts belong to one ledger. The page can still hold the days of the
   last ledger while new ones load. They count as not loaded, in the whole Journal.
 - After a save without an answer, the page says that it could not confirm it, and
-  loads the list again. A saved day is no longer in the list.
+  loads the list again. A saved day is no longer in the list. The window for one
+  new deposit does the same.
 
 ## Release order
 

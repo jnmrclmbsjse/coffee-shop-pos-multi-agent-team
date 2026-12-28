@@ -90,6 +90,9 @@ const EMPTY_LEDGER_DRAFT: LedgerDraft = {
   startingBalance: '',
 };
 
+const UNCONFIRMED_DEPOSIT =
+  'We could not confirm that this deposit was saved. Check the list before you save again.';
+
 function apiMessage(error: unknown, fallback: string): string {
   return error instanceof JournalApiError
     ? error.messages.join(' ')
@@ -157,7 +160,8 @@ export function JournalPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
-  const [refreshFailed, setRefreshFailed] = useState(false);
+  /** The title of the message, or empty when the page is up to date. */
+  const [refreshFailed, setRefreshFailed] = useState('');
   const [ledgerDraft, setLedgerDraft] = useState<LedgerDraft | null>(null);
   const [ledgerErrors, setLedgerErrors] = useState<LedgerErrors>({});
   const [entryDraft, setEntryDraft] = useState<EntryDraft | null>(null);
@@ -284,6 +288,8 @@ export function JournalPage() {
 
   function returnFocus() {
     requestAnimationFrame(() => {
+      // The reminder waited for the window to close, and now has the focus.
+      if (document.activeElement?.closest('.gcash-todo')) return;
       if (previousFocusRef.current?.isConnected) {
         previousFocusRef.current.focus();
       } else {
@@ -366,6 +372,7 @@ export function JournalPage() {
     if (!entryDraft) return;
     setEntryErrors((current) => ({ ...current, date: undefined }));
     setConflict('');
+    setModalError('');
     if (entryDraft.kind !== 'deposit' || entryDraft.amountSource === 'manual') {
       setEntryDraft({ ...entryDraft, date });
       return;
@@ -455,9 +462,11 @@ export function JournalPage() {
   }
 
   /** Runs after a save, so a failure here never says that the save failed. */
-  async function refreshSelectedLedger() {
+  async function refreshSelectedLedger(
+    failedTitle = 'Saved, but this page could not be loaded again',
+  ) {
     if (!selectedLedgerId) return;
-    setRefreshFailed(false);
+    setRefreshFailed('');
     try {
       const [nextLedgers, nextDetail] = await Promise.all([
         listJournalLedgers(),
@@ -466,7 +475,7 @@ export function JournalPage() {
       setLedgers(nextLedgers);
       setDetail(nextDetail);
     } catch {
-      setRefreshFailed(true);
+      setRefreshFailed(failedTitle);
     }
     // Recorded-ness has changed, so which days are still missing has too.
     refreshMissingDays();
@@ -678,6 +687,14 @@ export function JournalPage() {
         setEntryErrors({
           date: 'Choose a closed business day on or after the ledger start date.',
         });
+      } else if (
+        entryDraft.kind === 'deposit' &&
+        !entryDraft.id &&
+        !(error instanceof JournalApiError && error.status < 500)
+      ) {
+        setModalError(UNCONFIRMED_DEPOSIT);
+        if (depositSuggestion) todo.addUnconfirmed([depositSuggestion]);
+        void refreshSelectedLedger('This page could not be loaded again');
       } else {
         setModalError(
           apiMessage(
@@ -703,7 +720,9 @@ export function JournalPage() {
       }
       const label = deleteTarget.kind === 'deposit' ? 'Deposit' : 'Withdrawal';
       setDeleteTarget(null);
-      await refreshSelectedLedger();
+      await refreshSelectedLedger(
+        'Done, but this page could not be loaded again',
+      );
       setNotice(`${label} was deleted.`);
       returnFocus();
     } catch (error) {
@@ -769,20 +788,20 @@ export function JournalPage() {
       )}
       <WithdrawalsToDo
         todo={todo}
+        isWindowOpen={Boolean(
+          ledgerDraft || entryDraft || deleteTarget || settingsOpen,
+        )}
         onDone={() =>
           workspaceHeadingRef.current?.focus({ preventScroll: true })
         }
       />
       {refreshFailed && (
-        <Notice
-          tone="danger"
-          title="Saved, but this page could not be loaded again"
-        >
+        <Notice tone="danger" title={refreshFailed}>
           <p>The balance and activity below may be out of date.</p>
           <button
             className="catalog-button small"
             type="button"
-            onClick={() => void refreshSelectedLedger()}
+            onClick={() => void refreshSelectedLedger(refreshFailed)}
           >
             Try again
           </button>
@@ -836,7 +855,7 @@ export function JournalPage() {
                   key={ledger.id}
                   onClick={() => {
                     setNotice('');
-                    setRefreshFailed(false);
+                    setRefreshFailed('');
                     setSelectedLedgerId(ledger.id);
                   }}
                 >
@@ -1293,7 +1312,7 @@ export function JournalPage() {
             </header>
             <form noValidate onSubmit={saveEntry}>
               {conflict && <Notice tone="danger" title="Deposit not saved"><p>{conflict}</p></Notice>}
-              {modalError && <Notice tone="danger" title={`${entryDraft.kind === 'deposit' ? 'Deposit' : 'Withdrawal'} not saved`}><p>{modalError}</p></Notice>}
+              {modalError && <Notice tone="danger" title={modalError === UNCONFIRMED_DEPOSIT ? 'Deposit not confirmed' : `${entryDraft.kind === 'deposit' ? 'Deposit' : 'Withdrawal'} not saved`}><p>{modalError}</p></Notice>}
               <div className="inventory-modal-grid">
                 <div className="catalog-field">
                   <label htmlFor="journal-entry-date">{entryDraft.kind === 'deposit' ? 'Business day' : 'Withdrawal date'} <span aria-hidden="true">*</span></label>

@@ -712,6 +712,32 @@ describe('JournalPage', () => {
       expect(screen.getByText(ONE)).not.toHaveFocus();
     });
 
+    it.each([
+      ['no answer', new TypeError('Failed to fetch')],
+      ['a gateway error', new JournalApiError(502, ['Bad gateway'])],
+    ])('does not say that a deposit failed after %s, and reminds when its window is closed', async (_name, error) => {
+      api.createDeposit.mockRejectedValue(error);
+      await open([LATER]);
+      await screen.findByText('Outstanding day');
+      api.listMissingDays.mockResolvedValue([]);
+      await recordDeposit();
+      const dialog = screen.getByRole('dialog', { name: 'Record deposit' });
+      expect(
+        await within(dialog).findByText(
+          'We could not confirm that this deposit was saved. Check the list before you save again.',
+        ),
+      ).toBeVisible();
+      expect(dialog).not.toHaveTextContent(/not saved$|could not be saved/i);
+      expect(within(dialog).getByText('Deposit not confirmed')).toBeVisible();
+
+      const reminder = await screen.findByText(ONE);
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(reminder).toHaveFocus());
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(reminder).toHaveFocus();
+    });
+
     it('says that a deposit was saved when the page cannot be loaded again', async () => {
       api.createDeposit.mockResolvedValue(zeroDeposit);
       await open([LATER]);
@@ -723,6 +749,9 @@ describe('JournalPage', () => {
       ).toBeVisible();
       expect(screen.getByText(ONE)).toBeVisible();
       expect(await screen.findByText(/may be out of date/)).toBeVisible();
+      expect(
+        screen.getByText('Saved, but this page could not be loaded again'),
+      ).toBeVisible();
       await user.click(screen.getByRole('button', { name: 'Try again' }));
       await waitFor(() =>
         expect(screen.queryByText(/may be out of date/)).toBeNull(),
@@ -771,6 +800,25 @@ describe('JournalPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('No activity yet')).toBeVisible();
     expect(screen.queryByText(/could not be loaded/)).toBeNull();
+  });
+
+  it('says that a delete was done when the page cannot be loaded again', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: 'Rent' });
+    api.deleteDeposit.mockResolvedValue(undefined);
+    api.getLedger.mockRejectedValue(new TypeError('Failed to fetch'));
+    await userEvent.click(
+      screen.getByRole('button', { name: /^Delete deposit/ }),
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Delete deposit' }),
+    );
+    const title = 'Done, but this page could not be loaded again';
+    expect(await screen.findByText(title)).toBeVisible();
+    expect(screen.getByText('Deposit was deleted.')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(api.getLedger).toHaveBeenCalledTimes(3));
+    expect(await screen.findByText(title)).toBeVisible();
   });
 
   it('shows the empty bulk list when every eligible day is recorded', async () => {

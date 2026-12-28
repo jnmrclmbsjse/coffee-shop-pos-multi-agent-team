@@ -68,9 +68,12 @@ export function useWithdrawalsToDo(
 
 export function WithdrawalsToDo({
   todo,
+  isWindowOpen,
   onDone,
 }: {
   todo: ReturnType<typeof useWithdrawalsToDo>;
+  /** The reminder takes the focus only after the window is closed. */
+  isWindowOpen: boolean;
   onDone: () => void;
 }) {
   const textRef = useRef<HTMLParagraphElement>(null);
@@ -80,10 +83,10 @@ export function WithdrawalsToDo({
 
   // It is at the top, and Save at the end of a long page.
   useEffect(() => {
-    if (!text || !takeNew.current()) return;
+    if (!text || isWindowOpen || !takeNew.current()) return;
     textRef.current?.focus({ preventScroll: true });
     textRef.current?.scrollIntoView?.({ block: 'center' });
-  }, [text]);
+  }, [text, isWindowOpen]);
 
   if (!text) return null;
   return (
