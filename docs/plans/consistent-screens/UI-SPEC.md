@@ -256,6 +256,7 @@ One page for staff. The owner sees the same parts, without Refill, on the Buy li
 | Last item of an odd number | In Cannot tell yet it has the whole row. |
 | Links at the top | Only at 760px and below, one for every part. Above that, Refill and Buy are at the top already, and one link alone says nothing. A link moves the focus to the heading, clear of the header. |
 | States | Loading, failed, no count yet, nothing to refill and nothing to buy keep their words. |
+| Left open | It reads the list again when the person comes back after a minute or more. When that fails, the list stays, with "The list could not be loaded again, so it may be out of date." and "Try again". |
 
 ## Deliveries & wastage
 
@@ -276,6 +277,8 @@ The staff screen and the owner page share the layout, the fields and the list of
 | Messages | After a save, an error or "Not saved", the message scrolls into view, for staff and the owner. |
 | Entry | Item, type, "Added 200 pieces" or "Removed 200 pieces" with the reason, then the person and the time. An old entry stands in the one that replaced it, marked "Old entry, not used". When the item is not in the list and the entry has no unit: "Added 200 (unit not known)". |
 | Text size and targets | On a phone, fields have text of 16px or more. Every target is 44px or more. |
+| Left open | The day and its entries are read again when the person comes back after a minute or more, for staff and the owner. Never while something is typed, saved or fixed. When it fails, the list stays with the same words and "Try again" as on Restock. For staff, that button is off while the form is in use. |
+| No open day | "Check again" reads the day at once, and "Checked at 9:00 AM." is the time of the last good read, also of the one on return. When a day is open, the form comes with the focus on the day. |
 | States | Loading, failed, no open day, no entries, saving, not saved, saved, a likely repeat and a day that closed keep their words. |
 
 ### Rules that differ, and stay as they are

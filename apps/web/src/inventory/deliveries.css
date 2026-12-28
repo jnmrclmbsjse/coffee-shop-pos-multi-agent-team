@@ -20,10 +20,6 @@
   outline: none;
 }
 
-.deliveries-page .ui-notice .ui-button {
-  margin-top: var(--space-2);
-}
-
 .deliveries-page > .catalog-page-head {
   margin-bottom: var(--space-3);
 }
@@ -89,6 +85,10 @@
 .deliveries-page :is(.delivery-no-day, .delivery-not-saved) p {
   margin: var(--space-1) 0 0;
   color: var(--ink-soft);
+}
+
+.delivery-no-day .ui-button {
+  margin-top: var(--space-3);
 }
 
 /* Form */

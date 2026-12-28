@@ -313,7 +313,7 @@ async function showLongRestock(page: Page): Promise<void> {
     row('Half counted item', index, { reason: 'HALF_COUNTED', storageQuarters: null }),
   ]).flat();
   await page.route(
-    (url) => url.pathname === '/inventory/restock',
+    (url) => ['/inventory/restock', '/inventory/buy-list'].includes(url.pathname),
     async (route) => {
       const response = await route.fetch();
       const today = (await response.json()) as object;
@@ -358,6 +358,55 @@ test('RestockLink_WhenTapped_ShowsItsHeading', async ({ page }) => {
     }
   }
 });
+
+for (const [who, path, signIn] of [
+  ['staff', '/pos/movements', signInAsStaff],
+  ['staff', '/pos/restock', signInAsStaff],
+  ['the owner', '/deliveries', signInAsOwner],
+  ['the owner', '/buy-list', signInAsOwner],
+] as const) {
+  test(`OldList_AtEachWidth_KeepsAGapBeforeTryAgain on ${path} for ${who}`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await signIn(page);
+    await showLongRestock(page);
+    await page.goto(path);
+    await expect(
+      path.endsWith('s') ? form(page) : page.getByText('Buy item 0').first(),
+    ).toBeVisible();
+    await page.route(/\/inventory\//, (route) => route.abort());
+    await page.clock.fastForward(61_000);
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange')),
+    );
+    const notice = page
+      .getByRole('alert')
+      .filter({ hasText: 'could not be loaded again' });
+    const button = notice.getByRole('button', { name: 'Try again' });
+    for (const size of [DESKTOP, IPAD, IPAD_UPRIGHT, PHONE]) {
+      const label = `${path} at ${size.width}`;
+      await page.setViewportSize(size);
+      await expect(button).toBeVisible();
+      // Both in one go, because the page can still be moving to the new width.
+      const [words, box] = await button.evaluate((element) =>
+        [element.previousElementSibling!, element].map((part) => {
+          const { x, y, width, height } = part.getBoundingClientRect();
+          return { x, y, width, height };
+        }),
+      ) as [DOMRect, DOMRect];
+      const isBelow = box.y >= words.y + words.height;
+      expect(
+        isBelow
+          ? box.y - words.y - words.height
+          : box.x - words.x - words.width,
+        label,
+      ).toBeGreaterThanOrEqual(8);
+      if (isBelow) expect(Math.round(box.x), label).toBe(Math.round(words.x));
+      await expectNoSidewaysScroll(page, label);
+    }
+  });
+}
 
 test('Restock_AtEachWidth_UsesTheRoom', async ({ page }) => {
   // The page slides in when it opens, so its places would still move.

@@ -1357,7 +1357,7 @@ test.describe('no open business day (#108)', () => {
       '/pos/movements',
     ]) {
       await gotoScreen(page, path);
-      await expect(page.locator('.staff-inventory-blocking p')).toHaveText(
+      await expect(page.locator('.staff-inventory-blocking p').first()).toHaveText(
         'No business day is open.',
       );
       // No sheet, no movement form, no submit action anywhere on the screen.

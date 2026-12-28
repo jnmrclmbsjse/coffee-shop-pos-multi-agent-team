@@ -864,15 +864,19 @@ describe.each([
 
   it('counts the pack words in the length of the reason', async () => {
     today = [sleeve()];
-    const { dialog, type, save } = await openFix();
+    const { user, dialog, type, save } = await openFix();
     await type(dialog.getByLabelText(/^How many sleeves/), '3');
     const reason = dialog.getByLabelText(/^Reason/);
-    await type(reason, 'x'.repeat(104));
+    const paste = async (text: string) => {
+      await user.clear(reason);
+      await user.paste(text);
+    };
+    await paste('x'.repeat(104));
     await save();
     expect(reason).toHaveAccessibleDescription('Make this shorter.');
     expect(saves).toEqual([]);
 
-    await type(reason, 'x'.repeat(103));
+    await paste('x'.repeat(103));
     await save();
     expect(saves[0]!.reason).toHaveLength(120);
   });
