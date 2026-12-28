@@ -5,7 +5,7 @@ import {
   type JournalLedgerBalance,
   type JournalMissingDay,
 } from '@coffee-shop/shared';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { JournalPage } from './JournalPage';
@@ -704,6 +704,59 @@ describe('JournalPage', () => {
       expect(new Set(saveIds()).size).toBe(1);
     });
 
+    describe('while the page is slow to load again', () => {
+      const answerLater = () => {
+        let answer: (value: JournalLedgerDetail) => void = () => undefined;
+        api.getLedger.mockReturnValueOnce(
+          new Promise<JournalLedgerDetail>((resolve) => (answer = resolve)),
+        );
+        return (value: JournalLedgerDetail) => act(async () => answer(value));
+      };
+
+      it('keeps the saved withdrawal in the list when the older answer comes last', async () => {
+        api.createWithdrawal.mockRejectedValueOnce(lost).mockResolvedValue({});
+        renderPage();
+        const dialog = await openWindow();
+        const answerFirstReload = answerLater();
+        await save(dialog);
+        await within(dialog).findByText(UNCONFIRMED);
+        const saved = {
+          ...detail.withdrawals[0]!,
+          id: 'withdrawal-new',
+          note: 'Saved by the second try',
+        };
+        api.getLedger.mockResolvedValue({
+          ...detail,
+          withdrawals: [saved, ...detail.withdrawals],
+        });
+        await save(dialog);
+        expect(await screen.findByText(saved.note)).toBeVisible();
+
+        await answerFirstReload(detail);
+        expect(screen.getByText(saved.note)).toBeVisible();
+      });
+
+      it('shows the ledger that the owner chose in the meantime', async () => {
+        api.createWithdrawal.mockRejectedValueOnce(lost);
+        renderPage({ ledgers: [rent, manual] });
+        const dialog = await openWindow();
+        const answerReload = answerLater();
+        await save(dialog);
+        await within(dialog).findByText(UNCONFIRMED);
+        await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+        api.getLedger.mockResolvedValue({
+          ...manual,
+          deposits: [],
+          withdrawals: [],
+        });
+        await user.click(screen.getByRole('button', { name: /^Staff meals/ }));
+        await screen.findByRole('heading', { name: 'Staff meals' });
+
+        await answerReload(detail);
+        expect(screen.getByRole('heading', { name: 'Staff meals' })).toBeVisible();
+      });
+    });
+
     it('does not say that a change of an entry failed', async () => {
       api.updateWithdrawal.mockRejectedValue(lost);
       renderPage();
@@ -977,6 +1030,29 @@ describe('JournalPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('No activity yet')).toBeVisible();
     expect(screen.queryByText(/could not be loaded/)).toBeNull();
+  });
+
+  it('does not say that a delete failed when its answer is lost', async () => {
+    renderPage();
+    api.deleteDeposit.mockRejectedValue(new TypeError('Failed to fetch'));
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole('button', { name: /^Delete deposit/ }),
+    );
+    api.getLedger.mockResolvedValue({ ...detail, deposits: [] });
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /^Delete/ }),
+    );
+    expect(
+      await screen.findByText(
+        'We could not confirm that this entry was deleted. Check the list before you try again.',
+      ),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: /^Delete deposit/ }),
+      ).toBeNull(),
+    );
   });
 
   it('says that a delete was done when the page cannot be loaded again', async () => {

@@ -149,6 +149,9 @@ export function JournalPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
   const [detailRequest, setDetailRequest] = useState(0);
+  // An answer that comes late must not replace a newer one, or show another ledger.
+  const detailLoads = useRef(0);
+  const refreshes = useRef(0);
   const [section, setSection] = useState<Section>('activity');
   const [loadedDays, setMissingDays] = useState<JournalMissingDay[] | null>(null);
   const [missingDaysLoading, setMissingDaysLoading] = useState(false);
@@ -219,6 +222,7 @@ export function JournalPage() {
   }, []);
 
   useEffect(() => {
+    detailLoads.current += 1;
     if (!selectedLedgerId) {
       setDetail(null);
       return;
@@ -473,15 +477,22 @@ export function JournalPage() {
     failedTitle = 'Saved, but this page could not be loaded again',
   ) {
     if (!selectedLedgerId) return;
+    const refresh = ++refreshes.current;
+    const detailLoad = detailLoads.current;
     setRefreshFailed('');
     try {
       const [nextLedgers, nextDetail] = await Promise.all([
         listJournalLedgers(),
         getJournalLedger(selectedLedgerId),
       ]);
+      if (refresh !== refreshes.current) return;
       setLedgers(nextLedgers);
-      setDetail(nextDetail);
+      if (detailLoad === detailLoads.current) {
+        // A bulk save can end after the owner chose another ledger.
+        setDetail((shown) => (shown?.id === nextDetail.id ? nextDetail : shown));
+      }
     } catch {
+      if (refresh !== refreshes.current) return;
       setRefreshFailed(failedTitle);
     }
     // Recorded-ness has changed, so which days are still missing has too.
@@ -734,9 +745,16 @@ export function JournalPage() {
       returnFocus();
     } catch (error) {
       setDeleteTarget(null);
-      setPageError(
-        apiMessage(error, 'The Journal entry could not be deleted. Try again.'),
-      );
+      if (refusalOf(error)) {
+        setPageError(
+          apiMessage(error, 'The Journal entry could not be deleted. Try again.'),
+        );
+      } else {
+        setPageError(
+          'We could not confirm that this entry was deleted. Check the list before you try again.',
+        );
+        void refreshSelectedLedger('This page could not be loaded again');
+      }
     } finally {
       setDeleting(false);
     }
