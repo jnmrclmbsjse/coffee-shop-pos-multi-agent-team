@@ -501,9 +501,8 @@ function packagingActual(
 ): string {
   if (row.actualQty !== null) return quantityText(row.actualQty);
   const count = countsStorage(row) ? row.closingCount : null;
-  if (count && (count.counterQty !== null || count.storageQty !== null)) {
-    return '— half counted';
-  }
+  if (count && count.counterQty !== null) return '— storage not counted';
+  if (count && count.storageQty !== null) return '— counter not counted';
   return hasClosingCount ? '— not in count' : '— no closing count';
 }
 
@@ -613,12 +612,17 @@ function CashSummary({
   );
 }
 
+/** The stored record does not say how an item was counted, or what was missing. */
+const NOT_KNOWN = '— not known';
+
 function PackagingSummary({
   rows,
   hasClosingStockCount,
+  isStored = false,
 }: {
   rows: PackagingFigure[];
   hasClosingStockCount: boolean;
+  isStored?: boolean;
 }) {
   return (
     <section className="pos-panel" aria-labelledby="packaging-title">
@@ -655,10 +659,14 @@ function PackagingSummary({
                   <tr key={row.inventoryItemId}>
                     <th scope="row">{row.itemName}</th>
                     <td className={row.expectedQty === null ? 'num unknown' : 'num'}>
-                      {packagingExpected(row)}
+                      {isStored && row.expectedQty === null
+                        ? NOT_KNOWN
+                        : packagingExpected(row)}
                     </td>
                     <td className={row.actualQty === null ? 'num unknown' : 'num'}>
-                      {packagingActual(row, hasClosingStockCount)}
+                      {isStored && row.actualQty === null && hasClosingStockCount
+                        ? NOT_KNOWN
+                        : packagingActual(row, hasClosingStockCount)}
                     </td>
                     <td
                       className={`num ${
@@ -671,7 +679,9 @@ function PackagingSummary({
                               : 'variance-balanced'
                       }`}
                     >
-                      {packagingVariance(row)}
+                      {isStored && row.varianceQty === null
+                        ? NOT_KNOWN
+                        : packagingVariance(row)}
                     </td>
                   </tr>
                 ))}
@@ -725,6 +735,7 @@ function LatestClosingPanel({
         <PackagingSummary
           rows={packaging}
           hasClosingStockCount={hasClosingStockCount}
+          isStored
         />
         <CashSummary summary={closing} openingLabel="Opening float" />
       </div>
