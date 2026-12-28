@@ -1,4 +1,10 @@
-import { useState, type FormEvent, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from 'react';
 import {
   cents,
   PaymentMethod,
@@ -81,6 +87,12 @@ export function ChargeSheet({
   const [recordChangeOwed, setRecordChangeOwed] = useState(false);
   const [changeOwed, setChangeOwed] = useState('0.00');
   const [showErrors, setShowErrors] = useState(false);
+  const serverErrorRef = useRef<HTMLParagraphElement>(null);
+
+  // On a sideways iPad the window scrolls, so its top can be out of sight.
+  useEffect(() => {
+    serverErrorRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [serverError]);
 
   const parsedCashReceived = parseMoney(cashReceived);
   const parsedCashPortion = parseMoney(cashPortion);
@@ -219,6 +231,11 @@ export function ChargeSheet({
         </>
       }
     >
+      {serverError && (
+        <p className="order-window-error" role="alert" ref={serverErrorRef}>
+          {serverError}
+        </p>
+      )}
       <div className="payment-tabs" role="tablist" aria-label="Payment method">
         {(['cash', 'online', 'split'] as const).map((option) => (
           <Button
@@ -391,12 +408,6 @@ export function ChargeSheet({
           )}
         </Field>
       </section>
-
-      {serverError && (
-        <p className="order-window-error" role="alert">
-          {serverError}
-        </p>
-      )}
     </Dialog>
   );
 }

@@ -126,9 +126,33 @@ div.order-window-error {
 .payment-change-owed input[type='checkbox'] {
   width: 24px;
   height: 24px;
+  display: grid;
   flex: none;
+  place-items: center;
   margin: 0;
-  accent-color: var(--accent-hover);
+  border: 2px solid var(--muted);
+  border-radius: var(--radius-sm);
+  appearance: none;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.payment-change-owed input[type='checkbox']::before {
+  width: 14px;
+  height: 14px;
+  background: var(--on-accent);
+  clip-path: polygon(14% 47%, 0 62%, 38% 97%, 100% 20%, 85% 7%, 37% 68%);
+  content: '';
+}
+
+.payment-change-owed input[type='checkbox']:checked {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+}
+
+.payment-change-owed input[type='checkbox']:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .payment-change-owed small {
