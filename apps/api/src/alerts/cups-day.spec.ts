@@ -1,8 +1,4 @@
-import type {
-  StockGapCount,
-  StockGapRow,
-  StockGapsReport,
-} from '@coffee-shop/shared';
+import type { StockGapCount, StockGapRow } from '@coffee-shop/shared';
 import { cupsDay } from './cups-day';
 
 const row = (itemName: string, changes: Partial<StockGapRow>): StockGapRow => ({
@@ -34,12 +30,11 @@ const count = (
   recordedAt: '2026-12-26T12:00:00.000Z',
   rows,
 });
-const report = (...counts: StockGapCount[]): StockGapsReport => ({
+const report = (...counts: StockGapCount[]) => ({
   businessDate: '2026-12-26',
   counts,
-  seenWithoutCount: [],
 });
-const SINCE = '2026-12-01';
+const COMPARED = new Set(['Cup', 'Lid', 'Hot cup']);
 
 describe('the cups and lids of one day', () => {
   it('repeats the saved gaps, opening and closing apart', () => {
@@ -53,7 +48,8 @@ describe('the cups and lids of one day', () => {
             row('Lid', {}),
           ),
         ),
-        SINCE,
+        COMPARED,
+        true,
       ),
     ).toEqual({
       businessDate: '2026-12-26',
@@ -72,7 +68,8 @@ describe('the cups and lids of one day', () => {
         // The closing count compares with the last full count, so an item that
         // only the opening count skipped is still checked.
         report(count('open', row('Cup', skipped)), count('close', row('Cup', {}))),
-        SINCE,
+        COMPARED,
+        true,
       ),
     ).toBeNull();
   });
@@ -88,7 +85,8 @@ describe('the cups and lids of one day', () => {
             row('Hot cup', {}),
           ),
         ),
-        SINCE,
+        COMPARED,
+        true,
       )?.items.map(({ itemName, state }) => [itemName, state]),
     ).toEqual([
       ['Cup', 'NOT_COUNTED'],
@@ -105,13 +103,29 @@ describe('the cups and lids of one day', () => {
       'CLOSING',
     ],
   ])('says so when %s', (_, day, uncounted) => {
-    expect(cupsDay(day, SINCE)).toMatchObject({ uncounted, items: [] });
+    expect(cupsDay(day, COMPARED, true)).toMatchObject({ uncounted, items: [] });
   });
 
-  it('does not ask for cups before the shop compared any', () => {
-    expect(cupsDay(report(), null)).toBeNull();
-    expect(cupsDay(report(), '2026-12-27')).toBeNull();
-    expect(cupsDay(report(count('close')), SINCE)).toBeNull();
+  it('says nothing about cups that the day did not compare', () => {
+    const none = new Set<string>();
+    expect(cupsDay(report(), none, true)).toBeNull();
+    expect(
+      cupsDay(report(count('close', row('Cup', skipped))), none, true),
+    ).toBeNull();
+    expect(
+      cupsDay(
+        report(
+          count('close', row('Cup', { gapQty: -4 }), row('Lid', { gapQty: -2 })),
+        ),
+        new Set(['Lid']),
+        true,
+      )?.items.map(({ itemName }) => itemName),
+    ).toEqual(['Lid']);
+    expect(cupsDay(report(count('close')), COMPARED, true)).toBeNull();
+  });
+
+  it('asks for no count in a shop that compares no cups any more', () => {
+    expect(cupsDay(report(), COMPARED, false)).toBeNull();
   });
 
   it('counts the items without an expected number, never as clear', () => {
@@ -120,7 +134,8 @@ describe('the cups and lids of one day', () => {
         report(
           count('close', row('Cup', { expectedQty: null, gapQty: null })),
         ),
-        SINCE,
+        COMPARED,
+        true,
       ),
     ).toMatchObject({ withoutNumber: 1, items: [] });
   });

@@ -5,12 +5,14 @@ import {
   type JournalAlert,
   type PaydayAlert,
   type RestockStatusResult,
+  type RestockStatusRow,
   SALARY_ALERT_DAYS,
   type SalaryAlert,
 } from '@coffee-shop/shared';
 import { getBuyList } from '../inventory/api';
-import { itemName, restockLists } from '../inventory/restock-lists';
-import { formatDate, formatMoney } from '../ui/format';
+import { itemName, oldCount, restockLists } from '../inventory/restock-lists';
+import { shopDate } from '../reporting/format';
+import { formatDayAndMonth, formatMoney } from '../ui/format';
 import {
   getCashAlert,
   getCupsAlert,
@@ -41,11 +43,6 @@ const MAX_SALARY_DAYS = 5;
 const MAX_CUP_LINES = 5;
 const MAX_BUY_NAMES = 5;
 
-/** `26 Dec`. */
-function dayAndMonth(isoDate: string): string {
-  return formatDate(isoDate).replace(/ \d{4}$/, '');
-}
-
 function differenceWords(shortCents: number, overCents: number): string {
   return [
     shortCents > 0 && `${formatMoney(shortCents)} short`,
@@ -69,21 +66,24 @@ export function cashItem({
   const { from, to } = recentDays;
   const allDays = differenceWords(recentDays.shortCents, recentDays.overCents);
   const lines = [
-    lastDay && `${dayAndMonth(lastClosedDay.businessDate)}: ${lastDay}`,
+    lastDay && `${formatDayAndMonth(lastClosedDay.businessDate)}: ${lastDay}`,
     ...recentDays.uncountedDates.map(
-      (date) => `${dayAndMonth(date)}: cash was not counted`,
+      (date) => `${formatDayAndMonth(date)}: cash was not counted`,
     ),
     allDays &&
-      `${daysBetween(from, to)} days to ${dayAndMonth(to)}: ${allDays}`,
+      `${daysBetween(from, to)} days to ${formatDayAndMonth(to)}: ${allDays}`,
   ].filter(Boolean);
   return lines.length > 0
     ? { lines, to: `/reports?from=${from}&to=${to}`, action: 'Open report' }
     : null;
 }
 
+const itemCount = (count: number) =>
+  count === 1 ? '1 item' : `${count} items`;
+
 function cupLines(day: CupsAlertDay) {
   const { businessDate, uncounted, withoutNumber } = day;
-  const date = dayAndMonth(businessDate);
+  const date = formatDayAndMonth(businessDate);
   const line = (order: number, words: string, difference = 0) => ({
     businessDate,
     order,
@@ -106,13 +106,17 @@ function cupLines(day: CupsAlertDay) {
     lines.push(line(0, `${date}: cups were not counted${when}`));
   }
   if (withoutNumber > 0) {
-    const items = withoutNumber === 1 ? '1 item has' : `${withoutNumber} items have`;
-    lines.push(line(4, `${date}: ${items} no expected number yet`));
+    lines.push(
+      line(4, `${date}: ${itemCount(withoutNumber)} cannot be checked yet`),
+    );
   }
   return lines;
 }
 
-/** Days without a count first, then the largest shortage. */
+/**
+ * Days without a count first, then the largest shortage. The link opens the day
+ * of the first gap: the report of a day without a count has none to show.
+ */
 export function cupsItem({ days }: CupsAlert): AttentionItem | null {
   const lines = days
     .flatMap(cupLines)
@@ -124,34 +128,52 @@ export function cupsItem({ days }: CupsAlert): AttentionItem | null {
     );
   const [first] = lines;
   if (!first) return null;
+  const { businessDate } = lines.find(({ difference }) => difference) ?? first;
   const more = lines.length - MAX_CUP_LINES;
   return {
     lines: [
       ...lines.slice(0, MAX_CUP_LINES).map(({ words }) => words),
       ...(more > 0 ? [`and ${more} more`] : []),
     ],
-    to: `/reports/daily-inventory?date=${first.businessDate}`,
-    action: 'Open gaps',
+    to: `/reports/daily-inventory?date=${businessDate}`,
+    action: `Open ${formatDayAndMonth(businessDate)}`,
   };
 }
 
-export function buyItem({
-  hasCount,
-  rows,
-}: RestockStatusResult): AttentionItem | null {
+/** Up to five names in all, what ran out on its own line. */
+function buyLines(rows: RestockStatusRow[]): string[] {
+  const urgent = rows.filter(({ buy }) => buy?.status === 'URGENT');
+  const others = rows.filter((row) => !urgent.includes(row));
+  const named = (items: RestockStatusRow[], room: number) => {
+    const names = items.slice(0, room).map(itemName);
+    const more = items.length - names.length;
+    if (names.length === 0) return more > 0 ? `${more} more to buy` : '';
+    return [...names, ...(more > 0 ? [`and ${more} more`] : [])].join(', ');
+  };
+  const urgentNames = named(urgent, MAX_BUY_NAMES);
+  return [
+    urgentNames && `Urgent: ${urgentNames}`,
+    named(others, Math.max(0, MAX_BUY_NAMES - urgent.length)),
+  ].filter(Boolean);
+}
+
+export function buyItem(
+  result: RestockStatusResult,
+  today = shopDate(),
+): AttentionItem | null {
   const link = { to: '/buy-list', action: 'Buy list' };
-  if (!hasCount) {
+  if (!result.hasCount) {
     return { lines: ['No stock count has been saved yet'], ...link };
   }
-  const { buy, unknown } = restockLists(rows);
-  const names = buy.slice(0, MAX_BUY_NAMES).map(itemName);
-  const more = buy.length - names.length;
-  if (more > 0) names.push(`and ${more} more`);
-  const items = unknown.length === 1 ? 'item' : 'items';
+  const { buy, unknown } = restockLists(result.rows);
+  const old = oldCount(result, today);
   const lines = [
-    names.join(', '),
-    unknown.length > 0 && `${unknown.length} ${items} cannot be worked out yet`,
-  ].filter((line): line is string => Boolean(line));
+    ...(old ? [old.words] : []),
+    ...buyLines(buy),
+    ...(unknown.length > 0
+      ? [`Cannot tell yet for ${itemCount(unknown.length)}`]
+      : []),
+  ];
   return lines.length > 0 ? { lines, ...link } : null;
 }
 
@@ -164,7 +186,7 @@ export function paydayItem({ payday }: PaydayAlert): AttentionItem | null {
         ? 'tomorrow'
         : `in ${payday.daysAway} days`;
   return {
-    lines: [`${dayAndMonth(payday.date)}, ${when}`],
+    lines: [`${formatDayAndMonth(payday.date)}, ${when}`],
     to: `/compensation?day=${payday.date}`,
     action: 'Open Compensation',
   };
@@ -177,7 +199,7 @@ export function salaryItem({ days }: SalaryAlert): AttentionItem | null {
     const names = staff.map(({ displayName, isActive }) =>
       isActive ? displayName : `${displayName} (No longer active)`,
     );
-    return `${dayAndMonth(businessDate)}: no salary recorded${
+    return `${formatDayAndMonth(businessDate)}: no salary recorded${
       names.length > 0 ? ` for ${names.join(', ')}` : ''
     }`;
   });

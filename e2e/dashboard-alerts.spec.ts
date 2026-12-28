@@ -72,13 +72,17 @@ const answerCups = (page: Page, days: unknown[]) =>
   answer(page, '/alerts/cups', { days });
 
 /** The stock of the shared database depends on the specs that ran before. */
-const answerStock = (page: Page, namesToBuy: string[]) =>
+const answerStock = (
+  page: Page,
+  namesToBuy: string[],
+  changes: object = {},
+) =>
   answer(page, '/inventory/buy-list', {
     businessDay: { isOpen: false, businessDate: null, dayType: null },
     hasCount: true,
     selectedPhase: 'close',
     selectedCountId: randomUUID(),
-    selectedCountRecordedAt: '2026-12-26T12:00:00.000Z',
+    selectedCountRecordedAt: new Date().toISOString(),
     rows: namesToBuy.map((itemName) => ({
       inventoryItemId: randomUUID(),
       itemName,
@@ -98,6 +102,7 @@ const answerStock = (page: Page, namesToBuy: string[]) =>
       buyReason: 'BELOW_TARGET',
       reason: null,
       notes: null,
+      ...changes,
     })),
   });
 
@@ -200,25 +205,60 @@ test('nothing is left to do only when every alert is clear', async ({ page }) =>
   await expect(panel(page).getByRole('listitem')).toHaveCount(0);
 });
 
-test('a cup gap opens the inventory report of its day', async ({ page }) => {
+test('the cups row opens the day of the gap, not the day without a count', async ({
+  page,
+}) => {
   await signInAsAdmin(page);
+  const [newest, older] = world.days;
   await answerCups(page, [
+    { businessDate: newest, uncounted: 'DAY', withoutNumber: 0, items: [] },
     {
-      businessDate: world.days[1],
-      uncounted: 'DAY',
+      businessDate: older,
+      uncounted: null,
       withoutNumber: 0,
-      items: [],
+      items: [
+        {
+          itemName: 'PET cup',
+          size: '16oz',
+          phase: 'close',
+          state: 'COUNTED',
+          gapQty: -4,
+        },
+      ],
     },
   ]);
   await page.reload();
 
   const cups = panel(page).getByRole('link', { name: /^Cups and lids/ });
   await expect(cups).toContainText(
-    `${dayAndMonth(world.days[1])}: cups were not counted`,
+    `${dayAndMonth(newest)}: cups were not counted`,
   );
+  await expect(cups).toContainText(`Open ${dayAndMonth(older)}`);
   await cups.click();
-  await expectAddress(page, `/reports/daily-inventory?date=${world.days[1]}`);
-  await expect(page.getByLabel('Business date')).toHaveValue(world.days[1]);
+  await expectAddress(page, `/reports/daily-inventory?date=${older}`);
+  await expect(page.getByLabel('Business date')).toHaveValue(older);
+});
+
+test('on a phone each item without an answer has its own line', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAsAdmin(page);
+  await answerStock(page, ['Caramel', 'Honey', 'Vanilla'], {
+    buy: null,
+    reason: 'SIZE_MISSING',
+  });
+  await page.goto('/buy-list');
+
+  const links = page
+    .getByRole('region', { name: /^Cannot tell yet/ })
+    .getByRole('link');
+  await expect(links).toHaveCount(3);
+  let below = 0;
+  for (const link of await links.all()) {
+    const box = (await link.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.y).toBeGreaterThanOrEqual(below);
+    below = box.y + box.height;
+  }
 });
 
 test('the owner opens the Buy list from the Dashboard', async ({ page }) => {

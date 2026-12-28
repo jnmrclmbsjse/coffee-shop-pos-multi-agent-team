@@ -77,7 +77,8 @@ count says nothing. So the number has to come after the count.
 - Nothing is kept when there was no number to show, or when the saved count
   already shows the number of that item: a later guess is not a first count.
 - When staff saw a number and nobody saved that count, the owner's report says so
-  with the time: "Opening number seen 6:02 pm, no opening count saved".
+  with the time: "Opening number seen 6:02 pm, no opening count saved". Only the
+  report shows this. The Dashboard does not.
 - The saved count line copies that first total (`first_total_quantity`). The
   owner sees it, with its time, when it is different from the saved count. Staff
   can change a count at any time: a second look is often right.

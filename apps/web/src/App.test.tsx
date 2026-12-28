@@ -275,7 +275,7 @@ describe('administrator authentication routes', () => {
       'folder',
       'box',
       'clipboard',
-      'check',
+      'basket',
       'truck',
       'users',
       'calendar',

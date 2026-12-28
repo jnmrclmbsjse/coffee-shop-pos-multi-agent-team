@@ -73,7 +73,7 @@ const ADMIN_NAV_GROUPS = [
     label: 'Operations',
     destinations: [
       { to: '/inventory', label: 'Inventory', icon: 'clipboard' as const },
-      { to: '/buy-list', label: 'Buy list', icon: 'check' as const },
+      { to: '/buy-list', label: 'Buy list', icon: 'basket' as const },
       { to: '/deliveries', label: 'Deliveries', icon: 'truck' as const },
       { to: '/staff', label: 'Staff', icon: 'users' as const },
       { to: '/schedule', label: 'Schedule', icon: 'calendar' as const },

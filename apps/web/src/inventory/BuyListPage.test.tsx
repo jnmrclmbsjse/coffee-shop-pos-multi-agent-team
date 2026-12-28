@@ -61,10 +61,15 @@ const answer = (rows: RestockStatusRow[], hasCount = true) => ({
 
 describe('Buy list', () => {
   const fetchMock = vi.fn<typeof fetch>();
+  const setToday = (day: string) =>
+    vi.setSystemTime(new Date(`${day}T04:00:00.000Z`));
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    setToday('2026-07-31');
     vi.stubGlobal('fetch', fetchMock);
   });
   afterEach(() => {
+    vi.useRealTimers();
     fetchMock.mockReset();
     vi.unstubAllGlobals();
   });
@@ -151,6 +156,53 @@ describe('Buy list', () => {
       within(unknown).getByRole('link', { name: 'Matcha' }),
     ).toHaveAttribute('href', '/inventory/items/Matcha/edit');
     expect(document.body).not.toHaveTextContent(/the owner/i);
+  });
+
+  it('names an item that was never counted', async () => {
+    reply(
+      answer([
+        row('Honey', {
+          level: null,
+          storageQuarters: null,
+          countedOn: undefined,
+          countedPhase: undefined,
+          reason: 'NOT_COUNTED_YET',
+        }),
+      ]),
+    );
+    open();
+
+    expect(await section(/^Cannot tell yet/)).toHaveTextContent(
+      'Not counted yet (1). Include these in the next count: Honey',
+    );
+  });
+
+  it('asks for a new count instead of saying that nothing is needed', async () => {
+    setToday('2026-08-02');
+    reply(answer([row('Oats', { status: 'ENOUGH' })]));
+    open();
+
+    const buy = await section(/^Buy/);
+    expect(buy).toHaveTextContent('Last stock count: 30 Jul. Count again.');
+    expect(buy).not.toHaveTextContent('Nothing to buy');
+  });
+
+  it('says that some items are old, also with something to buy', async () => {
+    reply(
+      answer([
+        row('Straws', {
+          buy: { quantity: 2, unit: 'PACK', status: 'LOW' },
+          buyReason: 'BELOW_TARGET',
+        }),
+        row('Oats', { status: 'ENOUGH', countedOn: '2026-07-10' }),
+      ]),
+    );
+    open();
+
+    await section(/^Buy/);
+    expect(
+      screen.getByText('1 item not counted since 10 Jul'),
+    ).toBeInTheDocument();
   });
 
   it('says when nothing was counted yet', async () => {

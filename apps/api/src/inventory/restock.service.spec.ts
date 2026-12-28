@@ -496,6 +496,52 @@ describe('RestockService', () => {
     ]);
   });
 
+  it('lists an item with a target that nobody ever counted', async () => {
+    const { prisma, service } = createService();
+    const neverCounted = (id: string, changes: object = {}) => ({
+      ...quantityLine(id, id, 0, true).inventoryItem,
+      reconciled: true,
+      baseUnit: null,
+      fullSize: null,
+      packName: null,
+      packSize: null,
+      storageByPack: false,
+      openOneMeasured: false,
+      buyWhenStorageBelow: null,
+      ...changes,
+    });
+    prisma.stockCount.findMany.mockResolvedValue([
+      countRecord(StockCountPhase.OPEN, []),
+    ]);
+    prisma.inventoryItem.findMany.mockResolvedValue([
+      neverCounted('new-cup'),
+      neverCounted('storage-limit', { parLevels: [], buyWhenStorageBelow: 2 }),
+      neverCounted('nothing-set', { parLevels: [] }),
+    ]);
+    prisma.$queryRaw.mockResolvedValue([]);
+    prisma.stockCountLine.findMany.mockResolvedValue([]);
+
+    for (const { rows } of [
+      await service.getBuyList(),
+      await service.getStatus(),
+    ]) {
+      expect(
+        rows.map((row) => [row.inventoryItemId, row.reason, row.par]),
+      ).toEqual([
+        ['new-cup', 'NOT_COUNTED_YET', 10],
+        ['storage-limit', 'NOT_COUNTED_YET', null],
+      ]);
+      expect(rows[0]).toMatchObject({
+        quantity: null,
+        totalQuantity: null,
+        refill: null,
+        buy: null,
+        status: 'ENOUGH',
+      });
+      expect(rows[0]).not.toHaveProperty('countedOn');
+    }
+  });
+
   it('uses an out-of-order correction leaf for the restock count', async () => {
     const { prisma, service } = createService();
     const original = {

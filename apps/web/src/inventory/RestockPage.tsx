@@ -20,6 +20,7 @@ import {
   hasTarget,
   isUnknown,
   itemName,
+  oldCount,
   restockLists,
 } from './restock-lists';
 import { packAmount } from './stock-words';
@@ -57,12 +58,16 @@ const OPEN_ONE_NOT_COUNTED: MissingStep = {
   step: 'Count how full it is for these:',
 };
 const MISSING: Record<
-  Exclude<NoRestockReason, 'HALF_COUNTED'> | 'COUNT_FIRST',
+  Exclude<NoRestockReason, 'HALF_COUNTED'> | 'COUNT_FIRST' | 'NOT_COUNTED_YET',
   MissingStep
 > = {
   COUNT_FIRST: {
     title: 'Not counted today',
     step: 'Cups and lids show here after the next count:',
+  },
+  NOT_COUNTED_YET: {
+    title: 'Not counted yet',
+    step: 'Include these in the next count:',
   },
   SIZE_MISSING: {
     title: 'Size missing',
@@ -295,7 +300,9 @@ function UnknownItems({
               )}
               {(row.status === 'URGENT' || row.status === 'LOW') && ' '}
               <StatusBadge status={row.status} />
-              {index < items.length - 1 && ', '}
+              {index < items.length - 1 && (
+                <span className="restock-reason-comma">, </span>
+              )}
             </span>
           ))}
         </li>
@@ -330,11 +337,13 @@ function RestockLists({
   const today = result.businessDay.businessDate ?? shopDate();
   const { rows } = result;
   const { refill, buy, unknown, enough } = restockLists(rows);
-  const canCheckAll = !rows.some(isUnknown);
+  const old = forOwner ? oldCount(result, shopDate()) : null;
+  const canCheckAll = !rows.some(isUnknown) && !old;
   const nothing = (what: string) =>
     canCheckAll
       ? `Nothing to ${what}.`
       : `Nothing to ${what} among the items we can check.`;
+  const nothingToBuy = old?.all ? old.words : nothing('buy');
   const link = (id: string, words: string, items: RestockStatusRow[]) => (
     <a href={`#${id}`} onClick={goToList}>
       {words} {items.length}
@@ -348,6 +357,9 @@ function RestockLists({
         count of {formatDateTime(result.selectedCountRecordedAt!)}. Sales,
         deliveries and refills after this count are not included.
       </p>
+      {old && (!old.all || buy.length > 0) && (
+        <p className="restock-old-count">{old.words}</p>
+      )}
       <nav
         className="restock-links"
         aria-label={forOwner ? 'Parts of the Buy list' : 'Restock lists'}
@@ -381,7 +393,7 @@ function RestockLists({
         id="restock-buy"
         title="Buy"
         description="The shop does not have enough of these."
-        empty={nothing('buy')}
+        empty={nothingToBuy}
         rows={buy}
       >
         <ul className="restock-list">

@@ -136,10 +136,12 @@ export function DailyInventoryReportPage() {
                   </>
                 ) : (
                   <>
-                    <strong id="no-inventory-title">Nothing reportable for this opened day</strong>
+                    <strong id="no-inventory-title">
+                      Nothing was counted{report.hasSales === false && ' or sold'} on this day
+                    </strong>
                     <span>
                       The business day for {formatBusinessDate(report.businessDate)} at {location}{' '}
-                      was opened, but it has no counts, movements, or completed-sale packaging usage.
+                      was opened, but it has no counts{report.hasSales === false && ' and no sales'}.
                     </span>
                   </>
                 )}

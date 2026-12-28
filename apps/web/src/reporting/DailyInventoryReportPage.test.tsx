@@ -545,11 +545,15 @@ describe('daily inventory report page', () => {
     expect(screen.queryByRole('table', { name: /Items below/ })).not.toBeInTheDocument();
   });
 
-  it('shows the opened-day empty state when the day has no inventory activity', async () => {
+  it.each([
+    [true, 'Nothing was counted on this day'],
+    [false, 'Nothing was counted or sold on this day'],
+  ])('says what is missing on an opened day (sales: %s)', async (hasSales, title) => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse(
         dailyReport({
           hasInventoryInformation: false,
+          hasSales,
           reconciliation: [],
           restock: {
             ...dailyReport().restock,
@@ -564,7 +568,7 @@ describe('daily inventory report page', () => {
     );
     renderPage();
 
-    expect(await screen.findByText('Nothing reportable for this opened day')).toBeInTheDocument();
+    expect(await screen.findByText(title)).toBeInTheDocument();
     expect(screen.getByText(/was opened, but it has no counts/)).toHaveTextContent(
       'The business day for July 26, 2026 at UCM Coffee Studio was opened',
     );

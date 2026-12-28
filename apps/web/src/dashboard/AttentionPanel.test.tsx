@@ -139,6 +139,12 @@ const BUSY: Record<string, unknown> = {
   },
 };
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-27T04:00:00.000Z'));
+});
+afterEach(() => vi.useRealTimers());
+
 describe('AttentionPanel', () => {
   const answers = new Map<string, () => Promise<Response>>();
 
@@ -203,11 +209,11 @@ describe('AttentionPanel', () => {
         '/reports?from=2026-12-20&to=2026-12-26',
       ],
       [
-        'Cups and lids PET cup 16oz: 4 short on 26 Dec Open gaps',
+        'Cups and lids PET cup 16oz: 4 short on 26 Dec Open 26 Dec',
         '/reports/daily-inventory?date=2026-12-26',
       ],
       [
-        'Buy Chocolate powder, Napkins 1 item cannot be worked out yet Buy list',
+        'Buy Urgent: Chocolate powder Napkins Cannot tell yet for 1 item Buy list',
         '/buy-list',
       ],
       [
@@ -255,6 +261,18 @@ describe('AttentionPanel', () => {
       ),
     );
     expect(panel.queryByRole('listitem')).not.toBeInTheDocument();
+  });
+
+  it('does not say that all is clear from an old stock count', async () => {
+    vi.setSystemTime(new Date('2026-12-29T04:00:00.000Z'));
+    answerWith(CLEAR);
+    const panel = renderPanel();
+
+    expect(
+      await panel.findByText('Last stock count: 26 Dec. Count again.'),
+    ).toBeVisible();
+    await waitFor(() => expect(panel.getAllByRole('listitem')).toHaveLength(1));
+    expect(panel.getByRole('status')).not.toHaveTextContent('Nothing needs');
   });
 
   it('keeps a failed row on screen, and the other rows with it', async () => {
@@ -351,14 +369,7 @@ describe('AttentionPanel', () => {
   });
 
   describe('when the owner comes back to the page', () => {
-    beforeEach(() => {
-      vi.useFakeTimers({ toFake: ['Date'] });
-    });
-
-    afterEach(() => {
-      vi.useRealTimers();
-      vi.restoreAllMocks();
-    });
+    afterEach(() => vi.restoreAllMocks());
 
     function show(state: 'visible' | 'hidden', secondsLater: number) {
       vi.setSystemTime(Date.now() + secondsLater * 1000);
@@ -527,27 +538,80 @@ describe('the words of each alert', () => {
     ];
 
     expect(buyItem(stock(rows))).toEqual({
-      lines: ['PET cup 16oz, Straws, Milk, Lids, Napkins, and 2 more'],
+      lines: [
+        'Urgent: PET cup 16oz',
+        'Straws, Milk, Lids, Napkins, and 2 more',
+      ],
       to: '/buy-list',
       action: 'Buy list',
     });
     expect(buyItem(stock(rows.slice(0, 5)))?.lines).toEqual([
-      'PET cup 16oz, Straws, Lids, Napkins, Oats',
+      'Urgent: PET cup 16oz',
+      'Straws, Lids, Napkins, Oats',
     ]);
+  });
+
+  it('keeps five names in all when much is urgent', () => {
+    const urgent = (count: number) =>
+      ['A', 'B', 'C', 'D', 'E', 'F', 'G']
+        .slice(0, count)
+        .map((name) => toBuy(name, 'URGENT'));
+
+    expect(buyItem(stock([...urgent(7), toBuy('Oats')]))?.lines).toEqual([
+      'Urgent: A, B, C, D, E, and 2 more',
+      '1 more to buy',
+    ]);
+    expect(buyItem(stock(urgent(2)))?.lines).toEqual(['Urgent: A, B']);
+  });
+
+  describe('when the stock count is old', () => {
+    const counted = (name: string, countedOn: string) =>
+      item(name, { countedOn });
+
+    it('asks for a new count after three days, and is never clear', () => {
+      const oneCount = stock([counted('Oats', '2026-12-24')]);
+
+      expect(buyItem(oneCount, '2026-12-26')).toBeNull();
+      expect(buyItem(oneCount, '2026-12-27')?.lines).toEqual([
+        'Last stock count: 24 Dec. Count again.',
+      ]);
+      expect(
+        buyItem(
+          stock([toBuy('Straws', 'LOW', { countedOn: '2026-12-10' })]),
+          '2026-12-27',
+        )?.lines,
+      ).toEqual(['Last stock count: 10 Dec. Count again.', 'Straws']);
+    });
+
+    it('counts the items that were left out since, from the oldest day', () => {
+      const rows = [
+        counted('Oats', '2026-12-26'),
+        counted('Tea', '2026-12-20'),
+        counted('Honey', '2026-12-10'),
+        counted('Milk', '2026-12-24'),
+      ];
+
+      expect(buyItem(stock(rows), '2026-12-27')?.lines).toEqual([
+        '3 items not counted since 10 Dec',
+      ]);
+      expect(buyItem(stock(rows.slice(0, 2)), '2026-12-27')?.lines).toEqual([
+        '1 item not counted since 20 Dec',
+      ]);
+    });
   });
 
   it('says how many items cannot be worked out, also with nothing to buy', () => {
     const unknown = [
       item('Syrup', { reason: 'SIZE_MISSING' }),
-      item('Tea', { par: null }),
+      item('Honey', { quantity: null, reason: 'NOT_COUNTED_YET' }),
     ];
 
     expect(buyItem(stock(unknown))?.lines).toEqual([
-      '2 items cannot be worked out yet',
+      'Cannot tell yet for 2 items',
     ]);
     expect(buyItem(stock([toBuy('Oats'), ...unknown]))?.lines).toEqual([
       'Oats',
-      '2 items cannot be worked out yet',
+      'Cannot tell yet for 2 items',
     ]);
   });
 
@@ -601,7 +665,33 @@ describe('the words of each alert', () => {
         'Cup: 6 over on 26 Dec',
       ],
       to: '/reports/daily-inventory?date=2026-12-25',
-      action: 'Open gaps',
+      action: 'Open 25 Dec',
+    });
+  });
+
+  it('opens the day of the largest gap, also below a day without a count', () => {
+    const uncounted = cupsOn('26', { uncounted: 'DAY' });
+
+    expect(
+      cupsItem({
+        days: [
+          uncounted,
+          cupsOn('25', { items: [gap('Lid', -2)] }),
+          cupsOn('24', { items: [gap('Cup', -5)] }),
+        ],
+      }),
+    ).toEqual({
+      lines: [
+        '26 Dec: cups were not counted',
+        'Cup: 5 short on 24 Dec',
+        'Lid: 2 short on 25 Dec',
+      ],
+      to: '/reports/daily-inventory?date=2026-12-24',
+      action: 'Open 24 Dec',
+    });
+    expect(cupsItem({ days: [uncounted] })).toMatchObject({
+      to: '/reports/daily-inventory?date=2026-12-26',
+      action: 'Open 26 Dec',
     });
   });
 
@@ -635,8 +725,8 @@ describe('the words of each alert', () => {
         ],
       })?.lines,
     ).toEqual([
-      '26 Dec: 3 items have no expected number yet',
-      '25 Dec: 1 item has no expected number yet',
+      '26 Dec: 3 items cannot be checked yet',
+      '25 Dec: 1 item cannot be checked yet',
     ]);
   });
 

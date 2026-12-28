@@ -2,26 +2,28 @@ import type { CupsAlertDay, StockGapsReport } from '@coffee-shop/shared';
 
 /**
  * What the owner should see of one closed day, from its saved gaps. Null when
- * there is nothing. `comparedSince` is the day the shop got its first cup or lid
- * to compare, null when it has none.
+ * there is nothing. `comparedIds` are the cups and lids that the closing of this
+ * day compared. An item compared since then gets no line for this day. A shop
+ * that compares none any more is not told that a day has no count.
  *
  * An item that only the opening count skipped is left out: the closing count
  * then compares with the last full count before it, so nothing is lost.
  */
 export function cupsDay(
-  { businessDate, counts }: StockGapsReport,
-  comparedSince: string | null,
+  { businessDate, counts }: Pick<StockGapsReport, 'businessDate' | 'counts'>,
+  comparedIds: ReadonlySet<string>,
+  comparesNow: boolean,
 ): CupsAlertDay | null {
   const rowsOf = (wanted: 'open' | 'close') =>
-    counts.find(({ phase }) => phase === wanted)?.rows;
+    counts
+      .find(({ phase }) => phase === wanted)
+      ?.rows.filter(({ inventoryItemId }) => comparedIds.has(inventoryItemId));
   const opening = rowsOf('open') ?? [];
   const closingRows = rowsOf('close');
   const closing = closingRows ?? [];
   const isCounted = ({ state }: { state: string }) => state !== 'NOT_COUNTED';
   const hadCups =
-    comparedSince !== null &&
-    comparedSince <= businessDate &&
-    closingRows?.length !== 0;
+    comparesNow && comparedIds.size > 0 && closingRows?.length !== 0;
 
   let uncounted: CupsAlertDay['uncounted'] = null;
   if (!closing.some(isCounted)) {

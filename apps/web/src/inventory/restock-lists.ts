@@ -1,8 +1,11 @@
-import type {
-  RestockStatus,
-  RestockStatusResult,
-  RestockStatusRow,
+import {
+  shiftIsoDate,
+  type RestockStatus,
+  type RestockStatusResult,
+  type RestockStatusRow,
 } from '@coffee-shop/shared';
+import { shopDate } from '../reporting/format';
+import { formatDayAndMonth } from '../ui/format';
 
 const RANK: Record<RestockStatus, number> = {
   URGENT: 0,
@@ -50,6 +53,40 @@ export function restockLists(rows: readonly RestockStatusRow[]) {
     unknown: notToBuy.filter(isUnknown),
     enough: notToBuy.filter((row) => !row.refill && !isUnknown(row)),
   };
+}
+
+const OLD_COUNT_DAYS = 3;
+
+/** Set when the numbers are too old to say that nothing is needed. */
+export interface OldCount {
+  /** The whole count is old, not only some items. */
+  all: boolean;
+  words: string;
+}
+
+/** Calendar days, also when the shop was closed. */
+export function oldCount(
+  { rows, selectedCountRecordedAt }: RestockStatusResult,
+  today: string,
+): OldCount | null {
+  const oldestFine = shiftIsoDate(today, 1 - OLD_COUNT_DAYS);
+  const days = rows.flatMap(({ countedOn }) => countedOn ?? []).sort();
+  const newest =
+    days.at(-1) ??
+    (selectedCountRecordedAt && shopDate(new Date(selectedCountRecordedAt)));
+  if (newest && newest < oldestFine) {
+    return {
+      all: true,
+      words: `Last stock count: ${formatDayAndMonth(newest)}. Count again.`,
+    };
+  }
+  const old = days.filter((day) => day < oldestFine);
+  return old.length > 0
+    ? {
+        all: false,
+        words: `${old.length} ${old.length === 1 ? 'item' : 'items'} not counted since ${formatDayAndMonth(old[0]!)}`,
+      }
+    : null;
 }
 
 /** A server from before the two lists would make every item look enough. */

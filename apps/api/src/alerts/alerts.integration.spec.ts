@@ -366,6 +366,9 @@ describeWithDatabase('Owner alerts against Postgres', () => {
     });
 
     afterEach(async () => {
+      await prisma.dayClosingLine.deleteMany({
+        where: { inventoryItemId: cupId },
+      });
       await prisma.stockCountLine.deleteMany({
         where: { inventoryItemId: cupId },
       });
@@ -375,6 +378,19 @@ describeWithDatabase('Owner alerts against Postgres', () => {
       await prisma.inventoryItem.delete({ where: { id: cupId } });
       await prisma.stockCategory.delete({ where: { id: categoryId } });
     });
+
+    /** Close Day saves one line for each cup it compares, counted or not. */
+    const closeWithCup = async (day: string) => {
+      const tradingDayId = await closedDay(day, 0);
+      await prisma.dayClosing.update({
+        where: { tradingDayId },
+        data: {
+          lines: {
+            create: { inventoryItemId: cupId, itemNameSnapshot: 'Cup' },
+          },
+        },
+      });
+    };
 
     const count = (
       phase: StockCountPhase,
@@ -409,7 +425,7 @@ describeWithDatabase('Owner alerts against Postgres', () => {
       );
 
     it('shows the gap of the daily inventory report', async () => {
-      await closedDay('2031-03-13', 0);
+      await closeWithCup('2031-03-13');
       await count(StockCountPhase.OPEN, '01:00', 20);
       await count(StockCountPhase.CLOSE, '12:00', 16, 30);
 
@@ -422,7 +438,7 @@ describeWithDatabase('Owner alerts against Postgres', () => {
     });
 
     it('says when a closed day has no count of cups', async () => {
-      await closedDay('2031-03-13', 0);
+      await closeWithCup('2031-03-13');
 
       await expect(alerts.getCups()).resolves.toEqual({
         days: [
@@ -434,6 +450,46 @@ describeWithDatabase('Owner alerts against Postgres', () => {
           },
         ],
       });
+    });
+
+    it('leaves out the days before an old item became a cup to compare', async () => {
+      await closedDay('2031-03-12', 0);
+      await closedDay('2031-03-13', 0);
+      await expect(alerts.getCups()).resolves.toEqual({ days: [] });
+
+      // Counted like any other item then, and nobody was shown a gap.
+      await count(StockCountPhase.OPEN, '01:00', 20);
+      await count(StockCountPhase.CLOSE, '12:00', 16);
+      await expect(alerts.getCups()).resolves.toEqual({ days: [] });
+    });
+
+    it('still asks for the cups of a day after all of them were replaced', async () => {
+      await closeWithCup('2031-03-13');
+      const newCupId = randomUUID();
+      const retire = (id: string) =>
+        prisma.inventoryItem.update({ where: { id }, data: { active: false } });
+      await retire(cupId);
+      await prisma.inventoryItem.create({
+        data: {
+          id: newCupId,
+          sku: `ALERT-NEW-${tag}`,
+          name: `New cup ${tag}`,
+          categoryId,
+          unit: 'pcs',
+          countMethod: CountMethod.QUANTITY,
+          reconciled: true,
+          createdAt: date('2031-03-14'),
+        },
+      });
+      try {
+        await expect(alerts.getCups()).resolves.toMatchObject({
+          days: [{ businessDate: '2031-03-13', uncounted: 'DAY' }],
+        });
+        await retire(newCupId);
+        await expect(alerts.getCups()).resolves.toEqual({ days: [] });
+      } finally {
+        await prisma.inventoryItem.delete({ where: { id: newCupId } });
+      }
     });
 
     it('gives last night\'s cups to the owner on the Buy list only', async () => {

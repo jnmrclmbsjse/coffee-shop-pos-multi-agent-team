@@ -61,10 +61,17 @@ export class AlertsService {
     const recent = await this.recentClosedDays();
     if (!recent) return { days: [] };
 
-    const comparedSince = await this.cupsComparedSince();
+    const [compared, comparesNow] = await Promise.all([
+      this.comparedItems(recent),
+      this.comparesCups(),
+    ]);
     const days: CupsAlert['days'] = [];
-    for (const date of new Set(recent.days.map((day) => day.businessDate))) {
-      const day = cupsDay(await this.stockGaps.getForDate(date), comparedSince);
+    for (const [date, itemIds] of compared) {
+      const day = cupsDay(
+        await this.stockGaps.getForDate(date),
+        itemIds,
+        comparesNow,
+      );
       if (day) days.push(day);
     }
     return { days };
@@ -140,16 +147,54 @@ export class AlertsService {
     return { from, to, days: await this.closedDays.between(from, to) };
   }
 
-  private async cupsComparedSince(): Promise<string | null> {
-    const first = await this.prisma.inventoryItem.findFirst({
+  /**
+   * The cups and lids of each closed day. Close Day saves a line for every one
+   * that it compares, counted or not. The item itself does not say since when it
+   * is compared, and it can be replaced later.
+   */
+  private async comparedItems({
+    from,
+    to,
+    days,
+  }: {
+    from: string;
+    to: string;
+    days: { businessDate: string }[];
+  }): Promise<Map<string, Set<string>>> {
+    const compared = new Map(
+      days.map(({ businessDate }) => [businessDate, new Set<string>()]),
+    );
+    const lines = await this.prisma.dayClosingLine.findMany({
+      where: {
+        dayClosing: {
+          tradingDay: {
+            businessDate: { gte: new Date(from), lte: new Date(to) },
+          },
+        },
+      },
+      select: {
+        inventoryItemId: true,
+        dayClosing: {
+          select: { tradingDay: { select: { businessDate: true } } },
+        },
+      },
+    });
+    for (const { inventoryItemId, dayClosing } of lines) {
+      const date = dayClosing.tradingDay.businessDate.toISOString().slice(0, 10);
+      compared.get(date)?.add(inventoryItemId);
+    }
+    return compared;
+  }
+
+  private async comparesCups(): Promise<boolean> {
+    const cup = await this.prisma.inventoryItem.findFirst({
       where: {
         active: true,
         reconciled: true,
         countMethod: CountMethod.QUANTITY,
       },
-      orderBy: { createdAt: 'asc' },
-      select: { createdAt: true },
+      select: { id: true },
     });
-    return first && shopDate(first.createdAt);
+    return cup !== null;
   }
 }

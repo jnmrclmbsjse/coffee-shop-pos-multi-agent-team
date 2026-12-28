@@ -72,6 +72,12 @@
   color: var(--ink-soft);
 }
 
+.restock-old-count {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
 .restock-list {
   padding: 0;
   list-style: none;
@@ -160,5 +166,20 @@
   .restock-item-head > .restock-item-task {
     width: 100%;
     margin-left: 0;
+  }
+
+  .restock-reason > span {
+    display: block;
+  }
+
+  .restock-reason-comma {
+    display: none;
+  }
+
+  .restock-reason a {
+    min-height: var(--touch-min);
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
   }
 }
