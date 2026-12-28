@@ -566,6 +566,8 @@ textarea {
   font-size: 14px;
   text-decoration: none;
   font-weight: 600;
+  /* Clear of the 14px band when the list scrolls to this link. */
+  scroll-margin-block: var(--space-4);
 }
 
 @media (hover: hover) {
@@ -1117,6 +1119,7 @@ textarea {
     padding: 3px;
     font-size: 11px;
     white-space: nowrap;
+    scroll-margin-block: 0;
   }
 
   .admin-sidebar nav a.active {

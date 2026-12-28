@@ -122,6 +122,22 @@ async function cueContrast(page: Page, edge: 'top' | 'bottom'): Promise<number> 
   );
 }
 
+/** How much of a link lies under the bands at the edges of the list. */
+async function coveredByTheBand(link: Locator): Promise<number> {
+  return link.evaluate((element) => {
+    const list = element.closest('nav')!;
+    const edge = list.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    const band = (side: '::before' | '::after') =>
+      Number.parseFloat(getComputedStyle(list, side).height) || 0;
+    return Math.max(
+      0,
+      edge.top + band('::before') - box.top,
+      box.bottom - (edge.bottom - band('::after')),
+    );
+  });
+}
+
 /** Every word drawn in the menu stays inside its own control and the menu. */
 async function cutOffWords(page: Page): Promise<string[]> {
   return ownerMenu(page).evaluate((menu) => {
@@ -505,22 +521,33 @@ test('ClosedMenu_WhenANameIsTooWide_BreaksItAndCutsNothing', async ({ page }) =>
   expect(await cutOffWords(page)).toEqual([]);
 });
 
-test('MenuButton_OnAShortScreen_BringsTheCurrentPageIntoView', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1180, height: 600 });
-  await page.goto('/journal');
-  const current = ownerMenu(page).locator('a[aria-current="page"]');
-  await expect(current).toHaveText('Journal');
-  for (const state of ['closed', 'open'] as const) {
-    await ownerMenu(page)
-      .locator('nav')
-      .evaluate((element) => element.scrollTo(0, 0));
-    await menuButton(page).click();
-    await expectMenu(page, state);
-    await expectInSight(current, `the current page, ${state}`);
-  }
-});
+for (const { path, name, height } of [
+  { path: '/journal', name: 'Journal', height: 600 },
+  { path: '/compensation', name: 'Compensation', height: 734 },
+]) {
+  test(`MenuButton_OnAShortScreen_BringsTheCurrentPageIntoView, ${name}, ${height} high`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1180, height });
+    await page.goto(path);
+    const current = ownerMenu(page).locator('a[aria-current="page"]');
+    await expect(current).toHaveText(name);
+    for (const state of ['closed', 'open'] as const) {
+      await ownerMenu(page)
+        .locator('nav')
+        .evaluate((element) => element.scrollTo(0, 0));
+      await menuButton(page).click();
+      await expectMenu(page, state);
+      await expectInSight(current, `the current page, ${state}`);
+      await expect
+        .poll(() => coveredByTheBand(current), {
+          message: `pixels of the current page under the band, ${state}`,
+        })
+        // The end of the list can stop on a part of a pixel.
+        .toBeLessThan(1);
+    }
+  });
+}
 
 test('SignOut_FailsWithClosedMenu_ShowsTheWholeMessage', async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 1106 });

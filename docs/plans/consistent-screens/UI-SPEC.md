@@ -56,7 +56,7 @@ Above 760px only. The phone keeps its menu as it is.
 | Signed in as | Shown when the menu is open. Closed, it is part of the accessible description of Sign out. |
 | Failed sign-out | Closed, the message lies beside the strip, over the page. It is whole, and it stays until the next try or until the owner closes it. |
 | Current page | The same green surface, bold name and bar at the left edge, in both states and in light and dark mode. The bar and the lines use tokens that show on dark. |
-| Short screen | The links scroll inside the menu, and a soft band at the edge shows that there are more: dark in light mode, light in dark mode. The button, Sign out and Appearance stay in sight. A change of state brings the current page into view. |
+| Short screen | The links scroll inside the menu, and a soft band at the edge shows that there are more: dark in light mode, light in dark mode. The button, Sign out and Appearance stay in sight. A change of state brings the current page into view, clear of the band. |
 | Change of state | At once, with no movement. Focus stays on the button. The page keeps its scroll place, its typed values and its open window. |
 | Memory | On this device only, for every owner account that uses it. `localStorage`, `ucm.admin-menu.v1`, "open" or "closed". It holds when the iPad turns, and comes back after a narrow split view. Another open tab follows at its next load. |
 | Width of the page | Wide tables follow the room they have, as today, and the Dashboard widgets do the same. The other pages keep their rules, which follow the width of the browser. |
