@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type ElementHandle, type Locator, type Page } from '@playwright/test';
 import {
   openBusinessDay,
   readStockMovements,
@@ -103,6 +103,18 @@ const itemField = (page: Page): Locator =>
   form(page).getByRole('combobox', { name: 'Item' });
 const boxOf = async (locator: Locator) => (await locator.boundingBox())!;
 
+/** Both at one moment, because the page can still be moving to a new width. */
+async function boxesOf(first: Locator, second: Locator) {
+  const other = await second.elementHandle();
+  return first.evaluate((element, next) => {
+    const box = (part: Element) => {
+      const { x, y, width, height } = part.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    return [box(element), box(next!)] as const;
+  }, other as ElementHandle<Element> | null);
+}
+
 async function expectNoSidewaysScroll(page: Page, label: string): Promise<void> {
   expect(
     await page.evaluate(
@@ -160,8 +172,10 @@ for (const [who, path, signIn] of [
       const label = `${who} at ${size.width}`;
       await page.setViewportSize(size);
       await expectNoSidewaysScroll(page, label);
-      const entry = await boxOf(form(page));
-      const today = await boxOf(page.locator('.delivery-today'));
+      const [entry, today] = await boxesOf(
+        form(page),
+        page.locator('.delivery-today'),
+      );
       if (size.width >= IPAD.width) {
         expect(today.x, label).toBeGreaterThan(entry.x + entry.width);
         expect(Math.round(today.y), label).toBe(Math.round(entry.y));
@@ -388,13 +402,10 @@ for (const [who, path, signIn] of [
       const label = `${path} at ${size.width}`;
       await page.setViewportSize(size);
       await expect(button).toBeVisible();
-      // Both in one go, because the page can still be moving to the new width.
-      const [words, box] = await button.evaluate((element) =>
-        [element.previousElementSibling!, element].map((part) => {
-          const { x, y, width, height } = part.getBoundingClientRect();
-          return { x, y, width, height };
-        }),
-      ) as [DOMRect, DOMRect];
+      const [words, box] = await boxesOf(
+        notice.getByText(/could not be loaded again/),
+        button,
+      );
       const isBelow = box.y >= words.y + words.height;
       const gap = isBelow
         ? box.y - words.y - words.height
