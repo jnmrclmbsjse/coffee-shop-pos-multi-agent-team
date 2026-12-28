@@ -352,6 +352,12 @@ for (const [held, viewport] of [
       await closeInPage(page);
       await owner.goto('/dashboard');
       await expect(
+        owner.getByRole('link', { name: /^Open .*: Cups and lids$/ }),
+      ).toBeVisible();
+      // Items of other suites were not counted. Their lines come first.
+      const more = owner.getByRole('button', { name: /^Show .* more: Cups and lids$/ });
+      if (await more.isVisible()) await more.click();
+      await expect(
         owner.getByText(
           new RegExp(`${cup.name}: 1 short at an earlier count on .* The new count has no gap\\.`),
         ),
