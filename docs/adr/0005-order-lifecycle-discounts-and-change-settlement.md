@@ -329,9 +329,9 @@ session model** is introduced by this ADR.
 - **Parked orders need to survive a trading-day close, or move between days** →
   re-decide §2; the current model ties a parked order to the day it was opened
   on and nothing migrates it.
-- **Order-level void is wanted without a correcting row** (e.g. voiding a
-  parked order) → re-decide §2; today a parked order that is abandoned has no
-  representation, which is a gap the capture story must raise.
+- **Order-level void is wanted without a correcting row** → re-decide §2.
+  Removing an unpaid parked order uses a zero-amount correcting row
+  (ADR 0008 §6, amended 2026-12-28).
 - **Concurrent registers or a second branch go live** → revisit §3's row lock
   and whether numbering is per location per day.
 - **Tax becomes non-zero** → revisit §4's `totalCents` formula and whether

@@ -20,9 +20,11 @@ import {
   DayType,
   type AmendCashMovementInput,
   type CreateCashMovementInput,
-  type CloseBusinessDayInput,
+  type CloseBusinessDayInputWithScreen,
   type OpenBusinessDayInput,
+  type ReopenBusinessDayInput,
 } from '@coffee-shop/shared';
+import { reopenReasonProblem } from './reopen-reason';
 
 const optionalTrimmedString = ({ value }: { value: unknown }): unknown => {
   if (typeof value !== 'string') return value;
@@ -50,8 +52,26 @@ function IsExpenseOnlyCategory(
   };
 }
 
-export class OpenBusinessDayDto implements OpenBusinessDayInput {
-  @IsNotEmpty({ message: 'businessDate is required' })
+function IsReopenReason(): PropertyDecorator {
+  return (object, propertyName) => {
+    registerDecorator({
+      name: 'isReopenReason',
+      target: object.constructor,
+      propertyName: propertyName.toString(),
+      validator: {
+        validate: (value: unknown) => reopenReasonProblem(value) === null,
+        defaultMessage: (args) => reopenReasonProblem(args?.value) ?? '',
+      },
+    });
+  };
+}
+
+export class OpenBusinessDayDto
+  implements Omit<OpenBusinessDayInput, 'businessDate'>
+{
+  /** Left out, the day opens for today in the shop's time zone. */
+  @ValidateIf((input: OpenBusinessDayDto) => input.businessDate !== undefined)
+  @IsNotEmpty({ message: 'businessDate must not be empty' })
   @Matches(/^\d{4}-\d{2}-\d{2}$/, {
     message: 'businessDate must be a date in YYYY-MM-DD format',
   })
@@ -59,7 +79,7 @@ export class OpenBusinessDayDto implements OpenBusinessDayInput {
     { strict: true },
     { message: 'businessDate must be a valid date' },
   )
-  businessDate!: string;
+  businessDate?: string;
 
   @IsEnum(DayType, {
     message: 'dayType must be NORMAL or PEAK',
@@ -78,7 +98,7 @@ export class OpenBusinessDayDto implements OpenBusinessDayInput {
   openedByStaffMemberId!: string;
 }
 
-export class CloseBusinessDayDto implements CloseBusinessDayInput {
+export class CloseBusinessDayDto implements CloseBusinessDayInputWithScreen {
   @IsUUID(undefined, {
     message: 'clientGeneratedId must be a valid UUID',
   })
@@ -86,7 +106,30 @@ export class CloseBusinessDayDto implements CloseBusinessDayInput {
 
   @IsInt({ message: 'actualCashCents must be an integer' })
   @Min(0, { message: 'actualCashCents must be zero or greater' })
-  actualCashCents!: CloseBusinessDayInput['actualCashCents'];
+  actualCashCents!: CloseBusinessDayInputWithScreen['actualCashCents'];
+
+  /**
+   * The expected cash on the screen when the person confirmed. A till loaded
+   * before this field existed sends none and closes without the check.
+   */
+  @IsOptional()
+  @IsInt({ message: 'expectedCashCents must be an integer' })
+  expectedCashCents?: number | null;
+
+  /**
+   * The date of the day on that screen, checked in the same way. A reopened day
+   * does not close without it.
+   */
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'businessDate must be a date in YYYY-MM-DD format',
+  })
+  businessDate?: string | null;
+
+  /** The `reopeningId` of the closing summary on that screen. */
+  @IsOptional()
+  @IsUUID(undefined, { message: 'reopeningId must be a valid UUID' })
+  reopeningId?: string | null;
 
   @IsOptional()
   @Transform(optionalTrimmedString)
@@ -97,6 +140,17 @@ export class CloseBusinessDayDto implements CloseBusinessDayInput {
     message: 'closedByStaffMemberId must be a valid UUID',
   })
   closedByStaffMemberId!: string;
+}
+
+export class ReopenBusinessDayDto implements ReopenBusinessDayInput {
+  @IsUUID(undefined, {
+    message: 'clientGeneratedId must be a valid UUID',
+  })
+  clientGeneratedId!: string;
+
+  @Transform(optionalTrimmedString)
+  @IsReopenReason()
+  reason!: string;
 }
 
 export class CreateCashMovementDto

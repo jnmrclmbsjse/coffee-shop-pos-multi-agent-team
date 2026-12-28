@@ -237,6 +237,7 @@ describeWithDatabase('Daily reconciliation queries against Postgres', () => {
         actualCashCents: 32_000,
         varianceCents: -300,
         varianceReason: 'Gave a customer too much change',
+        timesReopened: 0,
       },
     ]);
   });

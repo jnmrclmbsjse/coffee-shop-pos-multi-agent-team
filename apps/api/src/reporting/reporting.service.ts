@@ -15,24 +15,25 @@ import type {
   DailyInventoryCountNote,
   DailyInventoryItemNote,
   DailyInventoryReport,
-  DailyReconciliation,
+  DailyReconciliationWithReopenings,
   ExpenseCategoryTotal,
   ExpenseReport,
   ExpenseReportItem,
   LinePreference,
   MoneyCents,
-  OrderHistoryDetail,
+  OrderHistoryDetailWithVoid,
   OrderHistoryLine,
-  OrderHistoryList,
-  OrderHistoryListItem,
+  OrderHistoryListWithVoids,
+  OrderHistoryListItemWithVoid,
   OrderHistoryListQuery,
   OrderHistoryPaymentMethod,
   OrderHistoryStatus,
   ProductSales,
-  ReportingDashboard,
-  SalesRangeReport,
-  StaffOrderLedger,
-  StaffOrderLedgerOrder,
+  ReportingDashboardWithReopenings,
+  SalesRangeReportWithReopenings,
+  StaffOrderLedgerWithVoids,
+  StaffOrderLedgerOrderWithVoid,
+  OrderVoidRecord,
   StaffOrderLedgerQuery,
 } from '@coffee-shop/shared';
 import {
@@ -45,7 +46,10 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { PackagingReconciliationService } from '../inventory/packaging-reconciliation.service';
 import { RestockService } from '../inventory/restock.service';
+import { shiftIsoDate, shopDate } from '../trading-day/shop-date';
 import { TradingDayService } from '../trading-day/trading-day.service';
+
+export { shopDate };
 
 type DatabaseInteger = bigint | number;
 
@@ -64,6 +68,7 @@ interface DailyAggregateRow {
   latestCountedCents: number | null;
   orderCount: DatabaseInteger;
   varianceReason: string | null;
+  timesReopened: DatabaseInteger;
 }
 
 interface ProductAggregateRow {
@@ -92,7 +97,7 @@ interface ExpenseReportRow {
   amended: boolean;
 }
 
-interface DailyReadModel extends DailyReconciliation {
+interface DailyReadModel extends DailyReconciliationWithReopenings {
   id: string;
   storedStatus: TradingDayStatus;
   orderCount: number;
@@ -116,11 +121,14 @@ interface OrderHistoryBaseRow {
   completedAt: Date | null;
   hasCorrection: boolean;
   voidReason: string | null;
+  voidedAt: Date | null;
+  voidedByName: string | null;
   hasCash: boolean;
   hasOnline: boolean;
 }
 
 interface OrderHistoryDetailRow extends OrderHistoryBaseRow {
+  tipReturnedCents: number | null;
   cashierNameSnapshot: string | null;
   cashPortionCents: DatabaseInteger;
   onlinePortionCents: DatabaseInteger;
@@ -148,7 +156,6 @@ interface DatabaseOrderHistoryLine {
 }
 
 const ISO_DATE_LENGTH = 10;
-const SHOP_TIME_ZONE = 'Asia/Manila';
 
 @Injectable()
 export class ReportingService {
@@ -293,7 +300,7 @@ export class ReportingService {
     }));
   }
 
-  async getDashboard(): Promise<ReportingDashboard> {
+  async getDashboard(): Promise<ReportingDashboardWithReopenings> {
     const to = shopDate(new Date());
     const from = shiftIsoDate(to, -13);
     const [days, topProducts, summaryDay] = await Promise.all([
@@ -302,7 +309,7 @@ export class ReportingService {
       this.loadSummaryDay(),
     ]);
 
-    let summary: ReportingDashboard['summary'] = null;
+    let summary: ReportingDashboardWithReopenings['summary'] = null;
     if (summaryDay) {
       const summaryRows = await this.loadDailyReadModel(
         toIsoDate(summaryDay.businessDate),
@@ -322,6 +329,7 @@ export class ReportingService {
             day.orderCount,
           ),
           cashTipsCents: day.tipsCents,
+          timesReopened: day.timesReopened,
         };
       }
     }
@@ -337,7 +345,7 @@ export class ReportingService {
     };
   }
 
-  async getReport(from: string, to: string): Promise<SalesRangeReport> {
+  async getReport(from: string, to: string): Promise<SalesRangeReportWithReopenings> {
     assertValidRange(from, to);
     const [days, topProducts] = await Promise.all([
       this.loadDailyReadModel(from, to),
@@ -376,6 +384,7 @@ export class ReportingService {
         actualCashCents: day.actualCashCents,
         varianceCents: day.varianceCents,
         varianceReason: day.varianceReason,
+        timesReopened: day.timesReopened,
       })),
       topProducts,
     };
@@ -500,7 +509,7 @@ export class ReportingService {
 
   async getOrderHistory(
     query: OrderHistoryListQuery,
-  ): Promise<OrderHistoryList> {
+  ): Promise<OrderHistoryListWithVoids> {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 10;
     const filters = orderHistoryFilters(query);
@@ -536,6 +545,8 @@ export class ReportingService {
           completed_at AS "completedAt",
           has_correction AS "hasCorrection",
           void_reason AS "voidReason",
+          voided_at AS "voidedAt",
+          voided_by_name AS "voidedByName",
           has_cash AS "hasCash",
           has_online AS "hasOnline"
         FROM order_history
@@ -556,7 +567,7 @@ export class ReportingService {
     };
   }
 
-  async getOrderHistoryDetail(id: string): Promise<OrderHistoryDetail> {
+  async getOrderHistoryDetail(id: string): Promise<OrderHistoryDetailWithVoid> {
     const rows = await this.prisma.$queryRaw<OrderHistoryDetailRow[]>(
       Prisma.sql`
         ${orderHistoryCte()}
@@ -578,7 +589,7 @@ export class ReportingService {
   async getStaffOrderLedger(
     businessDayId: string,
     query: StaffOrderLedgerQuery,
-  ): Promise<StaffOrderLedger> {
+  ): Promise<StaffOrderLedgerWithVoids> {
     const day = await this.prisma.tradingDay.findUnique({
       where: { id: businessDayId },
       select: { id: true },
@@ -607,7 +618,7 @@ export class ReportingService {
     };
   }
 
-  toCsv(report: SalesRangeReport): string {
+  toCsv(report: SalesRangeReportWithReopenings): string {
     const header = [
       'Date',
       'Status',
@@ -623,6 +634,7 @@ export class ReportingService {
       'Actual cash',
       'Variance',
       'Variance reason',
+      'Times reopened',
     ].join(',');
     const rows = [...report.dailyReconciliation].reverse().map((day) =>
       [
@@ -640,6 +652,7 @@ export class ReportingService {
         formatNullableCsvMoney(day.actualCashCents),
         formatNullableCsvMoney(day.varianceCents),
         formatCsvText(day.varianceReason),
+        day.timesReopened,
       ].join(','),
     );
 
@@ -735,11 +748,24 @@ export class ReportingService {
         INNER JOIN selected_days AS selected_day
           ON selected_day.id = sale.trading_day_id
         WHERE (
-            sale.change_settled_at IS NULL
-            -- Paid from a later day's drawer: this day closed still holding it.
-            OR sale.change_settled_at > selected_day.closed_at
+            (
+              sale.change_settled_at IS NULL
+              -- Paid from a later day's drawer: this day closed still holding it.
+              OR sale.change_settled_at > selected_day.closed_at
+            )
+            AND NOT ${voidedOnOwnDaySql}
           )
-          AND NOT ${voidedOnOwnDaySql}
+          -- Or paid while this day was closed, before it was reopened. A void
+          -- after that does not hand it back again, so the drawer keeps it.
+          OR EXISTS (
+            SELECT 1
+            FROM day_reopenings AS reopening
+            INNER JOIN day_closings AS earlier
+              ON earlier.id = reopening.day_closing_id
+            WHERE reopening.trading_day_id = sale.trading_day_id
+              AND sale.change_settled_at > earlier.closed_at
+              AND sale.change_settled_at < reopening.reopened_at
+          )
         GROUP BY sale.trading_day_id
       )
       SELECT
@@ -759,7 +785,12 @@ export class ReportingService {
         ) AS "outstandingChangeCents",
         latest_count.counted_cents AS "latestCountedCents",
         COALESCE(sale.order_count, 0) AS "orderCount",
-        closing.variance_reason AS "varianceReason"
+        closing.variance_reason AS "varianceReason",
+        (
+          SELECT COUNT(*)
+          FROM day_reopenings AS reopening
+          WHERE reopening.trading_day_id = day.id
+        ) AS "timesReopened"
       FROM selected_days AS day
       LEFT JOIN payment_totals AS payment
         ON payment.trading_day_id = day.id
@@ -771,6 +802,12 @@ export class ReportingService {
         ON outstanding_change.trading_day_id = day.id
       LEFT JOIN day_closings AS closing
         ON closing.trading_day_id = day.id
+        -- A reopened day has older closings; only the current one counts.
+        AND NOT EXISTS (
+          SELECT 1
+          FROM day_reopenings AS reopening
+          WHERE reopening.day_closing_id = closing.id
+        )
       LEFT JOIN LATERAL (
         SELECT counted_cents
         FROM cash_counts
@@ -818,6 +855,7 @@ export class ReportingService {
         orderCount: databaseNumber(row.orderCount),
         ...reconciliation,
         varianceReason: row.varianceReason,
+        timesReopened: databaseNumber(row.timesReopened),
       };
     });
   }
@@ -927,6 +965,9 @@ function orderHistoryCte(businessDayId?: string): Prisma.Sql {
         sale.completed_at,
         COALESCE(correction.has_correction, FALSE) AS has_correction,
         correction.void_reason,
+        correction.voided_at,
+        correction.voided_by_name,
+        correction.tip_returned_cents,
         EXISTS (
           SELECT 1
           FROM sale_payments AS payment
@@ -944,7 +985,10 @@ function orderHistoryCte(businessDayId?: string): Prisma.Sql {
       LEFT JOIN LATERAL (
         SELECT
           TRUE AS has_correction,
-          correcting_sale.void_reason
+          correcting_sale.void_reason,
+          correcting_sale.recorded_at AS voided_at,
+          correcting_sale.cashier_name_snapshot AS voided_by_name,
+          -correcting_sale.cash_tip_cents AS tip_returned_cents
         FROM sales AS correcting_sale
         WHERE correcting_sale.kind = 'VOID'
           AND correcting_sale.corrects_sale_id = sale.id
@@ -977,6 +1021,9 @@ function orderHistoryExpandedColumns(): Prisma.Sql {
     history.completed_at AS "completedAt",
     history.has_correction AS "hasCorrection",
     history.void_reason AS "voidReason",
+    history.voided_at AS "voidedAt",
+    history.voided_by_name AS "voidedByName",
+    history.tip_returned_cents AS "tipReturnedCents",
     history.has_cash AS "hasCash",
     history.has_online AS "hasOnline",
     COALESCE(
@@ -1143,7 +1190,7 @@ export function deriveOrderHistoryPaymentMethod(
 
 function toOrderHistoryListItem(
   row: OrderHistoryListRow,
-): OrderHistoryListItem {
+): OrderHistoryListItemWithVoid {
   const status = deriveOrderHistoryStatus(
     row.storedStatus,
     row.hasCorrection,
@@ -1169,12 +1216,22 @@ function toOrderHistoryListItem(
         ? null
         : row.changeOwedCents === 0 || row.changeSettledAt !== null,
     completedAt: isParked ? null : toIsoTimestamp(row.completedAt),
+    ...toVoidRecord(row),
+  };
+}
+
+function toVoidRecord(row: OrderHistoryBaseRow): OrderVoidRecord {
+  return {
+    voidedAt: toIsoTimestamp(row.voidedAt),
+    voidedByName: row.voidedByName,
+    removedUnpaid:
+      row.hasCorrection && row.storedStatus === StoredOrderStatus.PARKED,
   };
 }
 
 function toOrderHistoryDetail(
   row: OrderHistoryDetailRow,
-): OrderHistoryDetail {
+): OrderHistoryDetailWithVoid {
   const status = deriveOrderHistoryStatus(
     row.storedStatus,
     row.hasCorrection,
@@ -1214,12 +1271,14 @@ function toOrderHistoryDetail(
       : toIsoTimestamp(row.changeSettledAt),
     completedAt: isParked ? null : toIsoTimestamp(row.completedAt),
     voidReason: status === 'Void' ? row.voidReason : null,
+    ...toVoidRecord(row),
+    tipReturnedCents: tipReturned(row),
   };
 }
 
 function toStaffOrderLedgerOrder(
   row: StaffOrderLedgerRow,
-): StaffOrderLedgerOrder {
+): StaffOrderLedgerOrderWithVoid {
   const status = deriveOrderHistoryStatus(
     row.storedStatus,
     row.hasCorrection,
@@ -1258,10 +1317,17 @@ function toStaffOrderLedgerOrder(
         ? null
         : cents(cashReceivedCents - cashPortionCents),
     voidReason: status === 'Void' ? row.voidReason : null,
+    ...toVoidRecord(row),
+    tipReturnedCents: tipReturned(row),
     changeOwedCents: cents(row.changeOwedCents),
     changeSettled: row.changeSettledAt !== null,
     changeSettledAt: toIsoTimestamp(row.changeSettledAt),
+    tipCents: cents(row.cashTipCents),
   };
+}
+
+function tipReturned(row: OrderHistoryDetailRow): MoneyCents | null {
+  return row.tipReturnedCents === null ? null : cents(row.tipReturnedCents);
 }
 
 function parseOrderHistoryLines(value: unknown): OrderHistoryLine[] {
@@ -1397,25 +1463,4 @@ function toIsoTimestamp(value: Date): string;
 function toIsoTimestamp(value: Date | null): string | null;
 function toIsoTimestamp(value: Date | null): string | null {
   return value?.toISOString() ?? null;
-}
-
-// The shop's own calendar date. Exported because any server-side "today" in
-// this codebase must be the Asia/Manila date, not the UTC one: between 00:00
-// and 08:00 Manila the two disagree by a day.
-export function shopDate(value: Date): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: SHOP_TIME_ZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(value);
-  const part = (type: Intl.DateTimeFormatPartTypes): string =>
-    parts.find((item) => item.type === type)?.value ?? '';
-  return `${part('year')}-${part('month')}-${part('day')}`;
-}
-
-function shiftIsoDate(value: string, days: number): string {
-  const date = new Date(`${value}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return toIsoDate(date);
 }

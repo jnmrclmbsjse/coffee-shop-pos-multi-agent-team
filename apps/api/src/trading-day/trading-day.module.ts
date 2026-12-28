@@ -1,6 +1,7 @@
 import { forwardRef, Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { InventoryModule } from '../inventory/inventory.module';
+import { DayReopeningService } from './day-reopening.service';
 import { TradingDayController } from './trading-day.controller';
 import { TradingDayService } from './trading-day.service';
 
@@ -13,7 +14,7 @@ import { TradingDayService } from './trading-day.service';
 @Module({
   imports: [AuthModule, forwardRef(() => InventoryModule)],
   controllers: [TradingDayController],
-  providers: [TradingDayService],
+  providers: [TradingDayService, DayReopeningService],
   exports: [TradingDayService],
 })
 export class TradingDayModule {}

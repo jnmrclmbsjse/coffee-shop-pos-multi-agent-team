@@ -18,6 +18,7 @@ import {
   type SeededVariant,
 } from './fixtures/business-day';
 import { headerDay } from './fixtures/pos-menu';
+import { isoShift, shopToday } from './fixtures/reporting-seed';
 
 /**
  * End-to-end coverage for story #123 — "Open and close the daily business day"
@@ -111,13 +112,13 @@ test.afterAll(() => {
 // ---------------------------------------------------------------------------
 
 /**
- * A business date this suite owns. Dates are far enough out that they never
- * collide with the trading days other suites seed, and `offset` keeps each test
- * on its own date so a leaked row is obvious rather than silently reused.
+ * A business date this suite owns, counted back from today because a day opens
+ * only for today or the seven days before it. The tests that open a day through
+ * the screen use offsets inside that week. `offset` keeps each test on its own
+ * date, so a leaked row is obvious rather than silently reused.
  */
 function businessDate(offset: number): string {
-  const base = Date.UTC(2027, 2, 1); // 2027-03-01
-  return new Date(base + offset * 86_400_000).toISOString().slice(0, 10);
+  return isoShift(shopToday(), -offset);
 }
 
 /** The business date exactly as the trading-day page content renders it. */
@@ -298,7 +299,10 @@ function discrepancy(page: Page): Locator {
  * Leaving them out of the cash arithmetic keeps every cash assertion pinned to
  * behaviour the criteria actually state.
  */
-function seedFullDay(date: string): {
+function seedFullDay(
+  date: string,
+  { withParkedOrder = true }: { withParkedOrder?: boolean } = {},
+): {
   tradingDayId: string;
   openingFloatCents: number;
   cashSalesCents: number;
@@ -350,14 +354,17 @@ function seedFullDay(date: string): {
     payments: [{ method: 'CASH', amountCents: 20_000 }],
   });
   // Parked order: five drinks that must not be deducted from packaging.
-  seedSale({
-    tradingDayId: day.id,
-    dayOrderNumber: 4,
-    status: 'PARKED',
-    totalCents: 0,
-    payments: [],
-    lines: [{ productVariantId: latte.id, quantity: 5 }],
-  });
+  // A test that closes the day leaves it out, because it would block closing.
+  if (withParkedOrder) {
+    seedSale({
+      tradingDayId: day.id,
+      dayOrderNumber: 4,
+      status: 'PARKED',
+      totalCents: 0,
+      payments: [],
+      lines: [{ productVariantId: latte.id, quantity: 5 }],
+    });
+  }
   // Voided pair: three drinks that must not be deducted and then added back.
   const voided = seedSale({
     tradingDayId: day.id,
@@ -771,7 +778,7 @@ test('warns that the closing count is missing, links to it, and still allows clo
   page,
 }) => {
   const date = businessDate(8);
-  seedFullDay(date);
+  seedFullDay(date, { withParkedOrder: false });
   seedCounts(date, { closing: false });
 
   await signInAsStaff(page);
@@ -1008,7 +1015,7 @@ test('closes with a non-zero discrepancy and no reason given', async ({
   page,
 }) => {
   const date = businessDate(14);
-  const seeded = seedFullDay(date);
+  const seeded = seedFullDay(date, { withParkedOrder: false });
   const shortBy = 5_000;
   const counted = seeded.expectedCashCents - shortBy;
 
@@ -1039,7 +1046,7 @@ test('records the closing result, including a discrepancy reason, and cannot be 
   page,
 }) => {
   const date = businessDate(15);
-  const seeded = seedFullDay(date);
+  const seeded = seedFullDay(date, { withParkedOrder: false });
   seedCounts(date, { closing: true });
   const overBy = 2_500;
   const counted = seeded.expectedCashCents + overBy;
@@ -1141,7 +1148,7 @@ test('closing the same action twice produces only one closing record', async ({
   baseURL,
 }) => {
   const date = businessDate(16);
-  const seeded = seedFullDay(date);
+  const seeded = seedFullDay(date, { withParkedOrder: false });
   const counted = seeded.expectedCashCents;
 
   await signInAsStaff(page);

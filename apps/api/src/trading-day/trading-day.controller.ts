@@ -5,6 +5,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { Role } from '@coffee-shop/shared';
@@ -13,18 +14,24 @@ import type {
   CashMovement,
   CashMovementList,
   CurrentOpenBusinessDay,
+  CurrentOpenBusinessDayWithReopening,
   DayClosing,
+  DayClosingHistory,
+  DayReopening,
   LatestDayClosing,
-  TradingDayClosingSummary,
+  TradingDayClosingSummaryWithReopening,
 } from '@coffee-shop/shared';
+import type { AuthenticatedRequest } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
+import { DayReopeningService } from './day-reopening.service';
 import {
   AmendCashMovementDto,
   CloseBusinessDayDto,
   CreateCashMovementDto,
   OpenBusinessDayDto,
+  ReopenBusinessDayDto,
 } from './trading-day.dto';
 import { TradingDayService } from './trading-day.service';
 
@@ -32,10 +39,13 @@ import { TradingDayService } from './trading-day.service';
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.ADMIN, Role.STAFF)
 export class TradingDayController {
-  constructor(private readonly tradingDayService: TradingDayService) {}
+  constructor(
+    private readonly tradingDayService: TradingDayService,
+    private readonly dayReopeningService: DayReopeningService,
+  ) {}
 
   @Get('current')
-  current(): Promise<CurrentOpenBusinessDay> {
+  current(): Promise<CurrentOpenBusinessDayWithReopening> {
     return this.tradingDayService.getCurrentOpenDay();
   }
 
@@ -45,7 +55,7 @@ export class TradingDayController {
   }
 
   @Get('current/closing-summary')
-  closingSummary(): Promise<TradingDayClosingSummary> {
+  closingSummary(): Promise<TradingDayClosingSummaryWithReopening> {
     return this.tradingDayService.getClosingSummary();
   }
 
@@ -69,6 +79,24 @@ export class TradingDayController {
   @Post('close')
   close(@Body() input: CloseBusinessDayDto): Promise<DayClosing> {
     return this.tradingDayService.close(input);
+  }
+
+  @Post(':id/reopen')
+  @Roles(Role.ADMIN)
+  reopen(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() input: ReopenBusinessDayDto,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<DayReopening> {
+    return this.dayReopeningService.reopen(id, input, request.user!.id);
+  }
+
+  @Get(':id/closings')
+  @Roles(Role.ADMIN)
+  closings(
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<DayClosingHistory> {
+    return this.dayReopeningService.closingHistory(id);
   }
 
   @Post('cash-movements')

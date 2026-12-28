@@ -7,7 +7,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Role } from '@coffee-shop/shared';
-import type { StaffOrderLedger } from '@coffee-shop/shared';
+import type { StaffOrderLedgerWithVoids } from '@coffee-shop/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
@@ -24,7 +24,7 @@ export class StaffOrderLedgerController {
   list(
     @Param('businessDayId', ParseUUIDPipe) businessDayId: string,
     @Query() query: StaffOrderLedgerQueryDto,
-  ): Promise<StaffOrderLedger> {
+  ): Promise<StaffOrderLedgerWithVoids> {
     return this.reportingService.getStaffOrderLedger(
       businessDayId,
       query,

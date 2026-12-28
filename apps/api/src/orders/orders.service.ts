@@ -25,6 +25,7 @@ import {
 } from '../client-requests/client-requests';
 import { PrismaService } from '../prisma/prisma.service';
 import { SalesService } from '../sales/sales.service';
+import { unpaidOrderWhere } from './unpaid-orders';
 import {
   AddOrderLineDto,
   CompleteOrderDto,
@@ -49,6 +50,12 @@ export const CHANGE_RETURNED_WITH_VOID_MESSAGE =
 export const ORDER_FROZEN_MESSAGE = 'Completed orders cannot be changed';
 export const STAFF_VOID_OPEN_DAY_ONLY_MESSAGE =
   'Staff can only void orders from the business day that is open now. Ask an administrator to void an order from an earlier day.';
+export const ORDER_REMOVED_MESSAGE =
+  'This order was removed. Start a new order.';
+export const ORDER_ALREADY_VOIDED_MESSAGE =
+  'This order was already voided.';
+export const PAID_ORDER_NOT_REMOVABLE_MESSAGE =
+  'This order is already paid, so it cannot be removed. Void it to give the money back.';
 export const ORDER_ALREADY_STARTED_MESSAGE =
   'This order was already started. Open it again before you add to it.';
 export const VOID_REQUEST_ID_IN_USE_MESSAGE =
@@ -258,6 +265,14 @@ export function validateTender(
   return { cashReceivedCents };
 }
 
+/** The reason tells the till to drop its draft, as for any deleted record. */
+function orderRemoved(): ConflictException {
+  return new ConflictException({
+    message: ORDER_REMOVED_MESSAGE,
+    reason: 'SAVED_ENTRY_REMOVED',
+  });
+}
+
 @Injectable()
 export class OrdersService {
   constructor(
@@ -284,10 +299,7 @@ export class OrdersService {
         },
       },
       async (saleId) => {
-        const order = await this.prisma.sale.findUnique({
-          where: { id: saleId },
-          include: orderInclude,
-        });
+        const order = await this.findSavedOrder(saleId);
         if (order === null) throw savedEntryRemoved();
         return order;
       },
@@ -390,6 +402,7 @@ export class OrdersService {
       input.clientGeneratedId,
       client,
     );
+    await this.requireStillUsable(order, client);
     if (order !== null && input.requestId != null) {
       throw new ConflictException({
         message: ORDER_ALREADY_STARTED_MESSAGE,
@@ -405,8 +418,7 @@ export class OrdersService {
     return this.prisma.sale.findMany({
       where: {
         tradingDayId: day.id,
-        kind: SaleKind.PURCHASE,
-        status: OrderStatus.PARKED,
+        ...unpaidOrderWhere,
       },
       orderBy: [{ dayOrderNumber: 'asc' }],
       include: orderInclude,
@@ -417,6 +429,13 @@ export class OrdersService {
     const order = await this.findByClientGeneratedId(clientGeneratedId);
     if (order === null || order.kind !== SaleKind.PURCHASE) {
       throw new NotFoundException('Order not found');
+    }
+    // A removed order cannot be resumed; it can be read in the order history.
+    if (
+      order.status === OrderStatus.PARKED &&
+      (await this.hasVoid(order.id, this.prisma))
+    ) {
+      throw new NotFoundException(ORDER_REMOVED_MESSAGE);
     }
     return order;
   }
@@ -617,6 +636,7 @@ export class OrdersService {
         }
         return order;
       }
+      await this.requireNotRemoved(order.id, transaction);
       if (order.lines.length === 0) {
         throw new BadRequestException('An empty order cannot be completed');
       }
@@ -714,8 +734,8 @@ export class OrdersService {
         this.salesService.activeCashier(input.deviceId, transaction),
       ]);
 
-      // The refund includes withheld change, so nothing stays owed on a voided
-      // order. A cash tip is not refunded and stays in the drawer.
+      // The refund includes the cash tip and withheld change, so nothing stays
+      // owed on a voided order.
       if (original.changeOwedCents > 0 && original.changeSettledAt === null) {
         await this.payOwedChange(
           transaction,
@@ -744,7 +764,7 @@ export class OrdersService {
           freeUpsizeCents: -original.freeUpsizeCents,
           taxCents: -original.taxCents,
           totalCents: -original.totalCents,
-          cashTipCents: 0,
+          cashTipCents: -original.cashTipCents,
           voidReason: input.voidReason.trim(),
           lines: {
             create: original.lines.map((line) => ({
@@ -771,6 +791,72 @@ export class OrdersService {
               amountCents: -payment.amountCents,
             })),
           },
+        },
+        include: orderInclude,
+      });
+    });
+  }
+
+  /**
+   * Takes an unpaid order off the parked list and keeps it in the order history
+   * with its reason. The correcting row carries no lines or money, because
+   * nothing was sold or paid.
+   *
+   * Kept apart from `void`, so a till with an old copy of an order that has
+   * since been paid is refused instead of refunding it.
+   */
+  async removeParked(
+    originalClientGeneratedId: string,
+    input: VoidOrderDto,
+  ): Promise<OrderRecord> {
+    return this.prisma.$transaction(async (transaction) => {
+      const original = await this.lockAndRequireOrder(
+        originalClientGeneratedId,
+        transaction,
+      );
+      const replay = await this.findVoidReplay(
+        input.clientGeneratedId,
+        originalClientGeneratedId,
+        transaction,
+      );
+      if (replay !== null) return replay;
+      if (original.status !== OrderStatus.PARKED) {
+        throw new ConflictException(
+          (await this.hasVoid(original.id, transaction))
+            ? ORDER_ALREADY_VOIDED_MESSAGE
+            : PAID_ORDER_NOT_REMOVABLE_MESSAGE,
+        );
+      }
+      await this.requireNotRemoved(original.id, transaction);
+
+      await this.lockTradingDay(transaction, original.tradingDayId);
+      await this.requireDayOpen(transaction, original.tradingDayId);
+      const [lastOrder, cashier] = await Promise.all([
+        transaction.sale.findFirst({
+          where: { tradingDayId: original.tradingDayId },
+          orderBy: { dayOrderNumber: 'desc' },
+          select: { dayOrderNumber: true },
+        }),
+        this.salesService.activeCashier(input.deviceId, transaction),
+      ]);
+
+      return transaction.sale.create({
+        data: {
+          clientGeneratedId: input.clientGeneratedId,
+          locationId: original.locationId,
+          tradingDayId: original.tradingDayId,
+          cashierStaffMemberId: cashier?.id ?? null,
+          cashierNameSnapshot: cashier?.displayName ?? null,
+          kind: SaleKind.VOID,
+          correctsSaleId: original.id,
+          dayOrderNumber: (lastOrder?.dayOrderNumber ?? 0) + 1,
+          status: OrderStatus.COMPLETED,
+          customerName: original.customerName,
+          serviceType: original.serviceType,
+          subtotalCents: 0,
+          taxCents: 0,
+          totalCents: 0,
+          voidReason: input.voidReason.trim(),
         },
         include: orderInclude,
       });
@@ -881,11 +967,7 @@ export class OrdersService {
         operation,
         content: { clientGeneratedId, change },
       },
-      (saleId) =>
-        this.prisma.sale.findUnique({
-          where: { id: saleId },
-          include: orderInclude,
-        }),
+      (saleId) => this.findSavedOrder(saleId),
       save,
     );
   }
@@ -905,6 +987,7 @@ export class OrdersService {
       if (order.status !== OrderStatus.PARKED) {
         throw new ConflictException(ORDER_FROZEN_MESSAGE);
       }
+      await this.requireNotRemoved(order.id, transaction);
       await this.requireDayOpen(transaction, order.tradingDayId);
       await mutation(transaction, order);
       await this.recalculateOrder(transaction, order.id);
@@ -927,6 +1010,7 @@ export class OrdersService {
       if (order.status !== OrderStatus.PARKED) {
         throw new ConflictException(ORDER_FROZEN_MESSAGE);
       }
+      await this.requireNotRemoved(order.id, transaction);
       await this.requireDayOpen(transaction, order.tradingDayId);
       await mutation(transaction, order);
 
@@ -1064,6 +1148,49 @@ export class OrdersService {
       select: { id: true },
     });
     if (day === null) throw new ConflictException(message);
+  }
+
+  /** Answers a repeated request with the order as it is now. */
+  private async findSavedOrder(saleId: string): Promise<OrderRecord | null> {
+    const order = await this.prisma.sale.findUnique({
+      where: { id: saleId },
+      include: orderInclude,
+    });
+    await this.requireStillUsable(order, this.prisma);
+    return order;
+  }
+
+  /** A removed order stays parked, so a till would go on with it. */
+  private async requireStillUsable(
+    order: OrderRecord | null,
+    client: Prisma.TransactionClient | PrismaService,
+  ): Promise<void> {
+    if (
+      order?.status === OrderStatus.PARKED &&
+      (await this.hasVoid(order.id, client))
+    ) {
+      throw orderRemoved();
+    }
+  }
+
+  /** Callers that go on to write hold the order's row lock. */
+  private async hasVoid(
+    saleId: string,
+    client: Prisma.TransactionClient | PrismaService,
+  ): Promise<boolean> {
+    const corrections = await client.sale.count({
+      where: { kind: SaleKind.VOID, correctsSaleId: saleId },
+    });
+    return corrections > 0;
+  }
+
+  private async requireNotRemoved(
+    saleId: string,
+    transaction: Prisma.TransactionClient,
+  ): Promise<void> {
+    if (await this.hasVoid(saleId, transaction)) {
+      throw orderRemoved();
+    }
   }
 
   private async requireOrder(

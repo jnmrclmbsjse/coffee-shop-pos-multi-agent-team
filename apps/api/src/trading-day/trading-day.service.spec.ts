@@ -22,6 +22,12 @@ import type {
 import { TradingDayService } from './trading-day.service';
 
 describe('TradingDayService', () => {
+  beforeEach(() => {
+    // 9:00 in Manila on the date in openingInput.
+    jest.useFakeTimers({ now: new Date('2026-07-23T01:00:00.000Z') });
+  });
+  afterEach(() => jest.useRealTimers());
+
   const day = {
     id: '10000000-0000-4000-8000-000000000001',
     locationId: null,
@@ -162,6 +168,9 @@ describe('TradingDayService', () => {
         findUnique: jest.fn(),
         create: jest.fn(),
       },
+      dayReopening: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       $transaction: jest.fn(),
       $queryRaw: jest.fn().mockResolvedValue([]),
     };
@@ -185,7 +194,7 @@ describe('TradingDayService', () => {
       { method: 'CASH', amountCents: 10000 },
       { method: 'ONLINE', amountCents: 2000 },
     ]);
-    prisma.sale.findMany.mockResolvedValue([
+    const sales = [
       {
         cashTipCents: 500,
         changeOwedCents: 100,
@@ -198,7 +207,11 @@ describe('TradingDayService', () => {
         changeSettledAt: new Date(),
         corrections: [],
       },
-    ]);
+    ];
+    prisma.sale.findMany.mockImplementation(
+      async ({ where }: { where: { status?: string } }) =>
+        where.status === 'PARKED' ? [] : sales,
+    );
     prisma.cashMovement.findMany.mockResolvedValue([
       { kind: CashMovementKind.CASH_IN, amountCents: 1000 },
       { kind: CashMovementKind.CASH_OUT, amountCents: 200 },
@@ -238,6 +251,7 @@ describe('TradingDayService', () => {
     expect(prisma.dayClosing.findFirst).toHaveBeenCalledWith({
       where: {
         tradingDay: { status: TradingDayStatus.CLOSED },
+        reopening: { is: null },
       },
       orderBy: [
         { tradingDay: { businessDate: 'desc' } },
@@ -308,6 +322,7 @@ describe('TradingDayService', () => {
       openingFloatCents: 50000,
       openedByDisplayName: 'Current Opener Name',
       openedAt: '2026-07-22T23:00:00.000Z',
+      reopening: null,
     });
     expect(prisma.tradingDay.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -327,6 +342,7 @@ describe('TradingDayService', () => {
       openingFloatCents: null,
       openedByDisplayName: null,
       openedAt: null,
+      reopening: null,
     });
   });
 
@@ -517,6 +533,7 @@ describe('TradingDayService', () => {
 
     await expect(service.getClosingSummary()).resolves.toEqual({
       isOpen: true,
+      reopeningId: null,
       businessDate: '2026-07-23',
       openingFloatCents: 50000,
       cashSalesCents: 10000,
@@ -540,6 +557,7 @@ describe('TradingDayService', () => {
 
     await expect(service.getClosingSummary()).resolves.toEqual({
       isOpen: false,
+      reopeningId: null,
       businessDate: null,
       openingFloatCents: null,
       cashSalesCents: null,

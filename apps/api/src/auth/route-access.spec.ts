@@ -111,6 +111,7 @@ const STAFF = [
   'POST /orders/:clientGeneratedId/lines',
   'POST /orders/:clientGeneratedId/lines/:lineId/decrement',
   'POST /orders/:clientGeneratedId/lines/:lineId/increment',
+  'POST /orders/:clientGeneratedId/remove',
   'POST /orders/:clientGeneratedId/void',
   'POST /sales/active-cashier',
   'POST /trading-day/cash-movements',
