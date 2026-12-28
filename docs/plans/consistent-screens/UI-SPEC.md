@@ -78,7 +78,7 @@ Link names do not change. Every link has its own icon.
 | Salary taken from the drawer | A card between the tabs and the filters, on all three tabs, with an amber border while something waits. The note on a payslip stays out of its picture. |
 | Journal | One ledger at a time, with Activity and Bulk add tabs. A suggestion is marked as suggested until it is saved. The balance changes only when a deposit or withdrawal is saved. "Refresh list" in Bulk add also reads the ledger again. A refresh that fails keeps the rows and the typed amounts. A row that was not typed over follows a new suggestion. |
 | GCash in the Journal | Bulk add shows the total to move at the top with what it leaves out, and only the total in the bar that stays on the screen. The reminder of a withdrawal stays above the ledgers until "Done". |
-| Gaps in cups and lids | A card after the cup report of the day. The largest gaps come first, and items without a gap are only counted. |
+| Gaps in cups and lids | A card after the cup report of the day. Gaps come first, then counts that were changed or half done. Items without a gap are only counted. |
 | Level pictures | On owner pages the drawing always stands beside its word. In the Inventory list a target sits under its label, so those rows are taller. |
 | Reports | The title is "Reports" on every tab. The dates stay in the address. |
 
