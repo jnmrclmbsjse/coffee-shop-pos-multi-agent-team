@@ -25,6 +25,10 @@ div.order-window-error {
   margin: 0;
 }
 
+.order-window-error .ui-button {
+  flex: none;
+}
+
 .order-window-note {
   border-color: var(--border);
   color: var(--ink-soft);

@@ -102,7 +102,7 @@ export function EditItemDialog({
     >
       {error && (
         <div className="order-window-error">
-          <p role="alert">{error}</p>
+          {isRetrying ? <p>Trying again…</p> : <p role="alert">{error}</p>}
           {onTryAgain && (
             <Button busy={isRetrying} onClick={onTryAgain}>
               Try again
