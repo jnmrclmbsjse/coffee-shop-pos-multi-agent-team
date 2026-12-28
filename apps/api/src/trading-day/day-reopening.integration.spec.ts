@@ -807,11 +807,12 @@ describeWithDatabase('Reopening a closed day', () => {
     const closingCount = await count('close', 40);
     const first = await close(FLOAT + PRICE);
     // Staff get the difference alone (ADR 0035).
-    expect(cup(first)).toMatchObject({
-      expectedQty: null,
-      actualQty: null,
-      varianceQty: -9,
-    });
+    const difference = { expectedQty: null, actualQty: null, varianceQty: -9 };
+    expect(cup(first)).toMatchObject(difference);
+    // A repeat of the request does not show the numbers either.
+    expect(
+      cup(await close(FLOAT + PRICE, { clientGeneratedId: first.id })),
+    ).toMatchObject(difference);
 
     await reopen(dayId);
     expect((await stockCounts.closingSheet()).submittedCount?.id).toBe(
