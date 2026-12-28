@@ -48,7 +48,11 @@ describe('SchedulingService', () => {
         create: jest.fn(),
         update: jest.fn(),
       },
-      scheduleShift: { deleteMany: jest.fn(), createMany: jest.fn() },
+      scheduleShift: {
+        findMany: jest.fn().mockResolvedValue([]),
+        deleteMany: jest.fn(),
+        createMany: jest.fn(),
+      },
       scheduleDayNote: { deleteMany: jest.fn(), createMany: jest.fn() },
     };
     const prisma = {
@@ -111,17 +115,17 @@ describe('SchedulingService', () => {
     [
       'a person who is no longer active',
       [{ id: staffId, displayName: 'Anna', isActive: false }],
-      'Anna is no longer active. Set their days to Off, then save again.',
+      'Anna is no longer active. Set their days from today on to Off, then save again.',
     ],
     [
       'an unknown person',
       [],
-      'Someone in this week is no longer active. Set their days to Off, then save again.',
+      'Someone in this week is no longer active. Set their days from today on to Off, then save again.',
     ],
   ])('refuses %s and says what to do', async (_, staff, message) => {
     const { service, prisma } = setup();
     prisma.staffMember.findMany.mockResolvedValue(staff);
-    const week = currentWeek();
+    const week = addDays(currentWeek(), 7);
     await expect(
       service.saveWeek(week, input(week), 'admin'),
     ).rejects.toMatchObject({ status: 400, message });
@@ -159,7 +163,7 @@ describe('SchedulingService', () => {
     await service.saveWeek(week, input(week), 'admin');
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(tx.scheduleShift.deleteMany).toHaveBeenCalledWith({
-      where: { weekId: 'week' },
+      where: { weekId: 'week', id: { notIn: [] } },
     });
     expect(tx.scheduleShift.createMany).toHaveBeenCalled();
   });

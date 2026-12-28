@@ -34,12 +34,15 @@ function addDays(value: string, amount: number) {
   return date.toISOString().slice(0, 10);
 }
 
-/** From the week itself, so a read-only week keeps staff who have left. */
+/** From the week itself, so past days keep staff who have left. */
 function peopleIn(week: ScheduleWeekView | null): SchedulePerson[] {
   const people = new Map<string, SchedulePerson>();
-  for (const day of week?.days ?? [])
-    for (const { staffMemberId, displayName } of [...day.shifts, ...day.dayOff])
+  for (const day of week?.days ?? []) {
+    for (const { staffMemberId, displayName } of day.dayOff)
       people.set(staffMemberId, { staffMemberId, displayName });
+    for (const { staffMemberId, displayName, isActive } of day.shifts)
+      people.set(staffMemberId, { staffMemberId, displayName, isActive });
+  }
   return [...people.values()].sort((a, b) =>
     a.displayName.localeCompare(b.displayName),
   );
@@ -182,7 +185,10 @@ export function SchedulePage() {
       return {
         ...day,
         shifts,
-        dayOff: people.filter((person) => !working.has(person.staffMemberId)),
+        dayOff: people.filter(
+          (person) =>
+            person.isActive !== false && !working.has(person.staffMemberId),
+        ),
       };
     });
   }
@@ -335,7 +341,8 @@ export function SchedulePage() {
     ) : (
       'Off'
     );
-    if (!editable) return <span className={className}>{text}</span>;
+    if (!editable || person.isActive === false)
+      return <span className={className}>{text}</span>;
     return (
       <button
         type="button"
@@ -441,7 +448,7 @@ export function SchedulePage() {
           {readOnlyReason(week, weekStart < currentWeek)}
         </p>
       )}
-      {editable && people.length === 0 && (
+      {editable && people.every((person) => person.isActive === false) && (
         <p className="schedule-hint">
           There are no active staff. Add people, or make them active again, on
           the <Link to="/staff">Staff</Link> page.
@@ -507,7 +514,15 @@ export function SchedulePage() {
                 </tr>
                 {people.map((person) => (
                   <tr key={person.staffMemberId}>
-                    <th scope="row">{person.displayName}</th>
+                    <th scope="row">
+                      {person.displayName}
+                      {editable && person.isActive === false && (
+                        <>
+                          {' '}
+                          <Badge>Inactive</Badge>
+                        </>
+                      )}
+                    </th>
                     {week.days.map((day) => (
                       <td key={day.date} {...dayProps(day)}>
                         {shiftCell(day, person)}

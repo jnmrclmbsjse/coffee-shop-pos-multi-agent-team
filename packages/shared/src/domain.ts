@@ -389,6 +389,8 @@ export interface UpdateStaffCustomFieldDefinitionInput {
 export interface ScheduleShiftView {
   staffMemberId: string;
   displayName: string;
+  /** False for someone who has left. Their past shifts stay as they are. */
+  isActive?: boolean;
   startMinute: number;
   endMinute: number;
 }

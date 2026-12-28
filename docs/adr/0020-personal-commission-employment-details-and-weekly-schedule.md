@@ -284,6 +284,15 @@ read-only (403 `SCHEDULE_WEEK_READ_ONLY`). Past weeks are therefore kept as
 history without any copy step: a saved past week is immutable, and an unsaved
 past week resolves to the saved week that was in force.
 
+**Staff who become inactive during a week** (added 2026-12-28). In a saved week,
+the days before today (Asia/Manila) keep the shifts of a person who is now
+inactive. `GET` returns them with `isActive: false`, and the page shows them
+without letting anyone change them. From today on such a person is left out, and
+a `PUT` that still names them is refused. A `PUT` that does not send their past
+shifts leaves those in the record, because an older open page does not know them.
+A week that was never saved still drops them: it is only a repeat of an earlier
+week, so nothing says that they worked.
+
 **Messenger text is a pure function** in `packages/shared/src/schedule.ts`
 (`formatScheduleDayMessage`), so the web renders and copies it and a unit test
 pins the format:

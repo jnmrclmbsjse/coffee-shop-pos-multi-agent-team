@@ -107,7 +107,7 @@ Previews: [desktop](preview/schedule-desktop.png) · [iPad width](preview/schedu
 | Week | Previous, following, "This week", "Next week". The date range is the heading. Unsaved changes show a badge and still warn before leaving. |
 | States | Loading; load failure hides the old grid; save failure keeps the edits, is titled "Schedule not saved" and says what to do next; "Schedule saved". No active staff: a line that links to the Staff page. Rows come from the week's own shifts and days off, so a failed staff list cannot blank the grid. |
 | Read-only weeks | Same grid with plain cells and today's explanation. The "Copied from the week of…" note stays. A past week that was never saved says so. |
-| Inactive staff | They appear in **saved, read-only weeks only**. The server leaves them out of a week that can be edited, by an earlier decision. |
+| Inactive staff | They appear in a saved week for the days before today only. In a week that can be edited, their row says "Inactive" and has plain cells. The server leaves them out from today on. |
 | Below 1180px | One day at a time with a seven-day picker, same cells as a list. A day with nobody on duty says "None" in the picker. Never a 2,000px strip. |
 
 ## Documented defaults

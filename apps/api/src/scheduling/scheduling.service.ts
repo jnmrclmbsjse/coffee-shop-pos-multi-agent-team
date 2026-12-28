@@ -62,10 +62,10 @@ export class SchedulingService {
       }
     }
     const editable = this.editable(weekStart);
-    // A read-only saved week is history and keeps everyone who worked it; a
-    // week that can still be saved, or one copied forward, drops staff who are
-    // no longer active, because saving it would refuse them (ADR 0020 §7).
-    const keepInactive = source === 'SAVED' && !editable;
+    // The days before today are history and keep everyone who worked them. From
+    // today on, and in a week copied forward, staff who are no longer active are
+    // left out, because saving would refuse them (ADR 0020 §7).
+    const today = this.today();
     const days = Array.from({ length: 7 }, (_, index) => {
       const date = this.addDays(weekStart, index);
       const sourceStart = week ? this.iso(week.weekStartDate) : weekStart;
@@ -74,11 +74,13 @@ export class SchedulingService {
         .filter(
           (shift) =>
             this.iso(shift.shiftDate) === sourceDate &&
-            (keepInactive || shift.staffMember.isActive),
+            (shift.staffMember.isActive ||
+              (source === 'SAVED' && date < today)),
         )
         .map((shift) => ({
           staffMemberId: shift.staffMemberId,
           displayName: shift.staffMember.displayName,
+          isActive: shift.staffMember.isActive,
           startMinute: shift.startMinute,
           endMinute: shift.endMinute,
         }))
@@ -115,8 +117,8 @@ export class SchedulingService {
 
   /**
    * Who was on each date's schedule, for asking about past work. Unlike
-   * `getWeek`, a saved week keeps people who are no longer active, this week
-   * too. A repeated week drops them, because they may have left long before.
+   * `getWeek`, a saved week keeps people who are no longer active on every day.
+   * A repeated week drops them, because they may have left long before.
    */
   async getScheduledStaff(
     dates: readonly string[],
@@ -187,6 +189,7 @@ export class SchedulingService {
       select: { id: true, displayName: true, isActive: true },
     });
     const staffById = new Map(staff.map((person) => [person.id, person]));
+    const today = this.today();
     const seenDates = new Set<string>();
     for (const day of input.days) {
       if (!validDates.has(day.date))
@@ -203,10 +206,10 @@ export class SchedulingService {
       const seen = new Set<string>();
       for (const shift of day.shifts) {
         const person = staffById.get(shift.staffMemberId);
-        if (!person?.isActive)
+        if (!person || (!person.isActive && day.date >= today))
           throw new BadRequestException({
             field: 'staffMemberId',
-            message: `${person?.displayName ?? 'Someone in this week'} is no longer active. Set their days to Off, then save again.`,
+            message: `${person?.displayName ?? 'Someone in this week'} is no longer active. Set their days from today on to Off, then save again.`,
           });
         if (seen.has(shift.staffMemberId))
           throw new ConflictException({
@@ -250,7 +253,28 @@ export class SchedulingService {
             where: { id: week.id },
             data: { updatedByUserId: userId },
           });
-        await tx.scheduleShift.deleteMany({ where: { weekId: week.id } });
+        // The page may be older than the moment someone became inactive, and then
+        // it does not send the shifts they worked. Those stay as they are.
+        const sent = new Set(
+          input.days.flatMap((day) =>
+            day.shifts.map((shift) => `${day.date} ${shift.staffMemberId}`),
+          ),
+        );
+        const worked = await tx.scheduleShift.findMany({
+          where: {
+            weekId: week.id,
+            shiftDate: { lt: this.date(today) },
+            staffMember: { isActive: false },
+          },
+          select: { id: true, shiftDate: true, staffMemberId: true },
+        });
+        const kept = worked.filter(
+          (shift) =>
+            !sent.has(`${this.iso(shift.shiftDate)} ${shift.staffMemberId}`),
+        );
+        await tx.scheduleShift.deleteMany({
+          where: { weekId: week.id, id: { notIn: kept.map(({ id }) => id) } },
+        });
         await tx.scheduleDayNote.deleteMany({ where: { weekId: week.id } });
         const shifts = input.days.flatMap((day) =>
           day.shifts.map((shift) => ({

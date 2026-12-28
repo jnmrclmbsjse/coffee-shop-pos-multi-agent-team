@@ -887,6 +887,56 @@ describe('SchedulePage', () => {
     ).toEqual([['Wed 30 Dec, nobody is on duty', 'Wed30None']]);
   });
 
+  it('EditWeek_WithPersonWhoLeft_ShowsTheirPastShiftsAndSendsThemBack', async () => {
+    const [sunday, monday, ...rest] = fullWeek.days;
+    const cora = {
+      staffMemberId: 'left',
+      displayName: 'Cora',
+      isActive: false,
+      startMinute: 480,
+      endMinute: 960,
+    };
+    api.get.mockResolvedValue({
+      ...fullWeek,
+      days: [{ ...sunday!, shifts: [...sunday!.shifts, cora] }, monday!, ...rest],
+    });
+    replyWithSavedWeek();
+    names.left = 'Cora';
+    render(<SchedulePage />);
+
+    const row = await screen.findByRole('row', { name: /^Cora Inactive/ });
+    expect(
+      within(row)
+        .getAllByRole('cell')
+        .map((item) => item.textContent),
+    ).toEqual(['8:00 AM to 4:00 PM', ...Array(6).fill('Off')]);
+    expect(within(row).queryByRole('button')).not.toBeInTheDocument();
+
+    await openShift('Anna, Mon 28 Dec, 8:00 AM to 4:00 PM');
+    await press('Set day off');
+    await openShift('Ben, Tue 29 Dec, 11:00 AM to 6:00 PM');
+    expect(
+      within(screen.getByLabelText('Give this shift to')).getAllByRole(
+        'option',
+      ),
+    ).toHaveLength(1);
+    await press('Set day off');
+    await openShift('Anna, Tue 29 Dec, 8:00 AM to 4:00 PM');
+    expect(
+      within(screen.getByLabelText('Give this shift to'))
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Anna', 'Ben (off this day)']);
+    await press('Cancel');
+
+    expect(await savedDay(0)).toEqual([
+      'Anna 420-900',
+      'Ben 840-1320',
+      'Cora 480-960',
+    ]);
+    delete names.left;
+  });
+
   it('OpenWeek_WithNoActiveStaff_PointsToTheStaffPage', async () => {
     api.get.mockResolvedValue({
       ...fullWeek,
