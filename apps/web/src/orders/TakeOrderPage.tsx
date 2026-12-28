@@ -23,6 +23,7 @@ import {
   updateProductAvailability,
 } from '../catalog/api';
 import { hasWaitedEnough } from '../connection/fetch-answer';
+import { isRefusal } from '../saving/save-failure';
 import { useUnconfirmedMark } from '../saving/unconfirmed-mark';
 import { StaffPageTitle } from '../staff/StaffPageTitle';
 import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
@@ -800,8 +801,12 @@ export function TakeOrderPage() {
       setMessage(
         `${product.name} marked ${updated.available ? 'available' : 'sold out'}.`,
       );
-    } catch {
-      setErrorMessage('Availability could not be changed. Try again.');
+    } catch (error) {
+      setErrorMessage(
+        isRefusal(error)
+          ? 'Availability could not be changed. Try again.'
+          : `We could not confirm that ${product.name} was changed. Tap it again.`,
+      );
     } finally {
       togglingRef.current.delete(product.id);
     }
@@ -1220,6 +1225,7 @@ export function TakeOrderPage() {
         isAdding={
           unsavedLines > 0 && unanswered === null && !order?.lines.length
         }
+        isSaving={unsavedLines > 0 && unanswered === null}
         headingRef={orderHeadingRef}
         customerName={customerName}
         serviceType={serviceType}

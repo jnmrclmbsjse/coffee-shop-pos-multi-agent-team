@@ -38,16 +38,16 @@ function useShowChangedLine(order: Order | null) {
 }
 
 /** Quick saves show nothing, so the text does not flash. */
-function useIsSlow(isWaiting: boolean): boolean {
+function useIsSlow(isWaiting: boolean, afterMs: number): boolean {
   const [isSlow, setIsSlow] = useState(false);
   useEffect(() => {
     if (!isWaiting) return;
-    const timer = window.setTimeout(() => setIsSlow(true), 1_000);
+    const timer = window.setTimeout(() => setIsSlow(true), afterMs);
     return () => {
       window.clearTimeout(timer);
       setIsSlow(false);
     };
-  }, [isWaiting]);
+  }, [isWaiting, afterMs]);
   return isSlow;
 }
 
@@ -57,6 +57,7 @@ export function OrderPanel({
   changesAreBlocked,
   busy,
   isAdding,
+  isSaving,
   headingRef,
   customerName,
   serviceType,
@@ -80,6 +81,8 @@ export function OrderPanel({
   busy: boolean;
   /** The first item is still being saved. */
   isAdding: boolean;
+  /** A change to the items has no answer yet. */
+  isSaving: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   customerName: string;
   serviceType: ServiceType;
@@ -100,7 +103,8 @@ export function OrderPanel({
   const locked = completed || changesAreBlocked;
   const lines = order?.lines ?? [];
   const linesRef = useShowChangedLine(order);
-  const addingIsSlow = useIsSlow(isAdding);
+  const addingIsSlow = useIsSlow(isAdding, 1_000);
+  const savingIsSlow = useIsSlow(isSaving && lines.length > 0, 2_000);
   const hasReduction =
     order !== null && (order.freeUpsizeCents > 0 || order.discountCents > 0);
 
@@ -205,7 +209,12 @@ export function OrderPanel({
           </>
         )}
         <div className="is-due">
-          <dt>Amount due</dt>
+          <dt>
+            Amount due
+            {savingIsSlow && (
+              <span className="current-order-saving">Saving…</span>
+            )}
+          </dt>
           <dd>{formatMoney(order?.totalCents ?? 0)}</dd>
         </div>
       </dl>

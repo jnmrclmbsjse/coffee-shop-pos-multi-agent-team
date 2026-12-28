@@ -5,7 +5,9 @@ import type {
   Product,
   ProductListSort,
 } from '@coffee-shop/shared';
+import { isRefusal } from '../saving/save-failure';
 import {
+  getProduct,
   listCategories,
   listProducts,
   updateProductAvailability,
@@ -73,25 +75,36 @@ export function ProductsPage() {
   }, [active, categoryId, debouncedSearch, sort]);
 
   async function changeAvailability(product: Product, available: boolean) {
-    const previous = products;
-    setUpdatingId(product.id);
-    setPageError('');
-    setProducts((current) =>
-      current.map((item) =>
-        item.id === product.id ? { ...item, available } : item,
-      ),
-    );
-    try {
-      const updated = await updateProductAvailability(product.id, available);
+    const show = (stored: Product) =>
       setProducts((current) =>
-        current.map((item) => (item.id === updated.id ? updated : item)),
+        current.map((item) => (item.id === stored.id ? stored : item)),
       );
+    const announce = () =>
       setNotice(
         `${product.name} marked ${available ? 'available' : 'sold out'}.`,
       );
-    } catch {
-      setProducts(previous);
-      setPageError(`${product.name} availability could not be changed.`);
+    setUpdatingId(product.id);
+    setPageError('');
+    show({ ...product, available });
+    try {
+      show(await updateProductAvailability(product.id, available));
+      announce();
+    } catch (error) {
+      if (isRefusal(error)) {
+        show(product);
+        setPageError(`${product.name} availability could not be changed.`);
+        return;
+      }
+      setPageError(
+        `We could not confirm that ${product.name} was changed. Tap it again.`,
+      );
+      // The switch must not jump back when the change is stored.
+      const stored = await getProduct(product.id).catch(() => product);
+      show(stored);
+      if (stored.available === available) {
+        setPageError('');
+        announce();
+      }
     } finally {
       setUpdatingId('');
     }

@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Link, MemoryRouter } from 'react-router-dom';
 import { StaffLogoutControl } from '../auth/LogoutControls';
 import { SignedInAs } from '../auth/session-test-utils';
+import { CatalogApiError } from '../catalog/api';
 import { TakeOrderPage } from './TakeOrderPage';
 import { NoAnswerError } from '../connection/fetch-answer';
 import { OrderCaptureApiError } from './api';
@@ -328,6 +329,30 @@ describe('Take Order workspace', () => {
     expect(within(card).getByText('Sold out')).toBeInTheDocument();
     expect(within(card).getByRole('button', { name: /M.*₱150$/ })).toBeDisabled();
     expect(mocks.createOrder).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'GetsNoAnswer',
+      new TypeError('offline'),
+      'We could not confirm that Signature Latte was changed. Tap it again.',
+    ],
+    [
+      'GetsAServerError',
+      new CatalogApiError(504, []),
+      'We could not confirm that Signature Latte was changed. Tap it again.',
+    ],
+    [
+      'IsRefused',
+      new CatalogApiError(404, []),
+      'Availability could not be changed. Try again.',
+    ],
+  ])('SoldOut_That%s_SaysWhatIsKnown', async (_name, error, text) => {
+    mocks.updateProductAvailability.mockRejectedValueOnce(error);
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit sold out' }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Sold out: Signature Latte' }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it('changes availability in sold-out mode and shows the returned state', async () => {
@@ -1130,6 +1155,19 @@ describe('Take Order workspace', () => {
     created.release(order());
     expect(await screen.findByRole('heading', { name: 'Order #12' })).toBeInTheDocument();
     expect(screen.queryByText('Adding…')).not.toBeInTheDocument();
+  });
+
+  it('Change_WhenSlow_SaysSavingNearTheTotal', async () => {
+    await startOrder();
+    const added = held<Order>();
+    mocks.addOrderLine.mockReturnValueOnce(added.promise);
+    fireEvent.click(sizeButton());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1_500)));
+    expect(screen.queryByText('Saving…')).not.toBeInTheDocument();
+    const saving = await screen.findByText('Saving…', {}, { timeout: 2_000 });
+    expect(saving.closest('dt')).toHaveTextContent('Amount due');
+    added.release(order());
+    await waitFor(() => expect(screen.queryByText('Saving…')).not.toBeInTheDocument());
   });
 
   describe('when a change gets no answer', () => {
