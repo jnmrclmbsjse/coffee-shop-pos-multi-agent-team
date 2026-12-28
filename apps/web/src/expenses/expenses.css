@@ -5,8 +5,8 @@
   gap: var(--space-4);
 }
 
-/* Below the choice of the kind of entry. */
-form + .expense-form {
+/* Below the choice of the kind of entry. A "pos-stack" already leaves that space. */
+:not(.pos-stack) > form + .expense-form {
   margin-top: var(--space-4);
 }
 
@@ -22,6 +22,10 @@ form + .expense-form {
 .expense-form p:focus,
 .expense-form h3:focus {
   outline: none;
+}
+
+.expense-form .staff-inventory-message {
+  margin: 0;
 }
 
 .expense-note {
@@ -85,6 +89,10 @@ form + .expense-form {
   line-height: 1.2;
   text-align: center;
   overflow-wrap: anywhere;
+}
+
+.expense-choices[aria-invalid='true'] label > span {
+  border-color: var(--danger);
 }
 
 /* In the corner, so the name does not move when it is chosen. */

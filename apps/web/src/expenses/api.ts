@@ -21,6 +21,11 @@ export class ExpensesApiError extends Error {
   ) {
     super(message);
   }
+
+  /** Refused before the server looked at the save. */
+  get needsSignIn(): boolean {
+    return this.status === 401 || this.status === 403;
+  }
 }
 
 async function request<T>(

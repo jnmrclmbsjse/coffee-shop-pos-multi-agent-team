@@ -65,12 +65,16 @@ describe('ExpenseEntryForm', () => {
   const onChanged = vi.fn();
   const onDayClosed = vi.fn();
   const onClose = vi.fn();
+  const onBusyChange = vi.fn();
+  const scrollIntoView = vi.fn();
+  const isBusy = () => onBusyChange.mock.lastCall?.[0] ?? false;
   let list: () => Response | Promise<Response>;
   let saves: Array<() => Response | Promise<Response>>;
   let sent: Array<{ path: string; body: Record<string, unknown> }>;
 
   beforeEach(() => {
     vi.resetAllMocks();
+    Element.prototype.scrollIntoView = scrollIntoView;
     list = () => reply(200, buttons);
     saves = [];
     sent = [];
@@ -92,7 +96,7 @@ describe('ExpenseEntryForm', () => {
   });
 
   async function open(correcting?: CashMovement) {
-    render(
+    const view = render(
       <SignedInAs staffMemberId="maya">
         <ExpenseEntryForm
           staff={staff}
@@ -100,10 +104,12 @@ describe('ExpenseEntryForm', () => {
           onChanged={onChanged}
           onDayClosed={onDayClosed}
           onClose={onClose}
+          onBusyChange={onBusyChange}
         />
       </SignedInAs>,
     );
     await screen.findByRole('radiogroup');
+    return view;
   }
 
   const choose = (name: string) =>
@@ -111,7 +117,7 @@ describe('ExpenseEntryForm', () => {
   const amount = () => screen.getByRole('textbox', { name: /^Amount/ });
   const description = () =>
     screen.getByRole('textbox', { name: /^Description/ });
-  const save = () => user.click(screen.getByRole('button', { name: 'Save expense' }));
+  const save = () => user.click(screen.getByRole('button', { name: /^Save / }));
   const refuse = (reason: string | null, status = 400, extra = {}) => () =>
     reply(status, { message: `Not saved. ${reason}`, reason, ...extra });
 
@@ -152,6 +158,56 @@ describe('ExpenseEntryForm', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('keeps the focus in the field while a wrong value is typed again', async () => {
+    saves = [() => reply(201, saved({ amountCents: cents(50_000) }))];
+    await open();
+    await save();
+    await user.click(amount());
+    await user.keyboard('500');
+    expect(amount()).toHaveValue('500');
+    expect(amount()).toHaveFocus();
+    expect(screen.getByRole('radiogroup')).toBeInvalid();
+    await choose('Ice');
+    await save();
+    await screen.findByText('Saved.');
+    expect(sent[0]!.body.amountCents).toBe(50_000);
+  });
+
+  it('keeps the focus on Amount after Salary and Other were refused', async () => {
+    await open();
+    for (const name of ['Salary', 'Other']) {
+      await choose(name);
+      await user.clear(amount());
+      await save();
+      await user.click(amount());
+      await user.keyboard('500');
+      expect(amount()).toHaveValue('500');
+      expect(amount()).toHaveFocus();
+    }
+    await save();
+    await user.click(description());
+    await user.keyboard('Key copy');
+    expect(description()).toHaveValue('Key copy');
+  });
+
+  it('explains that an amount has no commas', async () => {
+    await open();
+    await choose('Ice');
+    await user.type(amount(), '1,500');
+    await save();
+    expect(amount()).toHaveAccessibleDescription(
+      'Enter an amount above zero, without commas, such as 50 or 1500.25.',
+    );
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(amount());
+  });
+
+  it('names the category on the save button', async () => {
+    await open();
+    expect(screen.getByRole('button', { name: 'Save expense' })).toBeVisible();
+    await choose('Ice');
+    expect(screen.getByRole('button', { name: 'Save Ice' })).toBeVisible();
+  });
+
   it('records with one tap and an amount, then offers another', async () => {
     saves = [() => reply(201, saved()), () => reply(201, saved({ category: 'Other', description: 'Bus' }))];
     await open();
@@ -160,6 +216,8 @@ describe('ExpenseEntryForm', () => {
     await save();
 
     expect(await screen.findByText('Saved.')).toBeVisible();
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'center' });
+    expect(scrollIntoView.mock.contexts.at(-1)).toHaveFocus();
     expect(screen.getByRole('status')).toHaveTextContent('Saved. ₱50.00 for Ice.');
     expect(onChanged).toHaveBeenCalledTimes(1);
     expect(sent[0]).toEqual({
@@ -252,7 +310,9 @@ describe('ExpenseEntryForm', () => {
     await user.type(amount(), '50');
     await user.type(description(), '   ');
     await save();
-    expect(description()).toHaveAccessibleDescription(/Write a few words/);
+    expect(description()).toHaveAccessibleDescription(
+      /Write a few words about what you bought or paid for\.$/,
+    );
     expect(description()).toHaveFocus();
     expect(sent).toHaveLength(0);
   });
@@ -273,10 +333,28 @@ describe('ExpenseEntryForm', () => {
     expect(screen.getByRole('radio', { name: 'Ice' })).toBeChecked();
     expect(amount()).toHaveValue('50');
     expect(description()).toHaveValue('Two bags');
+    expect(isBusy()).toBe(true);
+    // The list can show whether the entry is there.
+    expect(onChanged).toHaveBeenCalledTimes(1);
 
     await save();
     await screen.findByText('Saved.');
+    expect(isBusy()).toBe(false);
     expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it('keeps the reason for the locked page while the save is not known', async () => {
+    saves = [() => Promise.reject(new TypeError('Failed to fetch'))];
+    await open();
+    await choose('Ice');
+    await user.type(amount(), '50');
+    await save();
+    await screen.findByText(/could not confirm/);
+
+    await user.type(amount(), '5');
+    await choose('Helper');
+    expect(isBusy()).toBe(true);
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not confirm/);
   });
 
   it('sends one save for a double tap', async () => {
@@ -288,6 +366,7 @@ describe('ExpenseEntryForm', () => {
     await save();
     await user.click(screen.getByRole('button', { name: 'Saving…' }));
     expect(sent).toHaveLength(1);
+    expect(isBusy()).toBe(true);
     finish(reply(201, saved()));
     await screen.findByText('Saved.');
   });
@@ -305,8 +384,12 @@ describe('ExpenseEntryForm', () => {
     await user.type(amount(), '0');
     await save();
     expect(await screen.findByText('Your first try was saved.')).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Your later changes were not saved.',
+    );
+    expect(isBusy()).toBe(false);
     expect(sent[1]!.body.clientGeneratedId).toBe(sent[0]!.body.clientGeneratedId);
-    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(onChanged).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the entry and takes a new ID when a used ID saved nothing', async () => {
@@ -325,7 +408,7 @@ describe('ExpenseEntryForm', () => {
       await screen.findByText('Not saved. ALREADY_SAVED_DIFFERENTLY'),
     ).toBeVisible();
     expect(amount()).toHaveValue('50');
-    expect(onChanged).not.toHaveBeenCalled();
+    expect(isBusy()).toBe(false);
     await save();
     await screen.findByText('Saved.');
     expect(sent[1]!.body.clientGeneratedId).toBe(sent[0]!.body.clientGeneratedId);
@@ -348,6 +431,36 @@ describe('ExpenseEntryForm', () => {
       'Not saved. EXPENSE_CATEGORY_NOT_AVAILABLE',
     );
     expect(amount()).toHaveValue('50');
+  });
+
+  it.each([401, 403])('asks to sign in again after a %s', async (status) => {
+    saves = [
+      () => reply(status, { message: 'Forbidden resource' }),
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      () => reply(status, { message: 'Forbidden resource' }),
+      () => reply(201, saved()),
+    ];
+    await open();
+    await choose('Ice');
+    await user.type(amount(), '50');
+    await save();
+    expect(
+      await screen.findByText('Not saved. Sign in again, then save.'),
+    ).toBeVisible();
+    expect(isBusy()).toBe(false);
+
+    // This refusal comes before the server looks for the lost save.
+    await save();
+    await screen.findByText(/could not confirm/);
+    await save();
+    // The first try may be saved, so "Not saved" could make staff enter it twice.
+    await screen.findByText(
+      'We could not confirm that this was saved. Sign in again, then check the list before you save.',
+    );
+    expect(isBusy()).toBe(true);
+    await save();
+    await screen.findByText('Saved.');
+    expect(sent[3]!.body.clientGeneratedId).toBe(sent[1]!.body.clientGeneratedId);
   });
 
   it('tells the page when the day was closed', async () => {
@@ -450,6 +563,38 @@ describe('ExpenseEntryForm', () => {
       expect(screen.getByRole('radio', { name: 'Helper' })).toBeChecked();
       expect(amount()).toHaveValue('50.00');
       expect(sent).toHaveLength(0);
+      expect(
+        screen.getByRole('form', { name: 'Correct the expense' }),
+      ).toHaveFocus();
+    });
+
+    it('can be left after a lost reply, and then loads the list again', async () => {
+      saves = [() => Promise.reject(new TypeError('Failed to fetch'))];
+      await open(saved());
+      await choose('Helper');
+      await check();
+      expect(scrollIntoView.mock.contexts.at(-1)).toHaveTextContent(
+        'Check the correction',
+      );
+      await confirm();
+      await screen.findByText(/could not confirm/);
+      expect(screen.queryByText('Nothing is saved yet.')).not.toBeInTheDocument();
+      expect(isBusy()).toBe(true);
+      onChanged.mockClear();
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(onChanged).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('is no longer busy when the page takes it away', async () => {
+      saves = [() => Promise.reject(new TypeError('Failed to fetch'))];
+      const { unmount } = await open(saved());
+      await choose('Helper');
+      await check();
+      await confirm();
+      await screen.findByText(/could not confirm/);
+      unmount();
+      expect(isBusy()).toBe(false);
     });
 
     it('returns to the field that the server refused', async () => {
@@ -476,6 +621,7 @@ describe('ExpenseEntryForm', () => {
       expect(
         await screen.findByText(/Someone else corrected this entry first/),
       ).toBeVisible();
+      expect(screen.getByRole('alert')).toHaveTextContent('Not saved.');
       expect(onChanged).toHaveBeenCalledTimes(1);
       expect(onDayClosed).not.toHaveBeenCalled();
     });

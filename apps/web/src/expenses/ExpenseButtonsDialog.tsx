@@ -18,16 +18,26 @@ import {
   orderExpenseCategories,
   updateExpenseCategory,
 } from './api';
-import { AMOUNT_ERROR, isSavableAmount } from './expense-text';
+import { AMOUNT_ERROR, SIGN_IN_AGAIN, isSavableAmount } from './expense-text';
 import './expenses.css';
 
 const MAX_READY_AMOUNTS = 6;
 const MAX_NAME_LENGTH = 40;
 
 function problemText(error: unknown): string {
+  if (error instanceof ExpensesApiError && error.needsSignIn) return SIGN_IN_AGAIN;
   return error instanceof ExpensesApiError && error.status < 500 && error.message
     ? error.message
     : 'We could not confirm that this was saved. Check the connection and try again.';
+}
+
+/** The window scrolls, so its message can be out of sight. */
+function useProblemInView(problem: string) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    ref.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [problem]);
+  return ref;
 }
 
 function describe(category: ManagedExpenseCategory): string {
@@ -59,6 +69,7 @@ export function ExpenseButtonsDialog({ onClose }: { onClose: () => void }) {
   );
   const [loadFailed, setLoadFailed] = useState(false);
   const [problem, setProblem] = useState('');
+  const problemRef = useProblemInView(problem);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<ManagedExpenseCategory | 'new' | null>(
@@ -150,7 +161,7 @@ export function ExpenseButtonsDialog({ onClose }: { onClose: () => void }) {
       }
     >
       {problem && (
-        <p className="ui-field-error" role="alert">
+        <p className="ui-field-error" role="alert" ref={problemRef}>
           {problem}
         </p>
       )}
@@ -283,6 +294,7 @@ function ExpenseButtonEditor({
   const [submitted, setSubmitted] = useState(false);
   const [nameProblem, setNameProblem] = useState('');
   const [problem, setProblem] = useState('');
+  const problemRef = useProblemInView(problem);
   const [saving, setSaving] = useState(false);
   const saveId = useSaveId();
   const nameRef = useRef<HTMLInputElement>(null);
@@ -375,13 +387,13 @@ function ExpenseButtonEditor({
             Cancel
           </Button>
           <Button kind="primary" type="submit" busy={saving}>
-            {saving ? 'Saving…' : 'Save button'}
+            {saving ? 'Saving…' : 'Save'}
           </Button>
         </>
       }
     >
       {problem && (
-        <p className="ui-field-error" role="alert">
+        <p className="ui-field-error" role="alert" ref={problemRef}>
           {problem}
         </p>
       )}

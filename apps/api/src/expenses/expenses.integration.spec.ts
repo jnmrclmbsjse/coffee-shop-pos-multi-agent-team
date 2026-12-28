@@ -639,6 +639,32 @@ describeWithDatabase('Expense categories through the running API', () => {
       await send('PUT', '/expense-categories/order', { ids: before });
     });
 
+    it('keeps one complete order when opposite orders arrive at once', async () => {
+      const before = (await all()).map(({ id }) => id);
+      const turned = [...before].reverse();
+      const replies = await Promise.all(
+        Array.from({ length: 4 }, (_, index) =>
+          send('PUT', '/expense-categories/order', {
+            ids: index % 2 ? before : turned,
+          }),
+        ),
+      );
+      expect(replies.map(({ status }) => status)).toEqual(Array(4).fill(200));
+      expect([before, turned]).toContainEqual(
+        (await all()).map(({ id }) => id),
+      );
+      await send('PUT', '/expense-categories/order', { ids: before });
+    });
+
+    it('refuses a character that the database cannot store', async () => {
+      const readyAmounts = [{ label: 'a\0b', amountCents: 100 }];
+      for (const body of [{ name: 'a\0b' }, { readyAmounts }]) {
+        expect(
+          (await send('PATCH', `/expense-categories/${plainId}`, body)).status,
+        ).toBe(400);
+      }
+    });
+
     it('Access_StaffRole_IsRefusedOnEveryOwnerRoute', async () => {
       for (const [method, route, body] of [
         ['GET', '/expense-categories/all', undefined],

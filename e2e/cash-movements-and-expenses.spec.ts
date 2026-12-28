@@ -219,7 +219,7 @@ function recordButton(page: Page): Locator {
 }
 
 function saveExpenseButton(page: Page): Locator {
-  return page.getByRole('button', { name: 'Save expense' });
+  return page.getByRole('button', { name: /^Save / });
 }
 
 interface EntryInput {

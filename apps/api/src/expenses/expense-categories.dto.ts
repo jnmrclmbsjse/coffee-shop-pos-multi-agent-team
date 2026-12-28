@@ -12,6 +12,7 @@ import {
   Length,
   Max,
   Min,
+  NotContains,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -32,6 +33,7 @@ class ExpenseReadyAmountDto implements ExpenseReadyAmount {
   @Transform(trimmedOrNull)
   @IsString()
   @Length(1, 40)
+  @NotContains('\0')
   label: string | null = null;
 
   @IsInt()
@@ -47,6 +49,7 @@ export class CreateExpenseCategoryDto implements CreateExpenseCategoryInput {
   @Transform(trimmed)
   @IsString()
   @Length(1, 40)
+  @NotContains('\0')
   name!: string;
 
   @IsArray()
@@ -64,6 +67,7 @@ export class UpdateExpenseCategoryDto implements UpdateExpenseCategoryInput {
   @Transform(trimmed)
   @IsString()
   @Length(1, 40)
+  @NotContains('\0')
   name?: string;
 
   @IfSent()

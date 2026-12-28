@@ -152,7 +152,7 @@ test('the owner adds a button, staff use it, and a new name or hiding it keeps t
   await editor.getByRole('button', { name: 'Add a ready amount' }).click();
   await editor.getByLabel('Label (optional)').fill('One tank');
   await editor.getByLabel(/^Amount in pesos/).fill('12.50');
-  await editor.getByRole('button', { name: 'Save button' }).click();
+  await editor.getByRole('button', { name: 'Save' }).click();
   const row = list.getByRole('listitem').filter({ hasText: name });
   await expect(row).toContainText('One tank ₱12.50');
 
@@ -175,7 +175,7 @@ test('the owner adds a button, staff use it, and a new name or hiding it keeps t
   await openExpense();
   await staffButton.click();
   await staffPage.getByRole('button', { name: 'One tank ₱12.50' }).click();
-  await staffPage.getByRole('button', { name: 'Save expense' }).click();
+  await staffPage.getByRole('button', { name: /^Save / }).click();
   await expect(
     staffPage.locator('.staff-cash-ledger tbody tr'),
   ).toContainText(name);
@@ -183,7 +183,7 @@ test('the owner adds a button, staff use it, and a new name or hiding it keeps t
   await list.getByRole('button', { name: `Edit ${name}` }).click();
   const rename = page.getByRole('dialog', { name: `Edit ${name}` });
   await rename.getByLabel(/^Name/).fill(newName);
-  await rename.getByRole('button', { name: 'Save button' }).click();
+  await rename.getByRole('button', { name: 'Save' }).click();
   await list.getByRole('button', { name: `Hide ${newName}` }).click();
   await expect(
     list.getByRole('button', { name: `Show ${newName}` }),
