@@ -26,24 +26,51 @@ chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 mkdir -p /opt/coffee-shop-pos /var/www/spa
 `;
 
-export const appInstance = new aws.ec2.Instance("app-instance", {
-  instanceType,
-  ami: amiId,
-  subnetId,
-  vpcSecurityGroupIds: [originSecurityGroup.id],
-  iamInstanceProfile: instanceProfile.name,
-  userData,
-  rootBlockDevice: { volumeSize: 20, volumeType: "gp3" },
-  tags: { Project: "coffee-shop-pos", Name: "coffee-shop-pos-app" },
-});
+// The database lives on this server, so it must never be replaced by accident.
+// A change to the AMI, the subnet or some disk settings asks for a replacement.
+// See infra/DEPLOYMENT.md §7 before removing any of these protections.
+export const appInstance = new aws.ec2.Instance(
+  "app-instance",
+  {
+    instanceType,
+    ami: amiId,
+    subnetId,
+    vpcSecurityGroupIds: [originSecurityGroup.id],
+    iamInstanceProfile: instanceProfile.name,
+    userData,
+    // Keeps the disk if the server is ever terminated.
+    rootBlockDevice: { volumeSize: 20, volumeType: "gp3", deleteOnTermination: false },
+    disableApiTermination: true,
+    // Only programs on the server itself use this service, so one hop is enough.
+    metadataOptions: {
+      httpEndpoint: "enabled",
+      httpTokens: "required",
+      httpPutResponseHopLimit: 1,
+    },
+    tags: { Project: "coffee-shop-pos", Name: "coffee-shop-pos-app" },
+  },
+  {
+    protect: true,
+    // AWS lists the default subnets in no fixed order, so the first one can
+    // change without anyone changing it here.
+    ignoreChanges: ["subnetId"],
+  },
+);
+
+// The region's encryption default.
+new aws.ebs.EncryptionByDefault("ebs-encryption-by-default", { enabled: true });
 
 // A stable public IP so the CloudFront origin domain never has to change —
 // without this, stopping/starting the instance would issue a new IP each time.
-export const appEip = new aws.ec2.Eip("app-eip", {
-  instance: appInstance.id,
-  domain: "vpc",
-  tags: { Project: "coffee-shop-pos" },
-});
+export const appEip = new aws.ec2.Eip(
+  "app-eip",
+  {
+    instance: appInstance.id,
+    domain: "vpc",
+    tags: { Project: "coffee-shop-pos" },
+  },
+  { protect: true },
+);
 
 export const instanceId = appInstance.id;
 export const originDomainName = appEip.publicDns;
