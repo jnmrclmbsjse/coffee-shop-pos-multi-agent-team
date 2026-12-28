@@ -1,5 +1,4 @@
 import {
-  Fragment,
   useEffect,
   useState,
   type MouseEvent,
@@ -232,13 +231,15 @@ function RestockItem({
         {task && <p className="restock-item-task">{task}</p>}
       </div>
       <p className="restock-item-facts">
-        {why && `${why} `}
-        {facts.map((fact, index) => (
-          <Fragment key={index}>
-            {index > 0 && ' · '}
-            <span className="restock-fact">{fact}</span>
-          </Fragment>
-        ))}
+        <span className="restock-facts">
+          {why && <span className="restock-fact">{why} </span>}
+          {facts.map((fact, index) => (
+            <span className="restock-fact" key={index}>
+              {index > 0 && <span className="restock-dot"> · </span>}
+              {fact}
+            </span>
+          ))}
+        </span>
       </p>
     </li>
   );

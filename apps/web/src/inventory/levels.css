@@ -156,7 +156,7 @@
 }
 
 .level-option input:disabled + label {
-  opacity: 0.65;
+  opacity: 0.72;
   cursor: not-allowed;
 }
 

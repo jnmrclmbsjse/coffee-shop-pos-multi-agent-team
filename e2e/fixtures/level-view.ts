@@ -19,9 +19,15 @@ export async function expectPictures(page: Page): Promise<void> {
   ).toBeChecked();
 }
 
+/** Taps a level. The page must stay where it is. */
 export async function chooseLevel(row: Locator, name: string): Promise<void> {
   const radio = row.getByRole('radio', { name, exact: true });
   const id = await radio.getAttribute('id');
-  await row.locator(`label[for="${id}"]`).click();
+  const label = row.locator(`label[for="${id}"]`);
+  // Low on the screen, where the browser would like to scroll for the focus.
+  await label.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+  const before = await label.boundingBox();
+  await label.click();
   await expect(radio).toBeChecked();
+  expect(await label.boundingBox()).toEqual(before);
 }
