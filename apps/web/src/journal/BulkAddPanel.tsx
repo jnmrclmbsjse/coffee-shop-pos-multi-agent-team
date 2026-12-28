@@ -12,6 +12,14 @@ import {
   type FormEvent,
 } from 'react';
 import { Notice } from '../catalog/components';
+import { BulkTotal } from '../gcash/BulkTotal';
+import {
+  bulkTotalText,
+  gcashSources,
+  isWrongAmount,
+  shortfallText,
+  useOwnDays,
+} from '../gcash/bulk-total';
 import { formatBusinessDate, formatMoney } from '../reporting/format';
 import { JournalApiError, createJournalDepositsBulk } from './api';
 import { amountForInput, currencyToCents } from './domain';
@@ -45,7 +53,8 @@ function defaultRowState(day: JournalMissingDay): BulkRowState {
 /**
  * Carry forward whatever the administrator has already ticked or typed, keyed by
  * business date. The list is refetched after every save and after a conflict, so
- * keying by array index would silently move amounts between days.
+ * keying by array index would silently move amounts between days. An amount that
+ * nobody typed follows the suggestion.
  */
 function mergeRowStates(
   days: readonly JournalMissingDay[],
@@ -53,8 +62,16 @@ function mergeRowStates(
 ): BulkRowStates {
   const next: BulkRowStates = {};
   for (const day of days) {
-    next[day.businessDate] =
-      current[day.businessDate] ?? defaultRowState(day);
+    const row = current[day.businessDate];
+    const fresh = defaultRowState(day);
+    if (!row) next[day.businessDate] = fresh;
+    else if (row.dirty) next[day.businessDate] = row;
+    else {
+      next[day.businessDate] = {
+        ...fresh,
+        selected: row.amount && fresh.amount ? row.selected : fresh.selected,
+      };
+    }
   }
   return next;
 }
@@ -89,6 +106,7 @@ const BulkAddRow = memo(function BulkAddRow({
   const suggestionId = `${amountId}-suggestion`;
   const hasSuggestion = day.suggestedAmountCents !== null;
   const showChip = hasSuggestion && !state.dirty;
+  const shortfall = shortfallText(day);
 
   return (
     <div className="journal-bulk-row">
@@ -103,7 +121,9 @@ const BulkAddRow = memo(function BulkAddRow({
         <span>{formatBusinessDate(day.businessDate)}</span>
       </label>
       <div className="journal-bulk-day">
-        <strong>Gross {formatMoney(day.grossSalesCents)}</strong>
+        <strong>
+          {gcashSources(day) ?? `Gross ${formatMoney(day.grossSalesCents)}`}
+        </strong>
         {showChip ? (
           <span className="compensation-suggested" id={suggestionId}>
             {suggestionLabel(day, false)}
@@ -125,6 +145,7 @@ const BulkAddRow = memo(function BulkAddRow({
             {suggestionLabel(day, false)}
           </span>
         )}
+        {shortfall && <span className="gcash-shortfall">{shortfall}</span>}
       </div>
       <div className="journal-bulk-amount">
         <label htmlFor={amountId}>Deposit amount</label>
@@ -136,7 +157,9 @@ const BulkAddRow = memo(function BulkAddRow({
             value={state.amount}
             disabled={disabled}
             aria-label={`Deposit amount for ${formatBusinessDate(day.businessDate)}`}
-            aria-invalid={Boolean(error)}
+            aria-invalid={
+              Boolean(error) || (state.selected && isWrongAmount(state.amount))
+            }
             aria-describedby={[suggestionId, error ? errorId : '']
               .filter(Boolean)
               .join(' ')}
@@ -155,16 +178,7 @@ const BulkAddRow = memo(function BulkAddRow({
   );
 });
 
-export function BulkAddPanel({
-  ledgerId,
-  ledgerName,
-  startDate,
-  days,
-  loading,
-  loadError,
-  onRefresh,
-  onSaved,
-}: {
+type BulkAddPanelProps = {
   ledgerId: string;
   ledgerName: string;
   startDate: string;
@@ -173,11 +187,32 @@ export function BulkAddPanel({
   loadError: string;
   onRefresh: () => void;
   onSaved: (savedCount: number) => void;
-}) {
+};
+
+/** Ticks, amounts and totals belong to one ledger. */
+export function BulkAddPanel(props: BulkAddPanelProps) {
+  const days = useOwnDays(props.ledgerId, props.days, props.loading);
+  return <LedgerBulkAdd key={props.ledgerId} {...props} days={days} />;
+}
+
+function LedgerBulkAdd({
+  ledgerId,
+  ledgerName,
+  startDate,
+  days,
+  loading,
+  loadError,
+  onRefresh,
+  onSaved,
+}: BulkAddPanelProps) {
   const [rows, setRows] = useState<BulkRowStates>({});
   const [errors, setErrors] = useState<BulkRowErrors>({});
   const [formError, setFormError] = useState('');
   const [conflict, setConflict] = useState('');
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  /** After a save, this list is old until the page brings the next one. */
+  const [oldDays, setOldDays] = useState<JournalMissingDay[] | null>(null);
+  const waiting = days !== null && days === oldDays;
   const [saving, setSaving] = useState(false);
   const selectAllRef = useRef<HTMLInputElement>(null);
 
@@ -247,8 +282,12 @@ export function BulkAddPanel({
     ),
     [days],
   );
-  const selectedDays = visibleDays.filter(
-    (day) => rows[day.businessDate]?.selected,
+  const rowOf = (day: JournalMissingDay) =>
+    rows[day.businessDate] ?? defaultRowState(day);
+  const selectedDays = visibleDays.filter((day) => rowOf(day).selected);
+  const total = bulkTotalText(
+    selectedDays.map((day) => ({ day, amount: rowOf(day).amount })),
+    visibleDays,
   );
   const allSelected =
     visibleDays.length > 0 && selectedDays.length === visibleDays.length;
@@ -275,9 +314,10 @@ export function BulkAddPanel({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || waiting) return;
     setConflict('');
     setFormError('');
+    setUnconfirmed(false);
 
     if (selectedDays.length === 0) {
       setFormError('Tick at least one business day to save.');
@@ -321,6 +361,7 @@ export function BulkAddPanel({
     setSaving(true);
     try {
       await createJournalDepositsBulk(ledgerId, { deposits });
+      setOldDays(days);
       onSaved(deposits.length);
     } catch (error) {
       if (error instanceof JournalApiError && error.status === 409) {
@@ -329,13 +370,15 @@ export function BulkAddPanel({
         setConflict(
           `Another deposit was recorded for one of the selected business days, so nothing at all was saved. The list below has been refreshed — review your selections and save again.`,
         );
+        setOldDays(days);
         onRefresh();
+      } else if (error instanceof JournalApiError && error.status < 500) {
+        setFormError(error.messages.join(' '));
       } else {
-        setFormError(
-          error instanceof JournalApiError
-            ? error.messages.join(' ')
-            : 'The selected deposits could not be saved. Try again.',
-        );
+        // The list can show what was saved: such a day is no longer in it.
+        setUnconfirmed(true);
+        setOldDays(days);
+        onRefresh();
       }
     } finally {
       setSaving(false);
@@ -387,7 +430,16 @@ export function BulkAddPanel({
         </Notice>
       )}
 
-      {loading && days === null ? (
+      {unconfirmed && (
+        <Notice tone="danger" title="Check the list before you save again">
+          <p>
+            We could not confirm that these deposits were saved. The list is
+            loaded again: a day that was saved is no longer in it.
+          </p>
+        </Notice>
+      )}
+
+      {days === null ? (
         <div className="journal-state-panel" aria-live="polite">
           <span className="spinner spinner-dark" aria-hidden="true" />
           <h3>Loading business days</h3>
@@ -417,13 +469,14 @@ export function BulkAddPanel({
               <span className="results-meta" aria-live="polite">
                 {selectedDays.length} of {visibleDays.length} selected
               </span>
+              <BulkTotal total={total} announced />
             </div>
             <div className="journal-bulk-rows">
               {visibleDays.map((day) => (
                 <BulkAddRow
                   key={day.businessDate}
                   day={day}
-                  state={rows[day.businessDate] ?? defaultRowState(day)}
+                  state={rowOf(day)}
                   error={errors[day.businessDate]}
                   disabled={saving}
                   onToggle={toggleRow}
@@ -433,11 +486,16 @@ export function BulkAddPanel({
               ))}
             </div>
           </fieldset>
-          <div className="journal-bulk-actions">
+          <div className="journal-bulk-actions gcash-bulk-end">
+            <span>
+              {selectedDays.length}{' '}
+              {selectedDays.length === 1 ? 'day' : 'days'} selected
+            </span>
+            <BulkTotal total={total} />
             <button
               className="catalog-button primary"
               type="submit"
-              disabled={saving || selectedDays.length === 0}
+              disabled={saving || waiting || selectedDays.length === 0}
               aria-busy={saving}
             >
               {saving ? 'Saving selected deposits…' : 'Save selected deposits'}

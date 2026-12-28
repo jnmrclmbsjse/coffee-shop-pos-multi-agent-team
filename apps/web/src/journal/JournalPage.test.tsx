@@ -345,16 +345,44 @@ describe('JournalPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('hides the suggestion settings affordance for a fully manual ledger', async () => {
+  it('switches a ledger without a rule to online sales, and loads it again', async () => {
     renderPage({
       ledgers: [manual],
       ledgerDetail: { ...manual, deposits: [], withdrawals: [] },
+      missingDays: [noSuggestionDay],
     });
     await screen.findByRole('heading', { name: 'Staff meals' });
+    const switched = {
+      ...manual,
+      suggestionKind: JournalSuggestionKind.ONLINE_SALES,
+    };
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify(switched)));
+    api.listLedgers.mockResolvedValue([switched]);
+    api.listMissingDays.mockClear();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Suggestion settings' }));
+    await user.click(
+      screen.getByRole('radio', { name: /^Suggest from online sales/ }),
+    );
+    const save = screen.getByRole('button', { name: 'Save settings' });
+    await waitFor(() =>
+      expect(save).not.toHaveAttribute('aria-disabled', 'true'),
+    );
+    await user.click(save);
 
     expect(
-      screen.queryByRole('button', { name: 'Suggestion settings' }),
-    ).toBeNull();
+      await screen.findByText(/apply to every closed day without a deposit/),
+    ).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(api.listMissingDays).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Suggestion settings' }));
+    expect(
+      screen.getByRole('radio', { name: /^Suggest from online sales/ }),
+    ).toBeChecked();
+    fetchMock.mockRestore();
   });
 
   it('prefills and saves a real ₱0 suggestion from the deposit editor', async () => {

@@ -217,11 +217,11 @@ function statusCell(row: Locator): Locator {
 
 // --- the amendment flow -----------------------------------------------------
 
-type EntryType = 'Cash in' | 'Cash out' | 'Expense';
+type EntryType = 'Add cash to drawer' | 'Take cash from drawer' | 'Expense';
 
 const KIND_VALUE: Record<EntryType, 'CASH_IN' | 'CASH_OUT' | 'EXPENSE'> = {
-  'Cash in': 'CASH_IN',
-  'Cash out': 'CASH_OUT',
+  'Add cash to drawer': 'CASH_IN',
+  'Take cash from drawer': 'CASH_OUT',
   Expense: 'EXPENSE',
 };
 
@@ -238,11 +238,11 @@ async function startAmend(page: Page, description: string): Promise<void> {
 /** Choose a corrected type the way a user does: by pressing its label. */
 async function chooseType(page: Page, type: EntryType): Promise<void> {
   await page
-    .locator('.staff-cash-type-options label')
+    .locator('.gcash-choices label')
     .filter({ hasText: type })
     .click();
   await expect(
-    page.locator(`input[name="kind"][value="${KIND_VALUE[type]}"]`),
+    page.locator(`.gcash-choices input[value="${KIND_VALUE[type]}"]`),
   ).toBeChecked();
 }
 
@@ -261,7 +261,7 @@ function expenseForm(page: Page): Locator {
 
 async function fillCorrection(page: Page, input: Correction): Promise<void> {
   if (input.type !== undefined) await chooseType(page, input.type);
-  if (await page.locator('input[name="kind"][value="EXPENSE"]').isChecked()) {
+  if (await page.locator('.gcash-choices input[value="EXPENSE"]').isChecked()) {
     const form = expenseForm(page);
     if (input.category !== undefined) {
       await form
@@ -476,7 +476,7 @@ test('offers an Amend action that names the entry it corrects and opens with eve
 
   // crit 2 — type, amount, description and category are all correctable, and
   // they open pre-loaded with the recorded values.
-  await expect(page.locator('input[name="kind"][value="EXPENSE"]')).toBeChecked();
+  await expect(page.locator('.gcash-choices input[value="EXPENSE"]')).toBeChecked();
   await expect(expenseForm(page).getByLabel(/^Amount in pesos/)).toHaveValue(
     '123.45',
   );
@@ -489,7 +489,7 @@ test('offers an Amend action that names the entry it corrects and opens with eve
   ).toHaveCount(0);
 
   // Only an expense has a category: another type takes the buttons away.
-  await chooseType(page, 'Cash out');
+  await chooseType(page, 'Take cash from drawer');
   await expect(expenseForm(page)).toHaveCount(0);
   await expect(page.locator('#cash-amend-amount')).toHaveValue('123.45');
 
@@ -510,7 +510,7 @@ test('amending a ₱100.00 cash-in to ₱80.00 appends one linked correction and
 
   // The entry being corrected is recorded through the real capture path, so
   // the amendment operates on a row the product itself produced.
-  await chooseType(page, 'Cash in');
+  await chooseType(page, 'Add cash to drawer');
   await page.locator('#cash-amount').fill('100');
   await page.locator('#cash-reason').fill(`Float top-up ${TAG}`);
   await page.getByRole('button', { name: 'Record entry' }).click();
@@ -518,7 +518,7 @@ test('amending a ₱100.00 cash-in to ₱80.00 appends one linked correction and
 
   const originalId = readAmendableCashMovements()[0]!.id;
   const originalBefore = readCashMovementById(originalId);
-  expect(await effectiveSummary(page)).toMatchObject({ 'Cash in': money(10_000) });
+  expect(await effectiveSummary(page)).toMatchObject({ 'Add cash to drawer': money(10_000) });
 
   await startAmend(page, `Float top-up ${TAG}`);
   await fillCorrection(page, { amount: '80' });
@@ -578,7 +578,7 @@ test('amending a ₱100.00 cash-in to ₱80.00 appends one linked correction and
   // crit 6 — the number. ₱80.00, not ₱180.00 (both rows) and not ₱20.00 (a
   // signed delta), on the drawer surface as well as the ledger's own summary.
   expect(await effectiveSummary(page)).toMatchObject({
-    'Cash in': money(8_000),
+    'Add cash to drawer': money(8_000),
     'Expected cash': money(8_000),
   });
 
@@ -608,11 +608,11 @@ test('a cash-in corrected to a cash-out leaves the amount in exactly one total',
   await signInAsStaff(page);
   await gotoCashScreen(page);
   expect(await effectiveSummary(page)).toMatchObject({
-    'Cash in': money(10_000),
-    'Cash out': money(0),
+    'Add cash to drawer': money(10_000),
+    'Take cash from drawer': money(0),
   });
 
-  await amend(page, `Wrong direction ${TAG}`, { type: 'Cash out' });
+  await amend(page, `Wrong direction ${TAG}`, { type: 'Take cash from drawer' });
 
   const correction = readCorrectionOf(targetId)!;
   expect(correction).toMatchObject({ kind: 'CASH_OUT', amountCents: 10_000 });
@@ -620,8 +620,8 @@ test('a cash-in corrected to a cash-out leaves the amount in exactly one total',
   // Both totals move in one step: the amount leaves cash-in and joins cash-out.
   // Counting it in both would leave cash-in at ₱100.00 here.
   expect(await effectiveSummary(page)).toMatchObject({
-    'Cash in': money(0),
-    'Cash out': money(10_000),
+    'Add cash to drawer': money(0),
+    'Take cash from drawer': money(10_000),
     'Expected cash': money(-10_000),
   });
 
@@ -780,7 +780,7 @@ test('double-clicking Confirm and replaying the same request record exactly one 
   expect(countCashMovements()).toBe(2);
   await gotoCashScreen(page);
   expect(await effectiveSummary(page)).toMatchObject({
-    'Cash in': money(20_000),
+    'Add cash to drawer': money(20_000),
     'Expected cash': money(20_000),
   });
 });
@@ -898,7 +898,7 @@ test('a submission for an entry corrected meanwhile is refused and staff are pro
   // exactly once.
   await expect(ledgerRow(page, `Winning correction ${TAG}`)).toHaveCount(1);
   expect(await effectiveSummary(page)).toMatchObject({
-    'Cash in': money(55_000),
+    'Add cash to drawer': money(55_000),
   });
 });
 
@@ -954,7 +954,7 @@ test('a two-link chain is effective at its tail, and the close summary, daily re
 
   // crit 6 — the tail is what counts, once.
   expect(await effectiveSummary(page)).toMatchObject({
-    'Cash in': money(7_500),
+    'Add cash to drawer': money(7_500),
     'Expected cash': money(7_500),
   });
 

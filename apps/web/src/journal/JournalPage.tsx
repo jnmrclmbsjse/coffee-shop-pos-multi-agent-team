@@ -166,11 +166,10 @@ export function JournalPage() {
     () => ledgers.find((ledger) => ledger.id === selectedLedgerId) ?? null,
     [ledgers, selectedLedgerId],
   );
-  // ADR 0018 §4: a fully manual ledger has no rate and `PUT` refuses it, so the
-  // settings affordance is not offered for one at all.
-  const canEditRate =
+  const hasRate =
     selectedLedger !== null &&
-    selectedLedger.suggestionKind !== JournalSuggestionKind.NONE;
+    selectedLedger.suggestionKind !== JournalSuggestionKind.NONE &&
+    selectedLedger.suggestionKind !== JournalSuggestionKind.ONLINE_SALES;
 
   async function loadLedgers(preferredId?: string) {
     setLoading(true);
@@ -718,7 +717,7 @@ export function JournalPage() {
           <p>Track set-aside funds across closed business days.</p>
         </div>
         <div className="journal-page-actions">
-          {canEditRate && (
+          {selectedLedger && (
             <button
               className="catalog-button"
               type="button"
@@ -1268,15 +1267,19 @@ export function JournalPage() {
         </div>
       )}
 
-      {settingsOpen && selectedLedger && canEditRate && (
+      {settingsOpen && selectedLedger && (
         <SuggestionSettingsDialog
           ledger={selectedLedger}
           onClose={closeSettings}
           onSaved={(ledgerName) => {
             setSettingsOpen(false);
             setNotice(
-              `${ledgerName} suggestion settings were saved. They apply to business days from today onward; earlier days keep the suggestion in force on the day itself.`,
+              hasRate
+                ? `${ledgerName} suggestion settings were saved. They apply to business days from today onward; earlier days keep the suggestion in force on the day itself.`
+                : `${ledgerName} suggestion settings were saved. They apply to every closed day without a deposit.`,
             );
+            // The saved kind decides what the settings show next time.
+            void loadLedgers(selectedLedgerId);
             // Earlier days keep their old suggestions and days from today onward
             // change, so the list must come back from the server.
             refreshMissingDays();

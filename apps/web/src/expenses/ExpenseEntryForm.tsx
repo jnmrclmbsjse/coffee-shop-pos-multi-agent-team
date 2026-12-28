@@ -19,6 +19,7 @@ import {
   useSignedInStaffMemberId,
 } from '../auth/signed-in-staff';
 import { formatCentsAsPesosInput, parsePesosToCents } from '../catalog/money';
+import { entryTypeName, movementName } from '../gcash/entry-types';
 import { useSaveId } from '../inventory/saving';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
@@ -31,17 +32,11 @@ type FieldName = 'category' | 'person' | 'amount' | 'description';
 type Errors = Partial<Record<FieldName, string>>;
 
 const CHOOSE_CATEGORY = 'Choose what the money was for.';
-const UNCONFIRMED =
+export const UNCONFIRMED =
   'We could not confirm that this was saved. What you typed is still here. Save again: it will not be saved twice.';
 
-const UNCONFIRMED_SIGN_IN =
+export const UNCONFIRMED_SIGN_IN =
   'We could not confirm that this was saved. Sign in again, then check the list before you save.';
-
-const KIND_NAMES: Record<CashMovementKind, string> = {
-  CASH_IN: 'Cash in',
-  CASH_OUT: 'Cash out',
-  EXPENSE: 'Expense',
-};
 
 /** Which field a refusal of the server belongs to. */
 const FIELD_OF_REASON: Record<string, FieldName> = {
@@ -53,14 +48,14 @@ const FIELD_OF_REASON: Record<string, FieldName> = {
   EXPENSE_DESCRIPTION_REQUIRED: 'description',
 };
 
-interface Outcome {
+export interface Outcome {
   tone: 'success' | 'error';
   title: string;
   text: string;
 }
 
 /** Moves the focus, and brings `shown` out from under the header of the page. */
-function focusOn(
+export function focusOn(
   element: HTMLElement | null | undefined,
   shown: Element | null | undefined = element,
 ) {
@@ -69,7 +64,7 @@ function focusOn(
 }
 
 /** The form is taller than the screen, so its first line is shown. */
-function focusOnForm(form: HTMLFormElement | null) {
+export function focusOnForm(form: HTMLFormElement | null) {
   focusOn(form, form?.querySelector('legend'));
 }
 
@@ -478,7 +473,7 @@ function EntryFields({
 
   if (reviewing && correcting && category && amountCents !== null) {
     const rows: Array<[label: string, before: string, after: string]> = [
-      ['Type', KIND_NAMES[correcting.kind], KIND_NAMES.EXPENSE],
+      ['Type', movementName(correcting), entryTypeName('EXPENSE')],
       [
         'Category',
         correcting.category ?? 'None',

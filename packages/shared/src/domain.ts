@@ -414,6 +414,14 @@ export enum JournalSuggestionKind {
   NONE = 'NONE',
   RENT_PERCENT_OF_ROUNDED_GROSS = 'RENT_PERCENT_OF_ROUNDED_GROSS',
   CHAIR_FLAT_ABOVE_THRESHOLD = 'CHAIR_FLAT_ABOVE_THRESHOLD',
+  /** Online sales, plus GCash received, less GCash sent (ADR 0037). */
+  ONLINE_SALES = 'ONLINE_SALES',
+}
+
+export interface UpdateJournalSuggestionInput {
+  suggestionKind:
+    | JournalSuggestionKind.NONE
+    | JournalSuggestionKind.ONLINE_SALES;
 }
 
 export interface JournalLedger {
@@ -473,6 +481,17 @@ export interface JournalMissingDay {
   businessDate: string;
   grossSalesCents: MoneyCents;
   suggestedAmountCents: MoneyCents | null;
+  /** Only for a ledger that suggests from online sales. */
+  gcash?: JournalGcashDay;
+}
+
+/** Where a suggestion from online sales comes from. */
+export interface JournalGcashDay {
+  onlineSalesCents: MoneyCents;
+  receivedCents: MoneyCents;
+  sentCents: MoneyCents;
+  /** How much more went out than came in. The suggestion is then zero. */
+  shortfallCents: MoneyCents;
 }
 
 export interface CreateJournalLedgerInput {
@@ -1022,14 +1041,25 @@ export enum CashMovementKind {
   EXPENSE = 'EXPENSE',
 }
 
+/** Why cash moved. Sent and received are the GCash of the shop (ADR 0037). */
+export enum CashMovementPurpose {
+  ORDINARY = 'ORDINARY',
+  /** The customer gave cash, so the drawer goes up. Always `CASH_IN`. */
+  GCASH_SENT = 'GCASH_SENT',
+  /** The customer sent GCash, so the drawer goes down. Always `CASH_OUT`. */
+  GCASH_RECEIVED = 'GCASH_RECEIVED',
+}
+
 export interface CashMovement {
   id: string;
   tradingDayId: string;
   amendsCashMovementId: string | null;
   supersededByCashMovementId: string | null;
   kind: CashMovementKind;
+  /** Missing from an API without GCash swaps. It then means `ORDINARY`. */
+  purpose?: CashMovementPurpose;
   amountCents: MoneyCents;
-  /** Empty when staff wrote nothing about an expense. */
+  /** Empty when staff wrote nothing about an expense or a GCash swap. */
   description: string;
   /** The button's name when the entry was saved, or the typed words of an old entry. */
   category: string | null;
@@ -1046,8 +1076,13 @@ export interface CashMovement {
 export interface CreateCashMovementInput {
   clientGeneratedId: string;
   kind: CashMovementKind;
+  /**
+   * A new entry without it is ordinary. A correction without it keeps the
+   * purpose of the entry that it corrects.
+   */
+  purpose?: CashMovementPurpose;
   amountCents: MoneyCents;
-  /** Optional for an expense, unless its category needs words. */
+  /** Optional for a GCash swap, and for most expenses. */
   description?: string | null;
   /** Only a page from before the expense buttons sends typed words. */
   category?: string | null;
