@@ -42,9 +42,10 @@ much GCash to move: online sales, corrected by the swaps of that day.
 - Under the amount, the form says what happened in both directions: "Customer gave
   ₱500.00 cash. We sent ₱500.00 GCash." The words "cash" and "GCash" alone were
   read the wrong way round.
-- A form that just opened takes no choice for half a second, and neither does the
-  type of entry after it was changed. The page moves up to the next question, so
-  the second half of a double tap would land on another choice.
+- A form that just opened takes no choice for half a second. The page moves up to
+  the next question, so the second half of a double tap would land on another
+  choice. For the same reason the type of entry ignores a second tap on the same
+  place of the screen. A tap on another place and the arrow keys always count.
 
 ### A correction keeps the purpose
 
@@ -63,8 +64,9 @@ For a closed day:
 
 - It is never below zero. What is missing is given as `shortfallCents`. Bulk add,
   the Activity list and the deposit window all say so. After the deposit is saved,
-  the page says for each such day which withdrawal is still to do. It never records
-  one by itself.
+  the page says for each such day which withdrawal is still to do, until the owner
+  presses Done. After a lost answer it says so for the days that have left the
+  list. A reload of the page forgets this. It never records one by itself.
 - `JournalSuggestionKind.ONLINE_SALES` is the third rule. It has no rate, so no
   history of rates: it applies to every closed day without a deposit.
 - It is calculated on every read and never stored, as in ADR 0018. A saved deposit

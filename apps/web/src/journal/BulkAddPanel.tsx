@@ -193,6 +193,8 @@ type BulkAddPanelProps = {
   onRefresh: () => void;
   /** `shortDays`: the saved days that still need a withdrawal. */
   onSaved: (savedCount: number, shortDays: JournalMissingDay[]) => void;
+  /** The answer got lost, so nobody knows whether these days were saved. */
+  onUnconfirmed: (shortDays: JournalMissingDay[]) => void;
 };
 
 /** Ticks, amounts and totals belong to one ledger. */
@@ -210,6 +212,7 @@ function LedgerBulkAdd({
   loadError,
   onRefresh,
   onSaved,
+  onUnconfirmed,
 }: BulkAddPanelProps) {
   const [rows, setRows] = useState<BulkRowStates>({});
   const [errors, setErrors] = useState<BulkRowErrors>({});
@@ -383,6 +386,7 @@ function LedgerBulkAdd({
       } else {
         // The list can show what was saved: such a day is no longer in it.
         setUnconfirmed(true);
+        onUnconfirmed(selectedDays.filter(isShort));
         setOldDays(days);
         onRefresh();
       }

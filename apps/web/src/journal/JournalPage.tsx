@@ -27,13 +27,12 @@ import {
   type JournalLedgerDetail,
 } from './api';
 import {
-  REMINDER,
   gcashSources,
   isShort,
   shortfallText,
   useOwnDays,
-  withdrawalReminder,
 } from '../gcash/bulk-total';
+import { WithdrawalsToDo, useWithdrawalsToDo } from '../gcash/WithdrawalsToDo';
 import { BulkAddPanel } from './BulkAddPanel';
 import { SuggestionSettingsDialog } from './SuggestionSettingsDialog';
 import { trapDialogFocus } from '../ui/Dialog';
@@ -152,11 +151,13 @@ export function JournalPage() {
     loadedDays,
     missingDaysLoading,
   );
+  const todo = useWithdrawalsToDo(selectedLedgerId, missingDays);
   const [missingDaysError, setMissingDaysError] = useState('');
   const [missingDaysRequest, setMissingDaysRequest] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [ledgerDraft, setLedgerDraft] = useState<LedgerDraft | null>(null);
   const [ledgerErrors, setLedgerErrors] = useState<LedgerErrors>({});
   const [entryDraft, setEntryDraft] = useState<EntryDraft | null>(null);
@@ -169,7 +170,6 @@ export function JournalPage() {
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const dialogRef = useRef<HTMLElement>(null);
   const deleteCancelRef = useRef<HTMLButtonElement>(null);
-  const noticeRef = useRef<HTMLParagraphElement>(null);
   const workspaceHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const activity = useMemo(
@@ -268,13 +268,6 @@ export function JournalPage() {
       dialogRef.current?.focus();
     }
   }, [entryDraft !== null, ledgerDraft !== null]);
-
-  // The notice is at the top, and Save at the end of a long page.
-  useEffect(() => {
-    if (!notice.includes(REMINDER)) return;
-    noticeRef.current?.focus({ preventScroll: true });
-    noticeRef.current?.scrollIntoView?.({ block: 'center' });
-  }, [notice]);
 
   useEffect(() => {
     if (deleteTarget) {
@@ -461,14 +454,20 @@ export function JournalPage() {
     returnFocus();
   }
 
+  /** Runs after a save, so a failure here never says that the save failed. */
   async function refreshSelectedLedger() {
     if (!selectedLedgerId) return;
-    const [nextLedgers, nextDetail] = await Promise.all([
-      listJournalLedgers(),
-      getJournalLedger(selectedLedgerId),
-    ]);
-    setLedgers(nextLedgers);
-    setDetail(nextDetail);
+    setRefreshFailed(false);
+    try {
+      const [nextLedgers, nextDetail] = await Promise.all([
+        listJournalLedgers(),
+        getJournalLedger(selectedLedgerId),
+      ]);
+      setLedgers(nextLedgers);
+      setDetail(nextDetail);
+    } catch {
+      setRefreshFailed(true);
+    }
     // Recorded-ness has changed, so which days are still missing has too.
     refreshMissingDays();
   }
@@ -653,14 +652,15 @@ export function JournalPage() {
       }
       const action = entryDraft.id ? 'updated' : 'recorded';
       const label = entryDraft.kind === 'deposit' ? 'Deposit' : 'Withdrawal';
-      const reminder =
-        depositSuggestion && !entryDraft.id
-          ? withdrawalReminder([depositSuggestion])
-          : '';
+      const isShortDeposit =
+        depositSuggestion !== null &&
+        !entryDraft.id &&
+        isShort(depositSuggestion);
       setEntryDraft(null);
+      setNotice(`${label} ${formatMoney(amount)} was ${action}.`);
+      if (isShortDeposit) todo.add([depositSuggestion]);
       await refreshSelectedLedger();
-      setNotice(`${label} ${formatMoney(amount)} was ${action}.${reminder}`);
-      if (!reminder) returnFocus();
+      if (!isShortDeposit) returnFocus();
     } catch (error) {
       if (
         entryDraft.kind === 'deposit' &&
@@ -764,7 +764,28 @@ export function JournalPage() {
 
       {notice && (
         <Notice tone="success" title="Journal updated">
-          <p ref={noticeRef} tabIndex={-1}>{notice}</p>
+          <p>{notice}</p>
+        </Notice>
+      )}
+      <WithdrawalsToDo
+        todo={todo}
+        onDone={() =>
+          workspaceHeadingRef.current?.focus({ preventScroll: true })
+        }
+      />
+      {refreshFailed && (
+        <Notice
+          tone="danger"
+          title="Saved, but this page could not be loaded again"
+        >
+          <p>The balance and activity below may be out of date.</p>
+          <button
+            className="catalog-button small"
+            type="button"
+            onClick={() => void refreshSelectedLedger()}
+          >
+            Try again
+          </button>
         </Notice>
       )}
       {pageError && (
@@ -815,6 +836,7 @@ export function JournalPage() {
                   key={ledger.id}
                   onClick={() => {
                     setNotice('');
+                    setRefreshFailed(false);
                     setSelectedLedgerId(ledger.id);
                   }}
                 >
@@ -952,10 +974,12 @@ export function JournalPage() {
                     onRefresh={refreshMissingDays}
                     onSaved={(savedCount, shortDays) => {
                       setNotice(
-                        `${savedCount} ${savedCount === 1 ? 'deposit was' : 'deposits were'} recorded.${withdrawalReminder(shortDays)}`,
+                        `${savedCount} ${savedCount === 1 ? 'deposit was' : 'deposits were'} recorded.`,
                       );
+                      todo.add(shortDays);
                       void refreshSelectedLedger();
                     }}
+                    onUnconfirmed={todo.addUnconfirmed}
                   />
                 ) : (
                   <>
@@ -987,7 +1011,27 @@ export function JournalPage() {
                     </div>
                   </div>
 
-                  {activity.length === 0 ? (
+                  {missingDaysError && (
+                    <Notice tone="danger" title="Missing days could not be loaded">
+                      <p>{missingDaysError}</p>
+                      <button
+                        className="catalog-button small"
+                        type="button"
+                        onClick={refreshMissingDays}
+                      >
+                        Try again
+                      </button>
+                    </Notice>
+                  )}
+                  {activity.length === 0 && missingDays === null ? (
+                    !missingDaysError && (
+                      <div className="journal-state-panel" aria-live="polite">
+                        <span className="spinner spinner-dark" aria-hidden="true" />
+                        <h3>Loading business days</h3>
+                        <p>Getting closed days with no recorded deposit.</p>
+                      </div>
+                    )
+                  ) : activity.length === 0 ? (
                     <div className="catalog-empty journal-empty">
                       <Icon name="document" />
                       <h3>No activity yet</h3>

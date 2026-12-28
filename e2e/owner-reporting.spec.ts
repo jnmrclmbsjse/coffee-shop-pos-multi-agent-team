@@ -503,13 +503,13 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     const rows = await tableRows(page.getByRole('table', { name: 'Product sales' }));
 
     expect(rows).toEqual([
-      [product('alphaLarge'), '3', '₱900.00'],
-      [product('beta'), '2', '₱500.00'],
-      [product('delta'), '4', '₱350.00'],
-      [product('gamma'), '1', '₱250.00'],
+      [product('alphaLarge'), '3', '0', '₱900.00'],
+      [product('beta'), '2', '0', '₱500.00'],
+      [product('delta'), '4', '0', '₱350.00'],
+      [product('gamma'), '1', '0', '₱250.00'],
       // Equal revenue falls back to alphabetical base-product name.
-      [product('epsilon'), '1', '₱40.00'],
-      [product('zeta'), '1', '₱40.00'],
+      [product('epsilon'), '1', '0', '₱40.00'],
+      [product('zeta'), '1', '0', '₱40.00'],
     ]);
   });
 
@@ -545,8 +545,8 @@ test.describe('owner reporting — seeded trading days with an open day', () => 
     // range, so the original day's figures are untouched by it.
     const products = await tableRows(page.getByRole('table', { name: 'Product sales' }));
     expect(products).toEqual([
-      [product('gamma'), '1', '₱200.00'],
-      [product('beta'), '1', '₱100.00'],
+      [product('gamma'), '1', '0', '₱200.00'],
+      [product('beta'), '1', '0', '₱100.00'],
     ]);
   });
 
@@ -927,7 +927,7 @@ test.describe('owner reporting — story #411 product sales scope', () => {
     const panel = productSalesPanel(page);
     const products = page.getByRole('table', { name: 'Product sales' });
     expect(await tableRows(products)).toEqual([
-      [product('alphaLarge'), '2', '₱200.00'],
+      [product('alphaLarge'), '2', '0', '₱200.00'],
     ]);
     await panel.getByRole('button', { name: /Qty sold/ }).click();
     await expect(panel.getByRole('columnheader', { name: /Qty sold/ })).toHaveAttribute(
@@ -944,12 +944,12 @@ test.describe('owner reporting — story #411 product sales scope', () => {
 
     const allTimeRows = await tableRows(products);
     expect(allTimeRows).toEqual([
-      [product('beta'), '5', '₱500.00'],
-      [sameName[2]!.productName, '3', '₱300.00'],
-      [sameName[3]!.productName, '3', '₱600.00'],
-      [product('alphaLarge'), '2', '₱200.00'],
-      [sameName[1]!.productName, '2', '₱400.00'],
-      [sameName[0]!.productName, '1', '₱400.00'],
+      [product('beta'), '5', '0', '₱500.00'],
+      [sameName[2]!.productName, '3', '0', '₱300.00'],
+      [sameName[3]!.productName, '3', '0', '₱600.00'],
+      [product('alphaLarge'), '2', '0', '₱200.00'],
+      [sameName[1]!.productName, '2', '0', '₱400.00'],
+      [sameName[0]!.productName, '1', '0', '₱400.00'],
     ]);
     await expect(panel.locator('.report-pagination')).toHaveCount(0);
 
@@ -987,7 +987,7 @@ test.describe('owner reporting — story #411 product sales scope', () => {
     await expect(panel.getByText('No sales in this range.')).toBeVisible();
     await applyRange(page, selectedDate, selectedDate);
     expect(await tableRows(products)).toEqual([
-      [product('alphaLarge'), '2', '₱200.00'],
+      [product('alphaLarge'), '2', '0', '₱200.00'],
     ]);
     await expect(panel.getByRole('columnheader', { name: /Qty sold/ })).toHaveAttribute(
       'aria-sort',
@@ -1011,11 +1011,11 @@ test.describe('owner reporting — story #411 product sales scope', () => {
     await panel.getByRole('button', { name: /Revenue/ }).click();
     const rows = await tableRows(page.getByRole('table', { name: 'Product sales' }));
     expect(rows.slice(0, 5)).toEqual([
-      [sameName[3]!.productName, '3', '₱600.00'],
-      [product('beta'), '5', '₱500.00'],
-      [sameName[0]!.productName, '1', '₱400.00'],
-      [sameName[1]!.productName, '2', '₱400.00'],
-      [sameName[2]!.productName, '3', '₱300.00'],
+      [sameName[3]!.productName, '3', '0', '₱600.00'],
+      [product('beta'), '5', '0', '₱500.00'],
+      [sameName[0]!.productName, '1', '0', '₱400.00'],
+      [sameName[1]!.productName, '2', '0', '₱400.00'],
+      [sameName[2]!.productName, '3', '0', '₱300.00'],
     ]);
     expect(await tableRows(page.getByRole('table', { name: 'Daily reconciliation' })))
       .toEqual(reconciliationBefore);

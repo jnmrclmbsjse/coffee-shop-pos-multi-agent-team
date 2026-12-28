@@ -64,6 +64,7 @@ const panel = (
     loadError=""
     onRefresh={onRefresh}
     onSaved={onSaved}
+    onUnconfirmed={vi.fn()}
   />
 );
 

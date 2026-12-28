@@ -1,4 +1,5 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
+import type { TapPlace } from './use-ready';
 import './gcash.css';
 
 /** One choice from a few, each with a line that says what it does. */
@@ -14,13 +15,14 @@ export function ChoiceCards<Value extends string>({
   legend: string;
   choices: ReadonlyArray<{ value: Value; label: string; text: string }>;
   value: Value | null;
-  onChange: (value: Value) => void;
+  onChange: (value: Value, place: TapPlace) => void;
   error?: string;
   disabled?: boolean;
   /** For lines that are a sentence or two. */
   wide?: boolean;
 }) {
   const id = useId();
+  const place = useRef<TapPlace>(null);
   return (
     <fieldset
       className={`gcash-choices${wide ? ' is-wide' : ''}`}
@@ -29,6 +31,12 @@ export function ChoiceCards<Value extends string>({
       aria-invalid={error ? true : undefined}
       aria-describedby={error ? `${id}-error` : undefined}
       disabled={disabled}
+      onPointerDown={({ clientX, clientY }) => {
+        place.current = { x: clientX, y: clientY };
+      }}
+      onKeyDown={() => {
+        place.current = null;
+      }}
     >
       <legend>
         {legend}{' '}
@@ -44,7 +52,7 @@ export function ChoiceCards<Value extends string>({
               name={id}
               value={choice.value}
               checked={choice.value === value}
-              onChange={() => onChange(choice.value)}
+              onChange={() => onChange(choice.value, place.current)}
             />
             <span>
               <svg viewBox="0 0 24 24" aria-hidden="true">

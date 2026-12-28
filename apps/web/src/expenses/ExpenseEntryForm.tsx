@@ -275,6 +275,7 @@ function EntryFields({
   const reportBusy = useRef(onBusyChange);
   reportBusy.current = onBusyChange;
   const reviewRef = useRef<HTMLHeadingElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
   const ready = useReady();
 
   const category = categories.find((choice) => choice.id === categoryId);
@@ -293,6 +294,11 @@ function EntryFields({
   const personName = category?.needsStaffName
     ? (people.find((person) => person.id === personId)?.displayName ?? null)
     : null;
+
+  // The message pushes Save down.
+  useEffect(() => {
+    if (formError) actionsRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [formError]);
 
   // After the render, so a field that was just added can take the focus.
   useEffect(() => {
@@ -533,7 +539,7 @@ function EntryFields({
           </tbody>
         </table>
         {problem}
-        <div className="expense-actions">
+        <div className="expense-actions" ref={actionsRef}>
           <Button disabled={saving} onClick={leave}>
             Cancel
           </Button>
@@ -720,7 +726,7 @@ function EntryFields({
       </Field>
 
       {problem}
-      <div className="expense-actions">
+      <div className="expense-actions" ref={actionsRef}>
         {correcting && (
           <Button disabled={saving} onClick={leave}>
             Cancel

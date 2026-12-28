@@ -674,6 +674,28 @@ describe('cash and expenses page', () => {
       );
     });
 
+    it('ignores a second tap on the same place only, and no key', async () => {
+      openPageFetch(fetchMock);
+      const user = userEvent.setup();
+      renderPage();
+      const type = (name: RegExp) => screen.getByRole('radio', { name });
+      const tap = (name: RegExp, clientX: number, clientY: number) =>
+        user.pointer({
+          keys: '[MouseLeft]',
+          target: type(name),
+          coords: { clientX, clientY },
+        });
+      await screen.findByRole('radio', { name: /^Expense/ });
+      await tap(/^Add cash/, 100, 300);
+      // The page moved up, so another type is under the finger now.
+      await tap(/^GCash swap/, 104, 297);
+      expect(type(/^Add cash/)).toBeChecked();
+      await tap(/^Take cash/, 280, 300);
+      expect(type(/^Take cash/)).toBeChecked();
+      await user.keyboard('{ArrowUp}{ArrowUp}');
+      expect(type(/^GCash swap/)).toBeChecked();
+    });
+
     it('opens a correction of a swap as that swap', async () => {
       openPageFetch(fetchMock, [swap]);
       const user = userEvent.setup();

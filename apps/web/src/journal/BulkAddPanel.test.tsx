@@ -42,6 +42,7 @@ function renderPanel(days: JournalMissingDay[] | null) {
       loadError=""
       onRefresh={onRefresh}
       onSaved={onSaved}
+      onUnconfirmed={vi.fn()}
     />,
   );
   return { ...view, onRefresh, onSaved };
@@ -110,6 +111,7 @@ describe('BulkAddPanel', () => {
         loadError=""
         onRefresh={onRefresh}
         onSaved={onSaved}
+      onUnconfirmed={vi.fn()}
       />,
     );
 

@@ -37,7 +37,11 @@ import {
   swapDetail,
   type EntryType,
 } from '../gcash/entry-types';
-import { useReady, useSingleTap } from '../gcash/use-ready';
+import {
+  useReady,
+  useSingleTap,
+  type TapPlace,
+} from '../gcash/use-ready';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
 import {
@@ -399,7 +403,7 @@ function AmendmentEditor({
   announcement: string;
   message: string;
   onDraftChange: (changes: Partial<AmendmentDraft>) => void;
-  onKindChange: (kind: EntryType) => void;
+  onKindChange: (kind: EntryType, place: TapPlace) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onCancel: () => void;
   /** Takes the place of the other fields when the correct type is Expense. */
@@ -719,8 +723,8 @@ export function CashAndExpensesPage() {
     };
   }, [loadAttempt, setWorkspaceBusinessDay, signedInStaffMemberId]);
 
-  function changeKind(nextKind: EntryType) {
-    if (!typeTapCounts()) return;
+  function changeKind(nextKind: EntryType, place: TapPlace) {
+    if (!typeTapCounts(place)) return;
     setKind(nextKind);
     if (isDrawerKind(nextKind)) showAmount('cash-amount');
     setFieldErrors({});
@@ -767,8 +771,8 @@ export function CashAndExpensesPage() {
     setCanRefreshAmendment(false);
   }
 
-  function changeAmendmentKind(nextKind: EntryType) {
-    if (!typeTapCounts()) return;
+  function changeAmendmentKind(nextKind: EntryType, place: TapPlace) {
+    if (!typeTapCounts(place)) return;
     if (isDrawerKind(nextKind)) showAmount('cash-amend-amount');
     setAmendDraft((current) => current ? { ...current, kind: nextKind } : current);
     setFieldErrors({});

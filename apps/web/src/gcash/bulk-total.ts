@@ -27,21 +27,16 @@ function leftOutText(days: readonly JournalMissingDay[]): string {
 export const isShort = (day: JournalMissingDay) =>
   (day.gcash?.shortfallCents ?? 0) > 0;
 
-/** A notice with these words must be seen: nothing else asks for the withdrawal. */
-export const REMINDER = 'Still to do:';
-
-/** Goes after "… recorded.", because only the owner can do it. */
-export function withdrawalReminder(days: readonly JournalMissingDay[]): string {
-  const parts = days
-    .filter(isShort)
-    .map(
-      (day) =>
-        `of ${formatMoney(day.gcash!.shortfallCents)} for ${shortDate(day.businessDate)}`,
-    );
+/** Only the owner can do this. */
+export function withdrawalText(days: readonly JournalMissingDay[]): string {
+  const parts = days.map(
+    (day) =>
+      `of ${formatMoney(day.gcash!.shortfallCents)} for ${shortDate(day.businessDate)}`,
+  );
   if (parts.length === 0) return '';
   const last = parts.pop()!;
   const list = parts.length ? `${parts.join(', ')} and ${last}` : last;
-  return ` ${REMINDER} record a withdrawal ${list}.`;
+  return `Record a withdrawal ${list}.`;
 }
 
 export type BulkTotalText = {

@@ -388,6 +388,9 @@ describe('ExpenseEntryForm', () => {
     await user.type(amount(), '50');
     await save();
     await screen.findByText(/could not confirm/);
+    expect(scrollIntoView.mock.contexts.at(-1)).toContainElement(
+      screen.getByRole('button', { name: 'Save Ice' }),
+    );
 
     await user.type(amount(), '5');
     await choose('Helper');

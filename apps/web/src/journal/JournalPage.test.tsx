@@ -577,13 +577,29 @@ describe('JournalPage', () => {
       '₱200.00 more GCash was sent than came in from sales and customers.';
     const user = userEvent.setup();
 
-    /** The notice is at the top, and Save at the end of a long page. */
-    const expectReminderInView = () =>
-      waitFor(() =>
-        expect(document.activeElement).toHaveTextContent(
-          /^(Deposit|3 deposits) .*Still to do/,
-        ),
+    /** Its notice is at the top, and Save at the end of a long page. */
+    const expectReminder = async (text: string) => {
+      const reminder = await screen.findByText(text);
+      expect(reminder).toBeVisible();
+      await waitFor(() => expect(reminder).toHaveFocus());
+    };
+    const saveBulk = async () => {
+      await user.click(screen.getByText('Bulk add', { exact: true }));
+      await user.click(
+        await screen.findByRole('button', { name: 'Save selected deposits' }),
       );
+    };
+    const recordDeposit = async () => {
+      await user.click(
+        await screen.findByRole('button', { name: /^Record deposit for/ }),
+      );
+      await user.click(screen.getByRole('button', { name: 'Save deposit' }));
+    };
+    const LATER = shortDay('2026-12-26', 20_000);
+    const EARLIER = shortDay('2026-12-24', 5_000);
+    const ONE = 'Record a withdrawal of ₱200.00 for 26 Dec.';
+    const BOTH =
+      'Record a withdrawal of ₱200.00 for 26 Dec and of ₱50.00 for 24 Dec.';
 
     async function open(days: JournalMissingDay[]) {
       renderPage({
@@ -611,30 +627,107 @@ describe('JournalPage', () => {
         within(dialog).getByRole('button', { name: 'Save deposit' }),
       );
       expect(
-        await screen.findByText(
-          'Deposit ₱0.00 was recorded. Still to do: record a withdrawal of ₱200.00 for 26 Dec.',
-        ),
+        await screen.findByText('Deposit ₱0.00 was recorded.'),
       ).toBeVisible();
-      await expectReminderInView();
+      await expectReminder(ONE);
     });
 
-    it('reminds of each ticked day after Bulk add', async () => {
+    it('reminds of each ticked day after Bulk add, until the owner is done', async () => {
       api.saveBulk.mockResolvedValue([]);
+      api.createWithdrawal.mockResolvedValue({});
       await open([
-        shortDay('2026-12-24', 5_000),
+        EARLIER,
         { ...positiveSuggestionDay, businessDate: '2026-12-25' },
-        shortDay('2026-12-26', 20_000),
+        LATER,
       ]);
-      await user.click(screen.getByRole('button', { name: 'Bulk add' }));
+      await saveBulk();
+      expect(
+        await screen.findByText('3 deposits were recorded.'),
+      ).toBeVisible();
+      await expectReminder(BOTH);
+
+      await user.click(screen.getByText('Activity', { exact: true }));
       await user.click(
-        await screen.findByRole('button', { name: 'Save selected deposits' }),
+        await screen.findByRole('button', { name: 'Record withdrawal' }),
+      );
+      const dialog = screen.getByRole('dialog', { name: 'Record withdrawal' });
+      await user.type(within(dialog).getByLabelText(/^Amount/), '200');
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Save withdrawal' }),
       );
       expect(
-        await screen.findByText(
-          '3 deposits were recorded. Still to do: record a withdrawal of ₱200.00 for 26 Dec and of ₱50.00 for 24 Dec.',
-        ),
+        await screen.findByText('Withdrawal ₱200.00 was recorded.'),
       ).toBeVisible();
-      await expectReminderInView();
+      expect(screen.getByText(BOTH)).toBeVisible();
+
+      const done = screen.getByRole('button', { name: 'Done' });
+      await waitFor(() =>
+        expect(done).not.toHaveAttribute('aria-disabled', 'true'),
+      );
+      await user.click(done);
+      expect(screen.queryByText(BOTH)).toBeNull();
+    });
+
+    it('reminds after a lost answer only of the days that were saved', async () => {
+      api.saveBulk.mockRejectedValue(new TypeError('Failed to fetch'));
+      await open([EARLIER, LATER]);
+      await screen.findAllByText('Outstanding day');
+      let loaded: (days: JournalMissingDay[]) => void = () => undefined;
+      api.listMissingDays.mockReturnValue(
+        new Promise((resolve) => (loaded = resolve)),
+      );
+      await saveBulk();
+      await screen.findByText(/could not confirm that these deposits/);
+      expect(screen.queryByText(/Record a withdrawal of/)).toBeNull();
+      loaded([EARLIER]);
+      await expectReminder(ONE);
+    });
+
+    it('does not remind after a lost answer when nothing was saved', async () => {
+      api.saveBulk.mockRejectedValue(new TypeError('Failed to fetch'));
+      await open([EARLIER, LATER]);
+      await saveBulk();
+      await waitFor(() => expect(api.listMissingDays).toHaveBeenCalledTimes(2));
+      expect(await screen.findByText('2 of 2 selected')).toBeVisible();
+      expect(screen.queryByText(/Record a withdrawal of/)).toBeNull();
+    });
+
+    it('shows the reminder only on its own ledger, and takes the focus once', async () => {
+      api.createDeposit.mockResolvedValue(zeroDeposit);
+      await open([LATER]);
+      api.listLedgers.mockResolvedValue([gcash, manual]);
+      api.getLedger.mockImplementation(async (id: string) => ({
+        ...(id === gcash.id ? gcash : manual),
+        deposits: [],
+        withdrawals: [],
+      }));
+      await recordDeposit();
+      await expectReminder(ONE);
+      await user.click(
+        await screen.findByRole('button', { name: /^Staff meals/ }),
+      );
+      expect(screen.queryByText(ONE)).toBeNull();
+      await user.click(screen.getByRole('button', { name: /^Gcash/ }));
+      expect(await screen.findByText(ONE)).toBeVisible();
+      expect(screen.getByText(ONE)).not.toHaveFocus();
+    });
+
+    it('says that a deposit was saved when the page cannot be loaded again', async () => {
+      api.createDeposit.mockResolvedValue(zeroDeposit);
+      await open([LATER]);
+      await screen.findByText('Outstanding day');
+      api.getLedger.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await recordDeposit();
+      expect(
+        await screen.findByText('Deposit ₱0.00 was recorded.'),
+      ).toBeVisible();
+      expect(screen.getByText(ONE)).toBeVisible();
+      expect(await screen.findByText(/may be out of date/)).toBeVisible();
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() =>
+        expect(screen.queryByText(/may be out of date/)).toBeNull(),
+      );
+      expect(api.getLedger).toHaveBeenCalledTimes(3);
     });
   });
 
@@ -659,6 +752,25 @@ describe('JournalPage', () => {
     const dialog = screen.getByRole('dialog', { name: 'Record deposit' });
     expect(within(dialog).getByLabelText(/^Amount/)).toHaveValue('');
     expect(within(dialog).queryByText(/suggested/)).toBeNull();
+  });
+
+  it('does not say that a ledger is empty before its days are known', async () => {
+    renderPage({ ledgerDetail: { ...rent, deposits: [], withdrawals: [] } });
+    let fail: (error: Error) => void = () => undefined;
+    api.listMissingDays.mockReturnValueOnce(
+      new Promise((_, reject) => (fail = reject)),
+    );
+    await screen.findByRole('heading', { name: 'Rent' });
+    expect(screen.getByText(/Loading business days/)).toBeVisible();
+    expect(screen.queryByText('No activity yet')).toBeNull();
+    fail(new TypeError('Failed to fetch'));
+    expect(
+      await screen.findByText(/Closed business days could not be loaded/),
+    ).toBeVisible();
+    expect(screen.queryByText('No activity yet')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No activity yet')).toBeVisible();
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
   });
 
   it('shows the empty bulk list when every eligible day is recorded', async () => {
