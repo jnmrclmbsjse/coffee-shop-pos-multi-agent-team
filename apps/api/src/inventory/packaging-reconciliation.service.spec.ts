@@ -25,6 +25,11 @@ describe('PackagingReconciliationService', () => {
       },
       stockCount: {
         findMany: jest.fn().mockResolvedValue([]),
+        // No storage answer yet: the counter is compared on its own.
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      dayClosing: {
+        findFirst: jest.fn().mockResolvedValue(null),
       },
       stockMovement: {
         findMany: jest.fn().mockResolvedValue([]),
@@ -61,6 +66,7 @@ describe('PackagingReconciliationService', () => {
       recordedAt: new Date(
         options.recordedAt || '2026-07-31T08:00:00.000Z',
       ),
+      cutOffAt: new Date('2026-07-31T08:00:00.000Z'),
       correctsStockCountId:
         options.correctsStockCountId || null,
       lines:
@@ -70,6 +76,7 @@ describe('PackagingReconciliationService', () => {
               {
                 inventoryItemId: 'cup-id',
                 quantity,
+                storageQuarters: null,
               },
             ],
     };
@@ -102,6 +109,10 @@ describe('PackagingReconciliationService', () => {
       {
         inventoryItemId: 'cup-id',
         itemName: '12 oz Cup',
+        basis: 'COUNTER_ONLY',
+        openingCount: null,
+        closingCount: { counterQty: 8, storageQty: null, totalQty: null },
+        startingPoint: null,
         openingQty: null,
         deliveriesQty: 0,
         wastageQty: 0,
@@ -232,14 +243,20 @@ describe('PackagingReconciliationService', () => {
     ]);
     prisma.stockMovement.findMany.mockResolvedValue([
       {
+        id: 'delivery',
         inventoryItemId: 'cup-id',
         type: MovementType.DELIVERY,
         quantity: 5,
+        recordedAt: new Date('2026-07-31T09:00:00.000Z'),
+        correctsStockMovementId: null,
       },
       {
+        id: 'wastage',
         inventoryItemId: 'cup-id',
         type: MovementType.WASTAGE,
         quantity: 2,
+        recordedAt: new Date('2026-07-31T09:00:00.000Z'),
+        correctsStockMovementId: null,
       },
     ]);
 
@@ -342,7 +359,10 @@ describe('PackagingReconciliationService', () => {
           sale: expect.objectContaining({
             kind: SaleKind.PURCHASE,
             corrections: {
-              none: { kind: SaleKind.VOID },
+              none: {
+                kind: SaleKind.VOID,
+                tradingDay: { businessDate: { lte: day.businessDate } },
+              },
             },
           }),
         },
@@ -376,9 +396,15 @@ describe('PackagingReconciliationService', () => {
 
     expect(prisma.inventoryItem.findMany).toHaveBeenCalledWith({
       where: {
-        reconciled: true,
-        countMethod: CountMethod.QUANTITY,
-        OR: [{ active: true }, { id: { in: [] } }],
+        AND: [
+          {
+            OR: [
+              { reconciled: true, countMethod: CountMethod.QUANTITY },
+              { id: { in: [] } },
+            ],
+          },
+          { OR: [{ active: true }, { id: { in: [] } }] },
+        ],
       },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       select: { id: true, name: true },
@@ -395,14 +421,48 @@ describe('PackagingReconciliationService', () => {
 
     expect(prisma.inventoryItem.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
-          OR: [
-            { active: true },
-            { id: { in: ['cup-id'] } },
+        where: {
+          AND: [
+            expect.anything(),
+            { OR: [{ active: true }, { id: { in: ['cup-id'] } }] },
           ],
-        }),
+        },
       }),
     );
+  });
+
+  it('reports the figures saved by the newest closing, not the ones of now', async () => {
+    const { prisma, service } = createService();
+    prisma.stockCount.findMany.mockResolvedValue([
+      count('open', StockCountPhase.OPEN, 10),
+      count('close', StockCountPhase.CLOSE, 7),
+    ]);
+    prisma.dayClosing.findFirst.mockResolvedValue({
+      lines: [
+        {
+          inventoryItemId: 'cup-id',
+          expectedQty: 8,
+          actualQty: 6,
+          varianceQty: -2,
+        },
+      ],
+    });
+
+    await expect(service.getReportForTradingDay(day)).resolves.toEqual([
+      expect.objectContaining({
+        openingQty: 10,
+        expectedQty: 8,
+        actualQty: 6,
+        varianceQty: -2,
+      }),
+    ]);
+    expect(prisma.dayClosing.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: { closedAt: 'desc' } }),
+    );
+    // Closing the day again saves what the records say now.
+    await expect(service.getForTradingDay(day)).resolves.toEqual([
+      expect.objectContaining({ expectedQty: 10, varianceQty: -3 }),
+    ]);
   });
 
   it('returns no rows after checking day participation when no items qualify', async () => {

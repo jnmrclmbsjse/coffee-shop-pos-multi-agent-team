@@ -7308,7 +7308,8 @@ textarea {
 .staff-inventory-field select:focus-visible,
 .staff-inventory-field input:focus-visible,
 .staff-inventory-field textarea:focus-visible,
-.staff-radio-option input:focus-visible + label {
+/* Next marks a level with this, also after a tap, so not only focus-visible. */
+.staff-radio-option input:focus + label {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
@@ -7752,14 +7753,101 @@ textarea {
 .staff-readonly-count {
   min-height: var(--field-h);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  font-size: 17px;
-  font-weight: 700;
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
 }
 
-.staff-readonly-count.not-counted {
+.staff-readonly-count > div {
+  min-width: 88px;
+}
+
+.staff-readonly-count dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.staff-readonly-count dd {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.staff-readonly-count dd.not-counted {
   color: var(--muted);
   font-weight: 550;
+}
+
+/* The two steps of a count stay in view below the POS header. */
+.staff-count-steps {
+  position: sticky;
+  top: var(--staff-count-steps-top, 0);
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.staff-count-step-buttons {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.staff-count-steps p {
+  margin: 0 0 0 auto;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.staff-count-hint {
+  margin: 0 0 var(--space-4);
+  color: var(--ink-soft);
+  font-size: 15px;
+  /* Clear of the POS header and the steps above it. */
+  scroll-margin-top: calc(var(--staff-count-steps-top, 0px) + 90px);
+}
+
+/* Keeps the item that Next jumps to clear of the header and the steps. */
+.staff-count-control input {
+  scroll-margin-block: calc(var(--staff-count-steps-top, 0px) + 160px) 80px;
+}
+
+.staff-count-next-step {
+  width: 100%;
+  margin-top: var(--space-4);
+}
+
+.staff-count-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.staff-count-amount .ui-button[aria-disabled='true'] {
+  border-color: var(--border);
+  color: var(--muted);
+  background: var(--surface-subtle);
+  cursor: not-allowed;
+}
+
+.staff-storage-last {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
 }
 
 .staff-submitted-banner,

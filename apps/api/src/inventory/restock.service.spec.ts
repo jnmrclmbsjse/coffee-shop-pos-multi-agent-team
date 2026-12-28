@@ -126,6 +126,9 @@ describe('RestockService', () => {
       stockCount: {
         findMany: jest.fn(),
       },
+      tradingDay: {
+        findFirst: jest.fn(),
+      },
     };
   }
 
@@ -164,6 +167,8 @@ describe('RestockService', () => {
       inventoryItemId: id,
       quantity,
       level: null,
+      openLevel: null,
+      storageQuarters: null,
       notes: null,
       inventoryItem: {
         id,
@@ -205,6 +210,8 @@ describe('RestockService', () => {
       inventoryItemId: id,
       quantity: null,
       level,
+      openLevel: null,
+      storageQuarters: null,
       notes: null,
       inventoryItem: {
         id,
@@ -262,7 +269,7 @@ describe('RestockService', () => {
       countRecord(StockCountPhase.CLOSE),
     ]);
 
-    const result = await service.getStatus();
+    const result = await service.getStatusForDay(openDay);
 
     expect(result.selectedPhase).toBe('close');
     expect(prisma.stockCount.findMany).toHaveBeenCalledTimes(1);
@@ -283,7 +290,7 @@ describe('RestockService', () => {
       countRecord(StockCountPhase.OPEN),
     ]);
 
-    const result = await service.getStatus();
+    const result = await service.getStatusForDay(openDay);
 
     expect(result.selectedPhase).toBe('open');
     expect(prisma.stockCount.findMany).toHaveBeenCalledTimes(1);
@@ -301,7 +308,7 @@ describe('RestockService', () => {
       ]),
     ]);
 
-    const result = await service.getStatus();
+    const result = await service.getStatusForDay(openDay);
 
     expect(result.rows.map((row) => row.inventoryItemId)).toEqual([
       'urgent-c',
@@ -325,7 +332,7 @@ describe('RestockService', () => {
       ]),
     ]);
 
-    await expect(service.getStatus()).resolves.toMatchObject({
+    await expect(service.getStatusForDay(openDay)).resolves.toMatchObject({
       rows: [
         {
           inventoryItemId: 'level-item',
@@ -347,7 +354,7 @@ describe('RestockService', () => {
       ]),
     ]);
 
-    const result = await service.getStatus();
+    const result = await service.getStatusForDay(openDay);
 
     expect(
       result.rows.map((row) => [row.inventoryItemId, row.status]),
@@ -365,7 +372,7 @@ describe('RestockService', () => {
       ]),
     ]);
 
-    await expect(service.getStatus()).resolves.toMatchObject({
+    await expect(service.getStatusForDay(openDay)).resolves.toMatchObject({
       rows: [
         {
           inventoryItemId: 'level-item',
@@ -384,7 +391,7 @@ describe('RestockService', () => {
       ]),
     ]);
 
-    await expect(service.getStatus()).resolves.toMatchObject({
+    await expect(service.getStatusForDay(openDay)).resolves.toMatchObject({
       rows: [
         {
           inventoryItemId: 'threshold-only',
@@ -400,7 +407,7 @@ describe('RestockService', () => {
     const { prisma, service } = createService();
     prisma.stockCount.findMany.mockResolvedValue([]);
 
-    await expect(service.getStatus()).resolves.toMatchObject({
+    await expect(service.getStatusForDay(openDay)).resolves.toMatchObject({
       businessDay: {
         isOpen: true,
         businessDate: '2026-07-23',
@@ -411,8 +418,9 @@ describe('RestockService', () => {
     });
   });
 
-  it('returns an explicit no-open-day result without reading counts', async () => {
+  it('has nothing to show before the first business day', async () => {
     const { prisma, service } = createService(null);
+    prisma.tradingDay.findFirst.mockResolvedValue(null);
 
     await expect(service.getStatus()).resolves.toEqual({
       businessDay: {

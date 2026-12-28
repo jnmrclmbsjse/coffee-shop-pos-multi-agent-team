@@ -19,6 +19,11 @@ import {
   type StaffCommissionRate,
 } from '@coffee-shop/shared';
 import { Prisma, type StaffMember } from '@prisma/client';
+import {
+  type RememberRequest,
+  savedEntryRemoved,
+  saveRequestOnce,
+} from '../client-requests/client-requests';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReportingService } from '../reporting/reporting.service';
 import type {
@@ -271,10 +276,42 @@ export class CompensationService {
     input: CreateCompensationEntryDto,
     userId: string,
   ): Promise<StaffCompensationEntry> {
+    const record = await saveRequestOnce(
+      this.prisma,
+      {
+        id: input.clientGeneratedId,
+        operation: 'compensation.entry.create',
+        content: {
+          staffMemberId: input.staffMemberId,
+          workDate: input.workDate,
+          salaryCents: input.salaryCents,
+          commissionCents: input.commissionCents,
+          personalCommissionCents: input.personalCommissionCents ?? 0,
+          loadAllowanceCents: input.loadAllowance?.amountCents ?? null,
+        },
+      },
+      async (id) => {
+        const stored = await this.prisma.staffCompensationEntry.findUnique({
+          where: { id },
+          include: compensationEntryInclude,
+        });
+        if (stored === null) throw savedEntryRemoved();
+        return stored;
+      },
+      (remember) => this.saveEntry(input, userId, remember),
+    );
+    return this.toEntry(record);
+  }
+
+  private async saveEntry(
+    input: CreateCompensationEntryDto,
+    userId: string,
+    remember: RememberRequest,
+  ): Promise<CompensationEntryRecord> {
     const staffMember = await this.requireStaffMember(input.staffMemberId);
 
     try {
-      const record = await this.prisma.$transaction(async (transaction) => {
+      return await this.prisma.$transaction(async (transaction) => {
         const entry = await transaction.staffCompensationEntry.create({
           data: {
             staffMemberId: input.staffMemberId,
@@ -304,10 +341,9 @@ export class CompensationService {
           });
         }
 
+        await Promise.all(remember(transaction, entry.id));
         return entry;
       });
-
-      return this.toEntry(record);
     } catch (error) {
       if (this.isPrismaError(error, 'P2002')) {
         throw new ConflictException({
@@ -359,20 +395,49 @@ export class CompensationService {
     input: CreateCompensationAdjustmentDto,
     userId: string,
   ): Promise<StaffCompensationAdjustment> {
-    const staffMember = await this.requireStaffMember(input.staffMemberId);
-    const record = await this.prisma.staffCompensationAdjustment.create({
-      data: {
-        staffMemberId: input.staffMemberId,
-        kind: input.kind,
-        effectiveDate: this.toDate(input.effectiveDate),
-        amountCents: input.amountCents,
-        description: input.description.trim(),
-        locationId: staffMember.locationId,
-        createdByUserId: userId,
-        updatedByUserId: userId,
+    const record = await saveRequestOnce(
+      this.prisma,
+      {
+        id: input.clientGeneratedId,
+        operation: 'compensation.adjustment.create',
+        content: {
+          staffMemberId: input.staffMemberId,
+          kind: input.kind,
+          effectiveDate: input.effectiveDate,
+          amountCents: input.amountCents,
+          description: input.description.trim(),
+        },
       },
-      include: compensationAdjustmentInclude,
-    });
+      async (id) => {
+        const stored =
+          await this.prisma.staffCompensationAdjustment.findUnique({
+            where: { id },
+            include: compensationAdjustmentInclude,
+          });
+        if (stored === null) throw savedEntryRemoved();
+        return stored;
+      },
+      async (remember) => {
+        const staffMember = await this.requireStaffMember(input.staffMemberId);
+        return this.prisma.$transaction(async (transaction) => {
+          const created = await transaction.staffCompensationAdjustment.create({
+            data: {
+              staffMemberId: input.staffMemberId,
+              kind: input.kind,
+              effectiveDate: this.toDate(input.effectiveDate),
+              amountCents: input.amountCents,
+              description: input.description.trim(),
+              locationId: staffMember.locationId,
+              createdByUserId: userId,
+              updatedByUserId: userId,
+            },
+            include: compensationAdjustmentInclude,
+          });
+          await Promise.all(remember(transaction, created.id));
+          return created;
+        });
+      },
+    );
 
     return this.toAdjustment(record);
   }
