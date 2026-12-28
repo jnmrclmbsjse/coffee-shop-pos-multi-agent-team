@@ -12,7 +12,7 @@ import {
 } from '@coffee-shop/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SignedInAs } from '../auth/session-test-utils';
-import { ClosingCountPage } from './StaffInventoryPages';
+import { ClosingCountPage, OpeningCountPage } from './StaffInventoryPages';
 
 /** A closing count of a day that an administrator opened again (ADR 0030). */
 const MAYA = { id: '8ce77958-342f-4c1a-a8dd-bc3fcd71a96a', displayName: 'Maya' };
@@ -142,11 +142,11 @@ describe('counting again on a reopened day', () => {
     vi.unstubAllGlobals();
   });
 
-  const open = () => {
+  const open = (page = <ClosingCountPage />) => {
     render(
       <SignedInAs staffMemberId={MAYA.id}>
         <MemoryRouter>
-          <ClosingCountPage />
+          {page}
         </MemoryRouter>
       </SignedInAs>,
     );
@@ -165,8 +165,8 @@ describe('counting again on a reopened day', () => {
     await tap(user, 'Go to 2. Storage');
     await user.type(screen.getByLabelText(/^Storage for Cup/), storage);
   }
-  async function submit(user: User) {
-    await tap(user, 'Submit closing count');
+  async function submit(user: User, name = 'Submit closing count') {
+    await tap(user, name);
     const anyway = await screen
       .findByRole('button', { name: 'Submit anyway' }, { timeout: 1_000 })
       .catch(() => null);
@@ -207,6 +207,7 @@ describe('counting again on a reopened day', () => {
     await countCups(user, '37');
     await submit(user);
     expect(await screen.findByText('Count submitted')).toBeInTheDocument();
+    expect(screen.getByText('27 Dec 2026, 8:50 PM by Ben')).toBeInTheDocument();
     expect(posts).toHaveLength(1);
     expect(posts[0]).toMatchObject({
       businessDate: '2026-12-27',
@@ -261,6 +262,75 @@ describe('counting again on a reopened day', () => {
 
     await tap(user, 'Count again');
     expect(screen.getByLabelText(/^Quantity for Cup/)).toHaveValue(null);
+  });
+
+  it('goes back from a correction, and asks first when numbers were typed', async () => {
+    const user = open();
+    await tap(user, 'Correct this count');
+    await tap(user, 'Back to the saved count');
+    await offer();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    await tap(user, 'Correct this count');
+    await user.type(screen.getByLabelText(/^Quantity for Cup/), '37');
+    await tap(user, 'Back to the saved count');
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Delete unfinished count',
+      }),
+    );
+    await offer();
+    expect(posts).toHaveLength(0);
+  });
+
+  it('goes back from a correction on an ordinary day', async () => {
+    shown = sheet(undefined, null);
+    const user = open();
+    await tap(user, 'Record another closing count');
+    await tap(user, 'Back to the saved count');
+    expect(
+      await screen.findByRole('button', { name: 'Record another closing count' }),
+    ).toBeInTheDocument();
+  });
+
+  it('asks before it drops a note whose number is gone', async () => {
+    const napkins = item(MILK_ID, 'Napkins', false);
+    const last = saved('last-id', 38);
+    const opening = (items: CountSheet['items']): CountSheet => ({
+      ...sheet(null, null),
+      phase: 'open',
+      items,
+      lastClosingCount: {
+        ...last,
+        lines: [
+          { ...last.lines[0]!, inventoryItemId: MILK_ID, itemName: 'Napkins', quantity: 5 },
+        ],
+      },
+    });
+    shown = opening([napkins]);
+    answers = [
+      () =>
+        json(409, {
+          message: 'This entry was already saved, with different values.',
+          reason: 'ALREADY_SAVED_DIFFERENTLY',
+          savedId: 'first-id',
+        }),
+    ];
+    const user = open(<OpeningCountPage />);
+    await tap(user, 'Fill Napkins from last closing count');
+    await user.type(screen.getByLabelText(/^Note for Napkins/), 'Wet box');
+    // The owner has them compared from now on, so the page takes 5 out.
+    shown = {
+      ...opening([{ ...napkins, reconciled: true }]),
+      submittedCount: saved('first-id', 38, { phase: 'open' }),
+    };
+    await submit(user, 'Submit opening count');
+    await screen.findByText(/An earlier try was saved/);
+    expect(screen.getByLabelText(/^Quantity for Napkins/)).toHaveValue(null);
+    expect(screen.getByLabelText(/^Note for Napkins/)).toHaveValue('Wet box');
+
+    await tap(user, 'Back to the saved count');
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
   });
 
   it('leaves only the correction once a later day was opened, and says why', async () => {

@@ -351,6 +351,42 @@ describe('AttentionPanel', () => {
     expect(heading).toHaveAccessibleName('Needs your attention');
   });
 
+  it.each([
+    ['only a quiet line', [], 0],
+    ['an open gap beside it', [{ itemName: 'Lid', size: null, phase: 'close', state: 'COUNTED', gapQty: -1 }], 1],
+  ])('WarningMark_With_%s', async (_case, items, marks) => {
+    answerWith({
+      ...CLEAR,
+      cups: {
+        days: [
+          {
+            businessDate: '2026-12-26',
+            uncounted: null,
+            withoutNumber: 0,
+            items,
+            explained: [
+              {
+                itemName: 'Cup',
+                size: null,
+                phase: 'close',
+                atCount: { gapQty: -1, isEarlierCount: false },
+                change: null,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const panel = renderPanel();
+    expect(await panel.findByText(/^Cup: 1 short at the count/)).toBeVisible();
+    await waitFor(() =>
+      expect(panel.getByRole('status')).not.toBeEmptyDOMElement(),
+    );
+    expect(
+      panel.getByRole('heading', { level: 2 }).querySelectorAll('[data-icon="alert"]'),
+    ).toHaveLength(marks);
+  });
+
   it('checks only the failed row again, and keeps the button until it answers', async () => {
     const user = userEvent.setup();
     answerWith(CLEAR);
@@ -408,7 +444,7 @@ describe('AttentionPanel', () => {
     });
     const panel = renderPanel();
     expect(
-      await panel.findByText(/A sale entered later explains it/),
+      await panel.findByText(/No gap now: a sale was entered later/),
     ).toHaveClass('attention-quiet');
     expect(panel.getByText(/Lid: 1 short/)).not.toHaveClass('attention-quiet');
   });
@@ -1064,6 +1100,11 @@ describe('the words of each alert', () => {
               explained('Cup', -6, {
                 atCount: { gapQty: -6, isEarlierCount: true },
               }),
+              explained('Cup', -7, {
+                atCount: { gapQty: -7, isEarlierCount: true },
+                newCountGapQty: -1,
+                change: 'SALE_ENTERED',
+              }),
             ],
           }),
         ],
@@ -1071,12 +1112,13 @@ describe('the words of each alert', () => {
     ).toEqual({
       lines: ['Lid: 1 short on 26\u00a0Dec'],
       quietLines: [
+        'Cup: 7 short at an earlier count on 25\u00a0Dec, 1 short at the new count. No gap now: a sale was entered later. Check that it is right.',
         'Cup: 6 short at an earlier count on 25\u00a0Dec. The new count has no gap.',
-        'Cup: 5 short at the count on 25\u00a0Dec. A later change explains it.',
-        'Cup: 4 short at the opening count on 25\u00a0Dec. A delivery entered or changed later explains it.',
-        'Hot cup: 3 short at the count on 26\u00a0Dec. Wastage entered or changed later explains it.',
-        'Cup: 2 over at the count on 26\u00a0Dec. A sale voided later explains it.',
-        'Cup 16oz: 1 short at the count on 26\u00a0Dec. A sale entered later explains it.',
+        'Cup: 5 short at the count on 25\u00a0Dec. No gap now: something was changed later. Check that it is right.',
+        'Cup: 4 short at the opening count on 25\u00a0Dec. No gap now: a delivery was entered or changed later. Check that it is right.',
+        'Hot cup: 3 short at the count on 26\u00a0Dec. No gap now: wastage was entered or changed later. Check that it is right.',
+        'Cup: 2 over at the count on 26\u00a0Dec. No gap now: a sale was voided later. Check that it is right.',
+        'Cup 16oz: 1 short at the count on 26\u00a0Dec. No gap now: a sale was entered later. Check that it is right.',
       ],
       to: '/reports/daily-inventory?date=2026-12-26#cup-gaps',
       action: 'Open 26\u00a0Dec',

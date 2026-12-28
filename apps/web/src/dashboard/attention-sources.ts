@@ -100,28 +100,32 @@ const cupName = ({ itemName: name, size }: { itemName: string; size: string | nu
   size ? `${name} ${size}` : name;
 
 const LATER_CHANGE_WORDS: Record<LaterStockChange, string> = {
-  SALE_ENTERED: 'A sale entered later explains it.',
-  SALE_VOIDED: 'A sale voided later explains it.',
-  DELIVERY: 'A delivery entered or changed later explains it.',
-  WASTAGE: 'Wastage entered or changed later explains it.',
+  SALE_ENTERED: 'a sale was entered later',
+  SALE_VOIDED: 'a sale was voided later',
+  DELIVERY: 'a delivery was entered or changed later',
+  WASTAGE: 'wastage was entered or changed later',
 };
 
 /** A gap at the count that is gone now, right or not (ADR 0035). */
 function explainedCupLines({ businessDate, explained = [] }: CupsAlertDay) {
   const date = formatDayAndMonth(businessDate);
   return explained.map((item) => {
-    const { atCount, phase, change } = item;
+    const { atCount, newCountGapQty, phase, change } = item;
     const opening = phase === 'open' ? 'opening ' : '';
     const gap = `${cupName(item)}: ${direction(atCount.gapQty)} at`;
-    const why = change
+    const changed = change
       ? LATER_CHANGE_WORDS[change]
-      : 'A later change explains it.';
+      : 'something was changed later';
+    const now = `No gap now: ${changed}. Check that it is right.`;
+    const newCount = newCountGapQty
+      ? `, ${direction(newCountGapQty)} at the new count. ${now}`
+      : '. The new count has no gap.';
     return {
       businessDate,
       difference: Math.abs(atCount.gapQty),
       words: atCount.isEarlierCount
-        ? `${gap} an earlier ${opening}count on ${date}. The new count has no gap.`
-        : `${gap} the ${opening}count on ${date}. ${why}`,
+        ? `${gap} an earlier ${opening}count on ${date}${newCount}`
+        : `${gap} the ${opening}count on ${date}. ${now}`,
     };
   });
 }

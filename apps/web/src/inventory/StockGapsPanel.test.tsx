@@ -99,6 +99,7 @@ describe('StockGapsPanel', () => {
       row('Cup', { laterExpectedQty: 127, laterChange: 'SALE_ENTERED' }),
       row('Lid', { laterExpectedQty: 127, laterChange: 'WASTAGE' }),
       row('Straw', { laterExpectedQty: 127, laterChange: null }),
+      row('Bowl', { laterExpectedQty: 128, laterChange: 'SALE_ENTERED' }),
       row('Sleeve', { countedQty: 129, gapQty: 0, earlierCountGapQty: -3 }),
       row('Tray', { countedQty: 129, gapQty: 0, earlierCountGapQty: null }),
     ]);
@@ -108,13 +109,16 @@ describe('StockGapsPanel', () => {
       screen.getByText('Counted again after the day was reopened.'),
     ).toBeInTheDocument();
     expect(rowOf('Cup')).toHaveTextContent(
-      'With a sale that was entered later, expected is now 127.',
+      'With a sale that was entered later, expected is now 127: no gap now.',
     );
     expect(rowOf('Lid')).toHaveTextContent(
-      'With wastage that was entered or changed later, expected is now 127.',
+      'With wastage that was entered or changed later, expected is now 127: no gap now.',
     );
     expect(rowOf('Straw')).toHaveTextContent(
-      'With later changes to sales or stock, expected is now 127.',
+      'With later changes to sales or stock, expected is now 127: no gap now.',
+    );
+    expect(rowOf('Bowl')).toHaveTextContent(
+      'With a sale that was entered later, expected is now 128.',
     );
     expect(rowOf('Sleeve')).toHaveTextContent(
       'An earlier count of this day: 3 pieces short.',

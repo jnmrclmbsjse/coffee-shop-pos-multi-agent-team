@@ -253,7 +253,8 @@ function GapRow({ row }: { row: StockGapRow }) {
             {row.laterChange
               ? LATER_CHANGE_WORDS[row.laterChange]
               : 'With later changes to sales or stock'}
-            , expected is now {countWords(row.laterExpectedQty)}.
+            , expected is now {countWords(row.laterExpectedQty)}
+            {row.laterExpectedQty === row.countedQty && ': no gap now'}.
           </span>
         )}
         {row.earlierCountGapQty != null && (

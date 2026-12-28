@@ -233,7 +233,8 @@ export function AttentionPanel({
     <section className="attention-panel" aria-labelledby="attention-title">
       <h2 id="attention-title" ref={headingRef} tabIndex={-1}>
         Needs your attention
-        {visible.some((source) => itemOf(rows[source.id]!)) && (
+        {/* A quiet line alone is no warning. */}
+        {visible.some((source) => itemOf(rows[source.id]!)?.lines.length) && (
           <Icon name="alert" className="attention-mark" />
         )}
       </h2>

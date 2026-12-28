@@ -152,14 +152,6 @@ function formatBusinessDate(value: string | null): string {
   }).format(new Date(Date.UTC(year!, month! - 1, day)));
 }
 
-function formatRecordedAt(value: string): string {
-  return new Intl.DateTimeFormat('en-PH', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'Asia/Manila',
-  }).format(new Date(value));
-}
-
 function itemMeta(item: Pick<CountSheetItem, 'size' | 'unit'>): string {
   return [item.size, item.unit].filter(Boolean).join(' · ');
 }
@@ -378,7 +370,7 @@ function ReadOnlyCount({
         <div ref={messageRef} tabIndex={-1}>
           <strong>Count submitted</strong>
           <span>
-            {formatRecordedAt(submitted.recordedAt)} by{' '}
+            {formatDateTime(submitted.recordedAt)} by{' '}
             {submitted.submittedByNameSnapshot}
           </span>
         </div>
@@ -943,7 +935,8 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     saveId.pending() !== null ||
     notes.trim() !== '' ||
     cups.hasAnswers ||
-    [values, storage].some((entries) =>
+    // A number that the page took out can leave its note behind.
+    [values, storage, itemNotes].some((entries) =>
       Object.values(entries).some((value) => value !== ''),
     );
 
@@ -1420,6 +1413,17 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       </Button>
     </div>
   );
+  // The other messages have their own way back.
+  const backToSavedCount = resumedAt === null && typedFor === null && (
+    <div className="staff-count-draft-actions">
+      <Button
+        disabled={isSubmitting}
+        onClick={hasEntries() ? askToDelete : goBackToSavedCount}
+      >
+        Back to the saved count
+      </Button>
+    </div>
+  );
   const laterDay = sheet.countAgain?.laterBusinessDate ?? null;
   const isWaitingNewCount = (waitingDraft?.reopeningId ?? null) !== null;
   const isForClosedReopening =
@@ -1615,29 +1619,23 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   it is.
                 </p>
                 <p>{COUNT_LAST}</p>
-                {resumedAt === null && (
-                  <div className="staff-count-draft-actions">
-                    <Button
-                      disabled={isSubmitting}
-                      onClick={hasEntries() ? askToDelete : goBackToSavedCount}
-                    >
-                      Back to the saved count
-                    </Button>
-                  </div>
-                )}
+                {backToSavedCount}
               </div>
             )}
             {corrected && (
-              <p className="staff-inventory-message">
-                This corrects the latest {countName} count. The values you
-                enter replace the saved ones. Items you leave empty keep their
-                saved count.{' '}
-                <span>
-                  Enter what was there at{' '}
-                  {countTime ?? 'the time of that count'}, not what is there
-                  now.
-                </span>
-              </p>
+              <div className="staff-inventory-message staff-count-draft">
+                <p>
+                  This corrects the latest {countName} count. The values you
+                  enter replace the saved ones. Items you leave empty keep their
+                  saved count.{' '}
+                  <span>
+                    Enter what was there at{' '}
+                    {countTime ?? 'the time of that count'}, not what is there
+                    now.
+                  </span>
+                </p>
+                {backToSavedCount}
+              </div>
             )}
             {step === 'counter' &&
               phase === 'open' &&
