@@ -1299,8 +1299,40 @@ describe('Take Order workspace', () => {
       await screen.findByText(TAP_AGAIN);
     }
 
+    const inParked =
+      'The item may be saved in a parked order. Check Parked before you add it again.';
+
+    it.each([
+      ['AnotherOrder', 'another', true],
+      ['ThatVeryOrder', null, false],
+    ])('FirstItem_NotConfirmed_ThenOpening%s_WarnsOnlyWhenItIsNotShown', async (_what, id, isWarned) => {
+      await loseTheFirstItem();
+      const firstId = mocks.createOrder.mock.calls[0]![0].clientGeneratedId;
+      const parked = { ...order(), clientGeneratedId: id ?? firstId };
+      mocks.listParkedOrders.mockResolvedValue([parked]);
+      changeDay({ ...mocks.businessDay, isOpen: false });
+      changeDay({ ...mocks.businessDay, isOpen: true });
+      mocks.getOrder.mockResolvedValue(parked);
+      await userEvent.click(await screen.findByRole('button', { name: 'Parked (1)' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Resume order #12' }));
+      await screen.findByRole('heading', { name: 'Order #12' });
+      expect(screen.queryAllByText(inParked)).toHaveLength(isWarned ? 1 : 0);
+      expect(window.sessionStorage).toHaveLength(isWarned ? 1 : 0);
+    });
+
+    it('FirstItem_NotConfirmed_KeepsTheReminderWhenTheMessageIsDismissed', async () => {
+      await loseTheFirstItem();
+      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByText(TAP_AGAIN)).not.toBeInTheDocument();
+      expect(window.sessionStorage).toHaveLength(1);
+
+      mocks.createOrder.mockResolvedValue(order());
+      await userEvent.click(sizeButton());
+      await screen.findByRole('heading', { name: 'Order #12' });
+      await waitFor(() => expect(window.sessionStorage).toHaveLength(0));
+    });
+
     it('FirstItem_DiscardedWhileNotConfirmed_SendsStaffToParked', async () => {
-      const inParked = 'The item may be saved in a parked order. Check Parked.';
       await loseTheFirstItem();
       const { clientGeneratedId } = mocks.createOrder.mock.calls[0]![0];
       const late = { ...order(), clientGeneratedId };

@@ -73,8 +73,6 @@ interface Draft {
   order: Order | null;
   /** Set when the order no longer exists, so the taps after it are skipped. */
   isGone?: boolean;
-  /** Nobody knows if the first item, and with it the order, is stored. */
-  firstItemIsUnknown?: boolean;
   /**
    * Values that can be stored after saves without an answer: the one before
    * them, then each one that was sent. Empty when it is known.
@@ -148,7 +146,7 @@ const REMOVAL_NOT_CONFIRMED_MESSAGE =
 const FIRST_ITEM_NOT_CONFIRMED_MESSAGE =
   'We could not confirm that the item was added. Tap it again: it will not be added twice.';
 const DISCARDED_NOT_CONFIRMED_MESSAGE =
-  'The item may be saved in a parked order. Check Parked.';
+  'The item may be saved in a parked order. Check Parked before you add it again.';
 const ITEM_GONE_MESSAGE =
   'This item is no longer in the order, so your change was not saved.';
 
@@ -253,6 +251,8 @@ export function TakeOrderPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [parkedOrders, setParkedOrders] = useState<Order[]>([]);
   const [order, setOrderState] = useState<Order | null>(null);
+  /** Nobody knows if the first item, and with it the order, is stored. */
+  const [firstItemIsUnknown, setFirstItemIsUnknown] = useState(false);
   const [customerName, setCustomerNameState] = useState('');
   const [serviceType, setServiceTypeState] = useState(ServiceType.DINE_IN);
   const [unsavedLines, setUnsavedLines] = useState(0);
@@ -276,9 +276,7 @@ export function TakeOrderPage() {
   useLeaveWarning(unsavedLines > 0, LEAVE_WARNING);
   const { left, dismissLeft } = useUnconfirmedMark(
     'order',
-    unsavedLines > 0 ||
-      orderWarnings.length > 0 ||
-      errorMessage === FIRST_ITEM_NOT_CONFIRMED_MESSAGE
+    unsavedLines > 0 || orderWarnings.length > 0 || firstItemIsUnknown
       ? 'order'
       : null,
     dayOpenedAt,
@@ -353,6 +351,7 @@ export function TakeOrderPage() {
 
   const clearDraft = (reuseClientId: boolean) => {
     if (!reuseClientId) draftRef.current = newDraft();
+    setFirstItemIsUnknown(false);
     setOrder(null);
     setCustomerName('');
     setServiceType(ServiceType.DINE_IN);
@@ -429,7 +428,6 @@ export function TakeOrderPage() {
   const showOrder = (draft: Draft, next: Order) => {
     const before = draft.order;
     draft.order = next;
-    draft.firstItemIsUnknown = false;
     for (const detail of ['customerName', 'serviceType'] as const) {
       const tries = draft.tries[detail];
       if (tries.length === 0 || tries.at(-1) !== (next[detail] ?? '')) continue;
@@ -442,6 +440,7 @@ export function TakeOrderPage() {
     }
     // The order may have been parked while its name was saving.
     if (draftRef.current !== draft) return;
+    setFirstItemIsUnknown(false);
     // Keep a name that is still being typed.
     if (customerNameRef.current.trim() === (before?.customerName ?? '')) {
       setCustomerName(next.customerName ?? '');
@@ -646,7 +645,7 @@ export function TakeOrderPage() {
           if (!isConfirmed) {
             if (before) dropDraft(draft);
             else {
-              draft.firstItemIsUnknown = true;
+              setFirstItemIsUnknown(true);
               reportError(FIRST_ITEM_NOT_CONFIRMED_MESSAGE);
             }
             return false;
@@ -896,20 +895,23 @@ export function TakeOrderPage() {
     );
   };
 
+  /** The next order has its own ID, so another tap would add the item again. */
+  const warnAboutFirstItem = (clientId: string) =>
+    setOrderWarnings((current) => [
+      ...current,
+      { clientId, text: DISCARDED_NOT_CONFIRMED_MESSAGE, startedAt: null },
+    ]);
+
   const parkCurrentOrder = async () => {
     if (!order) {
-      const { clientId, firstItemIsUnknown } = draftRef.current!;
+      const { clientId } = draftRef.current!;
       clearDraft(false);
       if (!firstItemIsUnknown) {
         setMessage('Empty order discarded.');
         return;
       }
-      // The next order has its own ID, so another tap would add the item again.
       setErrorMessage(null);
-      setOrderWarnings((current) => [
-        ...current,
-        { clientId, text: DISCARDED_NOT_CONFIRMED_MESSAGE, startedAt: null },
-      ]);
+      warnAboutFirstItem(clientId);
       try {
         setParkedOrders(await listParkedOrders());
       } catch {
@@ -951,6 +953,11 @@ export function TakeOrderPage() {
       }
       completionIdRef.current = null;
       paymentIsUnknownRef.current = false;
+      const { clientId: previousId } = draftRef.current!;
+      if (firstItemIsUnknown && previousId !== current.clientGeneratedId) {
+        warnAboutFirstItem(previousId);
+      }
+      setFirstItemIsUnknown(false);
       draftRef.current = newDraft(current.clientGeneratedId, current);
       // The item that this order was discarded with is on the screen now.
       setOrderWarnings((warnings) =>
