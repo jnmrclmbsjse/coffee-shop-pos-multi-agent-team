@@ -16,15 +16,10 @@ import {
 import { Button, buttonClass } from '../ui/Button';
 import { EmptyState } from '../ui/DataTable';
 import { Field } from '../ui/Field';
-import { formatDate } from '../ui/format';
+import { formatDate, formatDateTime } from '../ui/format';
 import { Loading, Notice } from '../ui/Notice';
 import { Panel } from '../ui/Panel';
-import {
-  formatBusinessDate,
-  formatMoney,
-  formatSubmissionTime,
-  rangeError,
-} from '../reporting/format';
+import { formatMoney, rangeError } from '../reporting/format';
 import {
   CompensationApiError,
   getPayslip,
@@ -38,14 +33,7 @@ import { activeFirst, StaffOptions } from './StaffOptions';
 interface PayslipViewProps {
   staff: StaffMember[];
   initialRange: { from: string; to: string };
-}
-
-function visibleRangeError(from: string, to: string): string {
-  const error = rangeError(from, to);
-  if (error && from && to) {
-    return 'End date must be on or after the start date. Dates were not changed.';
-  }
-  return error;
+  onRangeChange: (range: { from: string; to: string }) => void;
 }
 
 export function payslipFilename(
@@ -131,38 +119,22 @@ interface PreparedPayslipImage {
   file: File | null;
 }
 
-function generatedTimestamp(value: string): string {
-  return `Generated ${formatSubmissionTime(value)}`;
+function adjustmentGroupDates(group: PayslipAdjustmentGroup): string {
+  return group.effectiveDates.map(formatDate).join(', ');
 }
 
-function adjustmentGroupDates(
-  group: PayslipAdjustmentGroup,
-  crossesCalendarYear: boolean,
-): string {
-  const style = group.itemCount === 1 || crossesCalendarYear ? 'long' : 'short';
-  return group.effectiveDates
-    .map((effectiveDate) => formatBusinessDate(effectiveDate, style))
-    .join(', ');
-}
-
-function earningsGroupMetadata(
-  group: PayslipAdjustmentGroup,
-  crossesCalendarYear: boolean,
-): string {
+function earningsGroupMetadata(group: PayslipAdjustmentGroup): string {
   const kind = group.kind === CompensationAdjustmentKind.ALLOWANCE
     ? 'Allowance'
     : 'Bonus';
-  const dates = adjustmentGroupDates(group, crossesCalendarYear);
+  const dates = adjustmentGroupDates(group);
   return group.itemCount === 1
     ? `${kind}, ${dates}`
     : `${kind} · ${group.itemCount} items · ${dates}`;
 }
 
-function advanceGroupMetadata(
-  group: PayslipAdjustmentGroup,
-  crossesCalendarYear: boolean,
-): string {
-  const dates = adjustmentGroupDates(group, crossesCalendarYear);
+function advanceGroupMetadata(group: PayslipAdjustmentGroup): string {
+  const dates = adjustmentGroupDates(group);
   return group.itemCount === 1
     ? dates
     : `${group.itemCount} items · ${dates}`;
@@ -200,6 +172,7 @@ function personalCommissionRateMetadata(summary: PayslipSummary): string {
 export function PayslipView({
   staff,
   initialRange,
+  onRangeChange,
 }: PayslipViewProps) {
   const [staffMemberId, setStaffMemberId] = useState('');
   const [idsInPeriod, setIdsInPeriod] = useState<ReadonlySet<string>>(
@@ -231,16 +204,13 @@ export function PayslipView({
   const [prepared, setPrepared] = useState<PreparedPayslipImage | null>(null);
   const [shareError, setShareError] = useState('');
   const captureRef = useRef<HTMLElement>(null);
-  const clientRangeError = visibleRangeError(from, to);
+  const clientRangeError = rangeError(from, to);
   const dateError = serverRangeError || clientRangeError;
   const summaryStaff = summary
     ? staff.find((member) => member.id === summary.staffMember.id)
     : undefined;
   const hasPayslip = Boolean(
     summary && (summary.entries.length > 0 || summary.adjustments.length > 0),
-  );
-  const crossesCalendarYear = Boolean(
-    summary && summary.from.slice(0, 4) !== summary.to.slice(0, 4),
   );
   const earningsAdjustmentGroups = summary?.adjustmentGroups.filter(
     (group) => group.kind !== CompensationAdjustmentKind.ADVANCE,
@@ -302,7 +272,7 @@ export function PayslipView({
         (error.field === 'from' || error.field === 'to')
       ) {
         setServerRangeError(
-          'End date must be on or after the start date. Dates were not changed.',
+          'The To date must be on or after the From date.',
         );
       } else {
         setRequestError(
@@ -319,6 +289,7 @@ export function PayslipView({
   function changeRange(range: { from: string; to: string }) {
     setFrom(range.from);
     setTo(range.to);
+    onRangeChange(range);
     setServerRangeError('');
     setRequestError('');
     setDownloadError('');
@@ -387,19 +358,11 @@ export function PayslipView({
       const expectedWidth = Math.round(node.offsetWidth * PIXEL_RATIO);
       if (
         measured !== null &&
-        expectedHeight - measured.height > PNG_SIZE_TOLERANCE
+        (expectedHeight - measured.height > PNG_SIZE_TOLERANCE ||
+          expectedWidth - measured.width > PNG_SIZE_TOLERANCE)
       ) {
         setDownloadError(
-          `The PNG came out incomplete — ${measured.height} pixels tall instead of about ${expectedHeight} — so it was not downloaded. The on-screen payslip is unchanged. Try again, or narrow the date range to shorten the payslip.`,
-        );
-        return;
-      }
-      if (
-        measured !== null &&
-        expectedWidth - measured.width > PNG_SIZE_TOLERANCE
-      ) {
-        setDownloadError(
-          `The PNG came out incomplete — ${measured.width} pixels wide instead of about ${expectedWidth}, so part of the payslip was cut off — so it was not downloaded. The on-screen payslip is unchanged. Try again.`,
+          'The payslip image was incomplete, so it was not saved. Try again.',
         );
         return;
       }
@@ -487,7 +450,7 @@ export function PayslipView({
                 </select>
               )}
             </Field>
-            <Field label="Start date">
+            <Field label="From">
               {(control) => (
                 <input
                   {...control}
@@ -501,7 +464,7 @@ export function PayslipView({
                 />
               )}
             </Field>
-            <Field label="End date">
+            <Field label="To">
               {(control) => (
                 <input
                   {...control}
@@ -568,8 +531,8 @@ export function PayslipView({
                   )}
                 </h2>
                 <p>
-                  Inclusive range: {formatBusinessDate(summary.from)} to{' '}
-                  {formatBusinessDate(summary.to)}
+                  Pay period: {formatDate(summary.from)} to{' '}
+                  {formatDate(summary.to)}
                 </p>
               </div>
               <Button
@@ -578,7 +541,7 @@ export function PayslipView({
                 data-payslip-export-exclude="true"
                 onClick={downloadPayslip}
               >
-                {downloading ? 'Preparing image…' : 'Download PNG'}
+                {downloading ? 'Preparing image…' : 'Download payslip'}
               </Button>
             </header>
 
@@ -609,7 +572,7 @@ export function PayslipView({
                       {summary.entries.map((entry) => (
                         <tr key={entry.id}>
                           <th scope="row" data-label="Work date">
-                            {formatBusinessDate(entry.workDate)}
+                            {formatDate(entry.workDate)}
                           </th>
                           <td data-label="Salary">
                             {formatMoney(entry.salaryCents)}
@@ -661,7 +624,7 @@ export function PayslipView({
                         <td>
                           {group.description}
                           <span>
-                            {earningsGroupMetadata(group, crossesCalendarYear)}
+                            {earningsGroupMetadata(group)}
                           </span>
                         </td>
                         <td>{formatMoney(group.totalCents)}</td>
@@ -703,7 +666,7 @@ export function PayslipView({
                         <td>
                           {group.description}
                           <span>
-                            {advanceGroupMetadata(group, crossesCalendarYear)}
+                            {advanceGroupMetadata(group)}
                           </span>
                         </td>
                         <td>−{formatMoney(group.totalCents)}</td>
@@ -729,7 +692,7 @@ export function PayslipView({
               <p className="payslip-net-value">{formatMoney(summary.netPayableCents)}</p>
             </div>
             <p className="payslip-generated-line">
-              {generatedTimestamp(generatedAt)}
+              Generated {formatDateTime(generatedAt)}
             </p>
           </article>
 

@@ -165,6 +165,8 @@ export function EntryDialog({
   const [errors, setErrors] = useState<DraftErrors>({});
   const [modalError, setModalError] = useState('');
   const [conflict, setConflict] = useState('');
+  /** Add record was pressed before the sales check came back. */
+  const [pressedEarly, setPressedEarly] = useState(false);
   const [gross, setGross] = useState<GrossState | null>(null);
   /** The amounts that still show the suggestion. */
   const [suggestionSource, setSuggestionSource] = useState(NO_SUGGESTIONS);
@@ -236,6 +238,12 @@ export function EntryDialog({
           commission: !commissionIsDirty,
           personalCommission: !personalCommissionIsDirty,
         }));
+        setErrors((currentErrors) => {
+          const next = { ...currentErrors };
+          if (!commissionIsDirty) delete next.commission;
+          if (!personalCommissionIsDirty) delete next.personalCommission;
+          return next;
+        });
       })
       .catch(() => {
         if (current) setGross({ status: 'error' });
@@ -310,6 +318,7 @@ export function EntryDialog({
   const hasPersonalRate =
     gross?.status === 'ready' &&
     gross.suggestion.personalCommissionRateCents !== null;
+  const stillChecking = pressedEarly && gross?.status === 'loading';
   const existing = conflict
     ? findEntry(draft.staffMemberId, draft.workDate)
     : undefined;
@@ -411,6 +420,7 @@ export function EntryDialog({
     });
     setModalError('');
     setConflict('');
+    setPressedEarly(false);
   }
 
   function toggleLoadAllowance(checked: boolean) {
@@ -467,6 +477,18 @@ export function EntryDialog({
     event.preventDefault();
     if (saving) return;
     const nextErrors = validateDraft();
+    if (gross?.status === 'loading') {
+      // The check fills these, so an empty one is not the person's mistake.
+      const waiting = (['commission', 'personalCommission'] as const).filter(
+        (field) => draft[field].trim() === '',
+      );
+      for (const field of waiting) delete nextErrors[field];
+      if (waiting.length) {
+        setPressedEarly(true);
+        showErrors(nextErrors);
+        return;
+      }
+    }
     if (Object.keys(nextErrors).length) {
       showErrors(nextErrors);
       return;
@@ -558,6 +580,13 @@ export function EntryDialog({
           return message ? [{ id: `compensation-${field}`, message }] : [];
         })}
       />
+      {stillChecking && (
+        <Notice
+          tone="danger"
+          title="Still checking sales for this date. Try again in a moment."
+          takeFocus={Object.keys(errors).length === 0}
+        />
+      )}
       {modalError && (
         <Notice tone="danger" title="Daily record not saved" takeFocus>
           <p>{modalError}</p>

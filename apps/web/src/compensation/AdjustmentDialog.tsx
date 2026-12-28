@@ -332,9 +332,10 @@ export function AdjustmentDialog({
       <Field
         id="adjustment-description"
         label="Description"
+        required
         help={
           <span className="adjustment-description-help">
-            <span>Required. Surrounding spaces are removed when saved.</span>
+            <span>Surrounding spaces are removed when saved.</span>
             <span
               className={`adjustment-character-count${descriptionLength > 120 ? ' over' : ''}`}
             >

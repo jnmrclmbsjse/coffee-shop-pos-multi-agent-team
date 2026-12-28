@@ -7,9 +7,9 @@ import {
   type StaffCompensationEntry,
   type StaffMember,
 } from '@coffee-shop/shared';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CompensationPage,
@@ -305,8 +305,8 @@ describe('CompensationPage', () => {
     expect(screen.getByText('1–15 Aug 2026')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Payslips' }));
-    expect(screen.getByLabelText('Start date')).toHaveValue('2026-08-01');
-    expect(screen.getByLabelText('End date')).toHaveValue('2026-08-15');
+    expect(screen.getByLabelText('From')).toHaveValue('2026-08-01');
+    expect(screen.getByLabelText('To')).toHaveValue('2026-08-15');
     expect(screen.getByText('1–15 Aug 2026')).toBeInTheDocument();
   });
 
@@ -343,7 +343,11 @@ describe('CompensationPage', () => {
     expect(from).toHaveValue('2026-08-16');
     expect(to).toHaveValue('2026-08-31');
 
-    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await user.click(
+      within(
+        screen.getByRole('region', { name: 'Filter compensation records' }),
+      ).getByRole('button', { name: 'Clear filters' }),
+    );
     expect(from).toHaveValue('');
     expect(to).toHaveValue('');
     expect(screen.getByText('No range selected')).toBeInTheDocument();
@@ -377,14 +381,14 @@ describe('CompensationPage', () => {
     await waitFor(() => expect(screen.getByLabelText(/Staff member/)).toHaveValue('staff-1'));
 
     await user.click(screen.getByRole('button', { name: 'Next cutoff' }));
-    expect(screen.getByLabelText('Start date')).toHaveValue('2026-08-16');
-    expect(screen.getByLabelText('End date')).toHaveValue('2026-08-31');
+    expect(screen.getByLabelText('From')).toHaveValue('2026-08-16');
+    expect(screen.getByLabelText('To')).toHaveValue('2026-08-31');
     expect(screen.getByLabelText(/Staff member/)).toHaveValue('staff-1');
     expect(api.payslip).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Previous cutoff' }));
-    expect(screen.getByLabelText('Start date')).toHaveValue('2026-08-01');
-    expect(screen.getByLabelText('End date')).toHaveValue('2026-08-15');
+    expect(screen.getByLabelText('From')).toHaveValue('2026-08-01');
+    expect(screen.getByLabelText('To')).toHaveValue('2026-08-15');
     expect(screen.getByLabelText(/Staff member/)).toHaveValue('staff-1');
     expect(api.payslip).not.toHaveBeenCalled();
   });
@@ -963,21 +967,21 @@ describe('CompensationPage', () => {
     await user.click(screen.getByRole('button', { name: 'Generate payslip' }));
 
     const artifact = await screen.findByRole('article', { name: 'Mara Santos' });
-    expect(within(artifact).getByText('Inclusive range: August 1, 2026 to August 31, 2026')).toBeInTheDocument();
+    expect(within(artifact).getByText('Pay period: 1 Aug 2026 to 31 Aug 2026')).toBeInTheDocument();
     expect(within(artifact).getAllByText('Transportation Allowance')).toHaveLength(2);
     expect(within(artifact).getByText(
-      'Allowance · 3 items · Aug 14, Aug 14, Aug 18',
+      'Allowance · 3 items · 14 Aug 2026, 14 Aug 2026, 18 Aug 2026',
     )).toBeInTheDocument();
     expect(within(artifact).getByText(
-      'Bonus, August 19, 2026',
+      'Bonus, 19 Aug 2026',
     )).toBeInTheDocument();
     expect(within(artifact).getByText('Launch weekend bonus')).toBeInTheDocument();
     expect(within(artifact).getByText(
-      'Bonus, August 20, 2026',
+      'Bonus, 20 Aug 2026',
     )).toBeInTheDocument();
     expect(within(artifact).getByText('Emergency cash advance')).toBeInTheDocument();
     expect(within(artifact).getByText(
-      '2 items · Aug 22, Aug 22',
+      '2 items · 22 Aug 2026, 22 Aug 2026',
     )).toBeInTheDocument();
 
     const earningsTable = within(artifact).getByRole('table', {
@@ -989,7 +993,7 @@ describe('CompensationPage', () => {
     });
     expect(within(advanceTable).getAllByRole('row')).toHaveLength(2);
     expect(advanceTable).toHaveTextContent(
-      'Emergency cash advance2 items · Aug 22, Aug 22−₱200.00',
+      'Emergency cash advance2 items · 22 Aug 2026, 22 Aug 2026−₱200.00',
     );
 
     const earnings = within(artifact).getByLabelText('Earnings totals');
@@ -1001,7 +1005,7 @@ describe('CompensationPage', () => {
     expect(within(artifact).getByLabelText('Deduction totals')).toHaveTextContent('Advance total−₱200.00');
     expect(within(artifact).getByText('−₱76.55')).toBeInTheDocument();
     expect(within(artifact).getByText(/Advances in this range exceed earnings/)).toBeInTheDocument();
-    expect(within(artifact).getByText(/^Generated .*2026/)).toBeInTheDocument();
+    expect(within(artifact).getByText(/^Generated 15 Aug 2026, \d+:\d\d [AP]M$/)).toBeInTheDocument();
   });
 
   it('keeps years visible for grouped dates when the range crosses a calendar year', async () => {
@@ -1029,7 +1033,7 @@ describe('CompensationPage', () => {
     await user.click(screen.getByRole('button', { name: 'Generate payslip' }));
 
     expect(await screen.findByText(
-      'Allowance · 2 items · December 28, 2026, January 3, 2027',
+      'Allowance · 2 items · 28 Dec 2026, 3 Jan 2027',
     )).toBeInTheDocument();
   });
 
@@ -1098,11 +1102,11 @@ describe('CompensationPage', () => {
     });
     const rows = within(dailyTable).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toHaveTextContent('August 14, 2026₱1.00₱2.00₱9.99');
+    expect(rows[0]).toHaveTextContent('14 Aug 2026₱1.00₱2.00₱9.99');
     expect(rows[1]).toHaveTextContent(
-      'August 18, 2026₱1,234.56₱0.07₱1,234.63',
+      '18 Aug 2026₱1,234.56₱0.07₱1,234.63',
     );
-    expect(rows[2]).toHaveTextContent('August 22, 2026₱0.00₱0.01₱0.01');
+    expect(rows[2]).toHaveTextContent('22 Aug 2026₱0.00₱0.01₱0.01');
   });
 
   it.each([
@@ -1159,7 +1163,7 @@ describe('CompensationPage', () => {
       )) {
         await user.type(amount, '450');
       }
-      const description = within(dialog).queryByLabelText('Description');
+      const description = within(dialog).queryByLabelText(/^Description/);
       if (description) await user.type(description, 'Final pay');
       await user.click(within(dialog).getByRole('button', { name: save }));
       await waitFor(() =>
@@ -1246,17 +1250,17 @@ describe('CompensationPage', () => {
     await waitFor(() =>
       expect(screen.getByLabelText(/Staff member/)).toHaveValue('staff-1'),
     );
-    await user.clear(screen.getByLabelText('Start date'));
-    await user.type(screen.getByLabelText('Start date'), '2026-08-14');
-    await user.clear(screen.getByLabelText('End date'));
-    await user.type(screen.getByLabelText('End date'), '2026-08-12');
+    await user.clear(screen.getByLabelText('From'));
+    await user.type(screen.getByLabelText('From'), '2026-08-14');
+    await user.clear(screen.getByLabelText('To'));
+    await user.type(screen.getByLabelText('To'), '2026-08-12');
     await user.click(screen.getByRole('button', { name: 'Generate payslip' }));
 
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'End date must be on or after the start date. Dates were not changed.',
+      'The To date must be on or after the From date.',
     );
-    expect(screen.getByLabelText('Start date')).toHaveValue('2026-08-14');
-    expect(screen.getByLabelText('End date')).toHaveValue('2026-08-12');
+    expect(screen.getByLabelText('From')).toHaveValue('2026-08-14');
+    expect(screen.getByLabelText('To')).toHaveValue('2026-08-12');
     expect(api.payslip).not.toHaveBeenCalled();
   });
 
@@ -1280,7 +1284,7 @@ describe('CompensationPage', () => {
     expect(screen.getByText(/No payslip or totals were generated/)).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.queryByText('₱0.00')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Download PNG' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Download payslip' })).not.toBeInTheDocument();
   });
 
   it('fetches again and shows current server figures when a payslip is regenerated', async () => {
@@ -1330,7 +1334,7 @@ describe('CompensationPage', () => {
     expect(
       screen.getByText('−₱200.00', { selector: '.payslip-net-value' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Download PNG' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download payslip' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'No records in this range' })).not.toBeInTheDocument();
   });
 
@@ -1375,12 +1379,13 @@ describe('CompensationPage', () => {
     await user.click(screen.getByRole('button', { name: 'Payslips' }));
     await waitFor(() => expect(screen.getByLabelText(/Staff member/)).toHaveValue('staff-1'));
     await user.click(screen.getByRole('button', { name: 'Generate payslip' }));
-    await user.click(await screen.findByRole('button', { name: 'Download PNG' }));
+    await user.click(await screen.findByRole('button', { name: 'Download payslip' }));
 
     const alert = await screen.findByRole('alert', {}, { timeout: 4000 });
-    expect(alert).toHaveTextContent(/came out incomplete/);
+    expect(alert).toHaveTextContent(
+      'The payslip image was incomplete, so it was not saved. Try again.',
+    );
     // 1000 delivered against 2000 expected (1000 CSS px at pixelRatio 2).
-    expect(alert).toHaveTextContent(/1000 pixels tall instead of about 2000/);
     // A broken payslip must never reach the file system.
     expect(click).not.toHaveBeenCalled();
   });
@@ -1394,7 +1399,7 @@ describe('CompensationPage', () => {
     await user.click(screen.getByRole('button', { name: 'Payslips' }));
     await waitFor(() => expect(screen.getByLabelText(/Staff member/)).toHaveValue('staff-1'));
     await user.click(screen.getByRole('button', { name: 'Generate payslip' }));
-    await user.click(await screen.findByRole('button', { name: 'Download PNG' }));
+    await user.click(await screen.findByRole('button', { name: 'Download payslip' }));
 
     // Unmeasurable is not the same as broken. Withholding the file here would
     // turn a working download into a failure.
@@ -1418,11 +1423,13 @@ describe('CompensationPage', () => {
     await user.click(screen.getByRole('button', { name: 'Payslips' }));
     await waitFor(() => expect(screen.getByLabelText(/Staff member/)).toHaveValue('staff-1'));
     await user.click(screen.getByRole('button', { name: 'Generate payslip' }));
-    await user.click(await screen.findByRole('button', { name: 'Download PNG' }));
+    await user.click(await screen.findByRole('button', { name: 'Download payslip' }));
 
     const alert = await screen.findByRole('alert', {}, { timeout: 4000 });
     // 1000 delivered against 1520 expected (760 CSS px at pixelRatio 2).
-    expect(alert).toHaveTextContent(/1000 pixels wide instead of about 1520/);
+    expect(alert).toHaveTextContent(
+      'The payslip image was incomplete, so it was not saved. Try again.',
+    );
     expect(click).not.toHaveBeenCalled();
   });
 
@@ -1434,7 +1441,7 @@ describe('CompensationPage', () => {
     await user.click(screen.getByRole('button', { name: 'Payslips' }));
     await waitFor(() => expect(screen.getByLabelText(/Staff member/)).toHaveValue('staff-1'));
     await user.click(screen.getByRole('button', { name: 'Generate payslip' }));
-    await user.click(await screen.findByRole('button', { name: 'Download PNG' }));
+    await user.click(await screen.findByRole('button', { name: 'Download payslip' }));
 
     // TWO passes: the first primes html-to-image's font and image caches, the
     // second is the one downloaded. See the comment in downloadPayslip.
@@ -1443,13 +1450,13 @@ describe('CompensationPage', () => {
     expect(image.toPng.mock.calls[1]![0]).toBe(capturedNode);
     expect(capturedNode).toHaveAttribute('id', 'payslip-capture-node');
     expect(capturedNode).toHaveTextContent('Mara Santos');
-    expect(capturedNode).toHaveTextContent('Inclusive range: August 1, 2026 to August 31, 2026');
+    expect(capturedNode).toHaveTextContent('Pay period: 1 Aug 2026 to 31 Aug 2026');
     expect(capturedNode).toHaveTextContent('Daily salary and commission');
-    expect(capturedNode).toHaveTextContent('August 14, 2026');
+    expect(capturedNode).toHaveTextContent('14 Aug 2026');
     expect(capturedNode).toHaveTextContent('₱9.99');
     expect(capturedNode).toHaveTextContent('Transportation Allowance');
     expect(capturedNode).toHaveTextContent(
-      'Allowance · 3 items · Aug 14, Aug 14, Aug 18',
+      'Allowance · 3 items · 14 Aug 2026, 14 Aug 2026, 18 Aug 2026',
     );
     expect(capturedNode).toHaveTextContent('Launch weekend bonus');
     expect(capturedNode).toHaveTextContent('Emergency cash advance');
@@ -1482,7 +1489,7 @@ describe('CompensationPage', () => {
     // decodes a data: URL immediately and never waits.
     const excludedButton = await within(capturedNode).findByRole(
       'button',
-      { name: 'Download PNG' },
+      { name: 'Download payslip' },
       { timeout: 4000 },
     );
     expect(filter).toBeDefined();
@@ -1527,7 +1534,7 @@ describe('CompensationPage', () => {
       await user.click(screen.getByRole('button', { name: 'Payslips' }));
       await waitFor(() => expect(screen.getByLabelText(/Staff member/)).toHaveValue('staff-1'));
       await user.click(screen.getByRole('button', { name: 'Generate payslip' }));
-      await user.click(await screen.findByRole('button', { name: 'Download PNG' }));
+      await user.click(await screen.findByRole('button', { name: 'Download payslip' }));
       // jsdom never decodes the data: URL, so the size check runs to its timeout.
       await screen.findByText('The payslip image is ready.', {}, { timeout: 4000 });
       return user;
@@ -1591,7 +1598,7 @@ describe('CompensationPage', () => {
     await user.click(screen.getByRole('button', { name: 'Payslips' }));
     await waitFor(() => expect(screen.getByLabelText(/Staff member/)).toHaveValue('staff-1'));
     await user.click(screen.getByRole('button', { name: 'Generate payslip' }));
-    await user.click(await screen.findByRole('button', { name: 'Download PNG' }));
+    await user.click(await screen.findByRole('button', { name: 'Download payslip' }));
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Image could not be prepared.');
@@ -1623,7 +1630,7 @@ describe('CompensationPage', () => {
         ? 'Advance'
         : kind === CompensationAdjustmentKind.ALLOWANCE ? 'Allowance' : 'Bonus',
     }));
-    await user.type(within(dialog).getByLabelText('Description'), description);
+    await user.type(within(dialog).getByLabelText(/^Description/), description);
     await user.type(within(dialog).getByLabelText('Amount'), '123.45');
     await user.click(within(dialog).getByRole('button', { name: 'Add adjustment' }));
 
@@ -1654,13 +1661,13 @@ describe('CompensationPage', () => {
     await user.click(screen.getByRole('button', { name: /Add adjustment/ }));
     const secondDialog = screen.getByRole('dialog', { name: 'Add adjustment' });
     await user.selectOptions(within(secondDialog).getByLabelText(/Staff member/), 'staff-1');
-    await user.type(within(secondDialog).getByLabelText('Description'), 'Transportation allowance');
+    await user.type(within(secondDialog).getByLabelText(/^Description/), 'Transportation allowance');
     await user.type(within(secondDialog).getByLabelText('Amount'), '450.00');
     await user.click(within(secondDialog).getByRole('button', { name: 'Add adjustment' }));
     await waitFor(() => expect(api.adjustCreate).toHaveBeenCalledTimes(2));
 
     expect(api.adjustCreate.mock.calls[0]![0]).toEqual(api.adjustCreate.mock.calls[1]![0]);
-    const table = screen.getByRole('region', { name: /Compensation adjustments table/ });
+    const table = screen.getByRole('table', { name: 'Compensation adjustments table' });
     expect(within(table).getAllByText('Transportation allowance')).toHaveLength(2);
     expect(screen.queryByText(/duplicate|already exists/i)).not.toBeInTheDocument();
   });
@@ -1674,14 +1681,14 @@ describe('CompensationPage', () => {
     const { user, dialog } = await openAdjustmentForm();
     await within(dialog).findByRole('option', { name: 'Mara Santos' });
     await user.selectOptions(within(dialog).getByLabelText(/Staff member/), 'staff-1');
-    await user.type(within(dialog).getByLabelText('Description'), description);
+    await user.type(within(dialog).getByLabelText(/^Description/), description);
     await user.type(within(dialog).getByLabelText('Amount'), '450.00');
     await user.click(within(dialog).getByRole('button', { name: 'Add adjustment' }));
 
     const editButton = await screen.findByRole('button', { name: /Edit MiXeD café allowance/ });
     await user.click(editButton);
     const editDialog = screen.getByRole('dialog', { name: 'Edit adjustment' });
-    expect(within(editDialog).getByLabelText('Description')).toHaveValue(description);
+    expect(within(editDialog).getByLabelText(/^Description/)).toHaveValue(description);
     const amount = within(editDialog).getByLabelText('Amount');
     await user.clear(amount);
     await user.type(amount, '500.00');
@@ -1703,7 +1710,7 @@ describe('CompensationPage', () => {
     expect(within(dialog).getAllByText('Enter a description. Spaces alone are not accepted.')).toHaveLength(2);
     expect(within(dialog).getAllByText('Enter an amount.')).toHaveLength(2);
 
-    const description = within(dialog).getByLabelText('Description');
+    const description = within(dialog).getByLabelText(/^Description/);
     const amount = within(dialog).getByLabelText('Amount');
     await user.type(description, 'Test allowance');
     await user.type(amount, '-1');
@@ -1744,7 +1751,7 @@ describe('CompensationPage', () => {
     const { user, dialog } = await openAdjustmentForm();
     await within(dialog).findByRole('option', { name: 'Mara Santos' });
     await user.selectOptions(within(dialog).getByLabelText(/Staff member/), 'staff-1');
-    await user.type(within(dialog).getByLabelText('Description'), 'Load allowance');
+    await user.type(within(dialog).getByLabelText(/^Description/), 'Load allowance');
     await user.type(within(dialog).getByLabelText('Amount'), '1.00');
     await user.click(within(dialog).getByRole('button', { name: 'Add adjustment' }));
 
@@ -1761,7 +1768,7 @@ describe('CompensationPage', () => {
     await user.click(screen.getByRole('button', { name: 'Adjustments' }));
     await user.click(await screen.findByRole('button', { name: /Edit Transportation allowance/ }));
     const editDialog = screen.getByRole('dialog', { name: 'Edit adjustment' });
-    const description = within(editDialog).getByLabelText('Description');
+    const description = within(editDialog).getByLabelText(/^Description/);
     const amount = within(editDialog).getByLabelText('Amount');
     await user.clear(description);
     await user.type(description, 'Edited allowance');
@@ -1835,5 +1842,169 @@ describe('CompensationPage', () => {
     ).toBeInTheDocument();
     expect(api.list.mock.calls).toHaveLength(calls);
     expect(screen.queryByRole('button', { name: /Edit Mara Santos/ })).not.toBeInTheDocument();
+  });
+
+  /** The sales check answers only when the test says so. */
+  function holdGross() {
+    let answer: (commission: number) => void = () => undefined;
+    api.gross.mockReset();
+    api.gross.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = (commission) =>
+            resolve({
+              workDate: '2026-08-15',
+              hasBusinessDay: true,
+              grossSalesCents: cents(275_000),
+              suggestedCommissionCents: cents(commission),
+              personalCommissionRateCents: null,
+              suggestedPersonalCommissionCents: cents(0),
+            });
+        }),
+    );
+    return (commission: number) => act(async () => answer(commission));
+  }
+  const CHECKING =
+    'Still checking sales for this date. Try again in a moment.';
+
+  it('EntryDialog_WhileSalesAreChecked_AsksToWait', async () => {
+    renderPage();
+    const answer = holdGross();
+    const { user, dialog } = await openAddForm();
+    await user.selectOptions(
+      within(dialog).getByLabelText(/Staff member/),
+      'staff-1',
+    );
+    await user.type(within(dialog).getByLabelText(/Salary amount/), '450');
+    const add = within(dialog).getByRole('button', { name: 'Add record' });
+    await user.click(add);
+    expect(within(dialog).getByText(CHECKING)).toBeInTheDocument();
+    for (const name of [/Commission amount/, /Personal commission/]) {
+      expect(within(dialog).getByLabelText(name)).toBeValid();
+    }
+    expect(api.create).not.toHaveBeenCalled();
+
+    await answer(10_000);
+    expect(within(dialog).queryByText(CHECKING)).not.toBeInTheDocument();
+    api.create.mockResolvedValue(entry);
+    await user.click(add);
+    expect(api.create).toHaveBeenCalledWith(
+      expect.objectContaining({ commissionCents: 10_000 }),
+    );
+  });
+
+  it('EntryDialog_WhenTheSuggestionArrives_ClearsTheErrorsItFixes', async () => {
+    renderPage();
+    const answer = holdGross();
+    const { user, dialog } = await openAddForm();
+    const commission = within(dialog).getByLabelText(/Commission amount/);
+    const personal = within(dialog).getByLabelText(/Personal commission/);
+    // An amount typed by hand is wrong on its own, so its error stays.
+    await user.type(commission, 'abc');
+    await user.type(personal, '5');
+    await user.clear(personal);
+    await user.click(within(dialog).getByRole('button', { name: 'Add record' }));
+    expect(commission).toBeInvalid();
+    await answer(10_000);
+    expect(commission).toBeInvalid();
+    expect(commission).toHaveValue('abc');
+
+    // A new person starts both amounts again, with the suggestion to come.
+    const answerAgain = holdGross();
+    await user.clear(commission);
+    fireEvent.change(within(dialog).getByLabelText(/Work date/), {
+      target: { value: '2026-08-14' },
+    });
+    await user.type(commission, 'x');
+    await user.click(within(dialog).getByRole('button', { name: 'Add record' }));
+    expect(commission).toBeInvalid();
+    await user.selectOptions(
+      within(dialog).getByLabelText(/Staff member/),
+      'staff-1',
+    );
+    expect(commission).toBeInvalid();
+    await answerAgain(10_000);
+    expect(commission).toHaveValue('100.00');
+    expect(commission).toBeValid();
+  });
+
+  it.each([
+    ['records', 'Mara Santos', 'Compensation records', 'list'],
+    ['adjustments', 'Transportation allowance', 'Compensation adjustments', 'adjustList'],
+  ] as const)(
+    'CompensationFilter_WhenTheNextPersonFails_ShowsNoOtherRows (%s)',
+    async (tab, row, what, list) => {
+      renderPage(
+        [entry],
+        [adjustment],
+        staff,
+        undefined,
+        `/compensation?tab=${tab}`,
+      );
+      const table = await screen.findByRole('table');
+      expect(await within(table).findAllByText(row)).not.toHaveLength(0);
+      let fail: (reason: Error) => void = () => undefined;
+      api[list].mockReturnValue(
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+      );
+      await userEvent.selectOptions(
+        screen.getByLabelText('Staff member'),
+        'staff-2',
+      );
+      expect(screen.queryByRole('cell', { name: row })).not.toBeInTheDocument();
+      await act(async () => fail(new Error('offline')));
+      expect(
+        screen.getByText(`${what} could not be loaded. Try again.`),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/match these filters/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('cell', { name: row })).not.toBeInTheDocument();
+    },
+  );
+
+  it('CompensationDates_WhenChanged_StayInTheAddressAcrossTabs', async () => {
+    api.list.mockResolvedValue([entry]);
+    api.adjustList.mockResolvedValue([adjustment]);
+    api.listStaff.mockResolvedValue(staff);
+    function Address() {
+      return <output data-testid="address">{useLocation().search}</output>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/compensation?day=2026-08-14']}>
+        <CompensationPage />
+        <Address />
+      </MemoryRouter>,
+    );
+    const address = screen.getByTestId('address');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Previous cutoff' }));
+    expect(address).toHaveTextContent('?from=2026-07-16&to=2026-07-31');
+
+    await user.click(screen.getByRole('button', { name: 'Adjustments' }));
+    expect(screen.getByLabelText('From')).toHaveValue('2026-07-16');
+    await user.click(screen.getByRole('button', { name: 'Next cutoff' }));
+    expect(address).toHaveTextContent('from=2026-08-01&to=2026-08-15');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    // A payslip needs both dates, so it opens on today's pay period.
+    await user.click(screen.getByRole('button', { name: 'Payslips' }));
+    expect(screen.getByLabelText('From')).toHaveValue('2026-08-01');
+    await user.click(screen.getByRole('button', { name: 'Next cutoff' }));
+    expect(address).toHaveTextContent('from=2026-08-16&to=2026-08-31');
+  });
+
+  it('Adjustments_AmountComesBeforeItsDescription', async () => {
+    renderPage([entry], [adjustment], staff, undefined, '/compensation?tab=adjustments');
+    await screen.findByText('Transportation allowance');
+    const headings = screen
+      .getAllByRole('columnheader')
+      .map((heading) => heading.textContent);
+    expect(headings.indexOf('Amount')).toBe(headings.indexOf('Description') - 1);
+    // One way to add, in the page header.
+    expect(
+      screen.getByRole('button', { name: 'Add adjustment' }).closest('header'),
+    ).toContainElement(screen.getByRole('heading', { level: 1 }));
   });
 });

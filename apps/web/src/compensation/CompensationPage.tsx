@@ -1,6 +1,5 @@
 import type { StaffCompensationEntry, StaffMember } from '@coffee-shop/shared';
-import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
 import { shopDate } from '../reporting/format';
 import { listStaffMembers } from '../staff/api';
 import { Button } from '../ui/Button';
@@ -20,7 +19,7 @@ import {
   filterDateError,
   type CompensationFilter,
 } from './CompensationFilters';
-import { cutoffContaining } from './domain';
+import { cutoffContaining, type CompensationDateRange } from './domain';
 import { EntryDialog, errorText } from './EntryDialog';
 import { PayslipView } from './PayslipView';
 import './compensation.css';
@@ -40,21 +39,35 @@ export function compensationDefaultRange(now = new Date()): {
   return cutoffContaining(shopDate(now));
 }
 
+/**
+ * `?from=` and `?to=` hold the dates once they are changed. A link can also open
+ * the pay period that holds its `?day=`.
+ */
+function rangeInAddress(params: URLSearchParams): CompensationDateRange {
+  const from = params.get('from');
+  const to = params.get('to');
+  const day = params.get('day');
+  if (isDate(from) || isDate(to)) {
+    return { from: isDate(from) ? from : '', to: isDate(to) ? to : '' };
+  }
+  return isDate(day) ? cutoffContaining(day) : compensationDefaultRange();
+}
+
 export function CompensationPage() {
-  const [params] = useSearchParams();
-  // A link opens the pay period that holds its `?day=`.
-  const [initialRange] = useState(() => {
-    const day = params.get('day');
-    return isDate(day) ? cutoffContaining(day) : compensationDefaultRange();
-  });
-  const [section, setSection] = useTab(['records', 'adjustments', 'payslips']);
+  const [section, setSection, [params, updateAddress]] = useTab([
+    'records',
+    'adjustments',
+    'payslips',
+  ]);
+  /** The three tabs share the dates, so the address stays true. */
+  const [range, setRange] = useState(() => rangeInAddress(params));
   const [entries, setEntries] = useState<StaffCompensationEntry[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
-  const [filter, setFilter] = useState<CompensationFilter>({
-    staffMemberId: '',
-    ...initialRange,
-  });
+  const [staffMemberId, setStaffMemberId] = useState('');
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [addingAdjustment, setAddingAdjustment] = useState(false);
+  const [canAdjust, setCanAdjust] = useState(true);
   const [allEntries, setAllEntries] = useState<StaffCompensationEntry[] | null>(
     null,
   );
@@ -67,8 +80,20 @@ export function CompensationPage() {
     useState<StaffCompensationEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
-  const { staffMemberId, from, to } = filter;
-  const datesRefused = Boolean(filterDateError(filter));
+  const { from, to } = range;
+  const filter: CompensationFilter = { staffMemberId, from, to };
+  const datesRefused = Boolean(filterDateError(range));
+  const endAdding = useCallback(() => setAddingAdjustment(false), []);
+
+  function changeRange(next: CompensationDateRange) {
+    setRange({ from: next.from, to: next.to });
+    updateAddress({ day: undefined, from: next.from, to: next.to });
+  }
+
+  function setFilter(next: CompensationFilter) {
+    setStaffMemberId(next.staffMemberId);
+    changeRange(next);
+  }
 
   useEffect(() => {
     document.title = 'Compensation · UCM Coffee Studio';
@@ -94,6 +119,7 @@ export function CompensationPage() {
     let current = true;
     setLoading(true);
     setPageError('');
+    setFailed(false);
     void listCompensationEntries({
       staffMemberId: staffMemberId || undefined,
       from: from || undefined,
@@ -104,6 +130,8 @@ export function CompensationPage() {
       })
       .catch(() => {
         if (current) {
+          setEntries([]);
+          setFailed(true);
           setPageError('Compensation records could not be loaded. Try again.');
         }
       })
@@ -161,7 +189,15 @@ export function CompensationPage() {
     }
   }
 
-  const rows = datesRefused ? [] : entries;
+  // The last answer can belong to another person or period.
+  const rows = datesRefused
+    ? []
+    : entries.filter(
+        (entry) =>
+          (!staffMemberId || entry.staffMemberId === staffMemberId) &&
+          (!from || entry.workDate >= from) &&
+          (!to || entry.workDate <= to),
+      );
 
   return (
     <main className="ui-page compensation-page">
@@ -169,11 +205,19 @@ export function CompensationPage() {
         title="Compensation"
         help={HELP[section]}
         actions={
-          section === 'records' && (
+          section === 'records' ? (
             <Button kind="primary" onClick={() => openEntry(null)}>
               <Icon name="plus" />
               Add daily record
             </Button>
+          ) : (
+            section === 'adjustments' &&
+            canAdjust && (
+              <Button kind="primary" onClick={() => setAddingAdjustment(true)}>
+                <Icon name="plus" />
+                Add adjustment
+              </Button>
+            )
           )
         }
       />
@@ -207,112 +251,129 @@ export function CompensationPage() {
             value={filter}
             onChange={setFilter}
           />
-          <ResultCount busy={loading && rows.length > 0}>
-            {loading && rows.length === 0
-              ? 'Loading compensation records…'
-              : `Showing ${rows.length} ${rows.length === 1 ? 'record' : 'records'}`}
-          </ResultCount>
-          <Panel>
-            <DataTable
-              label="Daily compensation records"
-              className="compensation-table"
-              minWidth="700px"
-              rows={rows}
-              rowKey={(entry) => entry.id}
-              loading={loading}
-              empty={
-                datesRefused ? (
-                  <EmptyState title="Check the dates">
-                    <p>Records show when the To date is not before the From date.</p>
-                  </EmptyState>
-                ) : allEntries?.length === 0 ? (
-                  <EmptyState title="No compensation records yet">
-                    <p>
-                      Add the first daily record for a staff member. Salary and
-                      commission can each be zero.
-                    </p>
-                    <Button onClick={() => openEntry(null)}>
-                      Add daily record
-                    </Button>
-                  </EmptyState>
-                ) : (
-                  <EmptyState title="No records match these filters">
-                    <p>Try another staff member or date range.</p>
-                    <Button
-                      onClick={() =>
-                        setFilter({ staffMemberId: '', from: '', to: '' })
-                      }
-                    >
-                      Clear filters
-                    </Button>
-                  </EmptyState>
-                )
-              }
-              columns={[
-                {
-                  key: 'staff',
-                  heading: 'Staff member',
-                  cell: (entry) => <strong>{entry.staffMemberDisplayName}</strong>,
-                },
-                {
-                  key: 'date',
-                  heading: 'Work date',
-                  cell: (entry) => formatDate(entry.workDate),
-                },
-                {
-                  key: 'salary',
-                  heading: 'Salary',
-                  numeric: true,
-                  cell: (entry) => formatMoney(entry.salaryCents),
-                },
-                {
-                  key: 'commission',
-                  heading: 'Commission',
-                  numeric: true,
-                  cell: (entry) => formatMoney(entry.commissionCents),
-                },
-                {
-                  key: 'total',
-                  heading: 'Daily total',
-                  numeric: true,
-                  cell: (entry) => (
-                    <strong>{formatMoney(entry.dailyTotalCents)}</strong>
-                  ),
-                },
-                {
-                  key: 'actions',
-                  heading: <span className="sr-only">Actions</span>,
-                  cell: (entry) => (
-                    <div className="ui-row-actions">
-                      <Button
-                        aria-label={`Edit ${entry.staffMemberDisplayName}'s ${entry.workDate} record`}
-                        onClick={() => openEntry(entry)}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        aria-label={`Delete ${entry.staffMemberDisplayName}'s ${entry.workDate} record`}
-                        onClick={() => {
-                          setNotice('');
-                          setDeleteError('');
-                          setDeleteTarget(entry);
-                        }}
-                      >
-                        Delete
-                      </Button>
-                    </div>
-                  ),
-                },
-              ]}
-            />
-          </Panel>
+          {!failed && (
+            <>
+              <ResultCount busy={loading && rows.length > 0}>
+                {loading && rows.length === 0
+                  ? 'Loading compensation records…'
+                  : `Showing ${rows.length} ${rows.length === 1 ? 'record' : 'records'}`}
+              </ResultCount>
+              <Panel>
+                <DataTable
+                  label="Daily compensation records"
+                  className="compensation-table"
+                  minWidth="700px"
+                  rows={rows}
+                  rowKey={(entry) => entry.id}
+                  loading={loading}
+                  empty={
+                    datesRefused ? (
+                      <EmptyState title="Check the dates">
+                        <p>Records show when the To date is not before the From date.</p>
+                      </EmptyState>
+                    ) : allEntries?.length === 0 ? (
+                      <EmptyState title="No compensation records yet">
+                        <p>
+                          Add the first daily record for a staff member. Salary and
+                          commission can each be zero.
+                        </p>
+                        <Button onClick={() => openEntry(null)}>
+                          Add daily record
+                        </Button>
+                      </EmptyState>
+                    ) : (
+                      <EmptyState title="No records match these filters">
+                        <p>Try another staff member or date range.</p>
+                        <Button
+                          onClick={() =>
+                            setFilter({ staffMemberId: '', from: '', to: '' })
+                          }
+                        >
+                          Clear filters
+                        </Button>
+                      </EmptyState>
+                    )
+                  }
+                  columns={[
+                    {
+                      key: 'staff',
+                      heading: 'Staff member',
+                      cell: (entry) => <strong>{entry.staffMemberDisplayName}</strong>,
+                    },
+                    {
+                      key: 'date',
+                      heading: 'Work date',
+                      cell: (entry) => formatDate(entry.workDate),
+                    },
+                    {
+                      key: 'salary',
+                      heading: 'Salary',
+                      numeric: true,
+                      cell: (entry) => formatMoney(entry.salaryCents),
+                    },
+                    {
+                      key: 'commission',
+                      heading: 'Commission',
+                      numeric: true,
+                      cell: (entry) => formatMoney(entry.commissionCents),
+                    },
+                    {
+                      key: 'total',
+                      heading: 'Daily total',
+                      numeric: true,
+                      cell: (entry) => (
+                        <strong>{formatMoney(entry.dailyTotalCents)}</strong>
+                      ),
+                    },
+                    {
+                      key: 'actions',
+                      heading: <span className="sr-only">Actions</span>,
+                      cell: (entry) => (
+                        <div className="ui-row-actions">
+                          <Button
+                            aria-label={`Edit ${entry.staffMemberDisplayName}'s ${entry.workDate} record`}
+                            onClick={() => openEntry(entry)}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            aria-label={`Delete ${entry.staffMemberDisplayName}'s ${entry.workDate} record`}
+                            onClick={() => {
+                              setNotice('');
+                              setDeleteError('');
+                              setDeleteTarget(entry);
+                            }}
+                          >
+                            Delete
+                          </Button>
+                        </div>
+                      ),
+                    },
+                  ]}
+                />
+              </Panel>
+            </>
+          )}
         </>
       )}
       {section === 'adjustments' && (
-        <AdjustmentsView staff={staff} initialRange={initialRange} />
+        <AdjustmentsView
+          staff={staff}
+          initialRange={range}
+          onRangeChange={changeRange}
+          adding={addingAdjustment}
+          onAddingEnd={endAdding}
+          onAccessChange={setCanAdjust}
+        />
       )}
       {section === 'payslips' && (
-        <PayslipView staff={staff} initialRange={initialRange} />
+        <PayslipView
+          staff={staff}
+          initialRange={
+            from && to && !datesRefused ? range : compensationDefaultRange()
+          }
+          onRangeChange={changeRange}
+        />
       )}
 
       {editing && (

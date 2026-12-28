@@ -33,6 +33,7 @@
 .cutoff-stepper > button {
   padding: 0;
   border: 0;
+  min-height: var(--touch-min);
   color: var(--fg);
   background: var(--surface);
   cursor: pointer;

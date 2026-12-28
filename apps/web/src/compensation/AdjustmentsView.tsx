@@ -10,7 +10,6 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { DataTable, EmptyState } from '../ui/DataTable';
 import { ResultCount } from '../ui/FilterBar';
 import { formatDate, formatDateRange, formatMoney } from '../ui/format';
-import { Icon } from '../ui/Icon';
 import { Notice } from '../ui/Notice';
 import { Panel } from '../ui/Panel';
 import { AdjustmentDialog } from './AdjustmentDialog';
@@ -49,9 +48,18 @@ function isInScope(
 export function AdjustmentsView({
   staff,
   initialRange,
+  onRangeChange,
+  adding,
+  onAddingEnd,
+  onAccessChange,
 }: {
   staff: StaffMember[];
   initialRange: { from: string; to: string };
+  onRangeChange: (range: { from: string; to: string }) => void;
+  /** The page header holds the Add button. */
+  adding: boolean;
+  onAddingEnd: () => void;
+  onAccessChange: (allowed: boolean) => void;
 }) {
   const [adjustments, setAdjustments] = useState<StaffCompensationAdjustment[]>(
     [],
@@ -64,18 +72,27 @@ export function AdjustmentsView({
     ...initialRange,
   });
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
-  const [editing, setEditing] = useState<{
-    adjustment: StaffCompensationAdjustment | null;
-  } | null>(null);
+  const [editing, setEditing] = useState<StaffCompensationAdjustment | null>(
+    null,
+  );
   const [deleteTarget, setDeleteTarget] =
     useState<StaffCompensationAdjustment | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const { staffMemberId, from, to } = filter;
   const datesRefused = Boolean(filterDateError(filter));
+
+  useEffect(() => {
+    if (adding) setNotice('');
+  }, [adding]);
+
+  useEffect(() => {
+    onAccessChange(!accessDenied);
+  }, [accessDenied, onAccessChange]);
 
   useEffect(() => {
     void listCompensationAdjustments({})
@@ -95,6 +112,7 @@ export function AdjustmentsView({
     let current = true;
     setLoading(true);
     setPageError('');
+    setFailed(false);
     setAccessDenied(false);
     void listCompensationAdjustments({
       staffMemberId: staffMemberId || undefined,
@@ -109,6 +127,8 @@ export function AdjustmentsView({
         if (error instanceof CompensationApiError && error.status === 403) {
           setAccessDenied(true);
         } else {
+          setAdjustments([]);
+          setFailed(true);
           setPageError(
             'Compensation adjustments could not be loaded. Try again.',
           );
@@ -122,9 +142,19 @@ export function AdjustmentsView({
     };
   }, [datesRefused, from, staffMemberId, to]);
 
-  function openAdjustment(adjustment: StaffCompensationAdjustment | null) {
+  function openAdjustment(adjustment: StaffCompensationAdjustment) {
     setNotice('');
-    setEditing({ adjustment });
+    setEditing(adjustment);
+  }
+
+  function closeWindow() {
+    setEditing(null);
+    onAddingEnd();
+  }
+
+  function changeFilter(next: CompensationFilter) {
+    setFilter(next);
+    onRangeChange(next);
   }
 
   function reportSaved(saved: StaffCompensationAdjustment) {
@@ -140,9 +170,9 @@ export function AdjustmentsView({
       sortAdjustments([...others(current ?? []), saved]),
     );
     setNotice(
-      `${adjustmentKindLabel(saved.kind)} “${saved.description}” was ${editing?.adjustment ? 'updated' : 'added'} for ${saved.staffMemberDisplayName}.`,
+      `${adjustmentKindLabel(saved.kind)} “${saved.description}” was ${editing ? 'updated' : 'added'} for ${saved.staffMemberDisplayName}.`,
     );
-    setEditing(null);
+    closeWindow();
   }
 
   async function confirmDelete() {
@@ -183,7 +213,10 @@ export function AdjustmentsView({
     );
   }
 
-  const rows = datesRefused ? [] : adjustments;
+  // The last answer can belong to another person or period.
+  const rows = datesRefused
+    ? []
+    : adjustments.filter((adjustment) => isInScope(adjustment, filter));
 
   return (
     <>
@@ -201,135 +234,133 @@ export function AdjustmentsView({
         label="Filter compensation adjustments"
         staff={staff}
         value={filter}
-        onChange={setFilter}
+        onChange={changeFilter}
       />
-      <ResultCount busy={loading && rows.length > 0}>
-        {loading && rows.length === 0
-          ? 'Loading compensation adjustments…'
-          : `Showing ${rows.length} ${rows.length === 1 ? 'adjustment' : 'adjustments'}${from && to && !datesRefused ? `, ${formatDateRange(from, to)}` : ''}`}
-      </ResultCount>
-      <Panel
-        title="Adjustments"
-        help="Standalone allowances, bonuses, and advances."
-        actions={
-          <Button kind="primary" onClick={() => openAdjustment(null)}>
-            <Icon name="plus" />
-            Add adjustment
-          </Button>
-        }
-      >
-        <DataTable
-          label="Compensation adjustments table"
-          className="adjustment-table"
-          rows={rows}
-          rowKey={(adjustment) => adjustment.id}
-          loading={loading}
-          empty={
-            datesRefused ? (
-              <EmptyState title="Check the dates">
-                <p>
-                  Adjustments show when the To date is not before the From date.
-                </p>
-              </EmptyState>
-            ) : allAdjustments?.length === 0 ? (
-              <EmptyState title="No adjustments recorded yet">
-                <p>
-                  Add the first standalone allowance, bonus, or advance for a
-                  staff member.
-                </p>
-              </EmptyState>
-            ) : (
-              <EmptyState title="No adjustments match these filters">
-                <p>Try another staff member or date range.</p>
-                <Button
-                  onClick={() =>
-                    setFilter({ staffMemberId: '', from: '', to: '' })
-                  }
-                >
-                  Clear filters
-                </Button>
-              </EmptyState>
-            )
-          }
-          columns={[
-            {
-              key: 'staff',
-              heading: 'Staff member',
-              cell: (adjustment) => (
-                <strong>{adjustment.staffMemberDisplayName}</strong>
-              ),
-            },
-            {
-              key: 'date',
-              heading: 'Effective date',
-              cell: (adjustment) => formatDate(adjustment.effectiveDate),
-            },
-            {
-              key: 'kind',
-              heading: 'Kind',
-              cell: (adjustment) => (
-                <Badge tone={KIND_TONES[adjustment.kind]}>
-                  {adjustmentKindLabel(adjustment.kind)}
-                </Badge>
-              ),
-            },
-            {
-              key: 'amount',
-              heading: 'Amount',
-              numeric: true,
-              cell: (adjustment) => (
-                <strong
-                  className={`adjustment-amount ${adjustment.kind === CompensationAdjustmentKind.ADVANCE ? 'deduction' : 'earning'}`}
-                >
-                  {formatMoney(signedAdjustmentAmount(adjustment))}
-                </strong>
-              ),
-            },
-            {
-              key: 'description',
-              heading: 'Description',
-              cell: (adjustment) => (
-                <span className="adjustment-description">
-                  {adjustment.description}
-                </span>
-              ),
-            },
-            {
-              key: 'actions',
-              heading: <span className="sr-only">Actions</span>,
-              cell: (adjustment) => (
-                <div className="ui-row-actions">
-                  <Button
-                    aria-label={`Edit ${adjustment.description} for ${adjustment.staffMemberDisplayName}`}
-                    onClick={() => openAdjustment(adjustment)}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    aria-label={`Delete ${adjustment.description} for ${adjustment.staffMemberDisplayName}`}
-                    onClick={() => {
-                      setNotice('');
-                      setDeleteError('');
-                      setDeleteTarget(adjustment);
-                    }}
-                  >
-                    Delete
-                  </Button>
-                </div>
-              ),
-            },
-          ]}
-        />
-      </Panel>
+      {!failed && (
+        <>
+          <ResultCount busy={loading && rows.length > 0}>
+            {loading && rows.length === 0
+              ? 'Loading compensation adjustments…'
+              : `Showing ${rows.length} ${rows.length === 1 ? 'adjustment' : 'adjustments'}${from && to && !datesRefused ? `, ${formatDateRange(from, to)}` : ''}`}
+          </ResultCount>
+          <Panel
+            title="Adjustments"
+            help="Standalone allowances, bonuses, and advances."
+          >
+            <DataTable
+              label="Compensation adjustments table"
+              className="adjustment-table"
+              rows={rows}
+              rowKey={(adjustment) => adjustment.id}
+              loading={loading}
+              empty={
+                datesRefused ? (
+                  <EmptyState title="Check the dates">
+                    <p>
+                      Adjustments show when the To date is not before the From date.
+                    </p>
+                  </EmptyState>
+                ) : allAdjustments?.length === 0 ? (
+                  <EmptyState title="No adjustments recorded yet">
+                    <p>
+                      Add the first standalone allowance, bonus, or advance for a
+                      staff member.
+                    </p>
+                  </EmptyState>
+                ) : (
+                  <EmptyState title="No adjustments match these filters">
+                    <p>Try another staff member or date range.</p>
+                    <Button
+                      onClick={() =>
+                        changeFilter({ staffMemberId: '', from: '', to: '' })
+                      }
+                    >
+                      Clear filters
+                    </Button>
+                  </EmptyState>
+                )
+              }
+              columns={[
+                {
+                  key: 'staff',
+                  heading: 'Staff member',
+                  cell: (adjustment) => (
+                    <strong>{adjustment.staffMemberDisplayName}</strong>
+                  ),
+                },
+                {
+                  key: 'date',
+                  heading: 'Effective date',
+                  cell: (adjustment) => formatDate(adjustment.effectiveDate),
+                },
+                {
+                  key: 'kind',
+                  heading: 'Kind',
+                  cell: (adjustment) => (
+                    <Badge tone={KIND_TONES[adjustment.kind]}>
+                      {adjustmentKindLabel(adjustment.kind)}
+                    </Badge>
+                  ),
+                },
+                {
+                  key: 'amount',
+                  heading: 'Amount',
+                  numeric: true,
+                  cell: (adjustment) => (
+                    <strong
+                      className={`adjustment-amount ${adjustment.kind === CompensationAdjustmentKind.ADVANCE ? 'deduction' : 'earning'}`}
+                    >
+                      {formatMoney(signedAdjustmentAmount(adjustment))}
+                    </strong>
+                  ),
+                },
+                {
+                  key: 'description',
+                  heading: 'Description',
+                  cell: (adjustment) => (
+                    <span className="adjustment-description">
+                      {adjustment.description}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'actions',
+                  heading: <span className="sr-only">Actions</span>,
+                  cell: (adjustment) => (
+                    <div className="ui-row-actions">
+                      <Button
+                        aria-label={`Edit ${adjustment.description} for ${adjustment.staffMemberDisplayName}`}
+                        onClick={() => openAdjustment(adjustment)}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        aria-label={`Delete ${adjustment.description} for ${adjustment.staffMemberDisplayName}`}
+                        onClick={() => {
+                          setNotice('');
+                          setDeleteError('');
+                          setDeleteTarget(adjustment);
+                        }}
+                      >
+                        Delete
+                      </Button>
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          </Panel>
+        </>
+      )}
 
-      {editing && (
+      {(editing || adding) && (
         <AdjustmentDialog
-          adjustment={editing.adjustment}
+          adjustment={editing}
           staff={staff}
-          onClose={() => setEditing(null)}
+          onClose={closeWindow}
           onSaved={reportSaved}
           onDenied={() => {
-            setEditing(null);
+            closeWindow();
             setAccessDenied(true);
           }}
         />
