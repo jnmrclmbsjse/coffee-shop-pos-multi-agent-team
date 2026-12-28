@@ -11,7 +11,7 @@
   width: var(--touch-min);
   height: var(--touch-min);
   padding: 0;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--fg);
   background: var(--surface);
@@ -58,7 +58,7 @@
   align-items: flex-start;
   gap: var(--space-3);
   padding: var(--space-3);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
@@ -175,7 +175,7 @@
   align-items: center;
   justify-content: center;
   padding: var(--space-1);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--ink-soft);
   background: var(--surface);
@@ -198,7 +198,7 @@
 }
 
 .level-radio-option input:checked + label {
-  border-color: var(--accent-pressed);
+  border-color: var(--accent-ink);
   color: var(--on-accent);
   background: var(--accent-pressed);
 }

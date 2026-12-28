@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 // Before App, so a page's own stylesheet comes after the shared parts and wins.
+import './ui/tokens.css';
 import './styles.css';
 import './ui/ui.css';
 import './ui/page.css';

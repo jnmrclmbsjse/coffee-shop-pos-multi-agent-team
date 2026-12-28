@@ -48,7 +48,7 @@
   align-content: center;
   gap: 2px;
   padding: var(--space-2) var(--space-5) var(--space-2) var(--space-3);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   background: var(--surface);
   font-size: 15px;

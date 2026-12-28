@@ -147,7 +147,7 @@
 .ui-tabs > [aria-current='page'] {
   color: var(--focus);
   background: var(--surface);
-  box-shadow: 0 1px 3px color-mix(in oklab, var(--fg) 18%, transparent);
+  box-shadow: 0 1px 3px color-mix(in oklab, var(--shadow-strong) 18%, transparent);
 }
 
 @media (hover: hover) {
@@ -428,7 +428,7 @@
   width: 14px;
   background: linear-gradient(
     to left,
-    color-mix(in oklab, var(--fg) 20%, transparent),
+    color-mix(in oklab, var(--shadow-strong) 20%, transparent),
     transparent
   );
   content: '';
@@ -618,7 +618,7 @@
 }
 
 .ui-pagination .ui-button[aria-current='page'] {
-  border-color: var(--accent-pressed);
+  border-color: var(--accent-ink);
   color: var(--on-accent);
   background: var(--accent-hover);
 }
@@ -712,7 +712,7 @@
   width: 42px;
   height: 24px;
   border-radius: 999px;
-  background: var(--muted);
+  background: var(--switch-track);
   content: '';
 }
 

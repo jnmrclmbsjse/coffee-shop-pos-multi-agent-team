@@ -143,7 +143,7 @@ button.schedule-cell {
 
 @media (hover: hover) {
   button.schedule-cell:hover {
-    box-shadow: inset 0 0 0 1px var(--border-strong);
+    box-shadow: inset 0 0 0 1px var(--control-border);
   }
 }
 
@@ -167,7 +167,7 @@ button.schedule-cell {
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--fg);
   background: var(--surface);
@@ -184,7 +184,7 @@ button.schedule-cell {
 }
 
 .schedule-picker button[aria-pressed='true'] {
-  border-color: var(--accent-pressed);
+  border-color: var(--accent-ink);
   color: var(--on-accent);
   background: var(--accent-hover);
 }

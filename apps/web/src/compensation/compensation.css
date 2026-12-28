@@ -25,7 +25,7 @@
   display: grid;
   grid-template-columns: var(--touch-min) minmax(0, 1fr) var(--touch-min);
   overflow: hidden;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   background: var(--surface);
 }
@@ -236,7 +236,7 @@
 .adjustment-choice {
   min-height: var(--ui-control-height);
   padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--fg);
   background: var(--surface);
@@ -246,7 +246,7 @@
 
 .adjustment-choice[aria-pressed='true'] {
   border-color: var(--accent);
-  color: var(--accent-pressed);
+  color: var(--accent-ink);
   background: var(--success-surface);
   font-weight: 650;
 }

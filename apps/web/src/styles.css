@@ -1,29 +1,4 @@
 :root {
-  --bg: oklch(98% 0.005 250);
-  --surface: oklch(100% 0 0);
-  --fg: oklch(22% 0.02 240);
-  --muted: oklch(50% 0.018 240);
-  --border: oklch(90% 0.008 240);
-  --accent: oklch(58% 0.16 145);
-  --danger: oklch(48% 0.18 28);
-  --danger-surface: oklch(97% 0.018 28);
-  --warn-ink: oklch(41% 0.09 75);
-  --warn-surface: oklch(97% 0.03 85);
-  --warn-border: oklch(80% 0.08 80);
-  --focus: oklch(43% 0.14 145);
-  --accent-hover: oklch(52% 0.16 145);
-  --accent-pressed: oklch(46% 0.14 145);
-  --ink-soft: oklch(36% 0.018 240);
-  --surface-subtle: oklch(96.5% 0.007 240);
-  --border-strong: oklch(76% 0.012 240);
-  --success-surface: oklch(96% 0.028 145);
-  --promotion-ink: oklch(40% 0.09 250);
-  --promotion-surface: oklch(96% 0.025 250);
-  --promotion-border: oklch(78% 0.06 250);
-  --restock-urgent: oklch(44% 0.17 28);
-  --restock-low: oklch(45% 0.14 48);
-  --restock-below-par: oklch(42% 0.105 82);
-  --restock-enough: oklch(40% 0.018 240);
   --radius-sm: 6px;
   --radius-md: 10px;
   --touch-min: 44px;
@@ -47,7 +22,7 @@
 
 @media (hover: hover) {
   .order-number-link:hover {
-    color: var(--accent-pressed);
+    color: var(--accent-ink);
     text-decoration-thickness: 2px;
   }
 }
@@ -108,6 +83,15 @@
     border: 1px solid var(--danger-border);
     border-radius: var(--radius-sm);
     background: var(--danger-surface);
+  }
+
+  .admin-appearance {
+    width: var(--touch-min);
+    padding: 0;
+  }
+
+  .admin-appearance > span {
+    display: none;
   }
 
   .admin-sidebar-user .sign-out-button {
@@ -572,7 +556,7 @@ textarea {
   width: 100%;
   min-height: var(--field-h);
   padding: 10px 12px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   outline: 0;
   color: var(--fg);
@@ -670,7 +654,7 @@ textarea {
   padding: 10px 18px;
   border: 1px solid color-mix(in oklab, var(--accent) 78%, var(--fg));
   border-radius: var(--radius-sm);
-  color: var(--surface);
+  color: var(--on-accent);
   background: var(--accent-hover);
   cursor: pointer;
   font-weight: 600;
@@ -712,8 +696,8 @@ textarea {
 .spinner {
   width: 16px;
   height: 16px;
-  border: 2px solid oklch(100% 0 0 / 0.4);
-  border-top-color: var(--surface);
+  border: 2px solid color-mix(in oklab, var(--on-accent) 40%, transparent);
+  border-top-color: var(--on-accent);
   border-radius: 50%;
   animation: spin 720ms linear infinite;
 }
@@ -893,7 +877,7 @@ textarea {
   align-items: center;
   justify-content: center;
   padding: 0 var(--space-4);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--ink-soft);
   background: transparent;
@@ -1114,6 +1098,7 @@ textarea {
   overflow: hidden;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
+  color: var(--fg);
   background: var(--surface);
 }
 
@@ -1754,7 +1739,7 @@ textarea {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
-  box-shadow: 0 2px 5px oklch(30% 0.02 240 / 0.06);
+  box-shadow: 0 2px 5px color-mix(in oklab, var(--shadow) 6%, transparent);
 }
 
 .staff-view-header {
@@ -1790,7 +1775,7 @@ textarea {
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
   color: var(--fg);
   background: var(--surface);
@@ -1928,9 +1913,9 @@ textarea {
   border: 1px solid
     color-mix(in oklab, var(--accent) 78%, var(--fg));
   border-radius: var(--radius-sm);
-  color: var(--surface);
+  color: var(--on-accent);
   background: var(--accent-hover);
-  box-shadow: 0 2px 5px oklch(46% 0.14 145 / 0.25);
+  box-shadow: 0 2px 5px color-mix(in oklab, var(--accent-pressed) 25%, transparent);
   cursor: pointer;
   font-size: 15px;
   font-weight: 750;
@@ -1985,7 +1970,7 @@ textarea {
   width: 100%;
   height: var(--field-h);
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   outline: 0;
   color: var(--fg);
@@ -2062,7 +2047,7 @@ textarea {
   height: var(--field-h);
   display: grid;
   place-items: center;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--fg);
   background: var(--surface);
@@ -2090,11 +2075,11 @@ textarea {
 
 .staff-key {
   min-height: 54px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--fg);
   background: var(--surface);
-  box-shadow: 0 2px 4px oklch(30% 0.02 240 / 0.08);
+  box-shadow: 0 2px 4px color-mix(in oklab, var(--shadow) 8%, transparent);
   cursor: pointer;
   font-size: 18px;
   font-weight: 750;
@@ -2118,7 +2103,7 @@ textarea {
 
 .staff-key:disabled {
   cursor: not-allowed;
-  color: var(--border-strong);
+  color: var(--disabled-ink);
   background: var(--surface-subtle);
   box-shadow: none;
 }
@@ -2274,8 +2259,8 @@ textarea {
   min-height: var(--touch-min);
   padding: 11px 16px;
   border-radius: var(--radius-sm);
-  color: var(--surface);
-  background: var(--fg);
+  color: var(--on-inverse);
+  background: var(--inverse-surface);
   font-weight: 700;
   text-decoration: none;
   transform: translateY(-160%);
@@ -2392,7 +2377,7 @@ textarea {
   width: 100%;
   min-height: var(--field-h);
   padding: 0 12px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   outline: 0;
   color: var(--fg);
@@ -2594,7 +2579,7 @@ textarea {
   align-items: center;
   justify-content: center;
   padding: 8px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--ink-soft);
   background: var(--surface);
@@ -2612,8 +2597,8 @@ textarea {
 }
 
 .staff-radio-option input:checked + label {
-  border-color: var(--accent-pressed);
-  color: var(--surface);
+  border-color: var(--accent-ink);
+  color: var(--on-accent);
   background: var(--accent-pressed);
 }
 
@@ -2811,7 +2796,7 @@ textarea {
 
 .staff-inventory-button.primary {
   border-color: var(--accent-hover);
-  color: var(--surface);
+  color: var(--on-accent);
   background: var(--accent-hover);
   box-shadow: 0 2px 5px color-mix(in oklab, var(--accent-pressed) 20%, transparent);
 }
@@ -2823,7 +2808,7 @@ textarea {
 }
 
 .staff-inventory-button.secondary {
-  border-color: var(--border-strong);
+  border-color: var(--control-border);
   color: var(--fg);
   background: var(--surface);
 }
@@ -3256,7 +3241,7 @@ select:not([multiple]) {
   -moz-appearance: none;
   appearance: none;
   padding-right: 34px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%23555555' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-image: var(--select-arrow);
   background-repeat: no-repeat;
   background-position: right 12px center;
   background-size: 12px 8px;

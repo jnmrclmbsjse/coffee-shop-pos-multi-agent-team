@@ -7,8 +7,6 @@
  */
 
 :root {
-  --on-accent: oklch(100% 0 0);
-  --scrim: oklch(18% 0.02 240 / 0.52);
   --ui-control-height: 44px;
   --ui-control-large: 44px;
   --ui-control-text: 14px;
@@ -41,7 +39,7 @@
   justify-content: center;
   gap: var(--space-2);
   padding: 0 var(--space-4);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--fg);
   background: var(--surface);
@@ -75,9 +73,9 @@
 }
 
 .ui-button.is-danger {
-  border-color: var(--danger);
+  border-color: var(--danger-fill);
   color: var(--on-accent);
-  background: var(--danger);
+  background: var(--danger-fill);
 }
 
 /* A chosen option. The line under it keeps colour from being the only cue. */
@@ -101,8 +99,8 @@
   }
 
   .ui-button.is-danger:hover {
-    border-color: var(--danger);
-    background: color-mix(in oklab, var(--danger) 86%, black);
+    border-color: var(--danger-fill);
+    background: var(--danger-fill-pressed);
   }
 }
 
@@ -115,7 +113,7 @@
 }
 
 .ui-button.is-danger:active {
-  background: color-mix(in oklab, var(--danger) 86%, black);
+  background: var(--danger-fill-pressed);
 }
 
 /* Last, and as specific as the kinds, so no kind keeps its colour. */
@@ -157,7 +155,7 @@
   min-width: 0;
   min-height: var(--ui-control-height);
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--fg);
   background-color: var(--surface);
@@ -196,7 +194,7 @@ textarea.ui-control {
   min-height: var(--ui-control-height);
   display: flex;
   align-items: center;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--fg);
   background: var(--surface);
@@ -320,7 +318,7 @@ textarea.ui-control {
   display: grid;
   align-content: center;
   padding: var(--space-2);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   background: var(--surface);
   font-size: var(--ui-button-text);
@@ -406,7 +404,7 @@ textarea.ui-control {
   max-width: min(320px, calc(100vw - var(--space-2)));
   display: grid;
   padding: var(--space-1);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
   color: var(--fg);
   background: var(--surface);
@@ -506,7 +504,7 @@ textarea.ui-control {
   flex: none;
   place-items: center;
   padding: 0;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--fg);
   background: var(--surface);
