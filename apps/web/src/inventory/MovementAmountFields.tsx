@@ -21,6 +21,7 @@ export function MovementAmountFields({
   byPack,
   value,
   disabled,
+  hidesTotal,
   onByPack,
   onChange,
   children,
@@ -29,6 +30,8 @@ export function MovementAmountFields({
   byPack: boolean;
   value: string;
   disabled: boolean;
+  /** While the item is not chosen for sure. */
+  hidesTotal: boolean;
   onByPack: (byPack: boolean) => void;
   onChange: (value: string) => void;
   /** The other choice, beside this one when there is room. */
@@ -55,7 +58,7 @@ export function MovementAmountFields({
   if (isByPack) label = `How many ${packs}`;
   else if (item) label = `Total amount (${unitWord(item.unit)})`;
   let total = '';
-  if (isByPack) {
+  if (isByPack && !hidesTotal) {
     total =
       entered === null
         ? `1 ${packWord(pack.packName, 1).toLowerCase()} is ${amountWords(pack.size, pack.sizeUnit)}.`

@@ -70,8 +70,10 @@ describe.each([
   let saves: CreateStockMovementInput[];
   let answers: Answer[];
   let historyQueries: string[];
+  let sheetIsOpen: boolean;
 
   beforeEach(() => {
+    sheetIsOpen = true;
     items = ITEMS;
     today = [];
     saves = [];
@@ -115,8 +117,8 @@ describe.each([
       if (pathname.endsWith('/closing-sheet')) {
         return json(200, {
           phase: 'close',
-          businessDay,
-          items,
+          businessDay: { ...businessDay, isOpen: sheetIsOpen },
+          items: sheetIsOpen ? items : [],
           submittedCount: null,
           lastClosingCount: null,
         });
@@ -451,6 +453,20 @@ describe.each([
       expect(historyQueries).toHaveLength(asked);
     });
   } else {
+    it('asks to try again when the day opened between two answers', async () => {
+      sheetIsOpen = false;
+      render(
+        <SignedInAs staffMemberId={null}>
+          <MemoryRouter>{page}</MemoryRouter>
+        </SignedInAs>,
+      );
+      const retry = await screen.findByRole('button', { name: /try again/i });
+      expect(screen.queryByRole('combobox', { name: 'Item' })).toBeNull();
+      sheetIsOpen = true;
+      await userEvent.click(retry);
+      expect(await screen.findByRole('combobox', { name: 'Item' })).toBeEnabled();
+    });
+
     it('keeps its own rules: 0, Delivery after a save, 120 characters and who', async () => {
       const user = await open();
       expect(
@@ -486,8 +502,86 @@ describe.each([
     await user.type(field(), 'Straws');
     const row = form().getByRole('option', { name: /^Straws/ });
     fireEvent.click(row);
+    // It takes the second tap, so the type under it does not.
+    expect(row).toBeInTheDocument();
     fireEvent.click(row);
     expect(field()).toHaveValue('Straws');
     expect(form().getByRole('radio', { name: 'Delivery' })).toBeChecked();
+  });
+
+  it('takes the error away when the same item is tapped again', async () => {
+    const user = await open();
+    await choose(user, 'Milk');
+    await user.type(field(), 'mil');
+    await user.click(saveButton());
+    expect(form().getByText(NOT_AN_ITEM)).toBeInTheDocument();
+    await user.click(field());
+    await user.click(form().getByRole('option', { name: /^Milk/ }));
+    expect(form().queryByText(NOT_AN_ITEM)).toBeNull();
+  });
+
+  it('takes the error away when text that is no item is cleared', async () => {
+    const user = await open();
+    await user.type(field(), 'zz');
+    await user.click(saveButton());
+    expect(form().getByText(NOT_AN_ITEM)).toBeInTheDocument();
+    await user.click(form().getByRole('button', { name: 'Clear item' }));
+    expect(form().queryByText(NOT_AN_ITEM)).toBeNull();
+  });
+
+  it('hides the total while the item is not chosen, and keeps the number', async () => {
+    const user = await open();
+    await choose(user, 'Milk');
+    const packs = form().getByLabelText(/^How many cases/);
+    await user.type(packs, '2');
+    const total = /2 cases of 12 cartons = 24 cartons/;
+    expect(form().getByText(total)).toBeInTheDocument();
+
+    await user.type(field(), 'x');
+    expect(form().queryByText(total)).toBeNull();
+    expect(packs).toHaveValue(2);
+    await choose(user, 'Milk');
+    expect(form().getByText(total)).toBeInTheDocument();
+  });
+
+  it('says that there are no items yet', async () => {
+    items = [];
+    const user = await open();
+    await user.click(field());
+    expect(form().getAllByText('There are no items yet.')).not.toHaveLength(0);
+    expect(form().queryByText('No item matches.')).toBeNull();
+  });
+
+  it('says when the unit of an entry is not known', async () => {
+    today = [
+      {
+        ...entry({ inventoryItemId: 'straws', quantity: 200 } as CreateStockMovementInput),
+        inventoryItemId: 'gone',
+        type: MovementType.DELIVERY,
+      },
+    ];
+    await open();
+    expect(entries().getByText('Added 200 (unit not known)')).toBeInTheDocument();
+  });
+
+  it('brings the answer to a save into view', async () => {
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      seen.push(this.textContent ?? '');
+    };
+    try {
+      const user = await open();
+      await fillSingle(user, 'Straws');
+      answers = ['lost'];
+      await user.click(saveButton());
+      await waitFor(() =>
+        expect(seen.at(-1)).toContain('We could not confirm'),
+      );
+      await user.click(saveButton());
+      await saved();
+      await waitFor(() => expect(seen.at(-1)).toMatch(/recorded\.|saved/));
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
   });
 });

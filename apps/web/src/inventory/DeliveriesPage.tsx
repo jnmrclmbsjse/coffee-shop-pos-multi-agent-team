@@ -130,19 +130,6 @@ export function DeliveriesPage() {
             buy. It changes when an item is counted again, not after a
             delivery. Staff see the same entries on the POS.
           </p>
-          <a
-            className="delivery-to-history"
-            href="#delivery-history"
-            onClick={(event) => {
-              // A hash in the address would add a step to Back.
-              event.preventDefault();
-              const heading = document.getElementById('delivery-history');
-              heading?.scrollIntoView?.();
-              heading?.focus({ preventScroll: true });
-            }}
-          >
-            Go to history
-          </a>
         </div>
       </header>
 
@@ -174,11 +161,25 @@ export function DeliveriesPage() {
       </div>
 
       <section className="delivery-section" aria-labelledby="delivery-open-day">
-        <h2 id="delivery-open-day">
-          {current?.businessDay.businessDate
-            ? `Open day: ${formatDate(current.businessDay.businessDate)}`
-            : 'Open day'}
-        </h2>
+        <div className="delivery-day-head">
+          <h2 id="delivery-open-day">
+            {current?.businessDay.businessDate
+              ? `Open day: ${formatDate(current.businessDay.businessDate)}`
+              : 'Open day'}
+          </h2>
+          <a
+            href="#delivery-history"
+            onClick={(event) => {
+              // A hash in the address would add a step to Back.
+              event.preventDefault();
+              const heading = document.getElementById('delivery-history');
+              heading?.scrollIntoView?.();
+              heading?.focus({ preventScroll: true });
+            }}
+          >
+            Go to history
+          </a>
+        </div>
         {failed ? (
           <Notice tone="danger" title="The open day could not be loaded.">
             <Button

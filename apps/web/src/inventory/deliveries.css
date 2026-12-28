@@ -24,7 +24,24 @@
   margin-top: var(--space-2);
 }
 
-.delivery-to-history {
+.deliveries-page > .catalog-page-head {
+  margin-bottom: var(--space-3);
+}
+
+.delivery-day-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+  margin-bottom: var(--space-1);
+}
+
+.deliveries-page.deliveries-page .delivery-day-head h2 {
+  margin: 0;
+}
+
+.delivery-day-head a {
   min-height: var(--touch-min);
   display: inline-flex;
   align-items: center;
@@ -95,13 +112,17 @@
   margin-top: var(--space-4);
 }
 
-.delivery-form .ui-notice {
+.delivery-message:empty {
+  margin: 0;
+}
+
+.delivery-form :is(.ui-notice, .delivery-message > .staff-inventory-message) {
   margin: 0;
 }
 
 .deliveries-page .delivery-rule {
   margin: 0;
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--warn-border);
   border-radius: var(--radius-sm);
   color: var(--warn-ink);
@@ -114,7 +135,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
-  gap: var(--space-4);
+  gap: var(--space-3) var(--space-4);
   margin: 0;
   padding: 0;
   border: 0;
@@ -128,7 +149,7 @@
 .delivery-pair {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  gap: var(--space-4);
+  gap: var(--space-3) var(--space-4);
 }
 
 .delivery-pair {

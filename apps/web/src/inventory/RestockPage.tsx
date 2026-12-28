@@ -256,10 +256,12 @@ function RestockItem({
       </div>
       <p className="restock-item-facts">
         <span className="restock-facts">
-          {why && <span className="restock-fact">{why} </span>}
+          {why && <span className="restock-fact">{why}</span>}
           {facts.map((fact, index) => (
             <span className="restock-fact" key={index}>
-              {index > 0 && <span className="restock-dot"> · </span>}
+              {(why || index > 0) && (
+                <span className="restock-dot"> · </span>
+              )}
               {fact}
             </span>
           ))}
@@ -378,18 +380,12 @@ function RestockLists({
   const nothingToBuy = old?.all ? old.words : nothing('buy');
   const oldRows = old && !old.all ? old.rows : [];
   const hasOther = oldRows.length > 0 || unknown.length > 0;
-  /** `isAtTop` when the part is in sight without a link, on a wide page. */
   const link = (
     id: string,
     words: string,
     items: RestockStatusRow[],
-    isAtTop = false,
   ) => (
-    <a
-      href={`#${id}`}
-      className={isAtTop ? 'is-at-top' : undefined}
-      onClick={goToList}
-    >
+    <a href={`#${id}`} onClick={goToList}>
       {words} {items.length}
     </a>
   );
@@ -408,11 +404,11 @@ function RestockLists({
       )}
       {(!forOwner || hasOther) && (
         <nav
-          className={`restock-links ${forOwner || !hasOther ? 'is-at-top' : ''}`.trim()}
+          className="restock-links"
           aria-label={forOwner ? 'Parts of the Buy list' : 'Restock lists'}
         >
-          {!forOwner && link('restock-refill', 'Refill', refill, true)}
-          {link('restock-buy', 'Buy', buy, true)}
+          {!forOwner && link('restock-refill', 'Refill', refill)}
+          {link('restock-buy', 'Buy', buy)}
           {oldRows.length > 0 && link('restock-old', 'Count again', oldRows)}
           {unknown.length > 0 &&
             link('restock-unknown', 'Cannot tell', unknown)}

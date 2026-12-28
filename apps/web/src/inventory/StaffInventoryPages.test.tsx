@@ -2930,7 +2930,7 @@ describe('staff inventory screens', () => {
           ? response(200, sheet('close', [levelItem]))
           : original(url, init),
       );
-      const { dialog } = await openCorrection('Cup, 500');
+      const { dialog } = await openCorrection('Cup, 500 (unit not known)');
 
       expect(dialog.getByLabelText(/^Item/)).toHaveDisplayValue('Cup');
     });

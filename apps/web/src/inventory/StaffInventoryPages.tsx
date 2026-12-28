@@ -73,7 +73,7 @@ import {
   toChains,
   unitWord,
 } from './delivery-words';
-import { itemOptions, labelIn, NO_ITEM, NOT_AN_ITEM } from './item-search';
+import { emptyListWords, itemOptions, labelIn, NOT_AN_ITEM } from './item-search';
 import { LevelChoice } from './LevelChoice';
 import { LevelViewSwitch, useLevelView } from './LevelViewSwitch';
 import { MovementAmountFields } from './MovementAmountFields';
@@ -2080,7 +2080,15 @@ export function StockMovementsPage() {
   const returnFocusRef = useRef<HTMLElement>(null);
   const recordButtonRef = useRef<HTMLButtonElement>(null);
   const itemRef = useRef<HTMLInputElement>(null);
+  const messageRef = useRef<HTMLDivElement>(null);
   const signedInStaffMemberId = useSignedInStaffMemberId();
+
+  // On a phone it can be under the menu or off the screen.
+  useEffect(() => {
+    if (formError || notice || notSaved) {
+      messageRef.current?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [formError, notice, notSaved, repeats]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2093,6 +2101,10 @@ export function StockMovementsPage() {
     ])
       .then(([nextData, sheet, nextStaff]) => {
         if (cancelled) return;
+        // The day opened between the two answers, so there are no items yet.
+        if (nextData.businessDay.isOpen && !sheet.businessDay.isOpen) {
+          throw new Error('The count sheet is of a closed day.');
+        }
         setData(nextData);
         setItems(
           [...sheet.items].sort((a, b) => a.name.localeCompare(b.name)),
@@ -2399,7 +2411,7 @@ export function StockMovementsPage() {
                       value={draft.itemId}
                       placeholder="Select item"
                       clearLabel="Clear item"
-                      noMatch={NO_ITEM}
+                      noMatch={emptyListWords(items)}
                       disabled={isSubmitting}
                       onUnfinished={(text) => {
                         setItemText(text);
@@ -2420,6 +2432,7 @@ export function StockMovementsPage() {
                 <MovementAmountFields
                   item={draftItem}
                   byPack={draft.byPack}
+                  hidesTotal={itemText !== null}
                   value={draft.quantity}
                   disabled={isSubmitting}
                   onByPack={(byPack) => updateDraft({ byPack, quantity: '' })}
@@ -2488,17 +2501,19 @@ export function StockMovementsPage() {
                   {isSubmitting ? 'Recording movement…' : 'Record movement'}
                 </Button>
               </div>
-              {formError && repeats === null && (
-                <p className="staff-inventory-message error" role="alert">
-                  {formError}
-                </p>
-              )}
-              {notice && (
-                <p className="staff-inventory-message success" role="status">
-                  {notice}
-                </p>
-              )}
-              {notSaved && <NotSavedMessage />}
+              <div className="delivery-message" ref={messageRef}>
+                {formError && repeats === null && (
+                  <p className="staff-inventory-message error" role="alert">
+                    {formError}
+                  </p>
+                )}
+                {notice && (
+                  <p className="staff-inventory-message success" role="status">
+                    {notice}
+                  </p>
+                )}
+                {notSaved && <NotSavedMessage />}
+              </div>
             </form>
             <section className="delivery-today" aria-labelledby="today-movements">
               <h2 id="today-movements" ref={listHeadingRef} tabIndex={-1}>

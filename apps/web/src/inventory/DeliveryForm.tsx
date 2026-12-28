@@ -21,7 +21,7 @@ import {
   savedAmountWords,
   unitWord,
 } from './delivery-words';
-import { itemOptions, NO_ITEM, NOT_AN_ITEM } from './item-search';
+import { emptyListWords, itemOptions, NOT_AN_ITEM } from './item-search';
 import { MOVEMENT_LABELS } from './MovementCorrectionDialog';
 import {
   Choice,
@@ -299,12 +299,15 @@ export function DeliveryForm({
               value={draft.itemId}
               placeholder="Choose an item"
               clearLabel="Clear item"
-              noMatch={NO_ITEM}
+              noMatch={emptyListWords(items)}
               readOnly={saving}
               onChange={changeItem}
               onUnfinished={(text) => {
                 setItemText(text);
                 if (text === 'typing') change({});
+                else if (text === null) {
+                  setErrors((found) => ({ ...found, item: undefined }));
+                }
               }}
             />
           )}
@@ -364,7 +367,7 @@ export function DeliveryForm({
           </Field>
         )}
         <p className="delivery-total is-wide" aria-live="polite">
-          {entered && (
+          {entered && !itemText && (
             <>
               This saves <strong>{entered}</strong>
             </>

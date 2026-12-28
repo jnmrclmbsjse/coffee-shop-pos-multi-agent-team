@@ -12,7 +12,10 @@ export interface NamedItem {
 }
 
 export const NOT_AN_ITEM = 'Choose an item from the list.';
-export const NO_ITEM = 'No item matches.';
+
+/** What the list says when it is empty. */
+export const emptyListWords = (items: readonly unknown[]) =>
+  items.length === 0 ? 'There are no items yet.' : 'No item matches.';
 
 const categoryOf = (item: NamedItem) =>
   item.category?.name ?? item.categoryName;

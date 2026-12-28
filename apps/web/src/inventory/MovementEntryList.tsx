@@ -7,8 +7,8 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { MOVEMENT_LABELS } from './MovementCorrectionDialog';
 import {
+  entryAmountWords,
   recordedTime,
-  savedAmountWords,
   type MeasuredItem,
 } from './delivery-words';
 import { labelIn, type NamedItem } from './item-search';
@@ -28,7 +28,7 @@ export function entryAmount(
   entry: StockMovementListItem,
   items: (MeasuredItem & { id: string })[],
 ): string {
-  return savedAmountWords(
+  return entryAmountWords(
     entry.quantity,
     entry.baseUnit,
     items.find(({ id }) => id === entry.inventoryItemId),

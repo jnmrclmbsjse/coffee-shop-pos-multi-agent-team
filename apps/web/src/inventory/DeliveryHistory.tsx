@@ -17,7 +17,7 @@ import { SearchSelect } from '../ui/SearchSelect';
 import { useAddress } from '../ui/useAddress';
 import { getStockMovementHistory } from './api';
 import { monthRange } from './delivery-words';
-import { itemOptions, NO_ITEM } from './item-search';
+import { emptyListWords, itemOptions } from './item-search';
 import { MOVEMENT_LABELS } from './MovementCorrectionDialog';
 import { MovementEntryList } from './MovementEntryList';
 
@@ -175,7 +175,7 @@ export function DeliveryHistory({
               value={query.inventoryItemId ?? ''}
               placeholder="All items"
               clearLabel="Show all items"
-              noMatch={NO_ITEM}
+              noMatch={emptyListWords(items ?? [])}
               disabled={items === null}
               onChange={(item) => change({ item })}
             />
