@@ -236,7 +236,8 @@ test('pay goes down only after Confirm, by that amount, and only once', async ({
 });
 
 test('a double tap on a phone only opens the question', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  // Low, so the row starts below the window's button and can scroll up to it.
+  await page.setViewportSize({ width: 390, height: 700 });
   await takeSalary(50_000);
   await page.goto('/compensation');
   const row = drawer(page).getByRole('button', { name: /^Confirm/ });

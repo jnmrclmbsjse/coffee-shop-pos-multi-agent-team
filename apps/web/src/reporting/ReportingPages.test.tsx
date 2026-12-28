@@ -268,7 +268,7 @@ describe('reporting pages', () => {
     ).toHaveTextContent('₱820.00');
     expect(
       screen.getByText(
-        'Newest day first. Open Details for tips, cash float, cash in and out, and the reason for a variance. Cash figures include corrections made while the day was open. The CSV file starts with the oldest day and leaves out the cash float.',
+        'Newest day first. Open Details for tips, cash float, cash added to drawer, cash taken from drawer, and the reason for a variance. Cash figures include corrections made while the day was open. The CSV file starts with the oldest day and leaves out the cash float.',
       ),
     ).toBeInTheDocument();
   });

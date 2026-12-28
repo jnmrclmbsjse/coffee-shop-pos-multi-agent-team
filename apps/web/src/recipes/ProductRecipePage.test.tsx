@@ -267,6 +267,21 @@ describe('leaving a product with its recipe', () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
+  it('locks the recipe while the product is saved, because the save leaves the page', async () => {
+    let refuse!: (error: Error) => void;
+    vi.mocked(catalog.updateProduct).mockReturnValue(
+      new Promise((_, reject) => (refuse = reject)),
+    );
+    const user = await openEditor();
+    await user.click(saveProduct());
+    await waitFor(() =>
+      expect(regularMilk().closest('[inert]')).not.toBeNull(),
+    );
+
+    refuse(new Error('offline'));
+    await waitFor(() => expect(regularMilk().closest('[inert]')).toBeNull());
+  });
+
   it('saves the product without a question when the recipe has no changes', async () => {
     const user = await openEditor();
     await user.clear(price());

@@ -64,7 +64,7 @@ Link names do not change. Every link has its own icon.
 
 | Page | Contract |
 | --- | --- |
-| Dashboard | Alerts come directly after the page header. Two business days on one date are two bars and two rows. |
+| Dashboard | Alerts come directly after the page header. Their order is fixed, most serious first: Cash, Cups and lids, Buy, Payday, Salary, Journal. Cups and lids show 5 lines, Buy 5 names and Salary 5 days, then "and 2 more". Two business days on one date are two bars and two rows. |
 | Order History | "No orders match" with "Clear filters" when filtered, "No sales orders" when there are none. Rows per page sits beside the page buttons. |
 | Products, Categories | The setting that shows a product or category on the POS is called "On the menu". Its values stay Active and Inactive. The place of a category in the order is its "Sort number", here and in Inventory. |
 | Inventory item | "Sizes and storage" sits between Item details and Item settings. It saves with the item. |
@@ -77,6 +77,9 @@ Link names do not change. Every link has its own icon.
 | Compensation | The three tabs share their dates. A link, Back or Forward to this page sets the dates again and clears the chosen person. On the same tab, a window that is open stays, with what was typed. When Back or Forward changes the tab, the window closes. A save or delete that was still running then reports its result above the tab that is open. Payslip dates look like every other date. The button is "Download payslip". |
 | Salary taken from the drawer | A card between the tabs and the filters, on all three tabs, with an amber border while something waits. The note on a payslip stays out of its picture. |
 | Journal | One ledger at a time, with Activity and Bulk add tabs. A suggestion is marked as suggested until it is saved. The balance changes only when a deposit or withdrawal is saved. "Refresh list" in Bulk add also reads the ledger again. A refresh that fails keeps the rows and the typed amounts. A row that was not typed over follows a new suggestion. |
+| GCash in the Journal | Bulk add shows the total to move at the top with what it leaves out, and only the total in the bar that stays on the screen. The reminder of a withdrawal stays above the ledgers until "Done". |
+| Gaps in cups and lids | A card after the cup report of the day. Gaps come first, then counts that were changed or half done. Items without a gap are only counted. |
+| Level pictures | On owner pages the drawing always stands beside its word. In the Inventory list a target sits under its label, so those rows are taller. |
 | Reports | The title is "Reports" on every tab. The dates stay in the address. |
 
 ### Counts in the daily inventory report
