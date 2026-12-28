@@ -684,7 +684,8 @@ test.describe('staff POS shell — keyboard and assistive-technology access', ()
     // and reachable as the first stop after the skip link.
     await gotoStaff(page, '/pos');
     await staffNavItem(page, 'Order History').click();
-    await expect(page).toHaveURL(/\/pos\/orders$/);
+    // The page adds its business day to the address as soon as it knows it.
+    await expect(page).toHaveURL(/\/pos\/orders(\?day=[^&]+)?$/);
     await expect(page.locator('main#staff-main')).toBeVisible();
     await expect(staffNav(page)).toHaveCount(1);
   });
