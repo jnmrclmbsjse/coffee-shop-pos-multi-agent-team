@@ -75,6 +75,53 @@ async function expectInSight(target: Locator, name: string): Promise<void> {
     .toBe(true);
 }
 
+/**
+ * How far the cue at the end of the list stands out, as drawn: the last line of
+ * pixels with the cue against the same line without it.
+ */
+async function cueContrast(page: Page, edge: 'top' | 'bottom'): Promise<number> {
+  const box = (await ownerMenu(page).locator('nav').boundingBox())!;
+  const clip = {
+    x: box.x + box.width - 6,
+    y: edge === 'top' ? Math.ceil(box.y) : Math.floor(box.y + box.height) - 1,
+    width: 4,
+    height: 1,
+  };
+  await page.mouse.move(600, 20);
+  const shown = await page.screenshot({ clip });
+  const hide = await page.addStyleTag({
+    content: '.admin-sidebar nav::before, .admin-sidebar nav::after { visibility: hidden !important; }',
+  });
+  const hidden = await page.screenshot({ clip });
+  await hide.evaluate((element) => (element as HTMLElement).remove());
+
+  return page.evaluate(
+    async (pictures) => {
+      const [one, two] = await Promise.all(
+        pictures.map(async (data) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${data}`;
+          await image.decode();
+          const context = document.createElement('canvas').getContext('2d')!;
+          context.drawImage(image, 0, 0);
+          const [r, g, b] = Array.from(
+            context.getImageData(1, 0, 1, 1).data.slice(0, 3),
+            (channel) => {
+              const value = channel / 255;
+              return value <= 0.04045
+                ? value / 12.92
+                : ((value + 0.055) / 1.055) ** 2.4;
+            },
+          );
+          return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+        }),
+      );
+      return (Math.max(one!, two!) + 0.05) / (Math.min(one!, two!) + 0.05);
+    },
+    [shown.toString('base64'), hidden.toString('base64')],
+  );
+}
+
 /** Every word drawn in the menu stays inside its own control and the menu. */
 async function cutOffWords(page: Page): Promise<string[]> {
   return ownerMenu(page).evaluate((menu) => {
@@ -219,6 +266,12 @@ for (const state of MENU_STATES) {
       const word = appearance(page).getByText('Appearance');
       await expect(word).toBeVisible({ visible: height >= 1000 });
       expect(await cutOffWords(page)).toEqual([]);
+      if (height >= 1000) {
+        const edge = (await appearance(page).boundingBox())!;
+        const inside = (await word.boundingBox())!;
+        expect(inside.x - edge.x).toBeGreaterThanOrEqual(5);
+        expect(edge.x + edge.width - inside.x - inside.width).toBeGreaterThanOrEqual(5);
+      }
 
       const leave = (await signOut(page).boundingBox())!;
       const colours = (await appearance(page).boundingBox())!;
@@ -226,6 +279,7 @@ for (const state of MENU_STATES) {
         Math.max(
           colours.x - (leave.x + leave.width),
           colours.y - (leave.y + leave.height),
+          leave.y - (colours.y + colours.height),
         ),
       ).toBeGreaterThanOrEqual(16);
     });
@@ -379,6 +433,70 @@ for (const state of MENU_STATES) {
     expect(await shadow('before')).toBe('14px');
   });
 }
+
+for (const theme of THEMES) {
+  for (const state of MENU_STATES) {
+    test(`MenuList_WithMoreLinks_ShowsItAtTheEdge, ${state}, ${theme}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1180, height: 600 });
+      await rememberMenu(page, state);
+      await page.goto('/dashboard');
+      await showTheme(page, theme);
+      await expectMenu(page, state);
+      expect(await cueContrast(page, 'bottom')).toBeGreaterThanOrEqual(3);
+
+      const list = ownerMenu(page).locator('nav');
+      await list.evaluate((element) => element.scrollTo(0, 999));
+      await expect
+        .poll(() => cueContrast(page, 'top'))
+        .toBeGreaterThanOrEqual(3);
+      expect(await cueContrast(page, 'bottom')).toBe(1);
+    });
+  }
+}
+
+test('ClosedMenu_OnAShortScreen_KeepsSignOutLastAndApart', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 600 });
+  await page.goto('/dashboard');
+  await expectMenu(page, 'open');
+  const order = () =>
+    ownerMenu(page)
+      .locator('.admin-sidebar-user button')
+      .evaluateAll((buttons) =>
+        buttons.map((button) => button.getAttribute('aria-label')),
+      );
+  expect(await order()).toEqual(['Sign out', 'Appearance']);
+
+  await menuButton(page).click();
+  await expectMenu(page, 'closed');
+  await expect(menuButton(page)).toBeFocused();
+  expect(await order()).toEqual(['Appearance', 'Sign out']);
+  const leave = (await signOut(page).boundingBox())!;
+  const colours = (await appearance(page).boundingBox())!;
+  expect(leave.y - (colours.y + colours.height)).toBeGreaterThanOrEqual(16);
+
+  await appearance(page).focus();
+  await page.keyboard.press('Tab');
+  await expect(signOut(page)).toBeFocused();
+});
+
+test('ClosedMenu_WhenANameIsTooWide_BreaksItAndCutsNothing', async ({ page }) => {
+  await rememberMenu(page, 'closed');
+  await page.goto('/compensation');
+  await expectMenu(page, 'closed');
+  const current = ownerMenu(page).locator('a[aria-current="page"]');
+  const before = (await current.boundingBox())!.height;
+
+  // Another device can draw the same letters wider.
+  await page.addStyleTag({
+    content: '.admin-sidebar nav a { letter-spacing: 0.06em !important; }',
+  });
+  await expect
+    .poll(async () => (await current.boundingBox())!.height)
+    .toBeGreaterThan(before);
+  expect(await cutOffWords(page)).toEqual([]);
+});
 
 test('MenuButton_OnAShortScreen_BringsTheCurrentPageIntoView', async ({
   page,

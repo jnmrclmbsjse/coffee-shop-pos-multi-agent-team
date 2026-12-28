@@ -493,6 +493,15 @@ function AdminLayout() {
       ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [location.pathname, menu]);
 
+  const appearance = <AppearanceButton key="appearance" />;
+  const signOut = (
+    <AdminLogoutControl
+      key="sign-out"
+      isMenuClosed={isClosed}
+      describedBy={isClosed ? identityId : undefined}
+    />
+  );
+
   return (
     <div
       className={`admin-shell catalog-admin-shell${isClosed ? ' has-closed-menu' : ''}`}
@@ -552,11 +561,8 @@ function AdminLayout() {
           <p className="admin-identity" id={identityId}>
             Signed in as {auth.user?.username}
           </p>
-          <AdminLogoutControl
-            isMenuClosed={isClosed}
-            describedBy={isClosed ? identityId : undefined}
-          />
-          <AppearanceButton />
+          {/* Closed, Sign out is last: it acts at once, so no link is near it. */}
+          {isClosed ? [appearance, signOut] : [signOut, appearance]}
         </div>
       </aside>
       <div className="admin-workspace">

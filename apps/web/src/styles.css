@@ -594,7 +594,8 @@ textarea {
   stroke-width: 1.8;
 }
 
-/* More links lie out of sight. The shadow stays at the edge of the list. */
+/* More links lie out of sight. The band stays at the edge of the list. It mixes
+   the text colour, so it is dark on light and light on dark. */
 .admin-sidebar nav.has-more-above::before,
 .admin-sidebar nav.has-more-below::after {
   position: sticky;
@@ -609,7 +610,7 @@ textarea {
   margin-bottom: -14px;
   background: linear-gradient(
     to bottom,
-    color-mix(in oklab, var(--scrim) 45%, transparent),
+    color-mix(in oklab, var(--fg) 52%, transparent),
     transparent
   );
 }
@@ -619,7 +620,7 @@ textarea {
   margin-top: -14px;
   background: linear-gradient(
     to top,
-    color-mix(in oklab, var(--scrim) 45%, transparent),
+    color-mix(in oklab, var(--fg) 52%, transparent),
     transparent
   );
 }
@@ -637,7 +638,7 @@ textarea {
   grid-template-columns: minmax(0, 1fr) auto;
   /* Sign out acts at once, so nothing else sits close to it. */
   gap: var(--space-2) var(--space-4);
-  /* The list ends at the line, and so does its shadow. */
+  /* The list ends at the line, and so does its band. */
   margin-top: calc(var(--space-2) * -1);
   padding: var(--space-2) var(--space-2) 0;
   border-top: 1px solid var(--border);
@@ -805,7 +806,7 @@ textarea {
   display: none;
 }
 
-/* The shadow shows that the list scrolls. A scroll bar would cut the names. */
+/* The band shows that the list scrolls. A scroll bar would cut the names. */
 .admin-sidebar.is-closed nav {
   grid-template-columns: minmax(0, 1fr);
   scrollbar-width: none;
@@ -833,8 +834,10 @@ textarea {
   gap: 2px;
   /* The bar of the current page is on the left. */
   padding: var(--space-1) 0 var(--space-1) var(--space-1);
-  /* "Compensation" in bold has to fit. */
+  /* "Compensation" in bold fits. A wider name breaks, and is never cut. */
   letter-spacing: -0.04em;
+  hyphens: auto;
+  overflow-wrap: anywhere;
   line-height: 1.2;
   text-align: center;
 }
@@ -852,6 +855,7 @@ textarea {
   gap: 2px;
   margin-top: 0;
   padding: 0;
+  letter-spacing: -0.04em;
 }
 
 .admin-sidebar.is-closed .sign-out-button {

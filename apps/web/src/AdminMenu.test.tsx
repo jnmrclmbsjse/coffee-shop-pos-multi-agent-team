@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -90,7 +90,9 @@ describe('the owner menu button', () => {
     const requests = fetchMock.mock.calls.length;
 
     for (const state of ['closed', 'open'] as const) {
-      await user.click(button);
+      price.focus();
+      // As a tap in Safari: a click that does not move the focus itself.
+      fireEvent.click(button);
 
       await expectMenu(state);
       expect(button).toHaveFocus();
@@ -164,10 +166,10 @@ describe('the remembered choice', () => {
     ['both', ['getItem', 'setItem']],
   ] as const)(
     'MenuChoice_WithBadOrBlockedStorage_IsOpen, %s refused',
-    async (_name, methods) => {
+    async (refused, methods) => {
       const user = userEvent.setup();
       blockStorage(...methods);
-      openPage('/catalog/categories');
+      const visit = openPage('/catalog/categories');
       await expectMenu('open');
 
       await user.click(await menuButton());
@@ -177,6 +179,13 @@ describe('the remembered choice', () => {
         expect(screen.getByLabelText('Address')).toHaveTextContent('/journal'),
       );
       await expectMenu('closed');
+
+      if (refused !== 'reading') {
+        // Nothing is stored, so only the app itself can still know it.
+        visit.unmount();
+        openPage('/catalog/categories');
+        await expectMenu('closed');
+      }
 
       // The app remembers it, so put it back for the next test.
       vi.restoreAllMocks();
