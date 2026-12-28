@@ -73,7 +73,7 @@ function StaffSessionLoading() {
   return (
     <main className="staff-session-loading" aria-live="polite">
       <StaffBrand />
-      <SessionCheck label="Checking staff access…" />
+      <SessionCheck label="Opening the app…" />
     </main>
   );
 }

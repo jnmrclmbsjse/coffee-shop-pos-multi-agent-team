@@ -19,7 +19,7 @@ export class ReportingApiError extends Error {
 async function request<T>(path: string): Promise<T> {
   const response = await sessionFetch(path, {
     headers: { Accept: 'application/json' },
-  });
+  }, { isSlow: true });
 
   if (!response.ok) {
     throw new ReportingApiError(response.status);
@@ -95,6 +95,7 @@ export async function downloadReportCsv(
     {
       headers: { Accept: 'text/csv' },
     },
+    { isSlow: true },
   );
 
   if (!response.ok) {

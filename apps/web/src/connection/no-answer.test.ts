@@ -187,6 +187,15 @@ describe('a sign-in whose answer breaks off', () => {
     await expect(auth.readSession()).resolves.toEqual({ id: 'user-1' });
   });
 
+  it('NextStart_CheckedTwiceAtOnce_SignsOutOnce', async () => {
+    await breakOff();
+    answerAfter(100, new Response(null, { status: 204 }));
+    const checks = Promise.all([auth.readSession(), auth.readSession()]);
+    await vi.advanceTimersByTimeAsync(100);
+    await expect(checks).resolves.toEqual([null, null]);
+    expect(paths()).toEqual(['/auth/logout']);
+  });
+
   it('NextStart_WithoutAnAnswer_AsksAgain', async () => {
     await breakOff();
     fetchMock.mockRejectedValue(new TypeError('offline'));

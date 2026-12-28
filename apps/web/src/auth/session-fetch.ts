@@ -7,6 +7,12 @@ export type SessionEnd = 'sessionEnded' | 'credentialsChanged';
 type UnauthorizedHandler = (reason: SessionEnd) => void;
 
 let unauthorizedHandler: UnauthorizedHandler | null = null;
+let signIns = 0;
+
+/** Call when somebody signs in. Older requests then say nothing about them. */
+export function noteSignIn(): void {
+  signIns += 1;
+}
 
 export function setUnauthorizedHandler(
   handler: UnauthorizedHandler | null,
@@ -32,19 +38,29 @@ async function sessionEnd(response: Response): Promise<SessionEnd> {
  * `isRepeatSafe: true` is for a write without a save ID that gives the same
  * result when it is sent twice. Any other write without an ID waits for its
  * answer without a limit.
+ *
+ * `isSlow: true` is for a report, which can take longer than the usual limit.
  */
 export async function sessionFetch(
   path: string,
   init?: RequestInit,
-  options: { handleUnauthorized?: boolean; isRepeatSafe?: boolean } = {},
+  options: {
+    handleUnauthorized?: boolean;
+    isRepeatSafe?: boolean;
+    isSlow?: boolean;
+  } = {},
 ): Promise<Response> {
+  const signIn = signIns;
   const response = await fetchAnswer(
     `${API_ORIGIN}${path}`,
     { ...init, credentials: 'include' },
-    options.isRepeatSafe,
+    {
+      isRepeatSafe: options.isRepeatSafe,
+      checkServer: options.isSlow ? askHealth : undefined,
+    },
   );
 
-  if (response.status === 401) {
+  if (response.status === 401 && signIn === signIns) {
     const reason = await sessionEnd(response);
     if (
       reason === 'credentialsChanged' ||
@@ -57,7 +73,10 @@ export async function sessionFetch(
   return response;
 }
 
-/** Asks for nothing but an answer, so the notice about the connection can go. */
+/** Asks for nothing but an answer. */
+const askHealth = () => fetchAnswer(`${API_ORIGIN}/health`, {});
+
+/** Lets the notice about the connection go when the server answers again. */
 export async function checkConnection(): Promise<void> {
-  await fetchAnswer(`${API_ORIGIN}/health`, {}).catch(() => undefined);
+  await askHealth().catch(() => undefined);
 }

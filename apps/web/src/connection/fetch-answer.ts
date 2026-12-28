@@ -1,6 +1,8 @@
 import { noteRequest, noteWaitingSave } from './connection-state';
 
 export const NO_ANSWER_MS = 10_000;
+/** A long report can need more time than anything else. */
+export const SLOW_ANSWER_MS = 60_000;
 
 /** No whole reply came. A save may have reached the server. */
 export class NoAnswerError extends Error {
@@ -50,11 +52,17 @@ async function readWhole(response: Response): Promise<Response> {
  * A save that a repeat could double keeps waiting, and the person is told so.
  * Any write does that unless its body has a save ID, or `isRepeatSafe` says that
  * sending it twice gives the same result.
+ *
+ * `checkServer` is for a request that can take long. It has `SLOW_ANSWER_MS`,
+ * unless the server does not answer this check either.
  */
 export async function fetchAnswer(
   url: string,
   init: RequestInit,
-  isRepeatSafe = false,
+  {
+    isRepeatSafe = false,
+    checkServer,
+  }: { isRepeatSafe?: boolean; checkServer?: () => Promise<unknown> } = {},
 ): Promise<Response> {
   const isRead = (init.method ?? 'GET') === 'GET';
   const canGiveUp = isRead || isRepeatSafe || hasSaveId(init.body);
@@ -63,12 +71,21 @@ export async function fetchAnswer(
   let wasAccepted = false;
   let endWaiting: (() => void) | undefined;
   let timer: number | undefined;
+  let serverAnswers = false;
 
-  const limit = new Promise<never>((_, giveUp) => {
+  const limit = new Promise<never>((_, reject) => {
+    const giveUp = () => {
+      reject(new NoAnswerError(wasAccepted, true));
+      abort.abort();
+    };
     timer = window.setTimeout(() => {
-      if (canGiveUp) {
-        giveUp(new NoAnswerError(wasAccepted, true));
-        abort.abort();
+      if (checkServer) {
+        timer = window.setTimeout(giveUp, SLOW_ANSWER_MS - NO_ANSWER_MS);
+        checkServer().then(() => {
+          serverAnswers = true;
+        }, giveUp);
+      } else if (canGiveUp) {
+        giveUp();
       } else {
         endWaiting = noteWaitingSave();
       }
@@ -88,7 +105,8 @@ export async function fetchAnswer(
     noteEnd(true);
     return response;
   } catch (error) {
-    noteEnd(false);
+    // Too slow is not the same as no connection.
+    if (!serverAnswers || !hasWaitedEnough(error)) noteEnd(false);
     if (error instanceof NoAnswerError || !wasAccepted) throw error;
     throw new NoAnswerError(true);
   } finally {

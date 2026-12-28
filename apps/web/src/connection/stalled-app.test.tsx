@@ -5,7 +5,7 @@ import { Role } from '@coffee-shop/shared';
 import { App, AppRoutes } from '../App';
 import { sessionFetch } from '../auth/session-fetch';
 import { createCategory } from '../catalog/api';
-import { getDashboard } from '../reporting/api';
+import { downloadReportCsv, getDashboard, getReport } from '../reporting/api';
 
 const admin = { id: 'admin-1', username: 'studio.admin', role: Role.ADMIN };
 const staff = {
@@ -93,6 +93,16 @@ describe('the start check of the session', () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    ['/pos/order', 'Opening the app…'],
+    ['/staff/sign-in', 'Opening the app…'],
+    ['/dashboard', 'Checking administrator access…'],
+  ])('Start_On%s_Says%s', async (path, text) => {
+    answers['/auth/session'] = never;
+    await open(path);
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
   it('Start_WhenTheConnectionComesBack_OpensByItself', async () => {
     answers['/auth/session'] = never;
     await open('/admin-placeholder');
@@ -116,6 +126,31 @@ describe('the start check of the session', () => {
       screen.getByRole('heading', { name: 'Administrator workspace' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('No connection');
+  });
+});
+
+describe('a request of the person before', () => {
+  it('OldRequest_AnsweredAfterTheNextSignIn_KeepsThatPersonSignedIn', async () => {
+    answers['/auth/session'] = signedInAs(admin);
+    await open('/admin-placeholder');
+    answers['/old'] = () =>
+      new Promise((resolve) => setTimeout(() => resolve(json({}, 401)), 5_000));
+    answers['/ends-the-session'] = () => json({}, 401);
+    void sessionFetch('/old');
+    await act(async () => void (await sessionFetch('/ends-the-session')));
+
+    answers['/auth/login'] = signedInAs({ ...admin, id: 'admin-2' });
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'next' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'typed' } });
+    fireEvent.click(button('Sign in'));
+    await pass(0);
+    await pass(5_000);
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Dashboard' })).toBeInTheDocument();
+
+    // A later one still ends the session.
+    await act(async () => void (await sessionFetch('/ends-the-session')));
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
   });
 });
 
@@ -150,7 +185,7 @@ describe('the notice about the connection', () => {
     await open('/admin-placeholder');
     const notice = screen.getByRole('status');
     expect(notice).toBeEmptyDOMElement();
-    getDashboard().catch(() => undefined);
+    sessionFetch('/reporting/dashboard').catch(() => undefined);
     await pass(10_000);
     expect(notice).toHaveTextContent(
       'No connection to the shop system.',
@@ -194,6 +229,71 @@ describe('the notice about the connection', () => {
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
+  it('Notice_AfterTheConnectionIsBack_IsNotBroughtBackByAnOldRequest', async () => {
+    await open('/admin-placeholder');
+    answers['/slow'] = never;
+    answers['/health'] = never;
+    sessionFetch('/slow').catch(() => undefined);
+    await pass(10_000);
+    const notice = screen.getByRole('status');
+    expect(notice).toHaveTextContent('No connection');
+    // The check that started at 15 seconds ends at 25, long after the return.
+    await pass(6_000);
+    await act(async () => void (await sessionFetch('/reporting/dashboard')));
+    expect(notice).toBeEmptyDOMElement();
+    for (let second = 0; second < 15; second += 1) {
+      await pass(1_000);
+      expect(notice).toBeEmptyDOMElement();
+    }
+  });
+
+  it('Report_ThatIsSlow_IsShownWithoutANotice', async () => {
+    await open('/admin-placeholder');
+    answers['/health'] = () => json({ status: 'ok' });
+    answers['/reporting/report'] = () =>
+      new Promise((resolve) => setTimeout(() => resolve(json({ days: [] })), 59_000));
+    const report = vi.fn();
+    void getReport('2026-01-01', '2026-12-31').then(report);
+    for (let second = 0; second < 59; second += 1) {
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+      await pass(1_000);
+    }
+    expect(report).toHaveBeenCalledWith({ days: [] });
+  });
+
+  it('Report_SlowerThanAMinute_FailsWithoutANotice', async () => {
+    await open('/admin-placeholder');
+    answers['/health'] = () => json({ status: 'ok' });
+    answers['/reporting/report.csv'] = never;
+    const failed = vi.fn();
+    downloadReportCsv('2026-01-01', '2026-12-31').catch(failed);
+    await pass(59_999);
+    expect(failed).not.toHaveBeenCalled();
+    await pass(1);
+    expect(failed).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('Report_WhenNothingAnswers_FailsAfterTheCheckOfTheServer', async () => {
+    await open('/admin-placeholder');
+    answers['/health'] = never;
+    answers['/reporting/report'] = never;
+    const failed = vi.fn();
+    getReport('2026-01-01', '2026-12-31').catch(failed);
+    await pass(20_000);
+    expect(failed).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status')).toHaveTextContent('No connection');
+  });
+
+  it('Save_AnsweredInTime_NeverSaysStillSaving', async () => {
+    await open('/admin-placeholder');
+    answers['/catalog/categories'] = () =>
+      new Promise((resolve) => setTimeout(() => resolve(json({ id: 'category-1' })), 3_000));
+    void createCategory({ name: 'Coffee' } as never);
+    await pass(30_000);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
   it('Notice_WhenTheServerAnswersWithAnError_IsNotShown', async () => {
     answers['/reporting/dashboard'] = () => json({}, 500);
     await open('/admin-placeholder');
@@ -215,7 +315,7 @@ describe('the notice about the connection', () => {
     expect(notice).toBeEmptyDOMElement();
     await pass(1);
     expect(notice).toHaveTextContent(
-      'Still saving. The shop system has not replied yet. Do not save again until it does.',
+      'Still saving. The shop system has not replied yet. Do not save again until it does. If this message stays, reload the page and check the list before you save again.',
     );
     await pass(20_000);
     expect(notice).toBeEmptyDOMElement();

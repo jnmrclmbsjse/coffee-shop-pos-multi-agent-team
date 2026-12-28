@@ -142,11 +142,11 @@ function Brand({ logoSize = 'inline' }: { logoSize?: UcmLogoSize }) {
   );
 }
 
-function SessionLoading() {
+function SessionLoading({ label }: { label: string }) {
   return (
     <main className="session-loading" aria-live="polite">
       <Brand logoSize="hero" />
-      <SessionCheck label="Checking administrator access…" />
+      <SessionCheck label={label} />
     </main>
   );
 }
@@ -162,7 +162,15 @@ function ProtectedRoute({
   const location = useLocation();
 
   if (auth.status === 'checking') {
-    return <SessionLoading />;
+    return (
+      <SessionLoading
+        label={
+          role === Role.STAFF
+            ? 'Opening the app…'
+            : 'Checking administrator access…'
+        }
+      />
+    );
   }
 
   if (auth.status === 'authenticated' && auth.user?.role !== role) {
@@ -259,7 +267,7 @@ function SignInPage() {
   }
 
   if (auth.status === 'checking') {
-    return <SessionLoading />;
+    return <SessionLoading label="Checking administrator access…" />;
   }
 
   return (

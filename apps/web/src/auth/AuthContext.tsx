@@ -11,7 +11,11 @@ import {
 import { Role, type AuthenticatedUser } from '@coffee-shop/shared';
 import { clearUnconfirmedMarks } from '../saving/unconfirmed-mark';
 import { readSession } from './api';
-import { setUnauthorizedHandler, type SessionEnd } from './session-fetch';
+import {
+  noteSignIn,
+  setUnauthorizedHandler,
+  type SessionEnd,
+} from './session-fetch';
 
 type AuthStatus = 'checking' | 'signedOut' | 'authenticated';
 type SessionCheckState = 'waiting' | 'failed' | 'retrying';
@@ -58,6 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const setAuthenticated = useCallback(
     (authenticatedUser: AuthenticatedUser) => {
+      if (userRef.current?.id !== authenticatedUser.id) noteSignIn();
       userRef.current = authenticatedUser;
       statusRef.current = 'authenticated';
       setUser(authenticatedUser);

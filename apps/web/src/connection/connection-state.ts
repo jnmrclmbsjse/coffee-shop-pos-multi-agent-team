@@ -5,6 +5,8 @@ export type ConnectionNotice = 'noConnection' | 'saveIsWaiting' | null;
 let noAnswer = false;
 let waitingSaves = 0;
 let requests = 0;
+/** The last request that began before the connection came back. */
+let lastBeforeReturn = 0;
 /** The answered request that started last. */
 let answered = { request: 0, at: 0 };
 /** How long an answer shows that there is a connection. */
@@ -18,6 +20,7 @@ function changed() {
 function setNoAnswer(value: boolean) {
   if (noAnswer === value) return;
   noAnswer = value;
+  if (!value) lastBeforeReturn = requests;
   changed();
 }
 
@@ -30,6 +33,8 @@ export function noteRequest(): (isAnswered: boolean) => void {
       setNoAnswer(false);
       return;
     }
+    // It began while there was no connection, and there is one now.
+    if (request <= lastBeforeReturn) return;
     // One request can fail late, while the ones after it are answered.
     const othersAreAnswered =
       answered.request > request && Date.now() - answered.at < ANSWER_COUNTS_MS;

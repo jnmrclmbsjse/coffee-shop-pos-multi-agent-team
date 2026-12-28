@@ -101,9 +101,19 @@ export function login(credentials: LoginRequest): Promise<AuthenticatedUser> {
   return signIn('/auth/login', credentials);
 }
 
+let endingUnseen: Promise<void> | null = null;
+
+/** The start check can run twice at once, and one sign-out is enough. */
+function endUnseenSignIn(): Promise<void> {
+  endingUnseen ??= logout().finally(() => {
+    endingUnseen = null;
+  });
+  return endingUnseen;
+}
+
 export async function readSession(): Promise<AuthenticatedUser | null> {
   if (hasUnseenSignIn()) {
-    await logout();
+    await endUnseenSignIn();
     return null;
   }
   try {
