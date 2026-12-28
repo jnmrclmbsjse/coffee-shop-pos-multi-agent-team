@@ -1128,7 +1128,7 @@ test.describe('owner reporting — no trading days at all', () => {
       page.getByRole('region', { name: /trading day/i }).getByRole('term'),
     ).toHaveCount(0);
     await expect(page.getByText('No sales trend data yet.')).toBeVisible();
-    await expect(page.getByText('No sales in this range.')).toBeVisible();
+    await expect(page.getByText('No sales in the last 14 dates.')).toBeVisible();
   });
 
   test('reports shows both empty states and zero totals', async ({ page }) => {

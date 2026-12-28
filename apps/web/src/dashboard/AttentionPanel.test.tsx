@@ -216,11 +216,11 @@ describe('AttentionPanel', () => {
         ]),
     ).toEqual([
       [
-        'Cash 26 Dec: ₱120.00 short 7 days to 26 Dec: ₱205.00 short, ₱120.00 over Open report: Cash',
+        'Cash 26\u00a0Dec: ₱120.00 short 7 days to 26\u00a0Dec: ₱205.00 short, ₱120.00 over Open report: Cash',
         '/reports?from=2026-12-20&to=2026-12-26#daily-reconciliation',
       ],
       [
-        'Cups and lids PET cup 16oz: 4 short on 26 Dec Open 26 Dec: Cups and lids',
+        'Cups and lids PET cup 16oz: 4 short on 26\u00a0Dec Open 26\u00a0Dec: Cups and lids',
         '/reports/daily-inventory?date=2026-12-26#cup-gaps',
       ],
       [
@@ -228,11 +228,11 @@ describe('AttentionPanel', () => {
         '/buy-list',
       ],
       [
-        'Payday 31 Dec, in 3 days Open Compensation: Payday',
+        'Payday 31\u00a0Dec, in 3 days Open Compensation: Payday',
         '/compensation?day=2026-12-31',
       ],
       [
-        'Salary 24 Dec: no salary recorded for Maya, Bruno (No longer active) 25 Dec: no salary recorded Record salary: Salary',
+        'Salary 24\u00a0Dec: no salary recorded for Maya, Bruno (No longer active) 25\u00a0Dec: no salary recorded Record salary: Salary',
         '/compensation?day=2026-12-24',
       ],
       [
@@ -332,6 +332,23 @@ describe('AttentionPanel', () => {
         /^1 of 6 could not be checked\.$/,
       ),
     );
+  });
+
+  it.each([
+    ['an alert', { cash: reply(BUSY.cash) }, 1],
+    ['only a failed check', { cash: reply({}, 500) }, 0],
+    ['nothing', {}, 0],
+  ])('WarningMark_With_%s_ShowsOnlyForAnAlert', async (_case, some, marks) => {
+    answerWith(CLEAR);
+    for (const [name, answer] of Object.entries(some)) answers.set(name, answer);
+    const panel = renderPanel();
+    await waitFor(() =>
+      expect(panel.getByRole('status')).not.toBeEmptyDOMElement(),
+    );
+
+    const heading = panel.getByRole('heading', { level: 2 });
+    expect(heading.querySelectorAll('[data-icon="alert"]')).toHaveLength(marks);
+    expect(heading).toHaveAccessibleName('Needs your attention');
   });
 
   it('checks only the failed row again, and keeps the button until it answers', async () => {
@@ -452,7 +469,7 @@ describe('AttentionPanel', () => {
       expect(words()).toEqual(item.lines.slice(0, 3));
       if (item.to.includes('daily-inventory')) {
         expect(item.to).toContain('date=2026-12-24');
-        expect(words()).toContain('Cup: 5 short on 24 Dec');
+        expect(words()).toContain('Cup: 5 short on 24\u00a0Dec');
       }
       if (hidden === 0) {
         expect(alert.queryByRole('button')).not.toBeInTheDocument();
@@ -485,9 +502,9 @@ describe('AttentionPanel', () => {
       await showAlert(item);
 
       expect(words()).toEqual([
-        '26 Dec: cash was not counted',
-        '25 Dec: cash was not counted',
-        '7 days to 26 Dec: ₱205.00 short',
+        '26\u00a0Dec: cash was not counted',
+        '25\u00a0Dec: cash was not counted',
+        '7 days to 26\u00a0Dec: ₱205.00 short',
       ]);
       expect(item.lines).toHaveLength(6);
     });
@@ -576,6 +593,66 @@ describe('AttentionPanel', () => {
       expect(more).toHaveFocus();
     });
 
+    it('Alert_WhenANewCheckFails_KeepsTheLastAnswer', async () => {
+      const user = userEvent.setup();
+      answerWith({ ...CLEAR, cash: BUSY.cash });
+      const panel = renderPanel();
+      const link = await panel.findByRole('link', { name: /Cash/ });
+      link.focus();
+
+      answers.set('cash', reply({}, 500));
+      show('visible', 61);
+      const note =
+        'These figures could not be updated. They are from 12:00 PM.';
+      expect(await panel.findByText(note)).toBeVisible();
+      expect(panel.getByText(/₱205\.00 short/)).toBeVisible();
+      expect(panel.queryByText(/Could not check/)).not.toBeInTheDocument();
+      expect(link).toHaveFocus();
+      await waitFor(() =>
+        expect(panel.getByRole('status')).toHaveTextContent(
+          /^1 thing needs your attention\. 1 could not be checked\.$/,
+        ),
+      );
+
+      const cash = holdAnswer('cash');
+      const retry = panel.getByRole('button', { name: 'Try again: Cash' });
+      await user.click(retry);
+      expect(retry).toHaveFocus();
+      expect(panel.getByText(/₱205\.00 short/)).toBeVisible();
+      cash.answer(BUSY.cash);
+      await waitFor(() =>
+        expect(panel.queryByText(note)).not.toBeInTheDocument(),
+      );
+      expect(panel.getByRole('link', { name: /Cash/ })).toHaveFocus();
+    });
+
+    it.each([
+      ['another day', 13 * 3600, 500, 'cash'],
+      ['no access', 61, 403, 'cash'],
+      ['nothing to keep', 61, 500, 'journal'],
+    ])(
+      'Alert_WhenTheLastAnswerCannotStay_SaysItCouldNotCheck (%s)',
+      async (_case, later, status, name) => {
+        answerWith({ ...CLEAR, cash: BUSY.cash });
+        const panel = renderPanel();
+        await panel.findByRole('link', { name: /Cash/ });
+
+        answers.set(name, reply({}, status));
+        show('visible', later);
+        expect(
+          await panel.findByText(
+            name === 'cash'
+              ? 'Could not check cash.'
+              : 'Could not check the Journal.',
+          ),
+        ).toBeVisible();
+        expect(panel.queryByText(/could not be updated/)).not.toBeInTheDocument();
+        if (name === 'cash') {
+          expect(panel.queryByText(/₱/)).not.toBeInTheDocument();
+        }
+      },
+    );
+
     it('ignores an older answer that arrives late', async () => {
       answerWith(CLEAR);
       const older = holdAnswer('journal');
@@ -625,7 +702,7 @@ describe('the words of each alert', () => {
           uncountedDates: [],
         },
       })?.lines,
-    ).toEqual(['7 days to 26 Dec: ₱5.00 short']);
+    ).toEqual(['7 days to 26\u00a0Dec: ₱5.00 short']);
   });
 
   it('says when a day was over', () => {
@@ -640,7 +717,7 @@ describe('the words of each alert', () => {
           uncountedDates: [],
         },
       })?.lines,
-    ).toEqual(['26 Dec: ₱5.00 over', '7 days to 26 Dec: ₱5.00 over']);
+    ).toEqual(['26\u00a0Dec: ₱5.00 over', '7 days to 26\u00a0Dec: ₱5.00 over']);
   });
 
   it('names each day without a cash count, next to the sums', () => {
@@ -656,9 +733,9 @@ describe('the words of each alert', () => {
         },
       })?.lines,
     ).toEqual([
-      '26 Dec: cash was not counted',
-      '23 Dec: cash was not counted',
-      '7 days to 26 Dec: ₱5.00 short',
+      '26\u00a0Dec: cash was not counted',
+      '23\u00a0Dec: cash was not counted',
+      '7 days to 26\u00a0Dec: ₱5.00 short',
     ]);
   });
 
@@ -667,9 +744,9 @@ describe('the words of each alert', () => {
   });
 
   it.each([
-    [3, '28 Feb, in 3 days'],
-    [1, '28 Feb, tomorrow'],
-    [0, '28 Feb, today'],
+    [3, '28\u00a0Feb, in 3 days'],
+    [1, '28\u00a0Feb, tomorrow'],
+    [0, '28\u00a0Feb, today'],
   ])('counts down to payday, %i days away', (daysAway, words) => {
     expect(
       paydayItem({ payday: { date: '2027-02-28', daysAway } })?.lines,
@@ -682,13 +759,13 @@ describe('the words of each alert', () => {
       staff: [],
     }));
     expect(salaryItem({ days })?.lines).toEqual([
-      '20 Dec: no salary recorded',
-      '21 Dec: no salary recorded',
-      '22 Dec: no salary recorded',
-      '23 Dec: no salary recorded',
-      '24 Dec: no salary recorded',
-      '25 Dec: no salary recorded',
-      '26 Dec: no salary recorded',
+      '20\u00a0Dec: no salary recorded',
+      '21\u00a0Dec: no salary recorded',
+      '22\u00a0Dec: no salary recorded',
+      '23\u00a0Dec: no salary recorded',
+      '24\u00a0Dec: no salary recorded',
+      '25\u00a0Dec: no salary recorded',
+      '26\u00a0Dec: no salary recorded',
     ]);
   });
 
@@ -739,14 +816,14 @@ describe('the words of each alert', () => {
 
       expect(buyItem(oneCount, '2026-12-26')).toBeNull();
       expect(buyItem(oneCount, '2026-12-27')?.lines).toEqual([
-        'Last stock count: 24 Dec. Count again.',
+        'Last stock count: 24\u00a0Dec. Count again.',
       ]);
       expect(
         buyItem(
           stock([toBuy('Straws', 'LOW', { countedOn: '2026-12-10' })]),
           '2026-12-27',
         )?.lines,
-      ).toEqual(['Last stock count: 10 Dec. Count again.', 'Not urgent: Straws']);
+      ).toEqual(['Last stock count: 10\u00a0Dec. Count again.', 'Not urgent: Straws']);
     });
 
     it('counts the items that were left out since', () => {
@@ -825,13 +902,13 @@ describe('the words of each alert', () => {
       }),
     ).toEqual({
       lines: [
-        'Cup: 4 short on 25 Dec',
-        'Cup: 2 short at opening on 26 Dec',
-        'Lid: 1 short on 26 Dec',
-        'Cup: 6 over on 26 Dec',
+        'Cup: 4 short on 25\u00a0Dec',
+        'Cup: 2 short at opening on 26\u00a0Dec',
+        'Lid: 1 short on 26\u00a0Dec',
+        'Cup: 6 over on 26\u00a0Dec',
       ],
       to: '/reports/daily-inventory?date=2026-12-25#cup-gaps',
-      action: 'Open 25 Dec',
+      action: 'Open 25\u00a0Dec',
     });
   });
 
@@ -848,16 +925,16 @@ describe('the words of each alert', () => {
       }),
     ).toEqual({
       lines: [
-        '26 Dec: cups were not counted',
-        'Cup: 5 short on 24 Dec',
-        'Lid: 2 short on 25 Dec',
+        '26\u00a0Dec: cups were not counted',
+        'Cup: 5 short on 24\u00a0Dec',
+        'Lid: 2 short on 25\u00a0Dec',
       ],
       to: '/reports/daily-inventory?date=2026-12-24#cup-gaps',
-      action: 'Open 24 Dec',
+      action: 'Open 24\u00a0Dec',
     });
     expect(cupsItem({ days: [uncounted] })).toMatchObject({
       to: '/reports/daily-inventory?date=2026-12-26#cup-gaps',
-      action: 'Open 26 Dec',
+      action: 'Open 26\u00a0Dec',
     });
   });
 
@@ -872,16 +949,16 @@ describe('the words of each alert', () => {
       }),
     ).toEqual({
       lines: [
-        'Cups were not counted on 5 days, last on 26 Dec',
-        'Cup: 5 short on 21 Dec',
+        'Cups were not counted on 5 days, last on 26\u00a0Dec',
+        'Cup: 5 short on 21\u00a0Dec',
       ],
       to: '/reports/daily-inventory?date=2026-12-21#cup-gaps',
-      action: 'Open 21 Dec',
+      action: 'Open 21\u00a0Dec',
     });
     expect(cupsItem({ days: uncounted })).toEqual({
-      lines: ['Cups were not counted on 5 days, last on 26 Dec'],
+      lines: ['Cups were not counted on 5 days, last on 26\u00a0Dec'],
       to: '/reports/daily-inventory?date=2026-12-26#cup-gaps',
-      action: 'Open 26 Dec',
+      action: 'Open 26\u00a0Dec',
     });
   });
 
@@ -901,10 +978,10 @@ describe('the words of each alert', () => {
         ],
       })?.lines,
     ).toEqual([
-      'Cups were not counted at closing on 2 days, last on 25 Dec',
-      'Lid: 1 short on 26 Dec',
-      'Cup: not counted on 26 Dec',
-      'Hot cup: half counted on 26 Dec',
+      'Cups were not counted at closing on 2 days, last on 25\u00a0Dec',
+      'Lid: 1 short on 26\u00a0Dec',
+      'Cup: not counted on 26\u00a0Dec',
+      'Hot cup: half counted on 26\u00a0Dec',
     ]);
     expect(
       cupsItem({
@@ -914,8 +991,8 @@ describe('the words of each alert', () => {
         ],
       })?.lines,
     ).toEqual([
-      '26 Dec: 3 items cannot be checked yet',
-      '25 Dec: 1 item cannot be checked yet',
+      '26\u00a0Dec: 3 items cannot be checked yet',
+      '25\u00a0Dec: 1 item cannot be checked yet',
     ]);
   });
 
@@ -923,7 +1000,7 @@ describe('the words of each alert', () => {
     const items = [1, 2, 3, 4, 5, 6, 7].map((short) => gap('Cup', -short));
 
     expect(cupsItem({ days: [cupsOn('26', { items })] })?.lines).toEqual(
-      [7, 6, 5, 4, 3, 2, 1].map((short) => `Cup: ${short} short on 26 Dec`),
+      [7, 6, 5, 4, 3, 2, 1].map((short) => `Cup: ${short} short on 26\u00a0Dec`),
     );
     expect(cupsItem({ days: [] })).toBeNull();
   });

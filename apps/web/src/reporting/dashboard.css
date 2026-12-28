@@ -1,6 +1,10 @@
 /* The widgets of the Dashboard. The bars themselves are in reporting.css. */
 
 /* The widgets follow the room beside the menu, not the width of the browser. */
+.dashboard-room {
+  container: dashboard-room / inline-size;
+}
+
 .dashboard > .ui-page-stack {
   container: dashboard / inline-size;
 }
@@ -28,7 +32,7 @@
 }
 
 .dashboard .summary-metrics {
-  grid-template-columns: 1.35fr repeat(5, minmax(0, 1fr));
+  grid-template-columns: 1.15fr repeat(5, minmax(0, 1fr));
 }
 
 /* A label can take two lines. The amounts beside it still line up. */
@@ -95,6 +99,12 @@
   padding: var(--space-4) var(--space-5);
 }
 
+.dashboard-old {
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--border);
+  font-size: 15px;
+}
+
 .dashboard-failure > :first-child {
   margin: 0;
 }
@@ -135,7 +145,10 @@
   .dashboard-panels {
     grid-template-columns: minmax(0, 1fr);
   }
+}
 
+/* With the page sides, so 836px for the card. Six large amounts need that. */
+@container dashboard-room (max-width: 900px) {
   .dashboard .summary-metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -150,6 +163,10 @@
 }
 
 @media (max-width: 760px) {
+  .dashboard .ui-panel-head {
+    row-gap: 0;
+  }
+
   .dashboard .sales-bar-day {
     min-width: 0;
   }

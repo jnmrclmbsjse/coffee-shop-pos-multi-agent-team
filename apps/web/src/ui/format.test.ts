@@ -41,7 +41,7 @@ describe('formats', () => {
   });
 
   it('FormatDayNear_InAnotherYear_ShowsTheYear', () => {
-    expect(formatDayNear('2026-12-27', '2026-12-28')).toBe('27 Dec');
+    expect(formatDayNear('2026-12-27', '2026-12-28')).toBe('27\u00a0Dec');
     expect(formatDayNear('2025-12-31', '2026-01-02')).toBe('31 Dec 2025');
   });
 

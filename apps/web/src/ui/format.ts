@@ -63,9 +63,11 @@ export function formatDateRange(from: string, to: string): string {
     : `${start} to ${formatDate(to)}`;
 }
 
-/** `27 Dec`, for a day of the last weeks. */
+/** `27 Dec`, for a day of the last weeks. The two parts stay on one line. */
 export function formatDayAndMonth(isoDate: string): string {
-  return formatDate(isoDate).replace(/ \d{4}$/, '');
+  return formatDate(isoDate)
+    .replace(/ \d{4}$/, '')
+    .replace(' ', '\u00a0');
 }
 
 /** `27 Dec`, or `27 Dec 2025` when that is not the year of `today`. */

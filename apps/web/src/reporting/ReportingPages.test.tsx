@@ -238,7 +238,7 @@ describe('reporting pages', () => {
       await screen.findByText('No trading day data yet.'),
     ).toBeInTheDocument();
     expect(screen.getByText('No sales trend data yet.')).toBeInTheDocument();
-    expect(screen.getByText('No sales in this range.')).toBeInTheDocument();
+    expect(screen.getByText('No sales in the last 14 dates.')).toBeInTheDocument();
     expect(
       screen.queryByRole('link', { name: /trading day/ }),
     ).not.toBeInTheDocument();
@@ -252,6 +252,22 @@ describe('reporting pages', () => {
     };
     type Name = keyof typeof TITLES;
     const NAMES = Object.keys(TITLES) as Name[];
+    const EMPTY = [
+      'No trading day data yet.',
+      'No sales trend data yet.',
+      'No sales in the last 14 dates.',
+    ];
+    const expectNoFigures = () => {
+      expect(screen.queryAllByRole('term')).toEqual([]);
+      expect(screen.queryAllByText(/₱/)).toEqual([]);
+      for (const words of EMPTY) {
+        expect(screen.queryByText(words)).not.toBeInTheDocument();
+      }
+    };
+    const comeBack = (secondsLater: number) => {
+      vi.setSystemTime(Date.now() + secondsLater * 1000);
+      fireEvent(document, new Event('visibilitychange'));
+    };
     const failed = () => new Response('{}', { status: 500 });
 
     it.each(NAMES)(
@@ -269,6 +285,7 @@ describe('reporting pages', () => {
           ).toBeVisible();
         }
         expect(screen.getByText('Owner alerts')).toBeVisible();
+        expectNoFigures();
 
         let answer: (response: Response) => void = () => {};
         fetchMock.mockReturnValueOnce(
@@ -286,6 +303,7 @@ describe('reporting pages', () => {
         }
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
         expect(retry).toHaveFocus();
+        expectNoFigures();
 
         answer(jsonResponse(dashboard));
         for (const title of Object.values(TITLES)) {
@@ -306,6 +324,7 @@ describe('reporting pages', () => {
       for (const name of NAMES) {
         expect(screen.getByText(`Loading the ${name}…`)).toBeVisible();
       }
+      expectNoFigures();
     });
 
     it('ReportLinks_OnTheDashboard_CarryTheDatesOfTheirWidget', async () => {
@@ -381,16 +400,71 @@ describe('reporting pages', () => {
         }),
       );
 
-      const comeBack = () => fireEvent(document, new Event('visibilitychange'));
-      vi.setSystemTime(Date.now() + 30_000);
-      comeBack();
+      comeBack(30);
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      vi.setSystemTime(Date.now() + 31_000);
-      comeBack();
+      comeBack(31);
 
       expect(screen.getByText('39')).toBeVisible();
       expect(await screen.findByText('41')).toBeVisible();
     });
+
+    it('SalesFigures_WhenANewReadFails_StayAndSayFromWhen', async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse(dashboard));
+      renderDashboard();
+      await screen.findByText('143 sold');
+      const link = screen.getByRole('link', { name: /Current trading day/ });
+      link.focus();
+
+      fetchMock.mockResolvedValueOnce(failed());
+      comeBack(61);
+      const note =
+        'These figures could not be updated. They are from 12:00 AM.';
+      expect(await screen.findByRole('alert')).toHaveTextContent(note);
+      expect(screen.getAllByText(note)).toHaveLength(3);
+      expect(screen.getAllByRole('term')).toHaveLength(6);
+      expect(screen.getByText('143 sold')).toBeVisible();
+      expect(link).toHaveFocus();
+
+      fetchMock.mockResolvedValueOnce(failed());
+      const retry = screen.getByRole('button', {
+        name: 'Try again: top products',
+      });
+      retry.focus();
+      fireEvent.click(retry);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getAllByRole('term')).toHaveLength(6);
+      expect(await screen.findByRole('alert')).toHaveTextContent(note);
+      expect(retry).toHaveFocus();
+
+      fetchMock.mockResolvedValueOnce(jsonResponse(dashboard));
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(screen.queryByText(note)).not.toBeInTheDocument(),
+      );
+      expect(screen.queryByText('Updating…')).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: 'Top base products' }),
+      ).toHaveFocus();
+    });
+
+    it.each([
+      ['another day', 25 * 3600, 500],
+      ['no access', 61, 403],
+    ])(
+      'SalesFigures_WhenTheyCannotStay_GoAway (%s)',
+      async (_case, later, status) => {
+        fetchMock.mockResolvedValueOnce(jsonResponse(dashboard));
+        renderDashboard();
+        await screen.findByText('143 sold');
+
+        fetchMock.mockResolvedValueOnce(new Response('{}', { status }));
+        comeBack(later);
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          'The trading day could not be loaded.',
+        );
+        expectNoFigures();
+      },
+    );
   });
 
   it('renders null cash as unavailable and a recorded zero as money', async () => {

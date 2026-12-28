@@ -55,17 +55,14 @@ export function StatusBadge({ status }: { status: 'open' | 'closed' }) {
 export function Metric({
   label,
   value,
-  note,
 }: {
   label: string;
   value: string;
-  note?: string;
 }) {
   return (
     <div className="report-metric">
       <dt>{label}</dt>
       <dd>{value}</dd>
-      {note && <span>{note}</span>}
     </div>
   );
 }

@@ -5,9 +5,11 @@ import {
   useReducer,
   useRef,
   useState,
+  type ReactNode,
 } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '../ui/Button';
+import { Icon } from '../ui/Icon';
 import {
   ATTENTION_SOURCES,
   type AttentionItem,
@@ -16,6 +18,7 @@ import {
   MAX_OPEN_LINES,
 } from './attention-sources';
 import {
+  type AttentionAction,
   attentionReducer,
   isClear,
   itemOf,
@@ -23,13 +26,41 @@ import {
   startState,
   summaryWords,
 } from './attention-state';
+import { notUpdatedWords } from './keep-answer';
 import { useCheckOnReturn } from './use-check-on-return';
 import './attention-panel.css';
 
 /** After this, a slow check gets a cell of its own. */
 const FIRST_ANSWERS_MS = 1_000;
 
-function Alert({ label, item }: { label: string; item: AttentionItem }) {
+function Retry({
+  label,
+  busy,
+  onRetry,
+}: {
+  label: string;
+  busy: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <Button aria-label={`Try again: ${label}`} busy={busy} onClick={onRetry}>
+      Try again
+    </Button>
+  );
+}
+
+function Alert({
+  label,
+  item,
+  oldSince,
+  retry,
+}: {
+  label: string;
+  item: AttentionItem;
+  /** When it was read, if a newer check failed. */
+  oldSince: number | null;
+  retry: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const { lines, to, action } = item;
   const folded = lines.length - MAX_OPEN_LINES;
@@ -41,6 +72,9 @@ function Alert({ label, item }: { label: string; item: AttentionItem }) {
         {(open ? lines : lines.slice(0, MAX_OPEN_LINES)).map((line, index) => (
           <p key={index}>{line}</p>
         ))}
+        {oldSince !== null && (
+          <p className="attention-old">{notUpdatedWords(oldSince)}</p>
+        )}
       </div>
       <div className="attention-actions">
         <Link
@@ -59,6 +93,7 @@ function Alert({ label, item }: { label: string; item: AttentionItem }) {
             {toggle}
           </Button>
         )}
+        {oldSince !== null && retry}
       </div>
     </>
   );
@@ -74,23 +109,23 @@ function AttentionCell({
   onRetry: () => void;
 }) {
   const item = itemOf(row);
+  const retry = <Retry label={label} busy={row.pending} onRetry={onRetry} />;
   return (
     <li className="attention-cell" data-source={id}>
       <h3>{label}</h3>
       {item ? (
-        <Alert label={label} item={item} />
+        <Alert
+          label={label}
+          item={item}
+          oldSince={
+            row.old && typeof row.answer === 'object' ? row.answer.readAt : null
+          }
+          retry={retry}
+        />
       ) : row.answer === 'failed' ? (
         <>
           <p className="attention-words">Could not check {subject}.</p>
-          <div className="attention-actions">
-            <Button
-              aria-label={`Try again: ${label}`}
-              busy={row.pending}
-              onClick={onRetry}
-            >
-              Try again
-            </Button>
-          </div>
+          <div className="attention-actions">{retry}</div>
         </>
       ) : (
         <p className="attention-checking">Checking…</p>
@@ -119,11 +154,12 @@ export function AttentionPanel({
     const thisCheck = Symbol(source.id);
     newestCheck.current.set(source.id, thisCheck);
     dispatch({ type: 'checking', id: source.id });
-    let answer: RowState['answer'];
+    let answer: AttentionAction;
     try {
-      answer = { item: await source.check() };
-    } catch {
-      answer = 'failed';
+      const item = await source.check();
+      answer = { type: 'answered', id: source.id, item, at: Date.now() };
+    } catch (error) {
+      answer = { type: 'failed', id: source.id, error, at: Date.now() };
     }
     if (newestCheck.current.get(source.id) !== thisCheck) return;
     const row = document.activeElement?.closest('[data-source]');
@@ -134,7 +170,7 @@ export function AttentionPanel({
     ) {
       focusedRow.current = source.id;
     }
-    dispatch({ type: 'answered', id: source.id, answer });
+    dispatch(answer);
   }, []);
 
   useCheckOnReturn(
@@ -176,6 +212,9 @@ export function AttentionPanel({
     <section className="attention-panel" aria-labelledby="attention-title">
       <h2 id="attention-title" ref={headingRef} tabIndex={-1}>
         Needs your attention
+        {visible.some((source) => itemOf(rows[source.id]!)) && (
+          <Icon name="alert" className="attention-mark" />
+        )}
       </h2>
       {visible.length > 0 && (
         // Safari drops the list role when the bullets are hidden.

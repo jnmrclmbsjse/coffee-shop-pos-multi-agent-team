@@ -300,6 +300,8 @@ const LONG_CUPS = (day: string) => [
   },
 ];
 
+const LONG_NAME = 'Iced Salted Caramel Macchiato with Oat Milk and Extra Vanilla';
+
 /** Large amounts, so that a figure that does not fit is seen here. */
 const answerSales = (page: Page) =>
   answer(page, '/reporting/dashboard', {
@@ -307,8 +309,8 @@ const answerSales = (page: Page) =>
       date: shopToday(),
       status: 'open',
       orderCount: 870,
-      grossSalesCents: 12_345_600,
-      cashSalesCents: 7_345_600,
+      grossSalesCents: 17_345_600,
+      cashSalesCents: 12_345_600,
       onlineSalesCents: 5_000_000,
       averageOrderValueCents: 14_190,
       cashTipsCents: 142_000,
@@ -318,7 +320,7 @@ const answerSales = (page: Page) =>
       cashSalesCents: 1_000_000 + index * 10_000,
       onlineSalesCents: 500_000,
     })),
-    topProducts: ['Spanish Latte', 'Americano', 'Matcha', 'Mocha', 'Cocoa'].map(
+    topProducts: [LONG_NAME, 'Americano', 'Matcha', 'Mocha', 'Cocoa'].map(
       (productName, index) => ({
         productId: productName,
         productName,
@@ -344,7 +346,7 @@ async function openWithSixAlerts(page: Page): Promise<void> {
   ]);
   await page.reload();
   await expect(panel(page).getByRole('listitem')).toHaveCount(6);
-  await expect(page.getByText('Spanish Latte')).toBeVisible();
+  await expect(page.getByText(LONG_NAME)).toBeVisible();
 }
 
 const boxOf = async (part: Locator) => (await part.boundingBox())!;
@@ -376,7 +378,7 @@ const faults = (page: Page) =>
         found.push(`small target: ${name(element)}`);
       }
       if (
-        element.matches('.report-metric dd, .sales-bars') &&
+        element.matches('.report-metric dd, .sales-bars, .product-bar-label strong') &&
         element.scrollWidth > element.clientWidth
       ) {
         found.push(`cut off: ${name(element)}`);
@@ -396,6 +398,7 @@ const setMenuWidth = (page: Page, width: number) =>
 for (const [width, height, inARow] of [
   [1440, 900, 3],
   [1180, 820, 3],
+  [1080, 810, 3],
   [820, 1180, 2],
   [375, 812, 1],
 ] as const) {
@@ -406,7 +409,7 @@ for (const [width, height, inARow] of [
     await openWithSixAlerts(page);
 
     const cells = panel(page).getByRole('listitem');
-    if (width >= 1180) {
+    if (width >= 1080) {
       const figures = page.locator('.report-metric');
       await expect(figures).toHaveCount(6);
       for (const figure of await figures.all()) {
@@ -431,6 +434,21 @@ for (const [width, height, inARow] of [
 
     expect(await faults(page)).toEqual([]);
 
+    const bars = page.locator('.sales-bar-column');
+    await expect(bars).toHaveCount(14);
+    // The last day sold the most, so its two colours fill its column.
+    const [cash, online] = await Promise.all(
+      ['.sales-bar-cash', '.sales-bar-online'].map(async (part) =>
+        (await boxOf(bars.last().locator(part))).height,
+      ),
+    );
+    expect(cash! + online!).toBeGreaterThan(100);
+
+    const products = page.getByRole('region', { name: 'Top base products' });
+    const name = await boxOf(products.getByText(LONG_NAME));
+    const title = await boxOf(products.getByRole('heading'));
+    expect(Math.abs(name.x - title.x)).toBeLessThan(1);
+
     if (width === 375) {
       const words = alert(page, 'Cash').getByText('7 days to');
       const action = alert(page, 'Cash').getByRole('link');
@@ -439,7 +457,7 @@ for (const [width, height, inARow] of [
     }
 
     // The widgets follow the room beside the menu, also when it is closed.
-    await setMenuWidth(page, 68);
+    await setMenuWidth(page, 88);
     expect(await cellsInARow()).toBe(inARow);
     expect(await faults(page)).toEqual([]);
     await setMenuWidth(page, width - 640);
@@ -501,12 +519,17 @@ test('failed sales figures leave the alerts working, and come back together', as
   await expect(page.getByRole('alert')).toHaveText('The trading day could not be loaded.');
   await expect(page.getByText('The sales trend could not be loaded.')).toBeVisible();
   await expect(page.getByText('The top products could not be loaded.')).toBeVisible();
+  const main = page.locator('.ui-page');
+  await expect(main.getByRole('term')).toHaveCount(0);
+  await expect(
+    main.getByText(/^(No trading day data|No sales trend data|No sales in the last)/),
+  ).toHaveCount(0);
   await expect(alert(page, 'Cash').getByRole('link')).toBeVisible();
 
   await page.unroute(sales);
   await answerSales(page);
   await page.getByRole('button', { name: 'Try again: top products' }).click();
-  await expect(page.getByText('Spanish Latte')).toBeVisible();
+  await expect(page.getByText(LONG_NAME)).toBeVisible();
   await expect(page.locator('.report-metric')).toHaveCount(6);
   await expect(page.getByRole('heading', { name: 'Top base products' })).toBeFocused();
 });

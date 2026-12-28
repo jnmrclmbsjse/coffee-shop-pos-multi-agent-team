@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  BrowserRouter,
   Link,
   MemoryRouter,
   NavigationType,
@@ -38,6 +39,7 @@ describe('useArrival', () => {
 
   beforeEach(() => {
     scrolledTo.length = 0;
+    window.history.replaceState(null, '', '/');
     Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
       scrolledTo.push(this);
     });
@@ -68,6 +70,30 @@ describe('useArrival', () => {
     rerender(pageAt('/report#gaps', false));
     rerender(pageAt('/report#gaps', true));
     expect(scrolledTo).toHaveLength(1);
+    expect(heading('Gaps')).not.toHaveFocus();
+  });
+
+  it('Arrival_OnTheFirstPageOfATab_HappensOnce_AlsoAfterReloadAndBack', async () => {
+    window.history.replaceState(null, '', '/report#gaps');
+    const open = () =>
+      render(
+        <BrowserRouter>
+          <Page ready />
+        </BrowserRouter>,
+      );
+    open();
+    expect(heading('Gaps')).toHaveFocus();
+
+    cleanup();
+    open();
+    expect(scrolledTo).toHaveLength(1);
+    expect(document.body).toHaveFocus();
+
+    await userEvent.click(screen.getByRole('link', { name: 'Sales part' }));
+    expect(heading('Sales')).toHaveFocus();
+    await press('Back');
+    await waitFor(() => expect(window.location.hash).toBe('#gaps'));
+    expect(scrolledTo).toHaveLength(2);
     expect(heading('Gaps')).not.toHaveFocus();
   });
 
