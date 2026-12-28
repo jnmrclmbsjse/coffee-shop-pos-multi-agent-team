@@ -1334,8 +1334,9 @@ export function CloseBusinessDayPage() {
     setPageNotice(null);
     setSummary(EMPTY_CLOSING_SUMMARY);
     setOtherDayIsOpen(isOtherDayOpen);
-    if (isOtherDayOpen) refreshBusinessDay();
-    else clearBusinessDay();
+    // First, so the header does not go on with the closed day if no answer comes.
+    clearBusinessDay();
+    if (isOtherDayOpen) retryBusinessDay();
     focusSoon(closeSuccessRef);
   }
 

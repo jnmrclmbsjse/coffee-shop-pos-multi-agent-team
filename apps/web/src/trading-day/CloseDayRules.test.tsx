@@ -583,6 +583,25 @@ describe('closing rules', () => {
         }
       });
 
+      it('Header_WhenTheReadFailsAfterAnotherDayOpened_DoesNotNameTheClosedDay', async () => {
+        summaries = [summary(), lost, summary({ businessDate: '2026-12-28' })];
+        closes = [lost, saved];
+        open();
+        await countAndClose();
+        const check = await screen.findByRole('button', { name: 'Check again' });
+        expect(header()).toHaveTextContent('27 Dec');
+        const serve = fetchMock.getMockImplementation()!;
+        fetchMock.mockImplementation(async (url, init) => {
+          if (String(url).endsWith('/trading-day/current')) throw lost;
+          return serve(url, init);
+        });
+        await userEvent.click(check);
+        await screen.findByText('Business day closed.');
+        await waitFor(() => expect(header()).toHaveTextContent('Business day unavailable'));
+        // Neither beside the menu nor in the line below it.
+        expect(header()).not.toHaveTextContent('27 Dec');
+      });
+
       it('Header_WhenClosePageFindsNoOpenDay_IsReadAgain', async () => {
         open('/pos/orders');
         await waitFor(() => expect(header()).toHaveTextContent('27 Dec'));
