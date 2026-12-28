@@ -70,11 +70,10 @@
 }
 
 .staff-workspace-day-context {
-  min-width: 144px;
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: flex-end;
   gap: var(--space-3);
   font-size: 14px;
   line-height: 1.25;
@@ -90,8 +89,19 @@
   color: var(--muted);
 }
 
-.staff-workspace-day-context.is-connection :is(strong, span) {
+.staff-workspace-day-context.is-connection > div {
+  visibility: hidden;
+}
+
+.staff-workspace-day-context p {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: max(100%, 76px);
+  margin: 0;
   color: var(--danger);
+  font-weight: 700;
+  transform: translateY(-50%);
 }
 
 /* The title is in the header row, so the page starts with its help text. */
@@ -291,7 +301,6 @@
   }
 
   .staff-workspace-day-context {
-    min-width: 0;
     grid-column: 2;
     grid-row: 2;
     align-self: start;

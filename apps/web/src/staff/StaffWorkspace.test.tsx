@@ -351,12 +351,12 @@ describe('business day refresh', () => {
     await screen.findByText('Peak day');
     day = async () => Promise.reject(new Error('offline'));
     await act(() => vi.advanceTimersByTimeAsync(60_000));
-    expect(context()).toHaveTextContent('No connectionWaiting for a reply');
+    expect(within(context()).getByText('No connection')).toBeInTheDocument();
     expect(screen.queryByText('Business day unavailable')).not.toBeInTheDocument();
 
     // The next answer to anything ends the notice. The day was never lost.
     await act(() => vi.advanceTimersByTimeAsync(5_000));
-    expect(context()).toHaveTextContent('Peak day');
+    expect(context()).toHaveTextContent(/Peak day$/);
   });
 
   it('BusinessDay_WhenItCouldNotLoad_LoadsByItselfWithTheConnection', async () => {
@@ -374,11 +374,14 @@ describe('business day refresh', () => {
     expect(await screen.findByText('Peak day')).toBeInTheDocument();
   });
 
-  it('BusinessDay_WhenTheSessionHasEnded_KeepsTheGoodStatus', async () => {
+  it.each([
+    ['the connection fails', async () => Promise.reject(new Error('offline'))],
+    ['the session has ended', async () => response(401)],
+  ])('BusinessDay_When%s_KeepsTheGoodStatus', async (_name, failure) => {
     day = async () => response(200, openDay);
     renderWorkspace();
     await screen.findByText('Peak day');
-    day = async () => response(401);
+    day = failure;
     const before = dayRequests();
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(dayRequests()).toBe(before + 1);

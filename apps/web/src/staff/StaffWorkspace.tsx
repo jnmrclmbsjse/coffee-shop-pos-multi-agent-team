@@ -10,7 +10,10 @@ import { Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { DayType, type CurrentOpenBusinessDay } from '@coffee-shop/shared';
 import { CashierControl } from '../cashier/CashierControl';
 import type { ConnectionNotice } from '../connection/connection-state';
-import { useConnectionWatch } from '../connection/use-connection-watch';
+import {
+  useConnectionReturn,
+  useConnectionWatch,
+} from '../connection/use-connection-watch';
 import { UcmLogo } from '../Logo';
 import {
   getCurrentBusinessDay,
@@ -39,10 +42,9 @@ const WAYS_BACK = [
   { to: '/pos/orders', label: 'Order History' },
 ];
 
-/** Shown in place of the day, so no button moves and none is covered. */
-const CONNECTION_TEXT: Record<NonNullable<ConnectionNotice>, [string, string]> = {
-  noConnection: ['No connection', 'Waiting for a reply'],
-  saveIsWaiting: ['Still saving', 'Do not save again yet'],
+const CONNECTION_TEXT: Record<NonNullable<ConnectionNotice>, string> = {
+  noConnection: 'No connection',
+  saveIsWaiting: 'Still saving. Do not save again yet.',
 };
 
 interface StaffWorkspaceContextValue {
@@ -107,61 +109,28 @@ function BusinessDayContext({
     );
   }
 
-  if (connection) {
-    const [title, text] = CONNECTION_TEXT[connection];
-    return (
-      <div
-        className="staff-workspace-day-context is-connection"
-        aria-label="Business day context"
-        aria-live="polite"
-      >
-        <div>
-          <strong>{title}</strong>
-          <span>{text}</span>
-        </div>
-      </div>
-    );
-  }
-
-  if (businessDay === null) {
-    return (
-      <div
-        className="staff-workspace-day-context"
-        aria-label="Business day context"
-        aria-live="polite"
-      >
-        <div>
-          <strong>Checking business day…</strong>
-        </div>
-      </div>
-    );
-  }
-
-  if (!businessDay.isOpen || !businessDay.businessDate) {
-    return (
-      <div
-        className="staff-workspace-day-context is-closed"
-        aria-label="Business day context"
-        aria-live="polite"
-      >
-        <div>
-          <strong>No business day open</strong>
-          <span>Open a day to record sales</span>
-        </div>
-      </div>
-    );
+  let title = 'Checking business day…';
+  let text: string | null = null;
+  if (businessDay?.isOpen && businessDay.businessDate) {
+    title = formatDay(businessDay.businessDate);
+    text = dayTypeLabel(businessDay.dayType);
+  } else if (businessDay) {
+    title = 'No business day open';
+    text = 'Open a day to record sales';
   }
 
   return (
     <div
-      className="staff-workspace-day-context"
+      className={`staff-workspace-day-context${connection ? ' is-connection' : ''}`}
       aria-label="Business day context"
       aria-live="polite"
     >
+      {/* Hidden under the notice, but it keeps its room, so no button moves. */}
       <div>
-        <strong>{formatDay(businessDay.businessDate)}</strong>
-        <span>{dayTypeLabel(businessDay.dayType)}</span>
+        <strong>{title}</strong>
+        {text && <span>{text}</span>}
       </div>
+      {connection && <p>{CONNECTION_TEXT[connection]}</p>}
     </div>
   );
 }
@@ -258,13 +227,9 @@ export function StaffWorkspaceLayout() {
   }, [refreshDay]);
 
   // A day that could not load comes back with the connection.
-  const wasOffline = useRef(false);
-  useEffect(() => {
-    if (connection === 'noConnection') wasOffline.current = true;
-    if (connection !== null || !wasOffline.current) return;
-    wasOffline.current = false;
+  useConnectionReturn(() => {
     if (loadError) refreshDay();
-  }, [connection, loadError, refreshDay]);
+  });
 
   // Back and Forward change the screen behind the menu. A filter in the address
   // does not, and a redirect only finishes the move that came before it.

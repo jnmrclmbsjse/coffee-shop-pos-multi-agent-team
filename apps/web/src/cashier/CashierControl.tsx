@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ActiveCashier, SelectableStaffMember } from '@coffee-shop/shared';
 import { getDeviceId } from '../auth/device';
+import { useConnectionNotice } from '../connection/connection-state';
+import { useConnectionReturn } from '../connection/use-connection-watch';
 import { CANNOT_REACH_MESSAGE, throttleMessage } from '../auth/sign-in-error';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
@@ -79,6 +81,13 @@ export function CashierControl() {
       setActiveCashier,
       setActiveLoadError,
     });
+
+  // The header says that there is no connection. The name stays where it is, and
+  // it is checked again when the connection is back.
+  const isNameKept = useConnectionNotice() !== null && activeCashier !== null;
+  useConnectionReturn(() => {
+    if (activeLoadError) void recheckCashier();
+  });
 
   const loadCashiers = useCallback(async () => {
     setPickerStatus('loading');
@@ -282,7 +291,7 @@ export function CashierControl() {
             <strong>{activeName}</strong>
           </span>
         </Button>
-        {activeLoadError && (
+        {activeLoadError && !isNameKept && (
           <Button
             className="cashier-refresh"
             onClick={() => void recheckCashier()}

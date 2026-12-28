@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { checkConnection } from '../auth/session-fetch';
 import { useConnectionNotice, type ConnectionNotice } from './connection-state';
 
@@ -25,4 +25,20 @@ export function useConnectionWatch(): ConnectionNotice {
   }, [notice]);
 
   return notice;
+}
+
+/** Runs `onReturn` when the connection is back, to load what is missing. */
+export function useConnectionReturn(onReturn: () => void): void {
+  const notice = useConnectionNotice();
+  const wasOffline = useRef(false);
+  const latest = useRef(onReturn);
+  useEffect(() => {
+    latest.current = onReturn;
+  });
+  useEffect(() => {
+    if (notice === 'noConnection') wasOffline.current = true;
+    if (notice !== null || !wasOffline.current) return;
+    wasOffline.current = false;
+    latest.current();
+  }, [notice]);
 }

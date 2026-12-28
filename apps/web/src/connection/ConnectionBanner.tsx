@@ -9,7 +9,7 @@ export function ConnectionBanner() {
     <div className="connection-banner" role="status">
       {notice === 'noConnection' && (
         <p>
-          <strong>No connection.</strong> Waiting for the shop system to reply.
+          <strong>No connection</strong> to the shop system.
         </p>
       )}
       {notice === 'saveIsWaiting' && (

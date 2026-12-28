@@ -114,7 +114,7 @@ describe('the start check of the session', () => {
     expect(
       screen.getByRole('heading', { name: 'Administrator workspace' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('No connection.');
+    expect(screen.getByRole('status')).toHaveTextContent('No connection');
   });
 });
 
@@ -152,7 +152,7 @@ describe('the notice about the connection', () => {
     getDashboard().catch(() => undefined);
     await pass(10_000);
     expect(notice).toHaveTextContent(
-      'No connection. Waiting for the shop system to reply.',
+      'No connection to the shop system.',
     );
 
     // A screen reader reads each change, so more failures must change nothing.
