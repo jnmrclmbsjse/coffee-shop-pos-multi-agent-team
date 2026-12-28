@@ -89,6 +89,9 @@ function dailyReport(
   };
 }
 
+vi.mock('../inventory/IngredientGuidePanel', () => ({
+  IngredientGuidePanel: () => <p>Ingredients</p>,
+}));
 vi.mock('../inventory/StockGapsPanel', () => ({ StockGapsPanel: () => null }));
 
 describe('daily inventory report page', () => {
@@ -125,6 +128,26 @@ describe('daily inventory report page', () => {
         expect.stringContaining(`/daily-inventory?date=${businessDate}`),
       ),
     );
+  });
+
+  it('CupsLink_ForADayWithoutCounts_LandsOnTheExplanation', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        dailyReport({
+          hasInventoryInformation: false,
+          hasSales: false,
+          reconciliation: [],
+        }),
+      ),
+    );
+    renderPage('?date=2026-07-26#cup-gaps');
+
+    const heading = await screen.findByRole('heading', {
+      name: 'Nothing was counted or sold on this day',
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.queryByText(/Gaps in cups/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('shows both phases of session notes, attributed, marking corrections', async () => {
@@ -851,6 +874,8 @@ describe('daily inventory report page', () => {
     expect(screen.getByText(/was opened, but it has no counts/)).toHaveTextContent(
       'The business day for 26 Jul 2026 at UCM Coffee Studio was opened',
     );
+    // The estimates, or that they could not be saved.
+    expect(screen.getByText('Ingredients')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
@@ -885,6 +910,7 @@ describe('daily inventory report page', () => {
     expect(screen.getByText(/No business day was opened/)).toHaveTextContent(
       'No business day was opened for 26 Jul 2026 at UCM Coffee Studio',
     );
+    expect(screen.queryByText('Ingredients')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 

@@ -287,6 +287,8 @@ export function ProductsPage() {
                   <small>
                     {product.variants.length}{' '}
                     {product.variants.length === 1 ? 'size' : 'sizes'}
+                    {recipeTasks.usesNoIngredients(product.id) &&
+                      ' · Uses no ingredients'}
                   </small>
                 </>
               ),

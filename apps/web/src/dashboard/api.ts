@@ -7,6 +7,12 @@ import type {
 } from '@coffee-shop/shared';
 import { sessionFetch } from '../auth/session-fetch';
 
+class AlertError extends Error {
+  constructor(name: string, readonly status: number) {
+    super(`The ${name} alert failed with status ${status}`);
+  }
+}
+
 async function getAlert<T>(name: string): Promise<T> {
   const response = await sessionFetch(
     `/alerts/${name}`,
@@ -14,7 +20,7 @@ async function getAlert<T>(name: string): Promise<T> {
     { isSlow: true },
   );
   if (!response.ok) {
-    throw new Error(`The ${name} alert failed with status ${response.status}`);
+    throw new AlertError(name, response.status);
   }
   return (await response.json()) as T;
 }

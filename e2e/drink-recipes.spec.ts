@@ -111,7 +111,7 @@ test('the owner saves a recipe, finds it again and copies it to another drink', 
   await signInAsOwner(page);
   await page.goto(`/catalog/products`);
   await page.getByPlaceholder('Search product name').fill(TAG);
-  await page.getByRole('button', { name: 'No ingredient list 2' }).click();
+  await page.getByRole('button', { name: 'No recipe 2' }).click();
   await expect(page.getByRole('row')).toHaveCount(3);
   await page
     .getByRole('row', { name: new RegExp(LATTE) })
@@ -165,15 +165,15 @@ test('the owner saves a recipe, finds it again and copies it to another drink', 
   await page.getByPlaceholder('Search product name').fill(TAG);
   await page.getByRole('button', { name: 'Amount missing 1' }).click();
   await expect(page.getByRole('row', { name: new RegExp(LATTE) })).toBeVisible();
-  await page.getByRole('button', { name: 'No ingredient list 1' }).click();
+  await page.getByRole('button', { name: 'No recipe 1' }).click();
   await page
     .getByRole('row', { name: new RegExp(MOCHA) })
     .getByRole('link', { name: 'Edit' })
     .click();
 
-  await recipe(page).getByRole('button', { name: 'Copy from another drink' }).click();
-  const copy = page.getByRole('dialog', { name: 'Copy from another drink' });
-  await copy.getByLabel('Drink').selectOption({ label: LATTE });
+  await recipe(page).getByRole('button', { name: 'Copy from another product' }).click();
+  const copy = page.getByRole('dialog', { name: 'Copy from another product' });
+  await copy.getByLabel('Product').selectOption({ label: LATTE });
   await copy.getByRole('button', { name: 'Copy' }).click();
   await expect(recipe(page)).toContainText(`Copied 3 ingredients from ${LATTE}`);
   await expect(amount(page, MILK, 'Regular')).toHaveValue('150');

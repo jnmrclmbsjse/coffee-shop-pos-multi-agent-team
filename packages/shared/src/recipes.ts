@@ -34,6 +34,8 @@ export interface RecipeVersion {
   /** Counts the saves of the drink. The higher one is newer. */
   number: number;
   lines: RecipeLine[];
+  /** The owner said so, for the whole product. An empty list alone says nothing. */
+  usesNoIngredients: boolean;
 }
 
 export const RECIPE_AMOUNT_MESSAGE =
@@ -168,7 +170,8 @@ export interface UsedIngredient extends IngredientUse {
 
 export type IngredientsUsed =
   | { status: 'LISTED'; ingredients: UsedIngredient[] }
-  | { status: 'NO_INGREDIENT_LIST' };
+  | { status: 'NO_INGREDIENT_LIST' }
+  | { status: 'USES_NO_INGREDIENTS' };
 
 function reasonUnknown(
   line: RecipeAmount,
@@ -192,6 +195,7 @@ export function ingredientsUsed(
   items: ReadonlyMap<string, RecipeItem>,
 ): IngredientsUsed {
   const recipe = recipeOn(versions, sold.businessDate);
+  if (recipe?.usesNoIngredients) return { status: 'USES_NO_INGREDIENTS' };
   if (recipe === null || recipe.lines.length === 0) {
     return { status: 'NO_INGREDIENT_LIST' };
   }
@@ -233,6 +237,7 @@ export interface ProductRecipe {
   startsOn: string | null;
   /** When a recipe starts that is saved now. */
   nextStartsOn: string;
+  usesNoIngredients: boolean;
   /** The active sizes, in the order of the menu. */
   sizes: ProductRecipeSize[];
 }
@@ -255,6 +260,8 @@ export interface RecipeIngredient extends RecipeItem {
 export interface RecipeTask {
   productId: string;
   productName: string;
+  /** Then nothing else is left to do for it. */
+  usesNoIngredients: boolean;
   /** At least one active size has no ingredient list. */
   noList: boolean;
   /** At least one amount of an active size is missing. */
@@ -275,6 +282,8 @@ export interface SaveRecipeLine {
 export interface SaveRecipeInput {
   clientGeneratedId: string;
   basedOnNumber: number;
+  /** Only for a product without ingredients, so then every list is empty. */
+  usesNoIngredients: boolean;
   /** Every active size of the drink, once. */
   sizes: { sizeId: string; lines: SaveRecipeLine[] }[];
 }

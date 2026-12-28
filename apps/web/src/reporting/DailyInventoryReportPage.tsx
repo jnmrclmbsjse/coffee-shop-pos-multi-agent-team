@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { DailyInventoryReport } from '@coffee-shop/shared';
 import { Link } from 'react-router-dom';
+import { IngredientGuidePanel } from '../inventory/IngredientGuidePanel';
 import { StockGapsPanel } from '../inventory/StockGapsPanel';
 import { EmptyState } from '../ui/DataTable';
 import { Field } from '../ui/Field';
@@ -10,6 +11,7 @@ import { Loading, Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { useAddressOpened } from '../ui/use-address-opened';
+import { useArrival } from '../ui/use-arrival';
 import { useAddress } from '../ui/useAddress';
 import { getDailyInventoryReport } from './api';
 import {
@@ -35,6 +37,13 @@ export function DailyInventoryReportPage() {
   const [report, setReport] = useState<DailyInventoryReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
+  const [gapsAnsweredFor, setGapsAnsweredFor] = useState('');
+  /** On a day without counts, the message that says so takes this place. */
+  const gapsHeadingRef = useArrival(
+    'cup-gaps',
+    report?.businessDate === requestedDate &&
+      (!report.hasInventoryInformation || gapsAnsweredFor === requestedDate),
+  );
 
   useEffect(() => {
     document.title = 'Daily Inventory Report · UCM Coffee Studio';
@@ -116,27 +125,36 @@ export function DailyInventoryReportPage() {
             aria-busy={loading}
           >
             {!report.hasInventoryInformation ? (
-              <Panel>
-                {report.restock.businessDay.openedAt === null ? (
-                  <EmptyState title="Business day not opened">
-                    <p>
-                      No business day was opened for{' '}
-                      {formatDate(report.businessDate)} at {location}. There is no
-                      daily inventory report for this date.
-                    </p>
-                  </EmptyState>
-                ) : (
-                  <EmptyState
-                    title={`Nothing was counted${report.hasSales === false ? ' or sold' : ''} on this day`}
-                  >
-                    <p>
-                      The business day for {formatDate(report.businessDate)} at{' '}
-                      {location} was opened, but it has no counts
-                      {report.hasSales === false && ' and no sales'}.
-                    </p>
-                  </EmptyState>
+              <>
+                <Panel>
+                  {report.restock.businessDay.openedAt === null ? (
+                    <EmptyState
+                      title="Business day not opened"
+                      headingRef={gapsHeadingRef}
+                    >
+                      <p>
+                        No business day was opened for{' '}
+                        {formatDate(report.businessDate)} at {location}. There is no
+                        daily inventory report for this date.
+                      </p>
+                    </EmptyState>
+                  ) : (
+                    <EmptyState
+                      title={`Nothing was counted${report.hasSales === false ? ' or sold' : ''} on this day`}
+                      headingRef={gapsHeadingRef}
+                    >
+                      <p>
+                        The business day for {formatDate(report.businessDate)} at{' '}
+                        {location} was opened, but it has no counts
+                        {report.hasSales === false && ' and no sales'}.
+                      </p>
+                    </EmptyState>
+                  )}
+                </Panel>
+                {report.restock.businessDay.openedAt !== null && (
+                  <IngredientGuidePanel businessDate={report.businessDate} />
                 )}
-              </Panel>
+              </>
             ) : (
               <>
                 <PackagingReconciliationTable
@@ -144,7 +162,12 @@ export function DailyInventoryReportPage() {
                   businessDate={report.businessDate}
                   location={location}
                 />
-                <StockGapsPanel businessDate={report.businessDate} />
+                <StockGapsPanel
+                  businessDate={report.businessDate}
+                  headingRef={gapsHeadingRef}
+                  onAnswered={setGapsAnsweredFor}
+                />
+                <IngredientGuidePanel businessDate={report.businessDate} />
                 <RestockNeedsPanel
                   restock={report.restock}
                   businessDate={report.businessDate}
