@@ -232,6 +232,7 @@ function renderPage() {
 const NO_REPLY =
   'No reply from the shop system. The payment may already be saved. Tap Complete again to check. It will not charge twice.';
 
+const NOT_PAID = /^Order #12 of Sun 2 Aug is not paid\. Checked at \d+:\d\d [AP]M\.$/;
 const MAYBE_PAID = /Order #12 of Sun 2 Aug may already be paid, but this could not be checked/;
 
 const DISMISS = 'Dismiss: Order #12 of Sun 2 Aug';
@@ -1182,7 +1183,7 @@ describe('Take Order workspace', () => {
 
       it.each([
         ['Paid', () => Promise.resolve(completedOrder()), 'Order #12 of Sun 2 Aug was paid.'],
-        ['Unpaid', () => Promise.resolve(order()), 'Order #12 of Sun 2 Aug is not paid.'],
+        ['Unpaid', () => Promise.resolve(order()), NOT_PAID],
         [
           'Discarded',
           () => Promise.reject(new OrderCaptureApiError(404, ['Not found'])),
@@ -1207,6 +1208,24 @@ describe('Take Order workspace', () => {
           expect(result).toBeInTheDocument();
           await userEvent.click(screen.getByRole('button', { name: DISMISS }));
           expect(result).not.toBeInTheDocument();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('WhenUnpaid_SaysWhenItWasChecked', async () => {
+        const checkAgain = await parkAndCheckAgain();
+        mocks.getOrder.mockResolvedValueOnce(order());
+        vi.useFakeTimers({
+          shouldAdvanceTime: true,
+          now: new Date('2026-08-02T14:05:00+08:00'),
+        });
+        try {
+          await checkAgain();
+          const text = 'Order #12 of Sun 2 Aug is not paid. Checked at 2:05 PM.';
+          const result = await screen.findByText(text);
+          await act(() => vi.advanceTimersByTimeAsync(600_000));
+          expect(result).toHaveTextContent(text);
         } finally {
           vi.useRealTimers();
         }
@@ -1248,7 +1267,7 @@ describe('Take Order workspace', () => {
       await answer(order());
       for (const control of controls()) expect(control).toBeEnabled();
       expect(edit()).toBeInTheDocument();
-      expect(screen.getByText('Order #12 of Sun 2 Aug is not paid.')).toBeInTheDocument();
+      expect(screen.getByText(NOT_PAID)).toBeInTheDocument();
     });
 
     it('CheckAgain_WhileAChangeIsSaving_AsksOnlyAfterIt', async () => {
@@ -1300,7 +1319,7 @@ describe('Take Order workspace', () => {
       await loseTheReplyAndTheCheck();
       mocks.getOrder.mockResolvedValueOnce(order());
       await userEvent.click(screen.getByRole('button', { name: CHECK_AGAIN }));
-      const result = await screen.findByText('Order #12 of Sun 2 Aug is not paid.');
+      const result = await screen.findByText(NOT_PAID);
       mocks.completeOrder.mockResolvedValueOnce(completedOrder());
       await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
       await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
