@@ -343,12 +343,24 @@ export const mayCountAgain = (
   countAgain?.reopeningId === reopeningId &&
   countAgain.laterBusinessDate === null;
 
+/**
+ * A new count from before the day was closed and opened once more. It can go on
+ * as the new count of now, when staff say that its numbers are still right.
+ */
+export const isFromEarlierReopening = (
+  { countAgain }: CountSheet,
+  reopeningId: string | null,
+) =>
+  reopeningId !== null &&
+  countAgain?.laterBusinessDate === null &&
+  countAgain.reopeningId !== reopeningId;
+
 export type DraftDecision =
   | { action: 'none' }
   /** The draft belongs to a day that is over, or is already saved. */
   | { action: 'remove'; expiredDate: string | null }
   | { action: 'resume'; draft: StoredCountDraft }
-  /** Another count was saved since, so staff decide. */
+  /** Another count was saved, or the day was opened again: staff decide. */
   | { action: 'ask'; draft: StoredCountDraft };
 
 export function decideCountDraft(
@@ -367,7 +379,8 @@ export function decideCountDraft(
   if (saved === null || saved.id === draft.correctsStockCountId) {
     return { action: 'resume', draft: { ...draft, reopeningId: null } };
   }
-  return isInSavedCount(draft, sheet)
+  return !isFromEarlierReopening(sheet, draft.reopeningId) &&
+    isInSavedCount(draft, sheet)
     ? { action: 'remove', expiredDate: null }
     : { action: 'ask', draft };
 }

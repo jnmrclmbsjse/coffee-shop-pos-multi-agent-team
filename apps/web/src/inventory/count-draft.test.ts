@@ -191,6 +191,12 @@ describe('unfinished count', () => {
       'ask',
     ],
     [
+      'it has the saved numbers, but the day was opened once more',
+      { submittedCount: saved('b', 9), countAgain: again({ reopeningId: 'next' }) },
+      { reopeningId: 'reopening' },
+      'ask',
+    ],
+    [
       'it counts again and a later day was opened',
       {
         submittedCount: saved('b', 1),

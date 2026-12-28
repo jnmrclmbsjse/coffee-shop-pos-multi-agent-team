@@ -94,6 +94,39 @@ describe('StockGapsPanel', () => {
     expect(rowOf('Lid')).toHaveTextContent('No reason given');
   });
 
+  it('says what explains a gap, and what an earlier count was', async () => {
+    const body = report([
+      row('Cup', { laterExpectedQty: 127, laterChange: 'SALE_ENTERED' }),
+      row('Lid', { laterExpectedQty: 127, laterChange: 'WASTAGE' }),
+      row('Straw', { laterExpectedQty: 127, laterChange: null }),
+      row('Sleeve', { countedQty: 129, gapQty: 0, earlierCountGapQty: -3 }),
+      row('Tray', { countedQty: 129, gapQty: 0, earlierCountGapQty: null }),
+    ]);
+    body.counts[0]!.isCountAgain = true;
+    await show(body);
+    expect(
+      screen.getByText('Counted again after the day was reopened.'),
+    ).toBeInTheDocument();
+    expect(rowOf('Cup')).toHaveTextContent(
+      'With a sale that was entered later, expected is now 127.',
+    );
+    expect(rowOf('Lid')).toHaveTextContent(
+      'With wastage that was entered or changed later, expected is now 127.',
+    );
+    expect(rowOf('Straw')).toHaveTextContent(
+      'With later changes to sales or stock, expected is now 127.',
+    );
+    expect(rowOf('Sleeve')).toHaveTextContent(
+      'An earlier count of this day: 3 pieces short.',
+    );
+    expect(screen.getByText('1 item had no gap.')).toBeInTheDocument();
+  });
+
+  it('does not call an ordinary count a new one', async () => {
+    await show(report([row('Cup')]));
+    expect(screen.queryByText(/Counted again/)).not.toBeInTheDocument();
+  });
+
   it('never shows a skipped item as zero', async () => {
     const skipped = { countedQty: null, gapQty: null, reasonAsked: false };
     await show(

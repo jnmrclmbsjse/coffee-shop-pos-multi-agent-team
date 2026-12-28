@@ -381,6 +381,38 @@ describe('AttentionPanel', () => {
     expect(panel.getAllByRole('listitem')).toHaveLength(1);
   });
 
+  it('shows a gap that a later change explains less strong than an open one', async () => {
+    answerWith({
+      ...CLEAR,
+      cups: {
+        days: [
+          {
+            businessDate: '2026-12-26',
+            uncounted: null,
+            withoutNumber: 0,
+            items: [
+              { itemName: 'Lid', size: null, phase: 'close', state: 'COUNTED', gapQty: -1 },
+            ],
+            explained: [
+              {
+                itemName: 'Cup',
+                size: null,
+                phase: 'close',
+                atCount: { gapQty: -1, isEarlierCount: false },
+                change: 'SALE_ENTERED',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const panel = renderPanel();
+    expect(
+      await panel.findByText(/A sale entered later explains it/),
+    ).toHaveClass('attention-quiet');
+    expect(panel.getByText(/Lid: 1 short/)).not.toHaveClass('attention-quiet');
+  });
+
   describe('an alert with many lines', () => {
     const source = (item: AttentionItem): AttentionSource => ({
       id: 'cups',
@@ -997,6 +1029,86 @@ describe('the words of each alert', () => {
       to: '/reports/daily-inventory?date=2026-12-26#cup-gaps',
       action: 'Open 26\u00a0Dec',
     });
+  });
+
+  type Explained = NonNullable<CupsDay['explained']>[number];
+  const explained = (
+    itemName: string,
+    gapQty: number,
+    changes: Partial<Explained> = {},
+  ): Explained => ({
+    itemName,
+    size: null,
+    phase: 'close',
+    atCount: { gapQty, isEarlierCount: false },
+    change: null,
+    ...changes,
+  });
+
+  it('keeps a gap that a later change explains as a quiet line', () => {
+    expect(
+      cupsItem({
+        days: [
+          cupsOn('26', {
+            items: [gap('Lid', -1)],
+            explained: [
+              explained('Cup', -1, { size: '16oz', change: 'SALE_ENTERED' }),
+              explained('Cup', 2, { change: 'SALE_VOIDED' }),
+              explained('Hot cup', -3, { change: 'WASTAGE' }),
+            ],
+          }),
+          cupsOn('25', {
+            explained: [
+              explained('Cup', -4, { change: 'DELIVERY', phase: 'open' }),
+              explained('Cup', -5),
+              explained('Cup', -6, {
+                atCount: { gapQty: -6, isEarlierCount: true },
+              }),
+            ],
+          }),
+        ],
+      }),
+    ).toEqual({
+      lines: ['Lid: 1 short on 26\u00a0Dec'],
+      quietLines: [
+        'Cup: 6 short at an earlier count on 25\u00a0Dec. The new count has no gap.',
+        'Cup: 5 short at the count on 25\u00a0Dec. A later change explains it.',
+        'Cup: 4 short at the opening count on 25\u00a0Dec. A delivery entered or changed later explains it.',
+        'Hot cup: 3 short at the count on 26\u00a0Dec. Wastage entered or changed later explains it.',
+        'Cup: 2 over at the count on 26\u00a0Dec. A sale voided later explains it.',
+        'Cup 16oz: 1 short at the count on 26\u00a0Dec. A sale entered later explains it.',
+      ],
+      to: '/reports/daily-inventory?date=2026-12-26#cup-gaps',
+      action: 'Open 26\u00a0Dec',
+    });
+    expect(
+      cupsItem({ days: [cupsOn('25', { explained: [explained('Cup', -1)] })] }),
+    ).toMatchObject({
+      lines: [],
+      to: '/reports/daily-inventory?date=2026-12-25#cup-gaps',
+    });
+  });
+
+  it('also says how large a gap was that is only partly explained', () => {
+    const atCount = { gapQty: -3, isEarlierCount: false };
+    expect(
+      cupsItem({
+        days: [
+          cupsOn('26', {
+            items: [
+              gap('Cup', -1, { atCount }),
+              gap('Lid', null, {
+                state: 'NOT_COUNTED',
+                atCount: { ...atCount, isEarlierCount: true },
+              }),
+            ],
+          }),
+        ],
+      })?.lines,
+    ).toEqual([
+      'Cup: 1 short on 26\u00a0Dec, 3 short at the count',
+      'Lid: not counted on 26\u00a0Dec, 3 short at an earlier count',
+    ]);
   });
 
   it('says when cups were not counted, or cannot be compared', () => {

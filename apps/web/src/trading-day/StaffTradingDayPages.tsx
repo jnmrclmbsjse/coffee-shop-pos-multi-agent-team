@@ -822,6 +822,58 @@ function PackagingSummary({
   );
 }
 
+/** Which count of cups and lids the closing of a reopened day uses. */
+function ReopenedDayCount({
+  summary: { countAgain, closingCountCutOffAt, isCountedAgain },
+}: {
+  summary: TradingDayClosingSummaryWithReopening;
+}) {
+  // An older server does not send the time.
+  const time = closingCountCutOffAt
+    ? formatDateTime(closingCountCutOffAt)
+    : null;
+  const label = 'Closing count of a reopened day';
+  if (countAgain === null) {
+    return isCountedAgain && time ? (
+      <aside className="pos-note" aria-label={label}>
+        <strong>Cups and lids were counted again at {time}.</strong>{' '}
+        <span>
+          Close the day now. If somebody enters a sale, a delivery or wastage
+          after this count, the numbers below can be wrong. Then close the day,
+          ask the owner to open it again, and count again.
+        </span>
+      </aside>
+    ) : null;
+  }
+  const canCountAgain = countAgain?.laterBusinessDate === null;
+  const link = <Link to="/pos/closing">Check the closing count.</Link>;
+  if (countAgain?.correctedSince) {
+    return (
+      <aside className="pos-note is-warning" aria-label={label}>
+        <strong>The closing count was corrected.</strong>{' '}
+        <span>
+          {canCountAgain &&
+            `Count again only if somebody entered a sale, a delivery or wastage since ${time}. `}
+          {link}
+        </span>
+      </aside>
+    );
+  }
+  return (
+    <aside className="pos-note is-warning" aria-label={label}>
+      <strong>Check the closing count of cups and lids.</strong>{' '}
+      <span>
+        {time ? `The count from ${time}` : 'The saved count'} is used again
+        unless you {canCountAgain && 'count again or '}correct it.{' '}
+        {canCountAgain &&
+          'Count again if somebody entered a sale, a delivery or wastage since: enter what is there now. '}
+        Correct it only if a number in it is wrong: enter what was there at{' '}
+        {time ?? 'the time of that count'}. {link}
+      </span>
+    </aside>
+  );
+}
+
 function LatestClosingPanel({
   closing,
   sizes,
@@ -1541,29 +1593,9 @@ export function CloseBusinessDayPage() {
             </aside>
           )}
 
-          {/* Null: the closing was counted again. An older server says nothing. */}
-          {summary.reopeningId &&
-            summary.hasClosingStockCount &&
-            summary.countAgain !== null && (
-              <aside
-                className="pos-note is-warning"
-                aria-label="Closing count of a reopened day"
-              >
-                <strong>Check the closing count of cups and lids.</strong>{' '}
-                <span>
-                  {summary.countAgain?.laterBusinessDate === null
-                    ? 'The count from the first closing is used again unless you count again or correct it. Count again if something was sold, delivered or thrown away since. '
-                    : 'The count from the first closing is used again unless you correct it. '}
-                  Correct it only if that count was wrong. Enter what was there at{' '}
-                  {/* An older server does not send the time. */}
-                  {summary.closingCountCutOffAt
-                    ? formatDateTime(summary.closingCountCutOffAt)
-                    : 'the time of that count'}
-                  , not what is left after later sales.{' '}
-                  <Link to="/pos/closing">Check the closing count.</Link>
-                </span>
-              </aside>
-            )}
+          {summary.reopeningId && summary.hasClosingStockCount && (
+            <ReopenedDayCount summary={summary} />
+          )}
 
           <div className="staff-close-layout">
             <PackagingSummary

@@ -62,15 +62,21 @@ function Alert({
   retry: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const { lines, to, action } = item;
+  const { to, action } = item;
+  const lines = [
+    ...item.lines.map((words) => ({ words, className: undefined })),
+    ...(item.quietLines ?? []).map((words) => ({ words, className: 'attention-quiet' })),
+  ];
   const folded = lines.length - MAX_OPEN_LINES;
   const toggle = open ? 'Show less' : `Show ${folded} more`;
   return (
     <>
       <div className="attention-words">
         {/* Two cups can have the same words, so the words are no key. */}
-        {(open ? lines : lines.slice(0, MAX_OPEN_LINES)).map((line, index) => (
-          <p key={index}>{line}</p>
+        {(open ? lines : lines.slice(0, MAX_OPEN_LINES)).map(({ words, className }, index) => (
+          <p key={index} className={className}>
+            {words}
+          </p>
         ))}
         {oldSince !== null && (
           <p className="attention-old">

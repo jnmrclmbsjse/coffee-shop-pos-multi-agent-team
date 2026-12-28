@@ -34,7 +34,9 @@ export function isOtherDayOpen(error: unknown): error is InventoryApiError {
 export function isNewCountRefused(error: unknown): error is InventoryApiError {
   return (
     error instanceof InventoryApiError &&
-    ['NEWER_COUNT_SAVED', 'LATER_DAY_OPENED'].includes(error.reason ?? '')
+    ['NEWER_COUNT_SAVED', 'LATER_DAY_OPENED', 'DAY_OPENED_AGAIN'].includes(
+      error.reason ?? '',
+    )
   );
 }
 

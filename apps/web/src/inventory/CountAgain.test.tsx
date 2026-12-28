@@ -154,6 +154,8 @@ describe('counting again on a reopened day', () => {
   };
   type User = ReturnType<typeof userEvent.setup>;
 
+  const COUNT_LAST =
+    'Enter all sales, deliveries and wastage first. Count last, then close the day.';
   const offer = () =>
     screen.findByRole('region', { name: 'This day was opened again' });
   const tap = async (user: User, name: string) =>
@@ -175,11 +177,12 @@ describe('counting again on a reopened day', () => {
     open();
     const note = await offer();
     expect(note).toHaveTextContent(
-      'Was something sold, delivered or thrown away since? Then count again: enter what is there now. This count stays as it is.',
+      'This day was opened again after this count. Did somebody enter a sale, a delivery or wastage since, also a forgotten one? Then count again: enter what is there now. This count stays as it is.',
     );
     expect(note).toHaveTextContent(
-      /Is there a mistake in this count\? Then correct it: enter what was there at .*8:00 PM/,
+      /Is a number in this count wrong\? Then correct it: enter what was there at .*8:00 PM\. If both are true, count again\./,
     );
+    expect(note).toHaveTextContent(COUNT_LAST);
     expect(
       within(note)
         .getAllByRole('button')
@@ -196,6 +199,7 @@ describe('counting again on a reopened day', () => {
     expect(
       screen.getByText(/This is a new count. Count everything that is there now/),
     ).toBeInTheDocument();
+    expect(screen.getByText(COUNT_LAST)).toBeInTheDocument();
     expect(screen.queryByText(/This corrects the latest/)).not.toBeInTheDocument();
     expect(screen.getByLabelText(/^Quantity for Cup/)).toHaveValue(null);
     expect(screen.getByLabelText(/^Quantity for Napkins/)).toHaveValue(null);
@@ -221,12 +225,42 @@ describe('counting again on a reopened day', () => {
   it('still corrects the first count for its own time', async () => {
     const user = open();
     await tap(user, 'Correct this count');
-    expect(screen.getByText(/This corrects the latest closing count/)).toBeInTheDocument();
+    expect(screen.getByText(/This corrects the latest closing count/)).toHaveTextContent(
+      /Enter what was there at .*8:00 PM, not what is there now\./,
+    );
     await user.type(screen.getByLabelText(/^Quantity for Cup/), '39');
     await submit(user);
     await screen.findByText('Count submitted');
     expect(posts[0]).toMatchObject({ correctsStockCountId: 'first-id' });
     expect(posts[0]).not.toHaveProperty('reopeningId');
+  });
+
+  it('goes back to the saved count, and asks first when numbers were typed', async () => {
+    const user = open();
+    await tap(user, 'Count again');
+    await tap(user, 'Back to the saved count');
+    await offer();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+
+    await tap(user, 'Count again');
+    await user.type(screen.getByLabelText(/^Quantity for Cup/), '37');
+    await tap(user, 'Back to the saved count');
+    const dialog = screen.getByRole('alertdialog', {
+      name: 'Delete the unfinished count?',
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Keep it' }));
+    expect(screen.getByLabelText(/^Quantity for Cup/)).toHaveValue(37);
+    await tap(user, 'Back to the saved count');
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Delete unfinished count',
+      }),
+    );
+    await offer();
+    expect(posts).toHaveLength(0);
+
+    await tap(user, 'Count again');
+    expect(screen.getByLabelText(/^Quantity for Cup/)).toHaveValue(null);
   });
 
   it('leaves only the correction once a later day was opened, and says why', async () => {
@@ -280,9 +314,16 @@ describe('counting again on a reopened day', () => {
       expect(screen.getByText(/its values replace the saved ones/)).toHaveTextContent(
         /Use it only if it is right for what was there at .*8:50 PM/,
       );
+      expect(
+        screen.getByText(
+          'Use unfinished count opens your numbers first. Nothing is saved until you submit.',
+        ),
+      ).toBeInTheDocument();
 
       await tap(user, 'Use unfinished count');
       expect(screen.getByText(/This corrects the latest closing count/)).toBeInTheDocument();
+      // 98 is of the count that is corrected. 97 was for the refused one.
+      expect(screen.getByText(/96 counted · 98 expected/)).toBeInTheDocument();
       await submit(user);
       await screen.findByText('Count submitted');
       const [first, again] = posts;
@@ -345,8 +386,106 @@ describe('counting again on a reopened day', () => {
       laterBusinessDate: '2026-12-28',
     });
     await submit(user);
-    expect(await screen.findByRole('alert')).toHaveTextContent(why);
-    expect(screen.queryByRole('button', { name: 'Count again' })).toBeNull();
+    const expectAdvice = async () => {
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /^28 Dec 2026 was already opened, so what is there now is not the stock of 27 Dec 2026\. This count was not saved\.$/,
+      );
+      expect(screen.getByText(/You counted later/)).toHaveTextContent(
+        /your numbers are probably not right for .*8:00 PM\. Delete the unfinished count\. Use it only if you know that it shows what was there at .*8:00 PM/,
+      );
+      // The safe way out comes first.
+      expect(
+        screen
+          .getAllByRole('button', { name: /unfinished count$/ })
+          .map(({ textContent }) => textContent),
+      ).toEqual(['Delete unfinished count', 'Use unfinished count']);
+      expect(screen.queryByRole('button', { name: 'Count again' })).toBeNull();
+    };
+    await expectAdvice();
+    cleanup();
+    open();
+    await expectAdvice();
+  });
+
+  describe('when the day was closed and opened again during the count', () => {
+    const NEXT_ID = '5b7e2f4a-5f4f-4f1a-9f2b-2f9f7f3f1a12';
+    const openedAgain = () =>
+      sheet(undefined, { reopeningId: NEXT_ID, laterBusinessDate: null });
+
+    it('asks before the numbers go on as the new count', async () => {
+      answers = [
+        refuse(
+          'DAY_OPENED_AGAIN',
+          'The day was closed and opened again. This count was not saved.',
+        ),
+        () => json(201, newer),
+      ];
+      const user = open();
+      await tap(user, 'Count again');
+      await countCups(user, '37');
+      shown = openedAgain();
+      await submit(user);
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /^This count was not saved\.$/,
+      );
+      expect(screen.getByText(/was closed and opened again since/)).toHaveTextContent(
+        'The day was closed and opened again since. Count the items again if something was sold, delivered or thrown away since.',
+      );
+      const askedBefore = asked.length;
+      await tap(user, 'Use unfinished count');
+      expect(screen.getByText(/This is a new count/)).toBeInTheDocument();
+      await vi.waitFor(() => expect(asked).toHaveLength(askedBefore + 1));
+      expect(asked.at(-1)).toMatchObject({ reopeningId: NEXT_ID });
+      await submit(user);
+      await screen.findByText('Count submitted');
+      expect(posts[1]).toMatchObject({
+        reopeningId: NEXT_ID,
+        correctsStockCountId: null,
+        lines: [{ inventoryItemId: CUP_ID, quantity: 37 }],
+      });
+      expect(posts[1]!.clientGeneratedId).not.toBe(posts[0]!.clientGeneratedId);
+    });
+
+    it('asks the same when the page is opened later, also for the same numbers', async () => {
+      const user = open();
+      await tap(user, 'Count again');
+      await countCups(user, '38');
+      shown = openedAgain();
+      cleanup();
+      open();
+      expect(
+        await screen.findByText(/was closed and opened again since/),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Use unfinished count' }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('keeps the numbers when the next day opens at the same moment', async () => {
+    answers = [
+      refuse('LATER_DAY_OPENED', '28 Dec 2026 was already opened.'),
+      () => json(201, newer),
+    ];
+    const user = open();
+    await tap(user, 'Count again');
+    await countCups(user, '37');
+    shown = {
+      ...sheet(null, null),
+      businessDay: { ...sheet().businessDay, businessDate: '2026-12-28' },
+    };
+    await submit(user);
+    expect(
+      await screen.findByText(
+        'This was not saved. The open day is now 28 Dec 2026.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Storage for Cup/)).toHaveValue(60);
+    await tap(user, '1. Counter');
+    expect(screen.getByLabelText(/^Quantity for Cup/)).toHaveValue(37);
+    expect(posts).toHaveLength(1);
   });
 
   it('sends the same new count again after a lost answer, also after a reload', async () => {

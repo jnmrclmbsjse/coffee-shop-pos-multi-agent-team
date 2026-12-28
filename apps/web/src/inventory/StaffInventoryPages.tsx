@@ -58,6 +58,7 @@ import {
 import {
   clearCountDraft,
   decideCountDraft,
+  isFromEarlierReopening,
   isStoredByPack,
   lastStorageQuartersOf,
   keepRightStorage,
@@ -454,6 +455,9 @@ function ReadOnlyCount({
   );
 }
 
+const COUNT_LAST =
+  'Enter all sales, deliveries and wastage first. Count last, then close the day.';
+
 /** The day was opened again after its closing count. */
 function CountAgainOrCorrect({
   laterBusinessDate,
@@ -474,14 +478,15 @@ function CountAgainOrCorrect({
       {laterBusinessDate === null ? (
         <>
           <p>
-            This day was opened again after this count. Was something sold,
-            delivered or thrown away since? Then count again: enter what is
-            there now. This count stays as it is.
+            This day was opened again after this count. Did somebody enter a
+            sale, a delivery or wastage since, also a forgotten one? Then count
+            again: enter what is there now. This count stays as it is.
           </p>
           <p>
-            Is there a mistake in this count? Then correct it: enter what was
-            there at {countTime}.
+            Is a number in this count wrong? Then correct it: enter what was
+            there at {countTime}. If both are true, count again.
           </p>
+          <p>{COUNT_LAST}</p>
         </>
       ) : (
         <p>
@@ -934,16 +939,17 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     changedAt: new Date().toISOString(),
   });
 
+  const hasEntries = () =>
+    saveId.pending() !== null ||
+    notes.trim() !== '' ||
+    cups.hasAnswers ||
+    [values, storage].some((entries) =>
+      Object.values(entries).some((value) => value !== ''),
+    );
+
   function storeDraft() {
     if (!isEditing || sheet.businessDay.businessDate === null) return;
-    const hasEntries =
-      saveId.pending() !== null ||
-      notes.trim() !== '' ||
-      cups.hasAnswers ||
-      [values, storage].some((entries) =>
-        Object.values(entries).some((value) => value !== ''),
-      );
-    if (!hasEntries) {
+    if (!hasEntries()) {
       clearCountDraft(phase);
       setTypedFor(null);
       return;
@@ -973,12 +979,15 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     cups.checks,
   ]);
 
-  function continueWaitingDraft(draft: StoredCountDraft) {
-    // It now corrects the saved count, so it is a new save.
+  function continueWaitingDraft(draft: StoredCountDraft, current: CountSheet) {
+    // It now corrects the saved count, or it is the new count after another
+    // reopening. So it is a new save.
     applyDraft(
       {
         ...draft,
-        reopeningId: null,
+        reopeningId: isFromEarlierReopening(current, draft.reopeningId)
+          ? current.countAgain!.reopeningId
+          : null,
         // Shown for the time of another count.
         cups: { ...draft.cups, expected: {} },
         saveId: null,
@@ -1085,6 +1094,12 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       return;
     }
     const decision = decideCountDraft(toDraft(countedDate), current);
+    const isOtherDay =
+      decision.action === 'remove' && decision.expiredDate !== null;
+    if (isOtherDay) {
+      showOtherDay(current, countedDate);
+      return;
+    }
     if (decision.action === 'ask') {
       writeCountDraft(phase, decision.draft);
       clearForm(staff);
@@ -1124,6 +1139,10 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       });
       return;
     }
+    showOtherDay(current, countedDate);
+  }
+
+  function showOtherDay(current: CountSheet, countedDate: string | null) {
     showSheet(current, countedDate);
     setFieldErrors({
       lines: current.businessDay.isOpen
@@ -1375,12 +1394,30 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     returnFocusRef.current = null;
     setConfirmingDelete(true);
   };
+  const goBackToSavedCount = () => {
+    setRecordingAnother(false);
+    resetDraft();
+    screenRef.current?.focus();
+  };
   const startAgainButton = (
     <div className="staff-count-draft-actions">
       <Button disabled={isSubmitting} onClick={askToDelete}>
         {startsAgain ? 'Start again' : 'Delete unfinished count'}
       </Button>
     </div>
+  );
+  const laterDay = sheet.countAgain?.laterBusinessDate ?? null;
+  const isWaitingNewCount = (waitingDraft?.reopeningId ?? null) !== null;
+  const isForClosedReopening =
+    waitingDraft !== null &&
+    isFromEarlierReopening(sheet, waitingDraft.reopeningId);
+  const useWaitingDraft = (
+    <Button onClick={() => continueWaitingDraft(waitingDraft!, sheet)}>
+      Use unfinished count
+    </Button>
+  );
+  const deleteWaitingDraft = (
+    <Button onClick={askToDelete}>Delete unfinished count</Button>
   );
   const answerError = (answerStep: CountStep, itemId: string) => {
     const wrong = fieldErrors.answer;
@@ -1443,10 +1480,27 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
           <>
             {waitingDraft && (
               <div className="staff-inventory-message staff-count-draft">
-                {refusal && (
+                {isWaitingNewCount && laterDay !== null ? (
+                  // Also after a reload, when the refusal is gone.
                   <p role="alert">
-                    <strong>{refusal}</strong>
+                    <strong>
+                      {formatDate(laterDay)} was already opened, so what is
+                      there now is not the stock of{' '}
+                      {formatDate(waitingDraft.businessDate)}.
+                      {waitingDraft.saveId === null &&
+                        ' This count was not saved.'}
+                    </strong>
                   </p>
+                ) : (
+                  refusal && (
+                    <p role="alert">
+                      <strong>
+                        {isForClosedReopening
+                          ? 'This count was not saved.'
+                          : refusal}
+                      </strong>
+                    </p>
+                  )
                 )}
                 <p>
                   {submitted.submittedByNameSnapshot} saved the {countName}{' '}
@@ -1460,19 +1514,45 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                     could not confirm it. It may already be saved.
                   </p>
                 )}
+                {isForClosedReopening ? (
+                  <p>
+                    The day was closed and opened again since. Count the items
+                    again if something was sold, delivered or thrown away since.
+                    If you use the unfinished count, it is a new count. The
+                    saved count stays as it is.
+                  </p>
+                ) : isWaitingNewCount && laterDay !== null ? (
+                  <p>
+                    You counted later, so your numbers are probably not right
+                    for {formatDateTime(submitted.cutOffAt)}. Delete the
+                    unfinished count. Use it only if you know that it shows what
+                    was there at {formatDateTime(submitted.cutOffAt)}: its
+                    values then replace the saved ones.
+                  </p>
+                ) : (
+                  <p>
+                    If you use the unfinished count, its values replace the
+                    saved ones.
+                    {isWaitingNewCount &&
+                      ` Use it only if it is right for what was there at ${formatDateTime(submitted.cutOffAt)}.`}
+                  </p>
+                )}
                 <p>
-                  If you use the unfinished count, its values replace the saved
-                  ones.
-                  {waitingDraft.reopeningId !== null &&
-                    ` Use it only if it is right for what was there at ${formatDateTime(submitted.cutOffAt)}.`}
+                  Use unfinished count opens your numbers first. Nothing is
+                  saved until you submit.
                 </p>
                 <div className="staff-count-draft-actions">
-                  <Button onClick={() => continueWaitingDraft(waitingDraft)}>
-                    Use unfinished count
-                  </Button>
-                  <Button onClick={askToDelete}>
-                    Delete unfinished count
-                  </Button>
+                  {isWaitingNewCount && laterDay !== null ? (
+                    <>
+                      {deleteWaitingDraft}
+                      {useWaitingDraft}
+                    </>
+                  ) : (
+                    <>
+                      {useWaitingDraft}
+                      {deleteWaitingDraft}
+                    </>
+                  )}
                 </div>
               </div>
             )}
@@ -1525,10 +1605,24 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
               </p>
             )}
             {againAfter !== null && (
-              <p className="staff-inventory-message">
-                This is a new count. Count everything that is there now, at the
-                counter and in storage. The earlier closing count stays as it is.
-              </p>
+              <div className="staff-inventory-message staff-count-draft">
+                <p>
+                  This is a new count. Count everything that is there now, at
+                  the counter and in storage. The earlier closing count stays as
+                  it is.
+                </p>
+                <p>{COUNT_LAST}</p>
+                {resumedAt === null && (
+                  <div className="staff-count-draft-actions">
+                    <Button
+                      disabled={isSubmitting}
+                      onClick={hasEntries() ? askToDelete : goBackToSavedCount}
+                    >
+                      Back to the saved count
+                    </Button>
+                  </div>
+                )}
+              </div>
             )}
             {corrected && (
               <p className="staff-inventory-message">
@@ -1537,8 +1631,8 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                 saved count.{' '}
                 <span>
                   Enter what was there at{' '}
-                  {countTime ?? 'the time of that count'}: sales after that
-                  time are not part of this count.
+                  {countTime ?? 'the time of that count'}, not what is there
+                  now.
                 </span>
               </p>
             )}

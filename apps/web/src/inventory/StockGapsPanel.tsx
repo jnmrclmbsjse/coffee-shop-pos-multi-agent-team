@@ -1,5 +1,6 @@
 import { useEffect, useState, type Ref } from 'react';
 import type {
+  LaterStockChange,
   StockGapCount,
   StockGapRow,
   StockGapSeen,
@@ -24,16 +25,33 @@ const items = (count: number, one: string, more: string) =>
 const wasChanged = ({ firstQty, countedQty }: StockGapRow) =>
   firstQty !== null && firstQty !== countedQty;
 
+const hadEarlierGap = ({ earlierCountGapQty }: StockGapRow) =>
+  (earlierCountGapQty ?? null) !== null;
+
+const LATER_CHANGE_WORDS: Record<LaterStockChange, string> = {
+  SALE_ENTERED: 'With a sale that was entered later',
+  SALE_VOIDED: 'With a sale that was voided later',
+  DELIVERY: 'With a delivery that was entered or changed later',
+  WASTAGE: 'With wastage that was entered or changed later',
+};
+
 const needsALook = (row: StockGapRow) =>
   row.state !== 'COUNTED' ||
   (row.gapQty !== null && row.gapQty !== 0) ||
   row.laterExpectedQty !== null ||
+  hadEarlierGap(row) ||
   wasChanged(row);
 
 /** What the owner should see first comes first. */
 function rank(row: StockGapRow): number {
   if (row.gapQty !== null && row.gapQty !== 0) return 0;
-  if (wasChanged(row) || row.laterExpectedQty !== null) return 1;
+  if (
+    wasChanged(row) ||
+    row.laterExpectedQty !== null ||
+    hadEarlierGap(row)
+  ) {
+    return 1;
+  }
   return row.state === 'HALF_COUNTED' ? 2 : 3;
 }
 
@@ -155,6 +173,7 @@ function GapsOfCount({ count }: { count: StockGapCount }) {
         {count.phase === 'open' ? 'Opening' : 'Closing'} count by{' '}
         {count.submittedByNameSnapshot}
       </h3>
+      {count.isCountAgain && <p>Counted again after the day was reopened.</p>}
       {rows.length > 0 && (
         // On a phone the rows are stacked, which would hide the table from
         // screen readers without these roles.
@@ -231,8 +250,16 @@ function GapRow({ row }: { row: StockGapRow }) {
         )}
         {row.laterExpectedQty !== null && (
           <span className="stock-gaps-note">
-            With later changes to sales or stock, expected is now{' '}
-            {countWords(row.laterExpectedQty)}.
+            {row.laterChange
+              ? LATER_CHANGE_WORDS[row.laterChange]
+              : 'With later changes to sales or stock'}
+            , expected is now {countWords(row.laterExpectedQty)}.
+          </span>
+        )}
+        {row.earlierCountGapQty != null && (
+          <span className="stock-gaps-note">
+            An earlier count of this day:{' '}
+            {gapWords(row.earlierCountGapQty, row.unit)}.
           </span>
         )}
       </th>

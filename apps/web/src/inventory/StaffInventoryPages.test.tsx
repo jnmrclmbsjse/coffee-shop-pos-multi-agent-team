@@ -1180,7 +1180,7 @@ describe('staff inventory screens', () => {
 
       expect(
         screen.getByText(
-          'Enter what was there at the time of that count: sales after that time are not part of this count.',
+          'Enter what was there at the time of that count, not what is there now.',
         ),
       ).toBeInTheDocument();
       await user.click(step('2. Storage'));
