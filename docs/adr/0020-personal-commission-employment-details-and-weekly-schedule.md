@@ -293,6 +293,15 @@ shifts leaves those in the record, because an older open page does not know them
 A week that was never saved still drops them: it is only a repeat of an earlier
 week, so nothing says that they worked.
 
+**Two people edit the same week** (added 2026-12-28). `GET` returns `version`,
+which is the `updatedAt` of the saved week, or null when the week is not saved.
+A `PUT` sends back the version it was made on. When the week was saved in the
+meantime, the answer is 409 `SCHEDULE_WEEK_CHANGED`, nothing is written, and the
+page keeps the changes and offers to load the newest week. A `PUT` with exactly
+what the record already holds succeeds, because a page repeats a save when the
+answer got lost. A `PUT` without a version still replaces the week, so a page
+from the previous release keeps working.
+
 **Messenger text is a pure function** in `packages/shared/src/schedule.ts`
 (`formatScheduleDayMessage`), so the web renders and copies it and a unit test
 pins the format:

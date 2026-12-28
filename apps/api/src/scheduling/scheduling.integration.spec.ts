@@ -211,4 +211,83 @@ describeWithDatabase('Saving the schedule of a week', () => {
       expect(await shown(NEXT_WEEK)).toEqual(['10 Anna', '14 Anna']);
     });
   });
+
+  describe('when two people change the same week', () => {
+    const changed = {
+      status: 409,
+      response: {
+        reason: 'SCHEDULE_WEEK_CHANGED',
+        message:
+          'Someone saved this week after you opened it. Load the newest week, then make your changes again.',
+      },
+    };
+    const saveOn = (
+      version: string | null | undefined,
+      days: Record<string, Shift[]>,
+    ) => service.saveWeek(WEEK, { ...week(days), version }, adminId);
+
+    it('refuses the second save and keeps the first', async () => {
+      await save({ [THURSDAY]: [[anna, 420, 900]] });
+      const opened = await service.getWeek(WEEK);
+      jest.setSystemTime(NOW.getTime() + 60_000);
+
+      await saveOn(opened.version, { [THURSDAY]: [[anna, 480, 960]] });
+      await expect(
+        saveOn(opened.version, { [THURSDAY]: [[ben, 600, 900]] }),
+      ).rejects.toMatchObject(changed);
+
+      expect(await stored()).toEqual(['7 Anna 480-960']);
+    });
+
+    it('refuses the second first save of a week', async () => {
+      expect((await service.getWeek(WEEK)).version).toBeNull();
+      await saveOn(null, { [THURSDAY]: [[anna, 480, 960]] });
+      await expect(
+        saveOn(null, { [THURSDAY]: [[ben, 600, 900]] }),
+      ).rejects.toMatchObject(changed);
+      expect(await stored()).toEqual(['7 Anna 480-960']);
+    });
+
+    it.each([
+      ['a saved week', true],
+      ['a week that is not saved yet', false],
+    ])('lets one of two saves at the same moment win: %s', async (_, saved) => {
+      if (saved) await save({ [THURSDAY]: [[anna, 420, 900]] });
+      const { version } = await service.getWeek(WEEK);
+      jest.setSystemTime(NOW.getTime() + 60_000);
+
+      const results = await Promise.allSettled([
+        saveOn(version, { [THURSDAY]: [[anna, 480, 960]] }),
+        saveOn(version, { [THURSDAY]: [[ben, 600, 900]] }),
+      ]);
+
+      const refused = results.filter((result) => result.status === 'rejected');
+      expect(refused).toHaveLength(1);
+      expect(refused[0]).toMatchObject({ reason: changed });
+      expect(await stored()).toHaveLength(1);
+    });
+
+    it('saves again on the version that the last save gave', async () => {
+      const first = await saveOn(null, { [THURSDAY]: [[anna, 480, 960]] });
+      jest.setSystemTime(NOW.getTime() + 60_000);
+      const second = await saveOn(first.version, {
+        [THURSDAY]: [[anna, 540, 960]],
+      });
+      expect(second.version).not.toBe(first.version);
+      expect(await stored()).toEqual(['7 Anna 540-960']);
+    });
+
+    it('accepts the same save again, because its answer can get lost', async () => {
+      const days: Record<string, Shift[]> = { [THURSDAY]: [[anna, 480, 960]] };
+      const first = await saveOn(null, days);
+      jest.setSystemTime(NOW.getTime() + 60_000);
+      expect((await saveOn(null, days)).version).toBe(first.version);
+    });
+
+    it('still replaces the week for a page that sends no version', async () => {
+      await saveOn(null, { [THURSDAY]: [[anna, 480, 960]] });
+      await saveOn(undefined, { [THURSDAY]: [[ben, 600, 900]] });
+      expect(await stored()).toEqual(['7 Ben 600-900']);
+    });
+  });
 });

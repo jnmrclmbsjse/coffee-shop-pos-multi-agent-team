@@ -407,10 +407,17 @@ export interface ScheduleWeekView {
   source: 'SAVED' | 'COPIED' | 'EMPTY';
   copiedFromWeekStartDate: string | null;
   editable: boolean;
+  /** Which save of this week it is. Null while the week is not saved. */
+  version?: string | null;
   days: ScheduleDayView[];
 }
 
 export interface SaveScheduleWeekInput {
+  /**
+   * The version the changes were made on. Another save since then refuses this
+   * one. Left out by an older page, which still replaces the week.
+   */
+  version?: string | null;
   days: Array<{
     date: string;
     eventNote: string | null;

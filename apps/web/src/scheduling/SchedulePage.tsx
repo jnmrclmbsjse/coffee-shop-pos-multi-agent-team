@@ -27,6 +27,8 @@ import './schedule.css';
 const WEEK_COPY_KEY = 'week';
 const LEAVE_WARNING =
   'Leave this week without saving? Your changes will be lost.';
+const LOAD_NEWEST_WARNING =
+  'Load the newest week? Your changes on this page will be lost.';
 
 function addDays(value: string, amount: number) {
   const date = new Date(`${value}T00:00:00Z`);
@@ -102,6 +104,8 @@ export function SchedulePage() {
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  // With `error`: saving again cannot help until the week is loaded again.
+  const [changedElsewhere, setChangedElsewhere] = useState(false);
   const [notice, setNotice] = useState('');
   const [dirty, setDirty] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
@@ -233,8 +237,10 @@ export function SchedulePage() {
     const load = loads.current;
     setSaving(true);
     setError('');
+    setChangedElsewhere(false);
     try {
       const saved = await saveScheduleWeek(week.weekStartDate, {
+        version: week.version,
         days: week.days.map((day) => ({
           date: day.date,
           eventNote: day.eventNote,
@@ -248,7 +254,14 @@ export function SchedulePage() {
         })),
       });
       // A newer edit, or another week, is on screen by now: leave it there.
-      if (latestWeek.current !== week) return null;
+      if (latestWeek.current !== week) {
+        // The newer edit now builds on the week that was just saved.
+        if (loads.current === load)
+          setWeek(
+            (current) => current && { ...current, version: saved.version },
+          );
+        return null;
+      }
       setWeek(saved);
       setDirty(false);
       setNotice('Schedule saved.');
@@ -256,6 +269,11 @@ export function SchedulePage() {
     } catch (caught) {
       // Once a week has been left, its edits are gone and "Save week" saves
       // whatever is open now.
+      setChangedElsewhere(
+        loads.current === load &&
+          caught instanceof ScheduleApiError &&
+          caught.reason === 'SCHEDULE_WEEK_CHANGED',
+      );
       setError(
         loads.current === load
           ? `Your changes are still here. ${saveFailure(caught)}`
@@ -265,6 +283,12 @@ export function SchedulePage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  function loadNewest() {
+    if (!window.confirm(LOAD_NEWEST_WARNING)) return;
+    setAskToSaveFor('');
+    setAttempt((current) => current + 1);
   }
 
   function copy(key: string) {
@@ -303,6 +327,9 @@ export function SchedulePage() {
   }
 
   const editable = week?.editable ?? false;
+  const loadNewestButton = changedElsewhere && (
+    <Button onClick={loadNewest}>Load newest week</Button>
+  );
   const picked = week?.days[pickedIndex] ?? week?.days[0];
   const dayProps = (day: ScheduleDayView) => ({
     className: `schedule-day${day === picked ? ' is-picked' : ''}`,
@@ -435,6 +462,7 @@ export function SchedulePage() {
       {error && !askToSaveFor && (
         <Notice tone="danger" title="Schedule not saved">
           <p>{error}</p>
+          {loadNewestButton}
         </Notice>
       )}
       {week?.source === 'COPIED' && (
@@ -605,9 +633,12 @@ export function SchedulePage() {
           }
         >
           {error && (
-            <p className="ui-field-error" role="alert">
-              Not saved or copied. {error}
-            </p>
+            <>
+              <p className="ui-field-error" role="alert">
+                Not saved or copied. {error}
+              </p>
+              {loadNewestButton}
+            </>
           )}
         </Dialog>
       )}

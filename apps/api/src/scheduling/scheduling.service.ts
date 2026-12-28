@@ -111,6 +111,7 @@ export class SchedulingService {
       source,
       copiedFromWeekStartDate,
       editable,
+      version: source === 'SAVED' ? this.version(week) : null,
       days,
     };
   }
@@ -235,10 +236,27 @@ export class SchedulingService {
     }
     try {
       await this.prisma.$transaction(async (tx) => {
+        // Another save of this week waits here, so it compares with this one.
+        await tx.$queryRaw`
+          SELECT id FROM schedule_weeks
+          WHERE location_id IS NULL AND week_start_date = ${weekStart}::date
+          FOR UPDATE
+        `;
         let week = await tx.scheduleWeek.findFirst({
           where: { locationId: null, weekStartDate: this.date(weekStart) },
-          select: { id: true },
+          select: { id: true, updatedAt: true },
         });
+        const kept = week
+          ? await this.unsentPastShifts(tx, week.id, input, today)
+          : [];
+        if (
+          input.version !== undefined &&
+          input.version !== this.version(week)
+        ) {
+          // The page also repeats a save when its answer got lost on the way.
+          if (week && (await this.holds(tx, week.id, input, kept))) return;
+          throw this.weekChanged();
+        }
         if (!week)
           week = await tx.scheduleWeek.create({
             data: {
@@ -246,34 +264,15 @@ export class SchedulingService {
               locationId: null,
               updatedByUserId: userId,
             },
-            select: { id: true },
+            select: { id: true, updatedAt: true },
           });
         else
           await tx.scheduleWeek.update({
             where: { id: week.id },
             data: { updatedByUserId: userId },
           });
-        // The page may be older than the moment someone became inactive, and then
-        // it does not send the shifts they worked. Those stay as they are.
-        const sent = new Set(
-          input.days.flatMap((day) =>
-            day.shifts.map((shift) => `${day.date} ${shift.staffMemberId}`),
-          ),
-        );
-        const worked = await tx.scheduleShift.findMany({
-          where: {
-            weekId: week.id,
-            shiftDate: { lt: this.date(today) },
-            staffMember: { isActive: false },
-          },
-          select: { id: true, shiftDate: true, staffMemberId: true },
-        });
-        const kept = worked.filter(
-          (shift) =>
-            !sent.has(`${this.iso(shift.shiftDate)} ${shift.staffMemberId}`),
-        );
         await tx.scheduleShift.deleteMany({
-          where: { weekId: week.id, id: { notIn: kept.map(({ id }) => id) } },
+          where: { weekId: week.id, id: { notIn: kept } },
         });
         await tx.scheduleDayNote.deleteMany({ where: { weekId: week.id } });
         const shifts = input.days.flatMap((day) =>
@@ -301,6 +300,7 @@ export class SchedulingService {
       ) {
         // Shifts are checked for duplicates above, so a unique violation here is
         // another administrator saving the same week at the same moment.
+        if (input.version !== undefined) throw this.weekChanged();
         throw new ConflictException({
           reason: 'SCHEDULE_WEEK_CONFLICT',
           message:
@@ -310,6 +310,87 @@ export class SchedulingService {
       throw error;
     }
     return this.getWeek(weekStart);
+  }
+  private version(week: { updatedAt: Date } | null) {
+    return week?.updatedAt.toISOString() ?? null;
+  }
+  private weekChanged() {
+    return new ConflictException({
+      reason: 'SCHEDULE_WEEK_CHANGED',
+      message:
+        'Someone saved this week after you opened it. Load the newest week, then make your changes again.',
+    });
+  }
+  /**
+   * The page may be older than the moment someone became inactive, and then it
+   * does not send the shifts they worked. Those stay as they are.
+   */
+  private async unsentPastShifts(
+    tx: Prisma.TransactionClient,
+    weekId: string,
+    input: SaveScheduleWeekDto,
+    today: string,
+  ): Promise<string[]> {
+    const sent = new Set(
+      input.days.flatMap((day) =>
+        day.shifts.map((shift) => `${day.date} ${shift.staffMemberId}`),
+      ),
+    );
+    const worked = await tx.scheduleShift.findMany({
+      where: {
+        weekId,
+        shiftDate: { lt: this.date(today) },
+        staffMember: { isActive: false },
+      },
+      select: { id: true, shiftDate: true, staffMemberId: true },
+    });
+    return worked
+      .filter(
+        (shift) =>
+          !sent.has(`${this.iso(shift.shiftDate)} ${shift.staffMemberId}`),
+      )
+      .map((shift) => shift.id);
+  }
+  /** Whether the record already says what this save would write. */
+  private async holds(
+    tx: Prisma.TransactionClient,
+    weekId: string,
+    input: SaveScheduleWeekDto,
+    kept: string[],
+  ): Promise<boolean> {
+    const [shifts, notes] = [
+      await tx.scheduleShift.findMany({
+        where: { weekId, id: { notIn: kept } },
+      }),
+      await tx.scheduleDayNote.findMany({ where: { weekId } }),
+    ];
+    const stored = [
+      ...shifts.map((shift) =>
+        JSON.stringify([
+          this.iso(shift.shiftDate),
+          shift.staffMemberId,
+          shift.startMinute,
+          shift.endMinute,
+        ]),
+      ),
+      ...notes.map((note) =>
+        JSON.stringify([this.iso(note.noteDate), note.eventNote]),
+      ),
+    ];
+    const sent = input.days.flatMap((day) => [
+      ...day.shifts.map((shift) =>
+        JSON.stringify([
+          day.date,
+          shift.staffMemberId,
+          shift.startMinute,
+          shift.endMinute,
+        ]),
+      ),
+      ...(day.eventNote?.trim()
+        ? [JSON.stringify([day.date, day.eventNote.trim()])]
+        : []),
+    ]);
+    return stored.sort().join() === sent.sort().join();
   }
   private validateSunday(value: string) {
     try {

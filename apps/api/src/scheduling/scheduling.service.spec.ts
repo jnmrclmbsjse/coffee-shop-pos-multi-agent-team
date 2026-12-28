@@ -43,8 +43,11 @@ describe('SchedulingService', () => {
   const staffId = '9e55c455-879c-4ea8-8365-433e0e2cf4a3';
   function setup(mockGetWeek = true) {
     const tx = {
+      $queryRaw: jest.fn(),
       scheduleWeek: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'week' }),
+        findFirst: jest
+          .fn()
+          .mockResolvedValue({ id: 'week', updatedAt: new Date() }),
         create: jest.fn(),
         update: jest.fn(),
       },
@@ -179,6 +182,7 @@ describe('SchedulingService', () => {
       scheduleWeek: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'week',
+          updatedAt: new Date(),
           weekStartDate: new Date(`${week}T00:00:00Z`),
           shifts: [
             {
@@ -288,6 +292,7 @@ describe('SchedulingService', () => {
       scheduleWeek: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'week',
+          updatedAt: new Date(),
           weekStartDate: new Date(`${week}T00:00:00Z`),
           shifts: [
             {

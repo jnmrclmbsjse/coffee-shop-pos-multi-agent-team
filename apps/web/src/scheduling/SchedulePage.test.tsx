@@ -690,6 +690,9 @@ describe('SchedulePage', () => {
         await screen.findByText(`Your changes are still here. ${reason}`),
       ).toBeVisible();
       expect(screen.getByText('Schedule not saved')).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Load newest week' }),
+      ).not.toBeInTheDocument();
       expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
       expect(
         await cell('Ben, Sun 27 Dec, 2:00 PM to 12:00 AM'),
@@ -700,6 +703,91 @@ describe('SchedulePage', () => {
       expect(screen.queryByText('Schedule not saved')).not.toBeInTheDocument();
     },
   );
+
+  describe('when someone else saved the week meanwhile', () => {
+    const refusal =
+      'Someone saved this week after you opened it. Load the newest week, then make your changes again.';
+    const newest: ScheduleWeekView = {
+      ...fullWeek,
+      version: 'newest',
+      days: [day('2026-12-27', null, [ANNA, 540, 1020])],
+    };
+    const newestShift = 'Anna, Sun 27 Dec, 9:00 AM to 5:00 PM';
+    const confirm = vi.fn();
+
+    beforeEach(() => {
+      vi.stubGlobal('confirm', confirm);
+      api.get
+        .mockResolvedValueOnce({ ...fullWeek, version: 'opened' })
+        .mockResolvedValue(newest);
+      api.save.mockRejectedValue(
+        new ScheduleApiError(409, refusal, 'SCHEDULE_WEEK_CHANGED'),
+      );
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('SaveWeek_WhenRefused_KeepsTheEditsUntilTheNewestWeekIsLoaded', async () => {
+      render(<SchedulePage />);
+      await moveBenToMidnight();
+      await press('Save week');
+      expect(api.save.mock.lastCall![1]).toMatchObject({ version: 'opened' });
+      expect(
+        await screen.findByText(`Your changes are still here. ${refusal}`),
+      ).toBeVisible();
+
+      confirm.mockReturnValue(false);
+      await press('Load newest week');
+      expect(confirm).toHaveBeenCalledWith(
+        'Load the newest week? Your changes on this page will be lost.',
+      );
+      expect(api.get).toHaveBeenCalledTimes(1);
+      expect(
+        await cell('Ben, Sun 27 Dec, 2:00 PM to 12:00 AM'),
+      ).toBeInTheDocument();
+
+      confirm.mockReturnValue(true);
+      await press('Load newest week');
+      expect(await cell(newestShift)).toBeInTheDocument();
+      expect(screen.queryByText('Schedule not saved')).not.toBeInTheDocument();
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+
+      replyWithSavedWeek();
+      await press('Save week');
+      expect(api.save.mock.lastCall![1]).toMatchObject({ version: 'newest' });
+    });
+
+    it('SaveAndCopy_WhenRefused_OffersTheNewestWeekInTheWindow', async () => {
+      const writeText = mockClipboard();
+      confirm.mockReturnValue(true);
+      render(<SchedulePage />);
+      await moveBenToMidnight();
+      await press('Copy week');
+      await press('Save and copy');
+      const window = await screen.findByRole('dialog');
+      expect(within(window).getByRole('alert')).toHaveTextContent(refusal);
+
+      await press('Load newest week');
+      expect(await cell(newestShift)).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(writeText).not.toHaveBeenCalled();
+    });
+
+    it('SaveWeek_WhenEditedMeanwhile_SavesTheEditOnTheNewVersion', async () => {
+      let finish!: (week: ScheduleWeekView) => void;
+      api.save.mockReturnValueOnce(
+        new Promise<ScheduleWeekView>((resolve) => (finish = resolve)),
+      );
+      render(<SchedulePage />);
+      await screen.findByRole('table');
+      await press('Save week');
+      await moveBenToMidnight();
+      await act(async () => finish({ ...fullWeek, version: 'first save' }));
+      await press('Save week');
+      expect(api.save.mock.lastCall![1]).toMatchObject({
+        version: 'first save',
+      });
+    });
+  });
 
   it('SaveWeek_WhenEditedMeanwhile_KeepsTheNewerEdit', async () => {
     let finish!: (week: ScheduleWeekView) => void;

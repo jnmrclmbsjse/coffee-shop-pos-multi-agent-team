@@ -24,6 +24,7 @@ class ScheduleDayDto {
   shifts!: ScheduleShiftDto[];
 }
 export class SaveScheduleWeekDto {
+  @IsOptional() @IsString() version?: string | null;
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => ScheduleDayDto)
