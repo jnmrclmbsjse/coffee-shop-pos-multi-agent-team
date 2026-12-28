@@ -7,6 +7,7 @@ import {
   seedStaffMembers,
   type SeededItem,
 } from './fixtures/inventory-operations';
+import { chooseItem } from './fixtures/item-search';
 import { runPrisma } from './fixtures/reporting-seed';
 
 /**
@@ -25,6 +26,8 @@ const IPAD = { width: 1180, height: 820 };
 const IPAD_UPRIGHT = { width: 820, height: 1180 };
 const PHONE = { width: 375, height: 812 };
 const CUP = `QA Cup ${TAG}`;
+const PACKED = `QA Oat milk ${TAG}`;
+const LONG = `QA Coffee beans espresso blend dark roast one kilogram ${TAG}`;
 
 let items: Record<string, SeededItem>;
 let maya: string;
@@ -40,6 +43,8 @@ test.beforeAll(() => {
   items = seedInventoryItems(TAG, {
     hotCup: item(CUP),
     coldCup: item(CUP),
+    packed: item(PACKED),
+    long: item(LONG),
     ...Object.fromEntries(
       Array.from({ length: 12 }, (_, index) => [
         `straw${index}`,
@@ -54,6 +59,10 @@ test.beforeAll(() => {
     await prisma.inventoryItem.update({
       where: { id: '${items.coldCup!.id}' },
       data: { categoryId: category.id },
+    });
+    await prisma.inventoryItem.update({
+      where: { id: '${items.packed!.id}' },
+      data: { unit: 'carton', baseUnit: 'ML', fullSize: 1000, packName: 'case', packSize: 12000 },
     });
   `);
   maya = seedStaffMembers({
@@ -142,6 +151,11 @@ for (const [who, path, signIn] of [
     await signIn(page);
     await page.goto(path);
     await expect(itemField(page)).toBeEnabled();
+    await chooseItem(form(page), PACKED);
+    await form(page).getByLabel(/^How many cases/).fill('2');
+    await expect(form(page).locator('.delivery-total')).toContainText(
+      '2 cases of 12 cartons = 24 cartons',
+    );
     for (const size of [DESKTOP, IPAD, IPAD_UPRIGHT, PHONE]) {
       const label = `${who} at ${size.width}`;
       await page.setViewportSize(size);
@@ -157,11 +171,23 @@ for (const [who, path, signIn] of [
         expect(Math.round(today.x), label).toBe(Math.round(entry.x));
       }
       if (size === PHONE) await expectEasyToTap(form(page), label);
-      if (size === IPAD && who === 'staff') {
+      if (size === IPAD) {
         const save = await boxOf(form(page).locator('button[type="submit"]'));
         expect(save.y + save.height, label).toBeLessThanOrEqual(size.height);
       }
     }
+  });
+
+  test(`LongItem_WhenChosen_IsShownInFull for ${who}`, async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await signIn(page);
+    await page.goto(path);
+    const whole = form(page).locator('.ui-search-label');
+    await chooseItem(form(page), LONG);
+    await expect(whole).toHaveText(LONG);
+    await expectNoSidewaysScroll(page, who);
+    await chooseItem(form(page), PACKED);
+    await expect(whole).toHaveCount(0);
   });
 
   test(`ItemList_WhenOpen_FitsTheScreen for ${who}`, async ({ page }) => {
@@ -243,6 +269,19 @@ test.describe('by touch', () => {
       }),
     ]);
   });
+
+  test('StaffMessage_AfterASaveOrAnError_IsInView', async ({ page }) => {
+    await signInAsStaff(page);
+    await page.goto('/pos/movements');
+    const record = form(page).getByRole('button', { name: 'Record movement' });
+    await chooseItem(form(page), PACKED);
+    await record.tap();
+    await expect(form(page).getByText('Enter 1 or more.')).toBeInViewport({ ratio: 1 });
+
+    await form(page).getByLabel(/^How many cases/).fill('2');
+    await record.tap();
+    await expect(form(page).getByText(/^Movement recorded/)).toBeInViewport({ ratio: 1 });
+  });
 });
 
 /** Long lists, whatever the last count in the database holds. */
@@ -297,11 +336,13 @@ test('RestockLink_WhenTapped_ShowsItsHeading', async ({ page }) => {
   await signInAsStaff(page);
   await showLongRestock(page);
   for (const [size, links] of [
-    [IPAD, ['Cannot tell']],
+    // Refill and Buy are at the top there, and one link alone says nothing.
+    [IPAD, []],
     [PHONE, ['Refill', 'Buy', 'Cannot tell']],
   ] as const) {
     await page.setViewportSize(size);
     await page.goto('/pos/restock');
+    await expect(page.getByRole('region', { name: /^Cannot tell/ })).toBeVisible();
     const nav = page.locator('.restock-links a:visible');
     await expect(nav).toHaveText(links.map((link) => new RegExp(`^${link}`)));
     for (const link of links) {

@@ -383,11 +383,9 @@ test('30 items are readable, and an empty one is never missing from Buy', async 
   const links = page.getByRole('navigation', { name: 'Restock lists' }).getByRole('link');
   // Below their target with some in storage, but nobody entered their size.
   const withoutSize = syrups.slice(2, 9);
-  await expect(links).toHaveText([
-    'Refill 11',
-    'Buy 8',
-    `Cannot tell ${withoutSize.length + neverCounted.length}`,
-  ]);
+  await expect(list(page, /^Cannot tell yet/)).toBeVisible();
+  // Refill and Buy are both at the top of an iPad.
+  await expect(links).toHaveCount(0);
   for (const [title, names] of [
     ['Size missing', withoutSize],
     ['Not counted yet', neverCounted],
@@ -408,6 +406,12 @@ test('30 items are readable, and an empty one is never missing from Buy', async 
 
   await expect(list(page, /^Buy/)).toContainText('Buy 2 sleeves of 50');
 
+  await page.setViewportSize(SCREENS.phone);
+  await expect(links).toHaveText([
+    'Refill 11',
+    'Buy 8',
+    `Cannot tell ${withoutSize.length + neverCounted.length}`,
+  ]);
   await links.nth(1).click();
   const heading = page.getByRole('heading', { name: /^Buy/ });
   await expect(heading).toBeFocused();
@@ -416,7 +420,8 @@ test('30 items are readable, and an empty one is never missing from Buy', async 
   expect(top).toBeGreaterThanOrEqual(header.y + header.height);
   expect(top).toBeLessThan(header.y + header.height + 60);
   if (PICTURES) {
-    await page.screenshot({ path: `${PICTURES}/restock-30-items-buy-ipad.png` });
+    await page.screenshot({ path: `${PICTURES}/restock-30-items-buy-phone.png` });
   }
+  await page.setViewportSize(SCREENS.ipad);
   await look(page, 'restock-30-items');
 });
