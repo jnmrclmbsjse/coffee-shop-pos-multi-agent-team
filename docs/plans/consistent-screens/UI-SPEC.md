@@ -1,11 +1,11 @@
 # UI-SPEC: consistent admin screens and an iPad-first POS
 
-Created: 27 Dec 2026 · Updated: 27 Dec 2026 · Verified against: `origin/master` at `797955d`
+Created: 27 Dec 2026 · Updated: 28 Dec 2026 · Verified against: `origin/master` at `fa78531`; Admin behaviour and Admin pages against `feat/admin-pages`
 Status: draft, for review with [PLAN.md](PLAN.md)
 
 - **Design source:** the design audit of 27 Dec 2026 ([report](../../design/audit-2026-12-27/design-audit.html)) and the two previews in [preview/](preview/). The previews are pictures with sample data, not app code. Every size below was read from the rendered previews or the running app.
 - **People:** the project has no recorded personas. This contract uses three roles: cashier, shift lead, owner.
-- **Screens it covers in detail:** Take Order, Schedule. Every other screen follows "Shared parts".
+- **Screens it covers in detail:** Take Order, Schedule. Every other screen follows "Shared parts" and "Admin behaviour".
 - **Tokens:** `apps/web/src/styles.css` is the shipped truth. Use the token, never the raw value.
 
 ## Shared parts
@@ -37,11 +37,58 @@ Short records (one screen or less) open in a window. Long ones (product, invento
 | Group | Links |
 | --- | --- |
 | Sales | Dashboard, Order History, Reports |
-| Menu and stock | Categories, Products, Inventory |
+| Menu and stock | Categories, Products, Inventory, Deliveries |
 | Team | Staff, Schedule, Compensation |
 | Money | Journal |
 
 Link names do not change. Every link has its own icon.
+
+### Admin behaviour
+
+| Part | Rule |
+| --- | --- |
+| Table wider than its card | The line "Swipe the table left to see more." above the table, a shadow on the cut edge until the end is reached, and the last column (row actions or Details) fixed at the right edge. It follows the real width, so it also changes after a resize. The page itself never scrolls sideways. |
+| Columns that fold | Columns marked `foldable` move into Details while the table is too wide, and come back when it fits. Order History folds Tip and Change owed. |
+| Rows as cards | A stacked table turns each row into a card with the heading beside each value: at 760px and below, or at 900px and below when it is `stacked="tablet"` (Staff). |
+| Amount in a table | Close to the start of the row, before long text, so it is seen without a swipe. |
+| Saving in a window | Fields cannot change while a save runs, and Esc, ✕ and a second send do nothing. Focus returns to the field after a refusal. |
+| Saving on a page | After a save or a delete on its own page, the list opens and says it once: "Spanish Latte was saved." A reload does not repeat it. |
+| Leaving with changes | Product, inventory item, Schedule and Journal Bulk add ask before typed work is lost. A good save asks nothing. |
+| Address | Tabs, report dates, Compensation dates, the Journal ledger, and the search and filters of Order History and Products are in the address. Save and Cancel on a product return to the same search. A new product returns to the full list, so it is always in view. |
+| Dates to choose | Always "From" and "To". Wrong order: "The To date must be on or after the From date." |
+| No result | A filter that matches nothing says so and offers to clear it. An empty list says what will fill it. |
+| Required field | A star on the label and `aria-required` on the control. The error says what to enter: "Enter a product name." |
+| Amount field | 44px touch target, the ₱ inside the box, one focus ring around both. |
+
+### Admin pages
+
+| Page | Contract |
+| --- | --- |
+| Dashboard | Alerts come directly after the page header. Two business days on one date are two bars and two rows. |
+| Order History | "No orders match" with "Clear filters" when filtered, "No sales orders" when there are none. Rows per page sits beside the page buttons. |
+| Products, Categories | The setting that shows a product or category on the POS is called "On the menu". Its values stay Active and Inactive. |
+| Inventory item | "Sizes and storage" sits between Item details and Item settings. It saves with the item. |
+| Deliveries | Own page and menu link, truck icon. Notices use the shared notice. |
+| Staff | Status is a switch with its word beside it. Username and Password are marked as required. |
+| Password and PIN | One Show button per field. Showing one hides the other. The button says "Save password or PIN", and the window says that tills are signed out. |
+| Government ID | Shows the last characters only. Change then Save with nothing typed keeps the number. "Remove" clears it when the window is saved, says so first, and can be undone until then. |
+| Compensation | The three tabs share their dates. Payslip dates look like every other date. The button is "Download payslip". |
+| Journal | One ledger at a time, with Activity and Bulk add tabs. A suggestion is marked as suggested until it is saved. The balance changes only when a deposit or withdrawal is saved. |
+| Reports | The title is "Reports" on every tab. The dates stay in the address. |
+
+### Counts in the daily inventory report
+
+A day counts either the counter only, or the counter and storage. The page never adds or guesses a missing count.
+
+| Case | Text |
+| --- | --- |
+| Counter only | The number, as before. |
+| Both counted | The total, then "Counter 40 · Storage 100". |
+| No full count to start from | Expected says "No full count yet". |
+| One place counted | Actual says "Half counted", and a note under the table explains it. |
+| No difference can be given | Variance says "Needs counter and storage". |
+| Start is an earlier count | "From 150, closing count of 24 Jul 2026". |
+| Restock needs | The total, then both places. An item with sizes shows its storage in packs. |
 
 ## Take Order
 
