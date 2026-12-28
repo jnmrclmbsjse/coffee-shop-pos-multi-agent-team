@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
-type Page = 'cash' | 'order';
-export type UnconfirmedKind = 'entry' | 'correction' | 'order';
+type Subject = 'cash' | 'order' | 'payment';
+export type UnconfirmedKind = 'entry' | 'correction' | 'order' | 'payment';
 
 export interface UnconfirmedMark {
   kind: UnconfirmedKind;
@@ -9,9 +9,9 @@ export interface UnconfirmedMark {
   openedAt: string | null;
 }
 
-const PAGES: Page[] = ['cash', 'order'];
-const KINDS: UnconfirmedKind[] = ['entry', 'correction', 'order'];
-const keyOf = (page: Page) => `ucm.unconfirmed-save.v1.${page}`;
+const SUBJECTS: Subject[] = ['payment', 'order', 'cash'];
+const KINDS: UnconfirmedKind[] = ['entry', 'correction', 'order', 'payment'];
+const keyOf = (subject: Subject) => `ucm.unconfirmed-save.v1.${subject}`;
 
 /** A browser can refuse the storage. Then only the reminder is lost. */
 function withStorage<T>(action: (storage: Storage) => T): T | null {
@@ -22,8 +22,8 @@ function withStorage<T>(action: (storage: Storage) => T): T | null {
   }
 }
 
-function readMark(page: Page): UnconfirmedMark | null {
-  const stored = withStorage((storage) => storage.getItem(keyOf(page)));
+function readMark(subject: Subject): UnconfirmedMark | null {
+  const stored = withStorage((storage) => storage.getItem(keyOf(subject)));
   const [storedKind, openedAt] = stored?.split(' ') ?? [];
   const kind = KINDS.find((known) => known === storedKind);
   return kind ? { kind, openedAt: openedAt || null } : null;
@@ -33,11 +33,12 @@ const NOT_SAVED: Record<UnconfirmedKind, string> = {
   entry: 'A cash entry may not be saved.',
   correction: 'A correction may not be saved.',
   order: 'A change to an order may not be saved.',
+  payment: 'A payment may already be saved.',
 };
 
 /** What to ask before a sign-out, because it removes the reminders. */
 export function signOutQuestion(): string | null {
-  const marks = PAGES.map(readMark).filter((mark) => mark !== null);
+  const marks = SUBJECTS.map(readMark).filter((mark) => mark !== null);
   if (marks.length === 0) return null;
   const facts = marks.map(({ kind }) => NOT_SAVED[kind]).join(' ');
   return `${facts} The reminder goes away when you sign out, so check this first or tell the owner. Sign out?`;
@@ -45,8 +46,8 @@ export function signOutQuestion(): string | null {
 
 /** After a sign-out that staff confirmed. */
 export function clearUnconfirmedMarks() {
-  for (const page of PAGES) {
-    withStorage((storage) => storage.removeItem(keyOf(page)));
+  for (const subject of SUBJECTS) {
+    withStorage((storage) => storage.removeItem(keyOf(subject)));
   }
 }
 
@@ -56,19 +57,19 @@ export function clearUnconfirmedMarks() {
  * mark has the kind and the day, and no amounts or names.
  */
 export function useUnconfirmedMark(
-  page: Page,
+  subject: Subject,
   kind: UnconfirmedKind | null,
   openedAt: string | null,
 ) {
-  const [left, setLeft] = useState(() => readMark(page));
+  const [left, setLeft] = useState(() => readMark(subject));
   const mark = kind ? { kind, openedAt } : left;
   const text = mark && `${mark.kind} ${mark.openedAt ?? ''}`.trim();
   useEffect(() => {
     withStorage((storage) =>
       text
-        ? storage.setItem(keyOf(page), text)
-        : storage.removeItem(keyOf(page)),
+        ? storage.setItem(keyOf(subject), text)
+        : storage.removeItem(keyOf(subject)),
     );
-  }, [page, text]);
+  }, [subject, text]);
   return { left, dismissLeft: () => setLeft(null) };
 }

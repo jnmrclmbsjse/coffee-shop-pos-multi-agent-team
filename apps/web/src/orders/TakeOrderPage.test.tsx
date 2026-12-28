@@ -244,6 +244,10 @@ function renderPage() {
 const NO_REPLY =
   'No reply from the shop system. The payment may already be saved. Tap Complete again to check. It will not charge twice.';
 
+const PAYMENT_MARK = 'ucm.unconfirmed-save.v1.payment';
+const EARLIER_DAY_PAYMENT =
+  'A payment from an earlier day may already be saved. Do not collect it again. Ask the owner to check that day.';
+
 const NO_OPEN_DAY: CurrentOpenBusinessDay = {
   isOpen: false,
   businessDate: null,
@@ -1062,6 +1066,109 @@ describe('Take Order workspace', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Park' }));
       expect(screen.getByRole('heading', { name: 'New order' })).toBeInTheDocument();
       expect(screen.getByRole('alert')).toHaveTextContent('Order #12 may already be paid');
+    });
+
+    const leave = () =>
+      fireEvent.click(screen.getByRole('link', { name: 'Cash & Expenses', hidden: true }));
+    const asksBeforeReload = () => {
+      const unload = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(unload);
+      return unload.defaultPrevented;
+    };
+    async function parkUnchecked() {
+      await loseTheReply();
+      mocks.getOrder.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      mocks.listParkedOrders.mockResolvedValue([order()]);
+      await cancel();
+      await screen.findByText(/Order #12 may already be paid/);
+      await userEvent.click(screen.getByRole('button', { name: 'Park' }));
+      await screen.findByRole('button', { name: 'Parked (1)' });
+    }
+
+    it('LeavingThePage_WhileAPaymentIsUnknown_IsQuestioned', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      await loseTheReply();
+      leave();
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(
+        'A payment may already be saved. If you leave, check Order history before you collect it again. Leave this page?',
+      );
+      expect(asksBeforeReload()).toBe(true);
+
+      mocks.completeOrder.mockResolvedValueOnce(completedOrder());
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      await screen.findByRole('dialog', { name: 'Order #12 completed' });
+      leave();
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(asksBeforeReload()).toBe(false);
+      expect(window.sessionStorage).toHaveLength(0);
+      confirm.mockRestore();
+    });
+
+    it('LeavingThePage_WhileAPaymentIsSent_IsQuestioned', async () => {
+      await startOrder();
+      const paid = held<Order>();
+      mocks.completeOrder.mockReturnValueOnce(paid.promise);
+      await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+      expect(asksBeforeReload()).toBe(true);
+      expect(window.sessionStorage).toHaveLength(1);
+      paid.release(completedOrder());
+      await screen.findByRole('dialog', { name: 'Order #12 completed' });
+      expect(asksBeforeReload()).toBe(false);
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it('ReopenedPage_AfterAnUnknownPayment_SaysSoUntilDismissed', async () => {
+      await loseTheReply();
+      // The day, and nothing about the order.
+      expect({ ...window.sessionStorage }).toEqual({
+        [PAYMENT_MARK]: `payment ${mocks.businessDay.openedAt}`,
+      });
+      view.unmount();
+      renderPage();
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Your last payment may already be saved. Check Order history before you collect it again.',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it.each([
+      ['OnTheNextDay', 'payment 2026-08-01T00:00:00.000Z'],
+      ['WithoutADay', 'payment'],
+    ])('ReopenedPage_%s_SendsStaffToTheOwner', async (_when, mark) => {
+      window.sessionStorage.setItem(PAYMENT_MARK, mark);
+      renderPage();
+      expect(await screen.findByRole('alert')).toHaveTextContent(EARLIER_DAY_PAYMENT);
+      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it('UnknownPayment_OfAParkedOrder_StaysThroughTheNextOrder', async () => {
+      await parkUnchecked();
+      mocks.createOrder.mockResolvedValueOnce({
+        ...order(), id: 'next', clientGeneratedId: 'next', dayOrderNumber: 13,
+      });
+      await userEvent.click(sizeButton());
+      await screen.findByRole('heading', { name: 'Order #13' });
+      expect(screen.getByRole('alert')).toHaveTextContent('Order #12 may already be paid');
+      expect(asksBeforeReload()).toBe(true);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(asksBeforeReload()).toBe(false);
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it('UnknownPayment_WhenTheParkedOrderIsStillUnpaid_IsAnswered', async () => {
+      await parkUnchecked();
+      mocks.getOrder.mockResolvedValueOnce(order());
+      await userEvent.click(screen.getByRole('button', { name: 'Parked (1)' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Resume order #12' }));
+      await screen.findByRole('heading', { name: 'Order #12' });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(asksBeforeReload()).toBe(false);
+      expect(window.sessionStorage).toHaveLength(0);
     });
 
     it('AlreadyPaid_WhenTheCheckFails_IsAskedAgainOnCancel', async () => {
@@ -2127,7 +2234,8 @@ describe('Take Order workspace', () => {
       await screen.findByText(NO_REPLY);
       changeDay(nextDay);
       expect(await screen.findByRole('heading', { name: 'New order' })).toBeInTheDocument();
-      expect(screen.getByRole('alert')).toHaveTextContent('Order #12 may already be paid');
+      expect(screen.getByRole('alert')).toHaveTextContent(EARLIER_DAY_PAYMENT);
+      expect({ ...window.sessionStorage }).toEqual({ [PAYMENT_MARK]: 'payment' });
     });
 
     it('NewDay_WhileItsFirstItemSaves_ShowsTheOrder', async () => {
