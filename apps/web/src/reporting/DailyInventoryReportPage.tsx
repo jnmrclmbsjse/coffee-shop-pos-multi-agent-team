@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { DailyInventoryReport } from '@coffee-shop/shared';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { StockGapsPanel } from '../inventory/StockGapsPanel';
 import { getDailyInventoryReport } from './api';
 import {
@@ -13,8 +13,23 @@ import {
 } from './components';
 import { formatBusinessDate, formatLocation, shopDate } from './format';
 
+/** The day of a link such as `?date=2026-07-20`, or today. */
+function dayFromLink(value: string | null): string {
+  const today = shopDate();
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value > today) return today;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  // JavaScript reads 30 February as 2 March.
+  return !Number.isNaN(date.getTime()) &&
+    date.toISOString().startsWith(value)
+    ? value
+    : today;
+}
+
 export function DailyInventoryReportPage() {
-  const [requestedDate, setRequestedDate] = useState(() => shopDate());
+  const [params] = useSearchParams();
+  const [requestedDate, setRequestedDate] = useState(() =>
+    dayFromLink(params.get('date')),
+  );
   const [report, setReport] = useState<DailyInventoryReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
@@ -121,10 +136,12 @@ export function DailyInventoryReportPage() {
                   </>
                 ) : (
                   <>
-                    <strong id="no-inventory-title">Nothing reportable for this opened day</strong>
+                    <strong id="no-inventory-title">
+                      Nothing was counted{report.hasSales === false && ' or sold'} on this day
+                    </strong>
                     <span>
                       The business day for {formatBusinessDate(report.businessDate)} at {location}{' '}
-                      was opened, but it has no counts, movements, or completed-sale packaging usage.
+                      was opened, but it has no counts{report.hasSales === false && ' and no sales'}.
                     </span>
                   </>
                 )}

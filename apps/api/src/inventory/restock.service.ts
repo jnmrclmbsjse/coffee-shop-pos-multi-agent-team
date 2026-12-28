@@ -146,11 +146,25 @@ export class RestockService {
     private readonly tradingDayService: TradingDayService,
   ) {}
 
+  /** For the counter, which staff and the owner share. */
+  getStatus(): Promise<RestockStatusResult> {
+    return this.newestStatus({ hidesUncountedCups: true });
+  }
+
+  /** For the owner only: it has the numbers that Restock hides. */
+  getBuyList(): Promise<RestockStatusResult> {
+    return this.newestStatus({ hidesUncountedCups: false });
+  }
+
   /**
    * What to refill and buy now, also between two business days. An item that the
    * latest count left out comes from its own last count.
    */
-  async getStatus(): Promise<RestockStatusResult> {
+  private async newestStatus({
+    hidesUncountedCups,
+  }: {
+    hidesUncountedCups: boolean;
+  }): Promise<RestockStatusResult> {
     const openDay = await this.tradingDayService.findCurrentOpenDay();
     const day = openDay ?? (await this.lastDay());
     if (day === null) return this.emptyResult();
@@ -158,7 +172,7 @@ export class RestockService {
     const { count, rows } = await this.rowsForDay(day);
     const items = await this.prisma.inventoryItem.findMany({
       where: { active: true },
-      select: { id: true, reconciled: true, countMethod: true },
+      include: { parLevels: true },
     });
     const activeIds = new Set(items.map(({ id }) => id));
     const comparedIds = new Set(
@@ -183,20 +197,33 @@ export class RestockService {
         )[0] ??
       null;
 
+    for (const line of earlier) activeIds.delete(line.inventoryItemId);
+    const neverCounted = items
+      .filter(({ id }) => newestCount !== null && activeIds.has(id))
+      .map((item) => neverCountedRow(item, day))
+      .filter(
+        (row) =>
+          row.par !== null ||
+          row.parLevel !== null ||
+          row.buyWhenStorageBelow != null,
+      );
+
     const newestRows = [
       ...current,
       ...earlier.map((line) => this.toRow(line, line.stockCount, day)),
     ];
     const today = openDay?.businessDate.toISOString().slice(0, 10);
     return {
-      ...this.toResult(
-        newestCount,
-        newestRows.map((row) =>
-          comparedIds.has(row.inventoryItemId) && row.countedOn !== today
+      ...this.toResult(newestCount, [
+        ...newestRows.map((row) =>
+          hidesUncountedCups &&
+          comparedIds.has(row.inventoryItemId) &&
+          row.countedOn !== today
             ? withoutNumbers(row)
             : row,
         ),
-      ),
+        ...neverCounted,
+      ]),
       businessDay: this.tradingDayService.toResponse(openDay),
     };
   }
@@ -300,8 +327,7 @@ export class RestockService {
     day: OpenTradingDay,
   ): RestockStatusRow {
     const item = line.inventoryItem;
-    const par =
-      item.parLevels.find(({ dayType }) => dayType === day.dayType) ?? null;
+    const par = parOf(item, day);
     const isLevel = item.countMethod === CountMethod.LEVEL;
     const sizes = toSizedItem(item);
     const saved = toSavedLine(line);
@@ -325,15 +351,7 @@ export class RestockService {
       counterIsEmpty(line) && line.storageQuarters === 0 && !mayHaveOpenOne;
 
     return {
-      inventoryItemId: item.id,
-      itemName: item.name,
-      critical: item.critical,
-      size: item.size,
-      unit: item.unit,
-      ...sizes,
-      countMethod: isLevel
-        ? SharedCountMethod.LEVEL
-        : SharedCountMethod.QUANTITY,
+      ...itemPart(item, par),
       quantity: line.quantity,
       level: line.level as SharedStockLevel | null,
       openLevel: line.openLevel as SharedStockLevel | null,
@@ -348,10 +366,6 @@ export class RestockService {
         buy &&
         (shortageStatus(answer, sizes, par) ? 'BELOW_TARGET' : 'STORAGE_LOW'),
       reason: answer.reason,
-      par: isLevel ? null : (par?.parQty ?? null),
-      parLevel: isLevel
-        ? ((par?.parLevel ?? null) as SharedStockLevel | null)
-        : null,
       status:
         !hasTarget && isOut
           ? 'URGENT'
@@ -376,6 +390,45 @@ const withoutNumbers = (row: RestockStatusRow): RestockStatusRow => ({
   buy: null,
   buyReason: null,
   reason: 'COUNT_FIRST',
+  status: 'ENOUGH',
+  notes: null,
+});
+
+const parOf = (item: RestockItemRecord, day: OpenTradingDay) =>
+  item.parLevels.find(({ dayType }) => dayType === day.dayType) ?? null;
+
+/** What a row says about the item itself, whatever was counted. */
+function itemPart(item: RestockItemRecord, par: RestockPar | null) {
+  const isLevel = item.countMethod === CountMethod.LEVEL;
+  return {
+    inventoryItemId: item.id,
+    itemName: item.name,
+    critical: item.critical,
+    size: item.size,
+    unit: item.unit,
+    ...toSizedItem(item),
+    countMethod: isLevel ? SharedCountMethod.LEVEL : SharedCountMethod.QUANTITY,
+    par: isLevel ? null : (par?.parQty ?? null),
+    parLevel: isLevel
+      ? ((par?.parLevel ?? null) as SharedStockLevel | null)
+      : null,
+  };
+}
+
+const neverCountedRow = (
+  item: RestockItemRecord,
+  day: OpenTradingDay,
+): RestockStatusRow => ({
+  ...itemPart(item, parOf(item, day)),
+  quantity: null,
+  level: null,
+  openLevel: null,
+  storageQuarters: null,
+  totalQuantity: null,
+  refill: null,
+  buy: null,
+  buyReason: null,
+  reason: 'NOT_COUNTED_YET',
   status: 'ENOUGH',
   notes: null,
 });

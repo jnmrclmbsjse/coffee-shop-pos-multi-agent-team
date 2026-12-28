@@ -1031,6 +1031,22 @@ describeWithDatabase('Spare stock against Postgres', () => {
       });
     });
 
+    it('lists a new item with a target until its first count', async () => {
+      const beans = await addItem('Beans', CountMethod.LEVEL, bag, threeQuarters);
+      const syrup = await addItem('Syrup', CountMethod.LEVEL, bag, threeQuarters);
+      await count('close', [bags(beans, StockLevel.FULL, 8)]);
+      for (const result of [
+        await restock.getStatus(),
+        await restock.getBuyList(),
+      ]) {
+        expect(rowOf(result, syrup)).toMatchObject({
+          reason: 'NOT_COUNTED_YET',
+          parLevel: StockLevel.THREE_QUARTERS,
+          buy: null,
+        });
+      }
+    });
+
     it('goes on with the last count of an item, and says its day', async () => {
       const straws = await addItem(
         'Straw',

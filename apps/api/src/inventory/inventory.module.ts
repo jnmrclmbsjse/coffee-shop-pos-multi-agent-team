@@ -1,6 +1,7 @@
 import { forwardRef, Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { TradingDayModule } from '../trading-day/trading-day.module';
+import { BuyListController } from './buy-list.controller';
 import { ExpectedAmountsService } from './expected-amounts.service';
 import { InventoryItemsController } from './inventory-items.controller';
 import { InventoryItemsService } from './inventory-items.service';
@@ -20,6 +21,7 @@ import { StockMovementsService } from './stock-movements.service';
 @Module({
   imports: [AuthModule, forwardRef(() => TradingDayModule)],
   controllers: [
+    BuyListController,
     InventoryItemsController,
     RestockController,
     StockCategoriesController,
@@ -37,6 +39,6 @@ import { StockMovementsService } from './stock-movements.service';
     StockGapsService,
     StockMovementsService,
   ],
-  exports: [PackagingReconciliationService, RestockService],
+  exports: [PackagingReconciliationService, RestockService, StockGapsService],
 })
 export class InventoryModule {}

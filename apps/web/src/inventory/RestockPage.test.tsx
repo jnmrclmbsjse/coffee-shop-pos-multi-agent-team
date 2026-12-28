@@ -405,6 +405,35 @@ describe('Restock', () => {
     ]);
   });
 
+  it('leaves the old counts to the owner', async () => {
+    show(result([straws, { ...straws, inventoryItemId: 'old', countedOn: '2026-07-01' }]));
+    await list(/^Buy/);
+    expect(document.body).not.toHaveTextContent(/old count|count again/i);
+  });
+
+  it('names an item that was never counted', async () => {
+    show(
+      result([
+        {
+          ...straws,
+          itemName: 'New syrup',
+          quantity: null,
+          storageQuarters: null,
+          totalQuantity: null,
+          countedOn: undefined,
+          countedPhase: undefined,
+          reason: 'NOT_COUNTED_YET',
+        },
+      ]),
+    );
+    expect(groupsOf(await list(/^Cannot tell yet/))).toEqual([
+      'Not counted yet (1). Include these in the next count: New syrup',
+    ]);
+    expect(await list(/^Buy/)).toHaveTextContent(
+      'Nothing to buy among the items we can check.',
+    );
+  });
+
   it('says why an item has no answer', async () => {
     const row = (
       itemName: string,

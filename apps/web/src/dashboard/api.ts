@@ -1,5 +1,6 @@
 import type {
   CashAlert,
+  CupsAlert,
   JournalAlert,
   PaydayAlert,
   SalaryAlert,
@@ -17,6 +18,7 @@ async function getAlert<T>(name: string): Promise<T> {
 }
 
 export const getCashAlert = () => getAlert<CashAlert>('cash');
+export const getCupsAlert = () => getAlert<CupsAlert>('cups');
 export const getPaydayAlert = () => getAlert<PaydayAlert>('payday');
 export const getSalaryAlert = () => getAlert<SalaryAlert>('salary');
 export const getJournalAlert = () => getAlert<JournalAlert>('journal');

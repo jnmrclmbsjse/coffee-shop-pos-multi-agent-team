@@ -7,6 +7,7 @@ export function Icon({
   name:
     | 'alert'
     | 'bars'
+    | 'basket'
     | 'box'
     | 'check'
     | 'chevron'
@@ -37,6 +38,12 @@ export function Icon({
     bars: (
       <>
         <path d="M4 19v-7M10 19V5M16 19v-4M22 19H2" />
+      </>
+    ),
+    basket: (
+      <>
+        <path d="M3 10h18l-2 10H5Z" />
+        <path d="m7 10 4-6M17 10l-4-6M9.5 14v2.5M14.5 14v2.5" />
       </>
     ),
     box: (

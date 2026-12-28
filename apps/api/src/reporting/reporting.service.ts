@@ -38,6 +38,7 @@ import type {
 import {
   OrderStatus as StoredOrderStatus,
   Prisma,
+  SaleKind,
   ServiceType,
   StockCountPhase as PrismaStockCountPhase,
   TradingDayStatus,
@@ -188,10 +189,18 @@ export class ReportingService {
       };
     }
 
-    const [reconciliation, restock, countNotes] = await Promise.all([
+    const [reconciliation, restock, countNotes, sale] = await Promise.all([
       this.packagingReconciliation.getReportForTradingDay(day),
       this.restockService.getStatusForDay(day),
       this.loadCountNotes(day.businessDate, day.locationId),
+      this.prisma.sale.findFirst({
+        where: {
+          tradingDayId: day.id,
+          kind: SaleKind.PURCHASE,
+          status: StoredOrderStatus.COMPLETED,
+        },
+        select: { id: true },
+      }),
     ]);
     const hasInventoryInformation =
       restock.hasCount ||
@@ -209,6 +218,7 @@ export class ReportingService {
       businessDate,
       locationId: day.locationId,
       hasInventoryInformation,
+      hasSales: sale !== null,
       reconciliation: hasInventoryInformation ? reconciliation : [],
       // Notes are never filtered by hasInventoryInformation: they are the
       // record of what the counter said, and a note on an otherwise empty day
