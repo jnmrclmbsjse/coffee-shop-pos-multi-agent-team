@@ -139,6 +139,19 @@
   .staff-cash-layout {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  /* All seven columns fit an iPad held upright. */
+  .staff-cash-table-wrap :is(th, td) {
+    padding-inline: var(--space-2);
+  }
+
+  .staff-cash-detail {
+    min-width: 110px;
+  }
+
+  .staff-cash-kind {
+    white-space: normal;
+  }
 }
 
 @media (max-width: 760px) {
