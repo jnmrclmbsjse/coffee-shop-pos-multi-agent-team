@@ -124,10 +124,25 @@
 }
 
 /* The first items run down the left column. */
-:is(.is-wide, .restock-enough) .restock-list:has(> li + li) {
+:is(.restock-section.is-wide, .restock-enough) .restock-list:has(> li + li) {
   columns: 2;
   column-gap: 0;
   column-rule: 1px solid var(--border);
+}
+
+/* Side by side. The last one of an odd number has the whole row. */
+.restock-other.is-wide .restock-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.restock-other.is-wide .restock-list > li:nth-child(odd) {
+  border-right: 1px solid var(--border);
+}
+
+.restock-other.is-wide .restock-list > li:nth-child(odd):last-child {
+  grid-column: 1 / -1;
+  border-right: 0;
 }
 
 .restock-item-head {
@@ -241,8 +256,16 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  :is(.is-wide, .restock-enough) .restock-list:has(> li + li) {
+  :is(.restock-section.is-wide, .restock-enough) .restock-list:has(> li + li) {
     columns: 1;
+  }
+
+  .restock-other.is-wide .restock-list {
+    display: block;
+  }
+
+  .restock-other.is-wide .restock-list > li:nth-child(odd) {
+    border-right: 0;
   }
 
   .restock-links.is-at-top {
