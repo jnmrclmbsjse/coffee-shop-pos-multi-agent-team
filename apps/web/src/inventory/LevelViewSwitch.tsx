@@ -71,22 +71,24 @@ export function LevelViewSwitch({
       <legend>
         View<span className="sr-only"> levels as</span>
       </legend>
-      {(Object.keys(VIEW_NAMES) as LevelView[]).map((view) => (
-        <div className="level-option" key={view}>
-          <input
-            id={`${id}-${view}`}
-            type="radio"
-            name={id}
-            value={view}
-            checked={value === view}
-            onChange={() => onChange(view)}
-          />
-          <label htmlFor={`${id}-${view}`}>
-            <span>{VIEW_NAMES[view]}</span>
-            <LevelTick />
-          </label>
-        </div>
-      ))}
+      <div className="level-view-options">
+        {(Object.keys(VIEW_NAMES) as LevelView[]).map((view) => (
+          <div className="level-option" key={view}>
+            <input
+              id={`${id}-${view}`}
+              type="radio"
+              name={id}
+              value={view}
+              checked={value === view}
+              onChange={() => onChange(view)}
+            />
+            <label htmlFor={`${id}-${view}`}>
+              <span>{VIEW_NAMES[view]}</span>
+              <LevelTick />
+            </label>
+          </div>
+        ))}
+      </div>
     </fieldset>
   );
 }
