@@ -5,8 +5,10 @@ import {
   type FormEvent,
 } from 'react';
 import {
+  atMostPieces,
   CountMethod,
   DayType,
+  MAX_STOCK_COUNT,
   StockLevel,
   type InventoryItem,
 } from '@coffee-shop/shared';
@@ -179,6 +181,10 @@ export function validateParDraft(
     urgentThreshold > lowThreshold
   ) {
     errors.urgentThreshold = `${label} Urgent must be less than or equal to Low.`;
+  }
+  // Low and Urgent are never more than Par.
+  if (parQty !== null && parQty > MAX_STOCK_COUNT) {
+    errors.parQty = atMostPieces(`${label} par`);
   }
 
   return Object.keys(errors).length > 0

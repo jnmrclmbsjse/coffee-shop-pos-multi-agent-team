@@ -461,6 +461,40 @@ describe('inventory management pages', () => {
     expect(weight).toHaveValue(25);
   });
 
+  it('CategoryLimits_WhenOver_SaysSoBeforeSending', async () => {
+    fetchMock.mockImplementation(async (url) =>
+      response(
+        200,
+        String(url).endsWith('/inventory/categories') ? [category] : [item],
+      ),
+    );
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/inventory?tab=categories']}>
+        <InventoryPage />
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByText('Categories', { selector: 'button' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText(/Category name/), {
+      target: { value: 'x'.repeat(256) },
+    });
+    fireEvent.change(screen.getByLabelText(/Sort number/), {
+      target: { value: '2147483648' },
+    });
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
+
+    expect(screen.getByLabelText(/Category name/)).toHaveAccessibleDescription(
+      'The category name can have at most 255 characters.',
+    );
+    expect(screen.getByLabelText(/Sort number/)).toHaveAccessibleDescription(
+      'This sort number is too long. Enter a shorter one, such as 10.',
+    );
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH'),
+    ).toHaveLength(0);
+  });
+
   it('CategoryDelete_WhenTapped_AsksFirst', async () => {
     fetchMock.mockImplementation(async (url, init) => {
       if (init?.method === 'DELETE') return response(204);
@@ -669,6 +703,17 @@ describe('par-level validation', () => {
       input: { parQty: 0, lowThreshold: 0, urgentThreshold: 0 },
       errors: {},
     });
+  });
+
+  it('takes a Par of 1,000,000 and not more', () => {
+    const par = (parQty: string) =>
+      validateParDraft(
+        { parQty, parLevel: '', lowThreshold: '', urgentThreshold: '' },
+        'Normal day',
+        CountMethod.QUANTITY,
+      ).errors.parQty;
+    expect(par('1000000')).toBeUndefined();
+    expect(par('1000001')).toBe('Normal day par can be at most 1,000,000.');
   });
 
   it('rejects an Urgent threshold without Low and ordering violations', () => {

@@ -8,10 +8,12 @@ import {
 } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  atMostMoney,
   BUSINESS_DATE_OUT_OF_RANGE,
   cents,
   CloseRefusal,
   DayType,
+  MAX_AMOUNT_CENTS,
   type CloseBusinessDayInputWithScreen,
   type DayClosing,
   type CurrentOpenBusinessDay,
@@ -359,6 +361,8 @@ export function OpenBusinessDayPage() {
     } else if (parsedFloat === null) {
       nextErrors.openingFloat =
         'Enter a valid amount in pesos with up to two centavos digits.';
+    } else if (parsedFloat > MAX_AMOUNT_CENTS) {
+      nextErrors.openingFloat = atMostMoney('The float');
     }
     if (!openedBy) {
       nextErrors.openedBy = 'Choose the staff member opening the day.';
@@ -1506,6 +1510,8 @@ export function CloseBusinessDayPage() {
     } else if (actualCashCents === null) {
       nextErrors.actualCash =
         'Enter a valid amount in pesos with up to two centavos digits.';
+    } else if (actualCashCents > MAX_AMOUNT_CENTS) {
+      nextErrors.actualCash = atMostMoney('The cash counted');
     }
     if (!closedBy) nextErrors.closedBy = 'Choose the staff member closing the day.';
 

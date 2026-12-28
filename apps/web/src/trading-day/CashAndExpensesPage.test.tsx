@@ -351,6 +351,60 @@ describe('cash and expenses page', () => {
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
   });
 
+  it.each(['record', 'correct'])('says the limit before it sends: %s', async (action) => {
+    openPageFetch(fetchMock, [movement()]);
+    const user = userEvent.setup();
+    renderPage();
+    if (action === 'record') await chooseType(user);
+    else {
+      await user.click(await screen.findByRole('button', { name: /Amend Add cash to drawer/ }));
+    }
+
+    const amount = screen.getByLabelText(action === 'record' ? /^Amount/ : /^Correct amount/);
+    await user.clear(amount);
+    await user.type(amount, '1000000.01');
+    await user.click(
+      screen.getByRole('button', {
+        name: action === 'record' ? 'Record entry' : 'Review correction',
+      }),
+    );
+
+    expect(screen.getByText('The amount can be at most ₱1,000,000.00.')).toBeVisible();
+    expect(amount).toBeInvalid();
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+  });
+
+  it('corrects the words of an entry from before the limit', async () => {
+    openPageFetch(fetchMock, [movement({ amountCents: cents(2_147_483_647) })]);
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /Amend Add cash to drawer/ }));
+    await user.type(screen.getByLabelText(/^Correct description/), ' from the bank');
+    await user.click(screen.getByRole('button', { name: 'Review correction' }));
+
+    expect(await screen.findByRole('heading', { name: 'Review correction' })).toBeVisible();
+  });
+
+  it('shows why an entry does not fit in the day', async () => {
+    const message =
+      'The money into the drawer on one day can be at most ₱10,000,000.00. Check this amount and the other entries of the day.';
+    openPageFetch(fetchMock);
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) =>
+      init?.method === 'POST'
+        ? response(409, { message, reason: 'DAY_TOTAL_TOO_LARGE' })
+        : answer(url, init),
+    );
+    renderPage();
+    const user = await fillRequiredFields();
+
+    await user.click(screen.getByRole('button', { name: 'Record entry' }));
+
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.getByLabelText(/^Amount/)).not.toHaveValue('');
+  });
+
   it('maps server validation to its field instead of a generic banner', async () => {
     openPageFetch(fetchMock);
     fetchMock.mockImplementation(async (url, init) => {
@@ -1971,12 +2025,13 @@ describe('cash amount parsing', () => {
     ['0.1', 10],
     ['12.34', 1234],
     ['19.99', 1999],
-    ['21474836.47', 2_147_483_647],
+    // The form says the limit.
+    ['1000000.01', 100_000_001],
   ])('converts %s pesos to exact integer cents', (value, expected) => {
     expect(parseCashAmount(value)).toBe(expected);
   });
 
-  it.each(['', 'words', '0', '-1', '12.345', '21474836.48'])('rejects invalid amount %s without rounding', (value) => {
+  it.each(['', 'words', '0', '-1', '12.345', '99999999999999999'])('rejects invalid amount %s without rounding', (value) => {
     expect(parseCashAmount(value)).toBeNull();
   });
 });

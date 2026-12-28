@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CountMethod, type StockCategorySummary } from '@coffee-shop/shared';
+import {
+  CountMethod,
+  MAX_DATABASE_INTEGER,
+  MAX_NAME_LENGTH,
+  type StockCategorySummary,
+} from '@coffee-shop/shared';
 import { Link } from 'react-router-dom';
 import { StateBadge } from '../catalog/components';
 import { Button, buttonClass } from '../ui/Button';
@@ -157,8 +162,14 @@ export function InventoryPage() {
     const name = categoryDraft.name.trim();
     const sortWeight = Number(categoryDraft.sortWeight);
     if (!name) errors.name = 'Enter a category name.';
+    else if (name.length > MAX_NAME_LENGTH) {
+      errors.name = `The category name can have at most ${MAX_NAME_LENGTH} characters.`;
+    }
     if (!Number.isInteger(sortWeight)) {
       errors.sortWeight = 'Enter a whole number for the sort number.';
+    } else if (Math.abs(sortWeight) > MAX_DATABASE_INTEGER) {
+      errors.sortWeight =
+        'This sort number is too long. Enter a shorter one, such as 10.';
     }
     setCategoryErrors(errors);
     if (Object.keys(errors).length > 0) {

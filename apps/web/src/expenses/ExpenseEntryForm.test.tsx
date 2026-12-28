@@ -221,6 +221,25 @@ describe('ExpenseEntryForm', () => {
     expect(scrollIntoView.mock.contexts.at(-1)).toBe(amount());
   });
 
+  it('says the limit of an amount beside it, also when the server says it', async () => {
+    const limit = 'The amount can be at most ₱1,000,000.00.';
+    saves = [
+      () => reply(400, { message: limit, reason: 'AMOUNT_TOO_LARGE' }),
+    ];
+    await open();
+    await choose('Ice');
+    await user.type(amount(), '1000000.01');
+    await save();
+    expect(amount()).toHaveAccessibleDescription(limit);
+    expect(sent).toHaveLength(0);
+
+    await user.clear(amount());
+    await user.type(amount(), '1000000');
+    await save();
+    await waitFor(() => expect(amount()).toHaveAccessibleDescription(limit));
+    expect(sent).toHaveLength(1);
+  });
+
   it('names the category on the save button', async () => {
     await open();
     expect(screen.getByRole('button', { name: 'Save expense' })).toBeVisible();
@@ -635,6 +654,23 @@ describe('ExpenseEntryForm', () => {
       });
       await press('Done');
       expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('can keep an amount from before the limit, and not raise it', async () => {
+      await open({ ...salary, amountCents: cents(200_000_000) });
+      await user.clear(amount());
+      await user.type(amount(), '2000000.01');
+      await check();
+      expect(amount()).toHaveAccessibleDescription(
+        'The amount can be at most ₱2,000,000.00.',
+      );
+      await user.clear(amount());
+      await user.type(amount(), '2000000');
+      await user.type(description(), ' night');
+      await check();
+      expect(
+        screen.getByRole('button', { name: 'Save correction' }),
+      ).toBeVisible();
     });
 
     it('keeps a hidden button of the entry', async () => {

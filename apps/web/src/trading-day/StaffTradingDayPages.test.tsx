@@ -262,6 +262,7 @@ describe('staff business-day pages', () => {
   it.each([
     ['-0.01', 'Opening cash float cannot be negative.'],
     ['12.345', 'Enter a valid amount in pesos with up to two centavos digits.'],
+    ['1000000.01', 'The float can be at most ₱1,000,000.00.'],
   ])('rejects an opening float of %s', async (value, message) => {
     fetchMock.mockImplementation(async (url) => {
       const path = new URL(String(url)).pathname;
@@ -1190,6 +1191,7 @@ describe('staff business-day pages', () => {
   it.each([
     ['-1.00', 'Actual cash counted cannot be negative.'],
     ['1.001', 'Enter a valid amount in pesos with up to two centavos digits.'],
+    ['1000000.01', 'The cash counted can be at most ₱1,000,000.00.'],
   ])('rejects an actual cash count of %s', async (value, message) => {
     fetchMock.mockImplementation(async (url) => {
       const path = new URL(String(url)).pathname;

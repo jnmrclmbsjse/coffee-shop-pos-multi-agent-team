@@ -202,6 +202,9 @@ describe('GcashSwapForm', () => {
       expect(amount()).toBeInvalid();
       expect(amount()).toHaveFocus();
     }
+    expect(amount()).toHaveAccessibleDescription(
+      'The amount can be at most ₱1,000,000.00.',
+    );
     await user.clear(amount());
     await user.type(amount(), '5');
     expect(amount()).toHaveFocus();

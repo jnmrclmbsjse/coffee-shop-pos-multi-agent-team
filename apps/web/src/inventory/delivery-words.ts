@@ -13,9 +13,6 @@ export { sizeOfOne, type MeasuredItem };
 
 const NUMBER = new Intl.NumberFormat('en-PH', { maximumFractionDigits: 2 });
 
-/** For a count. A delivery has `largestMovementAmount`. */
-export const LARGEST_AMOUNT = 1_000_000;
-
 /** A whole number of 1 or more, or null. */
 export function parseAmount(text: string): number | null {
   const amount = Number(text);
