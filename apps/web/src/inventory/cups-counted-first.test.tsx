@@ -255,11 +255,11 @@ describe('cups and lids are counted first', () => {
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
   });
 
-  it('asks after "Still 100", which leaves no box to go out of', async () => {
+  it('asks after "Use 100", which leaves no box to go out of', async () => {
     await open(sheetWith([cup]));
     fireEvent.change(counter(), { target: { value: '29' } });
     await press('2. Storage');
-    fireEvent.click(screen.getByRole('button', { name: /^Still 100/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Use 100, the last count,/ }));
 
     expect(
       await screen.findByText('129 counted · 129 expected'),

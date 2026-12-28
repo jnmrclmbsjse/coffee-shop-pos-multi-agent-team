@@ -21,19 +21,30 @@ export const openKey = (itemId: string) => `${itemId}:open`;
 export const isStoredByPack = (item: CountSheetItem) =>
   item.countMethod === CountMethod.QUANTITY && item.storageByPack === true;
 
-/** 24 cartons must never become 24 cases when the owner changes the unit. */
-export function keepSameStorageUnit(
+/** In the unit of today. An older server does not send it. */
+export const lastStorageQuartersOf = (item: CountSheetItem) =>
+  (isStoredByPack(item)
+    ? item.lastStoragePackQuarters
+    : item.lastStorageQuarters) ?? null;
+
+/**
+ * 24 cartons must never become 24 cases when the owner changes the unit. A cup
+ * or lid is never filled, also when it became one after the fill.
+ */
+export function keepRightStorage(
   storage: ByItem,
   items: CountSheetItem[],
   packItems: string[],
+  filledStorage: string[],
 ): ByItem {
   const inPacks = new Set(packItems);
   const kept = new Set(
     items
       .filter(
         (item) =>
-          item.countMethod === CountMethod.LEVEL ||
-          isStoredByPack(item) === inPacks.has(item.id),
+          (item.countMethod === CountMethod.LEVEL ||
+            isStoredByPack(item) === inPacks.has(item.id)) &&
+          !(item.reconciled && filledStorage.includes(item.id)),
       )
       .map(({ id }) => id),
   );
@@ -60,6 +71,8 @@ export interface StoredCountDraft {
   storage: ByItem;
   /** Items whose storage was typed in packs. The others are single ones. */
   packItems: string[];
+  /** Items whose storage the button filled, and nobody changed since. */
+  filledStorage: string[];
   step: CountStep;
   fillState: Record<string, 'filled' | 'touched'>;
   itemNotes: ByItem;
@@ -114,6 +127,9 @@ export function readCountDraft(
       typedFor: typeof stored.typedFor === 'string' ? stored.typedFor : null,
       storage: isByItem(stored.storage) ? stored.storage : {},
       packItems: Array.isArray(stored.packItems) ? stored.packItems : [],
+      filledStorage: Array.isArray(stored.filledStorage)
+        ? stored.filledStorage
+        : [],
       step: stored.step === 'storage' ? 'storage' : 'counter',
       cups: isObject(stored.cups?.expected) && isObject(stored.cups?.answers)
         ? stored.cups
@@ -165,6 +181,20 @@ export function clearCountDraft(phase: StockCountPhase) {
   }
 }
 
+/** A cup or lid is never filled, also when it became one after the fill. */
+export function withoutFilledCups<
+  Typed extends Pick<StoredCountDraft, 'values' | 'fillState'>,
+>(typed: Typed, items: CountSheetItem[]): Typed {
+  const values = { ...typed.values };
+  const fillState = { ...typed.fillState };
+  for (const { id, reconciled } of items) {
+    if (!reconciled || fillState[id] !== 'filled') continue;
+    delete values[id];
+    delete fillState[id];
+  }
+  return { ...typed, values, fillState };
+}
+
 /** Leaves out items that left the sheet or are now counted another way. */
 function keepSheetItems(
   draft: StoredCountDraft,
@@ -209,16 +239,24 @@ function keepSheetItems(
       )
       .map(({ id }) => openKey(id)),
   ]);
+  const storage = keepRightStorage(
+    pick(draft.storage, keptStorage),
+    sheet.items,
+    draft.packItems,
+    draft.filledStorage,
+  );
   return {
     ...draft,
-    storage: keepSameStorageUnit(
-      pick(draft.storage, keptStorage),
+    ...withoutFilledCups(
+      {
+        values: pick(draft.values, keptValues),
+        fillState: pick(draft.fillState),
+      },
       sheet.items,
-      draft.packItems,
     ),
+    storage,
+    filledStorage: draft.filledStorage.filter((id) => storage[id] !== undefined),
     packItems: sheet.items.filter(isStoredByPack).map(({ id }) => id),
-    values: pick(draft.values, keptValues),
-    fillState: pick(draft.fillState),
     itemNotes: pick(draft.itemNotes),
     cups: {
       expected: pick(draft.cups.expected, compared),

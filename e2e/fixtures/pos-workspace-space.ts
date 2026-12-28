@@ -334,7 +334,9 @@ export function seedWorkspaceStockItems(
           unit: 'kg',
           size: null,
           countMethod: 'QUANTITY',
-          critical: false,
+          // The opening sheet lists only critical items, cups and lids, so
+          // Stock Counts would be empty without this.
+          critical: true,
           reconciled: false,
           active: true,
         },

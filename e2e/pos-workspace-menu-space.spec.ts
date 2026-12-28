@@ -90,7 +90,7 @@ const FLOW_SCREENS: ScreenUnderTest[] = [
   {
     name: 'Cash & Expenses',
     path: '/pos/cash',
-    ready: (page) => page.locator('#cash-amount'),
+    ready: (page) => page.getByRole('radiogroup', { name: 'What happened?' }),
   },
   {
     name: 'Trading Day',
@@ -574,7 +574,12 @@ test.describe('Named controls stay reachable in both menu states', () => {
     for (const menuVisible of [true, false, true]) {
       await setMenu(page, menuVisible);
       const state = menuVisible ? 'shown' : 'hidden';
+      // The count steps and the fill box stand above the list, so the first
+      // field can start below the fold on a tablet. AC6 is that the sticky top
+      // bar does not cover it, so bring it into view first.
       await page.evaluate(() => window.scrollTo(0, 0));
+      await firstEntry.scrollIntoViewIfNeeded();
+      await settle(page);
       await expectHittable(firstEntry, `the first count entry with the menu ${state}`);
 
       await lastEntry.scrollIntoViewIfNeeded();
@@ -599,13 +604,22 @@ test.describe('Named controls stay reachable in both menu states', () => {
     const amount = page.locator('#cash-amount');
     const record = page.getByRole('button', { name: 'Record entry' });
 
+    // The entry fields show only after staff say what happened.
+    await page
+      .getByRole('radiogroup', { name: 'What happened?' })
+      .locator('label')
+      .filter({ hasText: 'Add cash to drawer' })
+      .click();
+
     for (const menuVisible of [true, false, true]) {
       await setMenu(page, menuVisible);
       const state = menuVisible ? 'shown' : 'hidden';
       // Since #389 the effective cash summary sits above the entry form, so
       // the amount field can start below the fold. AC6 is that the sticky top
       // bar does not cover it, so bring it into view first, as the submission
-      // check below already does.
+      // check below already does. Start from the top: a field left under the
+      // header by the last pass counts as in view, so it would not be moved.
+      await page.evaluate(() => window.scrollTo(0, 0));
       await amount.scrollIntoViewIfNeeded();
       await settle(page);
       await expectHittable(amount, `the amount field with the menu ${state}`);
