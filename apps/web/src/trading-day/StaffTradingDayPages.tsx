@@ -1070,6 +1070,9 @@ interface LoadedFigures {
   parked: UnpaidOrder[] | null;
 }
 
+/** As long as it took before to hear of another open day. */
+const CLOSING_SHOWN_MS = 60_000;
+
 export function CloseBusinessDayPage() {
   useDocumentTitle('Close business day');
   const {
@@ -1116,6 +1119,8 @@ export function CloseBusinessDayPage() {
   const [latestLoading, setLatestLoading] = useState(false);
   const [latestMessages, setLatestMessages] = useState<string[]>([]);
   const [latestVersion, setLatestVersion] = useState(0);
+  /** The closing stays for a while, although another day is open by now. */
+  const [otherDayIsOpen, setOtherDayIsOpen] = useState(false);
   const clientGeneratedId = useRef<string | null>(null);
   /** Every close this page sent, to know its own closing from another till's. */
   const sentIdsRef = useRef(new Set<string>());
@@ -1266,7 +1271,18 @@ export function CloseBusinessDayPage() {
       void loadFigures(unconfirmed);
       return;
     }
-    if (dayKey === null) return;
+    if (dayKey === null || otherDayIsOpen) return;
+    showOpenDay();
+  }, [dayKey]);
+
+  useEffect(() => {
+    if (!otherDayIsOpen) return;
+    const timer = window.setTimeout(showOpenDay, CLOSING_SHOWN_MS);
+    return () => window.clearTimeout(timer);
+  }, [otherDayIsOpen]);
+
+  function showOpenDay() {
+    setOtherDayIsOpen(false);
     latestIsAnswerRef.current = false;
     setClosedMessage(null);
     setLatestClosing(null);
@@ -1274,7 +1290,7 @@ export function CloseBusinessDayPage() {
     setActualCash('');
     setVarianceReason('');
     setLoadVersion((version) => version + 1);
-  }, [dayKey]);
+  }
 
   useLeaveWarning(
     isSubmitting || unconfirmed !== null,
@@ -1305,6 +1321,7 @@ export function CloseBusinessDayPage() {
   function showClosed(
     closing: DayClosing & { businessDate: string },
     till: 'this' | 'another',
+    isOtherDayOpen = false,
   ) {
     latestIsAnswerRef.current = true;
     setLatestClosing(closing);
@@ -1316,7 +1333,9 @@ export function CloseBusinessDayPage() {
     setUnconfirmed(null);
     setPageNotice(null);
     setSummary(EMPTY_CLOSING_SUMMARY);
-    clearBusinessDay();
+    setOtherDayIsOpen(isOtherDayOpen);
+    if (isOtherDayOpen) refreshBusinessDay();
+    else clearBusinessDay();
     focusSoon(closeSuccessRef);
   }
 
@@ -1324,20 +1343,27 @@ export function CloseBusinessDayPage() {
   function showAnswer(
     closing: DayClosing,
     sent: CloseBusinessDayInputWithScreen,
+    isOtherDayOpen = false,
   ) {
     showClosed(
       { ...closing, businessDate: sent.businessDate! },
       sentIdsRef.current.has(closing.id) ? 'this' : 'another',
+      isOtherDayOpen,
     );
   }
 
   /** The day `sent` was for is not the open day any more. */
   async function showClosedElsewhere(
     sent: CloseBusinessDayInputWithScreen,
+    isOtherDayOpen = false,
   ): Promise<boolean> {
     const latest = (await getLatestClosing().catch(() => null))?.closing;
     if (!latest || latest.businessDate !== sent.businessDate) return false;
-    showClosed(latest, sentIdsRef.current.has(latest.id) ? 'this' : 'another');
+    showClosed(
+      latest,
+      sentIdsRef.current.has(latest.id) ? 'this' : 'another',
+      isOtherDayOpen,
+    );
     return true;
   }
 
@@ -1403,13 +1429,13 @@ export function CloseBusinessDayPage() {
         !next.isOpen || next.businessDate !== sent?.businessDate;
       if (sent && isOver) {
         try {
-          showAnswer(await closeBusinessDay(sent), sent);
+          showAnswer(await closeBusinessDay(sent), sent, next.isOpen);
           setFigures('current');
           return { next, parked };
         } catch (error) {
           if (gotNoAnswer(error)) throw error;
         }
-        if (await showClosedElsewhere(sent)) {
+        if (await showClosedElsewhere(sent, next.isOpen)) {
           setFigures('current');
           return { next, parked };
         }

@@ -553,6 +553,36 @@ describe('closing rules', () => {
         await waitFor(() => expect(header()).toHaveTextContent('No business day open'));
       });
 
+      it.each([
+        ['this till', saved, 'Business day closed.'],
+        [
+          'another till',
+          reply(409, { message: 'Another day is open' }),
+          'This day was already closed on another till. These are the figures it saved.',
+        ],
+      ])('Header_WhenAnotherDayOpenedSinceACloseOn (%s), NamesThatDay', async (_till, second, text) => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+          summaries = [summary(), lost, summary({ businessDate: '2026-12-28' })];
+          closes = [lost, second];
+          latest = { closing: closing('not-mine') };
+          open();
+          await countAndClose();
+          const check = await screen.findByRole('button', { name: 'Check again' });
+          currentDay = { ...currentDay, id: 'day-2', businessDate: '2026-12-28', openedAt: 'later' };
+          await userEvent.click(check);
+          await screen.findByText(text);
+          await waitFor(() => expect(header()).toHaveTextContent('28 Dec'));
+          // The closing stays long enough to read, then the open day shows.
+          expect(screen.getByText(text)).toBeInTheDocument();
+          await act(() => vi.advanceTimersByTimeAsync(60_000));
+          expect(await cash()).toHaveValue('');
+          expect(screen.queryByText(text)).not.toBeInTheDocument();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
       it('Header_WhenClosePageFindsNoOpenDay_IsReadAgain', async () => {
         open('/pos/orders');
         await waitFor(() => expect(header()).toHaveTextContent('27 Dec'));
