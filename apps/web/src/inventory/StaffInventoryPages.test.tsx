@@ -2603,8 +2603,8 @@ describe('staff inventory screens', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
 
       const table = within(screen.getByRole('table'));
-      expect(table.getByText('77')).toBeInTheDocument();
-      expect(table.getByText('200')).toBeInTheDocument();
+      expect(table.getByText('77 pieces')).toBeInTheDocument();
+      expect(table.getByText('200 pieces')).toBeInTheDocument();
     });
 
     it('names the unit of the chosen item', async () => {
@@ -2706,12 +2706,12 @@ describe('staff inventory screens', () => {
       return posts;
     }
 
-    async function openCorrection(item = 'Cup · 16 oz') {
+    async function openCorrection(entry = 'Cup · 16 oz, 500 pieces') {
       const user = userEvent.setup();
       renderPage(<StockMovementsPage />, activeStaff[0]!.id);
       await user.click(
         await screen.findByRole('button', {
-          name: `Fix Delivery: ${item}, 500`,
+          name: `Fix Delivery: ${entry}`,
         }),
       );
       const dialog = within(screen.getByRole('dialog'));
@@ -2751,7 +2751,7 @@ describe('staff inventory screens', () => {
         },
       ]);
       const [newest, original] = screen.getAllByRole('row').slice(1);
-      expect(within(newest!).getByText(/Was: Delivery, Cup · 16 oz, 500/)).toBeVisible();
+      expect(within(newest!).getByText(/Was: Delivery, Cup · 16 oz, 500 pieces/)).toBeVisible();
       expect(within(newest!).getByRole('button')).toBeEnabled();
       expect(
         within(original!).getByText('Old entry, not used'),
@@ -2932,7 +2932,7 @@ describe('staff inventory screens', () => {
           ? response(200, sheet('close', [levelItem]))
           : original(url, init),
       );
-      const { dialog } = await openCorrection('Cup');
+      const { dialog } = await openCorrection('Cup, 500');
 
       expect(dialog.getByLabelText(/^Item/)).toHaveDisplayValue('Cup');
     });

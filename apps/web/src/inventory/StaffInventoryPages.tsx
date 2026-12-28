@@ -69,12 +69,12 @@ import {
   enteredWords,
   packOf,
   packWords,
-  savedAmountWords,
   unitWord,
 } from './delivery-words';
 import { LevelChoice } from './LevelChoice';
 import { LevelViewSwitch, useLevelView } from './LevelViewSwitch';
 import { MovementAmountFields } from './MovementAmountFields';
+import { entryAmount } from './MovementEntryList';
 import {
   answerErrorId,
   chooseWithoutScroll,
@@ -2040,6 +2040,9 @@ function CorrectionMessage({ result }: { result: CorrectionResult | null }) {
   );
 }
 
+const MOVEMENTS_DESCRIPTION =
+  'Record what arrived or was thrown away. Restock shows what to bring to the counter or buy. It changes when an item is counted again, not after a delivery.';
+
 export function StockMovementsPage() {
   useDocumentTitle('Deliveries & wastage');
   const [data, setData] = useState<StockMovementList | null>(null);
@@ -2327,7 +2330,7 @@ export function StockMovementsPage() {
         <StaffPageHeading
           headingId="movements-title"
           title="Deliveries & wastage"
-          description="Record stock changes between physical counts."
+          description={MOVEMENTS_DESCRIPTION}
         />
         <LoadError
           message={loadError}
@@ -2348,7 +2351,7 @@ export function StockMovementsPage() {
         <StaffPageHeading
           headingId="movements-title"
           title="Deliveries & wastage"
-          description="Record stock changes between physical counts."
+          description={MOVEMENTS_DESCRIPTION}
         />
         {!data.businessDay.isOpen ? (
           <>
@@ -2534,16 +2537,7 @@ export function StockMovementsPage() {
                             </td>
                             <td>{MOVEMENT_LABELS[movement.type]}</td>
                             <td className="staff-number-cell">
-                              {movement.baseUnit
-                                ? savedAmountWords(
-                                    movement.quantity,
-                                    movement.baseUnit,
-                                    items.find(
-                                      ({ id }) =>
-                                        id === movement.inventoryItemId,
-                                    ),
-                                  )
-                                : movement.quantity}
+                              {entryAmount(movement, items)}
                             </td>
                             <td>{movement.reason || '—'}</td>
                             <td>{movement.recordedByNameSnapshot || '—'}</td>
@@ -2551,6 +2545,7 @@ export function StockMovementsPage() {
                               <MovementCorrectionCell
                                 movement={movement}
                                 itemLabel={entryItemLabel}
+                                amount={(entry) => entryAmount(entry, items)}
                                 busy={isSubmitting}
                                 corrects={data.movements.find(
                                   ({ id }) =>
@@ -2619,12 +2614,14 @@ function MovementCorrectionCell({
   movement,
   corrects,
   itemLabel,
+  amount,
   busy,
   onCorrect,
 }: {
   movement: StockMovementListItem;
   corrects: StockMovementListItem | undefined;
   itemLabel: (movement: StockMovementListItem) => string;
+  amount: (movement: StockMovementListItem) => string;
   busy: boolean;
   onCorrect: () => void;
 }) {
@@ -2633,12 +2630,12 @@ function MovementCorrectionCell({
       {corrects && (
         <span>
           Was: {MOVEMENT_LABELS[corrects.type]}, {itemLabel(corrects)},{' '}
-          {corrects.quantity}
+          {amount(corrects)}
         </span>
       )}
       {!movement.correctedByStockMovementId && (
         <Button
-          aria-label={`Fix ${MOVEMENT_LABELS[movement.type]}: ${itemLabel(movement)}, ${movement.quantity}`}
+          aria-label={`Fix ${MOVEMENT_LABELS[movement.type]}: ${itemLabel(movement)}, ${amount(movement)}`}
           busy={busy}
           onClick={onCorrect}
         >
