@@ -285,7 +285,7 @@
   white-space: normal;
 }
 
-/* Breaks between the counter and the storage, never inside one. */
+/* Breaks between the parts, never inside one. */
 .report-places > span {
   white-space: nowrap;
 }

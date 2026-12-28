@@ -361,7 +361,7 @@ describe('daily inventory report page', () => {
       renderPage();
       await screen.findByRole('table', { name: /Items below their restock/ });
       const note = screen.queryByText(
-        /Storage was not counted, so the amounts are the counter only\./,
+        'Storage was not counted separately.', { exact: false },
       );
       expect(Boolean(note)).toBe(says);
     },
@@ -514,6 +514,15 @@ describe('daily inventory report page', () => {
         both({ closingCount: { counterQty: 25, storageQty: 100, totalQty: 125 } }),
       );
       expect(cell('Actual closing')).toHaveTextContent(/^120$/);
+    });
+
+    it('CupReport_WhenTheDayClosedWithoutAFullCount_ExplainsUnavailable', async () => {
+      // Both places were counted only after the day had closed.
+      const cell = await cellsOf(both({ actualQty: null, varianceQty: null }));
+      expect(cell('Actual closing')).toHaveTextContent(/^Unavailable$/);
+      expect(document.querySelector('.report-footnote')).toHaveTextContent(
+        'Unavailable means that the day was closed without a full count.',
+      );
     });
   });
 

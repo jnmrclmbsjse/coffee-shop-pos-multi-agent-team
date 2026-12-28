@@ -436,6 +436,13 @@ function OptionalCount({
 const countsStorage = (row: PackagingReconciliationRow) =>
   row.basis === 'COUNTER_AND_STORAGE';
 
+/** Both places were counted later, but the closing was saved without a total. */
+const closedWithoutFullCount = (
+  row: PackagingReconciliationRow,
+  value: number | null,
+  count: StockPlacesCount | null | undefined,
+) => countsStorage(row) && value === null && count?.totalQty != null;
+
 function Places({
   counter,
   storage,
@@ -466,6 +473,9 @@ function PackagingCount({
   count: StockPlacesCount | null | undefined;
   reason: string;
 }) {
+  if (closedWithoutFullCount(row, value, count)) {
+    return <span className="report-unavailable">Unavailable</span>;
+  }
   const isHalf = value === null && count != null && count.totalQty === null;
   if (countsStorage(row) && !count && value === null) {
     return <UnavailableCount words="Not counted" reason={reason} />;
@@ -509,9 +519,9 @@ function ExpectedClosing({
       />
       {start && !isTodaysOpening && (
         <small className="report-places">
-          From {formatCount(start.qty)},{' '}
-          {start.phase === 'open' ? 'opening' : 'closing'} count of{' '}
-          {formatDate(start.businessDate)}
+          <span>From {formatCount(start.qty)},</span>{' '}
+          <span>{start.phase === 'open' ? 'opening' : 'closing'} count</span>{' '}
+          <span>of {formatDate(start.businessDate)}</span>
         </small>
       )}
     </>
@@ -656,6 +666,15 @@ export function PackagingReconciliationTable({
               that only the counter or only the storage was counted.{' '}
               <strong>No full count yet</strong> means that no earlier count has
               both, so Variance cannot be given.
+              {rows.some((row) =>
+                closedWithoutFullCount(row, row.actualQty, row.closingCount),
+              ) && (
+                <>
+                  {' '}
+                  <strong>Unavailable</strong> means that the day was closed
+                  without a full count.
+                </>
+              )}
             </>
           ) : (
             <>
@@ -863,7 +882,7 @@ export function RestockNeedsPanel({
           <p className="restock-copy">
             This list uses the {phase} count submitted on {submittedAt}.
             {!hasStorage &&
-              ' Storage was not counted, so the amounts are the counter only.'}
+              ' Storage was not counted separately.'}
           </p>
           <p className="restock-copy">
             {showAll
