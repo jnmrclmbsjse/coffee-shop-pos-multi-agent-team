@@ -601,6 +601,7 @@ textarea {
 }
 
 .admin-identity {
+  grid-column: 1 / -1;
   margin: 0;
   overflow: hidden;
   color: var(--ink-soft);
@@ -610,14 +611,10 @@ textarea {
 }
 
 /* Beside Sign out: a row of its own would hide the last menu link. */
-.admin-identity {
-  grid-column: 1 / -1;
-}
-
 .admin-appearance {
-  width: var(--touch-min);
   align-self: start;
-  padding: 0;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
 }
 
 .admin-sign-out,
@@ -832,7 +829,13 @@ textarea {
   }
 
   .admin-appearance {
+    width: var(--touch-min);
     align-self: center;
+    padding: 0;
+  }
+
+  .admin-appearance > span {
+    display: none;
   }
 
   .admin-sign-out {

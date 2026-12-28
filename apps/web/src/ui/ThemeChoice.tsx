@@ -44,6 +44,7 @@ export function AppearanceButton() {
         onClick={() => setOpen(true)}
       >
         <Icon name="contrast" />
+        <span>Appearance</span>
       </Button>
       {open && (
         <Dialog
