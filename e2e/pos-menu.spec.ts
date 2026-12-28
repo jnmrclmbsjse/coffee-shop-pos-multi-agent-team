@@ -23,7 +23,7 @@ const SCREENS = [
   ['Order History', '/pos/orders', 'Order History', false],
   ['Opening', '/pos/opening', 'Opening count', true],
   ['Closing', '/pos/closing', 'Closing count', true],
-  ['Restock', '/pos/restock', 'Restock status', true],
+  ['Restock', '/pos/restock', 'Restock', false],
   ['Deliveries & Wastage', '/pos/movements', 'Deliveries & wastage', true],
   ['Cash & Expenses', '/pos/cash', 'Cash & Expenses', true],
   ['Open Day', '/pos/open', 'Open business day', false],

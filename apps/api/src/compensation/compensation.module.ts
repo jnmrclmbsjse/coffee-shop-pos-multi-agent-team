@@ -8,5 +8,6 @@ import { CompensationService } from './compensation.service';
   imports: [AuthModule, ReportingModule],
   controllers: [CompensationController],
   providers: [CompensationService],
+  exports: [CompensationService],
 })
 export class CompensationModule {}

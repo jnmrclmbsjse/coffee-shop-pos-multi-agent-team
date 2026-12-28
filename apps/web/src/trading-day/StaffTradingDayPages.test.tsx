@@ -745,6 +745,79 @@ describe('staff business-day pages', () => {
     expect(within(dialog).getByText('— needs opening count')).toBeInTheDocument();
   });
 
+  it.each([
+    [
+      'no full count to start from',
+      {
+        expectedQty: null,
+        actualQty: 85,
+        closingCount: { counterQty: 35, storageQty: 50, totalQty: 85 },
+      },
+      ['— no full count yet', '85', '— needs counter and storage'],
+    ],
+    [
+      'a closing count without storage',
+      {
+        expectedQty: 90,
+        actualQty: null,
+        closingCount: { counterQty: 35, storageQty: null, totalQty: null },
+      },
+      ['90', '— half counted', '— needs counter and storage'],
+    ],
+    [
+      'a closing count without the counter',
+      {
+        expectedQty: 90,
+        actualQty: null,
+        closingCount: { counterQty: null, storageQty: 50, totalQty: null },
+      },
+      ['90', '— half counted', '— needs counter and storage'],
+    ],
+    [
+      'an item left out of the closing count',
+      { expectedQty: 90, actualQty: null, closingCount: null },
+      ['90', '— not in count', '— needs counter and storage'],
+    ],
+  ])(
+    'StorageCount_%s_SaysWhatIsMissing',
+    async (_case, figures, [expected, actual, balance]) => {
+      fetchMock.mockImplementation(async (url) => {
+        const path = new URL(String(url)).pathname;
+        if (path === '/trading-day/current/closing-summary') {
+          return response(
+            200,
+            closingSummary({
+              packaging: [
+                packagingRow({
+                  basis: 'COUNTER_AND_STORAGE',
+                  varianceQty: null,
+                  ...figures,
+                }),
+              ],
+            }),
+          );
+        }
+        if (path === '/inventory/counts/staff') return response(200, activeStaff);
+        return response(500);
+      });
+      const user = userEvent.setup();
+
+      renderClosePage(activeStaff[0]!.id);
+      const row = await screen.findByRole('row', { name: /16 oz Cup/ });
+      expect(
+        within(row).getAllByRole('cell').map((cell) => cell.textContent),
+      ).toEqual([expected, actual, balance]);
+
+      await user.type(screen.getByLabelText('Actual cash counted *'), '631.00');
+      await user.click(screen.getByRole('button', { name: 'Close day' }));
+      expect(
+        within(screen.getByRole('dialog'))
+          .getAllByRole('definition')
+          .map((figure) => figure.textContent),
+      ).toEqual([expected, actual, balance]);
+    },
+  );
+
   it('Go back preserves close fields and does not call the close API', async () => {
     fetchMock.mockImplementation(async (url) => {
       const path = new URL(String(url)).pathname;
