@@ -60,6 +60,7 @@ export interface StoredAmendableCashMovement {
   amountCents: number;
   description: string;
   category: string | null;
+  expenseCategoryName: string | null;
   /** The row this one corrects — the supersession link, stored. */
   amendsCashMovementId: string | null;
   recordedByNameSnapshot: string | null;
@@ -86,6 +87,7 @@ export function readAmendableCashMovements(): StoredAmendableCashMovement[] {
       amountCents: movement.amountCents,
       description: movement.description,
       category: movement.category,
+      expenseCategoryName: movement.expenseCategoryNameSnapshot,
       amendsCashMovementId: movement.amendsCashMovementId,
       recordedByNameSnapshot: movement.recordedByNameSnapshot,
     }))));

@@ -49,12 +49,19 @@ describe('TradingDayService', () => {
     openedByStaffMemberId:
       '40000000-0000-4000-8000-000000000001',
   };
+  const suppliesCategory = {
+    id: '95000000-0000-4000-8000-000000000001',
+    name: 'Supplies',
+    isHidden: false,
+    needsStaffName: false,
+    needsDescription: false,
+  };
   const movementInput: CreateCashMovementDto = {
     clientGeneratedId: '90000000-0000-4000-8000-000000000001',
     kind: SharedCashMovementKind.EXPENSE,
     amountCents: 750 as CreateCashMovementDto['amountCents'],
     description: '  Cleaning supplies  ',
-    category: '  Supplies  ',
+    expenseCategoryId: suppliesCategory.id,
     recordedByStaffMemberId: closer.id,
   };
   const amendmentInput: AmendCashMovementDto = {
@@ -63,7 +70,7 @@ describe('TradingDayService', () => {
     kind: SharedCashMovementKind.CASH_OUT,
     amountCents: 500 as AmendCashMovementDto['amountCents'],
     description: '  Corrected movement  ',
-    category: null,
+    expenseCategoryId: null,
   };
   const packagingRows = [
     {
@@ -141,6 +148,9 @@ describe('TradingDayService', () => {
         findMany: jest.fn().mockResolvedValue([]),
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn(),
+      },
+      expenseCategory: {
+        findUnique: jest.fn().mockResolvedValue(suppliesCategory),
       },
       cashCount: {
         findFirst: jest.fn(),
@@ -572,7 +582,11 @@ describe('TradingDayService', () => {
         kind: CashMovementKind.EXPENSE,
         amountCents: 750,
         description: 'Cleaning supplies',
-        category: 'Supplies',
+        category: 'Typed before the buttons',
+        expenseCategoryId: null,
+        expenseCategoryNameSnapshot: null,
+        salaryStaffMemberId: null,
+        salaryStaffNameSnapshot: null,
         recordedByStaffMemberId: closer.id,
         recordedByNameSnapshot: closer.displayName,
         recordedAt: new Date('2026-07-23T09:00:00.000Z'),
@@ -593,7 +607,10 @@ describe('TradingDayService', () => {
           kind: SharedCashMovementKind.EXPENSE,
           amountCents: 750,
           description: 'Cleaning supplies',
-          category: 'Supplies',
+          category: 'Typed before the buttons',
+          expenseCategoryId: null,
+          salaryStaffMemberId: null,
+          salaryStaffName: null,
           recordedByStaffMemberId: closer.id,
           recordedByNameSnapshot: closer.displayName,
           recordedAt: '2026-07-23T09:00:00.000Z',
@@ -636,8 +653,8 @@ describe('TradingDayService', () => {
     const input = {
       ...movementInput,
       kind,
-      category:
-        kind === SharedCashMovementKind.EXPENSE ? '  Supplies  ' : null,
+      expenseCategoryId:
+        kind === SharedCashMovementKind.EXPENSE ? suppliesCategory.id : null,
     };
     prisma.tradingDay.findFirst
       .mockResolvedValueOnce(day)
@@ -645,6 +662,7 @@ describe('TradingDayService', () => {
     prisma.staffMember.findFirst.mockResolvedValue(closer);
     prisma.cashMovement.create.mockImplementation(
       async ({ data }: { data: Record<string, unknown> }) => ({
+        category: null,
         ...data,
         recordedAt: new Date('2026-07-23T09:00:00.000Z'),
       }),
@@ -659,6 +677,7 @@ describe('TradingDayService', () => {
         description: 'Cleaning supplies',
         category:
           kind === SharedCashMovementKind.EXPENSE ? 'Supplies' : null,
+        expenseCategoryId: input.expenseCategoryId,
         recordedByNameSnapshot: closer.displayName,
       }),
     );
@@ -670,8 +689,11 @@ describe('TradingDayService', () => {
         kind,
         amountCents: 750,
         description: 'Cleaning supplies',
-        category:
+        expenseCategoryId: input.expenseCategoryId,
+        expenseCategoryNameSnapshot:
           kind === SharedCashMovementKind.EXPENSE ? 'Supplies' : null,
+        salaryStaffMemberId: null,
+        salaryStaffNameSnapshot: null,
         recordedByStaffMemberId: closer.id,
         recordedByNameSnapshot: closer.displayName,
       },
@@ -696,13 +718,11 @@ describe('TradingDayService', () => {
     await service.recordCashMovement({
       ...movementInput,
       recordedByStaffMemberId: undefined,
-      category: '   ',
     });
 
     expect(prisma.staffMember.findFirst).not.toHaveBeenCalled();
     expect(prisma.cashMovement.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        category: null,
         recordedByStaffMemberId: null,
         recordedByNameSnapshot: null,
       }),
@@ -732,10 +752,15 @@ describe('TradingDayService', () => {
     prisma.cashMovement.findUnique.mockResolvedValue({
       id: movementInput.clientGeneratedId,
       tradingDayId: day.id,
+      amendsCashMovementId: null,
       kind: CashMovementKind.EXPENSE,
       amountCents: 750,
       description: 'Cleaning supplies',
-      category: 'Supplies',
+      category: null,
+      expenseCategoryId: suppliesCategory.id,
+      expenseCategoryNameSnapshot: 'Supplies',
+      salaryStaffMemberId: null,
+      salaryStaffNameSnapshot: null,
       recordedByStaffMemberId: closer.id,
       recordedByNameSnapshot: 'Original Staff Name',
       recordedAt: new Date('2026-07-23T09:00:00.000Z'),
@@ -781,7 +806,6 @@ describe('TradingDayService', () => {
     prisma.cashMovement.findUnique
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ tradingDayId: day.id })
-      .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
         tradingDayId: day.id,
         tradingDay: { status: TradingDayStatus.OPEN },
@@ -835,6 +859,10 @@ describe('TradingDayService', () => {
       amountCents: 500,
       description: 'Corrected movement',
       category: null,
+      expenseCategoryId: null,
+      expenseCategoryNameSnapshot: null,
+      salaryStaffMemberId: null,
+      salaryStaffNameSnapshot: null,
       recordedByStaffMemberId: closer.id,
       recordedByNameSnapshot: closer.displayName,
       recordedAt: new Date('2026-07-23T10:00:00.000Z'),
@@ -859,7 +887,6 @@ describe('TradingDayService', () => {
     prisma.cashMovement.findUnique
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ tradingDayId: day.id })
-      .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
         tradingDayId: day.id,
         tradingDay: { status: TradingDayStatus.OPEN },
@@ -897,7 +924,6 @@ describe('TradingDayService', () => {
     closed.prisma.cashMovement.findUnique
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ tradingDayId: day.id })
-      .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
         tradingDayId: day.id,
         tradingDay: { status: TradingDayStatus.CLOSED },
@@ -917,13 +943,25 @@ describe('TradingDayService', () => {
     [{ ...movementInput, amountCents: 0 }, 'amountCents'],
     [{ ...movementInput, amountCents: -1 }, 'amountCents'],
     [{ ...movementInput, amountCents: 1.5 }, 'amountCents'],
-    [{ ...movementInput, description: '   ' }, 'description'],
+    [
+      {
+        ...movementInput,
+        kind: SharedCashMovementKind.CASH_IN,
+        expenseCategoryId: null,
+        description: '   ',
+      },
+      'description',
+    ],
     [
       {
         ...movementInput,
         kind: SharedCashMovementKind.CASH_IN,
         category: 'Supplies',
       },
+      'category',
+    ],
+    [
+      { ...movementInput, kind: SharedCashMovementKind.CASH_IN },
       'category',
     ],
   ])('rejects invalid movement input %# without writing', async (input, field) => {
