@@ -8,11 +8,7 @@
     "packages/",
     "e2e/",
     "prisma/",
-    "scripts/",
-    "prompts/",
-    ".github/",
     "docs/ui-reconciliation.md",
-    "package.json",
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
     "turbo.json",
@@ -21,5 +17,5 @@
     "README.md"
   ],
 
-  "_dev_bot_rationale": "Dev gets broad codebase write but is explicitly BLOCKED from docs/design/ (UI/UX owns design tokens and mockups) and docs/adr/ (Tech Lead owns architecture decisions). Dev consumes both read-only per AGENTS.md; this check makes that boundary real rather than prompt-trust. If a legitimate Dev PR is blocked by this list, add the missing path here rather than removing the restriction."
+  "_dev_bot_rationale": "Dev gets broad codebase write but is explicitly BLOCKED from docs/design/ (UI/UX owns design tokens and mockups) and docs/adr/ (Tech Lead owns architecture decisions). The same goes for infra/, deploy/, docker-compose.yml, .github/, scripts/, prompts/ and the root package.json: they decide how the shop is checked and released and how the agents run, so the owner's account changes them. apps/*/package.json and packages/*/package.json stay with Dev. Dev consumes all of these read-only per AGENTS.md; this check makes that boundary real rather than prompt-trust. If a legitimate Dev PR is blocked by this list, the owner adds the missing path here rather than removing the restriction."
 }
