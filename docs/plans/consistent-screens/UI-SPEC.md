@@ -179,9 +179,9 @@ Previews: [desktop](preview/schedule-desktop.png) · [iPad width](preview/schedu
 | Nobody on duty | The day heading shows today's words, "Nobody is on duty". |
 | Copy | "Copy week" and one Copy per day, named "Copy message for Sun 27 Dec". Both stay in read-only weeks. The button says "Copied" for 2 seconds. If the browser refuses, the text opens in the standard window, selected. When the week is not saved, a window asks first: "Save and copy" or Cancel. A save that fails copies nothing, and the window stays open and says why. |
 | Week | Previous, following, "This week", "Next week". The date range is the heading. Unsaved changes show a badge and still warn before leaving. |
-| States | Loading; load failure hides the old grid; save failure keeps the edits, is titled "Schedule not saved" and says what to do next; "Schedule saved". No active staff: a line that links to the Staff page. Rows come from the week's own shifts and days off, so a failed staff list cannot blank the grid. |
+| States | Loading; load failure hides the old grid; save failure keeps the edits, is titled "Schedule not saved" and says what to do next; when the week was saved again meanwhile, the message lists the changes on the page, for example "Anna Reyes, Mon 28 Dec: Off", and has the button "Load saved schedule". That button asks first when there are changes. After the load, the list shows only what the week on the page does not have yet, so it gets shorter while the changes are made again. After a save, what is left stays, with "Schedule saved. These changes are not in it yet:". Leaving the week asks while changes are listed. "Dismiss" asks "Remove this list?" first when changes are listed, and then moves the focus to the week heading. "Save and copy?" shows the same message, with that button in place of "Save and copy"; "Schedule saved". No active staff: a line that links to the Staff page. Rows come from the week's own shifts and days off, so a failed staff list cannot blank the grid. |
 | Read-only weeks | Same grid with plain cells and today's explanation. The "Copied from the week of…" note stays. A past week that was never saved says so. |
-| Inactive staff | They appear in **saved, read-only weeks only**. The server leaves them out of a week that can be edited, by an earlier decision. |
+| Inactive staff | They appear in a saved week up to and including today, because they may have worked today. In a week that can be edited, their row says "Inactive" and has plain cells, but today's shift can be changed or taken out. The line under the title says so. The server leaves them out after today. |
 | Below 1180px | One day at a time with a seven-day picker, same cells as a list. A day with nobody on duty says "None" in the picker. Never a 2,000px strip. |
 
 ## Dark mode
@@ -189,11 +189,13 @@ Previews: [desktop](preview/schedule-desktop.png) · [iPad width](preview/schedu
 | Part | Rule |
 | --- | --- |
 | Choice | Light, Dark or Automatic, kept on the device as `ucm.theme.v1`. A missing, unknown or blocked value means Light. An open tab follows a change made in another tab. |
-| Control | The shared choice buttons. POS: in the Menu, above Sign out. Owner pages: the Appearance button beside Sign out opens a small window. |
+| Control | The shared choice buttons. POS: in the Menu, above Sign out. Owner pages: the Appearance button beside Sign out opens a small window. It shows its word in a window of 1000px or taller. Anywhere else there is no room, so it shows only its icon. |
 | First paint | `public/theme.js` sets the mode before anything shows. It is a file and not inline, so a stricter script policy also allows it. |
 | Browser parts | `color-scheme` and the `theme-color` tag follow the mode, so date fields, lists, scroll bars and the browser bar match. |
 | Surfaces | Page, then panel, then the chosen tab: each step is lighter. No pure black. |
 | White text | `--on-accent` on green or red buttons, `--on-inverse` on messages. Never `--surface` or `--bg`. |
+| Chosen tab | It has the green line under it that every chosen button has, in both modes. |
+| Empty tick boxes and radios | The colour of the panel with the edge of a control, so they do not look disabled. A ticked one is drawn by the browser. |
 | Paper | The payslip carries `data-theme="light"`, and print uses the light list. |
 
 Least contrast in dark mode, measured on the page, on panels and on tints:

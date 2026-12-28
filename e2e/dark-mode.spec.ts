@@ -1,5 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { openBusinessDayDirect, seedStockCount } from './fixtures/business-day';
+import {
+  resetInventoryOperations,
+  seedInventoryItems,
+} from './fixtures/inventory-operations';
 import { openPosMenu } from './fixtures/pos-menu';
 import { shopToday } from './fixtures/reporting-seed';
 import {
@@ -51,15 +56,15 @@ const OWNER_SCREENS = [
 ];
 
 let shop: ReturnType<typeof seedShopCategory>;
-let openerId: string;
+let opener: ReturnType<typeof seedOrderStaff>;
 
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(() => {
   shop = seedShopCategory(RUN);
-  openerId = seedOrderStaff(`QA Theme Opener ${RUN}`).id;
+  opener = seedOrderStaff(`QA Theme Opener ${RUN}`);
   resetOrderWorld();
-  openOrderDay({ businessDate: shopToday(), openedByStaffMemberId: openerId });
+  openOrderDay({ businessDate: shopToday(), openedByStaffMemberId: opener.id });
 });
 
 async function signInAsStaff(page: Page): Promise<void> {
@@ -168,6 +173,118 @@ for (const theme of THEMES) {
   });
 }
 
+test('DayWithProblems_CanBeRead, dark', async ({ page }) => {
+  test.setTimeout(120_000);
+  const today = shopToday();
+  const { cup } = seedInventoryItems(RUN, {
+    cup: {
+      name: `QA Theme Cup ${RUN}`,
+      unit: 'pcs',
+      countMethod: 'QUANTITY',
+      critical: true,
+      reconciled: true,
+      par: { parQty: 100, lowThreshold: 60, urgentThreshold: 30 },
+    },
+  });
+  resetInventoryOperations();
+  resetOrderWorld();
+  openBusinessDayDirect({
+    businessDate: today,
+    dayType: 'NORMAL',
+    openingFloatCents: 100_000,
+    openedByStaffMemberId: opener.id,
+  });
+  for (const [phase, quantity] of [
+    ['OPEN', 50],
+    ['CLOSE', 10],
+  ] as const)
+    seedStockCount({
+      businessDate: today,
+      phase,
+      submittedBy: { id: opener.id, displayName: `QA Theme Opener ${RUN}` },
+      lines: [{ inventoryItemId: cup!.id, quantity }],
+    });
+
+  await rememberTheme(page, 'dark');
+  await signInAsStaff(page);
+  await page.goto('/pos/close');
+  await page.locator('#actualCash').fill('990');
+  await expect(page.locator('.staff-discrepancy strong')).toContainText('10');
+  await expect(
+    page.locator('.staff-packaging-table tr').filter({ hasText: cup!.name }),
+  ).toContainText('Short 40');
+  await expectReadable(page, 'dark', 'Close Day with differences');
+  await page.goto('/pos/restock');
+  await expect(page.getByText('Urgent').first()).toBeVisible();
+  await expectReadable(page, 'dark', 'Restock with an urgent item');
+
+  await signInAsAdmin(page);
+  for (const screen of ['buy-list', 'reports/daily-inventory']) {
+    await page.goto(`/${screen}`);
+    await expect(page.getByText('Urgent').first()).toBeVisible();
+    await expectReadable(page, 'dark', `/${screen} with an urgent item`);
+  }
+});
+
+test('EmptyTickBox_InDarkMode_LooksReadyToUse', async ({ page }) => {
+  await signInAsAdmin(page);
+  await page.goto('/reports');
+  const box = page.getByRole('checkbox').first();
+  await expect(box).not.toBeChecked();
+  await expect(box).toHaveCSS('appearance', 'auto');
+  const place = () =>
+    box.evaluate((element) => {
+      const own = element.getBoundingClientRect();
+      const label = element.closest('label')!.getBoundingClientRect();
+      return [own.width, own.height, own.x - label.x, own.y - label.y];
+    });
+  const before = await place();
+
+  await showTheme(page, 'dark');
+  await expect(box).toHaveCSS('appearance', 'none');
+  const [fill, panel] = await box.evaluate((element) => {
+    const probe = element.parentElement!.appendChild(
+      document.createElement('i'),
+    );
+    probe.style.background = 'var(--surface)';
+    const colours = [element, probe].map(
+      (part) => getComputedStyle(part).backgroundColor,
+    );
+    probe.remove();
+    return colours;
+  });
+  expect(fill).toBe(panel);
+  expect(await place()).toEqual(before);
+  await expectReadable(page, 'dark', 'an empty tick box');
+
+  await box.focus();
+  await page.keyboard.press('Space');
+  await expect(box).toBeChecked();
+  await expect(box).toHaveCSS('appearance', 'auto');
+  expect(await place()).toEqual(before);
+  await page.keyboard.press('Space');
+  await expect(box).not.toBeChecked();
+
+  // High contrast draws its own boxes.
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expect(box).toHaveCSS('appearance', 'auto');
+});
+
+test('SignOut_KeepsTheChoice', async ({ page }) => {
+  await signInAsStaff(page);
+  const menu = await openPosMenu(page);
+  await menu.getByRole('radio', { name: 'Dark' }).check();
+  await menu.getByRole('button', { name: 'Sign out' }).click();
+  await page
+    .getByRole('dialog', { name: 'Sign out of this session?' })
+    .getByRole('button', { name: 'Sign out' })
+    .click();
+  await expect(page).toHaveURL(/\/staff\/sign-in/);
+  await expectTheme(page, 'dark');
+  await page.reload();
+  await expectTheme(page, 'dark');
+});
+
 test('ThemeChoice_InTheTillMenu_IsRemembered', async ({ page }) => {
   await signInAsStaff(page);
   await expectTheme(page, 'light');
@@ -200,6 +317,36 @@ test('ThemeChoice_InTheOwnerArea_ReachesAnotherTab', async ({ page }) => {
   await page.getByRole('dialog').getByRole('radio', { name: 'Dark' }).check();
   await expectTheme(page, 'dark');
   await expectTheme(other, 'dark');
+});
+
+test('AppearanceButton_BesideSignOut_LeavesRoomForBoth', async ({ page }) => {
+  await signInAsAdmin(page);
+  const button = page.getByRole('button', { name: 'Appearance' });
+  const signOut = page.getByRole('button', { name: 'Sign out' });
+  const words = signOut.getByText('Sign out');
+  for (const [width, height, hasWord] of [
+    [1180, 820, false],
+    [820, 1180, true],
+    [375, 812, false],
+    [430, 1010, false],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const size = `${width}x${height}`;
+    await expect(button.getByText('Appearance'), size).toBeVisible({
+      visible: hasWord,
+    });
+    if (width > 760)
+      expect(
+        await words.evaluate((part) => part.scrollWidth - part.clientWidth),
+        size,
+      ).toBeLessThanOrEqual(0);
+    const [one, two] = [
+      await button.boundingBox(),
+      await signOut.boundingBox(),
+    ];
+    if (hasWord) expect(one!.x, size).toBe(two!.x);
+    else expect(one!.y, size).toBe(two!.y);
+  }
 });
 
 test('Automatic_WhenTheDeviceChanges_ChangesTheOpenPage', async ({ page }) => {

@@ -155,6 +155,19 @@ describe('theme choice', () => {
     expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked();
   });
 
+  it('Page_WhenBackRestoresIt_ShowsTheNewChoice', () => {
+    start();
+    render(<ThemeChoice />);
+
+    window.localStorage.setItem(THEME_KEY, 'dark');
+    act(() => {
+      window.dispatchEvent(new Event('pageshow'));
+    });
+
+    expect(shown()).toBe('dark');
+    expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked();
+  });
+
   it('AppearanceButton_WhenPressed_OpensTheChoice', () => {
     render(<AppearanceButton />);
 

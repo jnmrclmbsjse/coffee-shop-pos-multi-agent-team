@@ -37,6 +37,7 @@ import {
   updateOrderLine,
   voidOrder,
 } from './api';
+import { plainMessage } from './plain-message';
 import {
   ChargeSheet,
   CompletedOrderDialog,
@@ -69,7 +70,7 @@ function newDraft(): Draft {
 
 function orderErrorMessage(error: unknown): string {
   return error instanceof OrderCaptureApiError
-    ? error.message
+    ? plainMessage(error.message)
     : 'The order change could not be saved. Try again.';
 }
 

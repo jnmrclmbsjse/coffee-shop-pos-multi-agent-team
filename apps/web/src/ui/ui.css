@@ -355,6 +355,26 @@ textarea.ui-control {
   background: var(--surface-subtle);
 }
 
+/* Tick boxes and radios. In dark mode the browser fills an empty one with grey,
+   which looks disabled. The page's own size and any own look win over this. */
+
+@media screen and (forced-colors: none) {
+  :where(
+    :root[data-theme='dark'] input:is([type='checkbox'], [type='radio'])
+  ):where(:not(:checked, :disabled, [type='checkbox']:indeterminate)) {
+    width: 13px;
+    height: 13px;
+    border: 1px solid var(--control-border);
+    border-radius: 3px;
+    background: var(--surface);
+    appearance: none;
+  }
+
+  :where(:root[data-theme='dark'] input[type='radio']) {
+    border-radius: 50%;
+  }
+}
+
 /* Badge */
 
 .ui-badge {

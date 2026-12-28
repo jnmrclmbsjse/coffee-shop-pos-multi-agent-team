@@ -722,6 +722,27 @@ describe('Take Order workspace', () => {
     expect(mocks.completeOrder).not.toHaveBeenCalled();
   });
 
+  it('says in plain words that an amount is too large, and keeps it', async () => {
+    await startOrder();
+    mocks.completeOrder.mockRejectedValueOnce(
+      new OrderCaptureApiError(400, [
+        'cashReceivedCents must not exceed 100000000',
+      ]),
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
+    const received = screen.getByRole('textbox', {
+      name: 'Cash received (optional)',
+    });
+    await userEvent.type(received, '15000000');
+    await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'One of the amounts is more than ₱1,000,000.00. Check the amounts, then try again.',
+    );
+    expect(received).toHaveValue('15000000');
+  });
+
   it('hides cash fields for Online and keeps the cash tip separate from amount due', async () => {
     const completed = completedOrder({
       cashTipCents: cents(2_000),

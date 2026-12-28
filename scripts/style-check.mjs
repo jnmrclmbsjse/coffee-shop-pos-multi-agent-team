@@ -104,6 +104,7 @@ export function collectValues(source) {
   return found;
 }
 
+const TOKEN_LIST = 'apps/web/src/ui/tokens.css';
 const COLOUR_NAMES =
   'aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|dark[a-z]+|deeppink|deepskyblue|dimgr[ae]y|dodgerblue|firebrick|floralwhite|forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gr[ae]y|green|greenyellow|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|lavenderblush|lawngreen|lemonchiffon|light[a-z]+|lime|limegreen|linen|magenta|maroon|medium[a-z]+|midnightblue|mintcream|mistyrose|moccasin|navajowhite|navy|oldlace|olive|olivedrab|orange|orangered|orchid|pale[a-z]+|papayawhip|peachpuff|peru|pink|plum|powderblue|purple|rebeccapurple|red|rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|sienna|silver|skyblue|slateblue|slategr[ae]y|snow|springgreen|steelblue|tan|teal|thistle|tomato|turquoise|violet|wheat|white|whitesmoke|yellow|yellowgreen';
 const FIXED_COLOUR = new RegExp(
@@ -111,10 +112,10 @@ const FIXED_COLOUR = new RegExp(
   'i',
 );
 const COLOUR_PROPERTY =
-  /^(?:--[\w-]+|(?:[a-z-]*-)?color|background(?:-image)?|border(?:-[a-z-]+)?|outline|(?:box|text)-shadow|fill|stroke|filter|text-decoration|column-rule)$/;
+  /^(?:--[\w-]+|(?:[a-z-]*-)?color|background(?:-image)?|border(?:-[a-z-]+)?|outline|-webkit-text-stroke|(?:box|text)-shadow|fill|stroke|filter|text-decoration|column-rule)$/;
 
 /** Colours written outside the token list, and text in a page colour. */
-function colourProblems(file, source) {
+function colourProblems(file, source, tokens) {
   const problems = [];
   // Only comments are blanked here: a drawing in url("…") can hold a colour.
   const text = source.replace(/\/\*[\s\S]*?\*\//g, (found) =>
@@ -134,6 +135,14 @@ function colourProblems(file, source) {
         `${at}: "${property}: ${value.slice(0, 60)}" is a fixed colour. Use a token from ui/tokens.css.`,
       );
     }
+    if (COLOUR_PROPERTY.test(property)) {
+      for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)/g)) {
+        if (tokens.has(name)) continue;
+        problems.push(
+          `${at}: ${name} is in no stylesheet, so "${property}" does nothing. Use a token from ui/tokens.css.`,
+        );
+      }
+    }
     if (
       property === 'color' &&
       /^var\(--(?:surface|surface-subtle|bg)\)/.test(value)
@@ -144,6 +153,15 @@ function colourProblems(file, source) {
     }
   }
   return problems;
+}
+
+/** Each custom property that a stylesheet sets. */
+function definedTokens(sources) {
+  return new Set(
+    sources.flatMap(({ css }) =>
+      parseRules(css).rules.flatMap(({ body }) => body.match(/--[\w-]+(?=\s*:)/g) ?? []),
+    ),
+  );
 }
 
 /** Every colour token needs a light and a dark value. */
@@ -214,11 +232,13 @@ export function checkStyles(sources, { allowed, legacy }) {
       }
     }
   }
+  const tokens = definedTokens(sources);
   for (const { file, css } of sources) {
     const { rules } = parseRules(css);
-    const isTokenList = path.basename(file) === 'tokens.css';
     problems.push(
-      ...(isTokenList ? tokenListProblems : colourProblems)(file, css),
+      ...(file === TOKEN_LIST
+        ? tokenListProblems(file, css)
+        : colourProblems(file, css, tokens)),
     );
     for (const { selector, body, line, parents } of rules) {
       if (
@@ -238,6 +258,15 @@ export function checkStyles(sources, { allowed, legacy }) {
       if (/--ui-[\w-]+\s*:/.test(body) && path.basename(file) !== 'ui.css') {
         problems.push(
           `${file}:${line}: "${selector}" changes the size of a shared part. Only ui.css sets --ui-* values.`,
+        );
+      }
+      // One rule at a time. The e2e contrast tests cover the cascade.
+      if (
+        /(?<![\w-])color:\s*var\(--on-accent\)/.test(body) &&
+        /background(?:-color)?:\s*var\(--(?:accent|danger)\)/.test(body)
+      ) {
+        problems.push(
+          `${file}:${line}: "${selector}" has white text on a colour that is too light. Use --accent-hover or --danger-fill.`,
         );
       }
       if (/color-mix\(\s*in oklch/.test(body)) {

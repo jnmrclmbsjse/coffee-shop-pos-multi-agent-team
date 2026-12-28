@@ -706,7 +706,7 @@ test.describe('Lines', () => {
 
     // Reducing the last unit removes the line — and with it the empty order.
     await line.getByRole('button', { name: /^Decrease / }).click();
-    expect(readOrders()).toHaveLength(0);
+    await expect.poll(() => readOrders()).toHaveLength(0);
     // The discard succeeded, so the screen must follow it: no error, and the
     // deleted order must not still be sitting in the panel.
     await expect(errorAlert(page)).toHaveCount(0);

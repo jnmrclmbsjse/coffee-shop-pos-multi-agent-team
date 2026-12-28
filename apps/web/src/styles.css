@@ -644,6 +644,7 @@ textarea {
 }
 
 .admin-identity {
+  grid-column: 1 / -1;
   margin: 0;
   overflow: hidden;
   color: var(--ink-soft);
@@ -653,14 +654,29 @@ textarea {
 }
 
 /* Beside Sign out: a row of its own would hide the last menu link. */
-.admin-identity {
-  grid-column: 1 / -1;
-}
-
 .admin-appearance {
   width: var(--touch-min);
   align-self: start;
   padding: 0;
+}
+
+.admin-appearance > span {
+  display: none;
+}
+
+/* A tall window has room for that row, and for the word. */
+@media (min-height: 1000px) {
+  .admin-sidebar-user {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-appearance {
+    width: 100%;
+  }
+
+  .admin-appearance > span {
+    display: inline;
+  }
 }
 
 .admin-sign-out,
@@ -980,7 +996,12 @@ textarea {
   }
 
   .admin-appearance {
+    width: var(--touch-min);
     align-self: center;
+  }
+
+  .admin-appearance > span {
+    display: none;
   }
 
   .admin-sign-out {
@@ -993,7 +1014,7 @@ textarea {
     bottom: calc(100% + var(--space-2));
     width: min(320px, calc(100vw - (var(--space-4) * 2)));
     padding: var(--space-3);
-    border: 1px solid var(--danger-border);
+    border: 1px solid var(--danger);
     border-radius: var(--radius-sm);
     background: var(--danger-surface);
   }

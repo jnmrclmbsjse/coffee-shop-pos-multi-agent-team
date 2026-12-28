@@ -16,8 +16,15 @@ const old = `
   .b { padding: 9px 0; }
   .c { padding: 0 9px; }
 `;
-const problemsIn = (css) =>
-  checkStyles([{ file: 'page.css', css }], list).problems;
+const TOKEN_LIST = 'apps/web/src/ui/tokens.css';
+const names = ['fg', 'surface', 'accent', 'accent-hover', 'danger', 'danger-fill', 'on-accent', 'green-ink'];
+const values = names.map((name) => `--${name}: #111;`).join(' ');
+const tokenList = {
+  file: TOKEN_LIST,
+  css: `:root { ${values} } :root[data-theme='dark'] { ${values} }`,
+};
+const problemsIn = (css, file = 'page.css') =>
+  checkStyles([{ file, css }, tokenList], list).problems;
 
 const cases = [
   ['UnchangedOldStyles', old, null],
@@ -56,6 +63,12 @@ const cases = [
   ['NoColourAtAll', `${old} .d { background: transparent; border: 0; color: currentColor; }`, null],
   ['PageColourAsText', `${old} .d { color: var(--surface); }`, /turns dark in dark mode/],
   ['PageColourAsBackground', `${old} .d { background: var(--surface); }`, null],
+  ['ColourOfATextStroke', `${old} .d { -webkit-text-stroke: 1px #fff; }`, /fixed colour/],
+  ['TokenThatNobodySets', `${old} .d { border: 1px solid var(--danger-edge); }`, /--danger-edge is in no stylesheet/],
+  ['TokenThatThePageSets', `${old} .d { --own: var(--fg); color: var(--own); }`, null],
+  ['WhiteTextOnTheLightGreen', `${old} .d { color: var(--on-accent); background: var(--accent); }`, /too light/],
+  ['WhiteTextOnTheLightRed', `${old} .d { background-color: var(--danger); color: var(--on-accent); }`, /too light/],
+  ['WhiteTextOnTheReadableColours', `${old} .d { color: var(--on-accent); background: var(--accent-hover); } .e { color: var(--on-accent); background: var(--danger-fill); }`, null],
   ['ValueInsideAComment', `${old} /* .d { font-size: 99px; } */`, null],
 ];
 
@@ -78,7 +91,7 @@ const tokenProblems = (light, dark) =>
   checkStyles(
     [
       {
-        file: 'ui/tokens.css',
+        file: TOKEN_LIST,
         css: `:root, [data-theme='light'] { ${light} } @media screen { :root[data-theme='dark'] { ${dark} } }`,
       },
     ],
@@ -89,11 +102,17 @@ test('StyleCheck_TokenList_MayHoldColours', () => {
   assert.deepEqual(tokenProblems('--fg: #111;', '--fg: #eee;'), []);
 });
 
+test('StyleCheck_AnotherFileNamedTokens_MayNotHoldColours', () => {
+  const problems = problemsIn(`${old} .d { color: #fff; }`, 'apps/web/src/orders/tokens.css');
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /fixed colour/);
+});
+
 test('StyleCheck_TokenWithOneValue_Refuses', () => {
   assert.deepEqual(tokenProblems('--fg: #111; --ink: #222;', '--fg: #eee;'), [
-    'ui/tokens.css: --ink has no dark value.',
+    'apps/web/src/ui/tokens.css: --ink has no dark value.',
   ]);
   assert.deepEqual(tokenProblems('--fg: #111;', '--fg: #eee; --ink: #222;'), [
-    'ui/tokens.css: --ink has no light value.',
+    'apps/web/src/ui/tokens.css: --ink has no light value.',
   ]);
 });

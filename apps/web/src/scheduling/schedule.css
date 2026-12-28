@@ -37,6 +37,22 @@
   margin-top: var(--space-2);
 }
 
+/* In columns, so that a long list does not push the grid off the screen. */
+.schedule-changes {
+  columns: 17rem;
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+}
+
+.schedule-changes:empty {
+  display: none;
+}
+
+.schedule-changes li {
+  break-inside: avoid;
+  overflow-wrap: anywhere;
+}
+
 .schedule-grid {
   /* Holds the .sr-only text of its cells. */
   position: relative;

@@ -41,9 +41,12 @@ export function startTheme(): () => void {
   const device = window.matchMedia(DEVICE_IS_DARK);
   applyTheme();
   window.addEventListener('storage', changed);
+  // A page that Back restores was frozen, so it missed every change.
+  window.addEventListener('pageshow', changed);
   device.addEventListener('change', applyTheme);
   return () => {
     window.removeEventListener('storage', changed);
+    window.removeEventListener('pageshow', changed);
     device.removeEventListener('change', applyTheme);
   };
 }
