@@ -10,6 +10,7 @@ import type {
   UpdateOrderInput,
   UpdateOrderLineInput,
   VoidOrderInput,
+  VoidedOrder,
 } from '@coffee-shop/shared';
 import { sessionFetch } from '../auth/session-fetch';
 import { noteCashierOf } from '../cashier/saved-without-cashier';
@@ -254,8 +255,8 @@ export function completeOrder(
 export function voidOrder(
   clientGeneratedId: string,
   input: VoidOrderInput,
-): Promise<Order> {
-  return captureRequest<Order>(
+): Promise<VoidedOrder> {
+  return captureRequest<VoidedOrder>(
     `/orders/${encodeURIComponent(clientGeneratedId)}/void`,
     { method: 'POST', body: JSON.stringify(input) },
   ).then(noteCashierOf);

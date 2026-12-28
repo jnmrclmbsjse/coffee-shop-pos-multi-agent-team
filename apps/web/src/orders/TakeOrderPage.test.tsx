@@ -927,13 +927,21 @@ describe('Take Order workspace', () => {
     });
     await startOrder();
     mocks.completeOrder.mockResolvedValueOnce(completed);
-    mocks.voidOrder.mockResolvedValueOnce(correction);
+    mocks.voidOrder.mockResolvedValueOnce({
+      ...correction,
+      cashBack: {
+        cashPaymentCents: 15_000,
+        cashTipCents: 1_000,
+        owedChangeCents: 0,
+        totalCents: 16_000,
+      },
+    });
     mocks.getOrder.mockResolvedValue({ ...completed, cashTipCents: cents(2_000) });
     await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
     await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
 
-    await screen.findByText('Hand back ₱170.00 in cash');
+    await screen.findByText('This void will give back ₱170.00 in cash');
     await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Enter a reason');
     expect(mocks.voidOrder).not.toHaveBeenCalled();
@@ -946,7 +954,8 @@ describe('Take Order workspace', () => {
     );
     expect(await screen.findByRole('heading', { name: 'Order #12 is void' })).toBeInTheDocument();
     expect(screen.getByText(/original remains visible as void/i)).toBeInTheDocument();
-    expect(screen.getByText('Hand back in cash').parentElement).toHaveTextContent('₱170.00');
+    // The answer of the server, not what the window worked out before.
+    expect(screen.getByText('Hand back in cash').parentElement).toHaveTextContent('₱160.00');
     expect(screen.queryByText('Change due')).not.toBeInTheDocument();
   });
 
@@ -959,13 +968,17 @@ describe('Take Order workspace', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
     await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
-    await screen.findByText('Hand back ₱150.00 in cash');
+    await screen.findByText('This void will give back ₱150.00 in cash');
     await userEvent.type(screen.getByRole('textbox', { name: 'Reason for void' }), 'Wrong drink');
     await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
     await screen.findByText(/could not confirm that this order was voided/);
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Start new order' }));
-    expect(await screen.findByText(/Order #12 may already be void/)).toBeInTheDocument();
+    const notice =
+      'Order #12 may already be void. Open Order History and check it. If it says Void, hand back the amount shown there.';
+    const completedWindow = screen.getByRole('dialog', { name: 'Order #12 completed' });
+    expect(within(completedWindow).getByRole('alert')).toHaveTextContent(notice);
+    await userEvent.click(within(completedWindow).getByRole('button', { name: 'Start new order' }));
+    expect(await screen.findByText(notice)).toBeInTheDocument();
   });
 
   it('Void_WithoutAnAnswer_SaysItIsNotConfirmed', async () => {
@@ -977,7 +990,7 @@ describe('Take Order workspace', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
     await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
-    await screen.findByText('Hand back ₱150.00 in cash');
+    await screen.findByText('This void will give back ₱150.00 in cash');
     await userEvent.type(screen.getByRole('textbox', { name: 'Reason for void' }), 'Twice');
     await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
     expect(
@@ -996,23 +1009,30 @@ describe('Take Order workspace', () => {
     await startOrder();
     mocks.completeOrder.mockResolvedValueOnce(completed);
     mocks.getOrder.mockResolvedValue(completed);
-    mocks.voidOrder.mockResolvedValueOnce(
-      completedOrder({
+    mocks.voidOrder.mockResolvedValueOnce({
+      ...completedOrder({
         kind: 'VOID',
         correctsSaleId: completed.id,
         voidReason: 'Wrong drink',
       }),
-    );
+      cashBack: {
+        cashPaymentCents: 15_000,
+        cashTipCents: 0,
+        owedChangeCents: 3_000,
+        totalCents: 18_000,
+      },
+    });
     await userEvent.click(screen.getByRole('button', { name: 'Charge ₱150.00' }));
     await userEvent.click(screen.getByRole('button', { name: 'Complete cash payment' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
 
-    expect(await screen.findByText('Hand back ₱180.00 in cash')).toBeInTheDocument();
+    expect(await screen.findByText('This void will give back ₱180.00 in cash')).toBeInTheDocument();
 
     await userEvent.type(screen.getByRole('textbox', { name: 'Reason for void' }), 'Wrong drink');
     await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
     await screen.findByRole('heading', { name: 'Order #12 is void' });
-    expect(screen.getByText('Change returned')).toBeInTheDocument();
+    expect(screen.getByText('Hand back in cash').parentElement).toHaveTextContent('₱180.00');
+    expect(screen.getByText('Change in the cash back')).toBeInTheDocument();
     expect(screen.queryByText(/still owed/i)).not.toBeInTheDocument();
   });
 

@@ -17,7 +17,19 @@ const paid = (changes: Record<string, unknown> = {}) => ({
   payments: [{ method: 'CASH', amountCents: 15_000 }],
   ...changes,
 });
-const correction = { recordedAt: '2026-12-27T14:00:00.000Z' };
+/** The server's answer to the void. `cashBack` is what it stored. */
+const voided = (cashBack: unknown, onlineCents = 0) => ({
+  recordedAt: '2026-12-27T14:00:00.000Z',
+  payments: onlineCents ? [{ method: 'ONLINE', amountCents: -onlineCents }] : [],
+  cashBack,
+});
+const back = (payment: number, tip = 0, change: number | null = 0) => ({
+  cashPaymentCents: payment,
+  cashTipCents: tip,
+  owedChangeCents: change,
+  totalCents: change === null ? null : payment + tip + change,
+});
+const correction = voided(back(15_000, 2_000, 5_000));
 
 /** What each request gets, first to last. The last answer repeats. */
 let orders: unknown[];
@@ -41,6 +53,7 @@ function open(businessDate?: string) {
     <VoidOrderDialog
       order={{ clientGeneratedId: `order-${orderId}`, dayOrderNumber: 3 }}
       businessDate={businessDate}
+      whereToCheck="Check its card below."
       onClose={onClose}
       onVoided={onVoided}
     />,
@@ -74,30 +87,31 @@ describe('Void order window', () => {
     });
   });
 
-  describe('what to hand back', () => {
-    it('HandBack_ForCashTipAndChange_AddsThemUp', async () => {
+  describe('what a void will give back', () => {
+    it('Cost_OfCashTipAndChange_IsWordedAsWhatWillHappen', async () => {
       open();
       expect(voidButton()).toBeDisabled();
       const heading = await screen.findByRole('heading', {
-        name: 'Hand back ₱220.00 in cash',
+        name: 'This void will give back ₱220.00 in cash',
       });
       expect(heading.parentElement).toHaveTextContent(
-        'Cash payment₱150.00Cash tip₱20.00Change still owed₱50.00',
+        'Cash payment₱150.00Cash tip₱20.00Change still owed₱50.00Void the order first. Then you see the amount to hand back.',
       );
+      expect(screen.queryByText(/^Hand back/)).not.toBeInTheDocument();
       expect(screen.queryByText(/online payment/)).not.toBeInTheDocument();
       expect(voidButton()).toBeEnabled();
     });
 
-    it('HandBack_WhenTheChangeWasGivenOnAnotherTill_LeavesItOut', async () => {
+    it('Cost_WhenTheChangeWasGivenOnAnotherTill_LeavesItOut', async () => {
       orders = [paid({ changeSettledAt: '2026-12-27T05:00:00.000Z', cashTipCents: 0 })];
       open();
       const heading = await screen.findByRole('heading', {
-        name: 'Hand back ₱150.00 in cash',
+        name: 'This void will give back ₱150.00 in cash',
       });
       expect(heading.parentElement).not.toHaveTextContent(/tip|still owed/);
     });
 
-    it('HandBack_ForAnOnlinePayment_SaysThatTheAppDoesNotSendIt', async () => {
+    it('Cost_OfAnOnlinePayment_SaysThatTheAppDoesNotSendIt', async () => {
       orders = [
         paid({
           cashTipCents: 0,
@@ -105,30 +119,30 @@ describe('Void order window', () => {
           payments: [{ method: 'ONLINE', amountCents: 15_000 }],
         }),
       ];
+      voids = [voided(back(0), 15_000)];
       open();
       expect(
-        await screen.findByRole('heading', { name: 'There is no cash to hand back.' }),
+        await screen.findByRole('heading', { name: 'This void will give back no cash.' }),
       ).toBeInTheDocument();
       expect(
         screen.getByText(
-          'Return the online payment of ₱150.00 separately. This app does not send it.',
+          'The online payment of ₱150.00 is returned separately. This app does not send it.',
         ),
       ).toBeInTheDocument();
       await voidIt();
       await waitFor(() =>
         expect(onVoided).toHaveBeenCalledWith(
-          correction,
+          voided(back(0), 15_000),
           'Order #3 marked void. Return the online payment of ₱150.00 separately. Enter a new order for any correction.',
-          0,
         ),
       );
     });
 
-    it('HandBack_WhenTheOrderDoesNotLoad_WaitsForTryAgain', async () => {
+    it('Cost_WhenTheOrderDoesNotLoad_WaitsForTryAgain', async () => {
       orders = [lost, paid()];
       open();
       await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
-      expect(await screen.findByText('Hand back ₱220.00 in cash')).toBeInTheDocument();
+      expect(await screen.findByText('This void will give back ₱220.00 in cash')).toBeInTheDocument();
       expect(voidButton()).toBeEnabled();
     });
   });
@@ -140,27 +154,58 @@ describe('Void order window', () => {
     ])('Drawer_At%s_IsNamed', async (now, text) => {
       vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(now) });
       open('2026-12-20');
-      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(await screen.findByText(text, { exact: false })).toBeInTheDocument();
       vi.useRealTimers();
     });
 
     it('Drawer_ForAnOrderOfTheOpenDay_IsNotMentioned', async () => {
       open('2026-12-27');
-      await screen.findByText('Hand back ₱220.00 in cash');
+      await screen.findByText('This void will give back ₱220.00 in cash');
       expect(screen.queryByText(/The cash comes out/)).not.toBeInTheDocument();
     });
   });
 
-  it('Void_WhenItWorks_RepeatsTheAmount', async () => {
+  it('Void_WhenAnotherTillPaidOutTheChange_NamesTheAmountOfTheServer', async () => {
+    // The window opened with ₱50.00 change still owed. It is paid out since.
+    voids = [voided(back(15_000, 2_000))];
+    open();
+    await screen.findByText('This void will give back ₱220.00 in cash');
+    await voidIt();
+    await waitFor(() =>
+      expect(onVoided).toHaveBeenCalledWith(
+        voided(back(15_000, 2_000)),
+        'Order #3 marked void. Hand back ₱170.00 in cash. Enter a new order for any correction.',
+      ),
+    );
+  });
+
+  it.each([
+    ['WithoutAnAmount', voided(undefined)],
+    ['WithoutATotal', voided(back(15_000, 0, null))],
+  ])('Void_%s_NamesNoAmount', async (_name, stored) => {
+    voids = [stored];
     open();
     await voidIt();
     await waitFor(() =>
       expect(onVoided).toHaveBeenCalledWith(
-        correction,
-        'Order #3 marked void. Hand back ₱220.00 in cash. Enter a new order for any correction.',
-        22_000,
+        expect.anything(),
+        'Order #3 marked void. Check the order in Order History for the cash to hand back. Enter a new order for any correction.',
       ),
     );
+  });
+
+  it('Void_WhileItIsSaved_ShowsNoAmount', async () => {
+    open();
+    await screen.findByText('This void will give back ₱220.00 in cash');
+    let send!: (value: Response) => void;
+    fetchMock.mockImplementation(
+      () => new Promise<Response>((resolve) => (send = resolve)),
+    );
+    await voidIt();
+    expect(await screen.findByRole('button', { name: 'Voiding…' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('₱');
+    send(reply(201, correction));
+    await waitFor(() => expect(onVoided).toHaveBeenCalled());
   });
 
   it('Void_WhenRefused_HidesTheAmountAndLoadsItAgain', async () => {
@@ -170,13 +215,13 @@ describe('Void order window', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Order has already been voided',
     );
-    expect(screen.queryByText(/Hand back/)).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('₱');
     const loads = fetchMock.mock.calls.filter(([, init]) => init?.method !== 'POST');
     expect(loads).toHaveLength(2);
   });
 
   describe('without an answer', () => {
-    it('LostReply_KeepsTheAmountFromBeforeTheVoid', async () => {
+    it('LostReply_ShowsNoAmountUntilTheServerAnswers', async () => {
       // The void was stored, so the order now counts the change as given.
       orders = [paid(), paid({ changeSettledAt: '2026-12-27T14:00:00.000Z' })];
       voids = [lost, correction];
@@ -185,7 +230,7 @@ describe('Void order window', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'We could not confirm that this order was voided. Do not hand back cash yet. Tap Void completed order again: it will not be voided twice.',
       );
-      expect(screen.queryByText(/Hand back ₱/)).not.toBeInTheDocument();
+      expect(screen.getByRole('dialog')).not.toHaveTextContent('₱');
       expect(reason()).toHaveAttribute('readonly');
       const leaving = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(leaving);
@@ -193,7 +238,10 @@ describe('Void order window', () => {
 
       await userEvent.click(voidButton());
       await waitFor(() =>
-        expect(onVoided).toHaveBeenCalledWith(correction, expect.any(String), 22_000),
+        expect(onVoided).toHaveBeenCalledWith(
+          correction,
+          expect.stringContaining('Hand back ₱220.00 in cash.'),
+        ),
       );
       expect(sentVoids()[1]).toEqual(sentVoids()[0]);
     });
@@ -206,7 +254,7 @@ describe('Void order window', () => {
       await screen.findByRole('alert');
       await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       expect(onClose).toHaveBeenCalledWith(
-        'Order #3 may already be void. Check it in Order History before you hand back cash.',
+        'Order #3 may already be void. Check its card below. If it says Void, hand back the amount shown there.',
       );
       unmount();
 
@@ -214,7 +262,10 @@ describe('Void order window', () => {
       expect(reason()).toHaveValue('Wrong drink');
       await userEvent.click(voidButton());
       await waitFor(() =>
-        expect(onVoided).toHaveBeenCalledWith(correction, expect.any(String), 22_000),
+        expect(onVoided).toHaveBeenCalledWith(
+          correction,
+          expect.stringContaining('Hand back ₱220.00 in cash.'),
+        ),
       );
       expect(sentVoids()[1]).toEqual(sentVoids()[0]);
     });

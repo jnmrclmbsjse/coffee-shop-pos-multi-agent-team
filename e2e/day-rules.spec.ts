@@ -453,7 +453,7 @@ for (const [held, viewport] of [
       await page.goto('/pos/orders');
       await page.getByRole('main').getByRole('button', { name: 'Void order' }).tap();
       const dialog = page.getByRole('dialog', { name: 'Void this order?' });
-      await expect(dialog).toContainText(`Hand back ${total} in cash`);
+      await expect(dialog).toContainText(`This void will give back ${total} in cash`);
       await expect(dialog).toContainText('Cash tip₱20.00');
       await expectOnScreen(page, dialog);
       await dialog.getByRole('textbox').fill('Wrong order');
@@ -462,8 +462,53 @@ for (const [held, viewport] of [
         page.getByText(`Order #1 marked void. Hand back ${total} in cash.`),
       ).toBeVisible();
       await expect(
-        page.getByRole('article').getByText(`Hand back ${total} in cash.`),
+        page.getByRole('article').getByText(`Cash back for this void: ${total} (`),
       ).toBeInViewport();
+    });
+
+    test('change paid out on another till is not handed back again with the void', async ({
+      page,
+      browser,
+    }) => {
+      await signInAsStaff(page);
+      await startOrder(page);
+      await page.getByRole('button', { name: /^Charge/ }).tap();
+      const charge = page.getByRole('dialog');
+      await charge.getByLabel(/^Cash received/).fill('200');
+      await charge.getByRole('checkbox').check();
+      await charge.getByLabel('Amount still owed').fill('50');
+      await charge.getByLabel('Tip amount').fill('20');
+      await charge.getByRole('button', { name: /^Complete/ }).tap();
+      await expect(page.getByRole('dialog', { name: 'Order #1 completed' })).toBeVisible();
+      await page.goto('/pos/orders');
+      await page.getByRole('main').getByRole('button', { name: 'Void order' }).tap();
+      const dialog = page.getByRole('dialog', { name: 'Void this order?' });
+      await expect(dialog).toContainText('This void will give back ₱169.00 in cash');
+
+      const context = await browser.newContext({ viewport, hasTouch: true });
+      const otherTill = await context.newPage();
+      await signInAsStaff(otherTill);
+      await otherTill.goto('/pos/orders');
+      await otherTill.getByRole('button', { name: 'Confirm change handed over' }).tap();
+      await expect(otherTill.getByText(/^Change handover recorded/)).toBeVisible();
+      await context.close();
+
+      await dialog.getByRole('textbox').fill('Wrong order');
+      await dialog.getByRole('button', { name: 'Void completed order' }).tap();
+      await expect(page.getByText(/^Order #1 marked void/)).toContainText(
+        'Hand back ₱119.00 in cash',
+      );
+      await expect(page.getByText('₱169.00')).toHaveCount(0);
+      const cashBack =
+        'Cash back for this void: ₱119.00 (₱99.00 payment, ₱20.00 tip). Hand it back once.';
+      await expect(page.getByText(cashBack)).toBeInViewport();
+      await page.reload();
+      await expect(page.getByText(cashBack)).toBeVisible();
+      // The float of ₱1,000.00: all the cash of this order is out again.
+      const summary = await page.request.get(
+        `${API}/trading-day/current/closing-summary`,
+      );
+      expect((await summary.json()).expectedCashCents).toBe(100_000);
     });
   });
 }

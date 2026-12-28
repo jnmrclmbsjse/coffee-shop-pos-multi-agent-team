@@ -1167,6 +1167,7 @@ describe('order history read model', () => {
     voidedAt: null,
     voidedByName: null,
     tipReturnedCents: null,
+    changeReturnedCents: null,
     hasCash: true,
     hasOnline: true,
     cashPortionCents: 8_000n,
@@ -1455,6 +1456,7 @@ describe('order history read model', () => {
           changeSettledAt: '2026-07-20T06:30:00.000Z',
           tipCents: 1_000,
           tipReturnedCents: null,
+          cashBack: null,
         },
       ],
     });

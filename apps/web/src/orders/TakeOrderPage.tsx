@@ -15,6 +15,7 @@ import {
   type Order,
   type Product,
   type UpdateOrderLineInput,
+  type VoidedOrder,
 } from '@coffee-shop/shared';
 import { getDeviceId } from '../auth/device';
 import {
@@ -309,8 +310,7 @@ export function TakeOrderPage() {
   const [editedLineId, setEditedLineId] = useState<string | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [openWindow, setOpenWindow] = useState<OrderWindow>(null);
-  const [voidRecord, setVoidRecord] = useState<Order | null>(null);
-  const [handBackCents, setHandBackCents] = useState(0);
+  const [voidRecord, setVoidRecord] = useState<VoidedOrder | null>(null);
   /** The order that Close Day waits for. */
   const [closeDayOrderId, setCloseDayOrderId] = useState<string | null>(null);
   /** Kept until the next order: the order may be void, nobody knows yet. */
@@ -1605,8 +1605,8 @@ export function TakeOrderPage() {
         <CompletedOrderDialog
           order={order}
           fallbackFocusRef={orderHeadingRef}
-          voidReason={voidRecord?.voidReason ?? null}
-          handBackCents={handBackCents}
+          voidRecord={voidRecord}
+          voidNotice={voidNotice}
           isFromCloseDay={order.clientGeneratedId === closeDayOrderId}
           onClose={() => setOpenWindow(null)}
           onStartNewOrder={startNewOrder}
@@ -1622,9 +1622,9 @@ export function TakeOrderPage() {
             setVoidNotice(notice ?? null);
             setOpenWindow('completed');
           }}
-          onVoided={(correction, voidedMessage, cashCents) => {
+          whereToCheck="Open Order History and check it."
+          onVoided={(correction, voidedMessage) => {
             setVoidRecord(correction);
-            setHandBackCents(cashCents);
             setVoidNotice(null);
             setMessage(voidedMessage);
             setOpenWindow('completed');

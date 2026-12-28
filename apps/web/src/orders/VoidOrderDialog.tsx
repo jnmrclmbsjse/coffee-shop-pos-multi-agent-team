@@ -6,12 +6,13 @@ import {
   type RefObject,
 } from 'react';
 import {
-  calculateCashRefund,
+  calculateVoidCashBack,
   cents,
   PaymentMethod,
-  type CashRefund,
   type MoneyCents,
   type Order,
+  type VoidCashBack,
+  type VoidedOrder,
 } from '@coffee-shop/shared';
 import { getDeviceId } from '../auth/device';
 import { shopDate } from '../reporting/format';
@@ -25,8 +26,9 @@ import { useLeaveWarning } from '../ui/use-leave-warning';
 import { getOrder, gotNoAnswer, OrderCaptureApiError, voidOrder } from './api';
 import './order-dialogs.css';
 
-interface HandBack {
-  cash: CashRefund;
+/** What a void would give back now. Another till can still change it. */
+interface VoidCost {
+  cash: VoidCashBack;
   onlineCents: MoneyCents;
   /** Only when the order is not from the open day. */
   drawer: string | null;
@@ -35,38 +37,34 @@ interface HandBack {
 interface UnansweredVoid {
   clientGeneratedId: string;
   voidReason: string;
-  handBack: HandBack;
 }
 
-/**
- * Voids that got no answer, by order. Opening the window again sends the same
- * one. The amount is kept too: a stored void has already settled the change,
- * so an amount worked out now would leave it out.
- */
+/** Voids that got no answer, by order. The window sends the same one again. */
 const unansweredVoids = new Map<string, UnansweredVoid>();
 
-function paidBy(order: Order, method: PaymentMethod): MoneyCents {
+function paidBy(order: Pick<Order, 'payments'>, method: PaymentMethod): MoneyCents {
   return (
     order.payments.find((payment) => payment.method === method)?.amountCents ??
     cents(0)
   );
 }
 
-async function loadHandBack(
+async function loadVoidCost(
   clientGeneratedId: string,
   businessDate: string | undefined,
-): Promise<HandBack> {
+): Promise<VoidCost> {
   const [order, day] = await Promise.all([
     getOrder(clientGeneratedId),
     businessDate ? getCurrentBusinessDay() : null,
   ]);
   const openDate = day?.isOpen ? day.businessDate : null;
   return {
-    cash: calculateCashRefund({
+    cash: calculateVoidCashBack({
       cashPaymentCents: paidBy(order, PaymentMethod.CASH),
       cashTipCents: order.cashTipCents,
       changeOwedCents: order.changeOwedCents,
-      changeSettled: order.changeSettledAt !== null,
+      changeReturnedCents:
+        order.changeSettledAt === null ? order.changeOwedCents : 0,
     }),
     onlineCents: paidBy(order, PaymentMethod.ONLINE),
     drawer:
@@ -78,10 +76,31 @@ async function loadHandBack(
   };
 }
 
+/** The amounts come only from the server's answer to the void. */
+function voidedMessage(label: string, correction: VoidedOrder): string {
+  const cashCents = correction.cashBack?.totalCents ?? null;
+  // The void repeats each payment with a minus sign.
+  const onlineCents = -paidBy(correction, PaymentMethod.ONLINE);
+  return [
+    `${label} marked void.`,
+    cashCents === null &&
+      'Check the order in Order History for the cash to hand back.',
+    cashCents !== null &&
+      cashCents > 0 &&
+      `Hand back ${formatMoney(cashCents)} in cash.`,
+    onlineCents > 0 &&
+      `Return the online payment of ${formatMoney(onlineCents)} separately.`,
+    'Enter a new order for any correction.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 export function VoidOrderDialog({
   order,
   businessDate,
   note,
+  whereToCheck,
   fallbackFocusRef,
   onClose,
   onVoided,
@@ -91,10 +110,12 @@ export function VoidOrderDialog({
   businessDate?: string;
   /** Extra context shown under the warning, e.g. which day records the void. */
   note?: string;
+  /** How to find out later if an unanswered void was stored. */
+  whereToCheck: string;
   fallbackFocusRef?: RefObject<HTMLElement | null>;
   /** `notice` is set when the order may be void, but nobody knows yet. */
   onClose: (notice?: string) => void;
-  onVoided: (correction: Order, message: string, handBackCents: number) => void;
+  onVoided: (correction: VoidedOrder, message: string) => void;
 }) {
   const { clientGeneratedId } = order;
   const label = `Order #${order.dayOrderNumber}`;
@@ -102,7 +123,7 @@ export function VoidOrderDialog({
   const [unanswered, setUnanswered] = useState(
     unansweredVoids.get(clientGeneratedId) ?? null,
   );
-  const [handBack, setHandBack] = useState(unanswered?.handBack ?? null);
+  const [cost, setCost] = useState<VoidCost | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [reason, setReason] = useState(unanswered?.voidReason ?? '');
   const [showReasonError, setShowReasonError] = useState(false);
@@ -115,11 +136,11 @@ export function VoidOrderDialog({
 
   const load = useCallback(() => {
     let isCurrent = true;
-    setHandBack(null);
+    setCost(null);
     setLoadFailed(false);
-    loadHandBack(clientGeneratedId, businessDate)
+    loadVoidCost(clientGeneratedId, businessDate)
       .then((loaded) => {
-        if (isCurrent) setHandBack(loaded);
+        if (isCurrent) setCost(loaded);
       })
       .catch(() => {
         if (isCurrent) setLoadFailed(true);
@@ -133,15 +154,16 @@ export function VoidOrderDialog({
     if (!unansweredVoids.has(clientGeneratedId)) return load();
   }, [clientGeneratedId, load]);
 
+  const canVoid = cost !== null || unanswered !== null;
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     const voidReason = reason.trim();
     setShowReasonError(voidReason.length === 0);
-    if (voidReason.length === 0 || !handBack) return;
+    if (voidReason.length === 0 || !canVoid) return;
     const sent: UnansweredVoid = unanswered ?? {
       clientGeneratedId: saveId.current(),
       voidReason,
-      handBack,
     };
     setIsSaving(true);
     setRefusal(null);
@@ -153,19 +175,7 @@ export function VoidOrderDialog({
         voidReason: sent.voidReason,
       });
       unansweredVoids.delete(clientGeneratedId);
-      const { cash, onlineCents } = sent.handBack;
-      const { totalCents } = cash;
-      onVoided(
-        correction,
-        `${label} marked void. ${
-          totalCents > 0 ? `Hand back ${formatMoney(totalCents)} in cash. ` : ''
-        }${
-          onlineCents > 0
-            ? `Return the online payment of ${formatMoney(onlineCents)} separately. `
-            : ''
-        }Enter a new order for any correction.`,
-        totalCents,
-      );
+      onVoided(correction, voidedMessage(label, correction));
     } catch (error) {
       if (gotNoAnswer(error)) {
         setUnanswered(sent);
@@ -183,7 +193,7 @@ export function VoidOrderDialog({
   const close = () =>
     onClose(
       unanswered
-        ? `${label} may already be void. Check it in Order History before you hand back cash.`
+        ? `${label} may already be void. ${whereToCheck} If it says Void, hand back the amount shown there.`
         : undefined,
     );
 
@@ -204,7 +214,7 @@ export function VoidOrderDialog({
             kind="danger"
             type="submit"
             busy={isSaving}
-            disabled={!handBack}
+            disabled={!canVoid}
           >
             {isSaving ? 'Voiding…' : 'Void completed order'}
           </Button>
@@ -215,21 +225,21 @@ export function VoidOrderDialog({
         The original order stays visible as void and will not count as revenue. A corrected purchase must be entered as a new order.
       </p>
       {note && <p className="void-order-note">{note}</p>}
-      {/* After a refusal the order may be void already, so no amount then. */}
-      {!refusal && !unanswered && (
+      {/* From the moment it is sent, only the answer says what to hand back. */}
+      {!isSaving && !refusal && !unanswered && (
         <div aria-live="polite">
-          {handBack ? (
-            <HandBackSummary handBack={handBack} />
+          {cost ? (
+            <VoidCostSummary cost={cost} />
           ) : (
             !loadFailed && (
-              <p className="void-order-note">Checking what to hand back…</p>
+              <p className="void-order-note">Checking what the void gives back…</p>
             )
           )}
         </div>
       )}
       {loadFailed && (
         <div className="order-window-error" role="alert">
-          <p>What to hand back could not be loaded.</p>
+          <p>What the void gives back could not be loaded.</p>
           <Button onClick={load}>Try again</Button>
         </div>
       )}
@@ -259,21 +269,22 @@ export function VoidOrderDialog({
   );
 }
 
-function HandBackSummary({
-  handBack: { cash, onlineCents, drawer },
+function VoidCostSummary({
+  cost: { cash, onlineCents, drawer },
 }: {
-  handBack: HandBack;
+  cost: VoidCost;
 }) {
+  const totalCents = cash.totalCents ?? 0;
   const lines: Array<[string, MoneyCents]> = [
     ['Cash payment', cash.cashPaymentCents],
     ['Cash tip', cash.cashTipCents],
-    ['Change still owed', cash.owedChangeCents],
+    ['Change still owed', cash.owedChangeCents ?? cents(0)],
   ];
   return (
     <section className="void-hand-back">
-      {cash.totalCents > 0 ? (
+      {totalCents > 0 ? (
         <>
-          <h3>Hand back {formatMoney(cash.totalCents)} in cash</h3>
+          <h3>This void will give back {formatMoney(totalCents)} in cash</h3>
           <dl className="payment-summary">
             {lines
               .filter(([, amount]) => amount > 0)
@@ -284,15 +295,18 @@ function HandBackSummary({
                 </div>
               ))}
           </dl>
-          {drawer && <p className="void-order-note">{drawer}</p>}
+          <p className="void-order-note">
+            {drawer && `${drawer} `}
+            Void the order first. Then you see the amount to hand back.
+          </p>
         </>
       ) : (
-        <h3>There is no cash to hand back.</h3>
+        <h3>This void will give back no cash.</h3>
       )}
       {onlineCents > 0 && (
         <p className="void-order-note">
-          Return the online payment of {formatMoney(onlineCents)} separately.
-          This app does not send it.
+          The online payment of {formatMoney(onlineCents)} is returned
+          separately. This app does not send it.
         </p>
       )}
     </section>

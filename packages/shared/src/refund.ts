@@ -1,30 +1,37 @@
 import { addMoney, cents, type MoneyCents } from './money.js';
 
-/** What the customer gets back in cash when an order is voided. */
-export interface CashRefund {
+/** The cash that goes back to the customer with a void. */
+export interface VoidCashBack {
   cashPaymentCents: MoneyCents;
   cashTipCents: MoneyCents;
-  owedChangeCents: MoneyCents;
-  totalCents: MoneyCents;
+  /** Null for an old void that did not store it, so nobody can tell. */
+  owedChangeCents: MoneyCents | null;
+  /** Null when one of the parts is not known. */
+  totalCents: MoneyCents | null;
 }
 
-export function calculateCashRefund(order: {
-  cashPaymentCents: MoneyCents;
-  cashTipCents: MoneyCents;
-  changeOwedCents: MoneyCents;
-  changeSettled: boolean;
-}): CashRefund {
-  const owedChangeCents = order.changeSettled
-    ? cents(0)
-    : order.changeOwedCents;
+/** The one place that adds it up, for a void and for what a void will cost. */
+export function calculateVoidCashBack(order: {
+  cashPaymentCents: number;
+  /** The part of the tip that goes back. */
+  cashTipCents: number;
+  /** The change that was withheld when the order was paid. */
+  changeOwedCents: number;
+  /** The part of it that goes back with the void. Null when it is not stored. */
+  changeReturnedCents: number | null;
+}): VoidCashBack {
+  const owedChangeCents =
+    order.changeOwedCents === 0 ? 0 : order.changeReturnedCents;
+  const cashPaymentCents = cents(order.cashPaymentCents);
+  const cashTipCents = cents(order.cashTipCents);
   return {
-    cashPaymentCents: order.cashPaymentCents,
-    cashTipCents: order.cashTipCents,
-    owedChangeCents,
-    totalCents: addMoney(
-      addMoney(order.cashPaymentCents, order.cashTipCents),
-      owedChangeCents,
-    ),
+    cashPaymentCents,
+    cashTipCents,
+    owedChangeCents: owedChangeCents === null ? null : cents(owedChangeCents),
+    totalCents:
+      owedChangeCents === null
+        ? null
+        : addMoney(cashPaymentCents, cashTipCents, cents(owedChangeCents)),
   };
 }
 
