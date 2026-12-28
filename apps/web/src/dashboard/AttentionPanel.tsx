@@ -26,7 +26,7 @@ import {
   startState,
   summaryWords,
 } from './attention-state';
-import { notUpdatedWords } from './keep-answer';
+import { readTime } from './keep-answer';
 import { useCheckOnReturn } from './use-check-on-return';
 import './attention-panel.css';
 
@@ -73,7 +73,9 @@ function Alert({
           <p key={index}>{line}</p>
         ))}
         {oldSince !== null && (
-          <p className="attention-old">{notUpdatedWords(oldSince)}</p>
+          <p className="attention-old">
+            This could not be updated. It is from {readTime(oldSince)}.
+          </p>
         )}
       </div>
       <div className="attention-actions">
@@ -149,46 +151,59 @@ export function AttentionPanel({
   const newestCheck = useRef(new Map<string, symbol>());
   const focusedRow = useRef<string | null>(null);
   const [waited, setWaited] = useState(false);
+  const waiting = useRef(0);
 
-  const check = useCallback(async (source: AttentionSource) => {
-    const thisCheck = Symbol(source.id);
-    newestCheck.current.set(source.id, thisCheck);
-    dispatch({ type: 'checking', id: source.id });
-    let answer: AttentionAction;
-    try {
-      const item = await source.check();
-      answer = { type: 'answered', id: source.id, item, at: Date.now() };
-    } catch (error) {
-      answer = { type: 'failed', id: source.id, error, at: Date.now() };
-    }
-    if (newestCheck.current.get(source.id) !== thisCheck) return;
+  /** Before a change that can take away the link or button with the keyboard. */
+  const keepFocusOf = useCallback((id: string) => {
     const row = document.activeElement?.closest('[data-source]');
     if (
       row instanceof HTMLElement &&
       listRef.current?.contains(row) &&
-      row.dataset.source === source.id
+      row.dataset.source === id
     ) {
-      focusedRow.current = source.id;
+      focusedRow.current = id;
     }
-    dispatch(answer);
   }, []);
+
+  const check = useCallback(async (source: AttentionSource) => {
+    const thisCheck = Symbol(source.id);
+    newestCheck.current.set(source.id, thisCheck);
+    const startedAt = Date.now();
+    keepFocusOf(source.id);
+    dispatch({ type: 'checking', id: source.id, at: startedAt });
+    let answer: AttentionAction;
+    try {
+      const item = await source.check();
+      answer = { type: 'answered', id: source.id, item, at: startedAt };
+    } catch (error) {
+      answer = { type: 'failed', id: source.id, error, at: Date.now() };
+    }
+    if (newestCheck.current.get(source.id) !== thisCheck) return;
+    keepFocusOf(source.id);
+    dispatch(answer);
+  }, [keepFocusOf]);
 
   useCheckOnReturn(
     useCallback(() => {
+      window.clearTimeout(waiting.current);
+      setWaited(false);
+      waiting.current = window.setTimeout(
+        () => setWaited(true),
+        FIRST_ANSWERS_MS,
+      );
       for (const source of sources) void check(source);
     }, [check, sources]),
   );
 
   useEffect(() => {
     const checks = newestCheck.current;
-    const timer = window.setTimeout(() => setWaited(true), FIRST_ANSWERS_MS);
     return () => {
-      window.clearTimeout(timer);
+      window.clearTimeout(waiting.current);
       checks.clear();
     };
   }, []);
 
-  // An answer can replace the link or button that had the keyboard.
+  // A check or an answer can replace the link or button that had the keyboard.
   useLayoutEffect(() => {
     const id = focusedRow.current;
     if (id === null) return;

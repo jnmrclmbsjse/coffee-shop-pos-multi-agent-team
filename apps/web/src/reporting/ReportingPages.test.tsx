@@ -408,6 +408,51 @@ describe('reporting pages', () => {
       expect(await screen.findByText('41')).toBeVisible();
     });
 
+    it('SalesFigures_OfYesterday_GoAwayBeforeTheNewAnswer', async () => {
+      vi.setSystemTime(new Date('2026-07-26T04:00:00.000Z'));
+      fetchMock.mockResolvedValueOnce(jsonResponse(dashboard));
+      renderDashboard();
+      await screen.findByText('143 sold');
+      screen.getByRole('link', { name: /Top base products/ }).focus();
+
+      let answer: (response: Response) => void = () => {};
+      fetchMock.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      comeBack(13 * 3600);
+      expectNoFigures();
+      for (const name of NAMES) {
+        expect(screen.getByText(`Loading the ${name}…`)).toBeVisible();
+      }
+      expect(
+        screen.getByRole('heading', { name: 'Top base products' }),
+      ).toHaveFocus();
+
+      answer(jsonResponse(dashboard));
+      expect(await screen.findByText('143 sold')).toBeVisible();
+    });
+
+    it('SalesFigures_AfterASlowAnswer_AreFromTheStartOfTheRead', async () => {
+      let answer: (response: Response) => void = () => {};
+      fetchMock.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      renderDashboard();
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+      answer(jsonResponse(dashboard));
+      await screen.findByText('143 sold');
+
+      fetchMock.mockResolvedValueOnce(failed());
+      comeBack(61);
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /They are from 12:00 AM\.$/,
+      );
+    });
+
     it('SalesFigures_WhenANewReadFails_StayAndSayFromWhen', async () => {
       fetchMock.mockResolvedValueOnce(jsonResponse(dashboard));
       renderDashboard();
@@ -450,6 +495,7 @@ describe('reporting pages', () => {
     it.each([
       ['another day', 25 * 3600, 500],
       ['no access', 61, 403],
+      ['signed out', 61, 401],
     ])(
       'SalesFigures_WhenTheyCannotStay_GoAway (%s)',
       async (_case, later, status) => {

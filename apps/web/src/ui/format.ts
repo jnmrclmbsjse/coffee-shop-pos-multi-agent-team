@@ -74,7 +74,7 @@ export function formatDayAndMonth(isoDate: string): string {
 export function formatDayNear(isoDate: string, today: string): string {
   return isoDate.slice(0, 4) === today.slice(0, 4)
     ? formatDayAndMonth(isoDate)
-    : formatDate(isoDate);
+    : formatDate(isoDate).replace(' ', '\u00a0');
 }
 
 /** `Sun 27 Dec`, for headers and day columns. */

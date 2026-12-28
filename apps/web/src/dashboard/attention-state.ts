@@ -1,12 +1,12 @@
 import type { AttentionItem } from './attention-sources';
-import { canKeep } from './keep-answer';
+import { canKeep, isSameShopDay } from './keep-answer';
 
 export interface RowState {
   /** `none` until the first answer. */
   answer: 'none' | 'failed' | { item: AttentionItem | null; readAt: number };
   /** The alert is from the last good check, because a newer one failed. */
   old?: boolean;
-  /** A check is running. The last answer stays until the new one arrives. */
+  /** A check is running. An answer of today stays until the new one arrives. */
   pending: boolean;
 }
 
@@ -22,7 +22,7 @@ export interface AttentionState {
 }
 
 export type AttentionAction =
-  | { type: 'checking'; id: string }
+  | { type: 'checking'; id: string; at: number }
   | { type: 'answered'; id: string; item: AttentionItem | null; at: number }
   | { type: 'failed'; id: string; error: unknown; at: number };
 
@@ -46,7 +46,10 @@ export function startState(ids: readonly string[]): AttentionState {
 function nextRow(row: RowState, action: AttentionAction): RowState {
   switch (action.type) {
     case 'checking':
-      return { ...row, pending: true };
+      return typeof row.answer === 'object' &&
+        !isSameShopDay(row.answer.readAt, action.at)
+        ? { answer: 'none', pending: true }
+        : { ...row, pending: true };
     case 'answered':
       return { answer: { item: action.item, readAt: action.at }, pending: false };
     case 'failed':
@@ -68,7 +71,13 @@ export function attentionReducer(
     [action.id]: nextRow(state.rows[action.id]!, action),
   };
   const all = Object.values(rows);
-  if (all.some((row) => row.pending)) return { ...state, rows };
+  if (all.some((row) => row.pending)) {
+    // Without an answer in every row, the last count is of another day.
+    const summary = all.some((row) => row.answer === 'none')
+      ? null
+      : state.summary;
+    return { rows, summary };
+  }
   return {
     rows,
     summary: {

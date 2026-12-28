@@ -14,7 +14,7 @@ import type {
 } from '@coffee-shop/shared';
 import { Link } from 'react-router-dom';
 import { AttentionPanel } from '../dashboard/AttentionPanel';
-import { canKeep, notUpdatedWords } from '../dashboard/keep-answer';
+import { canKeep, isSameShopDay, readTime } from '../dashboard/keep-answer';
 import { useCheckOnReturn } from '../dashboard/use-check-on-return';
 import { Button } from '../ui/Button';
 import { DataTable, EmptyState } from '../ui/DataTable';
@@ -271,7 +271,8 @@ function SalesWidget({
             <p>Updating…</p>
           ) : (
             <p role={announce ? 'alert' : undefined}>
-              {notUpdatedWords(sales.readAt)}
+              These figures could not be updated. They are from{' '}
+              {readTime(sales.readAt)}.
             </p>
           )}
           {retry}
@@ -285,19 +286,35 @@ function SalesWidget({
 export function DashboardPage() {
   const [sales, setSales] = useState<Sales>({ state: 'loading' });
   const newestLoad = useRef(0);
+  const shownSince = useRef<number | null>(null);
 
   const load = useCallback(async () => {
     const thisLoad = ++newestLoad.current;
-    setSales((now) =>
-      now.state === 'loading' ? now : { ...now, pending: true },
-    );
+    const startedAt = Date.now();
+    if (
+      shownSince.current !== null &&
+      !isSameShopDay(shownSince.current, startedAt)
+    ) {
+      // The links and buttons go with the figures. The title keeps the keyboard.
+      document.activeElement
+        ?.closest('.dashboard .ui-panel')
+        ?.querySelector('h2')
+        ?.focus();
+      shownSince.current = null;
+      setSales({ state: 'loading' });
+    } else {
+      setSales((now) =>
+        now.state === 'loading' ? now : { ...now, pending: true },
+      );
+    }
     try {
       const dashboard = await getDashboard();
       if (newestLoad.current !== thisLoad) return;
+      shownSince.current = startedAt;
       setSales({
         state: 'loaded',
         dashboard,
-        readAt: Date.now(),
+        readAt: startedAt,
         pending: false,
       });
     } catch (error) {

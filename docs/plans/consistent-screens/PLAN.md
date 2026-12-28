@@ -228,7 +228,7 @@ The owner asked for this on 28 Dec 2026: the space was wasted, and widgets could
 - [x] D6: one failed widget says so, can be tried again, and leaves the others working.
 - [x] D7: every date on the page looks like `26 Dec`, with the two exceptions in the contract.
 - [x] D8: every figure, alert, link and focus rule of the old Dashboard is still there.
-- [x] D9: when a new read fails, the last figures and alerts stay and say from when they are. They do not stay on another day or without access.
+- [x] D9: when a new read fails, the last figures and alerts stay and say from when they are. They do not stay on another day, also not while the new read is running, or without access.
 
 **Test strategy**
 
@@ -243,8 +243,8 @@ The owner asked for this on 28 Dec 2026: the space was wasted, and widgets could
 | `ReportLinks_OnTheDashboard_CarryTheDatesOfTheirWidget` | unit | the same |
 | `LatestClosedDay_InAnotherYear_ShowsTheYear`, `SalesTrend_AcrossTwoMonths_NamesEachMonthOnce`, `SalesFigures_WhenTheOwnerComesBack_AreReadAgain` | unit | the same |
 | `Arrival_…` (six cases: once, reload, first page of a tab with reload and Back, second link and Back, moved on, no part) | unit | `apps/web/src/ui/use-arrival.test.tsx` (new) |
-| `SalesFigures_WhenANewReadFails_StayAndSayFromWhen`, `SalesFigures_WhenTheyCannotStay_GoAway` (another day, no access) | unit | `apps/web/src/reporting/ReportingPages.test.tsx` |
-| `Alert_WhenANewCheckFails_KeepsTheLastAnswer`, `Alert_WhenTheLastAnswerCannotStay_SaysItCouldNotCheck` (another day, no access, nothing to keep), `WarningMark_With_…` | unit | `apps/web/src/dashboard/AttentionPanel.test.tsx` |
+| `SalesFigures_WhenANewReadFails_StayAndSayFromWhen`, `SalesFigures_WhenTheyCannotStay_GoAway` (another day, no access, signed out), `SalesFigures_OfYesterday_GoAwayBeforeTheNewAnswer`, `SalesFigures_AfterASlowAnswer_AreFromTheStartOfTheRead` | unit | `apps/web/src/reporting/ReportingPages.test.tsx` |
+| `Alert_WhenANewCheckFails_KeepsTheLastAnswer`, `Alert_WhenTheLastAnswerCannotStay_SaysItCouldNotCheck` (another day, no access, signed out, nothing to keep), `Alerts_OfYesterday_GoAwayBeforeTheNewAnswer`, `Alert_AfterASlowAnswer_IsFromTheStartOfTheCheck`, `WarningMark_With_…` | unit | `apps/web/src/dashboard/AttentionPanel.test.tsx` |
 | `CupsLink_ForADayWithoutCounts_LandsOnTheExplanation` | unit | `apps/web/src/reporting/DailyInventoryReportPage.test.tsx` |
 | D1 and D2 at the four sizes and at 1080 × 810, with one list open, and with the menu closed | end-to-end | `e2e/dashboard-alerts.spec.ts` |
 | D3: 5, 4 and 1 alerts at 1440, 5 at 820 | end-to-end | the same |

@@ -593,6 +593,41 @@ describe('AttentionPanel', () => {
       expect(more).toHaveFocus();
     });
 
+    it('Alerts_OfYesterday_GoAwayBeforeTheNewAnswer', async () => {
+      answerWith({ ...CLEAR, cash: BUSY.cash });
+      const panel = renderPanel();
+      (await panel.findByRole('link', { name: /Cash/ })).focus();
+      await waitFor(() =>
+        expect(panel.getByRole('status')).toHaveTextContent('1 thing'),
+      );
+
+      const held = Object.keys(CLEAR).map((name) => holdAnswer(name));
+      show('visible', 13 * 3600);
+      expect(panel.queryByText(/₱/)).not.toBeInTheDocument();
+      expect(panel.queryByRole('listitem')).not.toBeInTheDocument();
+      expect(panel.getAllByText('Checking…')).toHaveLength(1);
+      expect(panel.getByRole('status')).toBeEmptyDOMElement();
+      expect(panel.getByRole('heading', { level: 2 })).toHaveFocus();
+
+      Object.values(CLEAR).forEach((body, index) => held[index]!.answer(body));
+      await waitFor(() =>
+        expect(panel.getByRole('status')).toHaveTextContent('Nothing needs'),
+      );
+    });
+
+    it('Alert_AfterASlowAnswer_IsFromTheStartOfTheCheck', async () => {
+      answerWith(CLEAR);
+      const cash = holdAnswer('cash');
+      const panel = renderPanel();
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+      cash.answer(BUSY.cash);
+      await panel.findByRole('link', { name: /Cash/ });
+
+      answers.set('cash', reply({}, 500));
+      show('visible', 61);
+      expect(await panel.findByText(/It is from 12:00 PM\.$/)).toBeVisible();
+    });
+
     it('Alert_WhenANewCheckFails_KeepsTheLastAnswer', async () => {
       const user = userEvent.setup();
       answerWith({ ...CLEAR, cash: BUSY.cash });
@@ -603,8 +638,9 @@ describe('AttentionPanel', () => {
       answers.set('cash', reply({}, 500));
       show('visible', 61);
       const note =
-        'These figures could not be updated. They are from 12:00 PM.';
+        'This could not be updated. It is from 12:00 PM.';
       expect(await panel.findByText(note)).toBeVisible();
+      expect(panel.getByText(note).textContent).toContain('12:00\u00a0PM');
       expect(panel.getByText(/₱205\.00 short/)).toBeVisible();
       expect(panel.queryByText(/Could not check/)).not.toBeInTheDocument();
       expect(link).toHaveFocus();
@@ -629,6 +665,7 @@ describe('AttentionPanel', () => {
     it.each([
       ['another day', 13 * 3600, 500, 'cash'],
       ['no access', 61, 403, 'cash'],
+      ['signed out', 61, 401, 'cash'],
       ['nothing to keep', 61, 500, 'journal'],
     ])(
       'Alert_WhenTheLastAnswerCannotStay_SaysItCouldNotCheck (%s)',

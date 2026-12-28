@@ -444,6 +444,13 @@ for (const [width, height, inARow] of [
 
     const bars = page.locator('.sales-bar-column');
     await expect(bars).toHaveCount(14);
+    const chart = await boxOf(page.locator('.sales-bars'));
+    const days = page.locator('.sales-bar-day');
+    const first = await boxOf(days.first());
+    const last = await boxOf(days.last());
+    const leftSpace = first.x - chart.x;
+    const rightSpace = chart.x + chart.width - last.x - last.width;
+    expect(Math.abs(leftSpace - rightSpace)).toBeLessThan(1);
     // The last day sold the most, so its two colours fill its column.
     const [cash, online] = await Promise.all(
       ['.sales-bar-cash', '.sales-bar-online'].map(async (part) =>
@@ -468,6 +475,14 @@ for (const [width, height, inARow] of [
     await setMenuWidth(page, 88);
     expect(await cellsInARow()).toBe(inARow);
     expect(await faults(page)).toEqual([]);
+    if (width === 1440) {
+      // 837px for the card is the least room with six figures in one row.
+      await setMenuWidth(page, width - 837 - 64);
+      const figures = page.locator('.report-metric');
+      expect(Math.round((await boxOf(page.locator('.summary-metrics'))).width)).toBe(835);
+      expect((await boxOf(figures.first())).y).toBe((await boxOf(figures.last())).y);
+      expect(await faults(page)).toEqual([]);
+    }
     await setMenuWidth(page, width - 640);
     expect(await cellsInARow()).toBe(2);
     expect(await faults(page)).toEqual([]);
