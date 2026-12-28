@@ -130,7 +130,10 @@ export function EntryDialog({
 
   function changeSource(source: AmountSource) {
     setAmountSource(source);
-    if (source === 'suggested') setAmount(suggestedInput(date));
+    setAmount(source === 'suggested' ? suggestedInput(date) : '');
+    if (source === 'manual') {
+      document.getElementById('journal-entry-amount')?.focus();
+    }
     setErrors((current) => ({ ...current, amount: undefined }));
   }
 

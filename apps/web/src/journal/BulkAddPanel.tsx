@@ -158,6 +158,21 @@ const BulkAddRow = memo(function BulkAddRow({
   );
 });
 
+export function MissingDaysFailure({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) {
+  return (
+    <Notice tone="danger" title="Missing days could not be loaded">
+      <p>{message}</p>
+      <Button onClick={onRetry}>Try again</Button>
+    </Notice>
+  );
+}
+
 export function BulkAddPanel({
   ledgerId,
   ledgerName,
@@ -182,15 +197,21 @@ export function BulkAddPanel({
   const [formError, setFormError] = useState('');
   const [conflict, setConflict] = useState('');
   const [saving, setSaving] = useState(false);
+  /** Saved days, which stay in `days` until the page has the new list. */
+  const [savedDays, setSavedDays] = useState<readonly string[]>([]);
   const selectAllRef = useRef<HTMLInputElement>(null);
   useLeaveWarning(
-    !saving && Object.values(rows).some((row) => row.dirty),
+    !saving &&
+      Object.entries(rows).some(
+        ([day, row]) => row.dirty && !savedDays.includes(day),
+      ),
     'Leave Bulk add without saving? The amounts you typed will be lost.',
   );
 
   useEffect(() => {
     setRows((current) => mergeRowStates(days ?? [], current));
     setErrors({});
+    setSavedDays([]);
   }, [days]);
 
   const toggleRow = useCallback((businessDate: string, selected: boolean) => {
@@ -249,10 +270,13 @@ export function BulkAddPanel({
   // most recent catch-up work at the top even if an API or fixture returns an
   // older-first list.
   const visibleDays = useMemo(
-    () => [...(days ?? [])].sort((left, right) =>
-      right.businessDate.localeCompare(left.businessDate),
-    ),
-    [days],
+    () =>
+      (days ?? [])
+        .filter((day) => !savedDays.includes(day.businessDate))
+        .sort((left, right) =>
+          right.businessDate.localeCompare(left.businessDate),
+        ),
+    [days, savedDays],
   );
   const selectedDays = visibleDays.filter(
     (day) => rows[day.businessDate]?.selected,
@@ -328,6 +352,7 @@ export function BulkAddPanel({
     setSaving(true);
     try {
       await createJournalDepositsBulk(ledgerId, { deposits });
+      setSavedDays(deposits.map((deposit) => deposit.businessDate));
       onSaved(deposits.length);
     } catch (error) {
       if (error instanceof JournalApiError && error.status === 409) {
@@ -351,12 +376,7 @@ export function BulkAddPanel({
   }
 
   if (loadError) {
-    return (
-      <Notice tone="danger" title="Missing days could not be loaded">
-        <p>{loadError}</p>
-        <Button onClick={onRefresh}>Try again</Button>
-      </Notice>
-    );
+    return <MissingDaysFailure message={loadError} onRetry={onRefresh} />;
   }
 
   return (

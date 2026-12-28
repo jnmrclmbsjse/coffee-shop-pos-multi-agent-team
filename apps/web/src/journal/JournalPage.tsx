@@ -6,7 +6,6 @@ import {
   type JournalWithdrawal,
 } from '@coffee-shop/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -28,7 +27,7 @@ import {
   listJournalMissingDays,
   type JournalLedgerDetail,
 } from './api';
-import { BulkAddPanel } from './BulkAddPanel';
+import { BulkAddPanel, MissingDaysFailure } from './BulkAddPanel';
 import { EntryDialog, type EntryTarget } from './EntryDialog';
 import { LedgerDialog } from './LedgerDialog';
 import { SuggestionSettingsDialog } from './SuggestionSettingsDialog';
@@ -90,10 +89,13 @@ function activityRows(
 }
 
 export function JournalPage() {
-  const [tab, setTab] = useTab(['activity', 'bulk']);
-  const [params] = useSearchParams();
+  const [tab, setTab, [params, update]] = useTab(['activity', 'bulk']);
   const [ledgers, setLedgers] = useState<JournalLedgerBalance[]>([]);
-  const [selectedLedgerId, setSelectedLedgerId] = useState('');
+  // The address names the ledger. An unknown one opens the first.
+  const askedLedgerId = params.get('ledger');
+  const selectedLedgerId =
+    (ledgers.find((ledger) => ledger.id === askedLedgerId) ?? ledgers[0])?.id ??
+    '';
   const [detail, setDetail] = useState<JournalLedgerDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -115,6 +117,8 @@ export function JournalPage() {
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  /** The newest refresh. An older one that ends later changes nothing. */
+  const refreshRef = useRef(0);
   const workspaceHeadingRef = useRef<HTMLHeadingElement>(null);
   const selectedLedgerIdRef = useRef('');
   selectedLedgerIdRef.current = selectedLedgerId;
@@ -139,12 +143,7 @@ export function JournalPage() {
     try {
       const nextLedgers = await listJournalLedgers();
       setLedgers(nextLedgers);
-      setSelectedLedgerId((current) => {
-        const candidate = preferredId ?? current;
-        return nextLedgers.some((ledger) => ledger.id === candidate)
-          ? candidate
-          : (nextLedgers[0]?.id ?? '');
-      });
+      if (preferredId) update({ ledger: preferredId });
     } catch {
       setPageError('Check the connection and try again.');
     } finally {
@@ -154,8 +153,7 @@ export function JournalPage() {
 
   useEffect(() => {
     document.title = 'Journal · UCM Coffee Studio';
-    // A link can name its ledger. An unknown one opens the first.
-    void loadLedgers(params.get('ledger') ?? undefined);
+    void loadLedgers();
   }, []);
 
   useEffect(() => {
@@ -219,18 +217,21 @@ export function JournalPage() {
   /** Runs after a save, so a failure here never says the save failed. */
   async function refreshSelectedLedger() {
     const id = selectedLedgerId;
+    const refresh = ++refreshRef.current;
     setRefreshFailed(false);
     try {
       const [nextLedgers, nextDetail] = await Promise.all([
         listJournalLedgers(),
         getJournalLedger(id),
       ]);
+      if (refresh !== refreshRef.current) return;
       setLedgers(nextLedgers);
       // Another ledger may have been chosen while this was on its way.
       if (selectedLedgerIdRef.current === id) setDetail(nextDetail);
       // Recorded-ness has changed, so which days are still missing has too.
       refreshMissingDays();
     } catch {
+      if (refresh !== refreshRef.current) return;
       setRefreshFailed(true);
     }
     // The button that opened the window can be on a row that is now gone.
@@ -318,7 +319,7 @@ export function JournalPage() {
       {pageError && (
         <Notice tone="danger" title="Journal could not be loaded">
           <p>{pageError}</p>
-          <Button onClick={() => void loadLedgers(selectedLedgerId)}>
+          <Button onClick={() => void loadLedgers()}>
             Try again
           </Button>
         </Notice>
@@ -354,7 +355,7 @@ export function JournalPage() {
                       return;
                     setNotice('');
                     setRefreshFailed(false);
-                    setSelectedLedgerId(ledger.id);
+                    update({ ledger: ledger.id });
                   }}
                 >
                   <span>
@@ -449,56 +450,64 @@ export function JournalPage() {
                     }
                   />
                 ) : (
-                  <Panel
-                    title="Activity"
-                    help={`${activity.length} ${
-                      activity.length === 1
-                        ? 'record or outstanding day'
-                        : 'records and outstanding days'
-                    }, newest first.`}
-                    actions={
-                      <div className="ui-actions journal-toolbar">
-                        <Button
-                          onClick={() =>
-                            openWindow(() =>
-                              setEntryTarget({ kind: 'withdrawal' }),
-                            )
-                          }
-                        >
-                          Record withdrawal
-                        </Button>
-                        <Button
-                          kind="primary"
-                          onClick={() =>
-                            openWindow(() =>
-                              setEntryTarget({ kind: 'deposit' }),
-                            )
-                          }
-                        >
-                          Record deposit
-                        </Button>
-                      </div>
-                    }
-                  >
-                    <ActivityTable
-                      ledgerName={detail.name}
-                      rows={activity}
-                      onRecord={(date) =>
-                        openWindow(() =>
-                          setEntryTarget({ kind: 'deposit', date }),
-                        )
+                  <>
+                    {ownMissing?.error && (
+                      <MissingDaysFailure
+                        message={ownMissing.error}
+                        onRetry={refreshMissingDays}
+                      />
+                    )}
+                    <Panel
+                      title="Activity"
+                      help={`${activity.length} ${
+                        activity.length === 1
+                          ? 'record or outstanding day'
+                          : 'records and outstanding days'
+                      }, newest first.`}
+                      actions={
+                        <div className="ui-actions journal-toolbar">
+                          <Button
+                            onClick={() =>
+                              openWindow(() =>
+                                setEntryTarget({ kind: 'withdrawal' }),
+                              )
+                            }
+                          >
+                            Record withdrawal
+                          </Button>
+                          <Button
+                            kind="primary"
+                            onClick={() =>
+                              openWindow(() =>
+                                setEntryTarget({ kind: 'deposit' }),
+                              )
+                            }
+                          >
+                            Record deposit
+                          </Button>
+                        </div>
                       }
-                      onEdit={(target) =>
-                        openWindow(() => setEntryTarget(target))
-                      }
-                      onDelete={(target) =>
-                        openWindow(() => {
-                          setDeleteError('');
-                          setDeleteTarget(target);
-                        })
-                      }
-                    />
-                  </Panel>
+                    >
+                      <ActivityTable
+                        ledgerName={detail.name}
+                        rows={activity}
+                        onRecord={(date) =>
+                          openWindow(() =>
+                            setEntryTarget({ kind: 'deposit', date }),
+                          )
+                        }
+                        onEdit={(target) =>
+                          openWindow(() => setEntryTarget(target))
+                        }
+                        onDelete={(target) =>
+                          openWindow(() => {
+                            setDeleteError('');
+                            setDeleteTarget(target);
+                          })
+                        }
+                      />
+                    </Panel>
+                  </>
                 )}
               </>
             )}

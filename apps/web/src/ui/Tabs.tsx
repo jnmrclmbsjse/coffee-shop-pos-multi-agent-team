@@ -52,13 +52,18 @@ export function Tabs<T extends string>({
   );
 }
 
-/** The selected tab from `?tab=`. The first value is the default. */
+/**
+ * The selected tab from `?tab=`. The first value is the default. Third comes the
+ * page's address, for a page that keeps more there.
+ */
 export function useTab<T extends string>(values: readonly [T, ...T[]]) {
-  const [params, update] = useAddress();
+  const address = useAddress();
+  const [params, update] = address;
   const asked = params.get('tab');
   const tab = values.find((value) => value === asked) ?? values[0];
   return [
     tab,
     (next: T) => update({ tab: next === values[0] ? undefined : next }),
+    address,
   ] as const;
 }

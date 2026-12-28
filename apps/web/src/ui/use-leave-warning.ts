@@ -67,7 +67,8 @@ export function useLeaveWarning(active: boolean, message: string) {
         !link ||
         (link.target && link.target !== '_self') ||
         link.origin !== window.location.origin ||
-        link.pathname === page
+        // The menu link to this page drops the tab or ledger in the address.
+        (link.pathname === page && link.search === window.location.search)
       )
         return;
       if (confirmLeave()) return;
