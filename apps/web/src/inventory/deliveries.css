@@ -91,6 +91,10 @@
   color: var(--ink-soft);
 }
 
+.delivery-no-day .ui-button {
+  margin-top: var(--space-3);
+}
+
 /* Form */
 
 .delivery-form,

@@ -1,4 +1,11 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { Link } from 'react-router-dom';
 import {
   STORAGE_QUARTERS_PER_UNIT,
@@ -8,6 +15,7 @@ import {
   type RestockStatusRow,
   type StockAmount,
 } from '@coffee-shop/shared';
+import { useCheckOnReturn } from '../dashboard/use-check-on-return';
 import { shopDate } from '../reporting/format';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { Badge } from '../ui/Badge';
@@ -533,30 +541,43 @@ export function RestockLoader({
 }) {
   const [result, setResult] = useState<RestockStatusResult | null>(null);
   const [state, setState] = useState<'loading' | 'failed' | 'ready'>('loading');
-  const [loadVersion, setLoadVersion] = useState(0);
+  /** The last read failed, and the list before it is still here. */
+  const [isOld, setIsOld] = useState(false);
+  const isReady = useRef(false);
+  const latestLoad = useRef(0);
 
-  useEffect(() => {
-    let cancelled = false;
-    setState('loading');
-    (forOwner ? getBuyList() : getRestockStatus())
-      .then((next) => {
-        if (cancelled) return;
-        setResult(next);
-        setState(hasLists(next) ? 'ready' : 'failed');
-      })
-      .catch(() => {
-        if (!cancelled) setState('failed');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [forOwner, loadVersion]);
+  const load = useCallback(async () => {
+    const thisLoad = ++latestLoad.current;
+    if (!isReady.current) setState('loading');
+    try {
+      const next = await (forOwner ? getBuyList() : getRestockStatus());
+      if (thisLoad !== latestLoad.current) return;
+      isReady.current = hasLists(next);
+      setResult(next);
+      setState(isReady.current ? 'ready' : 'failed');
+      setIsOld(false);
+    } catch {
+      if (thisLoad !== latestLoad.current) return;
+      if (isReady.current) setIsOld(true);
+      else setState('failed');
+    }
+  }, [forOwner]);
+  useCheckOnReturn(load);
+
+  const old = isOld && (
+    <Notice
+      tone="danger"
+      title="The list could not be loaded again, so it may be out of date."
+    >
+      <Button onClick={() => void load()}>Try again</Button>
+    </Notice>
+  );
 
   if (forOwner && state === 'loading') return <Loading label="Loading stock…" />;
   if (forOwner && (state === 'failed' || !result)) {
     return (
       <Notice tone="danger" title={`${failed} Try again.`}>
-        <Button onClick={() => setLoadVersion((version) => version + 1)}>
+        <Button onClick={() => void load()}>
           Try again
         </Button>
       </Notice>
@@ -564,9 +585,12 @@ export function RestockLoader({
   }
   if (forOwner && !result?.hasCount) {
     return (
-      <Panel>
-        <EmptyState title="No stock count has been saved yet." />
-      </Panel>
+      <>
+        {old}
+        <Panel>
+          <EmptyState title="No stock count has been saved yet." />
+        </Panel>
+      </>
     );
   }
   if (state === 'loading') return <p role="status">Loading stock…</p>;
@@ -574,18 +598,23 @@ export function RestockLoader({
     return (
       <div className="staff-inventory-blocking" role="alert">
         <p>{failed} Try again.</p>
-        <Button onClick={() => setLoadVersion((version) => version + 1)}>
+        <Button onClick={() => void load()}>
           Try again
         </Button>
       </div>
     );
   }
-  return result.hasCount ? (
-    <RestockLists result={result} forOwner={forOwner} />
-  ) : (
-    <div className="staff-inventory-blocking" role="status">
-      <p>No stock count has been saved yet.</p>
-    </div>
+  return (
+    <>
+      {old}
+      {result.hasCount ? (
+        <RestockLists result={result} forOwner={forOwner} />
+      ) : (
+        <div className="staff-inventory-blocking" role="status">
+          <p>No stock count has been saved yet.</p>
+        </div>
+      )}
+    </>
   );
 }
 

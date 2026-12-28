@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -26,6 +27,8 @@ import {
   defaultStaffSelection,
   useSignedInStaffMemberId,
 } from '../auth/signed-in-staff';
+import { readTime } from '../dashboard/keep-answer';
+import { useCheckOnReturn } from '../dashboard/use-check-on-return';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
@@ -195,10 +198,11 @@ function LoadError({
   );
 }
 
-function NoOpenDay() {
+function NoOpenDay({ children }: { children?: ReactNode }) {
   return (
     <div className="staff-inventory-blocking" role="status">
       <p>No business day is open.</p>
+      {children}
     </div>
   );
 }
@@ -2046,6 +2050,14 @@ function CorrectionMessage({ result }: { result: CorrectionResult | null }) {
   );
 }
 
+function ListIsOld() {
+  return (
+    <p className="staff-inventory-message error" role="alert">
+      The list could not be loaded again, so it may be out of date.
+    </p>
+  );
+}
+
 const MOVEMENTS_DESCRIPTION =
   'Record what arrived or was thrown away. Restock shows what to bring to the counter or buy. It changes when an item is counted again, not after a delivery.';
 
@@ -2062,8 +2074,13 @@ export function StockMovementsPage() {
   /** An answer is used only when no later one was asked for. */
   const latestLoad = useRef(0);
   const [loading, setLoading] = useState(true);
-  const [loadVersion, setLoadVersion] = useState(0);
   const [loadError, setLoadError] = useState('');
+  const isLoaded = useRef(false);
+  const inUse = useRef(false);
+  const [checking, setChecking] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
+  /** The last read failed, and the list before it is still here. */
+  const [listIsOld, setListIsOld] = useState(false);
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
   const [notSaved, setNotSaved] = useState(false);
@@ -2091,37 +2108,84 @@ export function StockMovementsPage() {
     }
   }, [formError, notice, notSaved, repeats]);
 
+  const isInUse =
+    isSubmitting ||
+    repeats !== null ||
+    correcting !== null ||
+    itemText !== null ||
+    [draft.itemId, draft.quantity, draft.recordedBy, draft.reason].some(
+      (value) => value !== '',
+    );
   useEffect(() => {
-    let cancelled = false;
+    inUse.current = isInUse;
+  }, [isInUse]);
+
+  /**
+   * The items too, because the server sends none while no day is open. Null
+   * when a later answer is asked for, or when `isUnwanted` says so by then.
+   */
+  const loadAll = useCallback(async (
+    isUnwanted: () => boolean = () => false,
+  ): Promise<StockMovementList | null> => {
+    const load = ++latestLoad.current;
+    const isLate = () => load !== latestLoad.current || isUnwanted();
+    try {
+      const [nextData, sheet, nextStaff] = await Promise.all([
+        listStockMovements(),
+        getClosingCountSheet(),
+        listActiveInventoryStaff(),
+      ]);
+      if (isLate()) return null;
+      // The day opened or closed between the two answers, so there are no items yet.
+      if (nextData.businessDay.isOpen && !sheet.businessDay.isOpen) {
+        throw new Error('The count sheet is of a closed day.');
+      }
+      isLoaded.current = true;
+      setData(nextData);
+      setItems([...sheet.items].sort(byLabel));
+      setStaff(nextStaff);
+      setListIsOld(false);
+      return nextData;
+    } catch (error) {
+      if (isLate()) return null;
+      setListIsOld(isLoaded.current);
+      throw error;
+    }
+  }, []);
+
+  const loadPage = useCallback(async () => {
     setLoading(true);
     setLoadError('');
-    Promise.all([
-      listStockMovements(),
-      getClosingCountSheet(),
-      listActiveInventoryStaff(),
-    ])
-      .then(([nextData, sheet, nextStaff]) => {
-        if (cancelled) return;
-        // The day opened or closed between the two answers, so there are no items yet.
-        if (nextData.businessDay.isOpen && !sheet.businessDay.isOpen) {
-          throw new Error('The count sheet is of a closed day.');
-        }
-        setData(nextData);
-        setItems([...sheet.items].sort(byLabel));
-        setStaff(nextStaff);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setLoadError('Deliveries and wastage could not be loaded. Try again.');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [loadVersion]);
+    try {
+      if (await loadAll()) setLoading(false);
+    } catch {
+      setLoadError('Deliveries and wastage could not be loaded. Try again.');
+      setLoading(false);
+    }
+  }, [loadAll]);
+
+  const check = useCallback(() => {
+    if (!isLoaded.current) void loadPage();
+    else if (!inUse.current) {
+      // The page says that the list may be old.
+      void loadAll(() => inUse.current).catch(() => undefined);
+    }
+  }, [loadAll, loadPage]);
+  useCheckOnReturn(check);
+
+  async function checkAgain() {
+    setChecking(true);
+    try {
+      const next = await loadAll();
+      setCheckedAt(Date.now());
+      // The button is about to go.
+      if (next?.businessDay.isOpen) screenRef.current?.focus();
+    } catch {
+      setCheckedAt(null);
+    } finally {
+      setChecking(false);
+    }
+  }
 
   const draftItem = items.find(({ id }) => id === draft.itemId);
   const pack = draft.byPack ? packOf(draftItem) : null;
@@ -2149,7 +2213,10 @@ export function StockMovementsPage() {
     const load = ++latestLoad.current;
     try {
       const current = await listStockMovements();
-      if (load === latestLoad.current) setData(current);
+      if (load === latestLoad.current) {
+        setData(current);
+        setListIsOld(false);
+      }
       return current;
     } catch {
       return null;
@@ -2359,7 +2426,7 @@ export function StockMovementsPage() {
         />
         <LoadError
           message={loadError}
-          retry={() => setLoadVersion((version) => version + 1)}
+          retry={() => void loadPage()}
         />
       </main>
     );
@@ -2386,7 +2453,13 @@ export function StockMovementsPage() {
                 {formError}
               </p>
             )}
-            <NoOpenDay />
+            {listIsOld && <ListIsOld />}
+            <NoOpenDay>
+              {checkedAt !== null && <p>Checked at {readTime(checkedAt)}.</p>}
+              <Button busy={checking} onClick={() => void checkAgain()}>
+                Check again
+              </Button>
+            </NoOpenDay>
           </>
         ) : (
           <div className="delivery-parts">
@@ -2520,6 +2593,7 @@ export function StockMovementsPage() {
                 Today&apos;s entries
               </h2>
               <CorrectionMessage result={correction} />
+              {listIsOld && <ListIsOld />}
               {data.movements.length === 0 ? (
                 <p className="delivery-quiet" role="status">
                   No movements recorded today.
