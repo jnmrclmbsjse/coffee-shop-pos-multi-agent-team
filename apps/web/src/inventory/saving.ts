@@ -64,9 +64,9 @@ export function useTypedForDay(dayOnScreen: string | null) {
   return {
     /** Call with the whole form after each change. An empty form has no day. */
     typed: (draft: object) => {
-      // The type always has a value.
+      // These always have a value.
       const hasText = Object.entries(draft).some(
-        ([field, value]) => field !== 'type' && value !== '',
+        ([field, value]) => !['type', 'byPack'].includes(field) && value !== '',
       );
       ref.current = hasText ? (ref.current ?? dayOnScreen) : null;
     },

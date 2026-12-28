@@ -111,6 +111,18 @@ export function savedAmountWords(
     : amountWords(quantity, amountUnit(baseUnit, item?.unit));
 }
 
+/** For a saved entry, whose item may not be in the list of the page. */
+export function entryAmountWords(
+  quantity: number,
+  baseUnit: StockBaseUnit | null | undefined,
+  item: MeasuredItem | undefined,
+): string {
+  const words = savedAmountWords(quantity, baseUnit, item);
+  return quantity > 0 && amountUnit(baseUnit, item?.unit) === undefined
+    ? `${words} (unit not known)`
+    : words;
+}
+
 /** `2 cases of 12 cartons = 24 cartons`. `size` is what was typed. */
 export function enteredWords(
   packs: number,

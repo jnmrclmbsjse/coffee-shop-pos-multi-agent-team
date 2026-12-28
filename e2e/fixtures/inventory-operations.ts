@@ -268,6 +268,7 @@ export function readStockCounts(): SeededStockCount[] {
 /** Every stock movement in the database, oldest first. */
 export function readStockMovements(): Array<{
   id: string;
+  inventoryItemId: string;
   itemName: string;
   type: string;
   quantity: number;
@@ -281,6 +282,7 @@ export function readStockMovements(): Array<{
     });
     process.stdout.write(JSON.stringify(movements.map((movement) => ({
       id: movement.id,
+      inventoryItemId: movement.inventoryItemId,
       itemName: movement.inventoryItem.name,
       type: movement.type,
       quantity: movement.quantity,

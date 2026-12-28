@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -6,6 +7,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
+import { flushSync } from 'react-dom';
 import {
   CountMethod,
   largestMovementAmount,
@@ -25,10 +27,13 @@ import {
   defaultStaffSelection,
   useSignedInStaffMemberId,
 } from '../auth/signed-in-staff';
+import { readTime } from '../dashboard/keep-answer';
+import { useCheckOnReturn } from '../dashboard/use-check-on-return';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
-import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
+import { Field as SharedField } from '../ui/Field';
+import { SearchSelect, type UnfinishedText } from '../ui/SearchSelect';
 import {
   formatDate,
   formatDateTime,
@@ -69,12 +74,15 @@ import {
   enteredWords,
   packOf,
   packWords,
+  toChains,
   unitWord,
 } from './delivery-words';
+import { byLabel, emptyListWords, itemOptions, labelIn, NOT_AN_ITEM } from './item-search';
 import { LevelChoice } from './LevelChoice';
 import { LevelViewSwitch, useLevelView } from './LevelViewSwitch';
 import { MovementAmountFields } from './MovementAmountFields';
-import { entryAmount } from './MovementEntryList';
+import { entryItemLabel, MovementEntryList } from './MovementEntryList';
+import { Choice } from './PackFields';
 import {
   answerErrorId,
   chooseWithoutScroll,
@@ -107,6 +115,7 @@ import {
   useSaveId,
   useTypedForDay,
 } from './saving';
+import './deliveries.css';
 
 type CountDraft = Record<string, string>;
 type FillState = Record<string, 'filled' | 'touched'>;
@@ -189,10 +198,11 @@ function LoadError({
   );
 }
 
-function NoOpenDay() {
+function NoOpenDay({ children }: { children?: ReactNode }) {
   return (
     <div className="staff-inventory-blocking" role="status">
       <p>No business day is open.</p>
+      {children}
     </div>
   );
 }
@@ -2040,6 +2050,15 @@ function CorrectionMessage({ result }: { result: CorrectionResult | null }) {
   );
 }
 
+function ListIsOld({ children }: { children: ReactNode }) {
+  return (
+    <div className="staff-inventory-message error" role="alert">
+      <p>The list could not be loaded again, so it may be out of date.</p>
+      {children}
+    </div>
+  );
+}
+
 const MOVEMENTS_DESCRIPTION =
   'Record what arrived or was thrown away. Restock shows what to bring to the counter or buy. It changes when an item is counted again, not after a delivery.';
 
@@ -2049,13 +2068,20 @@ export function StockMovementsPage() {
   const [items, setItems] = useState<CountSheetItem[]>([]);
   const [staff, setStaff] = useState<InventoryStaffOption[]>([]);
   const [draft, setDraft] = useState<MovementDraft>(EMPTY_MOVEMENT_DRAFT);
+  /** What was typed for the item is not a choice yet. */
+  const [itemText, setItemText] = useState<UnfinishedText>(null);
   const saveId = useSaveId();
   const typedFor = useTypedForDay(data?.businessDay.businessDate ?? null);
   /** An answer is used only when no later one was asked for. */
   const latestLoad = useRef(0);
   const [loading, setLoading] = useState(true);
-  const [loadVersion, setLoadVersion] = useState(0);
   const [loadError, setLoadError] = useState('');
+  const isLoaded = useRef(false);
+  const inUse = useRef(false);
+  const [checking, setChecking] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
+  /** The last read failed, and the list before it is still here. */
+  const [listIsOld, setListIsOld] = useState(false);
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
   const [notSaved, setNotSaved] = useState(false);
@@ -2072,37 +2098,112 @@ export function StockMovementsPage() {
   // Only after a save: the button that opened the window is then gone.
   const returnFocusRef = useRef<HTMLElement>(null);
   const recordButtonRef = useRef<HTMLButtonElement>(null);
+  const itemRef = useRef<HTMLInputElement>(null);
+  const messageRef = useRef<HTMLDivElement>(null);
   const signedInStaffMemberId = useSignedInStaffMemberId();
 
+  // On a phone it can be under the menu or off the screen.
   useEffect(() => {
-    let cancelled = false;
+    if (formError || notice || notSaved) {
+      messageRef.current?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [formError, notice, notSaved, repeats]);
+
+  const isInUse =
+    isSubmitting ||
+    repeats !== null ||
+    correcting !== null ||
+    itemText !== null ||
+    [draft.itemId, draft.quantity, draft.recordedBy, draft.reason].some(
+      (value) => value !== '',
+    );
+  useEffect(() => {
+    inUse.current = isInUse;
+  }, [isInUse]);
+
+  /**
+   * The items too, because the server sends none while no day is open. Null
+   * when a later answer is asked for, or when `isUnwanted` says so by then.
+   */
+  const loadAll = useCallback(async (
+    isUnwanted: () => boolean = () => false,
+  ): Promise<StockMovementList | null> => {
+    const load = ++latestLoad.current;
+    const isLate = () => load !== latestLoad.current || isUnwanted();
+    try {
+      const [nextData, sheet, nextStaff] = await Promise.all([
+        listStockMovements(),
+        getClosingCountSheet(),
+        listActiveInventoryStaff(),
+      ]);
+      if (isLate()) return null;
+      // The day opened or closed between the two answers, so there are no items yet.
+      if (nextData.businessDay.isOpen && !sheet.businessDay.isOpen) {
+        throw new Error('The count sheet is of a closed day.');
+      }
+      isLoaded.current = true;
+      setData(nextData);
+      setItems([...sheet.items].sort(byLabel));
+      setStaff(nextStaff);
+      setCheckedAt(Date.now());
+      setListIsOld(false);
+      return nextData;
+    } catch (error) {
+      if (isLate()) return null;
+      setListIsOld(isLoaded.current);
+      throw error;
+    }
+  }, []);
+
+  const loadPage = useCallback(async () => {
     setLoading(true);
     setLoadError('');
-    Promise.all([
-      listStockMovements(),
-      getClosingCountSheet(),
-      listActiveInventoryStaff(),
-    ])
-      .then(([nextData, sheet, nextStaff]) => {
-        if (cancelled) return;
-        setData(nextData);
-        setItems(
-          [...sheet.items].sort((a, b) => a.name.localeCompare(b.name)),
-        );
-        setStaff(nextStaff);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setLoadError('Deliveries and wastage could not be loaded. Try again.');
+    try {
+      if (await loadAll()) setLoading(false);
+    } catch {
+      setLoadError('Deliveries and wastage could not be loaded. Try again.');
+      setLoading(false);
+    }
+  }, [loadAll]);
+
+  const check = useCallback(() => {
+    if (!isLoaded.current) void loadPage();
+    else if (!inUse.current) {
+      // The page says that the list may be old.
+      void loadAll(() => inUse.current).catch(() => undefined);
+    }
+  }, [loadAll, loadPage]);
+  useCheckOnReturn(check);
+
+  async function checkAgain(isUnwanted?: () => boolean) {
+    setChecking(true);
+    try {
+      const next = await loadAll(isUnwanted);
+      // The button is about to go.
+      if (next?.businessDay.isOpen) screenRef.current?.focus();
+    } catch {
+      // `listIsOld` says so on the page.
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  const listIsOldMessage = listIsOld && (
+    <ListIsOld>
+      <Button
+        busy={checking}
+        // Without an open day there is no form, but a draft can still be kept.
+        disabled={isInUse && data?.businessDay.isOpen}
+        onClick={() =>
+          void checkAgain(() =>
+            Boolean(data?.businessDay.isOpen && inUse.current),
+          )
         }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [loadVersion]);
+      >
+        Try again
+      </Button>
+    </ListIsOld>
+  );
 
   const draftItem = items.find(({ id }) => id === draft.itemId);
   const pack = draft.byPack ? packOf(draftItem) : null;
@@ -2130,7 +2231,11 @@ export function StockMovementsPage() {
     const load = ++latestLoad.current;
     try {
       const current = await listStockMovements();
-      if (load === latestLoad.current) setData(current);
+      if (load === latestLoad.current) {
+        setData(current);
+        setCheckedAt(Date.now());
+        setListIsOld(false);
+      }
       return current;
     } catch {
       return null;
@@ -2149,12 +2254,6 @@ export function StockMovementsPage() {
         ? screenRef.current
         : listHeadingRef.current;
     setCorrecting(null);
-  }
-
-  /** Two items can share a name and differ only in size. */
-  function entryItemLabel(movement: StockMovementListItem): string {
-    const size = items.find(({ id }) => id === movement.inventoryItemId)?.size;
-    return size ? `${movement.itemName} · ${size}` : movement.itemName;
   }
 
   async function showSavedMovement(savedId: string | undefined) {
@@ -2185,6 +2284,13 @@ export function StockMovementsPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!data || isSubmitting) return;
+    // The same error again is then a new one, and scrolls into view.
+    flushSync(() => setFormError(''));
+    if (itemText) {
+      setItemText('left');
+      itemRef.current?.focus();
+      return;
+    }
     if (!draft.itemId) {
       setFormError('Select an item and try again.');
       return;
@@ -2251,6 +2357,11 @@ export function StockMovementsPage() {
       setNotice('Movement recorded. The form is ready for another entry.');
       // An older list can still be on its way, without this entry.
       void reloadList();
+      // The next line of the receipt starts with its item. The message stays in
+      // view.
+      requestAnimationFrame(() =>
+        itemRef.current?.focus({ preventScroll: true }),
+      );
     } catch (error) {
       if (isAlreadySaved(error)) {
         unconfirmed.current = false;
@@ -2334,7 +2445,7 @@ export function StockMovementsPage() {
         />
         <LoadError
           message={loadError}
-          retry={() => setLoadVersion((version) => version + 1)}
+          retry={() => void loadPage()}
         />
       </main>
     );
@@ -2343,7 +2454,7 @@ export function StockMovementsPage() {
   return (
     <main id="staff-main" className="staff-inventory-workspace">
       <section
-        className="staff-inventory-screen"
+        className="staff-inventory-screen deliveries-page"
         aria-labelledby="movements-title"
         ref={screenRef}
         tabIndex={-1}
@@ -2361,221 +2472,180 @@ export function StockMovementsPage() {
                 {formError}
               </p>
             )}
-            <NoOpenDay />
+            {listIsOldMessage}
+            <NoOpenDay>
+              {checkedAt !== null && <p>Checked at {readTime(checkedAt)}.</p>}
+              <Button busy={checking} onClick={() => void checkAgain()}>
+                Check again
+              </Button>
+            </NoOpenDay>
           </>
         ) : (
-          <>
-            <form
-              className="staff-inventory-panel"
-              noValidate
-              onSubmit={handleSubmit}
-            >
+          <div className="delivery-parts">
+            <form className="delivery-form" noValidate onSubmit={handleSubmit}>
               <p className="staff-permanence-warning">
                 Check the item, type and amount before recording. You can
                 fix an entry until the business day closes.
               </p>
-              <div className="staff-movement-form">
-                <Field label="Item" htmlFor="movement-item">
-                  <select
-                    id="movement-item"
-                    required
-                    value={draft.itemId}
-                    disabled={isSubmitting}
-                    onChange={(event) => {
-                      const nextItem = items.find(
-                        ({ id }) => id === event.target.value,
-                      );
-                      updateDraft({
-                        itemId: event.target.value,
-                        byPack: packOf(nextItem) !== null,
-                        // 2 cases of one item are not 2 of the next.
-                        ...(pack || packOf(nextItem) ? { quantity: '' } : {}),
-                      });
-                    }}
-                  >
-                    <option value="">Select item</option>
-                    {items.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {itemSelectLabel(item)}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <fieldset className="staff-movement-type">
-                  <legend>
-                    Type
-                    <span className="staff-inventory-required" aria-hidden="true">
-                      {' '}*
-                    </span>
-                  </legend>
-                  <div className="staff-type-options">
-                    {Object.values(MovementType).map((type) => {
-                      const id = `movement-${type.toLowerCase()}`;
-                      return (
-                        <div className="staff-radio-option" key={type}>
-                          <input
-                            id={id}
-                            type="radio"
-                            name="movement-type"
-                            value={type}
-                            checked={draft.type === type}
-                            disabled={isSubmitting}
-                            onChange={() => updateDraft({ type })}
-                          />
-                          <label htmlFor={id}>{MOVEMENT_LABELS[type]}</label>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </fieldset>
+              <div className="delivery-form-fields">
+                <SharedField
+                  id="movement-item"
+                  label="Item"
+                  required
+                  error={itemText === 'left' && NOT_AN_ITEM}
+                  className="is-wide"
+                >
+                  {(control) => (
+                    <SearchSelect
+                      control={control}
+                      inputRef={itemRef}
+                      options={itemOptions(items)}
+                      value={draft.itemId}
+                      placeholder="Select item"
+                      clearLabel="Clear item"
+                      noMatch={emptyListWords(items)}
+                      disabled={isSubmitting}
+                      onUnfinished={(text) => {
+                        setItemText(text);
+                        if (text === 'typing') updateDraft({});
+                      }}
+                      onChange={(itemId) => {
+                        const nextItem = items.find(({ id }) => id === itemId);
+                        updateDraft({
+                          itemId,
+                          byPack: packOf(nextItem) !== null,
+                          // 2 cases of one item are not 2 of the next.
+                          ...(pack || packOf(nextItem) ? { quantity: '' } : {}),
+                        });
+                      }}
+                    />
+                  )}
+                </SharedField>
                 <MovementAmountFields
                   item={draftItem}
                   byPack={draft.byPack}
+                  hidesTotal={itemText !== null}
                   value={draft.quantity}
                   disabled={isSubmitting}
                   onByPack={(byPack) => updateDraft({ byPack, quantity: '' })}
                   onChange={(quantity) => updateDraft({ quantity })}
-                />
-                <Field label="Recorded by" htmlFor="movement-recorded-by" optional>
-                  <select
-                    id="movement-recorded-by"
-                    value={draft.recordedBy}
+                >
+                  <Choice
+                    legend="Type"
+                    name="movement-type"
+                    options={MOVEMENT_LABELS}
+                    value={draft.type}
                     disabled={isSubmitting}
-                    onChange={(event) =>
-                      updateDraft({ recordedBy: event.target.value })
-                    }
-                  >
-                    <option value="">—</option>
-                    {staff.map((person) => (
-                      <option key={person.id} value={person.id}>
-                        {person.displayName}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Reason" htmlFor="movement-reason" optional>
-                  <input
-                    id="movement-reason"
-                    type="text"
-                    maxLength={120}
-                    placeholder="e.g. AM delivery, dropped tray"
-                    value={draft.reason}
-                    disabled={isSubmitting}
-                    onChange={(event) => updateDraft({ reason: event.target.value })}
+                    onChange={(type) => updateDraft({ type })}
                   />
-                </Field>
+                </MovementAmountFields>
+                <div className="delivery-pair is-wide">
+                  <SharedField
+                    id="movement-recorded-by"
+                    label="Recorded by (optional)"
+                  >
+                    {(control) => (
+                      <select
+                        {...control}
+                        value={draft.recordedBy}
+                        disabled={isSubmitting}
+                        onChange={(event) =>
+                          updateDraft({ recordedBy: event.target.value })
+                        }
+                      >
+                        <option value="">—</option>
+                        {staff.map((person) => (
+                          <option key={person.id} value={person.id}>
+                            {person.displayName}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </SharedField>
+                  <SharedField
+                    id="movement-reason"
+                    label="Reason (optional)"
+                  >
+                    {(control) => (
+                      <input
+                        {...control}
+                        type="text"
+                        maxLength={120}
+                        placeholder="e.g. AM delivery, dropped tray"
+                        value={draft.reason}
+                        disabled={isSubmitting}
+                        onChange={(event) =>
+                          updateDraft({ reason: event.target.value })
+                        }
+                      />
+                    )}
+                  </SharedField>
+                </div>
               </div>
-              <div className="staff-inventory-actions">
-                <button
-                  className="staff-inventory-button primary"
+              <div className="delivery-form-end">
+                <Button
+                  kind="primary"
                   type="submit"
                   ref={recordButtonRef}
                   disabled={isSubmitting}
                   aria-busy={isSubmitting}
                 >
                   {isSubmitting ? 'Recording movement…' : 'Record movement'}
-                </button>
+                </Button>
               </div>
-              {formError && repeats === null && (
-                <p className="staff-inventory-message error" role="alert">
-                  {formError}
-                </p>
-              )}
-              {notice && (
-                <p className="staff-inventory-message success" role="status">
-                  {notice}
-                </p>
-              )}
-              {notSaved && <NotSavedMessage />}
+              <div className="delivery-message" ref={messageRef}>
+                {formError && repeats === null && (
+                  <p className="staff-inventory-message error" role="alert">
+                    {formError}
+                  </p>
+                )}
+                {notice && (
+                  <p className="staff-inventory-message success" role="status">
+                    {notice}
+                  </p>
+                )}
+                {notSaved && <NotSavedMessage />}
+              </div>
             </form>
-            <section
-              className="staff-movement-table-section"
-              aria-labelledby="today-movements"
-            >
+            <section className="delivery-today" aria-labelledby="today-movements">
               <h2 id="today-movements" ref={listHeadingRef} tabIndex={-1}>
                 Today&apos;s entries
               </h2>
               <CorrectionMessage result={correction} />
+              {listIsOldMessage}
               {data.movements.length === 0 ? (
-                <div className="staff-inventory-blocking" role="status">
-                  <p>No movements recorded today.</p>
-                </div>
+                <p className="delivery-quiet" role="status">
+                  No movements recorded today.
+                </p>
               ) : (
                 <>
-                  <div className="staff-inventory-table-wrap" aria-live="polite">
-                    <table>
-                      <caption>
-                        Movements recorded on{' '}
-                        {formatBusinessDate(data.businessDay.businessDate)},
-                        newest first
-                      </caption>
-                      <thead>
-                        <tr>
-                          <th scope="col">Item</th>
-                          <th scope="col">Type</th>
-                          <th scope="col">Quantity</th>
-                          <th scope="col">Reason</th>
-                          <th scope="col">Who</th>
-                          <th scope="col">Correction</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {data.movements.map((movement) => (
-                          <tr
-                            key={movement.id}
-                            className={
-                              movement.correctedByStockMovementId
-                                ? 'staff-movement-corrected'
-                                : undefined
-                            }
-                          >
-                            <td>
-                              <strong>{entryItemLabel(movement)}</strong>
-                              {movement.correctedByStockMovementId && (
-                                <Badge>Old entry, not used</Badge>
-                              )}
-                            </td>
-                            <td>{MOVEMENT_LABELS[movement.type]}</td>
-                            <td className="staff-number-cell">
-                              {entryAmount(movement, items)}
-                            </td>
-                            <td>{movement.reason || '—'}</td>
-                            <td>{movement.recordedByNameSnapshot || '—'}</td>
-                            <td>
-                              <MovementCorrectionCell
-                                movement={movement}
-                                itemLabel={entryItemLabel}
-                                amount={(entry) => entryAmount(entry, items)}
-                                busy={isSubmitting}
-                                corrects={data.movements.find(
-                                  ({ id }) =>
-                                    id === movement.correctsStockMovementId,
-                                )}
-                                onCorrect={() => {
-                                  returnFocusRef.current = null;
-                                  setCorrection(null);
-                                  setNotice('');
-                                  setCorrecting(movement);
-                                }}
-                              />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <p className="staff-table-scroll-hint">
-                    Swipe table sideways to review every field.
+                  <p className="delivery-quiet">
+                    Movements recorded on{' '}
+                    {formatDate(data.businessDay.businessDate ?? '')}, newest first
                   </p>
+                  <div aria-live="polite">
+                    <MovementEntryList
+                      label="Today's entries"
+                      entries={toChains(data.movements)}
+                      items={items}
+                      busy={isSubmitting}
+                      onFix={(movement) => {
+                        returnFocusRef.current = null;
+                        setCorrection(null);
+                        setNotice('');
+                        setCorrecting(movement);
+                      }}
+                    />
+                  </div>
                 </>
               )}
             </section>
-          </>
+          </div>
         )}
       </section>
       {repeats && draftItem && (
         <RepeatDeliveryDialog
-          itemLabel={itemSelectLabel(draftItem)}
+          itemLabel={labelIn(items, draftItem)}
           item={draftItem}
           entered={enteredAmount}
           repeats={repeats}
@@ -2598,8 +2668,8 @@ export function StockMovementsPage() {
             staff,
             signedInStaffMemberId,
           )}
-          movementLabel={entryItemLabel(correcting)}
-          itemLabel={itemSelectLabel}
+          movementLabel={entryItemLabel(correcting, items)}
+          itemLabel={(item) => labelIn(items, item)}
           measuredItem={(itemId) => items.find(({ id }) => id === itemId)}
           returnFocusRef={returnFocusRef}
           onCancel={() => setCorrecting(null)}
@@ -2607,41 +2677,5 @@ export function StockMovementsPage() {
         />
       )}
     </main>
-  );
-}
-
-function MovementCorrectionCell({
-  movement,
-  corrects,
-  itemLabel,
-  amount,
-  busy,
-  onCorrect,
-}: {
-  movement: StockMovementListItem;
-  corrects: StockMovementListItem | undefined;
-  itemLabel: (movement: StockMovementListItem) => string;
-  amount: (movement: StockMovementListItem) => string;
-  busy: boolean;
-  onCorrect: () => void;
-}) {
-  return (
-    <div className="staff-movement-correction">
-      {corrects && (
-        <span>
-          Was: {MOVEMENT_LABELS[corrects.type]}, {itemLabel(corrects)},{' '}
-          {amount(corrects)}
-        </span>
-      )}
-      {!movement.correctedByStockMovementId && (
-        <Button
-          aria-label={`Fix ${MOVEMENT_LABELS[movement.type]}: ${itemLabel(movement)}, ${amount(movement)}`}
-          busy={busy}
-          onClick={onCorrect}
-        >
-          Fix
-        </Button>
-      )}
-    </div>
   );
 }

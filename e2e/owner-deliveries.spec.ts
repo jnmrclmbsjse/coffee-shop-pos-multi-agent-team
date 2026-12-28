@@ -17,6 +17,7 @@ import {
   type SeededStaff,
 } from './fixtures/inventory-operations';
 import { runPrisma } from './fixtures/reporting-seed';
+import { chooseItem } from './fixtures/item-search';
 
 /**
  * The owner records and finds deliveries at `/deliveries`, while staff use
@@ -97,7 +98,7 @@ async function mayaRecords(
   quantity: number,
 ): Promise<void> {
   await till.goto('/pos/movements');
-  await till.locator('#movement-item').selectOption(item.id);
+  await chooseItem(till, item.name);
   await till.locator('#movement-quantity').fill(String(quantity));
   await till.locator('#movement-recorded-by').selectOption(maya.id);
   await till.getByRole('button', { name: 'Record movement' }).click();
@@ -120,7 +121,7 @@ async function enterPacks(
   packs: number,
   size: number,
 ): Promise<void> {
-  await openDay(page).getByLabel('Item').selectOption(item.id);
+  await chooseItem(openDay(page), item.name);
   await openDay(page).getByLabel('How many packs').fill(String(packs));
   await openDay(page).getByLabel('In one pack').fill(String(size));
 }
@@ -155,7 +156,10 @@ test('the owner is told about the delivery that Maya saved a minute ago', async 
   await expect(openDay(page).getByRole('listitem')).toHaveCount(2);
 
   await till.reload();
-  const newest = till.locator('.staff-movement-table-section tbody tr').first();
+  const newest = till
+    .getByRole('list', { name: "Today's entries" })
+    .getByRole('listitem')
+    .first();
   await expect(newest).toContainText(ownerName);
   await expect(newest).toContainText('4 packs of 50');
 
@@ -240,7 +244,7 @@ test('a milk delivery is found after its day closes, and the filters survive Bac
   const today = businessDateToday();
   await history(page).getByLabel('From').fill(today);
   await history(page).getByLabel('To').fill(today);
-  await history(page).getByLabel('Item').selectOption(items.milk!.id);
+  await chooseItem(history(page), items.milk!.name);
   await history(page).getByLabel('Type').selectOption('DELIVERY');
   await expect(history(page).getByRole('listitem')).toHaveCount(1);
   await expect(history(page).getByRole('listitem')).toContainText('12 cartons');
@@ -250,7 +254,10 @@ test('a milk delivery is found after its day closes, and the filters survive Bac
   await page.getByRole('link', { name: 'Reports' }).click();
   await expect(page).toHaveURL(/\/reports$/);
   await page.goBack();
-  await expect(history(page).getByLabel('Item')).toHaveValue(items.milk!.id);
+  await expect(page).toHaveURL(new RegExp(`item=${items.milk!.id}`));
+  await expect(
+    history(page).getByRole('combobox', { name: 'Item' }),
+  ).toHaveValue(items.milk!.name);
   await expect(history(page).getByRole('listitem')).toHaveCount(1);
 
   // The same day opens again, so its entries can be fixed again.
