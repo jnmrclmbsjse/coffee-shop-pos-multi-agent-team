@@ -784,6 +784,41 @@ describe('RecipeSection', () => {
     await waitFor(() => expect(amount('Condensed milk', 'Large')).toHaveFocus());
   });
 
+  it('goes to the first missing amount, also when a frame comes before the copied rows', async () => {
+    vi.stubGlobal('requestAnimationFrame', (draw: FrameRequestCallback) => {
+      draw(0);
+      return 0;
+    });
+    try {
+      vi.mocked(listRecipeTasks).mockResolvedValue([
+        {
+          productId: 'mocha',
+          productName: 'Mocha',
+          canCopy: true,
+          noList: false,
+          amountMissing: false,
+        },
+      ]);
+      const { user } = await show(recipe(null));
+      await user.click(screen.getByRole('button', { name: 'Copy from another drink' }));
+      const window = within(screen.getByRole('dialog'));
+      await window.findByRole('option', { name: 'Mocha' });
+      vi.mocked(getRecipe).mockResolvedValue(
+        recipe([ml('condensed', 35)], null, {
+          productId: 'mocha',
+          productName: 'Mocha',
+        }),
+      );
+      await user.selectOptions(window.getByLabelText('Drink'), 'mocha');
+      await user.click(window.getByRole('button', { name: 'Copy' }));
+
+      await screen.findByText('Copied 1 ingredient from Mocha. Not saved yet.');
+      expect(amount('Condensed milk', 'Large')).toHaveFocus();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('goes to Save recipe after a copy that has every amount', async () => {
     vi.mocked(listRecipeTasks).mockResolvedValue([
       {

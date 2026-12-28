@@ -99,6 +99,7 @@ export function RecipeSection({
   const undoRef = useRef<HTMLButtonElement>(null);
   const messageRef = useRef<HTMLDivElement>(null);
   const listLinkRef = useRef<HTMLAnchorElement>(null);
+  const nextFocus = useRef<(() => HTMLElement | null | undefined) | null>(null);
 
   const load = useCallback(async () => {
     setFailed(false);
@@ -160,6 +161,12 @@ export function RecipeSection({
   useEffect(() => {
     if (removed) undoRef.current?.focus();
   }, [removed]);
+  // After the change is on the screen and a closed window gave the focus back.
+  useEffect(() => {
+    const find = nextFocus.current;
+    nextFocus.current = null;
+    find?.()?.focus();
+  });
 
   const sizes = (loaded?.recipe.sizes ?? []).filter(
     ({ id }) => !removedSizeIds.includes(id),
@@ -250,9 +257,8 @@ export function RecipeSection({
   }
 
   function focusFirst(selector: string) {
-    requestAnimationFrame(() =>
-      listRef.current?.querySelector<HTMLElement>(selector)?.focus(),
-    );
+    nextFocus.current = () =>
+      listRef.current?.querySelector<HTMLElement>(selector);
   }
 
   function goToNextAmount(event: KeyboardEvent<HTMLElement>) {
@@ -307,12 +313,9 @@ export function RecipeSection({
         .filter(Boolean)
         .join(' '),
     });
-    requestAnimationFrame(() =>
-      (
-        listRef.current?.querySelector<HTMLElement>('.ui-control.is-missing') ??
-        saveRef.current
-      )?.focus(),
-    );
+    nextFocus.current = () =>
+      listRef.current?.querySelector<HTMLElement>('.ui-control.is-missing') ??
+      saveRef.current;
   }
 
   /** Names the first item that cannot be saved, and goes there. */
