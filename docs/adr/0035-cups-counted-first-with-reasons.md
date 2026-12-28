@@ -74,6 +74,9 @@ count says nothing. So the number has to come after the count.
   `shown_expected_amounts`: one row for each day, count (opening or closing) and
   item. The first one stays. A reload, "Start again", another device or a direct
   request does not replace it.
+- A new closing count on a day that was opened again (ADR 0030) is a new first
+  look. Its answers go to `shown_count_again_amounts`, one row for each reopening and
+  item. Those of the first closing count stay as they are.
 - Nothing is kept when there was no number to show, or when the saved count
   already shows the number of that item: a later guess is not a first count.
 - When staff saw a number and nobody saved that count, the owner's report says so
@@ -150,6 +153,10 @@ count says nothing. So the number has to come after the count.
 - The table shows what the count saved. When a later record moves the expected
   number, the new number is beside it. The older table, "Cup and lid
   reconciliation", keeps following ADR 0030.
+- **Amended 2026-12-29.** The alert about missing cups (`GET /alerts/cups`) uses the
+  new number when there is one. The table keeps the saved number because the reason
+  and the first value of staff belong to it. The alert asks the owner to look for
+  cups, and a forgotten sale that was entered later explains them.
 
 ## What this does and does not prevent
 

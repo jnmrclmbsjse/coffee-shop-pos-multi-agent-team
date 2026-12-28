@@ -41,6 +41,10 @@ another screen lost it.
   between correcting that count and deleting the unfinished one. A page that
   stays open does not notice another device's first count: its submit is then a
   second count, as before this change.
+  - **Amended 2026-12-29.** One case does notice: two devices that count again on
+    a day that was opened again (ADR 0030). The second submit is refused, its
+    numbers stay on the device, and staff choose as above. A normal second count
+    is still saved without a warning.
 - Values of a day that is over are not stored for the next day, unless staff
   change or submit them again.
 

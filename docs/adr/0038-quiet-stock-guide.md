@@ -58,6 +58,9 @@ units, so an earlier day cannot be worked out again later.
     till.
   - An exact amount goes on only from an earlier day, never from an earlier closing
     of the same day. The morning is worked out again.
+  - When staff counted again (ADR 0030), the record compares with that newest closing
+    count, and the next day starts from it. The earlier closing count of the day is
+    never a start for it.
   - Later days that are already closed keep their figures.
 
 ### Where a day starts during the quiet run
