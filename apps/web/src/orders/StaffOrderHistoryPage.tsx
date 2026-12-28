@@ -6,6 +6,7 @@ import {
   useState,
   type ChangeEvent,
 } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   LineDiscountKind,
   type BusinessDayList,
@@ -375,6 +376,7 @@ function LoadError({ retry }: { retry: () => void }) {
 
 export function StaffOrderHistoryPage() {
   const [searchParams, updateParams] = useAddress();
+  const location = useLocation();
   // The address arrives a moment after a key is pressed. Until it does, the box
   // shows this text, or a fast typist would lose letters.
   const [typedSearch, setTypedSearch] = useState<string | null>(null);
@@ -417,9 +419,10 @@ export function StaffOrderHistoryPage() {
   );
 
   useEffect(() => {
-    // The function form, because a newer letter can come before this runs.
+    // Only when an address arrives, or a letter that was typed and deleted would
+    // come back. The function form, because a newer letter can come before this.
     setTypedSearch((typed) => (typed === filters.search ? null : typed));
-  }, [typedSearch, filters.search]);
+  }, [location]);
 
   useEffect(() => {
     document.title = 'Order History · UCM Coffee Studio';
