@@ -115,4 +115,6 @@ value fails. An old value may be used less, never more: after a clean-up, run
 standard for every page, so the pull request must say why.
 
 It also refuses a fixed colour outside `ui/tokens.css`, a token without both a
-light and a dark value, and text in the colour of a surface.
+light and a dark value, a colour token that no stylesheet sets, text in the
+colour of a surface, and white text on `--accent` or `--danger`. For white text
+use `--accent-hover` or `--danger-fill`.
