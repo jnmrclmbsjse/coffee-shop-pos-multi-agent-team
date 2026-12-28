@@ -145,4 +145,17 @@ describe('Route access', () => {
 
     expect(staff.sort()).toEqual(STAFF);
   });
+
+  it('keeps every owner alert for administrators', () => {
+    expect(
+      routes
+        .filter(({ route }) => route.includes(' /alerts'))
+        .map(({ route, roles }) => [route, roles]),
+    ).toEqual([
+      ['GET /alerts/cash', [Role.ADMIN]],
+      ['GET /alerts/payday', [Role.ADMIN]],
+      ['GET /alerts/salary', [Role.ADMIN]],
+      ['GET /alerts/journal', [Role.ADMIN]],
+    ]);
+  });
 });

@@ -9,6 +9,12 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { SaveScheduleWeekDto } from './scheduling.dto';
 
+export interface ScheduledStaff {
+  staffMemberId: string;
+  displayName: string;
+  isActive: boolean;
+}
+
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 @Injectable()
 export class SchedulingService {
@@ -106,6 +112,57 @@ export class SchedulingService {
       days,
     };
   }
+
+  /**
+   * Who was on each date's schedule, for asking about past work. Unlike
+   * `getWeek`, a saved week keeps people who are no longer active, this week
+   * too. A repeated week drops them, because they may have left long before.
+   */
+  async getScheduledStaff(
+    dates: readonly string[],
+  ): Promise<Map<string, ScheduledStaff[]>> {
+    const scheduled = new Map<string, ScheduledStaff[]>();
+    for (const weekStart of new Set(dates.map((date) => weekStartFor(date)))) {
+      const week = await this.prisma.scheduleWeek.findFirst({
+        where: {
+          locationId: null,
+          weekStartDate: { lte: this.date(weekStart) },
+        },
+        orderBy: { weekStartDate: 'desc' },
+        select: {
+          weekStartDate: true,
+          shifts: {
+            select: {
+              shiftDate: true,
+              staffMember: {
+                select: { id: true, displayName: true, isActive: true },
+              },
+            },
+            orderBy: [
+              { startMinute: 'asc' },
+              { staffMember: { displayName: 'asc' } },
+            ],
+          },
+        },
+      });
+      if (!week) continue;
+      const isSaved = this.iso(week.weekStartDate) === weekStart;
+      for (const { shiftDate, staffMember } of week.shifts) {
+        if (!isSaved && !staffMember.isActive) continue;
+        const date = this.addDays(weekStart, shiftDate.getUTCDay());
+        scheduled.set(date, [
+          ...(scheduled.get(date) ?? []),
+          {
+            staffMemberId: staffMember.id,
+            displayName: staffMember.displayName,
+            isActive: staffMember.isActive,
+          },
+        ]);
+      }
+    }
+    return scheduled;
+  }
+
   async saveWeek(
     weekStart: string,
     input: SaveScheduleWeekDto,
