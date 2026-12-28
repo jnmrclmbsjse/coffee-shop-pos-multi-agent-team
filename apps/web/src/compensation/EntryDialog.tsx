@@ -23,6 +23,7 @@ import { Field } from '../ui/Field';
 import { formatDate, formatMoney } from '../ui/format';
 import { Notice } from '../ui/Notice';
 import { useMounted } from '../ui/use-mounted';
+import { useUnloadWarning } from '../ui/use-leave-warning';
 import {
   CompensationApiError,
   createCompensationEntry,
@@ -196,6 +197,8 @@ export function EntryDialog({
     string | null
   >(null);
   const [saving, setSaving] = useState(false);
+  // Back is safe: the page then says how the save ended.
+  useUnloadWarning(saving);
   const daySave = useDaySave();
   const staffRef = useRef<HTMLSelectElement>(null);
   const salaryRef = useRef<HTMLInputElement>(null);

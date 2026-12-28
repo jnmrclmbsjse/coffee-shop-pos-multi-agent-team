@@ -8,6 +8,7 @@ import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { formatDate } from '../ui/format';
 import { Notice } from '../ui/Notice';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import {
   JournalApiError,
   createJournalLedger,
@@ -37,6 +38,7 @@ export function LedgerDialog({
   const [errors, setErrors] = useState<LedgerErrors>({});
   const [formError, setFormError] = useState<SaveFailure | null>(null);
   const [saving, setSaving] = useState(false);
+  useLeaveWarning(saving, SAVING_WARNING);
   const firstFieldRef = useRef<HTMLInputElement>(null);
 
   const notSaved = ledger ? 'Ledger not updated' : 'Ledger not added';

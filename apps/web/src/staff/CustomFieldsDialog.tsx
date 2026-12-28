@@ -9,6 +9,7 @@ import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { Notice } from '../ui/Notice';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import {
   createStaffCustomField,
   listStaffCustomFields,
@@ -38,6 +39,7 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
     choices?: string;
   }>({});
   const [saving, setSaving] = useState(false);
+  useLeaveWarning(saving, SAVING_WARNING);
   const labelRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {

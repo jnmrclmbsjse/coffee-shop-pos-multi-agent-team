@@ -11,6 +11,7 @@ import { StaffAccountDialog } from '../staff/StaffAccountDialog';
 import { StaffCredentialDialog } from '../staff/StaffCredentialDialog';
 import { StaffMemberDialog } from '../staff/StaffMemberDialog';
 import { StaffPage } from '../staff/StaffPage';
+import { confirmLeave, SAVING_WARNING } from '../ui/use-leave-warning';
 
 const mara: StaffMember = {
   id: 'staff-1',
@@ -249,6 +250,27 @@ describe('a save that may be stored', () => {
     expect(alert).toHaveTextContent('We could not confirm that');
     expect(alert).not.toHaveTextContent(/not saved|try again|nothing|refused/i);
     expect(writes()).toHaveLength(1);
+  });
+
+  // Compensation says how the save ended after its window is gone, and the
+  // switch on the Staff page has no window.
+  const WINDOWS = SAVES.filter(
+    ([name]) => !/^(AnAdjustment|ADailyRecord|AStaffStatus)/.test(name),
+  );
+  it.each(WINDOWS)('Leaving_WhileThePageSaves%s_AsksFirst', async (_name, _title, save) => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    let answer!: (response: Response) => void;
+    answerSave = () => new Promise((resolve) => (answer = resolve));
+    await save();
+    expect(confirmLeave()).toBe(false);
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(SAVING_WARNING);
+
+    // Nothing is on its way any more, and nothing typed here can be lost twice.
+    await act(async () => answer(json({ message: 'Not allowed.' }, 422)));
+    confirm.mockClear();
+    confirmLeave();
+    expect(confirm).not.toHaveBeenCalledWith(SAVING_WARNING);
   });
 
   it('Save_ThatIsRefused_SaysNotSavedWithTheReason', async () => {

@@ -19,6 +19,7 @@ import { Field } from '../ui/Field';
 import { formatDate, formatMoney } from '../ui/format';
 import { Notice } from '../ui/Notice';
 import { useMounted } from '../ui/use-mounted';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import {
   createJournalDeposit,
   createJournalWithdrawal,
@@ -131,6 +132,7 @@ export function EntryDialog({
   const mounted = useMounted();
   const withdrawalSaveId = useSaveId();
   const [saving, setSaving] = useState(false);
+  useLeaveWarning(saving, SAVING_WARNING);
   const dateRef = useRef<HTMLInputElement>(null);
 
   const day = isDeposit

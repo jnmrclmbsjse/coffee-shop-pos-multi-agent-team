@@ -15,6 +15,7 @@ import { Dialog } from '../ui/Dialog';
 import { ErrorSummary } from '../ui/ErrorSummary';
 import { Field } from '../ui/Field';
 import { Notice } from '../ui/Notice';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import { createStaffAccount, StaffApiError } from './api';
 
 type AccountField = 'username' | 'displayName' | 'password' | 'pin';
@@ -84,6 +85,7 @@ export function StaffAccountDialog({
   const [errors, setErrors] = useState<AccountErrors>({});
   const [dialogError, setDialogError] = useState<SaveFailure | null>(null);
   const [saving, setSaving] = useState(false);
+  useLeaveWarning(saving, SAVING_WARNING);
   const [showPassword, setShowPassword] = useState(false);
   const [success, setSuccess] = useState<AccountSuccess | null>(null);
   const usernameRef = useRef<HTMLInputElement>(null);

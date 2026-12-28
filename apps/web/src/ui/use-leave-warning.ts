@@ -21,7 +21,8 @@ interface Guard {
 
 const currentAddress = () => window.location.pathname + window.location.search;
 
-let guard: Guard | null = null;
+/** Newest last: a window over the page asks in place of the page. */
+const guards: Guard[] = [];
 let returning = false;
 
 // Added when this file loads, so it runs before the router's own listener.
@@ -32,6 +33,7 @@ window.addEventListener('popstate', (event) => {
     event.stopImmediatePropagation();
     return;
   }
+  const guard = guards.at(-1);
   if (!guard || currentAddress() === guard.address || confirmLeave())
     return;
   event.stopImmediatePropagation();
@@ -45,7 +47,7 @@ window.addEventListener('popstate', (event) => {
  * or else the page's own question.
  */
 export function confirmLeave(first: string | null = null): boolean {
-  const question = first ?? guard?.message ?? null;
+  const question = first ?? guards.at(-1)?.message ?? null;
   return question === null || window.confirm(question);
 }
 
@@ -63,7 +65,7 @@ export function useUnloadWarning(active: boolean) {
 
 /**
  * Asks before unsaved work is lost: closing the tab, a link to another page,
- * or Back and Forward. One page at a time can use it.
+ * or Back and Forward. A page and a window over it can both use it.
  *
  * React Router's own `useBlocker` needs a data router, and the app uses
  * `BrowserRouter`. So this stops the click or the history step before the
@@ -75,10 +77,16 @@ export function useLeaveWarning(active: boolean, message: string) {
   useLayoutEffect(() => {
     if (!active) return;
     const page = window.location.pathname;
-    guard = { message, address: currentAddress(), index: historyIndex() };
+    const guard = {
+      message,
+      address: currentAddress(),
+      index: historyIndex(),
+    };
+    guards.push(guard);
 
     function onClick(event: MouseEvent) {
       if (
+        guards.at(-1) !== guard ||
         event.button !== 0 ||
         event.metaKey ||
         event.ctrlKey ||
@@ -103,7 +111,7 @@ export function useLeaveWarning(active: boolean, message: string) {
 
     document.addEventListener('click', onClick, true);
     return () => {
-      guard = null;
+      guards.splice(guards.indexOf(guard), 1);
       document.removeEventListener('click', onClick, true);
     };
   }, [active, message]);

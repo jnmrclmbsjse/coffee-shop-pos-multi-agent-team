@@ -24,6 +24,11 @@ import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { formatDate } from '../ui/format';
 import { Loading, Notice } from '../ui/Notice';
+import {
+  DELETING_WARNING,
+  SAVING_WARNING,
+  useLeaveWarning,
+} from '../ui/use-leave-warning';
 import { EMPLOYMENT_TYPE_LABELS } from './employmentLabels';
 import {
   getStaffEmployment,
@@ -166,6 +171,10 @@ export function EmploymentDetailsDialog({
   const [removeError, setRemoveError] = useState('');
   const [addingRate, setAddingRate] = useState(false);
   const [saving, setSaving] = useState(false);
+  useLeaveWarning(
+    saving || addingRate || removing,
+    removing ? DELETING_WARNING : SAVING_WARNING,
+  );
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {

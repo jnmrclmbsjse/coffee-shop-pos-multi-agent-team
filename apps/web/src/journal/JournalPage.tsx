@@ -20,7 +20,11 @@ import { Loading, Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Tabs, useTab } from '../ui/Tabs';
-import { confirmLeave } from '../ui/use-leave-warning';
+import {
+  confirmLeave,
+  DELETING_WARNING,
+  useLeaveWarning,
+} from '../ui/use-leave-warning';
 import {
   deleteJournalDeposit,
   deleteJournalWithdrawal,
@@ -144,6 +148,7 @@ export function JournalPage() {
   const [entryTarget, setEntryTarget] = useState<EntryTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
+  useLeaveWarning(deleting, DELETING_WARNING);
   const [deleteError, setDeleteError] = useState('');
   const deleteTargetRef = useRef(deleteTarget);
   deleteTargetRef.current = deleteTarget;

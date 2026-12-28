@@ -12,6 +12,7 @@ import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { Loading, Notice } from '../ui/Notice';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import {
   getJournalSuggestionRate,
   updateJournalSuggestionRate,
@@ -84,6 +85,7 @@ function RateSettingsDialog({ ledger, onClose, onSaved }: SettingsProps) {
   const [loadError, setLoadError] = useState('');
   const [formError, setFormError] = useState<SaveFailure | null>(null);
   const [saving, setSaving] = useState(false);
+  useLeaveWarning(saving, SAVING_WARNING);
   const firstFieldRef = useRef<HTMLInputElement>(null);
 
   // The field is not there until the settings have loaded.

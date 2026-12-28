@@ -19,6 +19,7 @@ import { Field } from '../ui/Field';
 import { formatDate } from '../ui/format';
 import { Notice } from '../ui/Notice';
 import { useMounted } from '../ui/use-mounted';
+import { useUnloadWarning } from '../ui/use-leave-warning';
 import {
   CompensationApiError,
   createCompensationAdjustment,
@@ -131,6 +132,8 @@ export function AdjustmentDialog({
   const [errors, setErrors] = useState<DraftErrors>({});
   const [modalError, setModalError] = useState<SaveFailure | null>(null);
   const [saving, setSaving] = useState(false);
+  // Back is safe: the page then says how the save ended.
+  useUnloadWarning(saving);
   const daySave = useDaySave();
   const staffRef = useRef<HTMLSelectElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);

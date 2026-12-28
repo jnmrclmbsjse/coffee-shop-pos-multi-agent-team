@@ -16,6 +16,7 @@ import { Panel } from '../ui/Panel';
 import { Switch } from '../ui/Switch';
 import { Tabs, useTab } from '../ui/Tabs';
 import { useArrivalNotice } from '../ui/use-arrival-notice';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import {
   createStockCategory,
   deleteStockCategory,
@@ -74,6 +75,7 @@ export function InventoryPage() {
   const [categoryErrors, setCategoryErrors] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState('');
   const [savingCategory, setSavingCategory] = useState(false);
+  useLeaveWarning(savingCategory, SAVING_WARNING);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [updatingCategoryId, setUpdatingCategoryId] = useState('');

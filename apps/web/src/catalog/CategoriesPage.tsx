@@ -24,6 +24,7 @@ import { Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Switch } from '../ui/Switch';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import { StateBadge } from './components';
 import './catalog.css';
 
@@ -57,6 +58,7 @@ export function CategoriesPage() {
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  useLeaveWarning(saving, SAVING_WARNING);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [liftedId, setLiftedId] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);

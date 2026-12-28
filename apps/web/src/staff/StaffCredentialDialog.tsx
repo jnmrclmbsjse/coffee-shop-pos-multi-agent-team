@@ -15,6 +15,7 @@ import { Dialog } from '../ui/Dialog';
 import { ErrorSummary } from '../ui/ErrorSummary';
 import { Field } from '../ui/Field';
 import { Notice } from '../ui/Notice';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import { StaffApiError, updateStaffCredentials } from './api';
 
 type CredentialField = 'password' | 'pin';
@@ -86,6 +87,7 @@ export function StaffCredentialDialog({
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [shown, setShown] = useState<CredentialField | null>(null);
   const [saving, setSaving] = useState(false);
+  useLeaveWarning(saving, SAVING_WARNING);
   const [success, setSuccess] =
     useState<UpdateStaffCredentialsResponse | null>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
