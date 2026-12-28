@@ -396,13 +396,11 @@ test('30 items are readable, and an empty one is never missing from Buy', async 
     await expect(group).toHaveCount(1);
     for (const name of names) await expect(group).toContainText(name);
   }
-  for (const link of await links.all()) {
-    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  }
   const vanilla = list(page, /^Buy/).getByRole('listitem').filter({ hasText: 'Vanilla' });
   await expect(vanilla).toContainText('Urgent');
   await expect(vanilla).toContainText('Buy more. There is none left.');
-  expect((await vanilla.boundingBox())!.height).toBeLessThanOrEqual(72);
+  // The name, what to buy and the facts: three lines.
+  expect((await vanilla.boundingBox())!.height).toBeLessThanOrEqual(90);
 
   await expect(list(page, /^Buy/)).toContainText('Buy 2 sleeves of 50');
 
@@ -412,6 +410,9 @@ test('30 items are readable, and an empty one is never missing from Buy', async 
     'Buy 8',
     `Cannot tell ${withoutSize.length + neverCounted.length}`,
   ]);
+  for (const link of await links.all()) {
+    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
   await links.nth(1).click();
   const heading = page.getByRole('heading', { name: /^Buy/ });
   await expect(heading).toBeFocused();
