@@ -24,7 +24,7 @@ import {
   restockLists,
 } from './restock-lists';
 import { packAmount } from './stock-words';
-import { StaffLevelValue } from './StockLevelValue';
+import { StaffLevelValue, StockLevelValue } from './StockLevelValue';
 import './restock.css';
 
 /** Only for what cannot wait: every row is below its target. */
@@ -96,13 +96,16 @@ function missingStep(row: RestockStatusRow): MissingStep {
     : OPEN_ONE_NOT_COUNTED;
 }
 
-function counterWords(row: RestockStatusRow): ReactNode {
-  if (row.level !== null) return <StaffLevelValue level={row.level} />;
+/** Drawn for the owner. Staff choose words or pictures on the count. */
+type LevelValue = typeof StaffLevelValue | typeof StockLevelValue;
+
+function counterWords(row: RestockStatusRow, Level: LevelValue): ReactNode {
+  if (row.level !== null) return <Level level={row.level} />;
   if (row.quantity === null) return 'not counted';
   const amount = amountWords(row.quantity, undefined);
   return row.openLevel ? (
     <>
-      {amount}, open one <StaffLevelValue level={row.openLevel} />
+      {amount}, open one <Level level={row.openLevel} />
     </>
   ) : (
     amount
@@ -128,12 +131,12 @@ function storageWords(row: RestockStatusRow): string {
     : amountWords(row.storageQuarters / STORAGE_QUARTERS_PER_UNIT, undefined);
 }
 
-function targetWords(row: RestockStatusRow): ReactNode {
+function targetWords(row: RestockStatusRow, Level: LevelValue): ReactNode {
   if (row.par !== null) return amountWords(row.par, undefined);
   return row.parLevel === null ? (
     'not set'
   ) : (
-    <StaffLevelValue level={row.parLevel} />
+    <Level level={row.parLevel} />
   );
 }
 
@@ -220,6 +223,7 @@ function RestockItem({
   task,
   status = 'ENOUGH',
   why,
+  forOwner = false,
   children,
 }: {
   row: RestockStatusRow;
@@ -227,12 +231,14 @@ function RestockItem({
   task?: string;
   status?: RestockStatus;
   why?: string | null;
+  forOwner?: boolean;
   children?: ReactNode;
 }) {
+  const Level = forOwner ? StockLevelValue : StaffLevelValue;
   const facts = [
-    <>Counter {counterWords(row)}</>,
+    <>Counter {counterWords(row, Level)}</>,
     `Storage ${storageWords(row)}`,
-    <>Target {targetWords(row)}</>,
+    <>Target {targetWords(row, Level)}</>,
     row.countedOn !== undefined &&
       row.countedOn !== today &&
       `Last counted ${formatDay(row.countedOn)}`,
@@ -422,6 +428,7 @@ function RestockLists({
               status={row.buy!.status}
               task={buyWords(row)}
               why={buyReasonWords(row, forOwner)}
+              forOwner={forOwner}
             >
               {forOwner && needsSize(row) && (
                 <p className="restock-item-link">
