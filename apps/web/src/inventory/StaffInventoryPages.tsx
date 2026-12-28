@@ -1523,13 +1523,14 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                     )}
                   </FillRules>
                   <span>
-                    Change a number if stock came in or went out since then.
+                    Filled numbers are from{' '}
+                    {formatDayAndMonth(lastClosingCount!.businessDate)} or later.
+                    Change one if stock came in or went out since.
                   </span>
                 </FillBanner>
               ) : (
                 <p className="staff-inventory-message staff-fill-no-source">
-                  Nothing to fill from the last count, so count the storage by
-                  hand.
+                  No recent count to fill from, so count the storage by hand.
                 </p>
               ))}
             {/* Below the steps, so that they stay in place without it. */}

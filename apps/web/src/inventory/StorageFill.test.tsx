@@ -359,7 +359,7 @@ describe('filling the storage of the opening count', () => {
 
     expect(
       screen.getByText(
-        'Nothing to fill from the last count, so count the storage by hand.',
+        'No recent count to fill from, so count the storage by hand.',
       ),
     ).toBeInTheDocument();
     expect(
@@ -379,7 +379,7 @@ describe('filling the storage of the opening count', () => {
       'Count these yourself: Cup 16 oz.',
       'Count these too: Straws (no last count).',
       'Fills only untouched empty fields. Values you entered are kept.',
-      'Change a number if stock came in or went out since then.',
+      'Filled numbers are from 29 Jul or later. Change one if stock came in or went out since.',
     ]);
   });
 
@@ -470,7 +470,7 @@ describe('filling the storage of the opening count', () => {
 
     // The number stays, but it is not the last count of this day.
     expect(napkinsBox()).toHaveValue(6);
-    expect(screen.queryByText(/^Filled/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Filled \d/)).not.toBeInTheDocument();
     expect(screen.queryByText('From last count')).not.toBeInTheDocument();
   });
 
@@ -479,7 +479,7 @@ describe('filling the storage of the opening count', () => {
 
     expect(
       screen.getByText(
-        'Nothing to fill from the last count, so count the storage by hand.',
+        'No recent count to fill from, so count the storage by hand.',
       ),
     ).toBeInTheDocument();
     expect(
