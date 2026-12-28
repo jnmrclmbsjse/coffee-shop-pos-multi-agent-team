@@ -1,26 +1,20 @@
 import { useSyncExternalStore } from 'react';
+import { deviceChoice } from './device-choice';
 
 export type ThemeName = 'light' | 'dark' | 'automatic';
 
 export const THEME_KEY = 'ucm.theme.v1';
 const DEVICE_IS_DARK = '(prefers-color-scheme: dark)';
 
-/** Used only when the browser refuses to store. Gone when the page closes. */
-let notStored: ThemeName | null = null;
-
-function rememberedTheme(): ThemeName {
-  if (notStored !== null) return notStored;
-  try {
-    const stored = window.localStorage.getItem(THEME_KEY);
-    return stored === 'dark' || stored === 'automatic' ? stored : 'light';
-  } catch {
-    return 'light';
-  }
-}
+const remembered = deviceChoice<ThemeName>(THEME_KEY, [
+  'light',
+  'dark',
+  'automatic',
+]);
 
 /** The same steps as public/theme.js, which runs before the first paint. */
 function applyTheme() {
-  const choice = rememberedTheme();
+  const choice = remembered.read();
   const isDark =
     choice === 'dark' ||
     (choice === 'automatic' && window.matchMedia(DEVICE_IS_DARK).matches);
@@ -55,12 +49,7 @@ export function startTheme(): () => void {
 }
 
 export function chooseTheme(theme: ThemeName) {
-  try {
-    window.localStorage.setItem(THEME_KEY, theme);
-    notStored = null;
-  } catch {
-    notStored = theme;
-  }
+  remembered.remember(theme);
   changed();
 }
 
@@ -72,5 +61,5 @@ function subscribe(listener: () => void) {
 }
 
 export function useThemeChoice(): [ThemeName, (theme: ThemeName) => void] {
-  return [useSyncExternalStore(subscribe, rememberedTheme), chooseTheme];
+  return [useSyncExternalStore(subscribe, remembered.read), chooseTheme];
 }
