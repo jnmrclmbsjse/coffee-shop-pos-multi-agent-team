@@ -79,6 +79,7 @@ const draft = (overrides: Partial<StoredCountDraft> = {}): StoredCountDraft => (
   shiftLead: '',
   notes: '',
   packItems: [],
+  filledStorage: [],
   values: { cup: '9', milk: StockLevel.HALF },
   storage: {},
   step: 'counter',
@@ -104,6 +105,7 @@ describe('unfinished count', () => {
   it('reads a draft from before storage was counted', () => {
     const older: Partial<StoredCountDraft> = draft();
     delete older.storage;
+    delete older.filledStorage;
     delete older.step;
     delete older.typedFor;
     window.localStorage.setItem(
@@ -267,6 +269,22 @@ describe('unfinished count', () => {
       ...byPack,
       cups: { expected: {}, answers: {} },
     });
+  });
+
+  it('drops a filled number when the item became a compared cup or lid', () => {
+    const items = [{ ...item('cup', CountMethod.QUANTITY), reconciled: true }];
+    const valuesAfter = (state: 'filled' | 'touched') => {
+      const decision = decideCountDraft(
+        draft({ fillState: { cup: state }, itemNotes: { cup: 'Two are torn' } }),
+        sheet({ items }),
+      );
+      if (decision.action !== 'resume') return null;
+      const { values, itemNotes } = decision.draft;
+      return { values, note: itemNotes.cup };
+    };
+    const note = 'Two are torn';
+    expect(valuesAfter('touched')).toEqual({ values: { cup: '9' }, note });
+    expect(valuesAfter('filled')).toEqual({ values: {}, note });
   });
 
   it('knows a reason that the saved count does not have yet', () => {

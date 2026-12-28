@@ -7,7 +7,12 @@ import {
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { MOVEMENT_LABELS } from './MovementCorrectionDialog';
-import { itemLabel, recordedTime, savedAmountWords } from './delivery-words';
+import {
+  itemLabel,
+  recordedTime,
+  savedAmountWords,
+  type MeasuredItem,
+} from './delivery-words';
 
 /** Two items can share a name and differ only in size. */
 export function entryItemLabel(
@@ -20,7 +25,7 @@ export function entryItemLabel(
 
 export function entryAmount(
   entry: StockMovementListItem,
-  items: InventoryItem[],
+  items: (MeasuredItem & { id: string })[],
 ): string {
   return savedAmountWords(
     entry.quantity,
@@ -64,9 +69,14 @@ export function MovementEntryList({
               </Badge>
               {entry.quantity === 0 && <Badge>Mistake, counts as 0</Badge>}
             </div>
-            <strong className="delivery-entry-amount">{amount}</strong>
             <div className="delivery-entry-detail">
-              {entry.reason && <p>{entry.reason}</p>}
+              <p>
+                <strong className="delivery-entry-amount">
+                  {entry.type === MovementType.WASTAGE ? 'Removed' : 'Added'}{' '}
+                  {amount}
+                </strong>
+                {entry.reason && `: ${entry.reason}`}
+              </p>
               <p>{recordedWords(entry)}</p>
             </div>
             {entry.canCorrect && (
