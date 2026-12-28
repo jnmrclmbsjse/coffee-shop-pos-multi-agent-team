@@ -80,6 +80,23 @@ export function nearestStockLevel(parts: number, fullSize: number): StockLevel {
   return nearest;
 }
 
+const LEVELS_IN_ORDER = Object.values(LEVEL_PARTS).sort((a, b) => a - b);
+
+/**
+ * How far off an answer can be: to the level next to it, and the farther one of
+ * the two. Two-thirds and three-quarters are hard to tell apart by eye.
+ */
+export function levelStepParts(level: StockLevel, fullSize: number): number {
+  const at = LEVELS_IN_ORDER.indexOf(LEVEL_PARTS[level]);
+  const neighbours = [LEVELS_IN_ORDER[at - 1], LEVELS_IN_ORDER[at + 1]];
+  const step = Math.max(
+    ...neighbours.flatMap((parts) =>
+      parts === undefined ? [] : [Math.abs(parts - LEVEL_PARTS[level])],
+    ),
+  );
+  return exact(step * fullSize);
+}
+
 /** The sizes to read a count with. Kept with a count, its total never changes. */
 export interface GuideSizes {
   countMethod: CountMethod;
@@ -123,7 +140,7 @@ export interface SavedCount extends CountedStock {
  * Today's sizes, with storage read in the unit it was counted in. 100 pieces
  * stay 100 pieces after a switch to packs, and a full one stays a full one.
  */
-function sizesForCount(
+export function sizesForCount(
   item: SizedItem,
   { storageByPack }: Pick<SavedCount, 'storageByPack'>,
 ): GuideSizes | null {

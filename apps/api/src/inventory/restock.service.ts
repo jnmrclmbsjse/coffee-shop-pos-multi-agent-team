@@ -30,8 +30,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { OpenTradingDay } from '../trading-day/trading-day.service';
 import { TradingDayService } from '../trading-day/trading-day.service';
 import { newestCountedLines } from './newest-counted-lines';
-import { latestStockCountCorrection } from './packaging-reconciliation.service';
 import { toSavedLine } from './saved-count-line';
+import { latestStockCountCorrection } from './stock-changes';
 
 interface QuantityBands {
   parQty: number | null;

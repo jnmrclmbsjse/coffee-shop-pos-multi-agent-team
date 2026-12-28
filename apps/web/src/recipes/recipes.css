@@ -143,6 +143,7 @@
 }
 
 .recipe-not-used,
+.recipe-none label,
 .recipe-pick {
   min-height: var(--touch-min);
   display: flex;
@@ -157,7 +158,13 @@
   white-space: nowrap;
 }
 
+.recipe-none label {
+  width: fit-content;
+  font-weight: 650;
+}
+
 .recipe-not-used input,
+.recipe-none input,
 .recipe-pick input {
   width: 18px;
   height: 18px;
