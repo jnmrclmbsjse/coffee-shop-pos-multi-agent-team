@@ -136,7 +136,7 @@ function colourProblems(file, source, tokens) {
       );
     }
     if (COLOUR_PROPERTY.test(property)) {
-      for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)/g)) {
+      for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)) {
         if (tokens.has(name)) continue;
         problems.push(
           `${at}: ${name} is in no stylesheet, so "${property}" does nothing. Use a token from ui/tokens.css.`,
@@ -145,7 +145,7 @@ function colourProblems(file, source, tokens) {
     }
     if (
       property === 'color' &&
-      /^var\(--(?:surface|surface-subtle|bg)\)/.test(value)
+      /^var\(\s*--(?:surface|surface-subtle|bg)\s*\)/.test(value)
     ) {
       problems.push(
         `${at}: text in ${value} turns dark in dark mode. Use --on-accent or --on-inverse.`,
@@ -262,8 +262,8 @@ export function checkStyles(sources, { allowed, legacy }) {
       }
       // One rule at a time. The e2e contrast tests cover the cascade.
       if (
-        /(?<![\w-])color:\s*var\(--on-accent\)/.test(body) &&
-        /background(?:-color)?:\s*var\(--(?:accent|danger)\)/.test(body)
+        /(?<![\w-])color:\s*var\(\s*--on-accent\s*\)/.test(body) &&
+        /background(?:-color)?:\s*var\(\s*--(?:accent|danger)\s*\)/.test(body)
       ) {
         problems.push(
           `${file}:${line}: "${selector}" has white text on a colour that is too light. Use --accent-hover or --danger-fill.`,
