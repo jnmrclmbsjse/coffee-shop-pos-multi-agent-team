@@ -316,6 +316,8 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
     const { id } = await prisma.dayClosing.create({
       data: {
         tradingDayId: day.id,
+        closingNumber:
+          1 + (await prisma.dayClosing.count({ where: { tradingDayId: day.id } })),
         cashCountId: cashCount.id,
         openingFloatCents: 0,
         cashSalesCents: 0,
@@ -345,6 +347,24 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
     const id = await closeOnly(day, time);
     await guide.saveForClosing(id);
     return id;
+  };
+
+  const reopen = async (day: OpenTradingDay, dayClosingId: string) => {
+    await prisma.dayReopening.create({
+      data: {
+        tradingDayId: day.id,
+        dayClosingId,
+        reopenedByUserId: users[Role.ADMIN],
+        reopenedByNameSnapshot: 'Bruno',
+        reason: 'Late entry',
+        reopenedAt: new Date(),
+      },
+    });
+    await prisma.tradingDay.update({
+      where: { id: day.id },
+      data: { status: TradingDayStatus.OPEN },
+    });
+    openDay = day;
   };
 
   /** The night before: everything full, nothing in storage. */
@@ -459,7 +479,13 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
       where: { ...inDays, correctsSaleId: { not: null } },
     });
     await prisma.sale.deleteMany({ where: inDays });
-    await prisma.dayClosing.deleteMany({ where: inDays });
+    await prisma.$transaction(async (transaction) => {
+      // A reopening is a permanent record. The rest goes the normal way.
+      await transaction.$executeRaw`SET LOCAL session_replication_role = 'replica'`;
+      await transaction.dayReopening.deleteMany({ where: inDays });
+      await transaction.$executeRaw`SET LOCAL session_replication_role = 'origin'`;
+      await transaction.dayClosing.deleteMany({ where: inDays });
+    });
     await prisma.cashCount.deleteMany({ where: inDays });
     await prisma.stockMovement.deleteMany({ where: { locationId } });
     await prisma.stockCountLine.deleteMany({
@@ -885,6 +911,93 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
     });
   });
 
+  describe('a day that is opened again', () => {
+    it.each([
+      // 21:30 in the shop: a real sale, after the closing count.
+      ['the same evening', at(1, '13:30'), 940],
+      // 08:05 the next morning: one that was forgotten.
+      ['the next morning', at(2, '00:05'), 880],
+    ])('puts a sale of %s on the right side of the closing count', async (_when, time, expected) => {
+      await fullNight();
+      const day = await startDay(1);
+      await saleAt(at(1, '10:00'));
+      await countAt(at(1, '12:00'), 'close', [level(bagId, 'FULL')]);
+      const first = await closeDay(day, at(1, '12:30'));
+      expect(expectedOf(await rowOf(day, bagId))).toBe(940);
+
+      await reopen(day, first);
+      await saleAt(time);
+      await closeDay(day, at(2, '00:30'));
+      expect(expectedOf(await rowOf(day, bagId))).toBe(expected);
+
+      // The next day counts it only when this one did not.
+      const next = await startDay(2);
+      await countAt(at(2, '12:00'), 'close', [level(bagId, 'FULL')]);
+      await closeDay(next, at(2, '12:30'));
+      expect(expectedOf(await rowOf(next, bagId))).toBe(880);
+    });
+
+    it('shows no figures while it is open, and then the ones of the last closing', async () => {
+      await fullNight();
+      const day = await startDay(1);
+      await countAt(at(1, '12:00'), 'close', [level(bagId, 'FULL')]);
+      const first = await closeDay(day, at(1, '12:30'));
+      await reopen(day, first);
+      expect(await reports.getForDay(day)).toMatchObject({
+        state: 'DAY_OPEN',
+        rows: [],
+        days: [{ state: 'SAVED' }],
+      });
+
+      // The recipe of its own date still counts.
+      await saveRecipe(2, { [bagId]: 100 });
+      await saleAt(at(2, '00:05'));
+      const second = await closeDay(day, at(2, '00:30'));
+      const report = await reports.getForDay(day);
+      expect(report.days).toHaveLength(2);
+      const row = report.rows.find(({ inventoryItemId }) => inventoryItemId === bagId)!;
+      expect(expectedOf(row)).toBe(940);
+      expect(row.recent).toHaveLength(2);
+      const saved = await prisma.ingredientGuide.findMany({
+        where: { dayClosing: { tradingDayId: day.id } },
+        orderBy: { recordedAt: 'asc' },
+        select: { dayClosingId: true },
+      });
+      expect(saved.map(({ dayClosingId }) => dayClosingId)).toEqual([first, second]);
+    });
+
+    it('saves nothing for a closing that was opened again', async () => {
+      const day = await startDay(1);
+      const first = await closeOnly(day, at(1, '12:30'));
+      await reopen(day, first);
+      await guide.saveForClosing(first);
+      expect(
+        await prisma.ingredientGuide.count({
+          where: { dayClosing: { tradingDayId: day.id } },
+        }),
+      ).toBe(0);
+    });
+
+    it('does not go on with an amount of the morning that its first closing saved', async () => {
+      await fullNight();
+      const day = await startDay(1);
+      const delivery = await moveAt(at(1, '07:10'), MovementType.DELIVERY, 360);
+      await saleAt(at(1, '07:30'));
+      await countAt(at(1, '08:00'), 'open', [level(bottleId, 'FULL', 1)]);
+      await countAt(at(1, '12:00'), 'close', [level(bottleId, 'FULL', 1)]);
+      const first = await closeDay(day, at(1, '12:30'));
+      expect(expectedOf(await rowOf(day))).toBe(685);
+
+      // Two cans came, so the morning has a gap. The day then starts from its count.
+      await reopen(day, first);
+      await moveAt(at(2, '00:05'), MovementType.DELIVERY, 720, delivery);
+      await closeDay(day, at(2, '00:30'));
+      const row = await rowOf(day);
+      expect(row.openingIsGap).toBe(true);
+      expect(expectedOf(row)).toBe(720);
+    });
+  });
+
   it('Recipe_SaleAfterMidnight_UsesBusinessDate', async () => {
     await fullNight();
     await saveRecipe(2, { [bottleId]: 35, [bagId]: 100 });
@@ -1236,6 +1349,55 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
       expect(
         body.rows.find(({ inventoryItemId }) => inventoryItemId === bagId),
       ).toMatchObject({ itemName: 'Coffee beans', reason: 'NOT_IN_RECIPE' });
+    });
+
+    it('shows staff nothing of a reopened day, and the owner the last figures', async () => {
+      const { id } = await openRealDay();
+      const firstId = randomUUID();
+      const closeAgain = (clientGeneratedId: string, more = {}) =>
+        send<Record<string, unknown>>('POST', '/trading-day/close', Role.STAFF, {
+          clientGeneratedId,
+          actualCashCents: 0,
+          closedByStaffMemberId: staffId,
+          ...more,
+        });
+      const savedFor = async () =>
+        (
+          await prisma.ingredientGuide.findMany({
+            where: { dayClosing: { tradingDayId: id } },
+            orderBy: { recordedAt: 'asc' },
+          })
+        ).map(({ dayClosingId }) => dayClosingId);
+      expect((await closeAgain(firstId)).status).toBe(201);
+
+      const reopeningId = randomUUID();
+      const reopenIt = (role: Role) =>
+        send('POST', `/trading-day/${id}/reopen`, role, {
+          clientGeneratedId: reopeningId,
+          reason: 'Late entry',
+        });
+      expect((await reopenIt(Role.STAFF)).status).toBe(403);
+      expect((await reopenIt(Role.ADMIN)).status).toBe(201);
+      expect((await send('GET', path, Role.STAFF)).status).toBe(403);
+      expect((await send('GET', path, Role.ADMIN)).body).toMatchObject({
+        state: 'DAY_OPEN',
+        rows: [],
+      });
+
+      // A late repeat of the first closing changes nothing.
+      expect((await closeAgain(firstId)).body.id).toBe(firstId);
+      expect(await savedFor()).toEqual([firstId]);
+      expect((await closeAgain(randomUUID())).status).toBe(409);
+      expect(await savedFor()).toEqual([firstId]);
+
+      const secondId = randomUUID();
+      const closed = await closeAgain(secondId, { businessDate: HTTP_DAY, reopeningId });
+      expect(closed.status).toBe(201);
+      expect(JSON.stringify(closed.body)).not.toMatch(/guide|ingredient/i);
+      expect(await savedFor()).toEqual([firstId, secondId]);
+      expect((await send('GET', path, Role.ADMIN)).body).toMatchObject({
+        state: 'SAVED',
+      });
     });
 
     it('saves the figures once when four requests close the day together', async () => {

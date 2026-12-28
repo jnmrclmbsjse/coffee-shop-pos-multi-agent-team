@@ -184,6 +184,7 @@ describeWithDatabase('Reopening a closed day', () => {
       // clean-up only.
       await transaction.$executeRaw`SET LOCAL session_replication_role = 'replica'`;
       await transaction.dayReopening.deleteMany({ where: inDays });
+      await transaction.$executeRaw`SET LOCAL session_replication_role = 'origin'`;
       await transaction.dayClosingLine.deleteMany({
         where: { dayClosing: inDays },
       });

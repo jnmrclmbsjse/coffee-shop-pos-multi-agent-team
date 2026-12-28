@@ -182,16 +182,20 @@ export class IngredientGuideService {
     await transaction.$executeRaw(
       Prisma.sql`SELECT set_config('statement_timeout', ${String(LONGEST_QUERY_MS)}, true)`,
     );
-    const { keepsIngredientGuide, ingredientGuide, tradingDay } =
+    const { keepsIngredientGuide, ingredientGuide, reopening, tradingDay } =
       await transaction.dayClosing.findUniqueOrThrow({
         where: { id: dayClosingId },
         select: {
           keepsIngredientGuide: true,
           ingredientGuide: { select: { id: true } },
+          reopening: { select: { id: true } },
           tradingDay: { select: { locationId: true, businessDate: true } },
         },
       });
     if (!keepsIngredientGuide || ingredientGuide !== null) return;
+    // The day can change again, and its next closing saves its own figures. The
+    // rest of this transaction sees the same moment, so it needs no lock.
+    if (reopening !== null) return;
 
     const lines = await this.workOut(transaction, tradingDay);
     await transaction.ingredientGuide.create({
@@ -368,7 +372,7 @@ export class IngredientGuideService {
       count,
       ingredients,
       startLines,
-      carriedOn: await this.loadCarriedOn(client, startLines),
+      carriedOn: await this.loadCarriedOn(client, day, startLines),
     };
   }
 
@@ -413,11 +417,19 @@ export class IngredientGuideService {
 
   private async loadCarriedOn(
     client: Prisma.TransactionClient,
+    { businessDate }: GuideDay,
     startLines: NewestCountedLine[],
   ): Promise<CarriedOn> {
     // The newest record of a count line comes last, so it is the one that stays.
+    // This morning is worked out again now. An earlier closing of this day can
+    // have an amount for it that is not right any more.
     const lines = await client.ingredientGuideLine.findMany({
-      where: { stockCountLineId: { in: startLines.map(({ id }) => id) } },
+      where: {
+        stockCountLineId: { in: startLines.map(({ id }) => id) },
+        ingredientGuide: {
+          dayClosing: { tradingDay: { businessDate: { lt: businessDate } } },
+        },
+      },
       orderBy: { ingredientGuide: { recordedAt: 'asc' } },
       select: {
         stockCountLineId: true,
