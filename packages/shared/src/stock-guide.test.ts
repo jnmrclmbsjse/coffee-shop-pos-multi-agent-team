@@ -787,6 +787,7 @@ describe('target and restock', () => {
       expect(answer(StockLevel.EMPTY, 0)).toEqual({
         status: 'COUNTER_ONLY',
         counterEmpty: true,
+        reason: null,
         refill: null,
         buy: { quantity: null, unit: 'PACK' },
       });
@@ -799,6 +800,8 @@ describe('target and restock', () => {
       expect(answer(StockLevel.EMPTY, 8)).toEqual({
         status: 'COUNTER_ONLY',
         counterEmpty: true,
+        // One pack may not reach the target.
+        reason: 'SIZE_MISSING',
         refill: { quantity: 1, unit: 'PACK' },
         buy: null,
       });
@@ -808,6 +811,7 @@ describe('target and restock', () => {
       expect(
         answer(StockLevel.EMPTY, 8, { buyWhenStorageBelow: 3 }),
       ).toMatchObject({
+        reason: 'SIZE_MISSING',
         refill: { quantity: 1, unit: 'PACK' },
         buy: { quantity: 1, unit: 'PACK' },
       });
@@ -820,6 +824,7 @@ describe('target and restock', () => {
           expect(answer(level, storageQuarters)).toEqual({
             status: 'COUNTER_ONLY',
             counterEmpty: false,
+            reason: null,
             refill: null,
             buy: null,
           });
@@ -879,6 +884,212 @@ describe('target and restock', () => {
       // Nobody said how full the open one is, so it may not be empty.
       expect(count(milk, 0, null, 0)).toMatchObject({ status: 'NONE' });
     });
+  });
+
+  describe('storage in single items, without the size of one', () => {
+    const cartons: SizedItem = {
+      ...milk,
+      fullSize: null,
+      openOneMeasured: false,
+    };
+    const answer = (
+      quantity: number,
+      inStorage: number,
+      changes: Partial<SizedItem> = {},
+    ) =>
+      restockNeed(
+        { ...cartons, ...changes },
+        saved({ quantity, storageQuarters: inStorage * 4 }),
+        pieces(10),
+      );
+
+    it('needs no size to say how many to buy', () => {
+      expect(answer(0, 2)).toMatchObject({
+        reason: null,
+        refill: { quantity: 2, unit: 'ITEM' },
+        buy: { quantity: 8, unit: 'ITEM' },
+      });
+      expect(answer(3, 2)).toMatchObject({
+        reason: null,
+        buy: { quantity: 5, unit: 'ITEM' },
+      });
+      expect(answer(0, 12)).toMatchObject({ reason: null, buy: null });
+    });
+
+    it('buys the larger of the target and the limit of the owner', () => {
+      expect(answer(0, 2, { buyWhenStorageBelow: 3 }).buy).toEqual({
+        quantity: 8,
+        unit: 'ITEM',
+      });
+      expect(answer(9, 2, { buyWhenStorageBelow: 6 }).buy).toEqual({
+        quantity: 4,
+        unit: 'ITEM',
+      });
+    });
+
+    it('counts single cartons to buy when only the pack has a size', () => {
+      expect(answer(0, 2, { packName: 'case', packSize: 12_000 }).buy).toEqual({
+        quantity: 8,
+        unit: 'ITEM',
+      });
+    });
+  });
+
+  describe('a limit of the owner that cannot be checked', () => {
+    const straws: SizedItem = {
+      ...cups,
+      packName: 'pack',
+      storageByPack: true,
+      buyWhenStorageBelow: 5,
+    };
+    const answer = (
+      changes: Partial<SizedItem>,
+      storageQuarters: number | null,
+      quantity = 200,
+    ) =>
+      restockNeed(
+        { ...straws, ...changes },
+        saved({ quantity, storageQuarters }),
+        pieces(200),
+      );
+
+    it('is not "enough" while storage is not counted', () => {
+      expect(answer({ packSize: 50 }, null)).toEqual({
+        status: 'NONE',
+        reason: 'HALF_COUNTED',
+        buy: null,
+      });
+      expect(
+        answer({ packSize: 50, buyWhenStorageBelow: null }, null),
+      ).toMatchObject({ status: 'COUNTER_ONLY', reason: null, buy: null });
+    });
+
+    it('is not "enough" when a size is missing for the other unit', () => {
+      // Storage was counted in pieces, and the limit is in packs.
+      expect(answer({ packSize: null }, 400)).toMatchObject({
+        reason: 'SIZE_MISSING',
+        buy: null,
+      });
+      expect(answer({ packSize: null }, 400, 150)).toMatchObject({
+        reason: 'SIZE_MISSING',
+        refill: { quantity: 50, unit: 'ITEM' },
+        buy: null,
+      });
+      expect(
+        answer({ packSize: null, buyWhenStorageBelow: null }, 400),
+      ).toMatchObject({ reason: null, buy: null });
+    });
+  });
+
+  /**
+   * A second calculation, by trying every size and answer that is not known. An
+   * item must be bought when that is so in each case.
+   */
+  it('never hides an item to buy, and never lists one with enough', () => {
+    let state = 20_261_228;
+    const random = () => {
+      state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
+      return (state >>> 8) / 2 ** 24;
+    };
+    const pick = <T>(...values: T[]): T =>
+      values[Math.floor(random() * values.length)]!;
+    const twentyFourths = {
+      EMPTY: 0, LOW: 3, QUARTER: 6, ONE_THIRD: 8,
+      HALF: 12, TWO_THIRDS: 16, THREE_QUARTERS: 18, FULL: 24,
+    } as Record<StockLevel, number>;
+    const levels = Object.values(StockLevel);
+    const seen = { buy: 0, enough: 0, unknown: 0 };
+
+    for (let run = 0; run < 6_000; run += 1) {
+      const isLevel = random() < 0.4;
+      const baseUnit = pick(StockBaseUnit.ML, StockBaseUnit.PIECE, null);
+      const openOneMeasured = !isLevel && random() < 0.3;
+      const item: SizedItem = {
+        countMethod: isLevel ? CountMethod.LEVEL : CountMethod.QUANTITY,
+        baseUnit,
+        fullSize: pick(null, 1, 360, 1000),
+        packName: null,
+        packSize: pick(null, 50, 1000, 12_000),
+        storageByPack: random() < 0.5,
+        openOneMeasured,
+        buyWhenStorageBelow: pick(null, null, 1, 3, 20),
+      };
+      const count = {
+        quantity: isLevel ? null : pick(null, 0, 0, 1, 7, 10, 60),
+        level: isLevel || openOneMeasured ? pick(null, ...levels) : null,
+        storageQuarters: pick(null, 0, 1, 4, 8, 30, 240),
+        storageByPack: random() < 0.5,
+        openOneMeasured,
+      };
+      const target = pick(null, {
+        parQty: isLevel ? null : pick(1, 10, 60),
+        parLevel: isLevel ? pick(...levels) : null,
+      });
+      const answer = restockNeed(item, count, target);
+
+      const isOne =
+        !isLevel && !openOneMeasured && baseUnit !== StockBaseUnit.ML;
+      const fullSizes = item.fullSize
+        ? [item.fullSize]
+        : isOne
+          ? [1]
+          : [1, 360, 5000];
+      const cases = fullSizes.flatMap((full) =>
+        (item.packSize ? [item.packSize] : [1, 50, 20_000]).flatMap((pack) =>
+          (count.storageQuarters === null
+            ? [0, 4000]
+            : [count.storageQuarters]
+          ).flatMap((quarters) =>
+            (count.level === null && (isLevel || openOneMeasured)
+              ? [StockLevel.EMPTY, StockLevel.FULL]
+              : [count.level]
+            ).flatMap((level) =>
+              (count.quantity === null && !isLevel ? [0, 99] : [count.quantity])
+                .map((quantity) => ({ full, pack, quarters, level, quantity })),
+            ),
+          ),
+        ),
+      );
+      /** After buying `more`, in base units, times 96. */
+      const isShort = (one: (typeof cases)[number], more = 0) => {
+        const { full, pack, quarters, level, quantity } = one;
+        const unitThen = isLevel || count.storageByPack ? pack : full;
+        const unitNow = isLevel || item.storageByPack ? pack : full;
+        const storage = quarters * unitThen * 24 + more * 96;
+        const counter =
+          (quantity ?? 0) * full * 96 + (level ? twentyFourths[level] * full * 4 : 0);
+        const goal = target?.parLevel
+          ? twentyFourths[target.parLevel] * full * 4
+          : (target?.parQty ?? 0) * full * 96;
+        return (
+          counter + storage < goal ||
+          storage < (item.buyWhenStorageBelow ?? 0) * unitNow * 96
+        );
+      };
+      const story = JSON.stringify({ item, count, target, answer });
+
+      if (answer.buy) {
+        seen.buy += 1;
+        expect(cases.every((one) => isShort(one)), story).toBe(true);
+        const { quantity, unit } = answer.buy;
+        if (quantity !== null && answer.reason === null) {
+          for (const one of cases) {
+            const size = unit === 'PACK' ? one.pack : one.full;
+            expect(isShort(one, quantity * size), story).toBe(false);
+            // Other packs can be one too many: the limit is rounded up first.
+            if (one.pack % one.full === 0) {
+              expect(isShort(one, (quantity - 1) * size), story).toBe(true);
+            }
+          }
+        }
+      } else if (answer.reason === null) {
+        seen.enough += 1;
+        expect(cases.some((one) => isShort(one)), story).toBe(false);
+      } else {
+        seen.unknown += 1;
+      }
+    }
+    expect(Math.min(...Object.values(seen))).toBeGreaterThan(500);
   });
 
   it('takes only what the counter needs, in the unit of the counter', () => {

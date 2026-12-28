@@ -92,13 +92,22 @@ pack has no exact decimal, and a small error would return every night.
 - **Three answers need no size**, so an item that has run out is never missing from
   the lists. They need a target:
   - counter and storage empty: buy, urgent. Without a pack size there is no number.
-  - counter empty, storage has some: refill, urgent.
-  - counter alone at or above the target: enough. Storage may be uncounted.
+  - counter empty, storage has some packs: refill, urgent. Nobody knows if the
+    packs reach the target, so the reason stays and the page says "The app cannot
+    tell yet if you must also buy more."
+  - counter alone at or above the target: enough. Storage may be uncounted, unless
+    the owner set a limit for it. A limit that cannot be checked is never "enough".
+- A counted item with storage in single items needs no size at all. Counter,
+  storage, target and limit are then all in cartons, and so is the amount to buy.
 - Storage below the owner's limit needs no total either. That item is listed under
-  Buy. `buyReason` says if the target or the limit put it there, because "not
-  enough in the shop" is not true for the limit.
+  Buy, with the text "Storage is below the owner's limit." `buyReason` says if the
+  target or the limit put it there, because "not enough in the shop" is not true
+  for the limit.
 - An item without a target is not in Refill or Buy, unless the limit puts it there.
-  Its state comes from the counter, so an empty one is still marked urgent.
+  Its state comes from the counter, so an empty how-full item is still marked
+  urgent. A counted item is marked urgent when counter and storage are both 0.
+- The Buy list does not say to use storage first, because that can read as "do not
+  buy yet". The Refill row says "Also on the Buy list."
 - Restock uses the newest count of each item and shows its date, also after the
   day is closed. It uses the targets for the day type of the open day, or else of
   the last day.

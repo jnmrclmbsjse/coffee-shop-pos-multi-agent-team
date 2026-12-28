@@ -92,14 +92,19 @@ export function packOf(item: MeasuredItem | undefined): ItemPack | null {
   const { packSize, baseUnit } = item;
   const one = sizeOfOne(item);
   const inItems = one !== null && packSize > one && packSize % one === 0;
+  const isOneItem = packSize === one;
+  const hasItemName =
+    packWord(item.packName, 1).toLowerCase() ===
+    unitWord(item.unit ?? '', 1).toLowerCase();
   return {
-    packName: item.packName ?? null,
+    // `2 cartons of 12 cartons` is not clear, so that pack has no name.
+    packName: hasItemName && !isOneItem ? null : (item.packName ?? null),
     baseUnit,
     packSize,
     size: inItems ? packSize / one : packSize,
     sizeUnit: inItems ? item.unit! : UNIT_OF_BASE[baseUnit],
     sizeOfUnit: inItems ? one : 1,
-    isOneItem: packSize === one,
+    isOneItem,
   };
 }
 

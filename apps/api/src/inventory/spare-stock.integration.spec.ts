@@ -829,7 +829,7 @@ describeWithDatabase('Spare stock against Postgres', () => {
       expect(rowOf(result, inStorage)).toMatchObject({
         refill: { status: 'URGENT', quantity: 1, unit: 'PACK' },
         buy: null,
-        reason: null,
+        reason: 'SIZE_MISSING',
         status: 'URGENT',
       });
       expect(rowOf(result, enough)).toMatchObject({
@@ -859,6 +859,83 @@ describeWithDatabase('Spare stock against Postgres', () => {
         status: 'URGENT',
       });
       expect(rowOf(result, full)).toMatchObject({ status: 'ENOUGH' });
+    });
+
+    it('needs no size when both places are counted in cartons', async () => {
+      const milk = await addItem(
+        'Milk',
+        CountMethod.QUANTITY,
+        { ...NO_ITEM_SIZES, baseUnit: StockBaseUnit.ML, buyWhenStorageBelow: 3 },
+        { parQty: 10 },
+      );
+      await count('close', [
+        { inventoryItemId: milk, quantity: 0, storageQuarters: 8 },
+      ]);
+
+      expect(rowOf(await restock.getStatus(), milk)).toMatchObject({
+        refill: { quantity: 2, unit: 'ITEM' },
+        buy: { status: 'LOW', quantity: 8, unit: 'ITEM' },
+        buyReason: 'BELOW_TARGET',
+        reason: null,
+      });
+    });
+
+    it('does not say enough while a storage limit cannot be checked', async () => {
+      const straws = await addItem(
+        'Straws',
+        CountMethod.QUANTITY,
+        {
+          ...NO_ITEM_SIZES,
+          baseUnit: StockBaseUnit.PIECE,
+          packName: 'pack',
+          packSize: 50,
+          storageByPack: true,
+          buyWhenStorageBelow: 5,
+        },
+        { parQty: 200 },
+      );
+      await count('close', [{ inventoryItemId: straws, quantity: 200 }]);
+
+      expect(rowOf(await restock.getStatus(), straws)).toMatchObject({
+        refill: null,
+        buy: null,
+        reason: 'HALF_COUNTED',
+      });
+    });
+
+    it('marks a counted item without a target when nothing is left', async () => {
+      const add = (name: string, sizes: StockItemSizes = NO_ITEM_SIZES) =>
+        addItem(name, CountMethod.QUANTITY, sizes);
+      const none = await add('Straws');
+      const inStorage = await add('Lids');
+      const notCounted = await add('Spoons');
+      const notAnswered = await add('Milk', {
+        ...NO_ITEM_SIZES,
+        baseUnit: StockBaseUnit.ML,
+        fullSize: 1000,
+        openOneMeasured: true,
+      });
+      const line = (inventoryItemId: string, storageQuarters?: number) => ({
+        inventoryItemId,
+        quantity: 0,
+        storageQuarters,
+      });
+      await count('close', [
+        line(none, 0),
+        line(inStorage, 40),
+        line(notCounted),
+        line(notAnswered, 0),
+      ]);
+      const result = await restock.getStatus();
+
+      expect(rowOf(result, none)).toMatchObject({
+        refill: null,
+        buy: null,
+        status: 'URGENT',
+      });
+      for (const item of [inStorage, notCounted, notAnswered]) {
+        expect(rowOf(result, item)).toMatchObject({ status: 'ENOUGH' });
+      }
     });
 
     it('says whether the total or only the storage limit asks to buy', async () => {

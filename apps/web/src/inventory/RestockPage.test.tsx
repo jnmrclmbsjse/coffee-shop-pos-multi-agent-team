@@ -148,7 +148,7 @@ describe('Restock', () => {
       [
         'Straws',
         undefined,
-        'Buy 20 pieces, after using what is in storage.',
+        'Buy 20 pieces',
         'Counter 10 · Storage 20 · Target 50',
       ],
     ]);
@@ -175,7 +175,7 @@ describe('Restock', () => {
       'Counter Empty · Storage ½ bag · Target Three-quarters',
     ]);
     expect(rowsOf(await list(/^Buy/))[0]![2]).toBe(
-      'Buy 1 bag, after using what is in storage.',
+      'Buy 1 bag',
     );
   });
 
@@ -240,6 +240,32 @@ describe('Restock', () => {
       'Urgent',
       'Take 1 pack from storage',
     ]);
+  });
+
+  it('does not say "nothing to buy" when a refill may not be enough', async () => {
+    show(
+      result([
+        {
+          ...beans,
+          packName: null,
+          packSize: null,
+          level: StockLevel.EMPTY,
+          status: 'URGENT',
+          refill: { quantity: 2, unit: 'PACK', status: 'URGENT' },
+          reason: 'SIZE_MISSING',
+        },
+      ]),
+    );
+
+    expect(rowsOf(await list(/^Refill/))[0]![2]).toBe(
+      'Take 2 packs from storage. The app cannot tell yet if you must also buy more.',
+    );
+    expect(await list(/^Buy/)).toHaveTextContent(
+      'Nothing to buy among the items we can check.',
+    );
+    expect(await list(/^Cannot tell yet/)).toHaveTextContent(
+      'Size missing (1). Ask the owner to enter these in Inventory: Coffee beans',
+    );
   });
 
   it('goes to each list from the top', async () => {
@@ -421,7 +447,7 @@ describe('Restock', () => {
     const buyList = await list(/^Buy/);
 
     expect(rowsOf(buyList).map((parts) => parts[3])).toEqual([
-      'Storage is below your limit. Counter Half · Storage 2 bags · Target Three-quarters',
+      'Storage is below the owner\'s limit. Counter Half · Storage 2 bags · Target Three-quarters',
       'Counter 10 · Storage 20 · Target 50',
     ]);
     expect(buyList).not.toHaveTextContent('together are not enough');
@@ -445,7 +471,7 @@ describe('Restock', () => {
 
     expect(row![2]).toBe('Buy 2 packs');
     expect(row![3]).toMatch(
-      /^Storage is below your limit\. The owner must enter its size first\./,
+      /^Storage is below the owner's limit\. Ask the owner to enter its size in Inventory\./,
     );
     expect(screen.queryByRole('region', { name: /^Cannot tell/ })).toBeNull();
   });

@@ -134,7 +134,11 @@ function takesAll({ refill, countedByPack, storageQuarters }: RestockStatusRow) 
 
 function refillWords(row: RestockStatusRow): string {
   const take = `Take ${taskAmount(row.refill!, row)} from storage`;
-  if (!row.buy) return take;
+  if (!row.buy) {
+    return row.reason
+      ? `${take}. The app cannot tell yet if you must also buy more.`
+      : take;
+  }
   return [
     take,
     takesAll(row) && 'That is all of it',
@@ -148,27 +152,23 @@ function buyWords(row: RestockStatusRow): string {
   const { quantity, unit } = row.buy!;
   if (quantity === null) return 'Buy more. There is none left.';
   const pack = unit === 'PACK' ? packOf(row) : null;
-  const afterStorage =
-    row.refill && takesAll(row) && row.buyReason !== 'STORAGE_LOW'
-      ? ', after using what is in storage.'
-      : '';
   let size = '';
   if (pack && !pack.isOneItem) {
     const words = amountWords(pack.size, pack.sizeUnit);
     if (quantity > 1) {
       // `2 sleeves (50 pieces)` could mean 50 in all.
-      return `Buy ${packWords(quantity, pack.size, pack)}${afterStorage}`;
+      return `Buy ${packWords(quantity, pack.size, pack)}`;
     }
     size = pack.sizeUnit === row.unit ? ` (${words})` : ` of ${words}`;
   }
-  return `Buy ${taskAmount({ quantity, unit }, row)}${size}${afterStorage}`;
+  return `Buy ${taskAmount({ quantity, unit }, row)}${size}`;
 }
 
 function buyReasonWords(row: RestockStatusRow): string | null {
   if (row.buyReason !== 'STORAGE_LOW') return null;
   return row.reason === 'SIZE_MISSING'
-    ? 'Storage is below your limit. The owner must enter its size first.'
-    : 'Storage is below your limit.';
+    ? "Storage is below the owner's limit. Ask the owner to enter its size in Inventory."
+    : "Storage is below the owner's limit.";
 }
 
 function RestockItem({
@@ -286,11 +286,10 @@ function RestockLists({ result }: { result: RestockStatusResult }) {
     rows.filter((row) => row.buy),
     (row) => row.buy!.status,
   );
-  const others = mostPressingFirst(
-    rows.filter((row) => !row.refill && !row.buy),
-  );
-  const unknown = others.filter((row) => missingStep(row));
-  const enough = others.filter((row) => !missingStep(row));
+  const notToBuy = mostPressingFirst(rows.filter((row) => !row.buy));
+  // An item to refill can be here too: storage may not be enough.
+  const unknown = notToBuy.filter((row) => missingStep(row));
+  const enough = notToBuy.filter((row) => !row.refill && !missingStep(row));
   const canCheckAll = !rows.some((row) => missingStep(row));
   const nothing = (what: string) =>
     canCheckAll

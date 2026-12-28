@@ -888,14 +888,14 @@ export interface RestockStatusRow extends Partial<StockItemSizes> {
   buy?: RestockBuyTask | null;
   // STORAGE_LOW: only the owner's storage limit asks for it.
   buyReason?: 'BELOW_TARGET' | 'STORAGE_LOW' | null;
-  // Why the counter and the storage cannot be added up. `buy` can still be set
-  // by the owner's storage limit.
+  // Why the app cannot tell if (more) must be bought. `refill` can still be set,
+  // and `buy` by the owner's storage limit.
   reason?: NoRestockReason | null;
   // Quantity-counted items carry a numeric par; level-counted items carry a
   // level-valued par. Exactly one side is populated, matching countMethod.
   par: number | null;
   parLevel: StockLevel | null;
-  // The worse of `refill` and `buy`. With a `reason`, or without a target, the
+  // The worse of `refill` and `buy`. With neither known, or without a target, the
   // counter counts too.
   status: RestockStatus;
   // The counter's note about this item on the count this row came from.
