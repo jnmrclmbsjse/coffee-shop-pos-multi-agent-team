@@ -187,7 +187,10 @@ test('ClosedMenu_ForAScreenReader_KeepsEveryName', async ({ page }) => {
 
   await menuButton(page).click();
   await expectMenu(page, 'closed');
-  expect(await names()).toEqual(open);
+  // Only Sign out and Appearance change places.
+  const closed = await names();
+  expect(closed.slice(0, -2)).toEqual(open.slice(0, -2));
+  expect(closed.slice(-2)).toEqual(open.slice(-2).reverse());
   await expect(signOut(page)).toHaveAccessibleDescription(/^Signed in as \S+/);
 });
 
@@ -456,7 +459,10 @@ for (const theme of THEMES) {
   }
 }
 
-test('ClosedMenu_OnAShortScreen_KeepsSignOutLastAndApart', async ({ page }) => {
+test('ClosedMenu_OnAShortScreen_KeepsSignOutLastAndApart', async ({
+  page,
+  browserName,
+}) => {
   await page.setViewportSize({ width: 1180, height: 600 });
   await page.goto('/dashboard');
   await expectMenu(page, 'open');
@@ -477,7 +483,8 @@ test('ClosedMenu_OnAShortScreen_KeepsSignOutLastAndApart', async ({ page }) => {
   expect(leave.y - (colours.y + colours.height)).toBeGreaterThanOrEqual(16);
 
   await appearance(page).focus();
-  await page.keyboard.press('Tab');
+  // Safari steps to buttons with Option and Tab, unless the owner sets it.
+  await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
   await expect(signOut(page)).toBeFocused();
 });
 
