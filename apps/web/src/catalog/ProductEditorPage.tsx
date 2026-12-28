@@ -33,7 +33,11 @@ import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Switch, SwitchSetting } from '../ui/Switch';
 import { withArrivalNotice } from '../ui/use-arrival-notice';
-import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
+import {
+  DELETING_WARNING,
+  SAVING_WARNING,
+  useLeaveWarning,
+} from '../ui/use-leave-warning';
 import { useMounted } from '../ui/use-mounted';
 import { PromotionBadge, StateBadge } from './components';
 import { formatCentsAsPesosInput, parsePesosToCents } from './money';
@@ -183,10 +187,14 @@ export function ProductEditorPage() {
   }, [id]);
 
   useLeaveWarning(
-    saving || (!loading && JSON.stringify(draft) !== JSON.stringify(saved)),
-    saving
-      ? SAVING_WARNING
-      : 'Leave this product without saving? Your changes will be lost.',
+    saving ||
+      removing ||
+      (!loading && JSON.stringify(draft) !== JSON.stringify(saved)),
+    removing
+      ? DELETING_WARNING
+      : saving
+        ? SAVING_WARNING
+        : 'Leave this product without saving? Your changes will be lost.',
   );
 
   const inventoryIds = new Set(inventoryItems.map((item) => item.id));

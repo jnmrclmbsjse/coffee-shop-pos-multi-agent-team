@@ -9,6 +9,9 @@ function historyIndex(): number | undefined {
 export const SAVING_WARNING =
   'This is still being saved. If you leave now, you will not see whether it was saved. Leave anyway?';
 
+export const DELETING_WARNING =
+  'This is still being deleted. If you leave now, you will not see whether it was deleted. Leave anyway?';
+
 interface Guard {
   message: string;
   /** Path and search: one page can hold several addresses, as the Journal does. */

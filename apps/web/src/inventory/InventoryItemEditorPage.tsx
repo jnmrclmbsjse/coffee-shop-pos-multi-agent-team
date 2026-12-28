@@ -20,7 +20,11 @@ import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { SwitchSetting } from '../ui/Switch';
 import { withArrivalNotice } from '../ui/use-arrival-notice';
-import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
+import {
+  DELETING_WARNING,
+  SAVING_WARNING,
+  useLeaveWarning,
+} from '../ui/use-leave-warning';
 import { useMounted } from '../ui/use-mounted';
 import {
   createInventoryItem,
@@ -263,9 +267,11 @@ export function InventoryItemEditorPage() {
       deleting ||
       (!loading &&
         (sizes.changed || JSON.stringify(draft) !== JSON.stringify(saved))),
-    saving || deleting
-      ? SAVING_WARNING
-      : 'Leave this stock item without saving? Your changes will be lost.',
+    deleting
+      ? DELETING_WARNING
+      : saving
+        ? SAVING_WARNING
+        : 'Leave this stock item without saving? Your changes will be lost.',
   );
 
   function setField<K extends keyof ItemDraft>(key: K, value: ItemDraft[K]) {

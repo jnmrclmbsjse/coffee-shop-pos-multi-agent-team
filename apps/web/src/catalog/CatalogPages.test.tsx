@@ -1,5 +1,5 @@
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CategoriesPage } from './CategoriesPage';
@@ -276,6 +276,15 @@ describe('catalog management pages', () => {
           cupInventoryItemId: null,
           lidInventoryItemId: null,
         },
+        {
+          id: 'size-large',
+          name: 'Large',
+          priceCents: 14500,
+          sortWeight: 20,
+          active: true,
+          cupInventoryItemId: null,
+          lidInventoryItemId: null,
+        },
       ],
     };
 
@@ -388,6 +397,22 @@ describe('catalog management pages', () => {
       await screen.findByLabelText('Product name');
       await act(async () => answer(response(200, product)));
       expect(screen.queryByText('Spanish Latte was saved.')).toBeNull();
+    });
+
+    it('ProductEditor_LeftDuringASizeDelete_AsksAboutTheDelete', async () => {
+      const confirm = vi.fn().mockReturnValue(false);
+      vi.stubGlobal('confirm', confirm);
+      const user = userEvent.setup();
+      renderCatalog(`/catalog/products/${product.id}/edit`);
+      await screen.findByLabelText(/Product name/);
+      fetchMock.mockImplementation(() => new Promise(() => undefined));
+      await user.click(screen.getAllByRole('button', { name: /^Remove / })[0]!);
+      await user.click(screen.getByRole('button', { name: 'Remove size' }));
+      // The window covers the page, so the click goes to the link itself.
+      fireEvent.click(screen.getByText('Cancel', { selector: 'a' }));
+      expect(confirm).toHaveBeenCalledWith(
+        'This is still being deleted. If you leave now, you will not see whether it was deleted. Leave anyway?',
+      );
     });
 
     it('ProductSave_WhenDone_SaysSoOnce', async () => {
