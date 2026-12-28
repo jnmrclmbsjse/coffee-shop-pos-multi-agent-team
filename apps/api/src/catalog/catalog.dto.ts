@@ -13,6 +13,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { MAX_ITEM_PRICE_CENTS } from '@coffee-shop/shared';
 import {
   AtMost,
   IsDatabaseInteger,
@@ -99,7 +100,7 @@ export class ProductSizeDto {
 
   @IsInt()
   @Min(0, { message: 'priceCents must be zero or greater' })
-  @AtMost()
+  @AtMost(MAX_ITEM_PRICE_CENTS)
   priceCents!: number;
 
   @IsDatabaseInteger()

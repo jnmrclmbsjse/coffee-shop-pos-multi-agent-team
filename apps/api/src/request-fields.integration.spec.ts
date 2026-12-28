@@ -2,7 +2,12 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
-import { Role } from '@prisma/client';
+import {
+  DayType,
+  PaymentMethod,
+  Role,
+  TradingDayStatus,
+} from '@prisma/client';
 import * as argon2 from 'argon2';
 import { AppModule } from './app.module';
 import { configureApp } from './configure-app';
@@ -25,6 +30,9 @@ describeWithDatabase('Values that the database cannot keep', () => {
   const tag = randomUUID().slice(0, 8);
   const userIds = { admin: randomUUID(), till: randomUUID() };
   const staffId = randomUUID();
+  const newStaffId = randomUUID();
+  const dayId = randomUUID();
+  const dearestSizeId = randomUUID();
   const categoryId = randomUUID();
   const productId = randomUUID();
   const sizeId = randomUUID();
@@ -69,6 +77,20 @@ describeWithDatabase('Values that the database cannot keep', () => {
     await prisma.staffMember.create({
       data: { id: staffId, displayName: 'Anna', userId: userIds.till },
     });
+    await prisma.staffMember.create({
+      data: { id: newStaffId, displayName: 'Without a login' },
+    });
+    await prisma.tradingDay.create({
+      data: {
+        id: dayId,
+        businessDate: new Date('2099-10-01'),
+        status: TradingDayStatus.OPEN,
+        dayType: DayType.NORMAL,
+        openedAt: new Date('2099-10-01'),
+        openingFloatCents: 0,
+        openedByStaffMemberId: staffId,
+      },
+    });
     await prisma.category.create({
       data: { id: categoryId, name: `Limits ${tag}`, sortWeight: 999 },
     });
@@ -79,7 +101,15 @@ describeWithDatabase('Values that the database cannot keep', () => {
         name: 'Latte',
         categoryId,
         variants: {
-          create: { id: sizeId, name: 'Small', priceCents: 100, sortWeight: 1 },
+          create: [
+            { id: sizeId, name: 'Small', priceCents: 100, sortWeight: 1 },
+            {
+              id: dearestSizeId,
+              name: 'Dearest',
+              priceCents: 2_000_000,
+              sortWeight: 2,
+            },
+          ],
         },
       },
     });
@@ -144,6 +174,11 @@ describeWithDatabase('Values that the database cannot keep', () => {
     await prisma.journalLedger.deleteMany({
       where: { id: ledgers.ledgerId },
     });
+    const inDay = { tradingDayId: dayId };
+    await prisma.salePayment.deleteMany({ where: { sale: inDay } });
+    await prisma.saleLine.deleteMany({ where: { sale: inDay } });
+    await prisma.sale.deleteMany({ where: inDay });
+    await prisma.tradingDay.deleteMany({ where: { id: dayId } });
     const staff = { staffMemberId: staffId };
     await prisma.staffCompensationAdjustment.deleteMany({ where: staff });
     await prisma.staffCompensationEntry.deleteMany({ where: staff });
@@ -158,7 +193,9 @@ describeWithDatabase('Values that the database cannot keep', () => {
     await prisma.cashierSelection.deleteMany({
       where: { selectedByUserId: userIds.till },
     });
-    await prisma.staffMember.deleteMany({ where: { id: staffId } });
+    await prisma.staffMember.deleteMany({
+      where: { id: { in: [staffId, newStaffId] } },
+    });
     await prisma.user.deleteMany({
       where: { id: { in: Object.values(userIds) } },
     });
@@ -352,7 +389,7 @@ describeWithDatabase('Values that the database cannot keep', () => {
         'a login: username',
         'username',
         'POST',
-        `/staff/${staffId}/account`,
+        `/staff/${newStaffId}/account`,
         { username: TOO_LONG, password: PASSWORD },
       ],
       [
@@ -412,7 +449,7 @@ describeWithDatabase('Values that the database cannot keep', () => {
 
     it('still saves the largest price and the longest name', async () => {
       const name = `${tag} `.padEnd(255, 'é');
-      const priceCents = 2_147_483_647;
+      const priceCents = 2_000_000;
       const reply = await send('POST', '/catalog/products', {
         ...product,
         sizes: [{ ...size, name, priceCents }],
@@ -429,6 +466,110 @@ describeWithDatabase('Values that the database cannot keep', () => {
         status: 200,
         body: { entries: [{ workDate: '2026-01-01' }] },
       });
+    });
+  });
+
+  describe('the values of an order', () => {
+    const newOrder = async (productVariantId = sizeId, quantity = 1) => {
+      const order = await send(
+        'POST',
+        '/orders',
+        {
+          clientGeneratedId: randomUUID(),
+          deviceId: tag,
+          productVariantId,
+          quantity,
+        },
+        'till',
+      );
+      expect(order.status).toBe(201);
+      const path = `/orders/${order.body.clientGeneratedId}`;
+      return { path, linePath: `${path}/lines/${order.body.lines[0].id}` };
+    };
+    const cash = (amountCents: number) => [
+      { method: PaymentMethod.CASH, amountCents },
+    ];
+
+    it.each([501, TOO_LARGE])('refuses a quantity of %s', async (quantity) => {
+      const { path, linePath } = await newOrder();
+      const line = { productVariantId: sizeId, quantity };
+      const start = { clientGeneratedId: randomUUID(), deviceId: tag };
+      for (const [method, target, body] of [
+        ['POST', '/orders', { ...start, ...line }],
+        ['POST', `${path}/lines`, line],
+        ['PATCH', linePath, { quantity }],
+      ] as const)
+        expect(await send(method, target, body, 'till')).toEqual(
+          refuses('quantity'),
+        );
+    });
+
+    it.each([
+      ['discountKind', 'discountKind must be one of'],
+      ['preferences', 'preferences must be an array'],
+    ])('refuses null for %s of a line', async (field, message) => {
+      const { linePath } = await newOrder();
+      expect(
+        await send('PATCH', linePath, { [field]: null }, 'till'),
+      ).toMatchObject({
+        status: 400,
+        body: {
+          message: expect.arrayContaining([expect.stringContaining(message)]),
+        },
+      });
+    });
+
+    it('refuses null for the service type', async () => {
+      const { path } = await newOrder();
+      expect(await send('PATCH', path, { serviceType: null }, 'till')).toEqual(
+        refuses('serviceType'),
+      );
+    });
+
+    it.each(['cashReceivedCents', 'cashTipCents', 'changeOwedCents'])(
+      'refuses a very large amount for %s',
+      async (field) => {
+        const { path } = await newOrder();
+        const body = {
+          payments: cash(100),
+          ...(field === 'changeOwedCents'
+            ? { cashReceivedCents: 3_000_000_100 }
+            : {}),
+          [field]: 3_000_000_000,
+        };
+        expect(await send('POST', `${path}/complete`, body, 'till')).toEqual(
+          refuses(field),
+        );
+      },
+    );
+
+    it('refuses a payment that would not fit in the sales of a day', async () => {
+      const { path } = await newOrder(dearestSizeId, 500);
+      const body = { payments: cash(1_000_000_000) };
+      expect(await send('POST', `${path}/complete`, body, 'till')).toEqual(
+        refuses('payments.0.amountCents'),
+      );
+    });
+
+    it('still adds up two full lines of the dearest size', async () => {
+      const { path } = await newOrder(dearestSizeId, 500);
+      const line = { productVariantId: dearestSizeId, quantity: 500 };
+      expect(await send('POST', `${path}/lines`, line, 'till')).toMatchObject({
+        status: 201,
+        body: { totalCents: 2_000_000_000 },
+      });
+    });
+
+    it('still takes the largest payment, tip and change', async () => {
+      const { path } = await newOrder(dearestSizeId, 50);
+      const body = {
+        payments: cash(100_000_000),
+        cashReceivedCents: 100_000_000,
+        cashTipCents: 100_000_000,
+      };
+      expect(
+        await send('POST', `${path}/complete`, body, 'till'),
+      ).toMatchObject({ status: 201, body: { cashTipCents: 100_000_000 } });
     });
   });
 
@@ -478,6 +619,19 @@ describeWithDatabase('Values that the database cannot keep', () => {
           'till',
         ),
       ).toEqual(message('deviceId'));
+    });
+
+    it('refuses a request that is nested very deeply', async () => {
+      const nested = `{"name":${'['.repeat(5_000)}${']'.repeat(5_000)}}`;
+      const response = await fetch(`${url}/catalog/products/${productId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', cookie: cookies.admin! },
+        body: nested,
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        message: ['The request has too many levels'],
+      });
     });
 
     it('still saves a whole emoji', async () => {

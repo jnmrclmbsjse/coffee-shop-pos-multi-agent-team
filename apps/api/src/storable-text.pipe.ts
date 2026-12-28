@@ -7,12 +7,24 @@ import {
 
 /** A null character, or half of a character pair such as a cut-off emoji. */
 const UNSTORABLE = /[\0\p{Surrogate}]/u;
+// Far more than any request has. A deeper one would exhaust the call stack.
+const MAX_LEVELS = 20;
 
-function unstorableField(value: unknown, path: string): string | null {
+function unstorableField(
+  value: unknown,
+  path: string,
+  level = 0,
+): string | null {
   if (typeof value === 'string') return UNSTORABLE.test(value) ? path : null;
   if (typeof value !== 'object' || value === null) return null;
+  if (level === MAX_LEVELS)
+    throw new BadRequestException(['The request has too many levels']);
   for (const [key, item] of Object.entries(value)) {
-    const found = unstorableField(item, path ? `${path}.${key}` : key);
+    const found = unstorableField(
+      item,
+      path ? `${path}.${key}` : key,
+      level + 1,
+    );
     if (found !== null) return found;
   }
   return null;

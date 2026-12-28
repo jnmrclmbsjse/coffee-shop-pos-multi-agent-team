@@ -12,6 +12,8 @@ import type {
   InventoryItemOption,
   Product,
 } from '@coffee-shop/shared';
+import { MAX_ITEM_PRICE_CENTS } from '@coffee-shop/shared';
+import { formatMoney } from '../ui/format';
 import {
   CatalogApiError,
   createProduct,
@@ -209,8 +211,8 @@ export function ProductEditorPage() {
       if (!sizeName) {
         sizeErrors.name = `Size ${index + 1}: enter a label.`;
       }
-      if (priceCents === null) {
-        sizeErrors.price = `${sizeName || `Size ${index + 1}`}: enter a price of ₱0.00 or more, with up to two decimal places.`;
+      if (priceCents === null || priceCents > MAX_ITEM_PRICE_CENTS) {
+        sizeErrors.price = `${sizeName || `Size ${index + 1}`}: enter a price from ₱0.00 to ${formatMoney(MAX_ITEM_PRICE_CENTS)}, with up to two decimal places.`;
       }
       const staleCup =
         size.cupInventoryItemId &&
