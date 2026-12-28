@@ -266,7 +266,7 @@ describe('Deliveries and wastage', () => {
       await save(user);
 
       expect(form().getByText('Choose an item.')).toBeInTheDocument();
-      expect(form().getAllByText('Enter a whole number, 1 or more.')).toHaveLength(2);
+      expect(form().getAllByText('Enter 1 or more.')).toHaveLength(2);
       expect(shop.saves).toEqual([]);
     });
 

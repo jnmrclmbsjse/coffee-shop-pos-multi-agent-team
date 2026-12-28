@@ -8209,6 +8209,13 @@ textarea {
   gap: var(--space-2);
 }
 
+.staff-count-amount .ui-button[aria-disabled='true'] {
+  border-color: var(--border);
+  color: var(--muted);
+  background: var(--surface-subtle);
+  cursor: not-allowed;
+}
+
 .staff-storage-last {
   display: flex;
   flex-wrap: wrap;

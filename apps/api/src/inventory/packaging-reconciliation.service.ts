@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import {
-  countedTotal,
-  expectedStock,
-  stockGap,
-  STORAGE_QUARTERS_PER_UNIT,
+  expectedStockParts,
+  stockGapParts,
+  stockPieces,
+  toStockParts,
 } from '@coffee-shop/shared';
 import type {
   PackagingReconciliationRow,
@@ -15,11 +15,13 @@ import {
   OrderStatus,
   Prisma,
   SaleKind,
+  StockBaseUnit,
   StockCountPhase,
   TradingDayStatus,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { newestCountedLines } from './newest-counted-lines';
+import { linePieces, savedLineSelect } from './saved-count-line';
 
 export interface PackagingReconciliationTradingDay {
   id: string;
@@ -40,8 +42,7 @@ const countSelect = {
   lines: {
     select: {
       inventoryItemId: true,
-      quantity: true,
-      storageQuarters: true,
+      ...savedLineSelect,
     },
   },
 } satisfies Prisma.StockCountSelect;
@@ -56,6 +57,7 @@ const movementSelect = {
   inventoryItemId: true,
   type: true,
   quantity: true,
+  baseUnit: true,
   recordedAt: true,
   correctsStockMovementId: true,
 } satisfies Prisma.StockMovementSelect;
@@ -92,6 +94,26 @@ interface StockChanges {
   wastageQty: number;
   soldQty: number;
 }
+
+const pieceParts = (pieces: number | null) =>
+  pieces === null ? null : toStockParts(pieces);
+
+function expectedPieces(
+  startingQty: number | null,
+  { deliveriesQty, wastageQty, soldQty }: StockChanges,
+): number | null {
+  return stockPieces(
+    expectedStockParts({
+      startingParts: pieceParts(startingQty),
+      newStockParts: toStockParts(deliveriesQty),
+      wastageParts: toStockParts(wastageQty),
+      usedParts: toStockParts(soldQty),
+    }),
+  );
+}
+
+const gapInPieces = (actualQty: number | null, expectedQty: number | null) =>
+  stockPieces(stockGapParts(pieceParts(actualQty), pieceParts(expectedQty)));
 
 /** When a business day ended, to place entries that were added to it later. */
 interface DayEnd {
@@ -309,10 +331,10 @@ export class PackagingReconciliationService {
         (countsStorage ? count?.totalQty : count?.counterQty) ?? null;
       const openingQty = compared(openingCount);
       const actualQty = compared(closingCount);
-      const expectedQty = expectedStock({
-        startingQty: countsStorage ? (start?.qty ?? null) : openingQty,
-        ...changes,
-      });
+      const expectedQty = expectedPieces(
+        countsStorage ? (start?.qty ?? null) : openingQty,
+        changes,
+      );
 
       return {
         inventoryItemId: item.id,
@@ -337,7 +359,7 @@ export class PackagingReconciliationService {
         ...changes,
         expectedQty,
         actualQty,
-        varianceQty: stockGap(actualQty, expectedQty),
+        varianceQty: gapInPieces(actualQty, expectedQty),
       };
     });
   }
@@ -411,7 +433,7 @@ export class PackagingReconciliationService {
       (closing === null || opening.cutOffAt < closing.cutOffAt)
     ) {
       for (const line of opening.lines) {
-        const qty = countedTotal(line);
+        const qty = linePieces(line).totalQty;
         if (qty === null) continue;
         starts.set(line.inventoryItemId, {
           qty,
@@ -429,11 +451,13 @@ export class PackagingReconciliationService {
       itemIds: missingIds,
       businessDate: { before: tradingDay.businessDate },
       cutOffBefore: closing?.cutOffAt,
-      fullOnly: true,
+      needs: 'COUNTER_AND_STORAGE',
     });
     for (const line of earlierLines) {
+      const qty = linePieces(line).totalQty;
+      if (qty === null) continue;
       starts.set(line.inventoryItemId, {
-        qty: countedTotal(line)!,
+        qty,
         phase: line.phase,
         businessDate: line.businessDate,
         cutOffAt: line.cutOffAt,
@@ -601,7 +625,9 @@ export class PackagingReconciliationService {
       if (change !== undefined) change[kind] += quantity;
     };
 
-    for (const { inventoryItemId, type, quantity } of movements) {
+    for (const { inventoryItemId, type, quantity, baseUnit } of movements) {
+      // From before the item was compared: 24,000 ml are not 24,000 cups.
+      if (baseUnit && baseUnit !== StockBaseUnit.PIECE) continue;
       add(
         inventoryItemId,
         type === MovementType.DELIVERY ? 'deliveriesQty' : 'wastageQty',
@@ -631,14 +657,7 @@ export class PackagingReconciliationService {
     return new Map(
       count?.lines.map((line) => [
         line.inventoryItemId,
-        {
-          counterQty: line.quantity,
-          storageQty:
-            line.storageQuarters === null
-              ? null
-              : line.storageQuarters / STORAGE_QUARTERS_PER_UNIT,
-          totalQty: countedTotal(line),
-        },
+        linePieces(line),
       ]),
     );
   }

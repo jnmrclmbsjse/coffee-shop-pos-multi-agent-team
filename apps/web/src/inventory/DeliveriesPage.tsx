@@ -256,7 +256,7 @@ export function DeliveriesPage() {
           items={(items ?? []).filter(({ active }) => active)}
           movementLabel={entryItemLabel(fixing, items ?? [])}
           itemLabel={itemLabel}
-          itemUnit={(itemId) => items?.find(({ id }) => id === itemId)?.unit}
+          measuredItem={(itemId) => items?.find(({ id }) => id === itemId)}
           returnFocusRef={returnFocusRef}
           onCancel={() => setFixing(null)}
           onDone={(outcome) => void finishFix(outcome)}

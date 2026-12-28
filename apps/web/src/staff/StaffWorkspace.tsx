@@ -51,7 +51,7 @@ const STAFF_DESTINATIONS: readonly StaffDestination[] = [
     separatorAfter: true,
   },
   { label: 'Opening', to: '/pos/opening', requiresOpenDay: true },
-  { label: 'Restock', to: '/pos/restock', requiresOpenDay: true },
+  { label: 'Restock', to: '/pos/restock', requiresOpenDay: false },
   {
     label: 'Deliveries & Wastage',
     to: '/pos/movements',

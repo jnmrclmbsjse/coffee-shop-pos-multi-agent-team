@@ -15,17 +15,23 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateBy,
+  ValidateIf,
   ValidateNested,
   IsIn,
+  type ValidationArguments,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import {
   CountMethod,
+  largestMovementAmount,
   MovementType,
+  StockBaseUnit,
   StockLevel,
 } from '@coffee-shop/shared';
 import type {
   CreateStockMovementInput,
+  StockItemSizes,
   StockMovementHistoryQuery,
   SubmitStockCountInput,
   SubmitStockCountLineInput,
@@ -91,7 +97,41 @@ export class ReorderStockCategoriesDto {
   items!: ReorderStockCategoryItemDto[];
 }
 
-export class CreateInventoryItemDto {
+const isSent = (_: object, value: unknown): boolean => value !== undefined;
+
+// The ranges and combinations are in itemSizeProblems, for the API and the form.
+class ItemSizesDto implements Partial<StockItemSizes> {
+  @IsOptional()
+  @IsEnum(StockBaseUnit, { message: 'Choose pieces, ml or g.' })
+  baseUnit?: StockBaseUnit | null;
+
+  @IsOptional()
+  @IsInt({ message: 'The size of a full one must be a whole number.' })
+  fullSize?: number | null;
+
+  @IsOptional()
+  @Transform(optionalTrimmedString)
+  @IsString()
+  packName?: string | null;
+
+  @IsOptional()
+  @IsInt({ message: 'The size of a pack must be a whole number.' })
+  packSize?: number | null;
+
+  @ValidateIf(isSent)
+  @IsBoolean()
+  storageByPack?: boolean;
+
+  @ValidateIf(isSent)
+  @IsBoolean()
+  openOneMeasured?: boolean;
+
+  @IsOptional()
+  @IsInt({ message: 'The limit to buy more must be a whole number.' })
+  buyWhenStorageBelow?: number | null;
+}
+
+export class CreateInventoryItemDto extends ItemSizesDto {
   @IsUUID()
   categoryId!: string;
 
@@ -123,7 +163,7 @@ export class CreateInventoryItemDto {
   active = true;
 }
 
-export class UpdateInventoryItemDto {
+export class UpdateInventoryItemDto extends ItemSizesDto {
   @IsOptional()
   @IsUUID()
   categoryId?: string;
@@ -213,6 +253,10 @@ export class UpsertParLevelDto {
   urgentThreshold?: number | null;
 }
 
+/** Far above any real count, so it is a typing mistake. */
+const COUNT_TOO_LARGE =
+  'This number is too large. The most for one item is 1,000,000.';
+
 export class SubmitStockCountLineDto
   implements SubmitStockCountLineInput
 {
@@ -222,18 +266,27 @@ export class SubmitStockCountLineDto
   @IsOptional()
   @IsInt()
   @Min(0, { message: 'quantity must be zero or greater' })
+  @Max(1_000_000, { message: COUNT_TOO_LARGE })
   quantity?: number;
 
   @IsOptional()
   @IsEnum(StockLevel)
   level?: StockLevel;
 
+  @IsOptional()
+  @IsEnum(StockLevel)
+  openLevel?: StockLevel | null;
+
   // Quarters of a unit, as a whole number: 5 is one and a quarter.
   @IsOptional()
   @IsInt({ message: 'storageQuarters must be a whole number of quarters' })
   @Min(0, { message: 'storageQuarters must be zero or greater' })
-  @Max(2_147_483_647, { message: 'storageQuarters is too large' })
+  @Max(4_000_000, { message: COUNT_TOO_LARGE })
   storageQuarters?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  storageByPack?: boolean;
 
   // Same trim-to-null and cap as the session note, so a whitespace-only item
   // note is stored as absent rather than as a blank note.
@@ -284,6 +337,9 @@ export class SubmitStockCountDto implements SubmitStockCountInput {
   lines!: SubmitStockCountLineDto[];
 }
 
+const largestAmount = (entry: ValidationArguments | undefined) =>
+  largestMovementAmount((entry!.object as CreateStockMovementDto).baseUnit);
+
 export class CreateStockMovementDto
   implements CreateStockMovementInput
 {
@@ -299,10 +355,19 @@ export class CreateStockMovementDto
 
   @IsInt()
   @Min(0, { message: 'quantity must be zero or greater' })
-  @Max(1_000_000, {
-    message: 'This amount is too large. The most for one entry is 1,000,000.',
+  @ValidateBy({
+    name: 'maxMovementAmount',
+    validator: {
+      validate: (value: unknown, entry) => Number(value) <= largestAmount(entry),
+      defaultMessage: (entry) =>
+        `This amount is too large. The most for one entry is ${largestAmount(entry).toLocaleString('en-PH')}.`,
+    },
   })
   quantity!: number;
+
+  @IsOptional()
+  @IsEnum(StockBaseUnit)
+  baseUnit?: StockBaseUnit | null;
 
   @IsOptional()
   @IsUUID()
