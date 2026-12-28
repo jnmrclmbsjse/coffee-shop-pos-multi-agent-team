@@ -223,6 +223,16 @@ export class CatalogService {
             );
           }
 
+          // The database checks a name as soon as it is written. Sizes that take
+          // each other's names first step aside under their own ID.
+          for (const { id: sizeId, name } of sizes) {
+            if (!sizeId) continue;
+            await transaction.productVariant.updateMany({
+              where: { id: sizeId, name: { not: name } },
+              data: { name: sizeId },
+            });
+          }
+
           for (const size of sizes) {
             const { id: sizeId, ...sizeFields } = size;
             if (sizeId) {
