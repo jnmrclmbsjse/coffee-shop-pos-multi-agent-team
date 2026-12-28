@@ -25,6 +25,7 @@ import {
   packWords,
   packsInReason,
   parseAmount,
+  entryAmountWords,
   savedAmountWords,
   sizeOfOne,
   unitWord,
@@ -345,7 +346,7 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
   return (
     <Dialog
       title="Fix this entry"
-      description={`You are fixing: ${MOVEMENT_LABELS[movement.type]}, ${movementLabel}, ${entered ? enteredWords(entered.packs, entered.pack.size, entered.pack, oldItem) : savedAmountWords(movement.quantity, movement.baseUnit, oldItem)}. The old entry stays in the list, but only the new one is used.`}
+      description={`You are fixing: ${MOVEMENT_LABELS[movement.type]}, ${movementLabel}, ${entered ? enteredWords(entered.packs, entered.pack.size, entered.pack, oldItem) : entryAmountWords(movement.quantity, movement.baseUnit, oldItem)}. The old entry stays in the list, but only the new one is used.`}
       busy={busy}
       returnFocusRef={returnFocusRef}
       onClose={leave}

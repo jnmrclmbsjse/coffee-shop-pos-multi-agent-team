@@ -1,6 +1,5 @@
 import {
   MovementType,
-  type InventoryItem,
   type StockMovementHistoryEntry,
   type StockMovementListItem,
 } from '@coffee-shop/shared';
@@ -8,26 +7,28 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { MOVEMENT_LABELS } from './MovementCorrectionDialog';
 import {
-  itemLabel,
+  entryAmountWords,
   recordedTime,
-  savedAmountWords,
   type MeasuredItem,
 } from './delivery-words';
+import { labelIn, type NamedItem } from './item-search';
+
+type EntryItem = NamedItem & MeasuredItem;
 
 /** Two items can share a name and differ only in size. */
 export function entryItemLabel(
   entry: StockMovementListItem,
-  items: InventoryItem[],
+  items: EntryItem[],
 ): string {
   const item = items.find(({ id }) => id === entry.inventoryItemId);
-  return item ? itemLabel(item) : entry.itemName;
+  return item ? labelIn(items, item) : entry.itemName;
 }
 
 export function entryAmount(
   entry: StockMovementListItem,
   items: (MeasuredItem & { id: string })[],
 ): string {
-  return savedAmountWords(
+  return entryAmountWords(
     entry.quantity,
     entry.baseUnit,
     items.find(({ id }) => id === entry.inventoryItemId),
@@ -44,11 +45,14 @@ export function MovementEntryList({
   label,
   entries,
   items,
+  busy = false,
   onFix,
 }: {
   label: string;
   entries: StockMovementHistoryEntry[];
-  items: InventoryItem[];
+  items: EntryItem[];
+  /** While a new entry is saved. */
+  busy?: boolean;
   onFix: (entry: StockMovementListItem) => void;
 }) {
   return (
@@ -82,6 +86,7 @@ export function MovementEntryList({
             {entry.canCorrect && (
               <Button
                 aria-label={`Fix ${MOVEMENT_LABELS[entry.type]}: ${name}, ${amount}, ${recordedTime(entry)}`}
+                busy={busy}
                 onClick={() => onFix(entry)}
               >
                 Fix
