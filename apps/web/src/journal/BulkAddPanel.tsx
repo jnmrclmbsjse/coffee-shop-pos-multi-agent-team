@@ -391,7 +391,7 @@ export function BulkAddPanel({
       title="Bulk add deposits"
       help={`Closed business days on or after ${formatDate(startDate)} with no recorded deposit in ${ledgerName}. Saving is all or nothing.`}
       actions={
-        <Button disabled={loading || saving} onClick={onRefresh}>
+        <Button busy={loading} disabled={saving} onClick={onRefresh}>
           Refresh list
         </Button>
       }

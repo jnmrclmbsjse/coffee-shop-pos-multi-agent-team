@@ -131,6 +131,8 @@ export function JournalPage() {
   const [deleteError, setDeleteError] = useState('');
   /** The newest refresh. An older one that ends later changes nothing. */
   const refreshRef = useRef(0);
+  /** A save is not on this page yet. A newer refresh takes this over. */
+  const refreshOwedRef = useRef(false);
   const listRef = useRef({ asked: 0, shown: 0 });
   const workspaceHeadingRef = useRef<HTMLHeadingElement>(null);
   const selectedLedgerIdRef = useRef('');
@@ -244,10 +246,8 @@ export function JournalPage() {
     setMissingDaysRequest((request) => request + 1);
   }
 
-  /** Runs after a save, so a failure here never says the save failed. */
-  async function refreshSelectedLedger(
-    onFailure = () => setRefreshFailed(true),
-  ) {
+  /** A failure here never says that a save failed. */
+  async function refreshSelectedLedger(onFailure?: () => void) {
     const id = selectedLedgerId;
     const refresh = ++refreshRef.current;
     try {
@@ -256,6 +256,7 @@ export function JournalPage() {
         refreshLedgerList(),
       ]);
       if (refresh !== refreshRef.current) return;
+      refreshOwedRef.current = false;
       setRefreshFailed(false);
       // Another ledger may have been chosen while this was on its way.
       if (selectedLedgerIdRef.current === id) setDetail(nextDetail);
@@ -264,7 +265,8 @@ export function JournalPage() {
     } catch {
       if (refresh !== refreshRef.current) return;
       setMissingDaysLoading(false);
-      onFailure();
+      if (refreshOwedRef.current) setRefreshFailed(true);
+      onFailure?.();
     }
     // The button that opened the window can be on a row that is now gone.
     requestAnimationFrame(() => {
@@ -282,6 +284,7 @@ export function JournalPage() {
 
   function reportSaved(message: string) {
     setNotice(message);
+    refreshOwedRef.current = true;
     void refreshSelectedLedger();
   }
 
@@ -492,7 +495,7 @@ export function JournalPage() {
                     {ownMissing?.error && (
                       <MissingDaysFailure
                         message={ownMissing.error}
-                        onRetry={refreshMissingDays}
+                        onRetry={refreshList}
                       />
                     )}
                     <Panel

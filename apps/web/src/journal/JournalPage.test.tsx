@@ -957,6 +957,87 @@ describe('JournalPage', () => {
     expect(refresh).toBeEnabled();
   });
 
+  it('BulkAdd_RefreshPressedAfterASaveThenOffline_StillSaysSaved', async () => {
+    renderPage({
+      missingDays: [positiveSuggestionDay, noSuggestionDay],
+      address: '/journal?tab=bulk',
+    });
+    const user = userEvent.setup();
+    const refresh = await screen.findByRole('button', { name: 'Refresh list' });
+    await screen.findByLabelText('Deposit amount for 3 Oct 2026');
+    api.saveBulk.mockResolvedValue([]);
+    api.getLedger.mockReturnValueOnce(new Promise(() => undefined));
+    await user.click(
+      screen.getByRole('button', { name: 'Save selected deposits' }),
+    );
+    await screen.findByText('1 deposit was recorded.');
+    api.getLedger.mockRejectedValueOnce(new Error('offline'));
+    await user.click(refresh);
+
+    expect(
+      await screen.findByText('Saved, but this page could not be refreshed'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Missing days could not be loaded'),
+    ).toBeInTheDocument();
+
+    // Nothing is owed any more once one refresh has worked.
+    await user.click(refresh);
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    await waitFor(() => expect(refresh).not.toHaveAttribute('aria-busy'));
+    api.getLedger.mockRejectedValueOnce(new Error('offline'));
+    await user.click(refresh);
+    await screen.findByText('Missing days could not be loaded');
+    expect(screen.queryByText(/^Saved, but/)).toBeNull();
+  });
+
+  it('BulkAdd_WhileTheListIsRefreshed_KeepsFocusAndIgnoresAnotherPress', async () => {
+    renderPage({
+      missingDays: [positiveSuggestionDay],
+      address: '/journal?tab=bulk',
+    });
+    const user = userEvent.setup();
+    const refresh = await screen.findByRole('button', { name: 'Refresh list' });
+    await screen.findByLabelText(/^Deposit amount for/);
+    let answer!: (value: JournalLedgerDetail) => void;
+    api.getLedger.mockReturnValue(
+      new Promise((resolve) => (answer = resolve)),
+    );
+    api.getLedger.mockClear();
+    await user.click(refresh);
+    expect(refresh).toHaveAttribute('aria-busy', 'true');
+    // A browser takes focus away from a disabled button.
+    expect(refresh).toBeEnabled();
+    await user.click(refresh);
+    expect(api.getLedger).toHaveBeenCalledTimes(1);
+
+    await act(async () => answer(detail));
+    await waitFor(() => expect(refresh).not.toHaveAttribute('aria-busy'));
+    expect(refresh).toHaveFocus();
+  });
+
+  it('Activity_WhenTryAgainIsPressed_ReadsTheLedgerToo', async () => {
+    api.listLedgers.mockResolvedValue([rent]);
+    api.getLedger.mockResolvedValue({
+      ...detail,
+      deposits: [
+        { ...zeroDeposit, businessDate: positiveSuggestionDay.businessDate },
+      ],
+    });
+    api.listMissingDays.mockRejectedValue(new Error('offline'));
+    renderJournal();
+    const user = userEvent.setup();
+    await screen.findByText('Missing days could not be loaded');
+    api.getLedger.mockResolvedValue({ ...detail, deposits: [] });
+    api.listMissingDays.mockResolvedValue([positiveSuggestionDay]);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(
+      await screen.findByText('₱800.00 suggested, not saved'),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('3 Oct 2026')).toHaveLength(1);
+  });
+
   it('BulkAdd_LeftDuringASave_AsksFirst', async () => {
     const confirm = vi.fn().mockReturnValue(false);
     vi.stubGlobal('confirm', confirm);
