@@ -210,6 +210,39 @@ The owner raised this on 27 Dec 2026. The owner said "do everything" on 27 Dec 2
 - **Must be true:** text contrast is 4.5:1 or more on every screen in both modes. The mode is set before the page shows, so there is no white flash. Payslip pictures stay white, because they are sent to staff.
 - **Tests:** the contrast and tint tests run in both modes on every screen. A unit test covers the remembered choice.
 
+### The owner can close the side menu
+
+The owner asked for this on 28 Dec 2026: "make the sidebar of admin app toggleable". Authoring mode: default. Size: 3 points, a first estimate that no reviewer has checked. It waits for the owner pages and the dark mode, because both change this menu.
+
+- **Why:** the menu takes 228px. On an iPad held upright (820px) that is more than a quarter of the screen.
+- **What:** one button at the top of the menu closes it to a narrow strip of icons, and opens it again. Every page stays one tap away. The contract is in [UI-SPEC](UI-SPEC.md), "Closing the side menu".
+- **Non-goals:** the POS Menu, the menu at the top on a phone (760px and below), a menu that closes by itself, and an order of links that the owner can change.
+- **Technology:** No new technology. Uses the existing coffee-shop-pos stack.
+- **Rollback:** revert the pull request. The remembered choice is then ignored.
+
+Must be true:
+
+- [ ] M1. One tap closes the menu and one tap opens it, on every owner page. Nothing typed on the page is lost, and the page does not load again.
+- [ ] M2. The device remembers the choice after a reload and a new sign-in. With no choice, a damaged choice or blocked storage, the menu is open.
+- [ ] M3. A reload with a closed menu never shows the open menu first.
+- [ ] M4. Closed, every link, Sign out and Appearance keep their full names for a screen reader, and a mouse or the keyboard shows the name. Every target is 44px or more.
+- [ ] M5. The page uses the free space: no sideways scroll at 1440, 1180 and 820, with the menu open and closed.
+- [ ] M6. At 760px and below nothing changes, and there is no such button.
+
+| Case | Level | Asserts |
+| --- | --- | --- |
+| `MenuButton_WhenPressed_KeepsTheTypedAmount` | unit | A typed value and the address stay, the page is not built again, and focus stays on the button. |
+| `MenuButton_InBothStates_SaysWhatItDoes` | unit | One button, "Close menu" with `aria-expanded` true, "Open menu" with false. |
+| `MenuChoice_AfterAReload_IsRemembered` | unit | Closed stays closed on the first render, and open stays open. |
+| `MenuChoice_WithBadOrBlockedStorage_IsOpen` | unit, data-driven | Unknown text, empty, and storage that throws on read or write. The button still works. |
+| `ClosedMenu_ForAScreenReader_KeepsEveryName` | unit | The same links, groups and buttons by role and name as when open. |
+| `ClosedMenu_OnEveryOwnerPage_LeavesNoSidewaysScroll` | browser: 1440, 1180, 820, both states | Page width, 44px targets, the current page is marked and in view, and the content is wider than with the menu open. |
+| `ClosedMenu_AfterAReload_NeverShowsTheOpenOne` | browser | The menu is narrow at the first paint. |
+| `ClosedMenu_WithKeyboardFocus_ShowsTheName` | browser | The name shows beside the icon, is not cut off, and Escape hides it. |
+| `PhoneMenu_WithAClosedChoice_StaysTheSame` | browser: 390 | All names show at the bottom of the icons as today, and there is no menu button. |
+
+Existing tests that run a second time with the menu closed: the owner parts of `ui-consistency`, `brand-logo` and `logout`. No existing assertion changes.
+
 ### Every button and colour reads correctly
 
 - [ ] Commit this plan and the audit to the repository first, and create the stories under issue 173.

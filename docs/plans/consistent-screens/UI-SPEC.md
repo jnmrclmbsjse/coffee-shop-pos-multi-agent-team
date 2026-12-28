@@ -43,6 +43,23 @@ Short records (one screen or less) open in a window. Long ones (product, invento
 
 Link names do not change. Every link has its own icon.
 
+### Closing the side menu
+
+Above 760px only. The phone keeps its menu as it is.
+
+| Part | Rule |
+| --- | --- |
+| Button | At the top of the menu, beside the logo when open and under it when closed. An icon button of 44px. Its name is "Close menu" or "Open menu", with `aria-expanded`. |
+| Open | 228px, as today. This is the state on a new device. |
+| Closed | A strip of 68px: the logo without its name, one icon for each link, a thin line between the groups, then Sign out and Appearance as icons. |
+| Names when closed | The accessible names stay. A mouse or the keyboard shows the name beside the icon at once. It lies over the page, moves nothing, stays while the pointer is on it, and Escape hides it. A tap opens the page and shows no name first. |
+| Icons | Every link has its own icon. Two links never share one, because the icon is all that shows. |
+| Current page | Same green surface and bar at the left edge, in both states and in light and dark mode. |
+| Short screen | The links scroll inside the menu. The button, Sign out and Appearance stay in sight. |
+| Change of state | At once, with no movement. Focus stays on the button. The page keeps its place, its typed values and its open window. |
+| Memory | On this device only, for every owner account that uses it. `localStorage`, `ucm.admin-menu.v1`, "open" or "closed". Another open tab follows at its next load. |
+| Width of the page | The page follows the room it has, not the width of the browser: tables fold and unfold their columns, and the Dashboard widgets take the free space. |
+
 ### Admin behaviour
 
 | Part | Rule |
