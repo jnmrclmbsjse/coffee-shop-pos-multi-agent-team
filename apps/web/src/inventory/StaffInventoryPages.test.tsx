@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseItem } from '../test/choose-item';
 import { MemoryRouter } from 'react-router-dom';
 import { SignedInAs } from '../auth/session-test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -62,6 +63,9 @@ const nonCriticalItem = {
   lastStorageQuarters: null,
   lastStorageDate: null,
 };
+
+const todayEntries = () =>
+  within(screen.getByRole('list', { name: "Today's entries" }));
 
 const openDay = {
   isOpen: true,
@@ -1674,6 +1678,8 @@ describe('staff inventory screens', () => {
       recordedByNameSnapshot: null,
       reason: null,
       recordedAt: '2026-07-30T09:00:00.000Z',
+      correctsStockMovementId: null,
+      correctedByStockMovementId: null,
     };
 
     /** Answers each POST in turn; a null reply never arrives. */
@@ -2185,10 +2191,7 @@ describe('staff inventory screens', () => {
       const record = async () =>
         user.click(screen.getByRole('button', { name: 'Record movement' }));
       const fill = async () => {
-        await user.selectOptions(
-          await screen.findByLabelText(/^Item/),
-          quantityItem.id,
-        );
+        await chooseItem(user, await screen.findByRole('combobox', { name: 'Item' }), 'Cup');
         await user.type(screen.getByLabelText(/^Total amount/), '2');
       };
       await fill();
@@ -2214,10 +2217,7 @@ describe('staff inventory screens', () => {
       ]);
       const user = userEvent.setup();
       renderPage(<StockMovementsPage />);
-      await user.selectOptions(
-        await screen.findByLabelText(/^Item/),
-        quantityItem.id,
-      );
+      await chooseItem(user, await screen.findByRole('combobox', { name: 'Item' }), 'Cup');
       const quantity = screen.getByLabelText(/^Total amount/);
       await user.type(quantity, '2');
       await user.click(screen.getByRole('button', { name: 'Record movement' }));
@@ -2230,7 +2230,7 @@ describe('staff inventory screens', () => {
       ).toBeInTheDocument();
       expect(quantity).toHaveValue(20);
       expect(
-        within(screen.getByRole('table')).getByText('Cup · 16 oz'),
+        todayEntries().getByText('Cup · 16 oz'),
       ).toBeInTheDocument();
 
       await user.click(screen.getByRole('button', { name: 'Record movement' }));
@@ -2241,10 +2241,7 @@ describe('staff inventory screens', () => {
     async function recordChangedDelivery() {
       const user = userEvent.setup();
       renderPage(<StockMovementsPage />);
-      await user.selectOptions(
-        await screen.findByLabelText(/^Item/),
-        quantityItem.id,
-      );
+      await chooseItem(user, await screen.findByRole('combobox', { name: 'Item' }), 'Cup');
       const quantity = screen.getByLabelText(/^Total amount/);
       await user.type(quantity, '2');
       await user.click(screen.getByRole('button', { name: 'Record movement' }));
@@ -2305,10 +2302,7 @@ describe('staff inventory screens', () => {
       installReplies('/inventory/movements', [response(504)]);
       const user = userEvent.setup();
       renderPage(<StockMovementsPage />);
-      await user.selectOptions(
-        await screen.findByLabelText(/^Item/),
-        quantityItem.id,
-      );
+      await chooseItem(user, await screen.findByRole('combobox', { name: 'Item' }), 'Cup');
       const quantity = screen.getByLabelText(/^Total amount/);
       await user.type(quantity, '2');
       await user.click(screen.getByRole('button', { name: 'Record movement' }));
@@ -2364,7 +2358,7 @@ describe('staff inventory screens', () => {
       });
       const user = userEvent.setup();
       renderPage(<StockMovementsPage />);
-      await user.selectOptions(await screen.findByLabelText(/^Item/), quantityItem.id);
+      await chooseItem(user, await screen.findByRole('combobox', { name: 'Item' }), 'Cup');
       await user.type(screen.getByLabelText(/^Total amount/), '200');
       await user.click(screen.getByRole('button', { name: 'Record movement' }));
       return { user, posts };
@@ -2390,7 +2384,7 @@ describe('staff inventory screens', () => {
       expect(screen.getByText('Not saved.')).toBeInTheDocument();
       expect(posts).toHaveLength(1);
       expect(screen.getByLabelText(/^Total amount/)).toHaveValue(200);
-      expect(within(screen.getByRole('table')).getByText('Bruno')).toBeInTheDocument();
+      expect(todayEntries().getByText(/^Recorded by Bruno, /)).toBeInTheDocument();
     });
 
     it('saves another delivery after a second yes, with the same save id', async () => {
@@ -2487,7 +2481,7 @@ describe('staff inventory screens', () => {
       });
       const user = userEvent.setup();
       renderPage(<StockMovementsPage />);
-      await user.selectOptions(await screen.findByLabelText(/^Item/), quantityItem.id);
+      await chooseItem(user, await screen.findByRole('combobox', { name: 'Item' }), 'Cup');
       const record = () =>
         user.click(screen.getByRole('button', { name: 'Record movement' }));
       const doNotSave = async () =>
@@ -2602,16 +2596,16 @@ describe('staff inventory screens', () => {
       late();
       await new Promise((resolve) => setTimeout(resolve, 50));
 
-      const table = within(screen.getByRole('table'));
-      expect(table.getByText('77')).toBeInTheDocument();
-      expect(table.getByText('200')).toBeInTheDocument();
+      expect(todayEntries().getAllByRole('listitem')).toHaveLength(2);
+      expect(todayEntries().getByText('77 pieces')).toBeInTheDocument();
+      expect(todayEntries().getByText('200 pieces')).toBeInTheDocument();
     });
 
     it('names the unit of the chosen item', async () => {
       const { user } = await openForm([], () => response(500, {}));
 
       expect(screen.getByLabelText(/^Total amount \(pieces\)/)).toBe(amount());
-      await user.selectOptions(screen.getByLabelText(/^Item/), '');
+      await user.click(screen.getByRole('button', { name: 'Clear item' }));
       expect(screen.getByLabelText(/^Total amount( \*)?$/)).toBe(amount());
     });
 
@@ -2706,12 +2700,12 @@ describe('staff inventory screens', () => {
       return posts;
     }
 
-    async function openCorrection(item = 'Cup · 16 oz') {
+    async function openCorrection(item = 'Cup · 16 oz, 500 pieces') {
       const user = userEvent.setup();
       renderPage(<StockMovementsPage />, activeStaff[0]!.id);
       await user.click(
         await screen.findByRole('button', {
-          name: `Fix Delivery: ${item}, 500`,
+          name: (name) => name.startsWith(`Fix Delivery: ${item}, `),
         }),
       );
       const dialog = within(screen.getByRole('dialog'));
@@ -2750,13 +2744,16 @@ describe('staff inventory screens', () => {
           },
         },
       ]);
-      const [newest, original] = screen.getAllByRole('row').slice(1);
-      expect(within(newest!).getByText(/Was: Delivery, Cup · 16 oz, 500/)).toBeVisible();
-      expect(within(newest!).getByRole('button')).toBeEnabled();
-      expect(
-        within(original!).getByText('Old entry, not used'),
-      ).toBeVisible();
-      expect(within(original!).queryByRole('button')).not.toBeInTheDocument();
+      const newest = todayEntries().getAllByRole('listitem')[0]!;
+      expect(within(newest).getByText('50 pieces')).toBeVisible();
+      const [old] = within(
+        within(newest).getByRole('list', { name: 'Entries it replaced' }),
+      ).getAllByRole('listitem');
+      expect(old).toHaveTextContent(
+        /^Old entry, not used ?Delivery, Cup · 16 oz, 500 pieces/,
+      );
+      expect(within(newest).getAllByRole('button')).toHaveLength(1);
+      expect(within(newest).getByRole('button')).toBeEnabled();
       expect(
         screen.getByRole('heading', { name: "Today's entries" }),
       ).toHaveFocus();
@@ -2906,7 +2903,7 @@ describe('staff inventory screens', () => {
       ]);
       const { user, dialog } = await openCorrection();
       await user.click(dialog.getByRole('button', { name: 'Cancel' }));
-      await user.selectOptions(screen.getByLabelText(/^Item/), quantityItem.id);
+      await chooseItem(user, screen.getByRole('combobox', { name: 'Item' }), 'Cup');
       await user.type(screen.getByLabelText(/^Total amount/), '7');
       const record = screen.getByRole('button', { name: 'Record movement' });
       await user.click(record);
@@ -2920,7 +2917,8 @@ describe('staff inventory screens', () => {
       await user.click(record);
 
       await screen.findByText(/^Movement recorded/);
-      expect(screen.getAllByRole('row').slice(1)).toHaveLength(3);
+      // Two entries, and the one that the correction replaced.
+      expect(todayEntries().getAllByRole('listitem')).toHaveLength(3);
       expect(screen.queryByText(/^Correction saved/)).not.toBeInTheDocument();
     });
 
@@ -2932,7 +2930,7 @@ describe('staff inventory screens', () => {
           ? response(200, sheet('close', [levelItem]))
           : original(url, init),
       );
-      const { dialog } = await openCorrection('Cup');
+      const { dialog } = await openCorrection('Cup, 500');
 
       expect(dialog.getByLabelText(/^Item/)).toHaveDisplayValue('Cup');
     });
@@ -3347,15 +3345,15 @@ describe('staff inventory screens', () => {
     expect(delivery).toBeChecked();
     await user.click(wastage);
     expect(wastage).toBeChecked();
-    await user.selectOptions(screen.getByLabelText(/^Item/), quantityItem.id);
+    await chooseItem(user, screen.getByRole('combobox', { name: 'Item' }), 'Cup');
     await user.type(screen.getByLabelText(/^Total amount/), '2');
     await user.click(screen.getByRole('button', { name: 'Record movement' }));
 
     expect(await screen.findByRole('status')).toHaveTextContent('Movement recorded.');
     expect(delivery).toBeChecked();
-    expect(screen.getByLabelText(/^Item/)).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Item' })).toHaveValue('');
     expect(
-      within(screen.getByRole('table')).getByText('Cup · 16 oz'),
+      todayEntries().getByText('Cup · 16 oz'),
     ).toBeInTheDocument();
   });
 

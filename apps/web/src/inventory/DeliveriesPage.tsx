@@ -11,6 +11,7 @@ import { listInventoryItems, listStockMovements } from './api';
 import { DeliveryForm } from './DeliveryForm';
 import { DeliveryHistory } from './DeliveryHistory';
 import { itemLabel, toChains } from './delivery-words';
+import { labelIn } from './item-search';
 import {
   MovementCorrectionDialog,
   type CorrectionOutcome,
@@ -201,9 +202,10 @@ export function DeliveriesPage() {
             </p>
           </div>
         ) : (
-          <>
+          <div className="delivery-parts">
             <DeliveryForm
               items={items.filter(({ active }) => active)}
+              itemLabel={(item) => labelIn(items, item)}
               businessDate={current.businessDay.businessDate}
               onSaved={(movement) => {
                 setDayClosed(false);
@@ -225,20 +227,22 @@ export function DeliveriesPage() {
                 setDayClosed(true);
               }}
             />
-            <h3>Entries of this day</h3>
-            {entries.length === 0 ? (
-              <p className="delivery-quiet">
-                Nothing is recorded for this day yet.
-              </p>
-            ) : (
-              <MovementEntryList
-                label="Entries of the open day"
-                entries={entries}
-                items={items}
-                onFix={startFix}
-              />
-            )}
-          </>
+            <div className="delivery-today">
+              <h3>Entries of this day</h3>
+              {entries.length === 0 ? (
+                <p className="delivery-quiet">
+                  Nothing is recorded for this day yet.
+                </p>
+              ) : (
+                <MovementEntryList
+                  label="Entries of the open day"
+                  entries={entries}
+                  items={items}
+                  onFix={startFix}
+                />
+              )}
+            </div>
+          </div>
         )}
       </section>
 
@@ -255,7 +259,7 @@ export function DeliveriesPage() {
           movement={fixing}
           items={(items ?? []).filter(({ active }) => active)}
           movementLabel={entryItemLabel(fixing, items ?? [])}
-          itemLabel={itemLabel}
+          itemLabel={(item) => labelIn(items ?? [], item)}
           measuredItem={(itemId) => items?.find(({ id }) => id === itemId)}
           returnFocusRef={returnFocusRef}
           onCancel={() => setFixing(null)}

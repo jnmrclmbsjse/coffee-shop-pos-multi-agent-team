@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react';
 import type { CountSheetItem } from '@coffee-shop/shared';
+import { Field } from '../ui/Field';
 import {
   amountWords,
   enteredWords,
@@ -7,7 +9,6 @@ import {
   unitWord,
 } from './delivery-words';
 import { packWord } from './stock-words';
-import './movement-amount.css';
 
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
@@ -22,6 +23,7 @@ export function MovementAmountFields({
   disabled,
   onByPack,
   onChange,
+  children,
 }: {
   item: CountSheetItem | undefined;
   byPack: boolean;
@@ -29,6 +31,8 @@ export function MovementAmountFields({
   disabled: boolean;
   onByPack: (byPack: boolean) => void;
   onChange: (value: string) => void;
+  /** The other choice, beside this one when there is room. */
+  children: ReactNode;
 }) {
   const pack = packOf(item);
   const packs = packWord(pack?.packName, 2).toLowerCase();
@@ -72,35 +76,40 @@ export function MovementAmountFields({
 
   return (
     <>
-      <fieldset className="movement-enter-by">
-        <legend>Enter by</legend>
-        {choice(true, packsChoice)}
-        {!isSameThing && choice(false, singleChoice)}
-      </fieldset>
-      <div className="staff-inventory-field movement-amount">
-        <label htmlFor="movement-quantity">
-          {label}
-          <span className="staff-inventory-required" aria-hidden="true">
-            {' '}*
-          </span>
-        </label>
-        <input
-          id="movement-quantity"
-          type="number"
-          inputMode="numeric"
-          min="0"
-          step="1"
-          required
-          placeholder={isByPack ? undefined : 'Whole units'}
-          value={value}
-          disabled={disabled}
-          aria-describedby="movement-quantity-total"
-          onChange={(event) => onChange(event.target.value)}
-        />
-        <p id="movement-quantity-total" aria-live="polite">
-          {total}
-        </p>
+      <div className="delivery-choices is-wide">
+        {children}
+        <fieldset className="delivery-choice">
+          <legend>Enter by</legend>
+          <div>
+            {choice(true, packsChoice)}
+            {!isSameThing && choice(false, singleChoice)}
+          </div>
+        </fieldset>
       </div>
+      <Field id="movement-quantity" label={label} required className="is-wide">
+        {(control) => (
+          <input
+            {...control}
+            type="number"
+            inputMode="numeric"
+            min="0"
+            step="1"
+            required
+            placeholder={isByPack ? undefined : 'Whole units'}
+            value={value}
+            disabled={disabled}
+            aria-describedby="movement-quantity-total"
+            onChange={(event) => onChange(event.target.value)}
+          />
+        )}
+      </Field>
+      <p
+        id="movement-quantity-total"
+        className="delivery-total is-wide"
+        aria-live="polite"
+      >
+        {total}
+      </p>
     </>
   );
 }

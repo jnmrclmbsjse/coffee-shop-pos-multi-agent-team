@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MovementType,
   type InventoryItem,
@@ -13,9 +13,11 @@ import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
 import { shopDate } from '../reporting/format';
 import { formatDate } from '../ui/format';
+import { SearchSelect } from '../ui/SearchSelect';
 import { useAddress } from '../ui/useAddress';
 import { getStockMovementHistory } from './api';
-import { itemLabel, monthRange } from './delivery-words';
+import { monthRange } from './delivery-words';
+import { itemOptions, NO_ITEM } from './item-search';
 import { MOVEMENT_LABELS } from './MovementCorrectionDialog';
 import { MovementEntryList } from './MovementEntryList';
 
@@ -92,6 +94,19 @@ export function DeliveryHistory({
   const updating = loaded !== null && loaded.queryKey !== queryKey;
   const [failed, setFailed] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const options = useMemo(
+    () =>
+      itemOptions(items ?? []).map((option, index) =>
+        items![index]!.active
+          ? option
+          : {
+              ...option,
+              label: `${option.label} (not in use)`,
+              name: `${option.name} (not in use)`,
+            },
+      ),
+    [items],
+  );
 
   useEffect(() => {
     if (daysAreReversed) return;
@@ -152,25 +167,21 @@ export function DeliveryHistory({
             />
           )}
         </Field>
-        <Field label="Item">
+        <Field label="Item" className="is-wide">
           {(control) => (
-            <select
-              {...control}
+            <SearchSelect
+              control={control}
+              options={options}
+              value={query.inventoryItemId ?? ''}
+              placeholder="All items"
+              clearLabel="Show all items"
+              noMatch={NO_ITEM}
               disabled={items === null}
-              value={items === null ? '' : (query.inventoryItemId ?? '')}
-              onChange={(event) => change({ item: event.target.value })}
-            >
-              <option value="">All items</option>
-              {items?.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {itemLabel(item)}
-                  {item.active ? '' : ' (not in use)'}
-                </option>
-              ))}
-            </select>
+              onChange={(item) => change({ item })}
+            />
           )}
         </Field>
-        <Field label="Type">
+        <Field label="Type" className="is-wide">
           {(control) => (
             <select
               {...control}

@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseItem } from '../test/choose-item';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -160,8 +161,10 @@ describe.each([
     screen.getByRole('button', {
       name: isOwner ? /^Save (delivery|wastage)$/ : 'Record movement',
     });
+  const itemField = () =>
+    within(saveButton().closest('form')!).getByRole('combobox', { name: 'Item' });
   async function fill(user: User, packs: string) {
-    await user.selectOptions(screen.getByLabelText(/^Item \*/), 'milk');
+    await chooseItem(user, itemField(), 'Milk');
     await user.click(
       screen.getByRole('radio', { name: isOwner ? 'Packs' : 'Cases' }),
     );
@@ -217,22 +220,22 @@ describe.each([
         name: isOwner ? 'Total amount' : 'Single units',
       }),
     );
-    await user.selectOptions(screen.getByLabelText(/^Item \*/), 'milk');
+    await chooseItem(user, itemField(), 'Milk');
     expect(packs()).toBeChecked();
     if (isOwner) {
       expect(screen.getByLabelText(/^In one pack \(cartons\)/)).toHaveValue(12);
     } else {
-      await user.selectOptions(screen.getByLabelText(/^Item \*/), 'straws');
+      await chooseItem(user, itemField(), 'Straws');
       expect(packs()).toBeDisabled();
       expect(screen.getByRole('radio', { name: 'Pieces' })).toBeChecked();
 
       // A pack that is one bottle: the same choice twice would not help.
-      await user.selectOptions(screen.getByLabelText(/^Item \*/), 'syrup');
+      await chooseItem(user, itemField(), 'Syrup');
       const enterBy = within(screen.getByRole('group', { name: 'Enter by' }));
       expect(enterBy.getAllByRole('radio')).toHaveLength(1);
       expect(enterBy.getByRole('radio', { name: 'Bottles' })).toBeChecked();
 
-      await user.selectOptions(screen.getByLabelText(/^Item \*/), 'oat');
+      await chooseItem(user, itemField(), 'Oat milk');
       expect(enterBy.getAllByRole('radio')).toHaveLength(2);
       expect(enterBy.getByRole('radio', { name: 'Packs of 12' })).toBeChecked();
       await user.type(screen.getByLabelText(/^How many packs/), '2');
@@ -248,7 +251,7 @@ describe.each([
 
   it('says to enter 1 or more', async () => {
     const user = await open();
-    await user.selectOptions(screen.getByLabelText(/^Item \*/), 'milk');
+    await chooseItem(user, itemField(), 'Milk');
     await user.click(saveButton());
     expect(screen.getByText('Enter 1 or more.')).toBeInTheDocument();
 
@@ -276,7 +279,7 @@ describe.each([
 
   it('saves wastage by the single one without a pack unit', async () => {
     const user = await open();
-    await user.selectOptions(screen.getByLabelText(/^Item \*/), 'milk');
+    await chooseItem(user, itemField(), 'Milk');
     await user.click(screen.getByRole('radio', { name: 'Wastage' }));
     await user.click(
       screen.getByRole('radio', {

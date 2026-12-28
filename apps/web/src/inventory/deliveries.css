@@ -1,12 +1,13 @@
-/* Deliveries and wastage, for the owner. The entries are a list and not a
-   table, so a phone needs no sideways scroll. */
+/* Deliveries and wastage, for staff and the owner. The entries are a list and
+   not a table, so a phone needs no sideways scroll. The parts follow the room
+   of the page and not the screen, because the owner has a menu beside it. */
 
-.catalog-page.deliveries-page h2 {
+.deliveries-page.deliveries-page h2 {
   margin-bottom: var(--space-3);
   font-size: 20px;
 }
 
-.catalog-page.deliveries-page h3 {
+.deliveries-page.deliveries-page h3 {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -32,7 +33,22 @@
 }
 
 .delivery-section {
-  max-width: 960px;
+  container-type: inline-size;
+}
+
+.delivery-parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+  align-items: start;
+  gap: var(--space-6);
+}
+
+.delivery-parts > * {
+  min-width: 0;
+}
+
+.deliveries-page.deliveries-page .delivery-parts :is(h2, h3) {
+  margin-top: 0;
 }
 
 .delivery-section + .delivery-section {
@@ -60,11 +76,19 @@
 
 /* Form */
 
-.delivery-form {
+.delivery-form,
+.delivery-today {
   padding: var(--space-5);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
+}
+
+.delivery-form .staff-permanence-warning {
+  margin-bottom: var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  font-size: 13px;
+  font-weight: 400;
 }
 
 .delivery-message {
@@ -98,6 +122,22 @@
 
 .delivery-form-fields > .is-wide {
   grid-column: 1 / -1;
+}
+
+.delivery-choices,
+.delivery-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: var(--space-4);
+}
+
+.delivery-pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+
+.delivery-choice label:has(:disabled) {
+  color: var(--muted);
+  background: var(--surface-subtle);
 }
 
 .delivery-choice {
@@ -155,10 +195,6 @@
 }
 
 .delivery-form-end {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
   margin-top: var(--space-4);
 }
 
@@ -166,10 +202,12 @@
   min-width: 0;
   margin: 0;
   font-size: 16px;
+  font-variant-numeric: tabular-nums;
 }
 
-.delivery-form-end .ui-button {
-  flex: none;
+/* It stays in the page, so that a screen reader hears the first amount. */
+.delivery-total:empty {
+  position: absolute;
 }
 
 /* Entries */
@@ -181,6 +219,21 @@
   border-radius: var(--radius-md);
   background: var(--surface);
   list-style: none;
+}
+
+/* Inside a card already. */
+.delivery-today .delivery-entries {
+  border: 0;
+  border-radius: 0;
+}
+
+.delivery-today .delivery-entry {
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.delivery-today .delivery-entry:last-child {
+  padding-bottom: 0;
 }
 
 .delivery-entry {
@@ -250,7 +303,7 @@
 
 .delivery-filters {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: 1fr 1fr 1.6fr 1fr;
   align-items: start;
   gap: var(--space-3);
   margin-bottom: var(--space-4);
@@ -271,28 +324,29 @@
   margin-top: var(--space-4);
 }
 
+@container (max-width: 760px) {
+  .delivery-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .delivery-filters > .is-wide {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 760px) {
   /* The menu covers the end of the screen. */
   .delivery-message {
     scroll-margin-bottom: 96px;
   }
 
-  .delivery-form {
+  .delivery-form,
+  .delivery-today {
     padding: var(--space-4);
   }
 
-  .delivery-form-fields > .delivery-choice {
-    grid-column: 1 / -1;
-  }
-
-  .delivery-form-end {
-    align-items: stretch;
-    flex-direction: column;
-    gap: var(--space-3);
-  }
-
-  .delivery-filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .delivery-form-end .ui-button {
+    width: 100%;
   }
 
   .delivery-entry {

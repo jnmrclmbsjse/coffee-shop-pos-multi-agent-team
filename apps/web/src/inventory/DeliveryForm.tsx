@@ -9,17 +9,18 @@ import {
 import { Notice } from '../catalog/components';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
+import { SearchSelect, type UnfinishedText } from '../ui/SearchSelect';
 import { InventoryApiError, createStockMovement } from './api';
 import {
   LONGEST_REASON,
   enteredWords,
-  itemLabel,
   packOf,
   packWords,
   parseAmount,
   savedAmountWords,
   unitWord,
 } from './delivery-words';
+import { itemOptions, NO_ITEM, NOT_AN_ITEM } from './item-search';
 import { MOVEMENT_LABELS } from './MovementCorrectionDialog';
 import { NotSavedMessage, RepeatDeliveryDialog } from './RepeatDeliveryDialog';
 import {
@@ -59,17 +60,19 @@ const EMPTY_DRAFT = {
   reason: '',
 };
 
-function Choice<Value extends string>({
+export function Choice<Value extends string>({
   legend,
   name,
   options,
   value,
+  disabled = false,
   onChange,
 }: {
   legend: string;
   name: string;
   options: Record<Value, string>;
   value: Value;
+  disabled?: boolean;
   onChange: (value: Value) => void;
 }) {
   return (
@@ -83,6 +86,7 @@ function Choice<Value extends string>({
               name={name}
               value={key}
               checked={value === key}
+              disabled={disabled}
               onChange={() => onChange(key)}
             />
             {label}
@@ -95,12 +99,14 @@ function Choice<Value extends string>({
 
 export function DeliveryForm({
   items,
+  itemLabel,
   businessDate,
   onSaved,
   onReload,
   onDayClosed,
 }: {
   items: InventoryItem[];
+  itemLabel: (item: InventoryItem) => string;
   /** The open day on the page. */
   businessDate: string | null;
   onSaved: (movement: StockMovementListItem) => void;
@@ -112,13 +118,15 @@ export function DeliveryForm({
   const [enterBy, setEnterBy] = useState<EnterBy>('packs');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [message, setMessage] = useState<Message | null>(null);
+  /** What was typed for the item is not a choice yet. */
+  const [itemText, setItemText] = useState<UnfinishedText>(null);
   const [saving, setSaving] = useState(false);
   const [repeats, setRepeats] = useState<StockMovementListItem[] | null>(null);
   // Set while an earlier try may have been saved without an answer.
   const unconfirmed = useRef(false);
   const saveId = useSaveId();
   const typedFor = useTypedForDay(businessDate);
-  const itemRef = useRef<HTMLSelectElement>(null);
+  const itemRef = useRef<HTMLInputElement>(null);
   const messageRef = useRef<HTMLDivElement>(null);
 
   // On a phone it can be under the menu or off the screen.
@@ -126,6 +134,7 @@ export function DeliveryForm({
     messageRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [message, repeats]);
 
+  const options = itemOptions(items, itemLabel);
   const item = items.find(({ id }) => id === draft.itemId);
   // Only the size of a pack tells what the packs are in.
   const pack = enterBy === 'packs' ? packOf(item) : null;
@@ -175,7 +184,8 @@ export function DeliveryForm({
 
   function findErrors(): FieldErrors {
     const found: FieldErrors = {};
-    if (!item) found.item = 'Choose an item.';
+    if (itemText) found.item = NOT_AN_ITEM;
+    else if (!item) found.item = 'Choose an item.';
     if (enterBy === 'packs') {
       if (packs === null) found.packs = NOT_AN_AMOUNT;
       if (packSize === null) found.packSize = NOT_AN_AMOUNT;
@@ -196,6 +206,7 @@ export function DeliveryForm({
     setErrors(found);
     setMessage(null);
     if (Object.keys(found).length === 0) void save([]);
+    else if (found.item) itemRef.current?.focus();
   }
 
   async function save(seenDeliveryIds: string[]) {
@@ -308,40 +319,49 @@ export function DeliveryForm({
     <form className="delivery-form" noValidate onSubmit={submit}>
       <fieldset className="delivery-form-fields">
         <legend className="sr-only">New entry</legend>
-        <Field label="Item" required error={errors.item} className="is-wide">
+        <Field
+          label="Item"
+          required
+          error={errors.item ?? (itemText === 'left' && NOT_AN_ITEM)}
+          className="is-wide"
+        >
           {(control) => (
-            <select
-              {...control}
-              ref={itemRef}
+            <SearchSelect
+              control={control}
+              inputRef={itemRef}
+              options={options}
               value={draft.itemId}
-              onChange={(event) => changeItem(event.target.value)}
-            >
-              <option value="">Choose an item</option>
-              {items.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {itemLabel(option)}
-                </option>
-              ))}
-            </select>
+              placeholder="Choose an item"
+              clearLabel="Clear item"
+              noMatch={NO_ITEM}
+              readOnly={saving}
+              onChange={changeItem}
+              onUnfinished={(text) => {
+                setItemText(text);
+                if (text === 'typing') change({});
+              }}
+            />
           )}
         </Field>
-        <Choice
-          legend="Type"
-          name="delivery-type"
-          options={MOVEMENT_LABELS}
-          value={draft.type}
-          onChange={(type) => change({ type })}
-        />
-        <Choice
-          legend="Enter by"
-          name="delivery-enter-by"
-          options={ENTER_BY_LABELS}
-          value={enterBy}
-          onChange={(value) => {
-            if (!saving) setEnterBy(value);
-            change({});
-          }}
-        />
+        <div className="delivery-choices is-wide">
+          <Choice
+            legend="Type"
+            name="delivery-type"
+            options={MOVEMENT_LABELS}
+            value={draft.type}
+            onChange={(type) => change({ type })}
+          />
+          <Choice
+            legend="Enter by"
+            name="delivery-enter-by"
+            options={ENTER_BY_LABELS}
+            value={enterBy}
+            onChange={(value) => {
+              if (!saving) setEnterBy(value);
+              change({});
+            }}
+          />
+        </div>
         {draft.type === MovementType.DELIVERY && (
           <p className="delivery-rule is-wide">
             Check that staff did not count these boxes in today&apos;s opening
@@ -405,6 +425,13 @@ export function DeliveryForm({
             )}
           </Field>
         )}
+        <p className="delivery-total is-wide" aria-live="polite">
+          {entered && (
+            <>
+              This saves <strong>{entered}</strong>
+            </>
+          )}
+        </p>
         <Field
           label="Reason (optional)"
           className="is-wide"
@@ -422,13 +449,6 @@ export function DeliveryForm({
         </Field>
       </fieldset>
       <div className="delivery-form-end">
-        <p className="delivery-total" aria-live="polite">
-          {entered && (
-            <>
-              This saves <strong>{entered}</strong>
-            </>
-          )}
-        </p>
         <Button kind="primary" type="submit" busy={saving}>
           {saving ? 'Saving…' : `Save ${kind}`}
         </Button>
