@@ -81,6 +81,29 @@ describe('useAddress', () => {
     expect(page.waiting().at(-1)).toBe('?a=1&c=3');
   });
 
+  it('changes nothing once its page is gone', () => {
+    const router = lateRouter('/list');
+    const { result, unmount } = renderHook(() => useAddress(), {
+      wrapper: router.LateRouter,
+    });
+    const [, update] = result.current;
+    unmount();
+    act(() => update({ a: 1 }));
+    expect(router.waiting()).toEqual([]);
+  });
+
+  it('changes nothing while another page is on its way', () => {
+    const page = openLate('/list');
+    // A link was pressed: the browser has moved and the page is still drawn.
+    window.history.pushState(null, '', '/other');
+    page.change({ a: 1 });
+    expect(page.waiting()).toEqual([]);
+
+    window.history.replaceState(null, '', '/');
+    page.change({ a: 2 });
+    expect(page.waiting()).toEqual(['?a=2']);
+  });
+
   it('starts from an older address of its own after Back', async () => {
     const { result } = renderHook(
       () => ({ address: useAddress(), navigate: useNavigate() }),
