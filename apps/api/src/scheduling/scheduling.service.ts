@@ -21,14 +21,21 @@ export class SchedulingService {
   constructor(private readonly prisma: PrismaService) {}
   async getWeek(weekStart: string): Promise<ScheduleWeekView> {
     this.validateSunday(weekStart);
-    const activeStaff = await this.prisma.staffMember.findMany({
+    return this.readWeek(this.prisma, weekStart);
+  }
+
+  private async readWeek(
+    client: Prisma.TransactionClient,
+    weekStart: string,
+  ): Promise<ScheduleWeekView> {
+    const activeStaff = await client.staffMember.findMany({
       where: { isActive: true },
       select: { id: true, displayName: true },
       orderBy: { displayName: 'asc' },
     });
     let source: ScheduleWeekView['source'] = 'EMPTY';
     let copiedFromWeekStartDate: string | null = null;
-    let week = await this.prisma.scheduleWeek.findFirst({
+    let week = await client.scheduleWeek.findFirst({
       where: { locationId: null, weekStartDate: this.date(weekStart) },
       include: {
         shifts: {
@@ -41,7 +48,7 @@ export class SchedulingService {
     });
     if (week) source = 'SAVED';
     else {
-      week = await this.prisma.scheduleWeek.findFirst({
+      week = await client.scheduleWeek.findFirst({
         where: {
           locationId: null,
           weekStartDate: { lt: this.date(weekStart) },
@@ -62,10 +69,10 @@ export class SchedulingService {
       }
     }
     const editable = this.editable(weekStart);
-    // A read-only saved week is history and keeps everyone who worked it; a
-    // week that can still be saved, or one copied forward, drops staff who are
-    // no longer active, because saving it would refuse them (ADR 0020 §7).
-    const keepInactive = source === 'SAVED' && !editable;
+    // Today and the days before it keep everyone who worked them. After today,
+    // and in a week copied forward, staff who are no longer active are left out,
+    // because saving would refuse them (ADR 0020 §7).
+    const today = this.today();
     const days = Array.from({ length: 7 }, (_, index) => {
       const date = this.addDays(weekStart, index);
       const sourceStart = week ? this.iso(week.weekStartDate) : weekStart;
@@ -74,11 +81,13 @@ export class SchedulingService {
         .filter(
           (shift) =>
             this.iso(shift.shiftDate) === sourceDate &&
-            (keepInactive || shift.staffMember.isActive),
+            (shift.staffMember.isActive ||
+              (source === 'SAVED' && date <= today)),
         )
         .map((shift) => ({
           staffMemberId: shift.staffMemberId,
           displayName: shift.staffMember.displayName,
+          isActive: shift.staffMember.isActive,
           startMinute: shift.startMinute,
           endMinute: shift.endMinute,
         }))
@@ -109,14 +118,15 @@ export class SchedulingService {
       source,
       copiedFromWeekStartDate,
       editable,
+      version: source === 'SAVED' ? this.version(week) : null,
       days,
     };
   }
 
   /**
    * Who was on each date's schedule, for asking about past work. Unlike
-   * `getWeek`, a saved week keeps people who are no longer active, this week
-   * too. A repeated week drops them, because they may have left long before.
+   * `getWeek`, a saved week keeps people who are no longer active on every day.
+   * A repeated week drops them, because they may have left long before.
    */
   async getScheduledStaff(
     dates: readonly string[],
@@ -187,6 +197,7 @@ export class SchedulingService {
       select: { id: true, displayName: true, isActive: true },
     });
     const staffById = new Map(staff.map((person) => [person.id, person]));
+    const today = this.today();
     const seenDates = new Set<string>();
     for (const day of input.days) {
       if (!validDates.has(day.date))
@@ -203,11 +214,7 @@ export class SchedulingService {
       const seen = new Set<string>();
       for (const shift of day.shifts) {
         const person = staffById.get(shift.staffMemberId);
-        if (!person?.isActive)
-          throw new BadRequestException({
-            field: 'staffMemberId',
-            message: `${person?.displayName ?? 'Someone in this week'} is no longer active. Set their days to Off, then save again.`,
-          });
+        if (!person) throw this.noLongerActive('Someone in this week', true);
         if (seen.has(shift.staffMemberId))
           throw new ConflictException({
             reason: 'DUPLICATE_SHIFT',
@@ -231,11 +238,44 @@ export class SchedulingService {
         });
     }
     try {
-      await this.prisma.$transaction(async (tx) => {
+      return await this.prisma.$transaction(async (tx) => {
+        // Another save of this week waits here, so it compares with this one.
+        await tx.$queryRaw`
+          SELECT id FROM schedule_weeks
+          WHERE location_id IS NULL AND week_start_date = ${weekStart}::date
+          FOR UPDATE
+        `;
         let week = await tx.scheduleWeek.findFirst({
           where: { locationId: null, weekStartDate: this.date(weekStart) },
-          select: { id: true },
+          select: { id: true, updatedAt: true },
         });
+        const worked = week
+          ? await this.workedByInactive(tx, week.id, today)
+          : new Map<string, string>();
+        const kept = this.keptShifts(worked, input);
+        if (
+          input.version !== undefined &&
+          input.version !== this.version(week)
+        ) {
+          // The page also repeats a save when its answer got lost on the way.
+          if (week && (await this.holds(tx, week.id, input, kept)))
+            return this.readWeek(tx, weekStart);
+          throw this.weekChanged();
+        }
+        for (const { isActive, id, displayName } of staff) {
+          if (isActive) continue;
+          const refused = input.days.filter(
+            ({ date, shifts }) =>
+              date >= today &&
+              !worked.has(`${date} ${id}`) &&
+              shifts.some((shift) => shift.staffMemberId === id),
+          );
+          if (refused.length > 0)
+            throw this.noLongerActive(
+              displayName,
+              refused.some(({ date }) => date === today),
+            );
+        }
         if (!week)
           week = await tx.scheduleWeek.create({
             data: {
@@ -243,14 +283,16 @@ export class SchedulingService {
               locationId: null,
               updatedByUserId: userId,
             },
-            select: { id: true },
+            select: { id: true, updatedAt: true },
           });
         else
           await tx.scheduleWeek.update({
             where: { id: week.id },
             data: { updatedByUserId: userId },
           });
-        await tx.scheduleShift.deleteMany({ where: { weekId: week.id } });
+        await tx.scheduleShift.deleteMany({
+          where: { weekId: week.id, id: { notIn: kept } },
+        });
         await tx.scheduleDayNote.deleteMany({ where: { weekId: week.id } });
         const shifts = input.days.flatMap((day) =>
           day.shifts.map((shift) => ({
@@ -269,6 +311,8 @@ export class SchedulingService {
             eventNote: item.note,
           }));
         if (notes.length) await tx.scheduleDayNote.createMany({ data: notes });
+        // Read here, so that a later save cannot slip into this answer.
+        return this.readWeek(tx, weekStart);
       });
     } catch (error) {
       if (
@@ -277,6 +321,7 @@ export class SchedulingService {
       ) {
         // Shifts are checked for duplicates above, so a unique violation here is
         // another administrator saving the same week at the same moment.
+        if (input.version !== undefined) throw this.weekChanged();
         throw new ConflictException({
           reason: 'SCHEDULE_WEEK_CONFLICT',
           message:
@@ -285,7 +330,102 @@ export class SchedulingService {
       }
       throw error;
     }
-    return this.getWeek(weekStart);
+  }
+  private version(week: { updatedAt: Date } | null) {
+    return week?.updatedAt.toISOString() ?? null;
+  }
+  private weekChanged() {
+    return new ConflictException({
+      reason: 'SCHEDULE_WEEK_CHANGED',
+      message:
+        'This week was saved again after you opened it. Load the saved schedule, then make your changes again.',
+    });
+  }
+  private noLongerActive(displayName: string, includesToday: boolean) {
+    return new BadRequestException({
+      field: 'staffMemberId',
+      message: `${displayName} is no longer active. Set their days ${includesToday ? 'from today on' : 'after today'} to Off, then save again.`,
+    });
+  }
+  /** The shifts up to today of people who are inactive now, by date and person. */
+  private async workedByInactive(
+    tx: Prisma.TransactionClient,
+    weekId: string,
+    today: string,
+  ): Promise<Map<string, string>> {
+    const shifts = await tx.scheduleShift.findMany({
+      where: {
+        weekId,
+        shiftDate: { lte: this.date(today) },
+        staffMember: { isActive: false },
+      },
+      select: { id: true, shiftDate: true, staffMemberId: true },
+    });
+    return new Map(
+      shifts.map((shift) => [
+        `${this.iso(shift.shiftDate)} ${shift.staffMemberId}`,
+        shift.id,
+      ]),
+    );
+  }
+  /**
+   * A page that was opened earlier may not know these shifts. So one goes only
+   * when the page sends it again or says that it was taken out.
+   */
+  private keptShifts(
+    worked: Map<string, string>,
+    input: SaveScheduleWeekDto,
+  ): string[] {
+    const named = new Set(
+      [
+        ...input.days.flatMap(({ date, shifts }) =>
+          shifts.map(({ staffMemberId }) => ({ date, staffMemberId })),
+        ),
+        ...(input.removedShifts ?? []),
+      ].map(({ date, staffMemberId }) => `${date} ${staffMemberId}`),
+    );
+    return [...worked].flatMap(([key, id]) => (named.has(key) ? [] : [id]));
+  }
+  /** Whether the record already says what this save would write. */
+  private async holds(
+    tx: Prisma.TransactionClient,
+    weekId: string,
+    input: SaveScheduleWeekDto,
+    kept: string[],
+  ): Promise<boolean> {
+    const [shifts, notes] = [
+      await tx.scheduleShift.findMany({
+        where: { weekId, id: { notIn: kept } },
+      }),
+      await tx.scheduleDayNote.findMany({ where: { weekId } }),
+    ];
+    const stored = [
+      ...shifts.map((shift) =>
+        JSON.stringify([
+          this.iso(shift.shiftDate),
+          shift.staffMemberId,
+          shift.startMinute,
+          shift.endMinute,
+        ]),
+      ),
+      ...notes.map((note) =>
+        JSON.stringify([this.iso(note.noteDate), note.eventNote]),
+      ),
+    ];
+    const sent = input.days.flatMap((day) => [
+      ...day.shifts.map((shift) =>
+        JSON.stringify([
+          day.date,
+          shift.staffMemberId,
+          shift.startMinute,
+          shift.endMinute,
+        ]),
+      ),
+      ...(day.eventNote?.trim()
+        ? [JSON.stringify([day.date, day.eventNote.trim()])]
+        : []),
+    ]);
+    return stored.sort().join() === sent.sort().join();
   }
   private validateSunday(value: string) {
     try {

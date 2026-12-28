@@ -322,7 +322,7 @@ describe('CompensationService', () => {
         staffMemberId,
         workDate: {
           gte: new Date('2026-08-01T00:00:00.000Z'),
-          lt: new Date('2026-08-16T00:00:00.000Z'),
+          lte: new Date('2026-08-15T00:00:00.000Z'),
         },
       },
       orderBy: { workDate: 'asc' },
@@ -332,7 +332,7 @@ describe('CompensationService', () => {
         staffMemberId,
         effectiveDate: {
           gte: new Date('2026-08-01T00:00:00.000Z'),
-          lt: new Date('2026-08-16T00:00:00.000Z'),
+          lte: new Date('2026-08-15T00:00:00.000Z'),
         },
       },
       include: expect.any(Object),
