@@ -252,7 +252,7 @@ test('a slow save without a save ID is sent once, and the notice lets taps throu
 test('the notice covers no button beside the page title', async ({ page }) => {
   await signInAsAdmin(page);
   await page.goto('/schedule');
-  await page.route(`${API}/schedule/**`, (route) =>
+  await page.route(`${API}/scheduling/weeks/**`, (route) =>
     route.request().method() === 'GET' ? route.continue() : undefined,
   );
   await page.getByRole('button', { name: 'Save week' }).click();
