@@ -1548,7 +1548,9 @@ export function CloseBusinessDayPage() {
               <strong>Check the closing count of cups and lids.</strong>{' '}
               <span>
                 The count from the first closing is used again unless you correct
-                it. <Link to="/pos/closing">Check the closing count.</Link>
+                it. Correct it only if that count was wrong. Enter what was there
+                at that time, not what is left after later sales.{' '}
+                <Link to="/pos/closing">Check the closing count.</Link>
               </span>
             </aside>
           )}

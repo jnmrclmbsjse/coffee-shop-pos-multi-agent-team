@@ -509,7 +509,7 @@ describe('closing rules', () => {
         name: 'Closing count of a reopened day',
       });
       expect(note).toHaveTextContent(
-        'The count from the first closing is used again unless you correct it.',
+        'The count from the first closing is used again unless you correct it. Correct it only if that count was wrong. Enter what was there at that time, not what is left after later sales.',
       );
       expect(within(note).getByRole('link')).toHaveAttribute('href', '/pos/closing');
     });
