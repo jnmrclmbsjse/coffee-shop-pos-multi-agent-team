@@ -733,6 +733,25 @@ describe('closing rules', () => {
       );
     });
 
+    it('Reopened_CountedAgainAndTheCloseGotNoAnswer_AsksOnlyToCheck', async () => {
+      const countedAgain = summary({
+        reopeningId: 'first',
+        closingCountCutOffAt: COUNTED_AT,
+        countAgain: null,
+        isCountedAgain: true,
+      });
+      summaries = [countedAgain, lost, countedAgain];
+      closes = [lost];
+      open();
+      expect(await screen.findByText(/Close the day now/)).toBeInTheDocument();
+      await countAndClose();
+      const check = await screen.findByRole('button', { name: 'Check again' });
+      expect(screen.queryByText(/Close the day now/)).not.toBeInTheDocument();
+      await userEvent.click(check);
+      expect(await screen.findByText(/Close the day now/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
+    });
+
     it('Reopened_FirstClosingCountCameAfterIt_SaysNothing', async () => {
       summaries = [
         summary({

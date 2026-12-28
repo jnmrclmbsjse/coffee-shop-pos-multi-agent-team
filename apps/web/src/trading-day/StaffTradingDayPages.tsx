@@ -1719,9 +1719,12 @@ export function CloseBusinessDayPage() {
             </aside>
           )}
 
-          {summary.reopeningId && summary.hasClosingStockCount && (
-            <ReopenedDayCount summary={summary} />
-          )}
+          {/* First the answer to the close, or this note says to close it now. */}
+          {summary.reopeningId &&
+            summary.hasClosingStockCount &&
+            !(unconfirmed && figures !== 'current') && (
+              <ReopenedDayCount summary={summary} />
+            )}
 
           <div className="staff-close-layout">
             <PackagingSummary
