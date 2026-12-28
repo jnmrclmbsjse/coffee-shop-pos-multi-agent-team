@@ -1364,28 +1364,6 @@ textarea {
   }
 }
 
-@keyframes order-history-enter {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
-.order-history-table {
-  min-width: 1180px;
-}
-
-.order-history-table th {
-  position: sticky;
-  top: 0;
-}
-
-@media (hover: hover) {
-  .order-history-table tbody tr:hover {
-    background: color-mix(in oklab, var(--accent) 4%, var(--surface));
-  }
-}
-
 .order-number-link {
   min-height: var(--touch-min);
   display: inline-flex;

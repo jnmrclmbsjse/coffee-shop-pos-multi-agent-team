@@ -14,6 +14,7 @@ import {
   formatServiceType,
   parseOrderHistoryQuery,
 } from '../reporting/orderHistoryFormat';
+import { Button } from '../ui/Button';
 import { DataTable, EmptyState, type SortState } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import { FilterBar, ResultCount } from '../ui/FilterBar';
@@ -138,6 +139,9 @@ export function OrderHistoryPage() {
     );
   }
 
+  const filtered = Boolean(
+    query.search || query.status || query.paymentMethod || query.serviceType,
+  );
   const firstItem = orders
     ? (orders.page - 1) * orders.pageSize + 1
     : 0;
@@ -211,28 +215,6 @@ export function OrderHistoryPage() {
             </select>
           )}
         </Field>
-        <Field label="Rows per page">
-          {(control) => (
-            <select
-              {...control}
-              value={query.pageSize}
-              onChange={(event) => {
-                const pageSize = Number(event.target.value) as
-                  OrderHistoryListQuery['pageSize'];
-                updateQuery({
-                  pageSize:
-                    pageSize === DEFAULT_ORDER_HISTORY_QUERY.pageSize
-                      ? undefined
-                      : pageSize,
-                });
-              }}
-            >
-              {PAGE_SIZES.map((pageSize) => (
-                <option key={pageSize} value={pageSize}>{pageSize}</option>
-              ))}
-            </select>
-          )}
-        </Field>
       </FilterBar>
 
       {pageError && <Notice tone="danger" title={pageError} />}
@@ -252,15 +234,33 @@ export function OrderHistoryPage() {
               minWidth="1080px"
               rows={orders.items}
               rowKey={(order) => order.id}
+              detailsLabel={(order) =>
+                `order ${order.dayOrderNumber}, ${formatDate(order.businessDay)}`
+              }
               sort={{ key: query.sort!, direction: query.direction! }}
               onSort={sortBy}
               empty={
-                <EmptyState title="No sales orders">
-                  <p>
-                    Clear the current filters or search to see available
-                    orders.
-                  </p>
-                </EmptyState>
+                filtered ? (
+                  <EmptyState title="No orders match">
+                    <p>Try another name, status, payment or service.</p>
+                    <Button
+                      onClick={() =>
+                        updateQuery({
+                          search: undefined,
+                          status: undefined,
+                          paymentMethod: undefined,
+                          serviceType: undefined,
+                        })
+                      }
+                    >
+                      Clear filters
+                    </Button>
+                  </EmptyState>
+                ) : (
+                  <EmptyState title="No sales orders">
+                    <p>Orders show here once a sale is recorded.</p>
+                  </EmptyState>
+                )
               }
               columns={[
                 {
@@ -325,6 +325,7 @@ export function OrderHistoryPage() {
                   key: 'tip',
                   heading: 'Tip',
                   numeric: true,
+                  foldable: true,
                   cell: (order) =>
                     order.status === 'Parked' ? (
                       <Unavailable label="Tip not available" />
@@ -339,6 +340,7 @@ export function OrderHistoryPage() {
                   key: 'change',
                   heading: 'Change owed',
                   numeric: true,
+                  foldable: true,
                   cell: (order) => <ChangeOwed order={order} />,
                 },
                 {
@@ -356,12 +358,36 @@ export function OrderHistoryPage() {
             />
           </Panel>
           {orders.items.length > 0 && (
-            <Pagination
-              label="Order history pages"
-              page={orders.page}
-              totalPages={orders.totalPages}
-              onPage={setPage}
-            />
+            <div className="order-history-paging">
+              <Field label="Rows per page">
+                {(control) => (
+                  <select
+                    {...control}
+                    value={query.pageSize}
+                    onChange={(event) => {
+                      const pageSize = Number(event.target.value) as
+                        OrderHistoryListQuery['pageSize'];
+                      updateQuery({
+                        pageSize:
+                          pageSize === DEFAULT_ORDER_HISTORY_QUERY.pageSize
+                            ? undefined
+                            : pageSize,
+                      });
+                    }}
+                  >
+                    {PAGE_SIZES.map((pageSize) => (
+                      <option key={pageSize} value={pageSize}>{pageSize}</option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+              <Pagination
+                label="Order history pages"
+                page={orders.page}
+                totalPages={orders.totalPages}
+                onPage={setPage}
+              />
+            </div>
           )}
         </section>
       )}

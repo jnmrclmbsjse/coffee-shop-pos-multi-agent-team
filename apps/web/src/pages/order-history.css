@@ -1,3 +1,27 @@
+/* Rows per page, then the page buttons */
+
+.order-history-paging {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+}
+
+.order-history-paging > .ui-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.order-history-paging > .ui-field > label {
+  margin: 0;
+}
+
+.order-history-paging > .ui-field > .ui-control {
+  width: auto;
+}
+
 .order-number-link {
   min-width: var(--touch-min);
   min-height: var(--touch-min);
@@ -16,6 +40,11 @@
 .order-change {
   display: grid;
   justify-items: end;
+}
+
+/* In Details the amount lines up with its name. */
+.ui-facts .order-change {
+  justify-items: start;
 }
 
 .ui-table .order-change small.is-outstanding {

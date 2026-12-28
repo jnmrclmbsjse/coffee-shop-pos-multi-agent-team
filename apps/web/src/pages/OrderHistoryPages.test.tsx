@@ -17,6 +17,7 @@ import {
   cents,
   type OrderHistoryDetail,
 } from '@coffee-shop/shared';
+import { formatMoney } from '../ui/format';
 import { OrderHistoryPage } from './OrderHistoryPage';
 import { OrderHistoryDetailPage } from './OrderHistoryDetailPage';
 
@@ -281,6 +282,50 @@ describe('Order History pages', () => {
         expect.objectContaining({ credentials: 'include' }),
       ),
     );
+  });
+
+  it('OrderHistory_WhenTooNarrow_ShowsTipAndChangeOwedInDetails', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(560);
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(1080);
+    fetchMock.mockResolvedValue(jsonResponse(orderList));
+    renderList();
+
+    await screen.findByRole('table');
+    const headings = screen
+      .getAllByRole('columnheader')
+      .map((heading) => heading.textContent);
+    expect(headings).not.toContain('Tip');
+    expect(headings).not.toContain('Change owed');
+    const order = orderList.items.find((item) => item.status === 'Completed')!;
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: new RegExp(`^Details for order ${order.dayOrderNumber},`),
+      }),
+    );
+    expect(screen.getByText('Tip').nextSibling).toHaveTextContent(
+      formatMoney(order.tipCents),
+    );
+    expect(screen.getByText('Change owed').nextSibling).toHaveTextContent(
+      formatMoney(order.changeOwedCents),
+    );
+  });
+
+  it('OrderHistory_WhenNothingMatches_ClearsTheFilters', async () => {
+    fetchMock.mockImplementation(async (input) =>
+      jsonResponse(
+        String(input).includes('status=')
+          ? { items: [], page: 1, pageSize: 10, totalItems: 0, totalPages: 0 }
+          : orderList,
+      ),
+    );
+    renderList('/order-history?status=Void&search=Ana');
+    expect(
+      await screen.findByRole('heading', { name: 'No orders match' }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByRole('table')).toBeInTheDocument();
+    expect(screen.getByLabelText('Customer')).toHaveValue('');
+    expect(screen.getByLabelText('Status')).toHaveValue('');
   });
 
   it('shows the exact empty state and preserves controls after an API error', async () => {
