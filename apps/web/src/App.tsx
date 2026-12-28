@@ -440,22 +440,92 @@ function SignInPage() {
 
 const adminMenu = deviceChoice('ucm.admin-menu.v1', ['open', 'closed']);
 
-/** Whether links lie out of sight above or below, for the shadows. */
-function useLinksOutOfSight(listRef: RefObject<HTMLElement | null>) {
+/** As high as `.admin-menu-more` in styles.css. */
+const ARROW_ROW = 20;
+
+/** Where the list rests with each link at its top, under the arrow. */
+function restingPlaces(list: HTMLElement): number[] {
+  const zero = list.getBoundingClientRect().top - list.scrollTop;
+  return Array.from(list.querySelectorAll('a'), (link, index) =>
+    index === 0 ? 0 : link.getBoundingClientRect().top - zero - ARROW_ROW,
+  );
+}
+
+/** Shows a link whole, with a whole link at the top of the list. */
+function bringIntoView(list: HTMLElement, link: Element) {
+  const places = restingPlaces(list);
+  const own = places[Array.from(list.querySelectorAll('a')).indexOf(
+    link as HTMLAnchorElement,
+  )];
+  if (own === undefined) return;
+  const lowest =
+    link.getBoundingClientRect().bottom -
+    list.getBoundingClientRect().bottom +
+    list.scrollTop +
+    ARROW_ROW;
+  const wanted = Math.min(own, Math.max(list.scrollTop, lowest));
+  list.scrollTop = places.find((place) => place >= wanted - 1) ?? own;
+}
+
+/**
+ * The list of the owner menu beside the page: whether it has more links above
+ * or below. It marks each part that is not whole between the arrows with
+ * `data-cut`, which hides it, so nothing jumps when an arrow comes or goes.
+ */
+function useMenuList(
+  listRef: RefObject<HTMLElement | null>,
+  isPhone: boolean,
+) {
   const [outOfSight, setOutOfSight] = useState({ above: false, below: false });
 
   const measure = useCallback(() => {
     const list = listRef.current;
     if (!list) return;
-    const above = list.scrollTop > 1;
+    const links = Array.from(list.querySelectorAll('a'));
+    const edge = list.getBoundingClientRect();
+
+    // Room after the last link, so that the end also has a whole link on top.
+    const end =
+      (links.at(-1)?.getBoundingClientRect().bottom ?? 0) -
+      edge.bottom +
+      list.scrollTop;
+    const scrolls = !isPhone && end > 1;
+    const lastPlace = scrolls
+      ? restingPlaces(list).find((place) => place >= end)
+      : undefined;
+    list.style.paddingBottom =
+      lastPlace === undefined ? '' : `${lastPlace - end}px`;
+
+    const above = scrolls && list.scrollTop > 1;
     const below =
-      list.scrollTop + list.clientHeight < list.scrollHeight - 1;
+      scrolls && list.scrollTop + list.clientHeight < list.scrollHeight - 1;
+    const top = edge.top + (above ? ARROW_ROW : 0) - 1;
+    const bottom = edge.bottom - (below ? ARROW_ROW : 0) + 1;
+    const isWhole = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      return !scrolls || (box.top >= top && box.bottom <= bottom);
+    };
+    let hasLinkBefore = false;
+    for (const group of list.children) {
+      let hasLink = false;
+      for (const link of group.querySelectorAll('a')) {
+        const isShown = isWhole(link);
+        link.toggleAttribute('data-cut', !isShown);
+        hasLink ||= isShown;
+      }
+      const label = group.querySelector('.admin-nav-label');
+      label?.toggleAttribute('data-cut', !hasLink || !isWhole(label));
+      // Its line stands between two groups that both show a link.
+      group.toggleAttribute('data-cut', !hasLink || !hasLinkBefore);
+      hasLinkBefore = hasLink;
+    }
+
     setOutOfSight((current) =>
       current.above === above && current.below === below
         ? current
         : { above, below },
     );
-  }, [listRef]);
+  }, [listRef, isPhone]);
 
   useLayoutEffect(measure);
 
@@ -469,6 +539,14 @@ function useLinksOutOfSight(listRef: RefObject<HTMLElement | null>) {
   return { ...outOfSight, measure };
 }
 
+function MoreLinks({ side }: { side: 'above' | 'below' }) {
+  return (
+    <span className={`admin-menu-more is-${side}`} aria-hidden="true">
+      <Icon name="chevron" />
+    </span>
+  );
+}
+
 function AdminLayout() {
   const auth = useAuth();
   const location = useLocation();
@@ -477,7 +555,7 @@ function AdminLayout() {
   const [menu, setMenu] = useState(adminMenu.read);
   const isPhone = useMediaQuery('(max-width: 760px)');
   const isClosed = menu === 'closed' && !isPhone;
-  const { above, below, measure } = useLinksOutOfSight(navigationRef);
+  const { above, below, measure } = useMenuList(navigationRef, isPhone);
 
   function toggleMenu(event: MouseEvent<HTMLButtonElement>) {
     // Safari does not focus a tapped button.
@@ -488,10 +566,13 @@ function AdminLayout() {
   }
 
   useEffect(() => {
-    navigationRef.current
-      ?.querySelector<HTMLAnchorElement>('a.active')
-      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [location.pathname, menu]);
+    const list = navigationRef.current;
+    const current = list?.querySelector('a.active');
+    if (!list || !current) return;
+    if (isPhone)
+      current.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    else bringIntoView(list, current);
+  }, [location.pathname, menu, isPhone]);
 
   const appearance = <AppearanceButton key="appearance" />;
   const signOut = (
@@ -519,44 +600,45 @@ function AdminLayout() {
           </Button>
         )}
         <Brand logoSize="sidebar" />
-        <nav
-          ref={navigationRef}
-          className={
-            [
-              !isPhone && above && 'has-more-above',
-              !isPhone && below && 'has-more-below',
-            ]
-              .filter(Boolean)
-              .join(' ') || undefined
-          }
-          aria-label="Administrator navigation"
-          onScroll={measure}
-        >
-          {ADMIN_NAV_GROUPS.map((group, index) => {
-            const labelId = `admin-nav-${index}`;
+        <div className="admin-menu-list">
+          <nav
+            ref={navigationRef}
+            aria-label="Administrator navigation"
+            onScroll={measure}
+            onFocus={(event) => {
+              // Not for a tap: the link would move away from the finger.
+              if (!isPhone && event.target.matches(':focus-visible'))
+                bringIntoView(event.currentTarget, event.target);
+            }}
+          >
+            {ADMIN_NAV_GROUPS.map((group, index) => {
+              const labelId = `admin-nav-${index}`;
 
-            return (
-              <div
-                className="admin-nav-group"
-                role="group"
-                aria-labelledby={labelId}
-                key={group.label}
-              >
-                <span className="admin-nav-label" id={labelId}>
-                  {group.label}
-                </span>
-                <div className="admin-nav-group-links">
-                  {group.destinations.map((destination) => (
-                    <NavLink to={destination.to} key={destination.to}>
-                      <Icon name={destination.icon} />
-                      {destination.label}
-                    </NavLink>
-                  ))}
+              return (
+                <div
+                  className="admin-nav-group"
+                  role="group"
+                  aria-labelledby={labelId}
+                  key={group.label}
+                >
+                  <span className="admin-nav-label" id={labelId}>
+                    {group.label}
+                  </span>
+                  <div className="admin-nav-group-links">
+                    {group.destinations.map((destination) => (
+                      <NavLink to={destination.to} key={destination.to}>
+                        <Icon name={destination.icon} />
+                        {destination.label}
+                      </NavLink>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </nav>
+              );
+            })}
+          </nav>
+          {above && <MoreLinks side="above" />}
+          {below && <MoreLinks side="below" />}
+        </div>
         <div className="admin-sidebar-user">
           <p className="admin-identity" id={identityId}>
             Signed in as {auth.user?.username}

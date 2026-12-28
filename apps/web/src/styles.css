@@ -541,6 +541,14 @@ textarea {
   padding: 0 var(--space-2);
 }
 
+.admin-menu-list {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .admin-sidebar nav {
   display: grid;
   align-content: start;
@@ -548,6 +556,8 @@ textarea {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior-block: contain;
+  /* It comes to rest with a whole link at the top. */
+  scroll-snap-type: y proximity;
 }
 
 .admin-nav-group,
@@ -566,8 +576,14 @@ textarea {
   font-size: 14px;
   text-decoration: none;
   font-weight: 600;
-  /* Clear of the 14px band when the list scrolls to this link. */
-  scroll-margin-block: var(--space-4);
+  /* Clear of the arrow when the list scrolls to this link. */
+  scroll-margin-block: 20px;
+  scroll-snap-align: start;
+}
+
+/* Its group name comes into view with it. */
+.admin-nav-group:first-child a:first-child {
+  scroll-margin-top: 80px;
 }
 
 @media (hover: hover) {
@@ -596,35 +612,39 @@ textarea {
   stroke-width: 1.8;
 }
 
-/* More links lie out of sight. The band stays at the edge of the list. It mixes
-   the text colour, so it is dark on light and light on dark. */
-.admin-sidebar nav.has-more-above::before,
-.admin-sidebar nav.has-more-below::after {
-  position: sticky;
-  z-index: 1;
-  height: 14px;
-  content: '';
+/* The list has more links on this side. App.tsx hides every link that reaches
+   into this row, so the arrow never lies over one. */
+.admin-menu-more {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 20px;
+  display: grid;
+  place-items: end center;
+  color: var(--muted);
   pointer-events: none;
 }
 
-.admin-sidebar nav.has-more-above::before {
-  top: 0;
-  margin-bottom: -14px;
-  background: linear-gradient(
-    to bottom,
-    color-mix(in oklab, var(--fg) 52%, transparent),
-    transparent
-  );
+.admin-menu-more svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  transform: rotate(90deg);
 }
 
-.admin-sidebar nav.has-more-below::after {
-  bottom: 0;
-  margin-top: -14px;
-  background: linear-gradient(
-    to top,
-    color-mix(in oklab, var(--fg) 52%, transparent),
-    transparent
-  );
+.admin-menu-more.is-above {
+  top: 0;
+  bottom: auto;
+  place-items: start center;
+}
+
+.admin-menu-more.is-above svg {
+  transform: rotate(-90deg);
 }
 
 .admin-nav-label {
@@ -634,13 +654,20 @@ textarea {
   font-weight: 650;
 }
 
+/* Not whole in the list. Not visibility: the keyboard must still reach it. */
+.admin-sidebar nav a[data-cut],
+.admin-nav-label[data-cut] {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .admin-sidebar-user {
   flex: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   /* Sign out acts at once, so nothing else sits close to it. */
   gap: var(--space-2) var(--space-4);
-  /* The list ends at the line, and so does its band. */
+  /* The list ends at the line. */
   margin-top: calc(var(--space-2) * -1);
   padding: var(--space-2) var(--space-2) 0;
   border-top: 1px solid var(--border);
@@ -808,7 +835,7 @@ textarea {
   display: none;
 }
 
-/* The band shows that the list scrolls. A scroll bar would cut the names. */
+/* The arrows show that the list scrolls. A scroll bar would cut the names. */
 .admin-sidebar.is-closed nav {
   grid-template-columns: minmax(0, 1fr);
   scrollbar-width: none;
@@ -827,6 +854,10 @@ textarea {
   margin-top: var(--space-1);
   padding-top: var(--space-1);
   border-top: 1px solid var(--border-strong);
+}
+
+.admin-sidebar.is-closed .admin-nav-group + .admin-nav-group[data-cut] {
+  border-top-color: transparent;
 }
 
 .admin-sidebar.is-closed nav a {
@@ -1067,6 +1098,10 @@ textarea {
     display: none;
   }
 
+  .admin-menu-list {
+    display: contents;
+  }
+
   .admin-sidebar nav {
     min-width: 0;
     height: 100%;
@@ -1076,6 +1111,7 @@ textarea {
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-inline: contain;
+    scroll-snap-type: none;
     scrollbar-width: none;
   }
 
@@ -1120,6 +1156,10 @@ textarea {
     font-size: 11px;
     white-space: nowrap;
     scroll-margin-block: 0;
+  }
+
+  .admin-nav-group:first-child a:first-child {
+    scroll-margin-top: 0;
   }
 
   .admin-sidebar nav a.active {

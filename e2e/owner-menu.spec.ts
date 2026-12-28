@@ -51,6 +51,10 @@ const signOut = (page: Page) =>
 const appearance = (page: Page) =>
   ownerMenu(page).getByRole('button', { name: 'Appearance' });
 
+/** There only when the list has more links on that side. */
+const arrow = (page: Page, side: 'above' | 'below') =>
+  ownerMenu(page).locator(`.admin-menu-more.is-${side} svg`);
+
 /** Fully on the screen, with nothing over it. */
 async function expectInSight(target: Locator, name: string): Promise<void> {
   await expect
@@ -75,66 +79,44 @@ async function expectInSight(target: Locator, name: string): Promise<void> {
     .toBe(true);
 }
 
-/**
- * How far the cue at the end of the list stands out, as drawn: the last line of
- * pixels with the cue against the same line without it.
- */
-async function cueContrast(page: Page, edge: 'top' | 'bottom'): Promise<number> {
-  const box = (await ownerMenu(page).locator('nav').boundingBox())!;
-  const clip = {
-    x: box.x + box.width - 6,
-    y: edge === 'top' ? Math.ceil(box.y) : Math.floor(box.y + box.height) - 1,
-    width: 4,
-    height: 1,
-  };
-  await page.mouse.move(600, 20);
-  const shown = await page.screenshot({ clip });
-  const hide = await page.addStyleTag({
-    content: '.admin-sidebar nav::before, .admin-sidebar nav::after { visibility: hidden !important; }',
+/** Links and group names that show only in part, or under an arrow. */
+async function partlyShown(page: Page): Promise<string[]> {
+  return ownerMenu(page).evaluate(async (menu) => {
+    for (let frame = 0; frame < 3; frame += 1)
+      await new Promise(requestAnimationFrame);
+    const list = menu.querySelector('nav')!.getBoundingClientRect();
+    const arrows = [...menu.querySelectorAll('.admin-menu-more')].map((row) =>
+      row.getBoundingClientRect(),
+    );
+    return [...menu.querySelectorAll('nav a, .admin-nav-label')]
+      .filter((part) => {
+        const box = part.getBoundingClientRect();
+        if (!box.height || getComputedStyle(part).opacity === '0') return false;
+        if (box.bottom <= list.top || box.top >= list.bottom) return false;
+        return (
+          box.top < list.top - 1 ||
+          box.bottom > list.bottom + 1 ||
+          arrows.some(
+            (row) => box.bottom > row.top + 1 && box.top < row.bottom - 1,
+          )
+        );
+      })
+      .map((part) => part.textContent!);
   });
-  const hidden = await page.screenshot({ clip });
-  await hide.evaluate((element) => (element as HTMLElement).remove());
-
-  return page.evaluate(
-    async (pictures) => {
-      const [one, two] = await Promise.all(
-        pictures.map(async (data) => {
-          const image = new Image();
-          image.src = `data:image/png;base64,${data}`;
-          await image.decode();
-          const context = document.createElement('canvas').getContext('2d')!;
-          context.drawImage(image, 0, 0);
-          const [r, g, b] = Array.from(
-            context.getImageData(1, 0, 1, 1).data.slice(0, 3),
-            (channel) => {
-              const value = channel / 255;
-              return value <= 0.04045
-                ? value / 12.92
-                : ((value + 0.055) / 1.055) ** 2.4;
-            },
-          );
-          return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-        }),
-      );
-      return (Math.max(one!, two!) + 0.05) / (Math.min(one!, two!) + 0.05);
-    },
-    [shown.toString('base64'), hidden.toString('base64')],
-  );
 }
 
-/** How much of a link lies under the bands at the edges of the list. */
-async function coveredByTheBand(link: Locator): Promise<number> {
-  return link.evaluate((element) => {
-    const list = element.closest('nav')!;
-    const edge = list.getBoundingClientRect();
-    const box = element.getBoundingClientRect();
-    const band = (side: '::before' | '::after') =>
-      Number.parseFloat(getComputedStyle(list, side).height) || 0;
-    return Math.max(
-      0,
-      edge.top + band('::before') - box.top,
-      box.bottom - (edge.bottom - band('::after')),
-    );
+/** The empty space above the first link or group name that shows. */
+async function holeAtTheTop(page: Page): Promise<number> {
+  return ownerMenu(page).evaluate((menu) => {
+    const list = menu.querySelector('nav')!.getBoundingClientRect();
+    const arrow = menu.querySelector('.admin-menu-more.is-above');
+    const top = arrow?.getBoundingClientRect().bottom ?? list.top;
+    const first = [...menu.querySelectorAll('nav a, .admin-nav-label')].find(
+      (part) =>
+        part.getBoundingClientRect().height > 0 &&
+        getComputedStyle(part).opacity === '1',
+    )!;
+    return first.getBoundingClientRect().top - top;
   });
 }
 
@@ -429,11 +411,6 @@ for (const state of MENU_STATES) {
     await page.goto('/dashboard');
     await expectMenu(page, state);
     const list = ownerMenu(page).locator('nav');
-    const shadow = (edge: 'before' | 'after') =>
-      list.evaluate(
-        (element, edge) => getComputedStyle(element, `::${edge}`).height,
-        edge,
-      );
     const expectButtons = async () => {
       await expectInSight(menuButton(page), 'the menu button');
       await expectInSight(signOut(page), 'Sign out');
@@ -441,15 +418,10 @@ for (const state of MENU_STATES) {
     };
 
     await expectButtons();
-    await expect.poll(() => shadow('after')).toBe('14px');
-    expect(await shadow('before')).toBe('auto');
-
     await list.hover();
     await page.mouse.wheel(0, 2000);
     await expectInSight(links(page).last(), 'the last link');
     await expectButtons();
-    await expect.poll(() => shadow('after')).toBe('auto');
-    expect(await shadow('before')).toBe('14px');
   });
 }
 
@@ -463,16 +435,138 @@ for (const theme of THEMES) {
       await page.goto('/dashboard');
       await showTheme(page, theme);
       await expectMenu(page, state);
-      expect(await cueContrast(page, 'bottom')).toBeGreaterThanOrEqual(3);
-
       const list = ownerMenu(page).locator('nav');
+      const place = await list.boundingBox();
+      const address = page.url();
+
+      await expect(arrow(page, 'below')).toBeVisible();
+      await expect(arrow(page, 'above')).toHaveCount(0);
+      const expectArrow = async (side: 'above' | 'below') => {
+        // An svg has no border, so its edge colour is the colour of its lines.
+        expect(await contrast(arrow(page, side), 'edge')).toBeGreaterThanOrEqual(3);
+        const box = (await arrow(page, side).boundingBox())!;
+        const edges = (await list.boundingBox())!;
+        expect(
+          Math.abs(box.x + box.width / 2 - (edges.x + edges.width / 2)),
+        ).toBeLessThanOrEqual(1);
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        expect(page.url()).toBe(address);
+      };
+      await expectArrow('below');
+
+      await list.evaluate((element) => element.scrollTo(0, 60));
+      await expect(arrow(page, 'above')).toBeVisible();
+      await expect(arrow(page, 'below')).toBeVisible();
+      expect(await list.boundingBox()).toEqual(place);
+
       await list.evaluate((element) => element.scrollTo(0, 999));
-      await expect
-        .poll(() => cueContrast(page, 'top'))
-        .toBeGreaterThanOrEqual(3);
-      expect(await cueContrast(page, 'bottom')).toBe(1);
+      await expect(arrow(page, 'below')).toHaveCount(0);
+      await expectArrow('above');
+      expect(await list.boundingBox()).toEqual(place);
+      await expect(
+        ownerMenu(page).locator('.admin-menu-more:not([aria-hidden="true"])'),
+      ).toHaveCount(0);
     });
   }
+}
+
+for (const state of MENU_STATES) {
+  test(`MenuList_AtEveryScrollPlace_ShowsNoPartOfALink, ${state}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1180, height: 600 });
+    await rememberMenu(page, state);
+    await page.goto('/dashboard');
+    await expectMenu(page, state);
+    const list = ownerMenu(page).locator('nav');
+    // Stop between two resting places too, as a finger does.
+    await list.evaluate((element) => {
+      element.style.scrollSnapType = 'none';
+    });
+    const firstLink = async () => (await links(page).first().boundingBox())!.y;
+    const start = await firstLink();
+    const end = await list.evaluate(
+      (element) => element.scrollHeight - element.clientHeight,
+    );
+    expect(end).toBeGreaterThan(100);
+    for (let place = 0; place < end + 7; place += 7) {
+      await list.evaluate((element, top) => element.scrollTo(0, top), place);
+      expect(await partlyShown(page), `scrolled ${place}`).toEqual([]);
+      // The links move with the scroll only, also when an arrow comes or goes.
+      expect(
+        Math.abs(start - (await firstLink()) - Math.min(place, end)),
+      ).toBeLessThanOrEqual(1);
+    }
+    await expect(links(page).last()).toHaveCSS('opacity', '1');
+  });
+
+  test(`MenuList_AtRest_HasAWholeLinkAtTheTop, ${state}`, async ({ page }) => {
+    await rememberMenu(page, state);
+    for (const height of [600, 734]) {
+      await page.setViewportSize({ width: 1180, height });
+      for (const path of ['/dashboard', '/buy-list', '/staff', '/compensation', '/journal']) {
+        await page.goto(path);
+        await expectMenu(page, state);
+        const current = ownerMenu(page).locator('a[aria-current="page"]');
+        await expect(current, `${path}, ${height} high`).toHaveCSS('opacity', '1');
+        expect(await partlyShown(page)).toEqual([]);
+        // A group name has 8px above it.
+        expect(await holeAtTheTop(page), `${path}, ${height} high`).toBeLessThanOrEqual(9);
+      }
+    }
+
+    await page.setViewportSize({ width: 1180, height: 600 });
+    await page.goto('/dashboard');
+    await expectMenu(page, state);
+    await ownerMenu(page).locator('nav').hover();
+    for (const step of [70, 45, 90, 2000, -65, -110, -2000]) {
+      await page.mouse.wheel(0, step);
+      await expect
+        .poll(() => holeAtTheTop(page), { message: `after a scroll of ${step}` })
+        .toBeLessThanOrEqual(9);
+    }
+    await page.mouse.wheel(0, 2000);
+    await expect(links(page).last()).toHaveCSS('opacity', '1');
+    await page.mouse.wheel(0, -2000);
+    await expect(links(page).first()).toHaveCSS('opacity', '1');
+    // Playwright's WebKit crashes when a page closes while its list still settles.
+    await page.waitForTimeout(1500);
+  });
+
+  test(`MenuList_WithTheKeyboard_ShowsEveryLinkItReaches, ${state}`, async ({
+    page,
+    browserName,
+  }) => {
+    await page.setViewportSize({ width: 1180, height: 600 });
+    await rememberMenu(page, state);
+    await page.goto('/dashboard');
+    await expectMenu(page, state);
+    // Safari steps to links with Option and Tab, unless the owner sets it.
+    const key = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+    const count = await links(page).count();
+    await links(page).first().focus();
+    for (let index = 0; index < count; index += 1) {
+      await expect(links(page).nth(index)).toBeFocused();
+      await expect(links(page).nth(index)).toHaveCSS('opacity', '1');
+      if (index < count - 1) await page.keyboard.press(key);
+    }
+    for (let index = count - 2; index >= 0; index -= 1) {
+      await page.keyboard.press(`Shift+${key}`);
+      await expect(links(page).nth(index)).toBeFocused();
+      await expect(links(page).nth(index)).toHaveCSS('opacity', '1');
+    }
+  });
+
+  test(`MenuList_WhenItFits_HasNoArrowsAndEveryLink, ${state}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1180, height: 1500 });
+    await rememberMenu(page, state);
+    await page.goto('/dashboard');
+    await expectMenu(page, state);
+    await expect(ownerMenu(page).locator('.admin-menu-more')).toHaveCount(0);
+    await expect(ownerMenu(page).locator('a[data-cut]')).toHaveCount(0);
+  });
 }
 
 test('ClosedMenu_OnAShortScreen_KeepsSignOutLastAndApart', async ({
@@ -539,12 +633,8 @@ for (const { path, name, height } of [
       await menuButton(page).click();
       await expectMenu(page, state);
       await expectInSight(current, `the current page, ${state}`);
-      await expect
-        .poll(() => coveredByTheBand(current), {
-          message: `pixels of the current page under the band, ${state}`,
-        })
-        // The end of the list can stop on a part of a pixel.
-        .toBeLessThan(1);
+      await expect(current).toHaveCSS('opacity', '1');
+      expect(await partlyShown(page), state).toEqual([]);
     }
   });
 }

@@ -200,7 +200,7 @@ The three Take Order phases share one value score, 7. Journal and stock counts s
 | One Menu button on every POS screen | none yet | none yet | no | Built on top of the two rows above. The second reviews are done, and it now has the last fixes of the Take Order row. The full check and the browser tests must run again on them. The Menu with an open day was looked at in WebKit, the engine of Safari. Not yet checked with no open day or no connection there, or on a real iPad. [Before and after pictures](before-after/5-pos-menu.html). |
 | The owner pages match: page parts, grouped menu, sales, menu and stock, Journal and team | none yet | none yet | no | Built. The code and UX reviews are done. It comes after the change that signs tills out when a password or PIN changes. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/6-admin-pages.html). |
 | Dark mode for the POS and the owner pages | none yet | none yet | no | Built on top of the two rows above. The browser tests check every POS and owner screen in both modes. No code or UX review yet. Not yet checked in Safari or on a real iPad. [Light and dark pictures](before-after/7-dark-mode.html). |
-| The owner can close the side menu | none yet | none yet | no | Built on top of the dark mode. `e2e/owner-menu.spec.ts` passes in Chrome and in WebKit, the engine of Safari. On 28 Dec 2026 the code review approved version `4b32110` and the UX review approved version `bba4327`. The results of the full check are in the pull request. Not yet checked on a real iPad. [Open and closed pictures](before-after/10-side-menu.html). |
+| The owner can close the side menu | none yet | none yet | no | Built on top of the dark mode. `e2e/owner-menu.spec.ts` passes in Chrome and in WebKit, the engine of Safari. On 28 Dec 2026 the code review approved version `4b32110` and the UX review approved version `bba4327`. The owner saw the pictures that day, kept the names under the icons, and asked for a small arrow in place of the shadow at the edge of the list. No reviewer has seen the arrow yet. The results of the full check are in the pull request. Not yet checked on a real iPad. [Open and closed pictures](before-after/10-side-menu.html). |
 
 ### Dark mode
 
@@ -220,7 +220,7 @@ The owner asked for this on 28 Dec 2026: "make the sidebar of admin app toggleab
 
 - **Why:** the menu takes 228px. On an iPad held upright (820px) that is more than a quarter of the screen.
 - **What:** one button at the top of the menu makes it narrow, with a short name under each icon, and makes it wide again. Every page stays one tap away. The contract is in [UI-SPEC](UI-SPEC.md), "Closing the side menu".
-- **Open for the owner:** names under the icons (this plan, 88px) or icons alone (68px).
+- **Decided by the owner, 28 Dec 2026:** names stay under the icons (88px). An arrow, not a shadow, shows that the list has more links.
 - **Non-goals:** the POS Menu, the menu at the top on a phone (760px and below), a menu that closes by itself, an order of links that the owner can change, and new width rules for pages that follow the width of the browser today.
 - **Technology:** No new technology. Uses the existing coffee-shop-pos stack.
 - **Rollback:** revert the pull request. The remembered choice is then ignored.
@@ -247,10 +247,14 @@ Must be true:
 | `ClosedMenu_WithMoreRoom_UnfoldsTheColumns` | browser, Order History | At a width where Tip and Change owed fold with the menu open: they are columns when it is closed, and fold again when it opens. |
 | `ClosedMenu_AfterAReload_NeverShowsTheOpenOne` | browser | Every width of the menu, recorded by an observer from before the page loads. None is the open width. |
 | `ClosedMenu_WhenALinkIsTapped_OpensThePageAtOnce` | browser, touch | One tap changes the page. |
-| `MenuList_WithMoreLinks_ShowsItAtTheEdge` | browser: 1180 by 600, both states, light and dark | The band at the end of the list has a contrast of 3:1 or more, and is gone at the end. |
+| `MenuList_WithMoreLinks_ShowsItAtTheEdge` | browser: 1180 by 600, both states, light and dark | An arrow shows on each side that has more links, and is gone at that end. Its contrast is 3:1 or more, it lies over no link, a tap on it opens nothing, and the list keeps its place. |
+| `MenuList_AtEveryScrollPlace_ShowsNoPartOfALink` | browser: 1180 by 600, both states | From the start to the end in steps of 7px: no link or group name is cut or lies under an arrow, and the links move by the scroll only. |
+| `MenuList_AtRest_HasAWholeLinkAtTheTop` | browser: 1180 by 600 and by 734, both states | On five pages and after wheel scrolls up and down: the current page shows, no link is cut, and no hole stands at the top of the list. |
+| `MenuList_WithTheKeyboard_ShowsEveryLinkItReaches` | browser: 1180 by 600, both states | Every link takes focus in order, down and up, and shows when it has it. |
+| `MenuList_WhenItFits_HasNoArrowsAndEveryLink` | browser: 1180 by 1500, both states | No arrow, and every link shows. |
 | `ClosedMenu_OnAShortScreen_KeepsSignOutLastAndApart` | browser: 1180 by 600 | Closed, Appearance is first and Sign out last, 16px apart, also for the keyboard. |
 | `ClosedMenu_WhenANameIsTooWide_BreaksItAndCutsNothing` | browser | With wider letters, the bold name takes two lines and nothing is cut. |
-| `MenuButton_OnAShortScreen_BringsTheCurrentPageIntoView` | browser: Journal at 1180 by 600, Compensation at 1180 by 734, both states | After a change of state the current page is in sight, and no band lies over it. |
+| `MenuButton_OnAShortScreen_BringsTheCurrentPageIntoView` | browser: Journal at 1180 by 600, Compensation at 1180 by 734, both states | After a change of state the current page is fully in sight, and no part of it is cut off. |
 | `ClosedMenu_OnAShortScreen_KeepsItsButtons` | browser: 1180 by 600, both states | The menu button, Sign out and Appearance are fully in view, and the last link is reached by a scroll in the menu. |
 | `SignOut_FailsWithClosedMenu_ShowsTheWholeMessage` | browser: 820 | The message is inside the screen and not cut off, the owner is still signed in, and Sign out works again. |
 | `PhoneMenu_WithAClosedChoice_StaysTheSame` | browser: 760, 390 | The phone menu is as today with no menu button. Wide again, the menu is closed again. |
