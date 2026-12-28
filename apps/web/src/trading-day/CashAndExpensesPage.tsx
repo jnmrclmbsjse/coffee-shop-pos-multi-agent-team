@@ -45,6 +45,7 @@ import {
   DayChangeNote,
   inOtherDay,
   isOtherDayRefusal,
+  savedBeforeClose,
   type DayChange,
   type EntryDay,
 } from '../saving/entry-day';
@@ -112,10 +113,6 @@ const LEFT_BEFORE_CLOSE =
   'Your last entry may not be saved, and the day is closed now. Ask the owner to check that day.';
 const FIRST_TRY_SAVED =
   'Your first try was saved, so your later change was not. Check the entry in the list. To change it, use Amend.';
-const SAVED_BEFORE_CLOSE =
-  'This was saved before the day closed. Ask the owner to check that day.';
-const FIRST_TRY_SAVED_BEFORE_CLOSE =
-  'Your first try was saved before the day closed, so your later change was not. Ask the owner to check that day.';
 
 const CORRECTION_NOT_KNOWN =
   'We could not confirm the correction. Check the list before you correct this entry again.';
@@ -674,15 +671,19 @@ function CashMovementSummary({
   );
 }
 
+const askToReopen = (businessDate: string) =>
+  `Ask the owner to reopen ${formatDate(businessDate)} if it still needs the correction.`;
+
 function NoOpenDay({
   message,
   closedDuringSubmit,
-  closedDuringAmendment,
+  lostCorrectionDate,
 }: {
   /** What became of a save from before the day closed. */
   message: string;
   closedDuringSubmit: boolean;
-  closedDuringAmendment: boolean;
+  /** The day of a correction that came too late. */
+  lostCorrectionDate: string | null;
 }) {
   return (
     <section className="staff-inventory-blocking staff-cash-no-day" role="status">
@@ -690,8 +691,8 @@ function NoOpenDay({
       <p>
         {message
           ? message
-          : closedDuringAmendment
-          ? 'The business day closed before confirmation. No correction was recorded. The recorded close and totals did not change.'
+          : lostCorrectionDate
+          ? `The business day closed before confirmation. No correction was recorded. The recorded close and totals did not change. ${askToReopen(lostCorrectionDate)}`
           : closedDuringSubmit
           ? 'The business day closed before the entry was recorded. No entry was saved.'
           : 'Open a business day before recording cash movements or expenses.'}
@@ -757,6 +758,8 @@ export function CashAndExpensesPage() {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formMessage, setFormMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  /** A save that is in a day that closed since. */
+  const [closedDayMessage, setClosedDayMessage] = useState('');
   const [closedDuringSubmit, setClosedDuringSubmit] = useState(false);
   const [closedDuringAmendment, setClosedDuringAmendment] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -906,7 +909,7 @@ export function CashAndExpensesPage() {
     resetAmendment();
     setClosedDuringAmendment(true);
     setFormMessage(
-      `${formatDate(entryDate!)} was closed before you confirmed. No correction was recorded.`,
+      `${formatDate(entryDate!)} was closed before you confirmed. No correction was recorded. ${askToReopen(entryDate!)}`,
     );
   }
 
@@ -915,13 +918,13 @@ export function CashAndExpensesPage() {
     setKind(nextKind);
     if (isDrawerKind(nextKind)) showAmount('cash-amount');
     setFieldErrors({});
-    setFormMessage('');
-    setSuccessMessage('');
+    clearFormMessages();
   }
 
   function clearFormMessages() {
     setFormMessage('');
     setSuccessMessage('');
+    setClosedDayMessage('');
   }
 
   function clearAmendMessage() {
@@ -966,8 +969,7 @@ export function CashAndExpensesPage() {
     });
     setAmendmentReview(null);
     setFieldErrors({});
-    setFormMessage('');
-    setSuccessMessage('');
+    clearFormMessages();
     setAmendMessage('');
     setCanRefreshAmendment(false);
   }
@@ -1039,7 +1041,7 @@ export function CashAndExpensesPage() {
     try {
       const saved = await amendCashMovement(amendTarget.id, payload);
       if (isRetry && (await isFromClosedDay(saved.id))) {
-        return showSavedBeforeClose(false);
+        return showSavedBeforeClose(saved.amountCents);
       }
       showRecorded();
     } catch (error) {
@@ -1052,7 +1054,7 @@ export function CashAndExpensesPage() {
       }
       if (!(error instanceof TradingDayApiError)) return;
       if (error.reason === 'ALREADY_SAVED_DIFFERENTLY' && error.savedId) {
-        if (await isFromClosedDay(error.savedId)) showSavedBeforeClose(true);
+        if (await isFromClosedDay(error.savedId)) showSavedBeforeClose(null);
         else showSavedDifferently();
         return;
       }
@@ -1146,7 +1148,7 @@ export function CashAndExpensesPage() {
         const { isLoaded, entry } = await findEntry(movement.id);
         if (isLoaded && !entry) {
           startNextEntry();
-          return showSavedBeforeClose(false);
+          return showSavedBeforeClose(movement.amountCents);
         }
         return showRecorded(isLoaded
           ? `It is in ${ledgerName}.`
@@ -1176,7 +1178,7 @@ export function CashAndExpensesPage() {
       if (error.reason === 'ALREADY_SAVED_DIFFERENTLY' && error.savedId) {
         const isClosed = await isFromClosedDay(error.savedId);
         showSavedDifferently();
-        if (isClosed) showSavedBeforeClose(true);
+        if (isClosed) showSavedBeforeClose(null);
         return;
       }
       // The server looks for the earlier try before a 409, but not before a 400.
@@ -1241,12 +1243,10 @@ export function CashAndExpensesPage() {
   }
 
   /** Loads the day too: it can be closed, or another one can be open. */
-  function showSavedBeforeClose(wasChanged: boolean) {
+  function showSavedBeforeClose(amountCents: number | null) {
     resetAmendment();
-    setSuccessMessage('');
-    setFormMessage(
-      wasChanged ? FIRST_TRY_SAVED_BEFORE_CLOSE : SAVED_BEFORE_CLOSE,
-    );
+    clearFormMessages();
+    setClosedDayMessage(savedBeforeClose(entryDate!, amountCents));
     setLoadAttempt((attempt) => attempt + 1);
   }
 
@@ -1276,6 +1276,7 @@ export function CashAndExpensesPage() {
     <>
       {isUnconfirmed && !isSubmitting && <NotConfirmed button="Record entry" />}
       {!isUnconfirmed && formMessage && <div className="pos-note is-danger" role="alert" ref={bringIntoView}><p>{formMessage}</p></div>}
+      {closedDayMessage && <div className="pos-note is-warning" role="alert" ref={bringIntoView}><p>{closedDayMessage}</p></div>}
       {successMessage && <div className="pos-note is-success" role="status"><p>{successMessage}</p></div>}
     </>
   );
@@ -1308,10 +1309,10 @@ export function CashAndExpensesPage() {
             message={
               closedDuringAmendment
                 ? ''
-                : formMessage || (left ? LEFT_BEFORE_CLOSE : '')
+                : closedDayMessage || formMessage || (left ? LEFT_BEFORE_CLOSE : '')
             }
             closedDuringSubmit={closedDuringSubmit}
-            closedDuringAmendment={closedDuringAmendment}
+            lostCorrectionDate={closedDuringAmendment ? entryDate : null}
           />
         )}
         {entryDate && (
@@ -1504,7 +1505,7 @@ export function CashAndExpensesPage() {
 
                 <p className="pos-note"><strong>Permanent record.</strong> Check the amount and reason before recording. To fix a mistake, use Amend.</p>
                 {messages}
-                <DayChangeNote day={entryDay} />
+                <DayChangeNote day={entryDay} isEmpty={!amount.trim() && !reason.trim()} />
                 <div className="pos-actions">
                   <Button kind="primary" type="submit" busy={isSubmitting}>
                     {isSubmitting ? 'Recording…' : 'Record entry'}

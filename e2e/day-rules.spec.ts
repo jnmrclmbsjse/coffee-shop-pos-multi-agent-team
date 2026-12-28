@@ -401,7 +401,9 @@ for (const [held, viewport] of [
       await goBackToYesterday(page, browser);
       await record.tap();
       await expect(
-        page.getByText('This was saved before the day closed. Ask the owner to check that day.'),
+        page.getByText(
+          /^₱222\.00 was saved in .*, before that day closed\. Do not record it again\. Ask the owner to check /,
+        ),
       ).toBeVisible();
       expect(new Set(ids).size).toBe(1);
       expect(readCashMovements()).toMatchObject([

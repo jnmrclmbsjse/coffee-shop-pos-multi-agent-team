@@ -316,11 +316,12 @@ describe('Cash & Expenses while the open day changes', () => {
       expect(screen.queryByText('From Sunday')).toBeNull();
 
       await press(button);
-      expect(
-        await screen.findByText(
-          'This was saved before the day closed. Ask the owner to check that day.',
-        ),
-      ).toBeInTheDocument();
+      const note = await screen.findByText(
+        '₱222.00 was saved in 28 Dec 2026, before that day closed. Do not record it again. Ask the owner to check 28 Dec 2026.',
+      );
+      expect(note.closest('.pos-note')).toHaveClass('is-warning');
+      await expectSunday();
+      expect(note).toBeInTheDocument();
       expect(sent).toHaveLength(2);
       expect(sent[1]).toEqual(sent[0]);
       expect([entries[MONDAY], entries[SUNDAY]].map((day) => day!.length)).toEqual([2, 1]);
@@ -345,6 +346,27 @@ describe('Cash & Expenses while the open day changes', () => {
       expect([entries[MONDAY], entries[SUNDAY]].map((day) => day!.length)).toEqual([1, 1]);
     });
 
+    it('says which first try was saved when it was changed after a lost reply', async () => {
+      nextSave = (input) => {
+        store(input);
+        openDate = SUNDAY;
+        return lost();
+      };
+      await press(button);
+      await screen.findByText(/^We could not confirm that this was saved/);
+      nextSave = (input) =>
+        reply(409, {
+          reason: 'ALREADY_SAVED_DIFFERENTLY',
+          message: 'Your first try was saved.',
+          savedId: input.clientGeneratedId,
+        });
+      await press(button);
+      const note = await screen.findByText(
+        'Your first try was saved in 28 Dec 2026, before that day closed. Your later change was not saved. Do not record it again. Ask the owner to check 28 Dec 2026.',
+      );
+      expect(note.closest('.pos-note')).toHaveClass('is-warning');
+    });
+
     it('keeps what is typed while no day is open', async () => {
       openDate = null;
       await headerRefreshes();
@@ -361,9 +383,23 @@ describe('Cash & Expenses while the open day changes', () => {
     });
   });
 
+  it.each(FORMS)('names only the day while the $form form is empty', async ({ type }) => {
+    await openPage();
+    await choose(user, type);
+    await screen.findByLabelText(/^Amount/);
+    openDate = SUNDAY;
+    await headerRefreshes();
+    await expectSunday();
+    expect(
+      screen.getByText('The open day is now Sunday, 27 December 2026.'),
+    ).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^Amount/), '2');
+    expect(screen.getByText(DAY_NOTE)).toBeInTheDocument();
+  });
+
   describe('a correction', () => {
     const LOST =
-      '28 Dec 2026 was closed before you confirmed. No correction was recorded.';
+      '28 Dec 2026 was closed before you confirmed. No correction was recorded. Ask the owner to reopen 28 Dec 2026 if it still needs the correction.';
     beforeEach(async () => {
       await openPage();
       await user.click(

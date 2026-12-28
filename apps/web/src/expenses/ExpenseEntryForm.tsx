@@ -146,10 +146,10 @@ interface ExpenseEntryFormProps {
   /** Loads the list again and looks for an entry in it. */
   findEntry: (id: string) => Promise<EntryLookup>;
   /**
-   * An earlier try was saved, and its day closed since. True when the values
+   * An earlier try was saved, and its day closed since. Null when the values
    * were changed after it. The page takes this form away.
    */
-  onSavedBeforeClose: (wasChanged: boolean) => void;
+  onSavedBeforeClose: (amountCents: number | null) => void;
   /** The day was closed first. Nothing was saved. */
   onDayClosed: () => void;
   /** Leaves a correction. True when nobody knows whether it was saved. */
@@ -479,7 +479,8 @@ function EntryFields({
       const saved = await saveExpense(input, correcting?.id);
       if (!isRetry) onChanged();
       // The first try can be older than the open day.
-      else if (await isFromClosedDay(saved.id)) return onSavedBeforeClose(false);
+      else if (await isFromClosedDay(saved.id))
+        return onSavedBeforeClose(saved.amountCents);
       showSaved(saved);
     } catch (error) {
       if (!isRefusal(error)) {
@@ -490,7 +491,7 @@ function EntryFields({
         error.reason === 'ALREADY_SAVED_DIFFERENTLY' &&
         error.savedId
       ) {
-        if (await isFromClosedDay(error.savedId)) return onSavedBeforeClose(true);
+        if (await isFromClosedDay(error.savedId)) return onSavedBeforeClose(null);
         return onDone(FIRST_TRY_SAVED);
       }
       setSaving(false);
@@ -811,7 +812,10 @@ function EntryFields({
       </Field>
 
       {!isProblemFirst && problem}
-      <DayChangeNote day={day} />
+      <DayChangeNote
+        day={day}
+        isEmpty={!categoryId && !amount.trim() && !description.trim()}
+      />
       <div className="expense-actions" ref={actionsRef}>
         {correcting && (
           <Button disabled={saving} onClick={leave}>

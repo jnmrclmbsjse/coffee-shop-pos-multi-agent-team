@@ -957,7 +957,7 @@ describe('cash and expenses page', () => {
     await confirmCorrection(user);
 
     expect(await screen.findByRole('heading', { name: 'No business day is open' })).toBeInTheDocument();
-    expect(screen.getByText('The business day closed before confirmation. No correction was recorded. The recorded close and totals did not change.')).toBeInTheDocument();
+    expect(screen.getByText('The business day closed before confirmation. No correction was recorded. The recorded close and totals did not change. Ask the owner to reopen 31 Jul 2026 if it still needs the correction.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Amend' })).not.toBeInTheDocument();
   });
 
@@ -1398,9 +1398,9 @@ describe('cash and expenses page', () => {
     });
 
     const SAVED_BEFORE_CLOSE =
-      'This was saved before the day closed. Ask the owner to check that day.';
+      /^₱[\d,]+\.\d\d was saved in 31 Jul 2026, before that day closed\. Do not record it again\. Ask the owner to check 31 Jul 2026\.$/;
     const FIRST_TRY_BEFORE_CLOSE =
-      'Your first try was saved before the day closed, so your later change was not. Ask the owner to check that day.';
+      'Your first try was saved in 31 Jul 2026, before that day closed. Your later change was not saved. Do not record it again. Ask the owner to check 31 Jul 2026.';
 
     describe.each([
       ['TheDayClosed', null],
@@ -1408,7 +1408,7 @@ describe('cash and expenses page', () => {
     ])('When%s', (_when, after) => {
       const stored = (saves: number) => (saves > 1 ? after : [movement({ id: 'other' })]);
       /** After the page has loaded the day again. */
-      async function expectOnly(text: string) {
+      async function expectOnly(text: string | RegExp) {
         await screen.findByText(after ? 'Next day' : 'No business day is open');
         expect(screen.getByText(text)).toBeInTheDocument();
         expect(screen.queryAllByRole('row')).toHaveLength(after ? 2 : 0);
