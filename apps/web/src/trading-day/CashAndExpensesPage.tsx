@@ -24,7 +24,13 @@ import {
 } from '../auth/signed-in-staff';
 import { ExpenseEntryForm } from '../expenses/ExpenseEntryForm';
 import { expenseDetail } from '../expenses/expense-text';
-import { NOT_CONFIRMED_MESSAGE, useSaveId } from '../saving/save-id';
+import {
+  NOT_CONFIRMED_ID,
+  bringIntoView,
+  notConfirmedMessage,
+  useSaveId,
+  type EntryLookup,
+} from '../saving/save-id';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
 import { Badge } from '../ui/Badge';
@@ -33,6 +39,7 @@ import { ChoiceGroup } from '../ui/ChoiceGroup';
 import { Field } from '../ui/Field';
 import { MoneyInput } from '../ui/MoneyInput';
 import { formatDate, formatMoney, formatTime } from '../ui/format';
+import { useLeaveWarning } from '../ui/use-leave-warning';
 import {
   TradingDayApiError,
   amendCashMovement,
@@ -46,6 +53,14 @@ import '../staff/pos-page.css';
 import './cash.css';
 
 const MAX_AMOUNT_CENTS = 2_147_483_647;
+const LEAVE_WARNING =
+  'This entry may not be saved yet. If you leave, check the list before you record it again. Leave this page?';
+const FIRST_TRY_SAVED =
+  'Your first try was saved, so your later change was not. Check the entry in the list. To change it, use Amend.';
+const SAVED_BEFORE_CLOSE =
+  'This was saved before the day closed. Ask the owner to check that day.';
+const FIRST_TRY_SAVED_BEFORE_CLOSE =
+  'Your first try was saved before the day closed, so your later change was not. Ask the owner to check that day.';
 
 interface FieldErrors {
   amount?: string;
@@ -248,11 +263,14 @@ function CashMovementLedger({
   movements,
   selectedMovementId,
   amendDisabled,
+  amendDisabledBy,
   onAmend,
 }: {
   movements: CashMovement[];
   selectedMovementId: string | null;
   amendDisabled: boolean;
+  /** The ID of the message that says why. */
+  amendDisabledBy?: string;
   onAmend: (movement: CashMovement) => void;
 }) {
   const movementsById = new Map(
@@ -331,7 +349,7 @@ function CashMovementLedger({
                     <Button
                       className="staff-cash-row-action"
                       disabled={Boolean(actionNote) || amendDisabled}
-                      aria-describedby={actionNote ? actionNoteId : undefined}
+                      aria-describedby={actionNote ? actionNoteId : amendDisabledBy}
                       aria-label={actionNote ? undefined : `Amend ${movementLabel(movement.kind)} ${formatMoney(movement.amountCents)}, ${movement.description || expenseDetail(movement)}`}
                       onClick={() => onAmend(movement)}
                     >
@@ -365,6 +383,14 @@ function MovementValues({
       <div><dt>Category</dt><dd>{kind === CashMovementKind.EXPENSE ? category || 'None' : 'Not applicable'}</dd></div>
       {salaryStaffName && <div><dt>Who took it</dt><dd>{salaryStaffName}</dd></div>}
     </dl>
+  );
+}
+
+function NotConfirmed({ button }: { button: string }) {
+  return (
+    <div id={NOT_CONFIRMED_ID} className="pos-note is-danger" role="alert" ref={bringIntoView}>
+      <p>{notConfirmedMessage(button)}</p>
+    </div>
   );
 }
 
@@ -409,6 +435,7 @@ function AmendmentEditor({
         <h2 id="cash-amend-title" tabIndex={-1}>Amend entry</h2>
         <p className="pos-help">Enter the corrected values in full.</p>
       </header>
+      {isUnconfirmed && <NotConfirmed button="Review correction and then Confirm correction" />}
       <div className="staff-cash-original" aria-labelledby="cash-original-title">
         <h3 id="cash-original-title">Original entry, {entryReference(target.id)}</h3>
         <MovementValues {...target} />
@@ -465,7 +492,7 @@ function AmendmentEditor({
 
         <span className="sr-only" role="status" aria-live="polite">{announcement}</span>
         <p className="pos-note"><strong>The original stays visible.</strong> This records one linked correction. It does not edit or delete {entryReference(target.id)}.</p>
-        {message && <div className="pos-note is-danger" role="alert"><p>{message}</p></div>}
+        {message && <div className="pos-note is-danger" role="alert" ref={bringIntoView}><p>{message}</p></div>}
         <div className="pos-actions">
           <Button kind="primary" type="submit">Review correction</Button>
           <Button onClick={onCancel}>{cancelLabel(isUnconfirmed)}</Button>
@@ -544,7 +571,8 @@ function AmendmentReviewPanel({
         </section>
       </div>
       <p className="pos-note"><strong>Confirm records one correction.</strong> The original stays in the ledger, and only the effective correction counts in totals.</p>
-      {message && <div className="pos-note is-danger pos-stack" role="alert"><p>{message}</p>{onRefresh && <div><Button onClick={onRefresh}>Refresh ledger</Button></div>}</div>}
+      {isUnconfirmed && !isSubmitting && <NotConfirmed button="Confirm correction" />}
+      {message && <div className="pos-note is-danger pos-stack" role="alert" ref={bringIntoView}><p>{message}</p>{onRefresh && <div><Button onClick={onRefresh}>Refresh ledger</Button></div>}</div>}
       <div className="pos-actions">
         <Button kind="primary" busy={isSubmitting} onClick={onConfirm}>{isSubmitting ? 'Confirming…' : 'Confirm correction'}</Button>
         <Button disabled={isSubmitting} onClick={onEdit}>Edit corrected values</Button>
@@ -566,7 +594,7 @@ function CashMovementSummary({
     return (
       <section className="pos-note is-warning staff-cash-effective-summary" role="status">
         <h2>Cash summary unavailable</h2>
-        <p>The ledger is still available. Refresh the page to load effective cash totals.</p>
+        <p>The ledger is still available. The totals will load again after the next save.</p>
       </section>
     );
   }
@@ -595,9 +623,12 @@ function CashMovementSummary({
 }
 
 function NoOpenDay({
+  message,
   closedDuringSubmit,
   closedDuringAmendment,
 }: {
+  /** What became of a save from before the day closed. */
+  message: string;
   closedDuringSubmit: boolean;
   closedDuringAmendment: boolean;
 }) {
@@ -605,7 +636,9 @@ function NoOpenDay({
     <section className="staff-inventory-blocking staff-cash-no-day" role="status">
       <h2>No business day is open</h2>
       <p>
-        {closedDuringAmendment
+        {message
+          ? message
+          : closedDuringAmendment
           ? 'The business day closed before confirmation. No correction was recorded. The recorded close and totals did not change.'
           : closedDuringSubmit
           ? 'The business day closed before the entry was recorded. No entry was saved.'
@@ -651,6 +684,7 @@ export function CashAndExpensesPage() {
   const [isUnconfirmed, setIsUnconfirmed] = useState(false);
   // Another form would save the same thing again under another id.
   const mustKeepForm = expenseBusy || isUnconfirmed;
+  useLeaveWarning(mustKeepForm, LEAVE_WARNING);
   const signedInStaffMemberId = useSignedInStaffMemberId();
   const submitInFlight = useRef(false);
   const entrySaveId = useSaveId();
@@ -728,14 +762,13 @@ export function CashAndExpensesPage() {
     setSuccessMessage('');
   }
 
-  /** The reason why the form is locked stays until the save is known. */
   function clearFormMessages() {
-    setFormMessage(isUnconfirmed ? NOT_CONFIRMED_MESSAGE : '');
+    setFormMessage('');
     setSuccessMessage('');
   }
 
   function clearAmendMessage() {
-    setAmendMessage(isUnconfirmed ? NOT_CONFIRMED_MESSAGE : '');
+    setAmendMessage('');
     setCanRefreshAmendment(false);
   }
 
@@ -757,6 +790,10 @@ export function CashAndExpensesPage() {
       resetAmendment('Correction cancelled. Nothing was recorded.');
       return;
     }
+    leaveUnconfirmedCorrection();
+  }
+
+  function leaveUnconfirmedCorrection() {
     resetAmendment();
     setFormMessage(
       'We could not confirm the correction. Check the list before you correct this entry again.',
@@ -839,24 +876,26 @@ export function CashAndExpensesPage() {
     };
     const showSavedDifferently = () => {
       resetAmendment();
-      setFormMessage('This correction was already saved with other values. Check it in the list. To change it, use Amend.');
-      void refreshEntries();
+      setFormMessage(FIRST_TRY_SAVED);
     };
     try {
-      await amendCashMovement(amendTarget.id, payload);
+      const saved = await amendCashMovement(amendTarget.id, payload);
+      if (isRetry && (await isFromClosedDay(saved.id))) {
+        return showSavedBeforeClose(false);
+      }
       showRecorded();
     } catch (error) {
       if (isUnanswered(error)) {
-        const stored = await findStored(payload.clientGeneratedId);
-        if (stored && hasSameValues(stored, payload)) return showRecorded();
-        if (stored) return showSavedDifferently();
+        const { entry } = await findEntry(payload.clientGeneratedId);
+        if (entry && hasSameValues(entry, payload)) return showRecorded();
+        if (entry) return showSavedDifferently();
         setIsUnconfirmed(true);
-        setAmendMessage(NOT_CONFIRMED_MESSAGE);
         return;
       }
       if (!(error instanceof TradingDayApiError)) return;
       if (error.reason === 'ALREADY_SAVED_DIFFERENTLY' && error.savedId) {
-        showSavedDifferently();
+        if (await isFromClosedDay(error.savedId)) showSavedBeforeClose(true);
+        else showSavedDifferently();
         return;
       }
       // The server looks for the earlier try before these, but not before a 400.
@@ -871,7 +910,7 @@ export function CashAndExpensesPage() {
         setAmendmentReview(null);
         setFieldErrors(mappedErrors);
         setAmendMessage(isStillUnconfirmed
-          ? NOT_CONFIRMED_MESSAGE
+          ? ''
           : 'No correction was recorded. Correct the highlighted fields; the ledger and totals are unchanged.');
       } else if (error.reason) {
         setAmendMessage(error.messages.join(' '));
@@ -886,7 +925,7 @@ export function CashAndExpensesPage() {
         setCanRefreshAmendment(true);
       } else {
         setAmendMessage(isStillUnconfirmed
-          ? NOT_CONFIRMED_MESSAGE
+          ? ''
           : `${error.messages.join(' ')} No correction was recorded.`);
       }
     } finally {
@@ -927,19 +966,30 @@ export function CashAndExpensesPage() {
       setIsUnconfirmed(false);
       entrySaveId.renew();
     };
-    const showRecorded = () => {
+    const showRecorded = (where: string) => {
       startNextEntry();
-      setSuccessMessage('Entry recorded. It is now the first row in today\'s ledger.');
+      setSuccessMessage(`Entry recorded. ${where}`);
     };
     const showSavedDifferently = () => {
       startNextEntry();
-      setFormMessage('This entry was already saved with other values. Check it in the list. To change it, use Amend.');
+      setFormMessage(FIRST_TRY_SAVED);
     };
 
     submitInFlight.current = true;
     setIsSubmitting(true);
     try {
       const movement = await recordCashMovement(payload);
+      if (isRetry) {
+        // The first try can be older than the list, or than the open day.
+        const { isLoaded, entry } = await findEntry(movement.id);
+        if (isLoaded && !entry) {
+          startNextEntry();
+          return showSavedBeforeClose(false);
+        }
+        return showRecorded(isLoaded
+          ? 'It is in today\'s ledger.'
+          : 'The ledger could not be loaded again, so it may not show this entry yet.');
+      }
       setMovements((current) => [
         movement,
         ...current.filter((entry) => entry.id !== movement.id),
@@ -949,20 +999,22 @@ export function CashAndExpensesPage() {
         .catch(() => ({ summary: null, error: true }));
       setCashSummary(summaryResult.summary);
       setCashSummaryError(summaryResult.error);
-      showRecorded();
+      showRecorded('It is now the first row in today\'s ledger.');
     } catch (error) {
       if (isUnanswered(error)) {
-        const stored = await findStored(payload.clientGeneratedId);
-        if (stored && hasSameValues(stored, payload)) return showRecorded();
-        if (stored) return showSavedDifferently();
+        const { entry } = await findEntry(payload.clientGeneratedId);
+        if (entry && hasSameValues(entry, payload)) {
+          return showRecorded('It is in today\'s ledger.');
+        }
+        if (entry) return showSavedDifferently();
         setIsUnconfirmed(true);
-        setFormMessage(NOT_CONFIRMED_MESSAGE);
         return;
       }
       if (!(error instanceof TradingDayApiError)) return;
       if (error.reason === 'ALREADY_SAVED_DIFFERENTLY' && error.savedId) {
+        const isClosed = await isFromClosedDay(error.savedId);
         showSavedDifferently();
-        void refreshEntries();
+        if (isClosed) showSavedBeforeClose(true);
         return;
       }
       // The server looks for the earlier try before a 409, but not before a 400.
@@ -992,7 +1044,7 @@ export function CashAndExpensesPage() {
   }
 
   /** Loads the entries and totals again without taking the open form away. */
-  async function refreshEntries(): Promise<CashMovement[]> {
+  async function refreshEntries(): Promise<CashMovement[] | null> {
     const [ledger, summary] = await Promise.allSettled([
       getCurrentCashMovements(),
       getClosingSummary(),
@@ -1000,15 +1052,36 @@ export function CashAndExpensesPage() {
     if (ledger.status === 'fulfilled') setMovements(ledger.value.movements);
     setCashSummary(summary.status === 'fulfilled' ? summary.value : null);
     setCashSummaryError(summary.status === 'rejected');
-    return ledger.status === 'fulfilled' ? ledger.value.movements : [];
+    return ledger.status === 'fulfilled' ? ledger.value.movements : null;
   }
 
   /** An entry has the id of its save, so the list can show that it arrived. */
-  async function findStored(id: string): Promise<CashMovement | undefined> {
-    return (await refreshEntries()).find((entry) => entry.id === id);
+  async function findEntry(id: string): Promise<EntryLookup> {
+    const entries = await refreshEntries();
+    return {
+      isLoaded: entries !== null,
+      entry: entries?.find((entry) => entry.id === id),
+    };
+  }
+
+  /** The entry is stored, but the list of the open day does not have it. */
+  async function isFromClosedDay(id: string): Promise<boolean> {
+    const { isLoaded, entry } = await findEntry(id);
+    return isLoaded && !entry;
+  }
+
+  /** Loads the day too: it can be closed, or another one can be open. */
+  function showSavedBeforeClose(wasChanged: boolean) {
+    resetAmendment();
+    setSuccessMessage('');
+    setFormMessage(
+      wasChanged ? FIRST_TRY_SAVED_BEFORE_CLOSE : SAVED_BEFORE_CLOSE,
+    );
+    setLoadAttempt((attempt) => attempt + 1);
   }
 
   function showDayClosed(duringAmendment: boolean) {
+    setFormMessage('');
     setClosedDuringSubmit(true);
     setClosedDuringAmendment(duringAmendment);
     resetAmendment();
@@ -1017,7 +1090,8 @@ export function CashAndExpensesPage() {
 
   const messages = (
     <>
-      {formMessage && <div className="pos-note is-danger" role="alert"><p>{formMessage}</p></div>}
+      {isUnconfirmed && !isSubmitting && <NotConfirmed button="Record entry" />}
+      {!isUnconfirmed && formMessage && <div className="pos-note is-danger" role="alert" ref={bringIntoView}><p>{formMessage}</p></div>}
       {successMessage && <div className="pos-note is-success" role="status"><p>{successMessage}</p></div>}
     </>
   );
@@ -1045,6 +1119,7 @@ export function CashAndExpensesPage() {
         </div>
       ) : !businessDay.isOpen ? (
         <NoOpenDay
+          message={formMessage}
           closedDuringSubmit={closedDuringSubmit}
           closedDuringAmendment={closedDuringAmendment}
         />
@@ -1103,8 +1178,14 @@ export function CashAndExpensesPage() {
                       staff={staff}
                       correcting={amendTarget}
                       onChanged={() => void refreshEntries()}
+                      findEntry={findEntry}
+                      onSavedBeforeClose={showSavedBeforeClose}
                       onDayClosed={() => showDayClosed(true)}
-                      onClose={() => resetAmendment()}
+                      onClose={(wasUnconfirmed) =>
+                        wasUnconfirmed
+                          ? leaveUnconfirmedCorrection()
+                          : resetAmendment()
+                      }
                       onBusyChange={setExpenseBusy}
                     />
                   }
@@ -1219,6 +1300,8 @@ export function CashAndExpensesPage() {
                     clearFormMessages();
                     void refreshEntries();
                   }}
+                  findEntry={findEntry}
+                  onSavedBeforeClose={showSavedBeforeClose}
                   onDayClosed={() => showDayClosed(false)}
                   onBusyChange={setExpenseBusy}
                 />
@@ -1229,6 +1312,7 @@ export function CashAndExpensesPage() {
               movements={movements}
               selectedMovementId={amendTarget?.id ?? null}
               amendDisabled={isSubmitting || mustKeepForm}
+              amendDisabledBy={mustKeepForm ? NOT_CONFIRMED_ID : undefined}
               onAmend={startAmendment}
             />
           </div>

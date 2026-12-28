@@ -63,6 +63,8 @@ const reply = (status: number, body: unknown) =>
 describe('ExpenseEntryForm', () => {
   const user = userEvent.setup();
   const onChanged = vi.fn();
+  const findEntry = vi.fn();
+  const onSavedBeforeClose = vi.fn();
   const onDayClosed = vi.fn();
   const onClose = vi.fn();
   const onBusyChange = vi.fn();
@@ -74,6 +76,7 @@ describe('ExpenseEntryForm', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    findEntry.mockResolvedValue({ isLoaded: false, entry: undefined });
     Element.prototype.scrollIntoView = scrollIntoView;
     list = () => reply(200, buttons);
     saves = [];
@@ -102,6 +105,8 @@ describe('ExpenseEntryForm', () => {
           staff={staff}
           correcting={correcting}
           onChanged={onChanged}
+          findEntry={findEntry}
+          onSavedBeforeClose={onSavedBeforeClose}
           onDayClosed={onDayClosed}
           onClose={onClose}
           onBusyChange={onBusyChange}
@@ -335,7 +340,9 @@ describe('ExpenseEntryForm', () => {
     expect(description()).toHaveValue('Two bags');
     expect(isBusy()).toBe(true);
     // The list can show whether the entry is there.
-    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(findEntry).toHaveBeenCalledExactlyOnceWith(
+      sent[0]!.body.clientGeneratedId,
+    );
 
     await save();
     await screen.findByText('Saved.');
@@ -389,7 +396,51 @@ describe('ExpenseEntryForm', () => {
     );
     expect(isBusy()).toBe(false);
     expect(sent[1]!.body.clientGeneratedId).toBe(sent[0]!.body.clientGeneratedId);
-    expect(onChanged).toHaveBeenCalledTimes(2);
+    expect(findEntry).toHaveBeenLastCalledWith('entry-1');
+  });
+
+  it('says so when the list has other values for the first try', async () => {
+    saves = [() => Promise.reject(new TypeError('Failed to fetch'))];
+    findEntry.mockResolvedValue({ isLoaded: true, entry: saved() });
+    await open();
+    await choose('Ice');
+    await user.type(amount(), '40');
+    await save();
+    expect(await screen.findByText('Your first try was saved.')).toBeVisible();
+  });
+
+  it('does not say "Not saved" when a repeat is refused without a reason', async () => {
+    saves = [
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      () => reply(400, { message: 'recordedByStaffMemberId must reference' }),
+      () => reply(201, saved()),
+    ];
+    await open();
+    await choose('Ice');
+    await user.type(amount(), '50');
+    await save();
+    await screen.findByRole('alert');
+    await save();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'We could not confirm that this was saved. Check the values and the name of who recorded it, then save again: it will not be saved twice.',
+    );
+    expect(isBusy()).toBe(true);
+    await save();
+    await screen.findByText('Saved.');
+    expect(sent[2]!.body.clientGeneratedId).toBe(sent[0]!.body.clientGeneratedId);
+  });
+
+  it('brings the message of a failed save into view with its button', async () => {
+    saves = [() => Promise.reject(new TypeError('Failed to fetch'))];
+    await open();
+    await choose('Ice');
+    await user.type(amount(), '50');
+    scrollIntoView.mockClear();
+    await save();
+    await screen.findByRole('alert');
+    expect(scrollIntoView.mock.contexts.at(-1)).toContainElement(
+      screen.getByRole('button', { name: 'Save Ice' }),
+    );
   });
 
   it('keeps the entry and takes a new ID when a used ID saved nothing', async () => {
@@ -475,7 +526,13 @@ describe('ExpenseEntryForm', () => {
   it('offers another try when the buttons do not load, and says when there are none', async () => {
     list = () => reply(500, {});
     render(
-      <ExpenseEntryForm staff={staff} onChanged={onChanged} onDayClosed={onDayClosed} />,
+      <ExpenseEntryForm
+        staff={staff}
+        onChanged={onChanged}
+        findEntry={findEntry}
+        onSavedBeforeClose={onSavedBeforeClose}
+        onDayClosed={onDayClosed}
+      />,
     );
     expect(screen.getByRole('status')).toHaveTextContent('Loading');
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -568,7 +625,7 @@ describe('ExpenseEntryForm', () => {
       ).toHaveFocus();
     });
 
-    it('can be left after a lost reply, and then loads the list again', async () => {
+    it('can be left after a lost reply, and tells the page so', async () => {
       saves = [() => Promise.reject(new TypeError('Failed to fetch'))];
       await open(saved());
       await choose('Helper');
@@ -580,10 +637,16 @@ describe('ExpenseEntryForm', () => {
       await screen.findByText(/could not confirm/);
       expect(screen.queryByText('Nothing is saved yet.')).not.toBeInTheDocument();
       expect(isBusy()).toBe(true);
-      onChanged.mockClear();
+      expect(screen.getByRole('alert')).toHaveTextContent('Tap Save correction again');
+      await user.click(screen.getByRole('button', { name: 'Back' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Tap Check correction and then Save correction again',
+      );
+      expect(
+        screen.getByRole('alert').compareDocumentPosition(amount()),
+      ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
       await user.click(screen.getByRole('button', { name: 'Cancel' }));
-      expect(onChanged).toHaveBeenCalledTimes(1);
-      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledExactlyOnceWith(true);
     });
 
     it('is no longer busy when the page takes it away', async () => {
