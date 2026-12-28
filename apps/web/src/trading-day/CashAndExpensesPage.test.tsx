@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter } from 'react-router-dom';
+import { StaffLogoutControl } from '../auth/LogoutControls';
 import { SignedInAs } from '../auth/session-test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -14,6 +15,9 @@ import {
   CashAndExpensesPage,
   parseCashAmount,
 } from './CashAndExpensesPage';
+
+const auth = vi.hoisted(() => ({ logout: vi.fn() }));
+vi.mock('../auth/api', () => auth);
 
 const staff = [
   { id: '8ce77958-342f-4c1a-a8dd-bc3fcd71a96a', displayName: 'Maya Santos' },
@@ -114,6 +118,7 @@ function renderPage(signedInStaffMemberId: string | null = null) {
       <MemoryRouter>
         <CashAndExpensesPage />
         <Link to="/pos/order">Take Order</Link>
+        <StaffLogoutControl />
       </MemoryRouter>
     </SignedInAs>,
   );
@@ -136,6 +141,7 @@ describe('cash and expenses page', () => {
 
   beforeEach(() => {
     fetchMock.mockReset();
+    auth.logout.mockReset();
     vi.stubGlobal('fetch', fetchMock);
   });
 
@@ -1293,6 +1299,39 @@ describe('cash and expenses page', () => {
         await screen.findByText(/could not confirm/);
         leave();
         expect(confirm).toHaveBeenCalledExactlyOnceWith(question);
+      });
+
+      async function signOut(user: ReturnType<typeof userEvent.setup>) {
+        await user.click(screen.getByRole('button', { name: 'Sign out' }));
+        const dialog = screen.getByRole('dialog', { name: 'Sign out of this session?' });
+        await user.click(within(dialog).getByRole('button', { name: 'Sign out' }));
+        return dialog;
+      }
+
+      it('SignOut_WhileNotConfirmed_IsQuestioned', async () => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        answerSaves([lost]);
+        renderPage();
+        const user = await fillRequiredFields();
+        await record(user);
+        await screen.findByText(NOT_CONFIRMED);
+        const dialog = await signOut(user);
+        expect(confirm).toHaveBeenCalledExactlyOnceWith(question);
+        expect(auth.logout).not.toHaveBeenCalled();
+        expect(screen.getByLabelText(/^Amount/)).toHaveValue('12.34');
+
+        confirm.mockReturnValue(true);
+        await user.click(within(dialog).getByRole('button', { name: 'Sign out' }));
+        await waitFor(() => expect(auth.logout).toHaveBeenCalledOnce());
+      });
+
+      it('SignOut_WhenNothingWaits_IsNotQuestioned', async () => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        answerSaves([]);
+        renderPage();
+        await signOut(await fillRequiredFields());
+        expect(auth.logout).toHaveBeenCalledOnce();
+        expect(confirm).not.toHaveBeenCalled();
       });
     });
 
