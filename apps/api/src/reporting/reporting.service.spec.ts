@@ -142,7 +142,7 @@ describe('ReportingService', () => {
       findByBusinessDate: jest.fn().mockResolvedValue(day),
     };
     const packaging = {
-      getForTradingDay: jest.fn().mockResolvedValue([
+      getReportForTradingDay: jest.fn().mockResolvedValue([
         {
           inventoryItemId: 'cup-id',
           itemName: '12 oz Cup',
@@ -194,7 +194,7 @@ describe('ReportingService', () => {
         ],
       },
     });
-    expect(packaging.getForTradingDay).toHaveBeenCalledWith(day);
+    expect(packaging.getReportForTradingDay).toHaveBeenCalledWith(day);
     expect(restock.getStatusForDay).toHaveBeenCalledWith(day);
   });
 
@@ -229,7 +229,7 @@ describe('ReportingService', () => {
     const tradingDayService = {
       findByBusinessDate: jest.fn().mockResolvedValue(day),
     };
-    const packaging = { getForTradingDay: jest.fn().mockResolvedValue([]) };
+    const packaging = { getReportForTradingDay: jest.fn().mockResolvedValue([]) };
     const restock = {
       getStatusForDay: jest.fn().mockResolvedValue({
         businessDay: { businessDate: '2026-08-15' },
@@ -314,7 +314,7 @@ describe('ReportingService', () => {
     const tradingDayService = {
       findByBusinessDate: jest.fn().mockResolvedValue(day),
     };
-    const packaging = { getForTradingDay: jest.fn().mockResolvedValue([]) };
+    const packaging = { getReportForTradingDay: jest.fn().mockResolvedValue([]) };
     const restock = {
       getStatusForDay: jest.fn().mockResolvedValue({
         businessDay: { businessDate: '2026-08-17' },
@@ -388,7 +388,7 @@ describe('ReportingService', () => {
           dayType: 'NORMAL',
         }),
       } as never,
-      { getForTradingDay: jest.fn().mockResolvedValue([]) } as never,
+      { getReportForTradingDay: jest.fn().mockResolvedValue([]) } as never,
       {
         getStatusForDay: jest.fn().mockResolvedValue({
           businessDay: { businessDate: '2026-08-17' },
@@ -434,7 +434,7 @@ describe('ReportingService', () => {
       findByBusinessDate: jest.fn().mockResolvedValue(day),
     };
     // Nothing else to report: no counts for restock, no packaging movement.
-    const packaging = { getForTradingDay: jest.fn().mockResolvedValue([]) };
+    const packaging = { getReportForTradingDay: jest.fn().mockResolvedValue([]) };
     const restock = {
       getStatusForDay: jest.fn().mockResolvedValue({
         businessDay: { businessDate: '2026-08-16' },
@@ -469,7 +469,7 @@ describe('ReportingService', () => {
         businessDate: null,
       }),
     };
-    const packaging = { getForTradingDay: jest.fn() };
+    const packaging = { getReportForTradingDay: jest.fn() };
     const restock = { getStatusForDay: jest.fn() };
     const service = new ReportingService(
       prisma as unknown as PrismaService,
@@ -495,7 +495,7 @@ describe('ReportingService', () => {
         rows: [],
       },
     });
-    expect(packaging.getForTradingDay).not.toHaveBeenCalled();
+    expect(packaging.getReportForTradingDay).not.toHaveBeenCalled();
     expect(restock.getStatusForDay).not.toHaveBeenCalled();
   });
 

@@ -237,7 +237,7 @@ test('uses the latest older correction and fills only eligible untouched fields'
   // keeps it and does not infer provenance by comparing values.
   await quantity(page, items.preserved).fill('7');
   await page
-    .getByRole('button', { name: 'Fill all from last closing count' })
+    .getByRole('button', { name: 'Fill all except cups and lids' })
     .click();
   await expect(quantity(page, items.preserved)).toHaveValue('7');
   await expect(indicator(page, items.preserved)).toHaveCount(0);
@@ -265,7 +265,7 @@ test('uses the latest older correction and fills only eligible untouched fields'
   // indicators remain present.
   await quantity(page, items.individual).fill('12');
   await page
-    .getByRole('button', { name: 'Fill all from last closing count' })
+    .getByRole('button', { name: 'Fill all except cups and lids' })
     .click();
   await expect(quantity(page, items.individual)).toHaveValue('12');
   await expect(quantity(page, items.cleared)).toHaveValue('');
@@ -287,6 +287,7 @@ test('uses the latest older correction and fills only eligible untouched fields'
 
   await page.getByLabel('Submitted by').selectOption({ label: staff.ada.displayName });
   await page.getByRole('button', { name: 'Submit opening count' }).click();
+  await page.getByRole('button', { name: 'Submit anyway' }).click();
   await expect(page.getByText('Count submitted')).toBeVisible();
 
   const counts = readStockCounts();
@@ -318,10 +319,11 @@ test('a re-count draft offers the same closing-source actions, not opening value
   await quantity(page, items.individual).fill('42');
   await page.getByLabel('Submitted by').selectOption({ label: staff.ada.displayName });
   await page.getByRole('button', { name: 'Submit opening count' }).click();
+  await page.getByRole('button', { name: 'Submit anyway' }).click();
   await expect(page.getByText('Count submitted')).toBeVisible();
 
   await expect(
-    page.getByRole('button', { name: 'Fill all from last closing count' }),
+    page.getByRole('button', { name: 'Fill all except cups and lids' }),
   ).toHaveCount(0);
   await page
     .getByRole('button', { name: 'Record another opening count' })
@@ -373,9 +375,10 @@ test('filled and typed drafts submit the same payload shape and stored lines', a
   await gotoOpening(page);
   await page.getByLabel('Submitted by').selectOption({ label: staff.ada.displayName });
   await page
-    .getByRole('button', { name: 'Fill all from last closing count' })
+    .getByRole('button', { name: 'Fill all except cups and lids' })
     .click();
   await page.getByRole('button', { name: 'Submit opening count' }).click();
+  await page.getByRole('button', { name: 'Submit anyway' }).click();
   await expect(page.getByText('Count submitted')).toBeVisible();
   const filledLines = readStockCounts().find((count) => count.phase === 'OPEN')!.lines;
 
@@ -386,6 +389,7 @@ test('filled and typed drafts submit the same payload shape and stored lines', a
   await quantity(page, items.zero).fill('0');
   await row(page, items.level).getByText('Empty', { exact: true }).click();
   await page.getByRole('button', { name: 'Submit opening count' }).click();
+  await page.getByRole('button', { name: 'Submit anyway' }).click();
   await expect(page.getByText('Count submitted')).toBeVisible();
   const typedLines = readStockCounts().find((count) => count.phase === 'OPEN')!.lines;
 

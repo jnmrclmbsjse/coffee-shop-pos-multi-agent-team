@@ -10,6 +10,7 @@ import {
   ReportingNotice,
   StatusBadge,
 } from './components';
+import { AttentionPanel } from '../dashboard/AttentionPanel';
 import { getDashboard } from './api';
 import { formatBusinessDate, formatMoney, formatQuantity } from './format';
 
@@ -158,6 +159,7 @@ export function DashboardPage() {
         </div>
         <span className="read-only-label">Read-only</span>
       </header>
+      <AttentionPanel />
 
       {error && <ReportingNotice>{error}</ReportingNotice>}
       {!dashboard && !error && <ReportingLoading label="Loading dashboard…" />}
