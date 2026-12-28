@@ -6,7 +6,12 @@ import {
   deleteStoredEntriesForStaff,
 } from './fixtures/compensation';
 import { seedStaffMembers, type SeededStaff } from './fixtures/business-day';
-import { adminDate, isoShift, shopToday } from './fixtures/reporting-seed';
+import {
+  adminDate,
+  isoShift,
+  runPrisma,
+  shopToday,
+} from './fixtures/reporting-seed';
 
 /**
  * The server saves, and its answer never reaches the page. Each test then does
@@ -51,6 +56,17 @@ async function loseNextReply(page: Page, method: string, path: string) {
     await route.fetch();
     return route.abort();
   });
+}
+
+function countStoredItems(name: string): number {
+  return Number(
+    runPrisma(`
+      const count = await prisma.inventoryItem.count({
+        where: { name: ${JSON.stringify(name)} },
+      });
+      process.stdout.write(String(count));
+    `),
+  );
 }
 
 const PAY = [
@@ -116,3 +132,44 @@ for (const pay of PAY) {
     ).toHaveCount(1);
   });
 }
+
+test('a new stock item whose par setting has no answer is stored once', async ({ page }) => {
+  const name = `QA Lost Par ${Date.now()}`;
+  const stored = () => countStoredItems(name);
+  await page.goto('/inventory/items/new');
+  await page.getByLabel(/Category/).selectOption({ index: 1 });
+  await page.getByLabel(/Item name/).fill(name);
+  await page.locator('#normal-par').fill('7');
+  await page.locator('#peak-par').fill('9');
+  await loseNextReply(page, 'PUT', '/inventory/items/*/par-levels/NORMAL');
+  await page.getByRole('button', { name: 'Save stock item' }).click();
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText(
+    'The item is saved. We could not confirm its Normal day par setting. Tap Save stock item again: the item will not be added twice.',
+  );
+  await expect(alert).toBeInViewport();
+  expect(stored()).toBe(1);
+
+  // A reload opens the stored item, not an empty form.
+  page.once('dialog', (question) => void question.accept());
+  await page.reload();
+  await expect(page.getByRole('heading', { name: `Edit ${name}` })).toBeVisible();
+  await expect(page.locator('#normal-par')).toHaveValue('7');
+  await page.getByRole('button', { name: 'Save stock item' }).click();
+  await expect(page).toHaveURL(/\/inventory$/);
+  expect(stored()).toBe(1);
+});
+
+test('a new stock item is stored once when it is saved again in place', async ({ page }) => {
+  const name = `QA Lost Par Again ${Date.now()}`;
+  await page.goto('/inventory/items/new');
+  await page.getByLabel(/Category/).selectOption({ index: 1 });
+  await page.getByLabel(/Item name/).fill(name);
+  await loseNextReply(page, 'PUT', '/inventory/items/*/par-levels/PEAK');
+  const save = page.getByRole('button', { name: 'Save stock item' });
+  await save.click();
+  await expect(page.getByRole('alert')).toContainText('its Peak day par setting');
+  await save.click();
+  await expect(page).toHaveURL(/\/inventory$/);
+  expect(countStoredItems(name)).toBe(1);
+});

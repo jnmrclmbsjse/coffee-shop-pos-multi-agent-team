@@ -191,39 +191,82 @@ describe('inventory management pages', () => {
     ).toHaveLength(2);
   });
 
-  it('NewItem_WhenAParSettingFails_IsNotAddedTwice', async () => {
-    let failing = true;
-    fetchMock.mockImplementation(async (url, init) => {
-      const path = new URL(String(url)).pathname;
-      if (path === '/inventory/categories') return response(200, [category]);
-      if (path.includes('/par-levels/')) {
-        return response(failing ? 504 : 200, {});
-      }
-      if (init?.method === 'POST' || init?.method === 'PATCH') {
-        return response(200, { ...item, name: 'Test Lid', parLevels: [] });
-      }
-      return response(200, []);
-    });
-    const user = userEvent.setup();
-    renderEditor();
-    await screen.findByRole('heading', { name: 'Add stock item' });
-    await user.selectOptions(screen.getByLabelText(/Category/), category.id);
-    await user.type(screen.getByLabelText(/Item name/), 'Test Lid');
-    const save = () =>
-      user.click(screen.getAllByRole('button', { name: 'Save stock item' })[0]!);
-    await save();
-    expect(
-      (await screen.findAllByText(/could not confirm that the par setting was saved/))[0],
-    ).toBeVisible();
+  describe('a new item whose par settings have no clear answer', () => {
+    let parAnswer: (dayType: string) => Response;
+    const stored = { ...item, name: 'Test Lid', parLevels: [] };
+    const PLACE = `/inventory/items/${item.id}`;
+    const TITLE = 'Edit Test Lid';
 
-    failing = false;
-    await save();
-    await screen.findByText('Inventory list');
-    const writes = fetchMock.mock.calls
-      .filter(([url]) => !String(url).includes('/par-levels/'))
-      .map(([, init]) => init?.method)
-      .filter((method) => method && method !== 'GET');
-    expect(writes).toEqual(['POST', 'PATCH']);
+    async function addItem() {
+      fetchMock.mockImplementation(async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (path === '/inventory/categories') return response(200, [category]);
+        if (path.includes('/par-levels/')) return parAnswer(path);
+        if (init?.method === 'POST' || init?.method === 'PATCH') {
+          return response(200, stored);
+        }
+        return response(200, path === PLACE ? stored : []);
+      });
+      const user = userEvent.setup();
+      renderEditor();
+      await screen.findByRole('heading', { name: 'Add stock item' });
+      await user.selectOptions(screen.getByLabelText(/Category/), category.id);
+      await user.type(screen.getByLabelText(/Item name/), 'Test Lid');
+      const normalPar = document.querySelector<HTMLInputElement>('#normal-par');
+      await user.clear(normalPar!);
+      await user.type(normalPar!, '7');
+      const save = () =>
+        user.click(screen.getByRole('button', { name: 'Save stock item' }));
+      await save();
+      return { save, normalPar: () => document.querySelector('#normal-par') };
+    }
+    const itemWrites = () =>
+      fetchMock.mock.calls
+        .filter(([url]) => !String(url).includes('/par-levels/'))
+        .map(([, init]) => init?.method)
+        .filter((method) => method && method !== 'GET');
+
+    it('NewItem_WhenAParSettingFails_IsNotAddedTwice', async () => {
+      parAnswer = () => response(504, {});
+      const { save } = await addItem();
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(
+        'The item is saved. We could not confirm its Normal day and Peak day par settings. Tap Save stock item again: the item will not be added twice.',
+      );
+      expect(screen.queryByText(/reload|marked fields/i)).toBeNull();
+      expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
+
+      parAnswer = () => response(200, {});
+      await save();
+      await screen.findByText('Inventory list');
+      expect(itemWrites()).toEqual(['POST', 'PATCH']);
+    });
+
+    it('NewItem_WhenAParSettingFails_HasItsOwnAddressAndKeepsWhatWasTyped', async () => {
+      parAnswer = (path) => response(path.endsWith('NORMAL') ? 504 : 200, {});
+      const { normalPar } = await addItem();
+      // The address of the stored item, so a reload cannot add it again.
+      expect(await screen.findByRole('heading', { name: TITLE })).toBeVisible();
+      expect(document.title).toBe('Edit Test Lid · UCM Coffee Studio');
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'We could not confirm its Normal day par setting.',
+      );
+      expect(normalPar()).toHaveValue('7');
+    });
+
+    it('NewItem_WhenAParSettingIsRefused_MarksItsField', async () => {
+      parAnswer = (path) =>
+        path.endsWith('NORMAL')
+          ? response(422, { message: 'Par is too high.', field: 'parQty' })
+          : response(200, {});
+      const { normalPar } = await addItem();
+      expect(
+        await screen.findByText('Normal day: Par is too high.'),
+      ).toBeVisible();
+      expect(normalPar()).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByText('Check the marked fields before saving.')).toBeVisible();
+      expect(screen.queryByText(/could not confirm/)).toBeNull();
+    });
   });
 
   it('shows a referenced-item delete explanation and keeps the editor open', async () => {

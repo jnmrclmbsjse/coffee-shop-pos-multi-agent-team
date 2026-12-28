@@ -227,10 +227,11 @@ export function saveParLevel(
   dayType: DayType,
   input: ParLevelInput,
 ): Promise<ParLevel> {
-  return request(`/inventory/items/${itemId}/par-levels/${dayType}`, {
-    method: 'PUT',
-    body: JSON.stringify(input),
-  });
+  return request(
+    `/inventory/items/${itemId}/par-levels/${dayType}`,
+    { method: 'PUT', body: JSON.stringify(input) },
+    { isRepeatSafe: true },
+  );
 }
 
 export function getOpeningCountSheet(): Promise<CountSheet> {

@@ -11,7 +11,11 @@ import {
   type InventoryItem,
 } from '@coffee-shop/shared';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { deleteFailure, saveFailure } from '../saving/save-failure';
+import {
+  deleteFailure,
+  isRefusal,
+  saveFailure,
+} from '../saving/save-failure';
 import { Button, buttonClass } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Field } from '../ui/Field';
@@ -202,8 +206,8 @@ export function InventoryItemEditorPage() {
     Awaited<ReturnType<typeof listStockCategories>>
   >([]);
   const [original, setOriginal] = useState<InventoryItem | null>(null);
-  /** A new item that is stored, while its par settings are not. */
-  const createdId = useRef<string | null>(null);
+  /** The address changes to this new item. The form is up to date already. */
+  const justCreatedId = useRef<string | null>(null);
   const [draft, setDraft] = useState<ItemDraft>(EMPTY_ITEM);
   const [errors, setErrors] = useState<FormErrors>({});
   const [pageError, setPageError] = useState('');
@@ -218,6 +222,11 @@ export function InventoryItemEditorPage() {
   const mounted = useMounted();
 
   useEffect(() => {
+    if (id && id === justCreatedId.current) {
+      justCreatedId.current = null;
+      document.title = `Edit ${original?.name} · UCM Coffee Studio`;
+      return;
+    }
     let active = true;
     setLoading(true);
     Promise.all([
@@ -359,25 +368,25 @@ export function InventoryItemEditorPage() {
     setSaving(true);
     setPageError('');
     try {
-      const storedId = original ? id : createdId.current;
-      const saved = storedId
-        ? await updateInventoryItem(storedId, input.item)
+      const saved = id
+        ? await updateInventoryItem(id, input.item)
         : await createInventoryItem(input.item);
-      createdId.current = saved.id;
       const parResults = await Promise.allSettled([
         saveParLevel(saved.id, DayType.NORMAL, input.normal),
         saveParLevel(saved.id, DayType.PEAK, input.peak),
       ]);
       const dayKeys = ['normal', 'peak'] as const;
       const parErrors: Pick<FormErrors, 'normal' | 'peak'> = {};
+      const unconfirmed: string[] = [];
       parResults.forEach((result, index) => {
         if (result.status === 'fulfilled') return;
         const day = dayKeys[index]!;
         const label = day === 'normal' ? 'Normal day' : 'Peak day';
         const error = result.reason;
-        const message = saveFailure(error, 'par setting', {
-          place: 'this item',
-        }).text;
+        if (!isRefusal(error)) {
+          unconfirmed.push(label);
+          return;
+        }
         const quantityField =
           error instanceof InventoryApiError &&
           (error.field === 'lowThreshold' || error.field === 'urgentThreshold')
@@ -385,13 +394,30 @@ export function InventoryItemEditorPage() {
             : 'parQty';
         const field =
           draft.countMethod === CountMethod.LEVEL ? 'parLevel' : quantityField;
-        parErrors[day] = { [field]: `${label}: ${message}` };
+        const reason = saveFailure(error, 'par setting').text;
+        parErrors[day] = { [field]: `${label}: ${reason}` };
       });
-      if (parErrors.normal || parErrors.peak) {
-        setErrors({
-          ...parErrors,
-          summary: 'Check the marked fields before saving.',
-        });
+      const isRefused = Boolean(parErrors.normal || parErrors.peak);
+      if (isRefused || unconfirmed.length > 0) {
+        if (!mounted.current) return;
+        if (!id) {
+          // Saving again, or a reload, is then about the stored item.
+          setOriginal(saved);
+          justCreatedId.current = saved.id;
+          navigate(`/inventory/items/${saved.id}/edit`, { replace: true });
+        }
+        if (unconfirmed.length > 0) {
+          setPageError(
+            `The item is saved. We could not confirm its ${unconfirmed.join(' and ')} par ${unconfirmed.length > 1 ? 'settings' : 'setting'}. ` +
+              `Tap Save stock item again: ${id ? 'nothing is saved twice' : 'the item will not be added twice'}.`,
+          );
+        }
+        if (isRefused) {
+          setErrors({
+            ...parErrors,
+            summary: 'Check the marked fields before saving.',
+          });
+        }
         requestAnimationFrame(() => validationRef.current?.focus());
         return;
       }
