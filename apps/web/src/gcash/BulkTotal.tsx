@@ -19,9 +19,12 @@ function InRoom({ text, room }: { text: string; room: string[] }) {
 export function BulkTotal({
   total,
   announced = false,
+  short = false,
 }: {
   total: BulkTotalText;
   announced?: boolean;
+  /** For the bar that stays on the screen: the full text is at the top. */
+  short?: boolean;
 }) {
   return (
     <div
@@ -32,7 +35,7 @@ export function BulkTotal({
       <strong>
         <InRoom text={total.main} room={total.room.main} />
       </strong>
-      {total.room.leftOut.length > 0 && (
+      {!short && total.room.leftOut.length > 0 && (
         <small>
           <InRoom text={total.leftOut} room={total.room.leftOut} />
         </small>
