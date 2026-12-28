@@ -393,7 +393,7 @@ test.describe('Sign-out survives refresh and cold deep-link entry (story #274)',
 
     await page.goto(ADMIN_CATALOG_PATH);
     await expect(page.getByRole('heading', { name: 'Products' })).toBeVisible();
-    await page.getByLabel('Search product name').fill(seeded.productName);
+    await page.getByPlaceholder('Search product name').fill(seeded.productName);
     await expect(page.getByText(seeded.productName)).toBeVisible();
 
     await expectWorkspaceWithSignOut(page, 'admin');

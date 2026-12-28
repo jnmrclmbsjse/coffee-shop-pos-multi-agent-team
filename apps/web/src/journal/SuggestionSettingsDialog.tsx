@@ -4,18 +4,16 @@ import {
   type JournalSuggestionRate,
   type UpdateJournalSuggestionRateInput,
 } from '@coffee-shop/shared';
-import {
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-  type KeyboardEvent,
-} from 'react';
-import { Notice } from '../catalog/components';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { OnlineSalesSettingsDialog } from '../gcash/OnlineSalesSettingsDialog';
+import { AmountInput } from '../ui/AmountInput';
+import { Button } from '../ui/Button';
+import { Dialog } from '../ui/Dialog';
+import { Field } from '../ui/Field';
+import { Loading, Notice } from '../ui/Notice';
 import {
-  JournalApiError,
   getJournalSuggestionRate,
+  journalErrorText,
   updateJournalSuggestionRate,
 } from './api';
 import {
@@ -24,7 +22,6 @@ import {
   currencyToCents,
   percentToBasisPoints,
 } from './domain';
-import { trapDialogFocus } from '../ui/Dialog';
 
 type RateDraft = {
   rentPercent: string;
@@ -87,13 +84,12 @@ function RateSettingsDialog({ ledger, onClose, onSaved }: SettingsProps) {
   const [loadError, setLoadError] = useState('');
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
-  const dialogRef = useRef<HTMLElement>(null);
+  const firstFieldRef = useRef<HTMLInputElement>(null);
 
-  // Focus the dialog itself, not a field: autofocusing a field on mount steals
-  // the next programmatic fill (recorded hazard on the compensation modals).
+  // The field is not there until the settings have loaded.
   useEffect(() => {
-    dialogRef.current?.focus();
-  }, []);
+    if (!loading) firstFieldRef.current?.focus();
+  }, [loading]);
 
   useEffect(() => {
     let current = true;
@@ -162,16 +158,14 @@ function RateSettingsDialog({ ledger, onClose, onSaved }: SettingsProps) {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || loading || loadError) return;
+    if (loading || loadError) return;
     const { errors: nextErrors, input } = validate();
     if (!input) {
       setErrors(nextErrors);
       const first = (['rentPercent', 'chairAmount', 'chairThreshold'] as const).find(
         (field) => nextErrors[field],
       );
-      requestAnimationFrame(() =>
-        document.getElementById(`journal-rate-${first}`)?.focus(),
-      );
+      document.getElementById(`journal-rate-${first}`)?.focus();
       return;
     }
 
@@ -182,212 +176,105 @@ function RateSettingsDialog({ ledger, onClose, onSaved }: SettingsProps) {
       onSaved(ledger.name);
     } catch (error) {
       setFormError(
-        error instanceof JournalApiError
-          ? error.messages.join(' ')
-          : 'The suggestion settings could not be saved. Try again.',
+        journalErrorText(
+          error,
+          'The suggestion settings could not be saved. Try again.',
+        ),
       );
-    } finally {
       setSaving(false);
     }
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.key === 'Escape') {
-      if (!saving) onClose();
-    } else {
-      trapDialogFocus(event);
-    }
-  }
+  const amountField = (
+    field: keyof RateDraft,
+    label: string,
+    help: string,
+    unit?: '%',
+  ) => (
+    <Field
+      id={`journal-rate-${field}`}
+      label={label}
+      required
+      help={help}
+      error={errors[field]}
+    >
+      {(control) => (
+        <AmountInput
+          {...control}
+          ref={field === 'chairThreshold' ? undefined : firstFieldRef}
+          unit={unit}
+          value={draft[field]}
+          onChange={(event) => change(field, event.target.value)}
+        />
+      )}
+    </Field>
+  );
 
   return (
-    <div
-      className="inventory-modal-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !saving) onClose();
-      }}
-    >
-      <section
-        className="inventory-modal staff-modal journal-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="journal-rate-dialog-title"
-        tabIndex={-1}
-        ref={dialogRef}
-        onKeyDown={onKeyDown}
-      >
-        <header className="inventory-modal-head">
-          <div>
-            <h2 id="journal-rate-dialog-title">Suggestion settings</h2>
-            <p>{ledger.name} ledger</p>
-          </div>
-          <button
-            className="catalog-button small"
-            type="button"
-            disabled={saving}
-            onClick={onClose}
+    <Dialog
+      title="Suggestion settings"
+      description={`${ledger.name} ledger`}
+      busy={saving}
+      onClose={onClose}
+      onSubmit={save}
+      actions={
+        <>
+          <Button
+            onClick={() => {
+              if (!saving) onClose();
+            }}
           >
-            Close
-          </button>
-        </header>
-
-        <form noValidate onSubmit={save}>
-          {loadError && (
-            <Notice tone="danger" title="Settings could not be loaded">
-              <p>{loadError}</p>
-            </Notice>
+            Cancel
+          </Button>
+          <Button
+            kind="primary"
+            type="submit"
+            busy={saving}
+            disabled={loading || Boolean(loadError)}
+          >
+            Save settings
+          </Button>
+        </>
+      }
+    >
+      {loadError && (
+        <Notice tone="danger" title="Settings could not be loaded">
+          <p>{loadError}</p>
+        </Notice>
+      )}
+      {formError && (
+        <Notice tone="danger" title="Settings not saved">
+          <p>{formError}</p>
+        </Notice>
+      )}
+      <p>
+        Changes apply to business days on or after the calendar date of the
+        change. Settings cannot be backdated, so earlier business days keep the
+        suggestion that was in force on the day itself.
+      </p>
+      {loading ? (
+        <Loading label="Loading the current settings…" />
+      ) : isRent ? (
+        amountField(
+          'rentPercent',
+          'Rent percentage',
+          'Up to 2 decimal places, from 0% to 100%. The Rent rounding rule is fixed and is not a setting.',
+          '%',
+        )
+      ) : (
+        <div className="ui-form-grid">
+          {amountField(
+            'chairAmount',
+            'Chair amount',
+            'Suggested on a day whose gross reaches the threshold.',
           )}
-          {formError && (
-            <Notice tone="danger" title="Settings not saved">
-              <p>{formError}</p>
-            </Notice>
+          {amountField(
+            'chairThreshold',
+            'Chair gross threshold',
+            'A day below this gross suggests ₱0.00, which is still a real suggestion.',
           )}
-
-          <p className="journal-rate-scope">
-            Changes apply to business days on or after the calendar date of the
-            change. Settings cannot be backdated, so earlier business days keep
-            the suggestion that was in force on the day itself.
-          </p>
-
-          {loading ? (
-            <div className="journal-state-panel" aria-live="polite">
-              <span className="spinner spinner-dark" aria-hidden="true" />
-              <p>Loading the current settings.</p>
-            </div>
-          ) : isRent ? (
-            <div className="catalog-field journal-field-wide">
-              <label htmlFor="journal-rate-rentPercent">
-                Rent percentage <span aria-hidden="true">*</span>
-              </label>
-              <div className="journal-money-input">
-                <input
-                  id="journal-rate-rentPercent"
-                  inputMode="decimal"
-                  value={draft.rentPercent}
-                  disabled={saving}
-                  aria-invalid={Boolean(errors.rentPercent)}
-                  aria-describedby={
-                    errors.rentPercent
-                      ? 'journal-rate-rentPercent-error journal-rate-rentPercent-help'
-                      : 'journal-rate-rentPercent-help'
-                  }
-                  onChange={(event) => change('rentPercent', event.target.value)}
-                />
-                <span aria-hidden="true">%</span>
-              </div>
-              <p className="catalog-field-help" id="journal-rate-rentPercent-help">
-                Up to 2 decimal places, from 0% to 100%. The Rent rounding rule is
-                fixed and is not a setting.
-              </p>
-              {errors.rentPercent && (
-                <p
-                  className="catalog-field-error"
-                  id="journal-rate-rentPercent-error"
-                >
-                  {errors.rentPercent}
-                </p>
-              )}
-            </div>
-          ) : (
-            <div className="inventory-modal-grid">
-              <div className="catalog-field">
-                <label htmlFor="journal-rate-chairAmount">
-                  Chair amount <span aria-hidden="true">*</span>
-                </label>
-                <div className="journal-money-input">
-                  <span aria-hidden="true">₱</span>
-                  <input
-                    id="journal-rate-chairAmount"
-                    inputMode="decimal"
-                    value={draft.chairAmount}
-                    disabled={saving}
-                    aria-invalid={Boolean(errors.chairAmount)}
-                    aria-describedby={
-                      errors.chairAmount
-                        ? 'journal-rate-chairAmount-error journal-rate-chairAmount-help'
-                        : 'journal-rate-chairAmount-help'
-                    }
-                    onChange={(event) =>
-                      change('chairAmount', event.target.value)
-                    }
-                  />
-                </div>
-                <p
-                  className="catalog-field-help"
-                  id="journal-rate-chairAmount-help"
-                >
-                  Suggested on a day whose gross reaches the threshold.
-                </p>
-                {errors.chairAmount && (
-                  <p
-                    className="catalog-field-error"
-                    id="journal-rate-chairAmount-error"
-                  >
-                    {errors.chairAmount}
-                  </p>
-                )}
-              </div>
-              <div className="catalog-field">
-                <label htmlFor="journal-rate-chairThreshold">
-                  Chair gross threshold <span aria-hidden="true">*</span>
-                </label>
-                <div className="journal-money-input">
-                  <span aria-hidden="true">₱</span>
-                  <input
-                    id="journal-rate-chairThreshold"
-                    inputMode="decimal"
-                    value={draft.chairThreshold}
-                    disabled={saving}
-                    aria-invalid={Boolean(errors.chairThreshold)}
-                    aria-describedby={
-                      errors.chairThreshold
-                        ? 'journal-rate-chairThreshold-error journal-rate-chairThreshold-help'
-                        : 'journal-rate-chairThreshold-help'
-                    }
-                    onChange={(event) =>
-                      change('chairThreshold', event.target.value)
-                    }
-                  />
-                </div>
-                <p
-                  className="catalog-field-help"
-                  id="journal-rate-chairThreshold-help"
-                >
-                  A day below this gross suggests ₱0.00, which is still a real
-                  suggestion.
-                </p>
-                {errors.chairThreshold && (
-                  <p
-                    className="catalog-field-error"
-                    id="journal-rate-chairThreshold-error"
-                  >
-                    {errors.chairThreshold}
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
-
-          <div className="inventory-modal-actions">
-            <span />
-            <button
-              className="catalog-button"
-              type="button"
-              disabled={saving}
-              onClick={onClose}
-            >
-              Cancel
-            </button>
-            <button
-              className="catalog-button primary"
-              type="submit"
-              disabled={saving || loading || Boolean(loadError)}
-              aria-busy={saving}
-            >
-              {saving ? 'Saving settings…' : 'Save settings'}
-            </button>
-          </div>
-        </form>
-      </section>
-    </div>
+        </div>
+      )}
+    </Dialog>
   );
 }

@@ -11,8 +11,8 @@ export default defineConfig({
     port: 5173,
   },
   test: {
-    // Off by default, which would hand styles.test.ts an empty stylesheet.
-    css: { include: [/styles\.css/] },
+    // Off by default, which would hand styles.test.ts empty stylesheets.
+    css: { include: [/(styles|page|reporting|journal)\.css/] },
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
   },

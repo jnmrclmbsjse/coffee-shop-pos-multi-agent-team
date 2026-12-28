@@ -1,5 +1,5 @@
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CountMethod, DayType, StockLevel } from '@coffee-shop/shared';
@@ -121,7 +121,7 @@ describe('inventory management pages', () => {
     );
 
     await screen.findByText('16oz PET Cup');
-    await user.type(screen.getByLabelText('Search stock items'), 'cup');
+    await user.type(screen.getByLabelText('Item name'), 'cup');
     await user.selectOptions(screen.getByLabelText('Category'), category.id);
     await user.selectOptions(screen.getByLabelText('Count method'), CountMethod.QUANTITY);
     await user.selectOptions(screen.getByLabelText('Reconciled'), 'true');
@@ -208,6 +208,11 @@ describe('inventory management pages', () => {
 
     await screen.findByRole('heading', { name: 'Edit 16oz PET Cup' });
     await user.click(screen.getByRole('button', { name: 'Delete stock item' }));
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Delete stock item',
+      }),
+    );
 
     expect(
       await screen.findByText(
@@ -217,6 +222,274 @@ describe('inventory management pages', () => {
     expect(
       screen.getByRole('heading', { name: 'Edit 16oz PET Cup' }),
     ).toBeInTheDocument();
+  });
+
+  it('ItemEditor_WithUnsavedEdits_AsksBeforeLeaving', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    fetchMock.mockImplementation(async (url) =>
+      new URL(String(url)).pathname === '/inventory/categories'
+        ? response(200, [category])
+        : response(200, item),
+    );
+    const user = userEvent.setup();
+    renderEditor(`/inventory/items/${item.id}/edit`);
+    const name = await screen.findByDisplayValue(item.name);
+    const cancel = () => user.click(screen.getByRole('link', { name: 'Cancel' }));
+
+    await user.type(name, 's');
+    await cancel();
+    expect(confirm).toHaveBeenCalledWith(
+      'Leave this stock item without saving? Your changes will be lost.',
+    );
+    expect(name).toHaveValue(`${item.name}s`);
+
+    await user.type(name, '{Backspace}');
+    await cancel();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(name).not.toBeInTheDocument();
+  });
+
+  it('ItemEditor_WithUnsavedSizes_AsksBeforeLeaving', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    fetchMock.mockImplementation(async (url) =>
+      new URL(String(url)).pathname === '/inventory/categories'
+        ? response(200, [category])
+        : response(200, item),
+    );
+    const user = userEvent.setup();
+    renderEditor(`/inventory/items/${item.id}/edit`);
+    await user.type(await screen.findByLabelText('Pack name'), 'sleeve');
+    await user.click(screen.getByRole('link', { name: 'Cancel' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Pack name')).toHaveValue('sleeve');
+  });
+
+  it('ItemEditor_WhileSaving_LocksItsFields', async () => {
+    let answer!: (reply: Response) => void;
+    fetchMock.mockImplementation((url, init) =>
+      init?.method === 'PATCH'
+        ? new Promise((resolve) => (answer = resolve))
+        : Promise.resolve(
+            new URL(String(url)).pathname === '/inventory/categories'
+              ? response(200, [category])
+              : response(200, item),
+          ),
+    );
+    const user = userEvent.setup();
+    renderEditor(`/inventory/items/${item.id}/edit`);
+    const name = await screen.findByDisplayValue(item.name);
+    await user.type(name, 's');
+    await user.click(screen.getByRole('button', { name: 'Save stock item' }));
+    await waitFor(() => expect(name.closest('[inert]')).not.toBeNull());
+
+    act(() => answer(response(500, {})));
+    await waitFor(() => expect(name.closest('[inert]')).toBeNull());
+    expect(name).toHaveValue(`${item.name}s`);
+  });
+
+  it('ItemEditor_LeftDuringADelete_AsksAboutTheDelete', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    fetchMock.mockImplementation((url, init) => {
+      const { pathname } = new URL(String(url));
+      if (init?.method === 'DELETE') return new Promise(() => undefined);
+      return Promise.resolve(
+        response(200, pathname === '/inventory/categories' ? [category] : item),
+      );
+    });
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={[`/inventory/items/${item.id}/edit`]}>
+        <Routes>
+          <Route
+            path="/inventory/items/:id/edit"
+            element={<InventoryItemEditorPage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete stock item' }),
+    );
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Delete stock item',
+      }),
+    );
+    // The window covers the page, so the click goes to the link itself.
+    fireEvent.click(screen.getByText('Cancel', { selector: 'a' }));
+    expect(confirm).toHaveBeenCalledWith(
+      'This is still being deleted. If you leave now, you will not see whether it was deleted. Leave anyway?',
+    );
+  });
+
+  it('ItemEditor_LeftDuringASave_AsksAndStaysAway', async () => {
+    const confirm = vi.fn().mockReturnValue(true);
+    vi.stubGlobal('confirm', confirm);
+    let answer!: (reply: Response) => void;
+    fetchMock.mockImplementation((url, init) => {
+      const { pathname } = new URL(String(url));
+      if (init?.method === 'PATCH')
+        return new Promise((resolve) => (answer = resolve));
+      if (pathname === '/inventory/categories')
+        return Promise.resolve(response(200, [category]));
+      if (pathname === '/inventory/items')
+        return Promise.resolve(response(200, []));
+      return Promise.resolve(response(200, item));
+    });
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={[`/inventory/items/${item.id}/edit`]}>
+        <Routes>
+          <Route
+            path="/inventory/items/:id/edit"
+            element={<InventoryItemEditorPage />}
+          />
+          <Route path="/inventory" element={<InventoryPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Save stock item' }),
+    );
+    await user.click(screen.getByRole('link', { name: 'Cancel' }));
+    expect(confirm).toHaveBeenCalledWith(
+      expect.stringContaining('This is still being saved.'),
+    );
+    await screen.findByRole('heading', { name: 'Inventory' });
+    await act(async () => answer(response(200, item)));
+    await act(async () => undefined);
+    expect(screen.queryByText(/was saved/)).toBeNull();
+  });
+
+  it.each([
+    ['saved', 'Save stock item'],
+    ['deleted', 'Delete stock item'],
+  ])('ItemEditor_WhenDone_SaysSoOnTheList (%s)', async (outcome, action) => {
+    fetchMock.mockImplementation(async (url, init) => {
+      const { pathname } = new URL(String(url));
+      if (init?.method === 'DELETE') return response(204);
+      if (pathname === '/inventory/categories') return response(200, [category]);
+      if (pathname === '/inventory/items') return response(200, []);
+      return response(200, item);
+    });
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={[`/inventory/items/${item.id}/edit`]}>
+        <Routes>
+          <Route
+            path="/inventory/items/:id/edit"
+            element={<InventoryItemEditorPage />}
+          />
+          <Route path="/inventory" element={<InventoryPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByRole('button', { name: action }));
+    if (outcome === 'deleted') {
+      await user.click(
+        within(screen.getByRole('alertdialog')).getByRole('button', {
+          name: action,
+        }),
+      );
+    }
+    expect(
+      await screen.findByText(`16oz PET Cup was ${outcome}.`),
+    ).toBeInTheDocument();
+  });
+
+  it('ItemDelete_WhenTapped_AsksFirst', async () => {
+    fetchMock.mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (init?.method === 'DELETE') return response(204);
+      if (path === '/inventory/categories') return response(200, [category]);
+      return response(200, item);
+    });
+    const deletes = () =>
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE');
+    const user = userEvent.setup();
+    renderEditor(`/inventory/items/${item.id}/edit`);
+
+    await screen.findByRole('heading', { name: 'Edit 16oz PET Cup' });
+    await user.click(screen.getByRole('button', { name: 'Delete stock item' }));
+    const dialog = screen.getByRole('alertdialog', {
+      name: 'Delete 16oz PET Cup?',
+    });
+    expect(deletes()).toHaveLength(0);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(deletes()).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Delete stock item' }));
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Delete stock item',
+      }),
+    );
+    expect(await screen.findByText('Inventory list')).toBeInTheDocument();
+    expect(deletes()).toHaveLength(1);
+  });
+
+  it('CategoryWindow_WhenTypingInAnyField_KeepsFocusThere', async () => {
+    fetchMock.mockImplementation(async (url) =>
+      response(
+        200,
+        String(url).endsWith('/inventory/categories') ? [category] : [item],
+      ),
+    );
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/inventory?tab=categories']}>
+        <InventoryPage />
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByText('Categories', { selector: 'button' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Category name/)).toHaveFocus(),
+    );
+
+    const weight = screen.getByLabelText(/Sort number/);
+    await user.clear(weight);
+    await user.type(weight, '2');
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(weight).toHaveFocus();
+    await user.keyboard('5');
+    expect(weight).toHaveValue(25);
+  });
+
+  it('CategoryDelete_WhenTapped_AsksFirst', async () => {
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'DELETE') return response(204);
+      return response(
+        200,
+        String(url).endsWith('/inventory/categories') ? [category] : [item],
+      );
+    });
+    const deletes = () =>
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE');
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/inventory?tab=categories']}>
+        <InventoryPage />
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByText('Categories', { selector: 'button' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.click(screen.getByRole('button', { name: 'Delete category' }));
+    expect(deletes()).toHaveLength(0);
+    await user.click(
+      within(
+        screen.getByRole('alertdialog', { name: 'Delete Cups?' }),
+      ).getByRole('button', { name: 'Delete category' }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    expect(deletes()).toHaveLength(1);
   });
 
   it('renders saved level targets as independent level controls', async () => {

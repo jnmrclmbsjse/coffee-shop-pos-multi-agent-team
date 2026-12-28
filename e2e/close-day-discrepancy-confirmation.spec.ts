@@ -1,3 +1,5 @@
+import { reconciliationRows } from './fixtures/reporting-page';
+import { adminDate } from './fixtures/reporting-seed';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   BALANCED_QTY,
@@ -782,19 +784,16 @@ test('the reason recorded at close is what the administrator sees on Reports and
     await expect(admin).toHaveURL(/\/dashboard$/);
 
     await admin.goto('/reports');
-    await expect(admin.locator('.applied-range')).toBeVisible();
-    const filter = admin.locator('.report-filter');
-    await filter.locator('label', { hasText: 'From' }).locator('input').fill(date);
-    await filter.locator('label', { hasText: 'To' }).locator('input').fill(date);
-    await admin.getByRole('button', { name: 'Apply range' }).click();
+    await expect(admin.locator('.ui-results')).toBeVisible();
+    await admin.getByLabel('From', { exact: true }).fill(date);
+    await admin.getByLabel('To', { exact: true }).fill(date);
+    await expect(admin.locator('.ui-results strong')).toHaveText(
+      adminDate(date),
+    );
 
-    const table = admin.getByRole('table', { name: 'Daily reconciliation' });
-    const row = table.locator('tbody tr', { hasText: date });
-    await expect(row).toHaveCount(1);
-    await expect(row.locator('td').last()).toHaveText(reason);
-    await expect(
-      table.getByRole('columnheader', { name: 'Variance reason' }),
-    ).toBeVisible();
+    const rows = await reconciliationRows(admin);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.at(-1)).toBe(reason);
 
     const [download] = await Promise.all([
       admin.waitForEvent('download'),
