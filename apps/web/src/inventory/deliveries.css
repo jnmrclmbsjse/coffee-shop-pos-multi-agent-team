@@ -20,10 +20,6 @@
   outline: none;
 }
 
-.deliveries-page .ui-notice .ui-button {
-  margin-top: var(--space-2);
-}
-
 .deliveries-page > .catalog-page-head {
   margin-bottom: var(--space-3);
 }

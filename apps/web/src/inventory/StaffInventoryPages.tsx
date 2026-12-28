@@ -2050,11 +2050,12 @@ function CorrectionMessage({ result }: { result: CorrectionResult | null }) {
   );
 }
 
-function ListIsOld() {
+function ListIsOld({ children }: { children: ReactNode }) {
   return (
-    <p className="staff-inventory-message error" role="alert">
-      The list could not be loaded again, so it may be out of date.
-    </p>
+    <div className="staff-inventory-message error" role="alert">
+      <p>The list could not be loaded again, so it may be out of date.</p>
+      {children}
+    </div>
   );
 }
 
@@ -2144,6 +2145,7 @@ export function StockMovementsPage() {
       setData(nextData);
       setItems([...sheet.items].sort(byLabel));
       setStaff(nextStaff);
+      setCheckedAt(Date.now());
       setListIsOld(false);
       return nextData;
     } catch (error) {
@@ -2173,19 +2175,35 @@ export function StockMovementsPage() {
   }, [loadAll, loadPage]);
   useCheckOnReturn(check);
 
-  async function checkAgain() {
+  async function checkAgain(isUnwanted?: () => boolean) {
     setChecking(true);
     try {
-      const next = await loadAll();
-      setCheckedAt(Date.now());
+      const next = await loadAll(isUnwanted);
       // The button is about to go.
       if (next?.businessDay.isOpen) screenRef.current?.focus();
     } catch {
-      setCheckedAt(null);
+      // `listIsOld` says so on the page.
     } finally {
       setChecking(false);
     }
   }
+
+  const listIsOldMessage = listIsOld && (
+    <ListIsOld>
+      <Button
+        busy={checking}
+        // Without an open day there is no form, but a draft can still be kept.
+        disabled={isInUse && data?.businessDay.isOpen}
+        onClick={() =>
+          void checkAgain(() =>
+            Boolean(data?.businessDay.isOpen && inUse.current),
+          )
+        }
+      >
+        Try again
+      </Button>
+    </ListIsOld>
+  );
 
   const draftItem = items.find(({ id }) => id === draft.itemId);
   const pack = draft.byPack ? packOf(draftItem) : null;
@@ -2215,6 +2233,7 @@ export function StockMovementsPage() {
       const current = await listStockMovements();
       if (load === latestLoad.current) {
         setData(current);
+        setCheckedAt(Date.now());
         setListIsOld(false);
       }
       return current;
@@ -2453,7 +2472,7 @@ export function StockMovementsPage() {
                 {formError}
               </p>
             )}
-            {listIsOld && <ListIsOld />}
+            {listIsOldMessage}
             <NoOpenDay>
               {checkedAt !== null && <p>Checked at {readTime(checkedAt)}.</p>}
               <Button busy={checking} onClick={() => void checkAgain()}>
@@ -2593,7 +2612,7 @@ export function StockMovementsPage() {
                 Today&apos;s entries
               </h2>
               <CorrectionMessage result={correction} />
-              {listIsOld && <ListIsOld />}
+              {listIsOldMessage}
               {data.movements.length === 0 ? (
                 <p className="delivery-quiet" role="status">
                   No movements recorded today.
