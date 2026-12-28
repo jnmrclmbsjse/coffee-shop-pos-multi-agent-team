@@ -831,6 +831,10 @@ textarea {
     display: none;
   }
 
+  .admin-appearance {
+    align-self: center;
+  }
+
   .admin-sign-out {
     width: auto;
   }
