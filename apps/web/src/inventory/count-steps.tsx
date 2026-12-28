@@ -21,6 +21,7 @@ import { formatDate } from '../ui/format';
 import { isStoredByPack, openKey, type CountStep } from './count-draft';
 import { amountWords, LARGEST_AMOUNT } from './delivery-words';
 import { packAmount, packWord } from './stock-words';
+import { StaffLevelValue } from './StockLevelValue';
 
 type SavedLine = SubmittedStockCount['lines'][number];
 
@@ -74,6 +75,24 @@ export function counterLabel(
   return line.openLevel
     ? `${amountWords(line.quantity, item?.unit)}, open one: ${formatStockLevel(line.openLevel)}`
     : String(line.quantity);
+}
+
+/** `counterLabel` for on the page, where a level can be drawn. */
+export function SavedCounter({
+  line,
+  item,
+}: {
+  line: SavedLine;
+  item: CountSheetItem;
+}) {
+  if (line.level !== null) return <StaffLevelValue level={line.level} />;
+  if (line.quantity === null || !line.openLevel) return counterLabel(line, item);
+  return (
+    <>
+      {amountWords(line.quantity, item.unit)}, open one:{' '}
+      <StaffLevelValue level={line.openLevel} />
+    </>
+  );
 }
 
 const asksOpenOne = (item: CountSheetItem) =>
@@ -551,8 +570,15 @@ export function SavedPlaces({
       ? amountWords(amount, item.unit)
       : `${value} ${item.unit}`;
   };
-  const counter = line === undefined ? '' : counterLabel(line, item);
-  const place = (name: string, value: string | null, empty: string) => (
+  const counterOf = (saved: SavedLine): ReactNode => {
+    if (counterLabel(saved, item) === '') return null;
+    return saved.level || saved.openLevel ? (
+      <SavedCounter line={saved} item={item} />
+    ) : (
+      withUnit(String(saved.quantity), saved.quantity)
+    );
+  };
+  const place = (name: string, value: ReactNode, empty: string) => (
     <div>
       <dt>{name}</dt>
       <dd className={value === null ? 'not-counted' : undefined}>
@@ -564,11 +590,7 @@ export function SavedPlaces({
     <dl className="staff-readonly-count">
       {place(
         'Counter',
-        counter === ''
-          ? null
-          : line?.openLevel
-            ? counter
-            : withUnit(counter, line?.quantity ?? null),
+        line === undefined ? null : counterOf(line),
         'Not counted',
       )}
       {place(

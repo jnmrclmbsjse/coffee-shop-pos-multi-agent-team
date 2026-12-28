@@ -8,7 +8,7 @@ import {
   type RestockStatusRow,
   type StockAmount,
 } from '@coffee-shop/shared';
-import { formatStockLevel, shopDate } from '../reporting/format';
+import { shopDate } from '../reporting/format';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -17,7 +17,6 @@ import { getBuyList, getRestockStatus } from './api';
 import { amountWords, packOf, packWords, type ItemPack } from './delivery-words';
 import {
   hasLists,
-  hasTarget,
   isUnknown,
   itemName,
   OLD_COUNT_WORDS,
@@ -25,6 +24,7 @@ import {
   restockLists,
 } from './restock-lists';
 import { packAmount } from './stock-words';
+import { StaffLevelValue, StockLevelValue } from './StockLevelValue';
 import './restock.css';
 
 /** Only for what cannot wait: every row is below its target. */
@@ -96,13 +96,20 @@ function missingStep(row: RestockStatusRow): MissingStep {
     : OPEN_ONE_NOT_COUNTED;
 }
 
-function counterWords(row: RestockStatusRow): string {
-  if (row.level !== null) return formatStockLevel(row.level);
+/** Drawn for the owner. Staff choose words or pictures on the count. */
+type LevelValue = typeof StaffLevelValue | typeof StockLevelValue;
+
+function counterWords(row: RestockStatusRow, Level: LevelValue): ReactNode {
+  if (row.level !== null) return <Level level={row.level} />;
   if (row.quantity === null) return 'not counted';
   const amount = amountWords(row.quantity, undefined);
-  return row.openLevel
-    ? `${amount}, open one ${formatStockLevel(row.openLevel)}`
-    : amount;
+  return row.openLevel ? (
+    <>
+      {amount}, open one <Level level={row.openLevel} />
+    </>
+  ) : (
+    amount
+  );
 }
 
 /** The owner called the pack of 12 a carton too, so `packOf` gives it no name. */
@@ -124,11 +131,13 @@ function storageWords(row: RestockStatusRow): string {
     : amountWords(row.storageQuarters / STORAGE_QUARTERS_PER_UNIT, undefined);
 }
 
-function targetWords(row: RestockStatusRow): string {
-  if (!hasTarget(row)) return 'not set';
-  return row.par === null
-    ? formatStockLevel(row.parLevel)
-    : amountWords(row.par, undefined);
+function targetWords(row: RestockStatusRow, Level: LevelValue): ReactNode {
+  if (row.par !== null) return amountWords(row.par, undefined);
+  return row.parLevel === null ? (
+    'not set'
+  ) : (
+    <Level level={row.parLevel} />
+  );
 }
 
 function taskAmount(task: StockAmount, row: RestockStatusRow): string {
@@ -214,6 +223,7 @@ function RestockItem({
   task,
   status = 'ENOUGH',
   why,
+  forOwner = false,
   children,
 }: {
   row: RestockStatusRow;
@@ -221,18 +231,18 @@ function RestockItem({
   task?: string;
   status?: RestockStatus;
   why?: string | null;
+  forOwner?: boolean;
   children?: ReactNode;
 }) {
+  const Level = forOwner ? StockLevelValue : StaffLevelValue;
   const facts = [
-    `Counter ${counterWords(row)}`,
+    <>Counter {counterWords(row, Level)}</>,
     `Storage ${storageWords(row)}`,
-    `Target ${targetWords(row)}`,
+    <>Target {targetWords(row, Level)}</>,
     row.countedOn !== undefined &&
       row.countedOn !== today &&
       `Last counted ${formatDay(row.countedOn)}`,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  ].filter(Boolean);
   return (
     <li className="restock-item">
       <div className="restock-item-head">
@@ -240,7 +250,17 @@ function RestockItem({
         <StatusBadge status={status} />
         {task && <p className="restock-item-task">{task}</p>}
       </div>
-      <p className="restock-item-facts">{why ? `${why} ${facts}` : facts}</p>
+      <p className="restock-item-facts">
+        <span className="restock-facts">
+          {why && <span className="restock-fact">{why} </span>}
+          {facts.map((fact, index) => (
+            <span className="restock-fact" key={index}>
+              {index > 0 && <span className="restock-dot"> · </span>}
+              {fact}
+            </span>
+          ))}
+        </span>
+      </p>
       {children}
     </li>
   );
@@ -408,6 +428,7 @@ function RestockLists({
               status={row.buy!.status}
               task={buyWords(row)}
               why={buyReasonWords(row, forOwner)}
+              forOwner={forOwner}
             >
               {forOwner && needsSize(row) && (
                 <p className="restock-item-link">

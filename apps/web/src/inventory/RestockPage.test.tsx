@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -11,6 +11,7 @@ import {
   type RestockStatusResult,
   type RestockStatusRow,
 } from '@coffee-shop/shared';
+import { useLevelView, type LevelView } from './LevelViewSwitch';
 import { RestockStatusPage } from './StaffInventoryPages';
 
 const openDay = {
@@ -90,6 +91,7 @@ function result(
 describe('Restock', () => {
   const fetchMock = vi.fn<typeof fetch>();
   beforeEach(() => {
+    window.localStorage.clear();
     vi.stubGlobal('fetch', fetchMock);
   });
   afterEach(() => {
@@ -152,6 +154,49 @@ describe('Restock', () => {
         'Counter 10 · Storage 20 · Target 50',
       ],
     ]);
+  });
+
+  /** What the switch on a count does. */
+  const chooseView = (view: LevelView) => {
+    const { result: hook, unmount } = renderHook(() => useLevelView());
+    act(() => hook.current[1](view));
+    unmount();
+  };
+
+  it('draws the levels when the counts are set to pictures', async () => {
+    const lists = result([
+      { ...beans, buy: { quantity: 1, unit: 'PACK', status: 'LOW' }, status: 'LOW' },
+      {
+        ...straws,
+        openLevel: StockLevel.LOW,
+        buy: { quantity: 20, unit: 'ITEM', status: 'LOW' },
+        status: 'LOW',
+      },
+    ]);
+    const facts = [
+      'Counter Half · Storage 2 bags · Target Three-quarters',
+      'Counter 10, open one Low · Storage 20 · Target 50',
+    ];
+    const shownFacts = (section: HTMLElement) =>
+      rowsOf(section).map((row) => row[3]);
+    const drawings = (section: HTMLElement) =>
+      [...section.querySelectorAll('.restock-item')].map(
+        (item) => item.querySelectorAll('.level-drawing').length,
+      );
+
+    show(lists);
+    const inWords = await list(/^Buy/);
+    expect(shownFacts(inWords)).toEqual(facts);
+    expect(drawings(inWords)).toEqual([0, 0]);
+
+    cleanup();
+    chooseView('pictures');
+    show(lists);
+    const inPictures = await list(/^Buy/);
+    expect(shownFacts(inPictures)).toEqual(facts);
+    expect(drawings(inPictures)).toEqual([2, 1]);
+    // Restock only reads, so the switch stays on the counts.
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
   });
 
   it('gives packs by their name and their size', async () => {
@@ -595,8 +640,8 @@ describe('Restock', () => {
         'From the closing count of 30 Jul 2026, 8:05 PM. Sales, deliveries and refills after this count are not included.',
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText(/· Last counted Thu 30 Jul$/)).toBeInTheDocument();
-    expect(screen.getByText(/· Last counted Sat 25 Jul$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Last counted Thu 30 Jul$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Last counted Sat 25 Jul$/)).toBeInTheDocument();
   });
 
   it('puts the most urgent item of each list first', async () => {

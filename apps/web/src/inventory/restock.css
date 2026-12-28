@@ -122,6 +122,41 @@
   overflow-wrap: anywhere;
 }
 
+/*
+ * A line ends between two facts, so a drawing stays with its word. The dot of
+ * the fact that starts a line falls outside the edge, and is cut off there.
+ */
+.restock-item-facts {
+  overflow: hidden;
+}
+
+.restock-facts {
+  display: block;
+  margin-left: calc(-1 * var(--space-3));
+}
+
+.restock-fact {
+  position: relative;
+  display: inline-block;
+  padding-left: var(--space-3);
+}
+
+.restock-dot {
+  position: absolute;
+  left: 0;
+  width: var(--space-3);
+  text-align: center;
+}
+
+/* Room for the drawings, also when the line wraps. */
+.restock-item-facts:has(.level-drawing) {
+  line-height: 30px;
+}
+
+.restock-item-facts .level-value .level-drawing {
+  margin-block: 0;
+}
+
 .restock-item > .restock-item-link {
   margin: 0;
   font-size: 15px;

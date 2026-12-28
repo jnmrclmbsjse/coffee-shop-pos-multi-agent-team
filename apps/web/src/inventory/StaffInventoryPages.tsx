@@ -65,6 +65,8 @@ import {
   savedAmountWords,
   unitWord,
 } from './delivery-words';
+import { LevelChoice } from './LevelChoice';
+import { LevelViewSwitch, useLevelView } from './LevelViewSwitch';
 import { MovementAmountFields } from './MovementAmountFields';
 import {
   answerErrorId,
@@ -77,6 +79,7 @@ import {
   itemNames,
   itemSelectLabel,
   MissingAnswersDialog,
+  SavedCounter,
   SavedPlaces,
   StorageControl,
   storageLabel,
@@ -97,17 +100,6 @@ import {
   useSaveId,
   useTypedForDay,
 } from './saving';
-
-const LEVEL_OPTIONS = [
-  [StockLevel.EMPTY, 'Empty'],
-  [StockLevel.LOW, 'Low'],
-  [StockLevel.QUARTER, 'Quarter'],
-  [StockLevel.ONE_THIRD, 'One-third'],
-  [StockLevel.HALF, 'Half'],
-  [StockLevel.TWO_THIRDS, 'Two-thirds'],
-  [StockLevel.THREE_QUARTERS, 'Three-quarters'],
-  [StockLevel.FULL, 'Full'],
-] as const;
 
 type CountDraft = Record<string, string>;
 type FillState = Record<string, 'filled' | 'touched'>;
@@ -551,6 +543,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       new Map(corrected?.lines.map((line) => [line.inventoryItemId, line])),
     [corrected],
   );
+  const [levelView, setLevelView] = useLevelView();
   const cups = useCupChecks({
     phase,
     sheet,
@@ -1132,6 +1125,8 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   const hasLevelItems = sheet.items.some(
     ({ countMethod }) => countMethod === CountMethod.LEVEL,
   );
+  const asksLevel =
+    hasLevelItems || sheet.items.some(({ openOneMeasured }) => openOneMeasured);
 
   return (
     <main id="staff-main" className="staff-inventory-workspace">
@@ -1398,6 +1393,10 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   ? ' If an item has levels, choose how full the open one is.'
                   : ' For unopened packs, count every one, also those at the counter.')}
             </CountListTop>
+            {/* Below the steps, so that they stay in place without it. */}
+            {step === 'counter' && asksLevel && (
+              <LevelViewSwitch value={levelView} onChange={setLevelView} />
+            )}
             <div
               className="staff-count-groups"
               onMouseDownCapture={cups.ignoreQuickTap('list')}
@@ -1553,32 +1552,20 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                         <legend className="sr-only">
                           Level for {itemSelectLabel(item)}
                         </legend>
-                        <div className="staff-level-options">
-                          {LEVEL_OPTIONS.map(([level, label]) => {
-                            const id = `${phase}-${item.id}-${level}`;
-                            return (
-                              <div className="staff-radio-option" key={level}>
-                                <input
-                                  id={id}
-                                  type="radio"
-                                  name={`${phase}-${item.id}`}
-                                  value={level}
-                                  checked={values[item.id] === level}
-                                  disabled={isSubmitting}
-                                  onChange={() => {
-                                    changeCountValue(item.id, level);
-                                    setFieldErrors((current) => ({
-                                      ...current,
-                                      lines: undefined,
-                                      answer: undefined,
-                                    }));
-                                  }}
-                                />
-                                <label htmlFor={id}>{label}</label>
-                              </div>
-                            );
-                          })}
-                        </div>
+                        <LevelChoice
+                          idPrefix={`${phase}-${item.id}`}
+                          view={levelView}
+                          value={values[item.id]}
+                          disabled={isSubmitting}
+                          onChange={(level) => {
+                            changeCountValue(item.id, level);
+                            setFieldErrors((current) => ({
+                              ...current,
+                              lines: undefined,
+                              answer: undefined,
+                            }));
+                          }}
+                        />
                       </fieldset>
                     )}
                     {item.countMethod === CountMethod.QUANTITY &&
@@ -1602,7 +1589,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                       )}
                     {savedLine && counterLabel(savedLine, item) !== '' && (
                       <p className="staff-storage-last">
-                        Saved: {counterLabel(savedLine, item)}
+                        Saved: <SavedCounter line={savedLine} item={item} />
                       </p>
                     )}
                     {(filled || fillable) && (

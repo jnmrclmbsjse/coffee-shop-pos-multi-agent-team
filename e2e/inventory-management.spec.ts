@@ -244,11 +244,13 @@ async function fillItemForm(page: Page, input: ItemInput): Promise<void> {
     // with the eight-level scale. #55's own criteria are indifferent to which
     // level is chosen, so pick one for each day and move on — the level par
     // rules themselves are covered by e2e/level-par-settings.spec.ts. The
-    // label is what a user taps: the radio sits underneath it in the
-    // touch-target layout and a direct click on the input is intercepted.
-    for (const prefix of ['normal', 'peak'] as const) {
-      await page.locator(`label[for="${prefix}-level-half"]`).click();
-      await expect(page.locator(`#${prefix}-level-half`)).toBeChecked();
+    // text is what a user taps: the radio itself takes no tap.
+    for (const day of ['Normal day', 'Peak day']) {
+      const levels = page.getByRole('group', { name: day });
+      await levels.getByText('Half', { exact: true }).click();
+      await expect(
+        levels.getByRole('radio', { name: 'Half', exact: true }),
+      ).toBeChecked();
     }
   }
   if (input.critical) {
@@ -515,7 +517,12 @@ test.describe('Inventory management (story #55)', () => {
     await expect(row.locator('td[data-label="Category"]')).toHaveText(category);
     await expect(row.locator('td[data-label="Unit"]')).toHaveText('ml');
     await expect(row.locator('td[data-label="Size"]')).toHaveText('1L');
-    await expect(row.locator('td[data-label="Count method"]')).toHaveText('Level');
+    const method = row.locator('td[data-label="Count method"]');
+    await expect(method).toContainText('Level');
+    await expect(method.locator('.level-target')).toHaveText([
+      'Target, normal day Half',
+      'Target, peak day Half',
+    ]);
     await expect(row.locator('td[data-label="Reconciled"]')).toContainText('No');
     await expect(row.locator('td[data-label="Critical"]')).toContainText('Yes');
     await expect(row.locator('td[data-label="Status"]')).toContainText('Active');

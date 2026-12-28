@@ -17,6 +17,7 @@ import {
   reorderStockCategories,
   updateStockCategory,
 } from './api';
+import { LevelTargets } from './StockLevelValue';
 
 type BooleanFilter = 'all' | 'true' | 'false';
 type InventoryTab = 'items' | 'categories';
@@ -409,6 +410,9 @@ export function InventoryPage() {
                       <td data-label="Size">{item.size || 'Not set'}</td>
                       <td data-label="Count method">
                         {item.countMethod === CountMethod.QUANTITY ? 'Quantity' : 'Level'}
+                        {item.countMethod === CountMethod.LEVEL && (
+                          <LevelTargets targets={item.parLevels} />
+                        )}
                       </td>
                       <td data-label="Reconciled">
                         <StateBadge active={item.reconciled} trueLabel="Yes" falseLabel="No" />

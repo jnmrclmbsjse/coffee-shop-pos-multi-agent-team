@@ -123,6 +123,33 @@ describe('Buy list', () => {
     expect(unknown).toHaveTextContent('Count storage for these: Lids');
   });
 
+  it('draws every level, also when this browser shows words to staff', async () => {
+    window.localStorage.clear();
+    const buy = { quantity: 1, unit: 'ITEM', status: 'LOW' } as const;
+    reply(
+      answer([
+        row('Syrup', { buy }),
+        row('Milk', {
+          countMethod: CountMethod.QUANTITY,
+          quantity: 2,
+          level: null,
+          openLevel: StockLevel.LOW,
+          par: 6,
+          parLevel: null,
+          buy,
+        }),
+      ]),
+    );
+    open();
+
+    const [milk, syrup] = within(await section(/^Buy/)).getAllByRole('listitem');
+    expect(syrup).toHaveTextContent('Counter Half');
+    expect(syrup).toHaveTextContent('Target Three-quarters');
+    expect(syrup!.querySelectorAll('.level-drawing')).toHaveLength(2);
+    expect(milk).toHaveTextContent('Counter 2, open one Low');
+    expect(milk!.querySelectorAll('.level-drawing')).toHaveLength(1);
+  });
+
   it('opens each item where a size is missing', async () => {
     reply(
       answer([
