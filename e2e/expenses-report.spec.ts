@@ -32,7 +32,11 @@ async function signInAsAdmin(page: Page): Promise<void> {
 async function signInAsStaff(page: Page): Promise<void> {
   await page.goto('/staff/sign-in');
   await page.getByRole('button', { name: 'Use Username and Password' }).click();
-  await page.getByLabel('Username', { exact: true }).fill(STAFF_USERNAME);
+  const username = page.getByLabel('Username', { exact: true });
+  // The page moves the cursor here a moment later. Typing before that can put
+  // the password in this field.
+  await expect(username).toBeFocused();
+  await username.fill(STAFF_USERNAME);
   await page.getByLabel('Password', { exact: true }).fill(STAFF_PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/pos(\/order)?$/);
