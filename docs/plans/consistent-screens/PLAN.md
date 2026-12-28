@@ -311,7 +311,7 @@ Added on 28 Dec 2026. 8 points, not yet reviewed. The owner said: "There is a wa
 - [ ] SP2: every fact that Restock shows today is still there.
 - [ ] SP3: at 1440 and 1180 wide, the entries of the day stand beside the form, for staff and the owner. At 820 and 375 they stand under it.
 - [ ] SP4: no page scrolls sideways at 1440, 1180, 820 and 375 wide.
-- [ ] SP5: every field of Deliveries has text of 16px or more on a touch device, and every target is 44px or more.
+- [ ] SP5: on a phone, every field of the form has text of 16px or more, and every target is 44px or more.
 - [ ] SP6: an item can be found and chosen by keyboard, by touch and by paste. Text that is no item is never sent.
 - [ ] SP7: two items with the same name can be told apart in the list and after the choice.
 - [ ] SP8: for the same input, a saved delivery and a saved wastage are the same as before.
@@ -397,6 +397,8 @@ Browser tests do not run automatically today, and use Chrome only, while the sho
 | No "Apply range" | `owner-reporting`, `expenses-report`, `close-day-discrepancy-confirmation`, `cash-movement-amendments`, `ReportingPages.test.tsx`, `ExpensesReportPage.test.tsx` |
 | No "Read-only" label | `owner-reporting`, `order-history` |
 | Admin groups | `ui-consistency` |
+| Item is found by typing | `DeliveriesPage`, `DeliveryByPack` and `StaffInventoryPages` unit tests, `owner-deliveries`, `spare-stock`, `staff-inventory-operations`: they choose the item by typing. The amounts stay. The filters of the History check the shown name after Back. |
+| Staff entries are a list, not a table | `StaffInventoryPages.test.tsx`, `staff-inventory-operations`, `spare-stock`, `owner-deliveries`: "Added 77 pieces" for the quantity, one entry with its old one inside instead of two rows. |
 | Tables and windows | `staff-roster`, `staff-credential-rotation`, `inventory-management`, `compensation-pay-cutoffs`, `base-salary-and-suggestions` |
 
 ### Selling and counting on the iPad: cases
@@ -460,12 +462,19 @@ Browser tests do not run automatically today, and use Chrome only, while the sho
 | Layer | Name | Given / when / then | Spec path |
 | --- | --- | --- | --- |
 | unit | Item search by keyboard, tap and paste | Given items, when one is found with arrows and Enter, a tap, or pasted text, then exactly that item is chosen | `apps/web/src/ui/SearchSelect.test.tsx` (new) |
-| unit | Text that is no item | Given a chosen item, when its text changes, then the choice is gone and nothing is sent | `apps/web/src/ui/SearchSelect.test.tsx`, `apps/web/src/inventory/DeliveryItemSearch.test.tsx` (new) |
-| unit | Two items with one name | Given one name with two sizes or two categories, then the rows and the field tell them apart | `apps/web/src/inventory/DeliveryItemSearch.test.tsx` |
-| unit | An item switched off meanwhile | Given a chosen item, when it is no longer offered or the server refuses it, then nothing is saved and the form asks for another | `apps/web/src/inventory/DeliveryItemSearch.test.tsx` |
-| unit | Packs after a choice, and what is sent | Given an item with a pack size, when it is chosen, then the pack is filled in, and the whole request is the same as before (data-driven: staff and owner, delivery and wastage) | `apps/web/src/inventory/DeliveryItemSearch.test.tsx` |
+| unit | Text that is no item | Given a chosen item, when its text changes and the form is saved, then nothing is sent and the field says why | `apps/web/src/ui/SearchSelect.test.tsx`, `apps/web/src/inventory/DeliveryItemSearch.test.tsx` (new) |
+| unit | `ItemSearch_WhileASaveRuns_KeepsTheSentItem`, `ItemSearch_AfterASave_IsEmpty` | Given a save, then the field shows the sent item, and after it is empty, closed and has the focus | `DeliveryItemSearch.test.tsx` |
+| unit | `SameItem_ChosenAgain_KeepsTheAmounts`, `OtherPackedItem_ChosenAfterAmount_FollowsTodaysRule` | Given an amount, when an item is chosen, then the rule of that screen holds | `DeliveryItemSearch.test.tsx` |
+| unit | `UnfinishedText_ThenSave_SendsNothing`, `EnterInItem_WithClosedList_DoesNotSend` | Given text that is no item, or a closed list, then no request is made | `DeliveryItemSearch.test.tsx` |
+| unit | `EqualNameAndSize_AfterASave_NamesTheCategory` | Given two items with one name and size, then the rows, the field, the message and the entry name the category | `DeliveryItemSearch.test.tsx` |
+| unit | `StaffForm_AfterSharing_KeepsItsRules` | Given each form, then its own rules for 0, the type after a save and the length of the reason hold | `DeliveryItemSearch.test.tsx` |
+| unit | `SaveDelivery_DoubleTapped_SendsOnce`, `LostReply_ThenAnotherItem_ShowsTheFirstSave`, `HistoryFilter_WithUnknownText_ReturnsToTheFilterInUse` | As the names say | `DeliveryItemSearch.test.tsx` |
+| unit | An item switched off meanwhile | Given a chosen item, when the server refuses it, then nothing is saved and the form asks for another | `DeliveryItemSearch.test.tsx` |
 | end-to-end | Layout at four widths | Given each page at 1440, 1180, 820 and 375 wide, then SP1, SP3, SP4 and SP5 hold | `e2e/stock-pages.spec.ts` (new) |
-| end-to-end | Whole journeys | Given an open day, when staff and the owner record a delivery and a wastage, fix one and repeat one, then the database has exactly those entries | `e2e/stock-pages.spec.ts` |
+| end-to-end | `ItemRow_DoubleTapped_KeepsTheType`, `RestockLink_WhenTapped_ShowsItsHeading` | By touch over "Wastage"; at 1180 and 375 | `e2e/stock-pages.spec.ts` |
+| end-to-end | Wastage by the owner between two items with one name | By touch, then the database has exactly that item | `e2e/stock-pages.spec.ts` |
+| end-to-end | Recording, Fix, a likely repeat and a lost reply | Staff and owner, as before, with the item found by typing | `e2e/owner-deliveries.spec.ts`, `e2e/staff-inventory-operations.spec.ts`, `e2e/spare-stock.spec.ts` |
+| end-to-end | Phone rules | At 375 the menu of the owner is under the page, and the payslip and an order use their phone layout | `e2e/ui-consistency.spec.ts`, `e2e/staff-compensation-payslips.spec.ts`, `e2e/order-history.spec.ts` |
 | manual | The list above the keyboard of a real iPad and phone | Given the shop's iPad in Safari, when the field is tapped, then the rows are above the keyboard | checklist in this file |
 
 - **End-to-end decision:** a new spec, because layout and the room of the list cannot be seen in unit tests. The amounts in the existing delivery specs stay as they are.
