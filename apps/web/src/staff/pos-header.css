@@ -215,10 +215,8 @@
     justify-content: space-between;
     text-align: left;
   }
-}
 
-/* Only the message goes below. The cashier button stays beside the title. */
-@media (min-width: 761px) and (max-width: 900px) {
+  /* Only the message goes below. The cashier button stays beside the title. */
   .cashier-shell-control:has(.cashier-notice:not(:empty)) {
     display: contents;
   }
@@ -345,6 +343,15 @@
     width: auto;
     max-width: none;
     grid-column: 1 / -1;
+  }
+
+  .cashier-shell-control:has(.cashier-notice:not(:empty)) {
+    display: flex;
+  }
+
+  .cashier-shell-control .cashier-notice:not(:empty) {
+    flex: 0 1 auto;
+    order: 0;
   }
 
   .staff-workspace-day-context.is-unavailable > div {
