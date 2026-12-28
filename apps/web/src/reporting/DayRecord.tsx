@@ -259,11 +259,10 @@ function ClosingFigures({ closings }: { closings: NumberedDayClosing[] }) {
     ...packagingFigures(closings),
   ];
   return (
-    <Panel title="Figures of each closing">
+    <Panel>
       <DataTable
         label="Figures of each closing"
         stacked
-        minWidth={`${(closings.length + 1) * 160}px`}
         rows={figures}
         rowKey={([name]) => name}
         columns={[
