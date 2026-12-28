@@ -1221,6 +1221,27 @@ test.describe('Payslip generation (story #309)', () => {
     );
   });
 
+  test('Payslip_OnAPhone_ShowsEachDayAsLabelledLines', async ({ page }) => {
+    const { name } = await seedBoundaryScenario(page);
+    await gotoCompensation(page);
+    await payslipsTab(page).click();
+    await generatePayslip(page, {
+      staffName: name,
+      from: RANGE.start,
+      to: RANGE.end,
+    });
+    await expect(payslipRows(page)).toHaveCount(3);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(page.locator('.payslip-stage')).toHaveCSS('padding-top', '12px');
+    await expect(page.locator('.payslip-net-value')).toHaveCSS('font-size', '30px');
+    const day = payslipRows(page).first();
+    await expect(day).toHaveCSS('display', 'block');
+    await expect(day.locator('td').first()).toHaveCSS('display', 'flex');
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(375);
+  });
+
   test('mutation check: changing one in-range amount moves the payslip totals', async ({
     page,
   }) => {
