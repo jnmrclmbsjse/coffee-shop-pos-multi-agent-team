@@ -52,12 +52,14 @@ export function UnpaidOrders({
             </h2>
             <p className="pos-help">
               Each order must be paid or removed before you can close the day.
+              Do this before you count the cash.
             </p>
           </div>
           <ul>
             {orders.map((order) => {
               const navigation: TakeOrderNavigation = {
                 resumeOrderId: order.clientGeneratedId,
+                isFromCloseDay: true,
               };
               return (
                 <li key={order.clientGeneratedId}>

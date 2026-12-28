@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -6,7 +7,7 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cents,
@@ -17,6 +18,7 @@ import {
   type TradingDayClosingSummary,
 } from '@coffee-shop/shared';
 import { SignedInAs } from '../auth/session-test-utils';
+import { StaffWorkspaceLayout } from '../staff/StaffWorkspace';
 import {
   CloseBusinessDayPage,
   OpenBusinessDayPage,
@@ -394,6 +396,27 @@ describe('staff business-day pages', () => {
       expect(openedWith()[0]).toHaveProperty('businessDate', '2026-12-21');
     });
 
+    it.each(['2026-12-20', '2026-12-29', '2027-12-28'])(
+      'OpenDay_On%s_DoesNotSayThatOrdersGoThere',
+      async (value) => {
+        await fillIn(() => response(500));
+        chooseDate(value);
+        expect(screen.queryByText(/Orders and cash go into/)).toBeNull();
+      },
+    );
+
+    it('OpenDay_ThatWasClosedAlready_SaysHowItOpensAgain', async () => {
+      const message =
+        '28 Dec 2026 was already closed. Ask an admin to reopen it: Reports, Details of that day, Closing record, Reopen this day.';
+      const user = await fillIn(() => response(409, { message }));
+      await tapOpen(user);
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(screen.getByLabelText('Opening cash float *')).toHaveValue('500');
+      // It is about the date that was sent.
+      chooseDate('2026-12-26');
+      expect(screen.queryByText(message)).toBeNull();
+    });
+
     it('OpenDay_OutOfRange_TakesTheLimitsOfTheServer', async () => {
       const message = 'Choose a business date from 22 Dec 2026 to today, 29 Dec 2026.';
       const user = await fillIn(() =>
@@ -433,6 +456,47 @@ describe('staff business-day pages', () => {
         await screen.findByText(/Tap Open day again: it will not be opened twice/),
       ).toBeInTheDocument();
     });
+  });
+
+  it('OpenDay_LeftOpen_FollowsTheHeader', async () => {
+    const message = '28 Dec 2026 was already closed. Ask an admin to reopen it.';
+    let current: CurrentOpenBusinessDay = noOpenDay;
+    fetchMock.mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (init?.method === 'POST') return response(409, { message });
+      if (path === '/trading-day/current') return response(200, current);
+      if (path === '/inventory/counts/staff') return response(200, activeStaff);
+      return response(500);
+    });
+    const user = userEvent.setup();
+    render(
+      <SignedInAs staffMemberId={activeStaff[0]!.id}>
+        <MemoryRouter initialEntries={['/pos/open']}>
+          <Routes>
+            <Route element={<StaffWorkspaceLayout />}>
+              <Route path="/pos/open" element={<OpenBusinessDayPage />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </SignedInAs>,
+    );
+    await user.click(await screen.findByRole('radio', { name: 'Normal day' }));
+    await user.type(screen.getByLabelText('Opening cash float *'), '500');
+    await user.click(screen.getByRole('button', { name: 'Open day' }));
+    await screen.findByText(message);
+
+    const headerRefreshes = () => act(async () => void fireEvent.focus(window));
+    current = openDay;
+    await headerRefreshes();
+    expect(await screen.findByText('Day open')).toBeInTheDocument();
+    expect(screen.queryByText(message)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open day' })).toBeNull();
+
+    current = noOpenDay;
+    await headerRefreshes();
+    expect(await screen.findByRole('button', { name: 'Open day' })).toBeInTheDocument();
+    expect(screen.queryByText(message)).toBeNull();
+    expect(screen.getByLabelText('Opened by *')).toHaveValue(activeStaff[0]!.id);
   });
 
   it('shows all open-day summary fields and no opening control when a day is open', async () => {
@@ -749,7 +813,7 @@ describe('staff business-day pages', () => {
     await user.click(screen.getByRole('button', { name: 'Close day' }));
 
     const dialog = screen.getByRole('dialog', {
-      name: 'Close the day with these discrepancies?',
+      name: 'Close Thursday, 30 July 2026 with these discrepancies?',
     });
     expect(within(dialog).getByText('Cash in drawer')).toBeInTheDocument();
     expect(within(dialog).getByText('▾ Short ₱1.00')).toBeInTheDocument();
@@ -760,7 +824,7 @@ describe('staff business-day pages', () => {
     ).toBeInTheDocument();
     expect(
       within(dialog).getByRole('heading', {
-        name: 'Close the day with these discrepancies?',
+        name: 'Close Thursday, 30 July 2026 with these discrepancies?',
       }),
     ).toHaveFocus();
   });

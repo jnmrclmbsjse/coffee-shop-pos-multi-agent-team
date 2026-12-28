@@ -5,13 +5,14 @@ import {
   type FormEvent,
   type RefObject,
 } from 'react';
+import { Link } from 'react-router-dom';
 import {
   cents,
   PaymentMethod,
   type CompleteOrderInput,
   type Order,
 } from '@coffee-shop/shared';
-import { Button } from '../ui/Button';
+import { Button, buttonClass } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { MoneyInput } from '../ui/MoneyInput';
@@ -416,6 +417,7 @@ export function CompletedOrderDialog({
   order,
   voidReason,
   handBackCents,
+  isFromCloseDay,
   fallbackFocusRef,
   onClose,
   onStartNewOrder,
@@ -425,6 +427,7 @@ export function CompletedOrderDialog({
   voidReason: string | null;
   /** The cash to give back, known from the void window. */
   handBackCents: number;
+  isFromCloseDay: boolean;
   fallbackFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
   onStartNewOrder: () => void;
@@ -452,9 +455,16 @@ export function CompletedOrderDialog({
         )
       }
       actions={
-        <Button kind="primary" onClick={onStartNewOrder}>
-          Start new order
-        </Button>
+        <>
+          {isFromCloseDay && (
+            <Link className={buttonClass()} to="/pos/close">
+              Back to Close Day
+            </Link>
+          )}
+          <Button kind="primary" onClick={onStartNewOrder}>
+            Start new order
+          </Button>
+        </>
       }
     >
       <dl className="payment-summary">

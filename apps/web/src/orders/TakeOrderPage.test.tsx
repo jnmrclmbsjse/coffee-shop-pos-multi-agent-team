@@ -2686,9 +2686,9 @@ describe('Take Order workspace', () => {
   });
 
   describe('sent here from Close Day to take payment', () => {
-    function arriveFor(resumeOrderId: string) {
+    function arriveFor(resumeOrderId: string, isFromCloseDay = true) {
       view = render(
-        <MemoryRouter initialEntries={[{ pathname: '/pos/order', state: { resumeOrderId } }]}>
+        <MemoryRouter initialEntries={[{ pathname: '/pos/order', state: { resumeOrderId, isFromCloseDay } }]}>
           <MaybePaidOrdersProvider>
             <TakeOrderPage />
           </MaybePaidOrdersProvider>
@@ -2707,6 +2707,19 @@ describe('Take Order workspace', () => {
       expect(mocks.getOrder).toHaveBeenCalledOnce();
       // A reload must not open it again.
       await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('null'));
+    });
+
+    it.each([true, false])('TakePayment_WhenPaid_LeadsBackToCloseDay (%s)', async (isFromCloseDay) => {
+      mocks.listParkedOrders.mockResolvedValue([order()]);
+      mocks.getOrder.mockResolvedValue(order());
+      mocks.completeOrder.mockResolvedValueOnce(completedOrder());
+      arriveFor(order().clientGeneratedId, isFromCloseDay);
+      await userEvent.click(await screen.findByRole('button', { name: 'Charge ₱150.00' }));
+      await userEvent.click(screen.getByRole('button', { name: /^Complete/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Order #12 completed' });
+      const back = within(dialog).queryByRole('link', { name: 'Back to Close Day' });
+      if (isFromCloseDay) expect(back).toHaveAttribute('href', '/pos/close');
+      else expect(back).toBeNull();
     });
 
     it('TakePayment_ForAnOrderPaidSince_SaysSo', async () => {

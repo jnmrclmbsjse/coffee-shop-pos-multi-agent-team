@@ -254,7 +254,8 @@ function OpenDaySummary({ day }: { day: CurrentOpenBusinessDay }) {
 
 export function OpenBusinessDayPage() {
   useDocumentTitle('Open business day');
-  const { setBusinessDay } = useStaffWorkspaceBusinessDay();
+  const { businessDay: tillDay, setBusinessDay } =
+    useStaffWorkspaceBusinessDay();
   const [day, setDay] = useState<CurrentOpenBusinessDay | null>(null);
   const [staff, setStaff] = useState<InventoryStaffOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -269,7 +270,9 @@ export function OpenBusinessDayPage() {
     useState<ReturnType<typeof missedDayLimits> | null>(null);
   const dateLimits = serverLimits ?? missedDayLimits(today);
   const isMissedDay =
-    businessDate !== dateLimits.latest && isValidBusinessDate(businessDate);
+    isValidBusinessDate(businessDate) &&
+    businessDate >= dateLimits.earliest &&
+    businessDate < dateLimits.latest;
   const [dayType, setDayType] = useState<DayType | ''>('');
   const [openingFloat, setOpeningFloat] = useState('');
   const [openedBy, setOpenedBy] = useState('');
@@ -315,6 +318,19 @@ export function OpenBusinessDayPage() {
       cancelled = true;
     };
   }, [loadVersion, setBusinessDay, signedInStaffMemberId]);
+
+  // Another till opened, closed or reopened a day while this page was open.
+  const tillDayKey = dayKeyOf(tillDay);
+  useEffect(() => {
+    if (loading || isSubmitting || tillDay === null || day === null) return;
+    if (tillDay.isOpen) {
+      if (tillDayKey === dayKeyOf(day)) return;
+      setDay(tillDay);
+      setFormMessages([]);
+    } else if (day.isOpen) {
+      setLoadVersion((version) => version + 1);
+    }
+  }, [tillDayKey, loading, isSubmitting]);
 
   // The field takes focus only after the save has ended.
   useEffect(() => {
@@ -462,6 +478,7 @@ export function OpenBusinessDayPage() {
                   disabled={isSubmitting}
                   onChange={(event) => {
                     setChosenDate(event.target.value);
+                    setFormMessages([]);
                     setFieldErrors((errors) => ({
                       ...errors,
                       businessDate: undefined,
@@ -919,7 +936,7 @@ function CloseDayDialog({
     <Dialog
       title={
         hasDiscrepancy
-          ? 'Close the day with these discrepancies?'
+          ? `Close ${date} with these discrepancies?`
           : `Close ${date}?`
       }
       description={
@@ -1169,9 +1186,23 @@ export function CloseBusinessDayPage() {
     };
   }, [latestVersion, summary]);
 
-  // This page can show a closed day when a day opens on another till.
+  // Another till can close this day, or open another one.
   useEffect(() => {
-    if (dayKey === null || summary === null || summary.isOpen) return;
+    if (summary === null) return;
+    if (summary.isOpen) {
+      if (!businessDay || isSubmitting || figures === 'loading') return;
+      const { businessDate, reopening } = businessDay;
+      const isOnScreen =
+        businessDate === summary.businessDate &&
+        // Some answers do not say whether the day was reopened.
+        (reopening === undefined ||
+          (reopening?.id ?? null) === (summary.reopeningId ?? null));
+      if (isOnScreen) return;
+      setConfirmOpen(false);
+      void loadFigures(unconfirmed);
+      return;
+    }
+    if (dayKey === null) return;
     latestIsAnswerRef.current = false;
     setClosedMessage(null);
     setLatestClosing(null);
@@ -1249,7 +1280,6 @@ export function CloseBusinessDayPage() {
   function showFigures(
     next: TradingDayClosingSummaryWithReopening,
     parked: UnpaidOrder[] | null,
-    notice?: string,
   ) {
     const isSameDay =
       next.isOpen &&
@@ -1278,11 +1308,14 @@ export function CloseBusinessDayPage() {
       focusSoon(closeSuccessRef);
       return;
     }
+    const date = formatDate(next.businessDate ?? '');
     setPageNotice({
       tone: 'warning',
-      text:
-        notice ??
-        `The open day is now ${formatDate(next.businessDate ?? '')}. Count the cash for this day.`,
+      text: `${
+        next.businessDate === summary?.businessDate
+          ? `${date} was closed and opened again.`
+          : `The open day is now ${date}.`
+      } These are its figures. Count the cash for this day.`,
     });
     focusSoon(pageNoticeRef);
   }
@@ -1294,7 +1327,6 @@ export function CloseBusinessDayPage() {
    */
   async function loadFigures(
     sent: CloseBusinessDayInputWithScreen | null,
-    notice?: string,
   ): Promise<TradingDayClosingSummaryWithReopening | null> {
     setFigures('loading');
     try {
@@ -1320,7 +1352,7 @@ export function CloseBusinessDayPage() {
           return next;
         }
       }
-      showFigures(next, parked, notice);
+      showFigures(next, parked);
       return next;
     } catch {
       setFigures('failed');
@@ -1354,7 +1386,7 @@ export function CloseBusinessDayPage() {
       return;
     }
     if (code === CloseRefusal.OTHER_DAY_OPEN) {
-      await loadFigures(null, messages[0]);
+      await loadFigures(null);
       return;
     }
     if (status === 409 && (await showClosedElsewhere(sent))) return;

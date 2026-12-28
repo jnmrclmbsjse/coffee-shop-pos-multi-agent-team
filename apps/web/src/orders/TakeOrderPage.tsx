@@ -69,6 +69,7 @@ import './take-order.css';
 /** Close Day sends staff here to take payment for one of its unpaid orders. */
 export interface TakeOrderNavigation {
   resumeOrderId?: string;
+  isFromCloseDay?: boolean;
 }
 
 type OrderWindow = 'charge' | 'completed' | 'void' | 'parked' | null;
@@ -308,6 +309,8 @@ export function TakeOrderPage() {
   const [openWindow, setOpenWindow] = useState<OrderWindow>(null);
   const [voidRecord, setVoidRecord] = useState<Order | null>(null);
   const [handBackCents, setHandBackCents] = useState(0);
+  /** The order that Close Day waits for. */
+  const [closeDayOrderId, setCloseDayOrderId] = useState<string | null>(null);
   /** Kept until the next order: the order may be void, nobody knows yet. */
   const [voidNotice, setVoidNotice] = useState<string | null>(null);
   const [settlementError, setSettlementError] = useState<string | null>(null);
@@ -1160,10 +1163,11 @@ export function TakeOrderPage() {
       .catch(() => undefined);
   };
 
-  const resumeOrderId = (location.state as TakeOrderNavigation | null)
-    ?.resumeOrderId;
+  const { resumeOrderId, isFromCloseDay } =
+    (location.state as TakeOrderNavigation | null) ?? {};
   useEffect(() => {
     if (!hasLoaded || !resumeOrderId) return;
+    if (isFromCloseDay) setCloseDayOrderId(resumeOrderId);
     // Once: a reload or Back must not open the order again.
     navigate(location.pathname, { replace: true });
     const asked = parkedOrders.find(
@@ -1588,6 +1592,7 @@ export function TakeOrderPage() {
           fallbackFocusRef={orderHeadingRef}
           voidReason={voidRecord?.voidReason ?? null}
           handBackCents={handBackCents}
+          isFromCloseDay={order.clientGeneratedId === closeDayOrderId}
           onClose={() => setOpenWindow(null)}
           onStartNewOrder={startNewOrder}
           onVoid={() => setOpenWindow('void')}

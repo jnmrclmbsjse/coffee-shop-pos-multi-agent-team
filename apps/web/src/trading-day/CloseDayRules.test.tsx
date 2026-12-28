@@ -167,6 +167,7 @@ describe('closing rules', () => {
       const block = await screen.findByRole('region', {
         name: 'Finish these orders first',
       });
+      expect(block).toHaveTextContent('Do this before you count the cash.');
       expect(block).toHaveTextContent('#3 · Walk-in');
       expect(block).toHaveTextContent('Dine-in · ₱150.00 · Started 12:00 PM');
       expect(closeButton()).toBeDisabled();
@@ -194,7 +195,7 @@ describe('closing rules', () => {
         await screen.findByRole('link', { name: 'Take payment for order #3' }),
       );
       expect(screen.getByRole('status')).toHaveTextContent(
-        '/pos/order {"resumeOrderId":"order-3"}',
+        '/pos/order {"resumeOrderId":"order-3","isFromCloseDay":true}',
       );
     });
 
@@ -336,9 +337,54 @@ describe('closing rules', () => {
       ];
       open();
       await countAndClose();
-      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(
+        await screen.findByText(
+          'The open day is now 28 Dec 2026. These are its figures. Count the cash for this day.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Open this page again/)).toBeNull();
       expect(await cash()).toHaveValue('');
       expect(closeButton()).toBeEnabled();
+    });
+
+    it.each([
+      [
+        'AnotherDay',
+        { businessDate: '2026-12-26', id: 'day-0' },
+        { businessDate: '2026-12-26' },
+        'The open day is now 26 Dec 2026. These are its figures. Count the cash for this day.',
+      ],
+      [
+        'TheSameDayReopened',
+        {
+          reopening: {
+            id: 'again',
+            reopenedByName: 'Ana',
+            reason: 'Late expense',
+            reopenedAt: '2026-12-27T15:00:00.000Z',
+          },
+        },
+        { reopeningId: 'again' },
+        '27 Dec 2026 was closed and opened again. These are its figures. Count the cash for this day.',
+      ],
+    ])('LeftOpen_%s_LoadsItsFigures', async (_what, day, figures, notice) => {
+      summaries = [summary(), summary({ expectedCashCents: 77_000, ...figures })];
+      open();
+      await userEvent.type(await cash(), '900.00');
+      await userEvent.click(closeButton());
+      expect(
+        screen.getByRole('dialog', {
+          name: 'Close Sunday, 27 December 2026 with these discrepancies?',
+        }),
+      ).toBeInTheDocument();
+
+      currentDay = { ...currentDay, reopening: null, ...day };
+      act(() => void window.dispatchEvent(new Event('focus')));
+      expect(await screen.findByText(notice)).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByText('₱770.00')).toBeInTheDocument();
+      expect(await cash()).toHaveValue('');
+      expect(sentCloses()).toEqual([]);
     });
 
     it('Refusal_WhenTheNewFiguresDoNotLoad_KeepsClosingOff', async () => {
