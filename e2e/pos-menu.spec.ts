@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   openBusinessDayDirect,
   resetBusinessDayWorld,
@@ -233,6 +233,22 @@ test('PosHeader_WhenTheCashierIsLost_ShowsTheWholeNotice', async ({ page }) => {
       };
     });
     expect(layout, `at ${size.width}px`).toEqual({ cut: [], outside: [], sideways: false });
+    if (size.width !== 820) continue;
+    // Upright, the message is the only thing below the first row.
+    const middle = async (part: Locator) => {
+      const box = (await part.boundingBox())!;
+      return Math.round(box.y + box.height / 2);
+    };
+    const header = page.locator('header.staff-workspace-header');
+    const row = await middle(header.getByRole('button', { name: 'Menu' }));
+    for (const part of [
+      header.getByRole('heading', { level: 1 }),
+      header.locator('.cashier-indicator'),
+      header.locator('.staff-workspace-day-context'),
+    ]) {
+      expect(Math.abs((await middle(part)) - row)).toBeLessThanOrEqual(2);
+    }
+    expect(await middle(notice)).toBeGreaterThan(row + 20);
   }
 });
 
