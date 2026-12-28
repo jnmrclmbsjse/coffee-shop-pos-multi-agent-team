@@ -762,7 +762,7 @@ describe('staff business-day pages', () => {
         actualQty: null,
         closingCount: { counterQty: 35, storageQty: null, totalQty: null },
       },
-      ['90', '— half counted', '— needs counter and storage'],
+      ['90', '— storage not counted', '— needs counter and storage'],
     ],
     [
       'a closing count without the counter',
@@ -771,7 +771,7 @@ describe('staff business-day pages', () => {
         actualQty: null,
         closingCount: { counterQty: null, storageQty: 50, totalQty: null },
       },
-      ['90', '— half counted', '— needs counter and storage'],
+      ['90', '— counter not counted', '— needs counter and storage'],
     ],
     [
       'an item left out of the closing count',
@@ -1154,6 +1154,35 @@ describe('staff business-day pages', () => {
     const row = await screen.findByRole('row', { name: /16 oz Cup/ });
     expect(within(row).getByText('— no closing count')).toBeInTheDocument();
     expect(within(row).queryByText('— not in count')).not.toBeInTheDocument();
+  });
+
+  it('says only that a stored figure is not known, because the count type is not stored', async () => {
+    const [line] = latestClosing().lines;
+    const closing = latestClosing({
+      lines: [
+        { ...line!, itemNameSnapshot: 'Counted', expectedQty: null, varianceQty: null },
+        { ...line!, inventoryItemId: 'other', itemNameSnapshot: 'Part counted', actualQty: null, varianceQty: null },
+      ],
+    });
+    fetchMock.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/trading-day/current/closing-summary') {
+        return response(200, { ...closingSummary(), isOpen: false, businessDate: null });
+      }
+      if (path === '/trading-day/latest-closing') return response(200, { closing });
+      return response(500);
+    });
+    renderClosePage();
+
+    const cells = (row: HTMLElement) =>
+      within(row).getAllByRole('cell').map((cell) => cell.textContent);
+    const [, , variance] = cells(await screen.findByRole('row', { name: /^Counted/ }));
+    expect(cells(screen.getByRole('row', { name: /^Counted/ }))[0]).toBe('— not known');
+    expect(variance).toBe('— not known');
+    expect(cells(screen.getByRole('row', { name: /^Part counted/ })).slice(1)).toEqual([
+      '— not known',
+      '— not known',
+    ]);
   });
 
   it('shows the confirmation and stored panel immediately after close', async () => {

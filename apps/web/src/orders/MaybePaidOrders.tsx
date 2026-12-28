@@ -8,14 +8,19 @@ import {
 } from 'react';
 import type { Order } from '@coffee-shop/shared';
 import { formatDay } from '../ui/format';
-import { listBusinessDays } from './api';
+import { refreshBusinessDays } from './api';
 
 const DAY_RETRY_MS = 10_000;
 
 interface MaybePaidOrders {
   orders: Order[];
   warn: (order: Order) => void;
+  /** Hides the warning. The payment is still unknown. */
+  dismiss: (clientGeneratedId: string) => void;
+  /** The payment is known now. */
   clear: (clientGeneratedId: string) => void;
+  isUnknown: (clientGeneratedId: string) => boolean;
+  labelFor: (order: Order) => string;
   messageFor: (order: Order) => string;
 }
 
@@ -34,23 +39,35 @@ export function useMaybePaidOrders(): MaybePaidOrders {
  * outlives Take Order, and below the sign-in, so it ends at sign-out.
  */
 export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [entries, setEntries] = useState<{ order: Order; isDismissed: boolean }[]>([]);
   const [businessDates, setBusinessDates] = useState<Record<string, string>>({});
   const [attempt, setAttempt] = useState(0);
 
   const clear = useCallback((clientGeneratedId: string) => {
-    setOrders((current) =>
-      current.filter((order) => order.clientGeneratedId !== clientGeneratedId),
+    setEntries((current) =>
+      current.filter(({ order }) => order.clientGeneratedId !== clientGeneratedId),
+    );
+  }, []);
+  const dismiss = useCallback((clientGeneratedId: string) => {
+    setEntries((current) =>
+      current.map((entry) =>
+        entry.order.clientGeneratedId === clientGeneratedId
+          ? { ...entry, isDismissed: true }
+          : entry,
+      ),
     );
   }, []);
   const warn = useCallback((order: Order) => {
-    setOrders((current) => [
+    setEntries((current) => [
       ...current.filter(
-        ({ clientGeneratedId }) => clientGeneratedId !== order.clientGeneratedId,
+        (entry) => entry.order.clientGeneratedId !== order.clientGeneratedId,
       ),
-      order,
+      { order, isDismissed: false },
     ]);
   }, []);
+  const orders = entries
+    .filter(({ isDismissed }) => !isDismissed)
+    .map(({ order }) => order);
 
   // Numbers start again each day, so a warning names its day. The order has
   // only the ID of the day, and the connection is often down at this moment.
@@ -59,7 +76,7 @@ export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
     if (!needsDate) return;
     let active = true;
     let timer: number | undefined;
-    void listBusinessDays()
+    void refreshBusinessDays()
       .then(({ items }) => {
         if (!active) return;
         setBusinessDates(
@@ -82,14 +99,19 @@ export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
     };
   }, [needsDate, attempt]);
 
-  const messageFor = (order: Order) => {
+  const isUnknown = (clientGeneratedId: string) =>
+    entries.some(({ order }) => order.clientGeneratedId === clientGeneratedId);
+  const labelFor = (order: Order) => {
     const date = businessDates[order.tradingDayId];
-    const label = `Order #${order.dayOrderNumber}${date ? ` of ${formatDay(date)}` : ''}`;
-    return `${label} may already be paid, but this could not be checked. Check Order history before you collect payment again.`;
+    return `Order #${order.dayOrderNumber}${date ? ` of ${formatDay(date)}` : ''}`;
   };
+  const messageFor = (order: Order) =>
+    `${labelFor(order)} may already be paid, but this could not be checked. Check Order History before you collect payment again.`;
 
   return (
-    <MaybePaidOrdersContext.Provider value={{ orders, warn, clear, messageFor }}>
+    <MaybePaidOrdersContext.Provider
+      value={{ orders, warn, dismiss, clear, isUnknown, labelFor, messageFor }}
+    >
       {children}
     </MaybePaidOrdersContext.Provider>
   );

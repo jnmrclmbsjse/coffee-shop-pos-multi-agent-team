@@ -334,6 +334,47 @@ test('MaybePaid_AfterAnotherScreen_StaysUntilSignOut', async ({ page }) => {
   await expect(warning).toHaveCount(0);
 });
 
+for (const [name, viewport] of [
+  ['Sideways', { width: 1180, height: 734 }],
+  ['Upright', { width: 820, height: 1100 }],
+] as const) {
+  test(`MaybePaid_${name}_CoversNoProduct`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const warnings = page.locator('.take-order-error').filter({ hasText: 'may already be paid' });
+    const lastSize = page.locator('.take-order-product').last().getByRole('button').last();
+
+    for (const count of [1, 2]) {
+      await add(page, 0, '12oz');
+      await order(page).getByRole('button', { name: /^Charge ₱[1-9]/ }).tap();
+      await page.route('**/complete', (route) => route.abort(), { times: 1 });
+      await page.getByRole('button', { name: 'Complete cash payment' }).tap();
+      await expect(page.getByRole('dialog').getByRole('alert')).toContainText('It will not charge twice.');
+      await page.route(/\/orders\/[0-9a-f-]{36}$/, (route) => route.abort(), { times: 1 });
+      await page.getByRole('button', { name: 'Cancel' }).tap();
+      await expect(warnings).toHaveCount(count);
+
+      const amount = order(page).locator('.is-due');
+      const before = await amount.textContent();
+      for (const warning of await warnings.all()) {
+        await expect(warning).toBeInViewport({ ratio: 1 });
+        await warning.locator('p').tap();
+      }
+      await lastSize.scrollIntoViewIfNeeded();
+      await expect(lastSize).toBeInViewport({ ratio: 1 });
+      for (const warning of await warnings.all()) await expectApart(warning, lastSize);
+      // Long enough for a drink to be added.
+      await page.waitForTimeout(500);
+      expect(await amount.textContent()).toBe(before);
+      expect(readOrders()).toHaveLength(count);
+
+      await order(page).getByRole('button', { name: 'Park', exact: true }).tap();
+      await expect(page.getByRole('heading', { name: 'New order' })).toBeVisible();
+      await expect(warnings).toHaveCount(count);
+      await page.getByRole('button', { name: shop.categoryName }).tap();
+    }
+  });
+}
+
 test('ChangeOwedBox_InEveryState_HasAClearEdge', async ({ page }) => {
   await add(page, 0, '12oz');
   await order(page).getByRole('button', { name: /^Charge ₱[1-9]/ }).tap();
