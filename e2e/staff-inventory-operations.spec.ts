@@ -37,8 +37,8 @@ import {
  * the persistent dev database: membership and ordering claims about the full
  * sheet are made as partitions ("every Critical row precedes every non-Critical
  * row") or about this run's own items, never as a fixed row count. Restock is
- * the exception — its rows are exactly the lines of the count this suite
- * submits, so those assertions are exact.
+ * the exception: every test starts without counts, so its rows are exactly the
+ * lines of the count this suite submits.
  */
 
 const STAFF_USERNAME = process.env.E2E_STAFF_USERNAME ?? 'staff';
@@ -303,7 +303,16 @@ async function chooseMovementType(
 }
 
 function restockRows(page: Page): Locator {
-  return page.locator('.staff-inventory-table-wrap table tbody tr');
+  return page.locator('.restock-item');
+}
+
+function restockRow(page: Page, item: SeededItem): Locator {
+  return restockRows(page).filter({ hasText: item.name });
+}
+
+/** At the counter, in storage, and the target. */
+function restockFacts(page: Page, item: SeededItem): Locator {
+  return restockRow(page, item).getByRole('definition');
 }
 
 function movementRows(page: Page): Locator {
@@ -326,7 +335,7 @@ test.describe('navigation and business-day context (#108)', () => {
     for (const [linkName, expectedPath, heading] of [
       ['Opening', '/pos/opening', 'Opening count'],
       ['Closing', '/pos/closing', 'Closing count'],
-      ['Restock', '/pos/restock', 'Restock status'],
+      ['Restock', '/pos/restock', 'Restock'],
       ['Deliveries & Wastage', '/pos/movements', 'Deliveries & wastage'],
     ] as const) {
       await nav.getByRole('link', { name: linkName }).click();
@@ -349,17 +358,14 @@ test.describe('navigation and business-day context (#108)', () => {
     }
 
     // The shared shell owns the day context; Restock separately names the
-    // count it is reading and repeats the business date in the table caption.
+    // count it is reading.
     await submitSeededClosingCount(page);
     await gotoScreen(page, '/pos/restock');
     const restockDayContext = page.locator('[aria-label="Business day context"]');
     await expect(restockDayContext).toContainText(expectedDate);
     await expect(restockDayContext).toContainText('Normal day');
-    await expect(page.locator('.staff-restock-source')).toContainText(
-      /^Using closing count submitted at /,
-    );
-    await expect(page.locator('.staff-inventory-table-wrap caption')).toContainText(
-      expectedDate,
+    await expect(page.locator('.restock-source')).toContainText(
+      /^From the closing count of \d+ \w+ \d{4}, /,
     );
   });
 
@@ -667,9 +673,7 @@ test.describe('submitted counts are immutable (#108)', () => {
     await submitSeededClosingCount(page);
 
     await gotoScreen(page, '/pos/restock');
-    await expect(
-      restockRows(page).filter({ hasText: items.beans.name }).locator('td').nth(1),
-    ).toHaveText('2');
+    await expect(restockFacts(page, items.beans).first()).toHaveText('2 kg');
 
     // Record the correction as a brand-new sheet.
     await gotoScreen(page, '/pos/closing');
@@ -707,9 +711,7 @@ test.describe('submitted counts are immutable (#108)', () => {
     // The corrected figure is the one that appears afterwards.
     await gotoScreen(page, '/pos/restock');
     await expect(restockRows(page)).toHaveCount(counts[0].lines.length);
-    await expect(
-      restockRows(page).filter({ hasText: items.beans.name }).locator('td').nth(1),
-    ).toHaveText('9');
+    await expect(restockFacts(page, items.beans).first()).toHaveText('9 kg');
   });
 
   test('an unfinished count is still there after a reload and a visit to another page', async ({
@@ -1124,151 +1126,132 @@ test.describe('deliveries and wastage (#108)', () => {
 // Restock status
 // ---------------------------------------------------------------------------
 
-test.describe('restock status (#108)', () => {
-  test('with no count submitted, shows exactly "No count has been submitted for this day yet."', async ({
-    page,
-  }) => {
+test.describe('restock (#108)', () => {
+  /** Counts the counter and then the storage of two items. */
+  async function submitBothPlaces(
+    page: Page,
+    counted: [SeededItem, counter: string, storage: string][],
+  ): Promise<void> {
+    await gotoScreen(page, '/pos/closing');
+    await page.getByLabel('Submitted by').selectOption({
+      label: staff.ada.displayName,
+    });
+    for (const [item, counter] of counted) await setQuantity(page, item, counter);
+    await page.getByRole('button', { name: '2. Storage', exact: true }).click();
+    for (const [item, , storage] of counted) {
+      await page.getByLabel(`Storage for ${item.name}`).fill(storage);
+    }
+    await submitWithGaps(page, 'closing');
+    await expect(page.getByText('Count submitted')).toBeVisible();
+  }
+
+  const section = (page: Page, name: RegExp) =>
+    page.getByRole('region', { name });
+
+  test('with no count at all, says so', async ({ page }) => {
     await signInAsStaff(page);
     await gotoScreen(page, '/pos/restock');
 
-    await expect(
-      page.locator('.staff-inventory-blocking p'),
-    ).toHaveText('No count has been submitted for this day yet.');
+    await expect(page.locator('.staff-inventory-blocking p')).toHaveText(
+      'No stock count has been saved yet.',
+    );
     await expect(restockRows(page)).toHaveCount(0);
   });
 
-  test('shows Item, Counted, Par and Status, most urgent first', async ({
+  test('splits what is short into refill and buy, most urgent first', async ({
     page,
   }) => {
     await signInAsStaff(page);
-    await submitSeededClosingCount(page);
+    await submitBothPlaces(page, [
+      [items.beans, '2', '20'],
+      [items.almondMilk, '1', '2'],
+      [items.cups, '30', '40'],
+      [items.milk, '5', '0'],
+      [items.syrup, '1', '9'],
+    ]);
     await gotoScreen(page, '/pos/restock');
 
-    await expect(page.locator('thead th')).toHaveText([
-      'Item',
-      'Counted',
-      'Par',
-      'Status',
-    ]);
-
-    // Exactly the seven counted lines — the blank item is not a row.
-    await expect(restockRows(page)).toHaveCount(7);
-
-    // Urgent, Low, Below par, then Enough; Critical first within a band, then
-    // alphabetical. QA Almond Milk sorting after QA Beans despite the alphabet
-    // is what proves Critical-first is applied.
-    await expect(restockRows(page).locator('td:nth-child(1) strong')).toHaveText([
+    // Counter 2 and storage 20: enough together, so nothing to buy.
+    const refill = section(page, /^Refill the counter/);
+    await expect(refill.getByRole('heading', { level: 3 })).toHaveText([
       items.beans.name,
       items.almondMilk.name,
-      items.cups.name,
-      items.sanitizer.name,
-      items.milk.name,
-      items.sugar.name,
       items.syrup.name,
+      items.cups.name,
     ]);
-    await expect(restockRows(page).locator('td:nth-child(4)')).toHaveText([
-      'Urgent',
-      'Urgent',
-      'Low',
-      'Low',
-      'Below par',
-      'Enough',
-      'Enough',
+    await expect(restockRow(page, items.beans)).toContainText(
+      'Take 8 kg from storage',
+    );
+    const buy = section(page, /^Buy/);
+    await expect(buy.getByRole('heading', { level: 3 })).toHaveText([
+      items.almondMilk.name,
+      items.cups.name,
+      items.milk.name,
     ]);
-    await expect(restockRows(page).locator('td:nth-child(2)')).toHaveText([
-      '2',
-      '1',
-      '30',
-      /^One-third/,
-      '5',
-      '12',
-      '9',
-    ]);
-    await expect(restockRows(page).locator('td:nth-child(3)')).toHaveText([
-      '10',
-      '10',
-      '100',
-      '—',
-      '20',
-      '—',
-      '5',
-    ]);
-  });
-
-  test('a level-counted item shows its level as Counted, "—" as Par, and still carries a status', async ({
-    page,
-  }) => {
-    await signInAsStaff(page);
-    await submitSeededClosingCount(page);
-    await gotoScreen(page, '/pos/restock');
-
-    const row = restockRows(page).filter({ hasText: items.sanitizer.name });
-    await expect(row).toHaveCount(1);
-    await expect(row.locator('td').nth(1)).toContainText('One-third');
-    await expect(row.locator('td').nth(2)).toHaveText('—');
-    await expect(row.locator('td').nth(3)).toHaveText('Low');
-  });
-
-  test('a quantity item with no par settings shows "—" as Par and status Enough', async ({
-    page,
-  }) => {
-    await signInAsStaff(page);
-    await submitSeededClosingCount(page);
-    await gotoScreen(page, '/pos/restock');
-
-    const row = restockRows(page).filter({ hasText: items.sugar.name });
-    await expect(row.locator('td').nth(1)).toHaveText('12');
-    await expect(row.locator('td').nth(2)).toHaveText('—');
-    await expect(row.locator('td').nth(3)).toHaveText('Enough');
-  });
-
-  test('an item left blank is uncounted, not counted zero — it is not a row at all', async ({
-    page,
-  }) => {
-    await signInAsStaff(page);
-    await submitSeededClosingCount(page);
-    await gotoScreen(page, '/pos/restock');
-
     await expect(
-      restockRows(page).filter({ hasText: items.napkins.name }),
-    ).toHaveCount(0);
-    // Its par settings would have made a zero count Urgent, so its absence is
-    // the whole assertion.
-    await expect(restockRows(page)).toHaveCount(7);
+      buy.getByRole('listitem').filter({ hasText: items.cups.name }),
+    ).toContainText('Buy 30 pieces');
+    await expect(
+      buy.getByRole('listitem').filter({ hasText: items.milk.name }),
+    ).toContainText('Below target');
   });
 
-  test('uses the opening count when only one exists, and flips to the closing count once one is submitted', async ({
+  test('never guesses: says what is missing for each item', async ({ page }) => {
+    await signInAsStaff(page);
+    await submitSeededClosingCount(page);
+    await gotoScreen(page, '/pos/restock');
+
+    await expect(restockRows(page)).toHaveCount(7);
+    await expect(section(page, /^Refill/)).toContainText('Nothing to refill.');
+    await expect(section(page, /^Buy/)).toContainText('Nothing to buy.');
+    await expect(restockRow(page, items.beans)).toContainText(
+      'Storage was not counted.',
+    );
+    await expect(restockFacts(page, items.beans)).toHaveText([
+      '2 kg',
+      'Not counted',
+      '10 kg',
+    ]);
+    await expect(restockRow(page, items.sanitizer)).toContainText(
+      'The owner must enter its size first.',
+    );
+    await expect(restockFacts(page, items.sanitizer)).toHaveText([
+      'One-third',
+      'Not counted',
+      'Not set',
+    ]);
+    // Left blank is not counted, and not zero.
+    await expect(restockRow(page, items.napkins)).toHaveCount(0);
+  });
+
+  test('uses the opening count when only one exists, and then the closing count', async ({
     page,
   }) => {
     await signInAsStaff(page);
     await submitSeededOpeningCount(page);
 
     await gotoScreen(page, '/pos/restock');
-    await expect(page.locator('.staff-restock-source')).toContainText(
-      /^Using opening count submitted at /,
+    await expect(page.locator('.restock-source')).toContainText(
+      /^From the opening count of /,
     );
-    // Only the Critical items were counted, so restock lists those.
     await expect(restockRows(page)).toHaveCount(4);
-    await expect(restockRows(page).locator('td:nth-child(1) strong')).toHaveText([
-      items.beans.name,
-      items.cups.name,
-      items.sanitizer.name,
-      items.milk.name,
-    ]);
-    await expect(restockRows(page).locator('td:nth-child(1) small')).toHaveCount(
-      4,
-    );
 
     await submitSeededClosingCount(page);
-
     await gotoScreen(page, '/pos/restock');
-    await expect(page.locator('.staff-restock-source')).toContainText(
-      /^Using closing count submitted at /,
-    );
-    await expect(page.locator('.staff-inventory-table-wrap caption')).toContainText(
-      businessDateLabel(businessDate),
+    await expect(page.locator('.restock-source')).toContainText(
+      /^From the closing count of /,
     );
     await expect(restockRows(page)).toHaveCount(7);
+  });
+
+  test('still shows what to buy after the day is closed', async ({ page }) => {
+    await signInAsStaff(page);
+    await submitBothPlaces(page, [[items.milk, '5', '0']]);
+    closeOpenBusinessDays();
+    await gotoScreen(page, '/pos/restock');
+
+    await expect(section(page, /^Buy/)).toContainText('Buy 15 L');
+    await expect(restockRow(page, items.milk)).toContainText('Counted today');
   });
 });
 
@@ -1277,14 +1260,13 @@ test.describe('restock status (#108)', () => {
 // ---------------------------------------------------------------------------
 
 test.describe('no open business day (#108)', () => {
-  test('all four screens block and nothing can be submitted', async ({ page }) => {
+  test('the screens that save block, and nothing can be submitted', async ({ page }) => {
     await signInAsStaff(page);
     closeOpenBusinessDays();
 
     for (const path of [
       '/pos/opening',
       '/pos/closing',
-      '/pos/restock',
       '/pos/movements',
     ]) {
       await gotoScreen(page, path);

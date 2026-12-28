@@ -250,6 +250,10 @@ export class UpsertParLevelDto {
   urgentThreshold?: number | null;
 }
 
+/** Far above any real count, so it is a typing mistake. */
+const COUNT_TOO_LARGE =
+  'This number is too large. The most for one item is 1,000,000.';
+
 export class SubmitStockCountLineDto
   implements SubmitStockCountLineInput
 {
@@ -259,18 +263,27 @@ export class SubmitStockCountLineDto
   @IsOptional()
   @IsInt()
   @Min(0, { message: 'quantity must be zero or greater' })
+  @Max(1_000_000, { message: COUNT_TOO_LARGE })
   quantity?: number;
 
   @IsOptional()
   @IsEnum(StockLevel)
   level?: StockLevel;
 
+  @IsOptional()
+  @IsEnum(StockLevel)
+  openLevel?: StockLevel | null;
+
   // Quarters of a unit, as a whole number: 5 is one and a quarter.
   @IsOptional()
   @IsInt({ message: 'storageQuarters must be a whole number of quarters' })
   @Min(0, { message: 'storageQuarters must be zero or greater' })
-  @Max(2_147_483_647, { message: 'storageQuarters is too large' })
+  @Max(4_000_000, { message: COUNT_TOO_LARGE })
   storageQuarters?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  storageByPack?: boolean;
 
   // Same trim-to-null and cap as the session note, so a whitespace-only item
   // note is stored as absent rather than as a blank note.
@@ -340,6 +353,10 @@ export class CreateStockMovementDto
     message: 'This amount is too large. The most for one entry is 1,000,000.',
   })
   quantity!: number;
+
+  @IsOptional()
+  @IsEnum(StockBaseUnit)
+  baseUnit?: StockBaseUnit | null;
 
   @IsOptional()
   @IsUUID()

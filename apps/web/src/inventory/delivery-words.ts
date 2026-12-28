@@ -1,10 +1,13 @@
-import type {
-  StockMovementHistoryEntry,
-  StockMovementListItem,
+import {
+  StockBaseUnit,
+  type StockItemSizes,
+  type StockMovementHistoryEntry,
+  type StockMovementListItem,
 } from '@coffee-shop/shared';
 import { formatDate, formatDateTime } from '../ui/format';
+import { baseUnitWord, packWord } from './stock-words';
 
-const WHOLE_NUMBER = new Intl.NumberFormat('en-PH');
+const NUMBER = new Intl.NumberFormat('en-PH', { maximumFractionDigits: 2 });
 
 /**
  * Bigger than any delivery, so it is a typing mistake. The same as the @Max of
@@ -20,22 +23,72 @@ export function parseAmount(text: string): number | null {
     : null;
 }
 
-/** `pieces` for the stored `pcs`. Other units stay as the owner wrote them. */
+/**
+ * `pieces` for the stored `pcs`, and `carton` or `cartons`. A short form such
+ * as `btl` or `ml` stays as the owner wrote it.
+ */
 export function unitWord(unit: string, quantity = 2): string {
-  if (!/^(pcs?|pieces?)\.?$/i.test(unit)) return unit;
-  return quantity === 1 ? 'piece' : 'pieces';
+  if (/^(pcs?|pieces?)\.?$/i.test(unit)) {
+    return quantity === 1 ? 'piece' : 'pieces';
+  }
+  const isWord = /^[a-z]{3,}$/i.test(unit) && /[aeiou]/i.test(unit);
+  return isWord ? packWord(unit, quantity) : unit;
 }
 
 /** `200 pieces`, or `200 ml` for an item with another unit. */
 export function amountWords(quantity: number, unit: string | undefined): string {
-  const amount = WHOLE_NUMBER.format(quantity);
+  const amount = NUMBER.format(quantity);
   return unit === undefined ? amount : `${amount} ${unitWord(unit, quantity)}`;
 }
 
-/** `4 packs of 50`. */
-export function packWords(packs: number, packSize: number): string {
-  return `${WHOLE_NUMBER.format(packs)} ${packs === 1 ? 'pack' : 'packs'} of ${WHOLE_NUMBER.format(packSize)}`;
+const UNIT_OF_BASE: Record<StockBaseUnit, string> = {
+  [StockBaseUnit.PIECE]: 'pcs',
+  [StockBaseUnit.ML]: 'ml',
+  [StockBaseUnit.G]: 'g',
+};
+
+/** The unit of a saved amount: its own, or else the unit of the item. */
+export function amountUnit(
+  baseUnit: StockBaseUnit | null | undefined,
+  itemUnit: string | undefined,
+): string | undefined {
+  return baseUnit ? UNIT_OF_BASE[baseUnit] : itemUnit;
 }
+
+export interface ItemPack {
+  packName: string | null;
+  packSize: number;
+  baseUnit: StockBaseUnit;
+}
+
+/** The pack of an item, when the owner entered its size. */
+export function packOf(
+  item: Partial<StockItemSizes> | undefined,
+): ItemPack | null {
+  return item?.packSize && item.baseUnit
+    ? {
+        packName: item.packName ?? null,
+        packSize: item.packSize,
+        baseUnit: item.baseUnit,
+      }
+    : null;
+}
+
+/** `4 packs of 50`, or `2 cases of 12,000 ml`. */
+export function packWords(
+  packs: number,
+  packSize: number,
+  pack: ItemPack | null = null,
+): string {
+  const unit =
+    pack && pack.baseUnit !== StockBaseUnit.PIECE
+      ? ` ${baseUnitWord(pack.baseUnit, packSize)}`
+      : '';
+  return `${NUMBER.format(packs)} ${packWord(pack?.packName, packs)} of ${NUMBER.format(packSize)}${unit}`;
+}
+
+/** The same as the MaxLength of `reason` in the API. */
+export const LONGEST_REASON = 120;
 
 export function itemLabel(item: { name: string; size: string | null }): string {
   return item.size ? `${item.name} · ${item.size}` : item.name;

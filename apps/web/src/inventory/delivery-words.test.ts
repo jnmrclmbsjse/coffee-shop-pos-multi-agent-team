@@ -13,6 +13,9 @@ describe('the words of a delivery', () => {
     [200, 'pcs', '200 pieces'],
     [1, 'pc', '1 piece'],
     [4000, 'ml', '4,000 ml'],
+    [1, 'cartons', '1 carton'],
+    [9, 'carton', '9 cartons'],
+    [2, 'btl', '2 btl'],
     [12, undefined, '12'],
   ])('writes %s %s as %s', (quantity, unit, words) => {
     expect(amountWords(quantity, unit)).toBe(words);

@@ -2,7 +2,7 @@ import type { RefObject } from 'react';
 import type { StockMovementListItem } from '@coffee-shop/shared';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
-import { amountWords, recordedTime } from './delivery-words';
+import { amountUnit, amountWords, recordedTime } from './delivery-words';
 import './RepeatDeliveryDialog.css';
 
 /** The answer after "Do not save", the close button or Esc. */
@@ -65,7 +65,10 @@ export function RepeatDeliveryDialog({
         {repeats.map((repeat) => (
           <li key={repeat.id}>
             This item already has a delivery of{' '}
-            <strong>{amountWords(repeat.quantity, unit)}</strong> at{' '}
+            <strong>
+              {amountWords(repeat.quantity, amountUnit(repeat.baseUnit, unit))}
+            </strong>{' '}
+            at{' '}
             {recordedTime(repeat)}
             {repeat.recordedByNameSnapshot
               ? ` by ${repeat.recordedByNameSnapshot}`

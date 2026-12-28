@@ -11,15 +11,12 @@ import {
   StockLevel,
   type CountSheet,
   type CurrentOpenBusinessDay,
-  type RestockStatus,
-  type RestockStatusResult,
   type StockMovementList,
   type StockMovementListItem,
 } from '@coffee-shop/shared';
 import {
   ClosingCountPage,
   OpeningCountPage,
-  RestockStatusPage,
   StockMovementsPage,
 } from './StaffInventoryPages';
 import { readCountDraft } from './count-draft';
@@ -3346,7 +3343,7 @@ describe('staff inventory screens', () => {
     ).toBeInTheDocument();
   });
 
-  it('renders the movement and restock empty states', async () => {
+  it('renders the movement empty state', async () => {
     const movements: StockMovementList = {
       businessDay: openDay,
       movements: [],
@@ -3360,217 +3357,10 @@ describe('staff inventory screens', () => {
       if (path === '/inventory/counts/staff') return response(200, activeStaff);
       return response(500);
     });
-    const movementView = renderPage(<StockMovementsPage />);
+    renderPage(<StockMovementsPage />);
     expect(
       await screen.findByText('No movements recorded today.'),
     ).toBeInTheDocument();
-    movementView.unmount();
-
-    const restock: RestockStatusResult = {
-      businessDay: openDay,
-      hasCount: false,
-      selectedPhase: null,
-      selectedCountId: null,
-      selectedCountRecordedAt: null,
-      rows: [],
-    };
-    fetchMock.mockResolvedValue(response(200, restock));
-    renderPage(<RestockStatusPage />);
-    expect(
-      await screen.findByText('No count has been submitted for this day yet.'),
-    ).toBeInTheDocument();
-  });
-
-  it.each([
-    ['open', 'Using opening count submitted at'],
-    ['close', 'Using closing count submitted at'],
-  ] as const)('names the %s count selected by the restock API', async (phase, label) => {
-    const restock: RestockStatusResult = {
-      businessDay: openDay,
-      hasCount: true,
-      selectedPhase: phase,
-      selectedCountId: 'count-id',
-      selectedCountRecordedAt: '2026-07-30T08:00:00.000Z',
-      rows: [
-        {
-          inventoryItemId: levelItem.id,
-          itemName: levelItem.name,
-          critical: true,
-          countMethod: CountMethod.LEVEL,
-          quantity: null,
-          level: StockLevel.HALF,
-          par: null,
-          parLevel: null,
-          status: 'BELOW_PAR',
-          notes: null,
-        },
-      ],
-    };
-    fetchMock.mockResolvedValue(response(200, restock));
-    renderPage(<RestockStatusPage />);
-
-    expect(await screen.findByText(new RegExp(label))).toBeInTheDocument();
-    const row = screen.getByText('Coffee beans').closest('tr')!;
-    expect(within(row).getByText('Half')).toBeInTheDocument();
-    expect(within(row).getByText('—')).toBeInTheDocument();
-  });
-
-  it('formats business dates and count timestamps in the shop timezone', async () => {
-    const nodeProcess = (
-      globalThis as typeof globalThis & {
-        process: { env: Record<string, string | undefined> };
-      }
-    ).process;
-    const previousTimezone = nodeProcess.env.TZ;
-    nodeProcess.env.TZ = 'America/Los_Angeles';
-    const recordedAt = '2026-07-30T23:30:00.000Z';
-    const restock: RestockStatusResult = {
-      businessDay: openDay,
-      hasCount: true,
-      selectedPhase: 'close',
-      selectedCountId: 'count-id',
-      selectedCountRecordedAt: recordedAt,
-      rows: [],
-    };
-    fetchMock.mockResolvedValue(response(200, restock));
-
-    try {
-      renderPage(<RestockStatusPage />);
-
-      const manilaTimestamp = new Intl.DateTimeFormat('en-PH', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone: 'Asia/Manila',
-      }).format(new Date(recordedAt));
-      expect(
-        await screen.findByText(`Using closing count submitted at ${manilaTimestamp}`),
-      ).toBeInTheDocument();
-      expect(screen.getByText('Restock status for Jul 30, 2026')).toBeInTheDocument();
-    } finally {
-      if (previousTimezone === undefined) delete nodeProcess.env.TZ;
-      else nodeProcess.env.TZ = previousTimezone;
-    }
-  });
-
-  function restockResult(
-    rows: RestockStatusResult['rows'],
-  ): RestockStatusResult {
-    return {
-      businessDay: openDay,
-      hasCount: true,
-      selectedPhase: 'close',
-      selectedCountId: 'count-id',
-      selectedCountRecordedAt: '2026-07-30T08:00:00.000Z',
-      rows,
-    };
-  }
-
-  function levelRow(
-    level: StockLevel,
-    parLevel: StockLevel | null,
-    status: RestockStatus,
-  ): RestockStatusResult['rows'][number] {
-    return {
-      inventoryItemId: levelItem.id,
-      itemName: levelItem.name,
-      critical: true,
-      countMethod: CountMethod.LEVEL,
-      quantity: null,
-      level,
-      par: null,
-      parLevel,
-      status,
-      notes: null,
-    };
-  }
-
-  async function restockCells(): Promise<string[]> {
-    await screen.findByText('Coffee beans');
-    const row = screen.getByText('Coffee beans').closest('tr')!;
-    return [...row.querySelectorAll('td')].map((cell) =>
-      cell.textContent!.replace('Critical', '').trim(),
-    );
-  }
-
-  it.each([
-    [
-      'below par',
-      StockLevel.QUARTER,
-      StockLevel.FULL,
-      'LOW' as const,
-      ['Coffee beans', 'QuarterLevel', 'Full', 'Low'],
-    ],
-    [
-      'at par',
-      StockLevel.HALF,
-      StockLevel.HALF,
-      'ENOUGH' as const,
-      ['Coffee beans', 'HalfLevel', 'Half', 'Enough'],
-    ],
-    [
-      'above par',
-      StockLevel.TWO_THIRDS,
-      StockLevel.HALF,
-      'ENOUGH' as const,
-      ['Coffee beans', 'Two-thirdsLevel', 'Half', 'Enough'],
-    ],
-  ])(
-    'shows the configured level par on the staff restock table when %s',
-    async (_case, level, parLevel, status, expected) => {
-      fetchMock.mockResolvedValue(
-        response(200, restockResult([levelRow(level, parLevel, status)])),
-      );
-
-      renderPage(<RestockStatusPage />);
-
-      expect(await restockCells()).toEqual(expected);
-    },
-  );
-
-  it('falls back to a dash when a level item has no configured par', async () => {
-    fetchMock.mockResolvedValue(
-      response(200, restockResult([levelRow(StockLevel.HALF, null, 'BELOW_PAR')])),
-    );
-
-    renderPage(<RestockStatusPage />);
-
-    expect(await restockCells()).toEqual([
-      'Coffee beans',
-      'HalfLevel',
-      '\u2014',
-      'Below par',
-    ]);
-  });
-
-  it('keeps the numeric par for a quantity-counted item', async () => {
-    fetchMock.mockResolvedValue(
-      response(
-        200,
-        restockResult([
-          {
-            inventoryItemId: levelItem.id,
-            itemName: levelItem.name,
-            critical: false,
-            countMethod: CountMethod.QUANTITY,
-            quantity: 4,
-            level: null,
-            par: 10,
-            parLevel: null,
-            status: 'BELOW_PAR',
-            notes: null,
-          },
-        ]),
-      ),
-    );
-
-    renderPage(<RestockStatusPage />);
-
-    expect(await restockCells()).toEqual([
-      'Coffee beans',
-      '4',
-      '10',
-      'Below par',
-    ]);
   });
 
   it('uses the shared no-open-day blocking state instead of a form', async () => {

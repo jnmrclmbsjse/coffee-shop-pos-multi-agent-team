@@ -7,7 +7,7 @@ import {
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { MOVEMENT_LABELS } from './MovementCorrectionDialog';
-import { amountWords, itemLabel, recordedTime } from './delivery-words';
+import { amountUnit, amountWords, itemLabel, recordedTime } from './delivery-words';
 
 /** Two items can share a name and differ only in size. */
 export function entryItemLabel(
@@ -24,7 +24,10 @@ export function entryAmount(
 ): string {
   return amountWords(
     entry.quantity,
-    items.find(({ id }) => id === entry.inventoryItemId)?.unit,
+    amountUnit(
+      entry.baseUnit,
+      items.find(({ id }) => id === entry.inventoryItemId)?.unit,
+    ),
   );
 }
 

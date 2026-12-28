@@ -11,8 +11,11 @@ import { Field } from '../ui/Field';
 import { InventoryApiError, createStockMovement } from './api';
 import {
   LARGEST_AMOUNT,
+  LONGEST_REASON,
+  amountUnit,
   amountWords,
   itemLabel,
+  packOf,
   packWords,
   parseAmount,
   unitWord,
@@ -24,6 +27,7 @@ import {
   isAlreadySaved,
   isOtherDayOpen,
   isRefused,
+  outOfDateMessage,
   useSaveId,
   useTypedForDay,
 } from './saving';
@@ -44,7 +48,7 @@ type Message =
   | { tone: 'saved'; title: string; text: string }
   | { tone: 'notSaved' };
 
-type FieldErrors = Partial<Record<'item' | 'amount' | 'packs' | 'packSize', string>>;
+type FieldErrors = Partial<Record<'item' | 'amount' | 'packs' | 'packSize' | 'reason', string>>;
 
 const EMPTY_DRAFT = {
   itemId: '',
@@ -123,6 +127,9 @@ export function DeliveryForm({
   }, [message, repeats]);
 
   const item = items.find(({ id }) => id === draft.itemId);
+  // Only the size of a pack tells what the packs are in.
+  const pack = enterBy === 'packs' ? packOf(item) : null;
+  const unit = amountUnit(pack?.baseUnit, item?.unit);
   const packs = parseAmount(draft.packs);
   const packSize = parseAmount(draft.packSize);
   const total =
@@ -135,8 +142,14 @@ export function DeliveryForm({
     total === null
       ? ''
       : enterBy === 'packs'
-        ? `${packWords(packs!, packSize!)} = ${amountWords(total, item?.unit)}`
-        : amountWords(total, item?.unit);
+        ? `${packWords(packs!, packSize!, pack)} = ${amountWords(total, unit)}`
+        : amountWords(total, unit);
+  const reason = [
+    total !== null && enterBy === 'packs' && packWords(packs!, packSize!, pack),
+    draft.reason.trim(),
+  ]
+    .filter(Boolean)
+    .join(', ');
   const kind = MOVEMENT_LABELS[draft.type].toLowerCase();
 
   function change(patch: Partial<typeof EMPTY_DRAFT>) {
@@ -149,6 +162,14 @@ export function DeliveryForm({
     setMessage(null);
   }
 
+  function changeItem(itemId: string) {
+    const next = packOf(items.find(({ id }) => id === itemId));
+    let { packSize: size } = draft;
+    if (next) size = String(next.packSize);
+    else if (packOf(item)) size = '';
+    change({ itemId, packSize: size });
+  }
+
   function findErrors(): FieldErrors {
     const found: FieldErrors = {};
     if (!item) found.item = 'Choose an item.';
@@ -158,6 +179,9 @@ export function DeliveryForm({
     } else if (total === null) found.amount = NOT_WHOLE;
     if (total !== null && total > LARGEST_AMOUNT) {
       found[enterBy === 'packs' ? 'packSize' : 'amount'] = TOO_LARGE;
+    }
+    if (reason.length > LONGEST_REASON) {
+      found.reason = 'Make this shorter.';
     }
     return found;
   }
@@ -181,10 +205,8 @@ export function DeliveryForm({
         inventoryItemId: item.id,
         type: draft.type,
         quantity: total,
-        reason:
-          [enterBy === 'packs' && packWords(packs!, packSize!), draft.reason.trim()]
-            .filter(Boolean)
-            .join(', ') || null,
+        ...(pack ? { baseUnit: pack.baseUnit } : {}),
+        reason: reason || null,
         seenDeliveryIds,
         businessDate: typedFor.current(),
       });
@@ -196,7 +218,7 @@ export function DeliveryForm({
       setMessage({
         tone: 'saved',
         title: `${MOVEMENT_LABELS[draft.type]} saved`,
-        text: `${amountWords(total, item.unit)} of ${itemLabel(item)}. You can record the next one.`,
+        text: `${amountWords(total, unit)} of ${itemLabel(item)}. You can record the next one.`,
       });
       onSaved(saved);
       // The next line of the receipt starts with its item. The message stays in
@@ -251,7 +273,8 @@ export function DeliveryForm({
     if (error instanceof InventoryApiError && error.status === 400) {
       setRepeats(null);
       showError(
-        'This was not saved. The item may be switched off. Choose another item and save again.',
+        outOfDateMessage(error) ??
+          'This was not saved. The item may be switched off. Choose another item and save again.',
       );
       return;
     }
@@ -288,7 +311,7 @@ export function DeliveryForm({
               {...control}
               ref={itemRef}
               value={draft.itemId}
-              onChange={(event) => change({ itemId: event.target.value })}
+              onChange={(event) => changeItem(event.target.value)}
             >
               <option value="">Choose an item</option>
               {items.map((option) => (
@@ -339,7 +362,7 @@ export function DeliveryForm({
             </Field>
             <Field
               label={
-                item ? `In one pack (${unitWord(item.unit)})` : 'In one pack'
+                unit ? `In one pack (${unitWord(unit)})` : 'In one pack'
               }
               required
               error={errors.packSize}
@@ -377,7 +400,11 @@ export function DeliveryForm({
             )}
           </Field>
         )}
-        <Field label="Reason (optional)" className="is-wide">
+        <Field
+          label="Reason (optional)"
+          className="is-wide"
+          error={errors.reason}
+        >
           {(control) => (
             <input
               {...control}

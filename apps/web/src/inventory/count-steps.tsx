@@ -15,8 +15,11 @@ import {
 } from '@coffee-shop/shared';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
+import { formatStockLevel } from '../reporting/format';
 import { formatDate } from '../ui/format';
-import type { CountStep } from './count-draft';
+import { isStoredByPack, openKey, type CountStep } from './count-draft';
+import { amountWords, LARGEST_AMOUNT } from './delivery-words';
+import { packAmount, packWord } from './stock-words';
 
 type SavedLine = SubmittedStockCount['lines'][number];
 
@@ -30,13 +33,50 @@ export function toStorageQuarters(value: string): number | null {
   return Number.isInteger(quarters) && quarters >= 0 ? quarters : null;
 }
 
-/** "100 in storage", or "2¾ unopened" for a "how full" item. */
+/** "100 in storage", "2¼ cases in storage", or "2¾ unopened". */
 export function storageLabel(
-  line: Pick<SavedLine, 'level' | 'storageQuarters'>,
-  isLevel = line.level !== null,
+  line: Pick<SavedLine, 'level' | 'storageQuarters' | 'storageByPack'>,
+  item: CountSheetItem | undefined,
 ): string {
-  return `${formatStorageQuarters(line.storageQuarters!)} ${isLevel ? 'unopened' : 'in storage'}`;
+  const isLevel = item
+    ? item.countMethod === CountMethod.LEVEL
+    : line.level !== null;
+  return isLevel
+    ? `${formatStorageQuarters(line.storageQuarters!)} unopened`
+    : `${storageAmount(line, item)} in storage`;
 }
+
+/** Names the unit as soon as packs are possible, so 24 is never unclear. */
+function storageAmount(
+  {
+    storageQuarters,
+    storageByPack,
+  }: Pick<SavedLine, 'storageQuarters' | 'storageByPack'>,
+  item: CountSheetItem | undefined,
+): string {
+  if (item === undefined || item.countMethod === CountMethod.LEVEL) {
+    return formatStorageQuarters(storageQuarters!);
+  }
+  if (storageByPack) return packAmount(storageQuarters!, item.packName);
+  return isStoredByPack(item)
+    ? amountWords(storageQuarters! / STORAGE_QUARTERS_PER_UNIT, item.unit)
+    : formatStorageQuarters(storageQuarters!);
+}
+
+/** What is saved at the counter, or an empty text. */
+export function counterLabel(
+  line: Pick<SavedLine, 'quantity' | 'level' | 'openLevel'>,
+  item: CountSheetItem | undefined,
+): string {
+  if (line.level !== null) return formatStockLevel(line.level);
+  if (line.quantity === null) return '';
+  return line.openLevel
+    ? `${amountWords(line.quantity, item?.unit)}, open one: ${formatStockLevel(line.openLevel)}`
+    : String(line.quantity);
+}
+
+const asksOpenOne = (item: CountSheetItem) =>
+  item.countMethod === CountMethod.QUANTITY && item.openOneMeasured === true;
 
 const isBlank = (value: string | undefined) =>
   value === undefined || value === '';
@@ -57,9 +97,15 @@ export function findMissing({
     corrected?.lines.map((line) => [line.inventoryItemId, line]),
   );
   const missing = {
-    counter: items.filter(({ id }) => {
-      const line = saved.get(id);
-      return isBlank(values[id]) && (line?.quantity ?? line?.level ?? null) === null;
+    counter: items.filter((item) => {
+      const line = saved.get(item.id);
+      return (
+        (isBlank(values[item.id]) &&
+          (line?.quantity ?? line?.level ?? null) === null) ||
+        (asksOpenOne(item) &&
+          isBlank(values[openKey(item.id)]) &&
+          (line?.openLevel ?? null) === null)
+      );
     }),
     storage: items.filter(
       ({ id }) =>
@@ -90,24 +136,45 @@ export function findWrongAnswer(
   steps: CountStep[],
   items: CountSheetItem[],
   typed: Record<CountStep, Record<string, string>>,
+  corrected: SubmittedStockCount | null,
 ): WrongAnswer | null {
+  const savedQuantities = new Map(
+    corrected?.lines.map((line) => [line.inventoryItemId, line.quantity]),
+  );
   for (const step of steps) {
     for (const item of items) {
       const value = typed[step][item.id];
       const isLevel = item.countMethod === CountMethod.LEVEL;
-      if (isBlank(value) || (step === 'counter' && isLevel)) continue;
-      const quarters = toStorageQuarters(value!);
-      if (
-        quarters !== null &&
-        (isLevel || quarters % STORAGE_QUARTERS_PER_UNIT === 0)
-      ) {
-        continue;
-      }
-      return {
+      const wrong = (problem: string): WrongAnswer => ({
         step,
         itemId: item.id,
-        message: `${step === 'counter' ? 'Counter' : 'Storage'}: ${itemSelectLabel(item)} must be ${isLevel ? 'in quarter steps, such as 2.25 or 2.5' : 'a whole number'}.`,
-      };
+        message: `${step === 'counter' ? 'Counter' : 'Storage'}: ${itemSelectLabel(item)} ${problem}`,
+      });
+      if (
+        step === 'counter' &&
+        isBlank(value) &&
+        !isBlank(typed.counter[openKey(item.id)]) &&
+        (savedQuantities.get(item.id) ?? null) === null
+      ) {
+        return wrong('also needs the full ones. Enter 0 if there are none.');
+      }
+      if (isBlank(value) || (step === 'counter' && isLevel)) continue;
+      const quarters = toStorageQuarters(value!);
+      const inQuarters =
+        isLevel || (step === 'storage' && isStoredByPack(item));
+      if (
+        quarters === null ||
+        (!inQuarters && quarters % STORAGE_QUARTERS_PER_UNIT !== 0)
+      ) {
+        return wrong(
+          `must be ${inQuarters ? 'in quarter steps, such as 2.25 or 2.5' : 'a whole number'}.`,
+        );
+      }
+      if (quarters > LARGEST_AMOUNT * STORAGE_QUARTERS_PER_UNIT) {
+        return wrong(
+          `must be ${LARGEST_AMOUNT.toLocaleString('en-PH')} or less.`,
+        );
+      }
     }
   }
   return null;
@@ -291,7 +358,7 @@ export function StorageControl({
   phase,
   item,
   value,
-  savedQuarters,
+  savedLine,
   error,
   disabled,
   onChange,
@@ -300,7 +367,7 @@ export function StorageControl({
   item: CountSheetItem;
   value: string;
   /** From the count that this one corrects. An empty field keeps it. */
-  savedQuarters: number | null;
+  savedLine: SavedLine | undefined;
   error: string | null;
   disabled: boolean;
   onChange: (value: string) => void;
@@ -308,8 +375,19 @@ export function StorageControl({
   const inputId = `${phase}-${item.id}-storage`;
   const isLevel = item.countMethod === CountMethod.LEVEL;
   const name = itemSelectLabel(item);
+  const byPack = isStoredByPack(item);
+  const pack = byPack ? packWord(item.packName, 1).toLowerCase() : 'pack';
+  const packs = byPack ? packWord(item.packName, 2) : 'packs';
   // An older server does not send it.
-  const lastStorageQuarters = item.lastStorageQuarters ?? null;
+  const lastStorageQuarters =
+    (byPack ? item.lastStoragePackQuarters : item.lastStorageQuarters) ?? null;
+  const lastAmount =
+    lastStorageQuarters === null
+      ? ''
+      : storageAmount(
+          { storageQuarters: lastStorageQuarters, storageByPack: byPack },
+          item,
+        );
   const quarters = isBlank(value) ? null : toStorageQuarters(value);
   const setQuarters = (next: number) =>
     onChange(String(next / STORAGE_QUARTERS_PER_UNIT));
@@ -333,15 +411,20 @@ export function StorageControl({
       <div className="staff-count-amount">
         <div className="staff-inventory-field">
           <label htmlFor={inputId}>
-            {isLevel ? 'Unopened packs' : 'Storage'} for {name}
+            {isLevel
+              ? 'Unopened packs'
+              : byPack
+                ? `${packs.charAt(0).toUpperCase()}${packs.slice(1)} in storage`
+                : 'Storage'}{' '}
+            for {name}
           </label>
           <input
             className="staff-quantity-input"
             id={inputId}
             type="number"
-            inputMode={isLevel ? 'decimal' : 'numeric'}
+            inputMode={isLevel || byPack ? 'decimal' : 'numeric'}
             min="0"
-            step={isLevel ? '0.25' : '1'}
+            step={isLevel || byPack ? '0.25' : '1'}
             value={value}
             disabled={disabled}
             aria-invalid={error !== null}
@@ -357,17 +440,23 @@ export function StorageControl({
             }
           />
         </div>
-        {isLevel && (
+        {(isLevel || byPack) && (
           <>
-            {quarterButton(-1, '−¼', 'A quarter pack less')}
-            {quarterButton(1, '+¼', 'A quarter pack more')}
+            {quarterButton(-1, '−¼', `A quarter ${pack} less`)}
+            {quarterButton(1, '+¼', `A quarter ${pack} more`)}
           </>
         )}
-        <span>{isLevel ? 'unopened packs' : 'in storage'}</span>
+        <span>
+          {isLevel
+            ? 'unopened packs'
+            : byPack
+              ? `${packs} in storage`
+              : 'in storage'}
+        </span>
       </div>
-      {savedQuarters !== null ? (
+      {savedLine && (savedLine.storageQuarters ?? null) !== null ? (
         <p className="staff-storage-last">
-          Saved: {formatStorageQuarters(savedQuarters)}
+          Saved: {storageAmount(savedLine, item)}
         </p>
       ) : (
         lastStorageQuarters !== null && (
@@ -375,14 +464,14 @@ export function StorageControl({
             Last count
             {item.lastStorageDate &&
               `, ${formatDate(item.lastStorageDate).replace(/ \d+$/, '')}`}
-            : {formatStorageQuarters(lastStorageQuarters)}
+            : {lastAmount}
             <Button
-              aria-label={`Still ${formatStorageQuarters(lastStorageQuarters)} for ${name}`}
+              aria-label={`Still ${lastAmount} for ${name}`}
               aria-pressed={quarters === lastStorageQuarters}
               disabled={disabled}
               onClick={() => setQuarters(lastStorageQuarters)}
             >
-              Still {formatStorageQuarters(lastStorageQuarters)}
+              Still {lastAmount}
             </Button>
           </p>
         )
@@ -395,17 +484,22 @@ export function StorageControl({
 export function SavedPlaces({
   item,
   line,
-  counterLabel,
 }: {
   item: CountSheetItem;
   line: SavedLine | undefined;
-  counterLabel: string | null;
 }) {
   const isLevel = item.countMethod === CountMethod.LEVEL;
   const storageQuarters = line?.storageQuarters ?? null;
   const totalQuantity = line?.totalQuantity ?? null;
-  const withUnit = (value: string) =>
-    isLevel ? value : `${value} ${item.unit}`;
+  // Items with packs or an open one say "cartons" in full. See amountWords.
+  const inWords = isStoredByPack(item) || asksOpenOne(item);
+  const withUnit = (value: string, amount: number | null) => {
+    if (isLevel) return value;
+    return inWords && amount !== null
+      ? amountWords(amount, item.unit)
+      : `${value} ${item.unit}`;
+  };
+  const counter = line === undefined ? '' : counterLabel(line, item);
   const place = (name: string, value: string | null, empty: string) => (
     <div>
       <dt>{name}</dt>
@@ -418,20 +512,31 @@ export function SavedPlaces({
     <dl className="staff-readonly-count">
       {place(
         'Counter',
-        counterLabel === null ? null : withUnit(counterLabel),
+        counter === ''
+          ? null
+          : line?.openLevel
+            ? counter
+            : withUnit(counter, line?.quantity ?? null),
         'Not counted',
       )}
       {place(
         isLevel ? 'Unopened packs' : 'Storage',
         storageQuarters === null
           ? null
-          : withUnit(formatStorageQuarters(storageQuarters)),
+          : line?.storageByPack && !isLevel
+            ? packAmount(storageQuarters, item.packName)
+            : withUnit(
+                formatStorageQuarters(storageQuarters),
+                storageQuarters / STORAGE_QUARTERS_PER_UNIT,
+              ),
         'Not counted',
       )}
       {!isLevel &&
         place(
           'Total',
-          totalQuantity === null ? null : withUnit(String(totalQuantity)),
+          totalQuantity === null
+            ? null
+            : withUnit(String(totalQuantity), totalQuantity),
           'No total',
         )}
     </dl>

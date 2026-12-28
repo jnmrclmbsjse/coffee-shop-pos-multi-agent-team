@@ -624,8 +624,23 @@ model StockCountLine {
   inventoryItemId String        @map("inventory_item_id") @db.Uuid
   quantity        Int?
   level           StockLevel?
+  // How full the open one is, for an item counted by number that asks for it.
+  openLevel       StockLevel?   @map("open_level")
   // Quarters of a unit in storage: 5 is one and a quarter. Null is not counted.
   storageQuarters Int?          @map("storage_quarters")
+  // How this line was counted, and the sizes of the item at that time. A total of
+  // a past day is read with these, never with the sizes of today. All are null on
+  // a line from before they were saved.
+  storageByPack   Boolean?       @map("storage_by_pack")
+  openOneMeasured Boolean?       @map("open_one_measured")
+  baseUnit        StockBaseUnit? @map("base_unit")
+  fullSize        Int?           @map("full_size")
+  packName        String?        @map("pack_name")
+  packSize        Int?           @map("pack_size")
+  // The exact counter amount behind an accepted suggestion, in 240ths of a base
+  // unit, and the size of a full one at that time.
+  acceptedCounterParts BigInt?   @map("accepted_counter_parts")
+  acceptedFullSize     Int?      @map("accepted_full_size")
   // Note about THIS item during the count — "lid cracked, 3 unusable". Distinct
   // from StockCount.notes, which is about the session as a whole. Immutable for
   // the same reason: a correction is a new count, carrying its own notes.
@@ -647,6 +662,8 @@ model StockMovement {
   inventoryItemId         String        @map("inventory_item_id") @db.Uuid
   type                    MovementType
   quantity                Int
+  // What quantity is in. Null means in the unit of the item, one by one.
+  baseUnit                StockBaseUnit? @map("base_unit")
   recordedByStaffMemberId String?       @map("recorded_by_staff_member_id") @db.Uuid
   recordedByNameSnapshot  String?       @map("recorded_by_name_snapshot")
   reason                  String?

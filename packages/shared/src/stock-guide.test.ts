@@ -16,10 +16,15 @@ import {
   nearestStockLevel,
   quarterOfFullParts,
   restockNeed,
+  savedLineCount,
+  savedLineParts,
   startingStockParts,
   storageIsLow,
   stockGapParts,
   stockLevelParts,
+  StockAmountNotExactError,
+  StockAmountTooLargeError,
+  stockPieces,
   storageStockParts,
   suggestStock,
   toStockParts,
@@ -75,6 +80,7 @@ const drinks = (drinksSold: number, amount: number | null, servings = 1) => ({
 const saved = (answers: Partial<StartingCount>): StartingCount => ({
   ...counted({ storageQuarters: 0 }),
   storageByPack: false,
+  openOneMeasured: true,
   accepted: null,
   ...answers,
 });
@@ -585,7 +591,7 @@ describe('a size that changes after a count', () => {
         packs,
         null,
       ),
-    ).toEqual({ status: 'NONE', reason: 'SIZE_MISSING' });
+    ).toEqual({ status: 'NONE', reason: 'SIZE_MISSING', buy: null });
   });
 });
 
@@ -600,8 +606,8 @@ describe('target and restock', () => {
       totalParts: toStockParts(2500),
       targetParts: toStockParts(750),
       belowTarget: false,
-      refill: false,
-      buy: false,
+      refill: null,
+      buy: null,
     });
   });
 
@@ -610,17 +616,17 @@ describe('target and restock', () => {
       need(bag, { level, storageQuarters }, threeQuarters);
 
     expect(answer(StockLevel.EMPTY, 8)).toMatchObject({
-      refill: true,
-      buy: false,
+      refill: { quantity: 1, unit: 'PACK' },
+      buy: null,
     });
-    expect(answer(StockLevel.LOW, 8).refill).toBe(false);
+    expect(answer(StockLevel.LOW, 8).refill).toBeNull();
     expect(answer(StockLevel.EMPTY, 0)).toMatchObject({
-      refill: false,
-      buy: true,
+      refill: null,
+      buy: { quantity: 1, unit: 'PACK' },
     });
     expect(answer(StockLevel.EMPTY, 2)).toMatchObject({
-      refill: true,
-      buy: true,
+      refill: { quantity: 0.5, unit: 'PACK' },
+      buy: { quantity: 1, unit: 'PACK' },
     });
   });
 
@@ -630,19 +636,57 @@ describe('target and restock', () => {
 
     expect(answer(10, 100)).toMatchObject({
       belowTarget: false,
-      refill: true,
-      buy: false,
+      refill: { quantity: 40, unit: 'ITEM' },
+      buy: null,
     });
     expect(answer(10, 20)).toMatchObject({
       belowTarget: true,
-      refill: true,
-      buy: true,
+      refill: { quantity: 20, unit: 'ITEM' },
+      buy: { quantity: 20, unit: 'ITEM' },
     });
-    expect(answer(10, 0)).toMatchObject({ refill: false, buy: true });
+    expect(answer(10, 0)).toMatchObject({
+      refill: null,
+      buy: { quantity: 40, unit: 'ITEM' },
+    });
     expect(answer(50, 0)).toMatchObject({
       belowTarget: false,
-      refill: false,
-      buy: false,
+      refill: null,
+      buy: null,
+    });
+  });
+
+  it('gives whole packs to buy, and packs to take when storage is in packs', () => {
+    const byPack: SizedItem = {
+      ...cups,
+      packName: 'pack',
+      packSize: 50,
+      storageByPack: true,
+    };
+    const answer = (quantity: number, storageQuarters: number) =>
+      need(
+        byPack,
+        { quantity, storageQuarters, storageByPack: true },
+        pieces(120),
+      );
+
+    expect(answer(10, 9)).toMatchObject({
+      totalParts: toStockParts(122.5),
+      refill: { quantity: 2.25, unit: 'PACK' },
+      buy: null,
+    });
+    expect(answer(10, 4)).toMatchObject({
+      refill: { quantity: 1, unit: 'PACK' },
+      buy: { quantity: 2, unit: 'PACK' },
+    });
+    expect(
+      need(
+        { ...byPack, storageByPack: false },
+        { quantity: 10, storageQuarters: 60 * 4 },
+        pieces(120),
+      ),
+    ).toMatchObject({
+      refill: { quantity: 60, unit: 'ITEM' },
+      buy: { quantity: 1, unit: 'PACK' },
     });
   });
 
@@ -655,14 +699,15 @@ describe('target and restock', () => {
 
     expect(answer(7)).toMatchObject({
       belowTarget: false,
-      refill: false,
-      buy: true,
+      refill: null,
+      buy: { quantity: 1, unit: 'PACK' },
     });
-    expect(answer(8).buy).toBe(false);
+    expect(answer(8).buy).toBeNull();
+    expect(answer(0).buy).toEqual({ quantity: 2, unit: 'PACK' });
     expect(answer(7, null)).toMatchObject({
       targetParts: null,
       belowTarget: false,
-      buy: true,
+      buy: { quantity: 1, unit: 'PACK' },
     });
   });
 
@@ -679,7 +724,10 @@ describe('target and restock', () => {
 
     expect(storageIsLow(limited, inPieces(79))).toBe(true);
     expect(storageIsLow(limited, inPieces(80))).toBe(false);
-    expect(need(limited, inPieces(79), null).buy).toBe(true);
+    expect(need(limited, inPieces(79), null).buy).toEqual({
+      quantity: 1,
+      unit: 'PACK',
+    });
   });
 
   it('knows that storage is low before the sizes are complete', () => {
@@ -697,7 +745,11 @@ describe('target and restock', () => {
         { quantity: 10, storageQuarters: 400 },
         pieces(50),
       ),
-    ).toMatchObject({ belowTarget: false, refill: true, buy: false });
+    ).toMatchObject({
+      belowTarget: false,
+      refill: { quantity: 40, unit: 'ITEM' },
+      buy: null,
+    });
   });
 
   it('says why there is no answer', () => {
@@ -707,14 +759,52 @@ describe('target and restock', () => {
         saved({ quantity: 10, storageQuarters: null }),
         pieces(50),
       ),
-    ).toEqual({ status: 'NONE', reason: 'HALF_COUNTED' });
+    ).toEqual({ status: 'NONE', reason: 'HALF_COUNTED', buy: null });
     expect(
       restockNeed(
         { ...bag, packSize: null },
         saved({ level: StockLevel.HALF, storageQuarters: 8 }),
         threeQuarters,
       ),
-    ).toEqual({ status: 'NONE', reason: 'SIZE_MISSING' });
+    ).toEqual({ status: 'NONE', reason: 'SIZE_MISSING', buy: null });
+  });
+
+  it('still says buy when storage is low and the total is not known', () => {
+    const noSize = { ...bag, packSize: null, buyWhenStorageBelow: 3 };
+    expect(
+      restockNeed(
+        noSize,
+        saved({ level: StockLevel.HALF, storageQuarters: 5 }),
+        threeQuarters,
+      ),
+    ).toEqual({
+      status: 'NONE',
+      reason: 'SIZE_MISSING',
+      buy: { quantity: 2, unit: 'PACK' },
+    });
+    expect(
+      restockNeed(
+        { ...cups, buyWhenStorageBelow: 100 },
+        saved({ quantity: null, storageQuarters: 120 }),
+        pieces(50),
+      ),
+    ).toEqual({
+      status: 'NONE',
+      reason: 'HALF_COUNTED',
+      buy: { quantity: 70, unit: 'ITEM' },
+    });
+  });
+
+  it('does not call a count half done when the open one was not asked for', () => {
+    const answer = (openOneMeasured: boolean) =>
+      restockNeed(
+        milk,
+        saved({ quantity: 3, storageQuarters: 8, openOneMeasured }),
+        pieces(4),
+      );
+
+    expect(answer(false)).toMatchObject({ reason: 'OPEN_ONE_NOT_ASKED' });
+    expect(answer(true)).toMatchObject({ reason: 'HALF_COUNTED' });
   });
 });
 
@@ -724,8 +814,12 @@ describe('exact amounts', () => {
     expect(toStockParts(MAX_EXACT_BASE_UNITS) / 240).toBe(
       MAX_EXACT_BASE_UNITS,
     );
-    expect(() => toStockParts(MAX_EXACT_BASE_UNITS + 1)).toThrow(RangeError);
-    expect(() => toStockParts(-MAX_EXACT_BASE_UNITS - 1)).toThrow(RangeError);
+    expect(() => toStockParts(MAX_EXACT_BASE_UNITS + 1)).toThrow(
+      StockAmountTooLargeError,
+    );
+    expect(() => toStockParts(-MAX_EXACT_BASE_UNITS - 1)).toThrow(
+      StockAmountTooLargeError,
+    );
   });
 
   it('refuses a total that is not exact any more', () => {
@@ -737,20 +831,28 @@ describe('exact amounts', () => {
         wastageParts: 0,
         usedParts: 0,
       }),
-    ).toThrow(RangeError);
+    ).toThrow(StockAmountTooLargeError);
     expect(() =>
       counterStockParts(
         sizesOf({ ...milk, fullSize: 1_000_000, openOneMeasured: false }),
         counted({ quantity: 2_147_483_647 }),
       ),
-    ).toThrow(RangeError);
+    ).toThrow(StockAmountTooLargeError);
   });
 
   it('takes tenths and refuses anything finer', () => {
     expect(toStockParts(12.3)).toBe(2952);
     expect(toStockParts(0.1)).toBe(24);
-    expect(() => toStockParts(12.34)).toThrow(RangeError);
-    expect(() => toStockParts(Number.NaN)).toThrow(RangeError);
+    expect(() => toStockParts(12.34)).toThrow(StockAmountNotExactError);
+    expect(() => toStockParts(Number.NaN)).toThrow(StockAmountNotExactError);
+  });
+
+  it('never reports an amount that is not exact as too large', () => {
+    const start = saved({ quantity: 1.0001 });
+
+    expect(() => suggestStock(cups, changes({ start }))).toThrow(
+      StockAmountNotExactError,
+    );
   });
 
   it('marks one item with an impossible amount instead of failing the list', () => {
@@ -758,7 +860,60 @@ describe('exact amounts', () => {
     const start = saved({ quantity: 2_147_483_647 });
     const none = { status: 'NONE', reason: 'AMOUNT_TOO_LARGE' };
 
-    expect(restockNeed(huge, start, null)).toEqual(none);
+    expect(restockNeed(huge, start, null)).toEqual({ ...none, buy: null });
     expect(suggestStock(huge, changes({ start }))).toEqual(none);
+  });
+});
+
+describe('a saved count line', () => {
+  const sizes = {
+    baseUnit: StockBaseUnit.PIECE,
+    fullSize: null,
+    packName: 'pack',
+    packSize: 50,
+    storageByPack: true,
+    openOneMeasured: false,
+  };
+
+  it('is read with the sizes that were saved on it', () => {
+    const line = { ...counted({ quantity: 10, storageQuarters: 9 }), sizes };
+
+    expect(stockPieces(savedLineParts(line))).toBe(122.5);
+    expect(savedLineCount(line)).toBe(122.5);
+  });
+
+  it('is one by one in both places when it is from before the sizes', () => {
+    const old = (quantity: number | null, storageQuarters: number | null) =>
+      savedLineCount({ ...counted({ quantity, storageQuarters }), sizes: null });
+
+    expect(old(35, 200)).toBe(85);
+    expect(old(35, null)).toBeNull();
+    expect(old(null, 200)).toBeNull();
+    expect(
+      savedLineParts({
+        ...counted({ level: StockLevel.HALF, storageQuarters: 8 }),
+        sizes: null,
+      }),
+    ).toBeNull();
+  });
+
+  it('counts full ones, the open one and packs of milk as cartons', () => {
+    expect(
+      savedLineCount({
+        ...counted({
+          quantity: 9,
+          level: StockLevel.HALF,
+          storageQuarters: 8,
+        }),
+        sizes: {
+          baseUnit: StockBaseUnit.ML,
+          fullSize: 1000,
+          packName: 'case',
+          packSize: 12_000,
+          storageByPack: true,
+          openOneMeasured: true,
+        },
+      }),
+    ).toBe(33.5);
   });
 });

@@ -14,7 +14,7 @@ import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { InventoryApiError, correctStockMovement } from './api';
-import { LARGEST_AMOUNT, amountWords, unitWord } from './delivery-words';
+import { LARGEST_AMOUNT, amountUnit, amountWords, unitWord } from './delivery-words';
 import {
   errorMessages,
   isAlreadySaved,
@@ -27,8 +27,8 @@ export const MOVEMENT_LABELS: Record<MovementType, string> = {
   [MovementType.WASTAGE]: 'Wastage',
 };
 
-/** Written by the owner's form, so it can be out of date after a correction. */
-const PACK_WORDS = /\b\d[\d,]* packs? of \d[\d,]*\b/;
+/** Written by the forms, so it can be out of date after a correction. */
+const PACK_WORDS = /\b\d[\d,]* [^\s,][^,]{0,39}? of \d[\d,]*(?: (?:ml|g)\b)?/;
 
 /** Why the list behind the window must load again. */
 export type CorrectionOutcome =
@@ -76,7 +76,13 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
   const saveId = useSaveId();
   const formErrorRef = useRef<HTMLParagraphElement>(null);
   const busy = saving || leaving;
-  const unit = itemUnit(itemId);
+  // The entry can be in ml while its item is counted in cartons.
+  const oldUnit = amountUnit(
+    movement.baseUnit,
+    itemUnit(movement.inventoryItemId),
+  );
+  const isSameItem = itemId === movement.inventoryItemId;
+  const unit = isSameItem ? oldUnit : itemUnit(itemId);
   const packWords = PACK_WORDS.exec(reason)?.[0];
   const packWordsAreOld =
     packWords !== undefined &&
@@ -90,6 +96,16 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
   useEffect(() => {
     formErrorRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [formError]);
+
+  function changeItem(nextId: string) {
+    setItemId(nextId);
+    // 24,000 ml must not turn into 24,000 pieces of the other item.
+    if (movement.baseUnit) {
+      setQuantity(
+        nextId === movement.inventoryItemId ? String(movement.quantity) : '',
+      );
+    }
+  }
 
   function leave() {
     if (saveId.pending() === null) return onCancel();
@@ -129,6 +145,9 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
         inventoryItemId: itemId,
         type,
         quantity: amount,
+        ...(isSameItem && movement.baseUnit
+          ? { baseUnit: movement.baseUnit }
+          : {}),
         recordedByStaffMemberId: correctedBy || null,
         reason: reason.trim() || null,
       });
@@ -157,7 +176,7 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
   return (
     <Dialog
       title="Fix this entry"
-      description={`You are fixing: ${MOVEMENT_LABELS[movement.type]}, ${movementLabel}, ${amountWords(movement.quantity, itemUnit(movement.inventoryItemId))}. The old entry stays in the list, but only the new one is used.`}
+      description={`You are fixing: ${MOVEMENT_LABELS[movement.type]}, ${movementLabel}, ${amountWords(movement.quantity, oldUnit)}. The old entry stays in the list, but only the new one is used.`}
       busy={busy}
       returnFocusRef={returnFocusRef}
       onClose={leave}
@@ -193,7 +212,7 @@ export function MovementCorrectionDialog<Item extends { id: string }>({
             {...control}
             value={itemId}
             disabled={busy}
-            onChange={(event) => setItemId(event.target.value)}
+            onChange={(event) => changeItem(event.target.value)}
           >
             {!originalIsListed && (
               <option value={movement.inventoryItemId}>

@@ -464,13 +464,13 @@ describe('StockCountsService', () => {
         data: expect.objectContaining({
           lines: {
             create: [
-              {
+              expect.objectContaining({
                 inventoryItemId: 'item-id',
                 quantity: 4,
                 level: null,
                 storageQuarters: null,
                 notes: null,
-              },
+              }),
             ],
           },
         }),
