@@ -13,9 +13,9 @@ import type {
   Product,
 } from '@coffee-shop/shared';
 import { MAX_ITEM_PRICE_CENTS } from '@coffee-shop/shared';
+import { deleteFailure, saveFailure } from '../saving/save-failure';
 import { formatMoney } from '../ui/format';
 import {
-  CatalogApiError,
   createProduct,
   getProduct,
   listCategories,
@@ -348,10 +348,7 @@ export function ProductEditorPage() {
         state: withArrivalNotice(`${input.name} was saved.`),
       });
     } catch (error) {
-      const message =
-        error instanceof CatalogApiError
-          ? error.messages.join(' ')
-          : 'The product could not be saved. Try again.';
+      const message = saveFailure(error, 'product').text;
       const lowerMessage = message.toLocaleLowerCase('en-US');
       if (lowerMessage.includes('category')) {
         setErrors((current) => ({
@@ -411,11 +408,7 @@ export function ProductEditorPage() {
       }));
       setSizeToRemove(null);
     } catch (error) {
-      setRemoveError(
-        error instanceof CatalogApiError
-          ? error.message
-          : 'This size could not be removed.',
-      );
+      setRemoveError(deleteFailure(error, 'size').text);
     } finally {
       setRemoving(false);
     }
@@ -447,9 +440,14 @@ export function ProductEditorPage() {
         ),
       }));
       setOrderNotice('Size order saved.');
-    } catch {
+    } catch (error) {
       setDraft((current) => ({ ...current, sizes: previous }));
-      setPageError('The new size order could not be saved. Try again.');
+      setPageError(
+        saveFailure(error, 'new size order', {
+          refused: 'The new size order could not be saved. Try again.',
+          place: 'the sizes',
+        }).text,
+      );
     }
   }
 

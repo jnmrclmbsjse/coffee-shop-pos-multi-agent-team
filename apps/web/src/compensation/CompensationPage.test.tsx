@@ -2233,6 +2233,17 @@ describe('CompensationPage', () => {
       expect(alert).toHaveTextContent('Mara Santos, 14 Aug 2026: Not allowed.');
     });
 
+    it.each([
+      ['DailyRecord', editRecord, 'Daily record not confirmed'],
+      ['Adjustment', editAdjustment, 'Adjustment not confirmed'],
+    ])('%s_WithoutAnAnswer_IsNotConfirmedOnTheOtherTab', async (_name, edit, title) => {
+      const { settle } = await edit();
+      await act(async () => settle.no(new TypeError('Failed to fetch')));
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent(title);
+      expect(alert).not.toHaveTextContent(/not saved|try again/i);
+    });
+
     it('Adjustment_WhenSaved_SaysSoAndLoadsTheListAgain', async () => {
       const { settle, go, user } = await editAdjustment();
       go(1);

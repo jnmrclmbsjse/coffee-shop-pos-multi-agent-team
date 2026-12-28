@@ -27,10 +27,6 @@ export class StaffApiError extends Error {
   }
 }
 
-export function staffErrorText(error: unknown, fallback: string): string {
-  return error instanceof StaffApiError ? error.messages.join(' ') : fallback;
-}
-
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await sessionFetch(path, {
     ...init,

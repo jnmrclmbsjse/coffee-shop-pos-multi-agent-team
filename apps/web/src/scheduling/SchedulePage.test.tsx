@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { shopDate } from '../reporting/format';
 import { AdminLogoutControl } from '../auth/LogoutControls';
 import { ScheduleApiError } from './api';
+import { SAVING_WARNING } from '../ui/use-leave-warning';
 import { SchedulePage } from './SchedulePage';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn() }));
@@ -463,7 +464,7 @@ describe('SchedulePage', () => {
       await press('Set day off');
       await press('Copy message for Mon 28 Dec');
       await press('Save and copy');
-      expect(await screen.findByText(/^Not saved or copied\./)).toBeVisible();
+      expect(await screen.findByText(/^Nothing was copied\. We could not confirm/)).toBeVisible();
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
       vi.unstubAllGlobals();
     });
@@ -667,34 +668,48 @@ describe('SchedulePage', () => {
     vi.unstubAllGlobals();
   });
 
+  it('LeaveWeek_WhileItIsSaved_DoesNotSayThatTheChangesAreLost', async () => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    api.get.mockResolvedValue(fullWeek);
+    api.save.mockReturnValue(new Promise(() => undefined));
+    render(<SchedulePage />);
+    await moveBenToMidnight();
+    await press('Save week');
+    await press('Following week');
+    expect(confirm).toHaveBeenCalledWith(SAVING_WARNING);
+    vi.unstubAllGlobals();
+  });
+
   it.each([
     [
       'no connection',
       new TypeError('Failed to fetch'),
-      'Check the internet connection, then save again.',
+      'Schedule not confirmed',
+      'We could not confirm that this week was saved. Your changes are still here. Check the internet connection, then save again.',
     ],
     [
       'a server fault',
       new ScheduleApiError(500, 'Internal server error'),
-      'The shop system has a problem. Wait a moment, then save again.',
+      'Schedule not confirmed',
+      'We could not confirm that this week was saved. Your changes are still here. The shop system has a problem. Wait a moment, then save again.',
     ],
     [
       'a refused week',
       new ScheduleApiError(400, 'Ben is no longer active.'),
-      'Ben is no longer active.',
+      'Schedule not saved',
+      'Your changes are still here. Ben is no longer active.',
     ],
   ])(
     'SaveWeek_WhenItFails_SaysWhyAndKeepsTheEdits (%s)',
-    async (_, failure, reason) => {
+    async (_, failure, title, text) => {
       api.get.mockResolvedValue(fullWeek);
       api.save.mockRejectedValue(failure);
       render(<SchedulePage />);
       await moveBenToMidnight();
       await press('Save week');
-      expect(
-        await screen.findByText(`Your changes are still here. ${reason}`),
-      ).toBeVisible();
-      expect(screen.getByText('Schedule not saved')).toBeInTheDocument();
+      expect(await screen.findByText(text)).toBeVisible();
+      expect(screen.getByText(title)).toBeInTheDocument();
       expect(
         screen.queryByRole('button', { name: 'Load newest week' }),
       ).not.toBeInTheDocument();
@@ -705,7 +720,7 @@ describe('SchedulePage', () => {
 
       await openShift('Anna, Sun 27 Dec, 7:00 AM to 3:00 PM');
       await press('Set day off');
-      expect(screen.queryByText('Schedule not saved')).not.toBeInTheDocument();
+      expect(screen.queryByText(title)).not.toBeInTheDocument();
     },
   );
 
@@ -1088,7 +1103,7 @@ describe('SchedulePage', () => {
       expect(screen.queryByText('Schedule saved.')).not.toBeInTheDocument();
     });
 
-    it('SaveWeek_WhenRefusedAfterAnotherWeekIsOpen_NamesTheWeek', async () => {
+    it('SaveWeek_WithoutAnAnswerAfterAnotherWeekIsOpen_NamesTheWeek', async () => {
       const save = deferred();
       api.get.mockResolvedValueOnce(fullWeek).mockResolvedValue(nextWeek);
       api.save.mockReturnValue(save.promise);
@@ -1100,13 +1115,13 @@ describe('SchedulePage', () => {
       await act(async () => save.reject(new TypeError('Failed to fetch')));
       expect(
         screen.getByText(
-          'The week of 27 Dec 2026 was not saved. Open that week and make the changes again.',
+          'We could not confirm that the week of 27 Dec 2026 was saved. Open that week and check your changes.',
         ),
       ).toBeVisible();
       expect(await cell(nextWeekShift)).toBeInTheDocument();
     });
 
-    it('SaveWeek_WhenRefusedAfterLeavingAndComingBack_DoesNotClaimTheEdits', async () => {
+    it('SaveWeek_WithoutAnAnswerAfterLeavingAndComingBack_DoesNotClaimTheEdits', async () => {
       const save = deferred();
       api.get
         .mockResolvedValueOnce(fullWeek)
@@ -1121,7 +1136,7 @@ describe('SchedulePage', () => {
       await press('Previous week');
       await cell('Anna, Sun 27 Dec, 7:00 AM to 3:00 PM');
       await act(async () => save.reject(new TypeError('Failed to fetch')));
-      expect(screen.getByText(/was not saved/)).toBeVisible();
+      expect(screen.getByText(/could not confirm/)).toBeVisible();
       expect(screen.queryByText(/still here/)).not.toBeInTheDocument();
     });
 

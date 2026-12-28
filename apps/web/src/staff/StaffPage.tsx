@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { StaffMember, StaffMemberListSort } from '@coffee-shop/shared';
+import { saveFailure } from '../saving/save-failure';
 import { Button } from '../ui/Button';
 import { DataTable, EmptyState, type SortState } from '../ui/DataTable';
 import { Field } from '../ui/Field';
@@ -11,7 +12,7 @@ import { Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Switch } from '../ui/Switch';
-import { listStaffMembers, staffErrorText, updateStaffMember } from './api';
+import { listStaffMembers, updateStaffMember } from './api';
 import { CustomFieldsDialog } from './CustomFieldsDialog';
 import { EmploymentDetailsDialog } from './EmploymentDetailsDialog';
 import { EMPLOYMENT_TYPE_LABELS, MILESTONE_LABELS } from './employmentLabels';
@@ -123,9 +124,7 @@ export function StaffPage() {
       );
       setRefreshKey((key) => key + 1);
     } catch (error) {
-      setPageError(
-        staffErrorText(error, 'The staff status could not be changed. Try again.'),
-      );
+      setPageError(saveFailure(error, 'staff status').text);
     } finally {
       setUpdatingId('');
     }

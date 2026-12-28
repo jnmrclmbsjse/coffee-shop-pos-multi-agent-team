@@ -9,6 +9,7 @@ import {
 } from '@coffee-shop/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { shopDate } from '../reporting/format';
+import { deleteFailure, saveFailure } from '../saving/save-failure';
 import { currencyToCents, formatCommissionRate } from '../compensation/money';
 import {
   deleteStaffCommissionRate,
@@ -290,9 +291,10 @@ export function EmploymentDetailsDialog({
         focusField(key);
       } else
         setError(
-          caught instanceof Error
-            ? caught.message
-            : 'Employment details could not be saved.',
+          saveFailure(caught, 'employment details', {
+            isPlural: true,
+            place: 'them',
+          }).text,
         );
     } finally {
       setSaving(false);
@@ -327,8 +329,12 @@ export function EmploymentDetailsDialog({
         ].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom)),
       );
       setRateAmount('');
-    } catch {
-      setRateErrors({ amount: 'The commission rate could not be saved.' });
+    } catch (caught) {
+      setRateErrors({
+        amount: saveFailure(caught, 'commission rate', {
+          refused: 'The commission rate could not be saved.',
+        }).text,
+      });
     } finally {
       setAddingRate(false);
     }
@@ -344,8 +350,8 @@ export function EmploymentDetailsDialog({
         current.filter((item) => item.id !== rateToRemove.id),
       );
       setRateToRemove(null);
-    } catch {
-      setRemoveError('The commission rate could not be removed.');
+    } catch (caught) {
+      setRemoveError(deleteFailure(caught, 'commission rate').text);
     } finally {
       setRemoving(false);
     }

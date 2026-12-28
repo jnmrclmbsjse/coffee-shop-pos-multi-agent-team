@@ -191,6 +191,41 @@ describe('inventory management pages', () => {
     ).toHaveLength(2);
   });
 
+  it('NewItem_WhenAParSettingFails_IsNotAddedTwice', async () => {
+    let failing = true;
+    fetchMock.mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/inventory/categories') return response(200, [category]);
+      if (path.includes('/par-levels/')) {
+        return response(failing ? 504 : 200, {});
+      }
+      if (init?.method === 'POST' || init?.method === 'PATCH') {
+        return response(200, { ...item, name: 'Test Lid', parLevels: [] });
+      }
+      return response(200, []);
+    });
+    const user = userEvent.setup();
+    renderEditor();
+    await screen.findByRole('heading', { name: 'Add stock item' });
+    await user.selectOptions(screen.getByLabelText(/Category/), category.id);
+    await user.type(screen.getByLabelText(/Item name/), 'Test Lid');
+    const save = () =>
+      user.click(screen.getAllByRole('button', { name: 'Save stock item' })[0]!);
+    await save();
+    expect(
+      (await screen.findAllByText(/could not confirm that the par setting was saved/))[0],
+    ).toBeVisible();
+
+    failing = false;
+    await save();
+    await screen.findByText('Inventory list');
+    const writes = fetchMock.mock.calls
+      .filter(([url]) => !String(url).includes('/par-levels/'))
+      .map(([, init]) => init?.method)
+      .filter((method) => method && method !== 'GET');
+    expect(writes).toEqual(['POST', 'PATCH']);
+  });
+
   it('shows a referenced-item delete explanation and keeps the editor open', async () => {
     fetchMock.mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname;

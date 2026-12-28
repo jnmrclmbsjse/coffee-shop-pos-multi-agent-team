@@ -373,6 +373,9 @@ describe('catalog management pages', () => {
       await waitFor(() => expect(name.closest('[inert]')).toBeNull());
       expect(name).toHaveValue(`${product.name}s`);
       expect(screen.getByRole('alert')).toHaveFocus();
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'We could not confirm that the product was saved.',
+      );
     });
 
     it('ProductEditor_LeftDuringASave_AsksAndStaysAway', async () => {

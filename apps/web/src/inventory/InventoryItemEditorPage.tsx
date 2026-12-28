@@ -11,6 +11,7 @@ import {
   type InventoryItem,
 } from '@coffee-shop/shared';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { deleteFailure, saveFailure } from '../saving/save-failure';
 import { Button, buttonClass } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Field } from '../ui/Field';
@@ -201,6 +202,8 @@ export function InventoryItemEditorPage() {
     Awaited<ReturnType<typeof listStockCategories>>
   >([]);
   const [original, setOriginal] = useState<InventoryItem | null>(null);
+  /** A new item that is stored, while its par settings are not. */
+  const createdId = useRef<string | null>(null);
   const [draft, setDraft] = useState<ItemDraft>(EMPTY_ITEM);
   const [errors, setErrors] = useState<FormErrors>({});
   const [pageError, setPageError] = useState('');
@@ -356,10 +359,11 @@ export function InventoryItemEditorPage() {
     setSaving(true);
     setPageError('');
     try {
-      const saved =
-        id && original
-          ? await updateInventoryItem(id, input.item)
-          : await createInventoryItem(input.item);
+      const storedId = original ? id : createdId.current;
+      const saved = storedId
+        ? await updateInventoryItem(storedId, input.item)
+        : await createInventoryItem(input.item);
+      createdId.current = saved.id;
       const parResults = await Promise.allSettled([
         saveParLevel(saved.id, DayType.NORMAL, input.normal),
         saveParLevel(saved.id, DayType.PEAK, input.peak),
@@ -371,10 +375,9 @@ export function InventoryItemEditorPage() {
         const day = dayKeys[index]!;
         const label = day === 'normal' ? 'Normal day' : 'Peak day';
         const error = result.reason;
-        const message =
-          error instanceof InventoryApiError
-            ? error.messages.join(' ')
-            : 'The par setting could not be saved. Try again.';
+        const message = saveFailure(error, 'par setting', {
+          place: 'this item',
+        }).text;
         const quantityField =
           error instanceof InventoryApiError &&
           (error.field === 'lowThreshold' || error.field === 'urgentThreshold')
@@ -398,11 +401,7 @@ export function InventoryItemEditorPage() {
         state: withArrivalNotice(`${saved.name} was saved.`),
       });
     } catch (error) {
-      const message =
-        error instanceof InventoryApiError
-          ? error.messages.join(' ')
-          : 'The stock item could not be saved. Try again.';
-      setPageError(message);
+      setPageError(saveFailure(error, 'stock item').text);
       requestAnimationFrame(() => validationRef.current?.focus());
     } finally {
       setSaving(false);
@@ -424,11 +423,7 @@ export function InventoryItemEditorPage() {
         ),
       });
     } catch (error) {
-      setDeleteError(
-        error instanceof InventoryApiError
-          ? error.messages.join(' ')
-          : 'The stock item could not be deleted. Try again.',
-      );
+      setDeleteError(deleteFailure(error, 'stock item').text);
     } finally {
       setDeleting(false);
     }

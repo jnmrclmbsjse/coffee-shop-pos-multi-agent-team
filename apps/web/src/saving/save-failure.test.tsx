@@ -2,9 +2,15 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { cents, JournalSuggestionKind, type StaffMember } from '@coffee-shop/shared';
+import { CategoriesPage } from '../catalog/CategoriesPage';
 import { CompensationPage } from '../compensation/CompensationPage';
+import { InventoryPage } from '../inventory/InventoryPage';
 import { JournalPage } from '../journal/JournalPage';
+import { CustomFieldsDialog } from '../staff/CustomFieldsDialog';
+import { StaffAccountDialog } from '../staff/StaffAccountDialog';
 import { StaffCredentialDialog } from '../staff/StaffCredentialDialog';
+import { StaffMemberDialog } from '../staff/StaffMemberDialog';
+import { StaffPage } from '../staff/StaffPage';
 
 const mara: StaffMember = {
   id: 'staff-1',
@@ -176,6 +182,51 @@ const SAVES: [string, string, () => Promise<void>][] = [
     );
     type('New password', 'typed');
     await press('Save password or PIN');
+  }],
+  ['AMenuCategory', 'that the category was saved', async () => {
+    render(<CategoriesPage />);
+    await pass(0);
+    await press('Create category');
+    type(/^Category name/, 'Cakes');
+    await press('Save category');
+  }],
+  ['AStockCategory', 'that the category was saved', async () => {
+    render(
+      <MemoryRouter initialEntries={['/inventory?tab=categories']}>
+        <InventoryPage />
+      </MemoryRouter>,
+    );
+    await pass(0);
+    await press('Create category');
+    type(/^Category name/, 'Cakes');
+    await press('Save category');
+  }],
+  ['AStaffMember', 'that the staff member was saved', async () => {
+    render(<StaffMemberDialog member={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+    type(/^Name/, 'Ben Cruz');
+    await press('Add staff');
+  }],
+  ['AStaffStatus', 'that the staff status was saved', async () => {
+    render(
+      <MemoryRouter>
+        <StaffPage />
+      </MemoryRouter>,
+    );
+    await pass(250);
+    fireEvent.click(screen.getByRole('switch', { name: /Mara Santos/ }));
+    await pass(0);
+  }],
+  ['ALoginAccount', 'Login account not confirmed', async () => {
+    render(<StaffAccountDialog member={mara} onClose={vi.fn()} />);
+    type(/^Username/, 'ben');
+    type(/^Password/, 'typed');
+    await press('Create account');
+  }],
+  ['AnEmploymentField', 'that the field was saved', async () => {
+    render(<CustomFieldsDialog onClose={vi.fn()} />);
+    await pass(0);
+    type(/^Label/, 'Shirt size');
+    await press('Add field');
   }],
 ];
 

@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import type { StaffMember } from '@coffee-shop/shared';
 import { amountForInput, currencyToCents } from '../compensation/money';
+import { saveFailure } from '../saving/save-failure';
 import { AmountInput } from '../ui/AmountInput';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
@@ -9,7 +10,6 @@ import { Notice } from '../ui/Notice';
 import {
   createStaffMember,
   StaffApiError,
-  staffErrorText,
   updateStaffMember,
 } from './api';
 
@@ -76,10 +76,7 @@ export function StaffMemberDialog({
       onSaved(`${saved.displayName} was ${member ? 'updated' : 'added'}.`);
     } catch (error) {
       setSaving(false);
-      const message = staffErrorText(
-        error,
-        'The staff member could not be saved. Try again.',
-      );
+      const message = saveFailure(error, 'staff member').text;
       const lower = message.toLocaleLowerCase('en-US');
       if (
         error instanceof StaffApiError &&

@@ -13,6 +13,7 @@ import {
   reorderCategories,
   updateCategory,
 } from './api';
+import { saveFailure } from '../saving/save-failure';
 import { Button } from '../ui/Button';
 import { DataTable, EmptyState } from '../ui/DataTable';
 import { Dialog } from '../ui/Dialog';
@@ -155,11 +156,7 @@ export function CategoriesPage() {
         setNameError(error.message);
         nameRef.current?.focus();
       } else {
-        setSaveError(
-          error instanceof CatalogApiError
-            ? error.message
-            : 'The category could not be saved. Try again.',
-        );
+        setSaveError(saveFailure(error, 'category').text);
       }
     } finally {
       setSaving(false);
@@ -177,9 +174,13 @@ export function CategoriesPage() {
     try {
       await reorderCategories(weighted);
       setNotice('Category order saved.');
-    } catch {
+    } catch (error) {
       setCategories(previous);
-      setPageError('The new category order could not be saved. Try again.');
+      setPageError(
+        saveFailure(error, 'new category order', {
+          refused: 'The new category order could not be saved. Try again.',
+        }).text,
+      );
     }
   }
 

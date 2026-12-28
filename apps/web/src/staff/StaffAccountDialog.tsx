@@ -9,6 +9,7 @@ import type {
   CreateStaffAccountResponse,
   StaffMember,
 } from '@coffee-shop/shared';
+import { isRefusal, saveFailure, type SaveFailure } from '../saving/save-failure';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { ErrorSummary } from '../ui/ErrorSummary';
@@ -49,6 +50,10 @@ function validateAccount(draft: AccountDraft): AccountErrors {
   return errors;
 }
 
+function notCreated(text: string): SaveFailure {
+  return { title: 'No account was created.', text };
+}
+
 function serverValidationErrors(error: StaffApiError): AccountErrors {
   const errors: AccountErrors = {};
   for (const message of error.messages) {
@@ -77,7 +82,7 @@ export function StaffAccountDialog({
     pin: '',
   });
   const [errors, setErrors] = useState<AccountErrors>({});
-  const [dialogError, setDialogError] = useState('');
+  const [dialogError, setDialogError] = useState<SaveFailure | null>(null);
   const [saving, setSaving] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [success, setSuccess] = useState<AccountSuccess | null>(null);
@@ -91,7 +96,7 @@ export function StaffAccountDialog({
   function updateField(field: AccountField, value: string) {
     setDraft((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
-    setDialogError('');
+    setDialogError(null);
   }
 
   function focusFirstError(nextErrors: AccountErrors) {
@@ -120,7 +125,7 @@ export function StaffAccountDialog({
 
     setSaving(true);
     setErrors({});
-    setDialogError('');
+    setDialogError(null);
     try {
       const created = await createStaffAccount(member.id, input);
       setSuccess({
@@ -137,7 +142,7 @@ export function StaffAccountDialog({
           setErrors(nextErrors);
           focusFirstError(nextErrors);
         } else {
-          setDialogError(error.messages.join(' '));
+          setDialogError(notCreated(error.messages.join(' ')));
         }
       } else if (
         error instanceof StaffApiError &&
@@ -152,20 +157,23 @@ export function StaffAccountDialog({
         error.reason === 'STAFF_MEMBER_ALREADY_HAS_ACCOUNT'
       ) {
         setDialogError(
-          'This staff member already has a login account. Nothing was created or changed.',
+          notCreated(
+            'This staff member already has a login account. Nothing was created or changed.',
+          ),
         );
       } else if (
         error instanceof StaffApiError &&
         error.reason === 'STAFF_MEMBER_INACTIVE'
       ) {
         setDialogError(
-          'This staff member is inactive. Activate the staff member before creating an account. Nothing was created or changed.',
+          notCreated(
+            'This staff member is inactive. Activate the staff member before creating an account. Nothing was created or changed.',
+          ),
         );
       } else {
+        const failure = saveFailure(error, 'login account');
         setDialogError(
-          error instanceof StaffApiError
-            ? error.messages.join(' ')
-            : 'The login account could not be created. Try again.',
+          isRefusal(error) ? notCreated(failure.text) : failure,
         );
       }
     } finally {
@@ -245,8 +253,8 @@ export function StaffAccountDialog({
             items={errorItems}
           />
           {dialogError && (
-            <Notice tone="danger" title="No account was created." takeFocus>
-              <p>{dialogError}</p>
+            <Notice tone="danger" title={dialogError.title} takeFocus>
+              <p>{dialogError.text}</p>
             </Notice>
           )}
           <Field

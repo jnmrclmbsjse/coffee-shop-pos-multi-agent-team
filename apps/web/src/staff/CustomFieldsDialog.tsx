@@ -3,6 +3,7 @@ import {
   type StaffCustomFieldDefinition,
 } from '@coffee-shop/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { saveFailure } from '../saving/save-failure';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
@@ -103,9 +104,7 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
       );
       resetForm();
     } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : 'Field could not be saved.',
-      );
+      setError(saveFailure(caught, 'field').text);
     } finally {
       setSaving(false);
     }
@@ -119,9 +118,13 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
     setFields(next);
     try {
       await reorderStaffCustomFields(next.map((field) => field.id));
-    } catch {
+    } catch (caught) {
       setFields(fields);
-      setError('The field order could not be saved.');
+      setError(
+        saveFailure(caught, 'new field order', {
+          refused: 'The field order could not be saved.',
+        }).text,
+      );
     }
   }
 
@@ -133,8 +136,12 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
       setFields((current) =>
         current.map((item) => (item.id === saved.id ? saved : item)),
       );
-    } catch {
-      setError('The field could not be updated.');
+    } catch (caught) {
+      setError(
+        saveFailure(caught, 'field', {
+          refused: 'The field could not be updated.',
+        }).text,
+      );
     }
   }
 
