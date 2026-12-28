@@ -201,6 +201,18 @@ describeWithDatabase('Money actions at the same moment', () => {
   const letOthersStart = () =>
     new Promise((resolve) => setTimeout(resolve, 300));
 
+  /** Waits until another action is held up by a lock, for at most 3 seconds. */
+  async function untilOneWaitsForALock(): Promise<void> {
+    const giveUpAt = Date.now() + 3_000;
+    while (Date.now() < giveUpAt) {
+      const [{ waiting }] = await prisma.$queryRaw<[{ waiting: bigint }]>`
+        SELECT count(*) AS waiting FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+      if (waiting > 0n) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+
   /** Starts the actions after the day is marked closed, before that is saved. */
   async function closeWhile(
     tradingDayId: string,
@@ -438,7 +450,7 @@ describeWithDatabase('Money actions at the same moment', () => {
     await prisma.$transaction(async (transaction) => {
       first = await daysWithin(transaction).close(closeInput(PRICE));
       second = close(PRICE - 100);
-      await letOthersStart();
+      await untilOneWaitsForALock();
     });
 
     expect(await second).toEqual(first);
