@@ -11,6 +11,7 @@ import {
 } from '@coffee-shop/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SignedInAs } from '../auth/session-test-utils';
+import { tapChoice } from '../gcash/ready-test-utils';
 import { StaffWorkspaceLayout } from '../staff/StaffWorkspace';
 import { CashAndExpensesPage } from './CashAndExpensesPage';
 
@@ -39,7 +40,7 @@ const FORMS = [
     form: 'expense',
     type: /^Expense/,
     fill: async (user: User) => {
-      await choose(user, 'Ice');
+      await tapChoice(user, 'Ice');
       await user.type(screen.getByLabelText(/^Amount/), '222');
     },
     button: 'Save Ice',
@@ -49,7 +50,7 @@ const FORMS = [
     form: 'swap',
     type: /^GCash swap/,
     fill: async (user: User) => {
-      await choose(user, /^Customer gave cash/);
+      await tapChoice(user, /^Customer gave cash/);
       await user.type(screen.getByLabelText(/^Amount/), '222');
     },
     button: 'Save swap',
@@ -59,16 +60,6 @@ const FORMS = [
 ];
 
 type User = ReturnType<typeof userEvent.setup>;
-
-/** A form that just opened takes no choice for a moment. */
-async function choose(user: User, name: RegExp | string) {
-  await screen.findByRole('radio', { name });
-  await waitFor(async () => {
-    const choice = screen.getByRole('radio', { name });
-    await user.click(choice);
-    expect(choice).toBeChecked();
-  });
-}
 
 describe('Cash & Expenses while the open day changes', () => {
   let openDate: string | null;
@@ -139,6 +130,9 @@ describe('Cash & Expenses while the open day changes', () => {
     return reply(201, saved);
   }
 
+  const refuseCorrection = () =>
+    reply(409, { message: 'Cash movement belongs to a closed business day' });
+
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${MONDAY}T04:00:00Z`) });
     window.sessionStorage.clear();
@@ -178,13 +172,10 @@ describe('Cash & Expenses while the open day changes', () => {
         if (init?.method === 'POST') {
           const input = JSON.parse(String(init.body)) as Save;
           sent.push(input);
-          const answer = nextSave ?? store;
+          const isCorrection = pathname.endsWith('/amendments');
+          const answer = nextSave ?? (isCorrection ? refuseCorrection : store);
           nextSave = null;
-          return pathname.endsWith('/amendments')
-            ? reply(409, {
-                message: 'Cash movement belongs to a closed business day',
-              })
-            : answer(input);
+          return answer(input);
         }
         const businessDay = dayOf(openDate);
         const movements = entries[openDate ?? ''] ?? [];
@@ -240,8 +231,27 @@ describe('Cash & Expenses while the open day changes', () => {
 
   /** Another till changes the day, and the header of this one asks again. */
   const headerRefreshes = () => act(async () => void fireEvent.focus(window));
+  async function reopenSunday() {
+    openDate = SUNDAY;
+    sundayReopening = {
+      id: 'again',
+      reopenedByName: 'Ana',
+      reason: 'Late expense',
+      reopenedAt: `${MONDAY}T03:00:00.000Z`,
+    };
+    await headerRefreshes();
+    await expectSunday();
+  }
   const press = (name: string) =>
     user.click(screen.getByRole('button', { name }));
+  /** A review that just opened does nothing for a moment. */
+  async function pressWhenReady(name: string) {
+    const button = screen.getByRole('button', { name });
+    await waitFor(() =>
+      expect(button).not.toHaveAttribute('aria-disabled', 'true'),
+    );
+    await user.click(button);
+  }
   const lost = () => Promise.reject(new TypeError('Failed to fetch'));
 
   const DAY_NOTE =
@@ -269,7 +279,7 @@ describe('Cash & Expenses while the open day changes', () => {
       expect(
         screen.getByRole('heading', { name: "Today's entries" }),
       ).toBeInTheDocument();
-      await choose(user, type);
+      await tapChoice(user, type);
       await fill(user);
     });
 
@@ -331,15 +341,7 @@ describe('Cash & Expenses while the open day changes', () => {
     });
 
     it('names the reopened day of the entry, and not today', async () => {
-      openDate = SUNDAY;
-      sundayReopening = {
-        id: 'again',
-        reopenedByName: 'Ana',
-        reason: 'Late expense',
-        reopenedAt: `${MONDAY}T03:00:00.000Z`,
-      };
-      await headerRefreshes();
-      await expectSunday();
+      await reopenSunday();
       nextSave = (input) => {
         store(input);
         openDate = MONDAY;
@@ -415,7 +417,7 @@ describe('Cash & Expenses while the open day changes', () => {
 
   it.each(FORMS)('names only the day while the $form form is empty', async ({ type }) => {
     await openPage();
-    await choose(user, type);
+    await tapChoice(user, type);
     await screen.findByLabelText(/^Amount/);
     openDate = SUNDAY;
     await headerRefreshes();
@@ -425,6 +427,44 @@ describe('Cash & Expenses while the open day changes', () => {
     ).toBeInTheDocument();
     await user.type(screen.getByLabelText(/^Amount/), '2');
     expect(screen.getByText(DAY_NOTE)).toBeInTheDocument();
+  });
+
+  it('names the new amount and the day of an expense correction with a lost answer', async () => {
+    const correction = (amountCents: number): Save => ({
+      clientGeneratedId: 'ice-entry',
+      kind: CashMovementKind.EXPENSE,
+      amountCents: cents(amountCents),
+      description: '',
+      expenseCategoryId: 'ice',
+    });
+    entries[SUNDAY]!.push(entryOf(correction(24_500), SUNDAY));
+    await openPage();
+    await reopenSunday();
+    await user.click(screen.getByRole('button', { name: /^Amend Expense ₱245\.00/ }));
+    const amount = await screen.findByLabelText(/^Amount/);
+    await user.clear(amount);
+    await user.type(amount, '30');
+    await press('Check correction');
+
+    nextSave = () => {
+      openDate = MONDAY;
+      return lost();
+    };
+    await pressWhenReady('Save correction');
+    await screen.findByText(/^We could not confirm that this was saved/);
+    nextSave = (input) =>
+      reply(201, { ...entryOf(input, SUNDAY), amendsCashMovementId: 'ice-entry' });
+    await pressWhenReady('Save correction');
+
+    expect(
+      await screen.findByText(/was saved in .* before that day closed/),
+    ).toHaveTextContent(
+      '₱30.00 was saved in 27 Dec 2026, before that day closed. Do not record it again. Ask the owner to check 27 Dec 2026.',
+    );
+    expect(await screen.findByText('From Monday')).toBeInTheDocument();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(sent[0]).toMatchObject({ amountCents: 3_000 });
   });
 
   describe('a correction', () => {

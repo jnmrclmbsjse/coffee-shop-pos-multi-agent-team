@@ -15,6 +15,7 @@ import {
   type ExpenseCategory,
 } from '@coffee-shop/shared';
 import { SignedInAs } from '../auth/session-test-utils';
+import { tapChoice } from '../gcash/ready-test-utils';
 import { ExpenseEntryForm } from './ExpenseEntryForm';
 
 const staff = [
@@ -125,19 +126,7 @@ describe('ExpenseEntryForm', () => {
     return view;
   }
 
-  /**
-   * A form that just opened takes no choice for half a second. This timer starts
-   * after the one of the form, so it also ends after it on a slow computer.
-   */
-  async function choose(name: string) {
-    const choice = await screen.findByRole('radio', { name });
-    await user.click(choice);
-    if (!(choice as HTMLInputElement).checked) {
-      await act(() => new Promise<void>((done) => void setTimeout(done, 500)));
-      await user.click(choice);
-    }
-    expect(choice).toBeChecked();
-  }
+  const choose = (name: string) => tapChoice(user, name);
   async function press(name: string) {
     const button = screen.getByRole('button', { name });
     await waitFor(() =>

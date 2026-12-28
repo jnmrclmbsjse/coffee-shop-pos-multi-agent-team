@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { StaffLogoutControl } from '../auth/LogoutControls';
 import { SignedInAs } from '../auth/session-test-utils';
+import { tapChoice } from '../gcash/ready-test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CashMovementKind,
@@ -128,15 +129,8 @@ function renderPage(signedInStaffMemberId: string | null = null) {
 
 type User = ReturnType<typeof userEvent.setup>;
 
-/** A type or a form that just changed takes no other choice for a moment. */
-async function chooseType(user: User, name: RegExp = /^Add cash to drawer/) {
-  await screen.findByRole('radio', { name });
-  await waitFor(async () => {
-    const choice = screen.getByRole('radio', { name });
-    await user.click(choice);
-    expect(choice).toBeChecked();
-  });
-}
+const chooseType = (user: User, name: RegExp = /^Add cash to drawer/) =>
+  tapChoice(user, name);
 
 /** A review that just opened does nothing for a moment. */
 async function confirmCorrection(user: User) {
