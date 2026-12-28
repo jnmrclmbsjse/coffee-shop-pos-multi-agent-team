@@ -3,6 +3,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
 } from 'react';
 import {
@@ -304,6 +305,20 @@ export function useCountSteps(phase: StockCountPhase, items: CountSheetItem[]) {
   }
 
   return { step, setStep, goTo, goToNext, goOnWithReturn, listTopRef };
+}
+
+/**
+ * A tapped label gives its radio the focus, and the browser then scrolls the
+ * page to where Next would put the item. After a tap, the page must stay still.
+ */
+export function chooseWithoutScroll(event: MouseEvent) {
+  const target = event.target as Element;
+  const radio = target.closest('label')?.control;
+  if (event.defaultPrevented || target === radio) return;
+  if (!(radio instanceof HTMLInputElement) || radio.type !== 'radio') return;
+  event.preventDefault();
+  radio.focus({ preventScroll: true });
+  radio.click();
 }
 
 /**
