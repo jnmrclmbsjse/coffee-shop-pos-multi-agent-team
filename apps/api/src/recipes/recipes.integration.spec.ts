@@ -652,6 +652,9 @@ describeWithDatabase('Drink recipes through the running API', () => {
   });
 
   describe('what is still to do', () => {
+    const setActive = (id: string, active: boolean) =>
+      prisma.productVariant.update({ where: { id }, data: { active } });
+
     it('counts a drink without a list, then with an amount missing, then none', async () => {
       const flags = { noList: true, amountMissing: false, canCopy: false };
       expect(await taskOf()).toMatchObject(flags);
@@ -710,9 +713,7 @@ describeWithDatabase('Drink recipes through the running API', () => {
 
     it('asks for an ingredient that was added while a size was switched off', async () => {
       await save(recipe([ml(condensedId, 35)]));
-      const setLarge = (active: boolean) =>
-        prisma.productVariant.update({ where: { id: largeId }, data: { active } });
-      await setLarge(false);
+      await setActive(largeId, false);
       await save(
         recipe([], [], {
           basedOnNumber: 1,
@@ -723,7 +724,7 @@ describeWithDatabase('Drink recipes through the running API', () => {
       );
       expect(await taskOf()).toMatchObject({ amountMissing: false });
 
-      await setLarge(true);
+      await setActive(largeId, true);
 
       expect(await taskOf()).toMatchObject({ noList: false, amountMissing: true });
       expect((await read()).sizes[1]!.lines).toEqual([
@@ -734,21 +735,104 @@ describeWithDatabase('Drink recipes through the running API', () => {
 
     it('does not ask for an ingredient that was removed while a size was switched off', async () => {
       await save(recipe([ml(condensedId, 35), ml(milkId, 150)]));
-      const setLarge = (active: boolean) =>
-        prisma.productVariant.update({ where: { id: largeId }, data: { active } });
-      await setLarge(false);
+      await setActive(largeId, false);
       await save(
         recipe([], [], {
           basedOnNumber: 1,
           sizes: [{ sizeId: regularId, lines: [ml(milkId, 150)] }],
         }),
       );
-      await setLarge(true);
+      await setActive(largeId, true);
 
       expect(await taskOf()).toMatchObject({ noList: false, amountMissing: false });
       const [regular, large] = (await read()).sizes;
       expect(regular!.lines!.map((line) => line.inventoryItemId)).toEqual([milkId]);
       expect(large!.lines).toHaveLength(2);
+    });
+
+    it('asks for an ingredient that only a switched-off size still names', async () => {
+      await save(recipe([ml(condensedId, 35)]));
+      await setActive(largeId, false);
+      const { body: saved } = await save(
+        recipe([], [], {
+          basedOnNumber: 1,
+          sizes: [
+            { sizeId: regularId, lines: [ml(condensedId, 35), ml(milkId, 150)] },
+          ],
+        }),
+      );
+      await setActive(largeId, true);
+      await setActive(regularId, false);
+
+      expect(await taskOf()).toMatchObject({ noList: false, amountMissing: true });
+      const { sizes } = await read();
+      expect(sizes.map(({ id }) => id)).toEqual([largeId]);
+      expect(sizes[0]!.lines).toEqual([
+        expect.objectContaining({ inventoryItemId: condensedId, use: 'AMOUNT' }),
+        { inventoryItemId: milkId, use: 'AMOUNT_MISSING' },
+      ]);
+
+      const [versions, items] = await Promise.all([
+        recipes.versionsOf([regularId, largeId]),
+        recipes.listIngredients(),
+      ]);
+      expect(
+        ingredientsUsed(
+          { businessDate: saved.startsOn, quantity: 1, servings: 1 },
+          versions.get(largeId)!,
+          [versions.get(regularId)!],
+          new Map(items.map((item) => [item.id, item])),
+        ),
+      ).toMatchObject({
+        status: 'LISTED',
+        ingredients: [
+          { inventoryItemId: condensedId, usedParts: 35 * 240, reason: null },
+          { inventoryItemId: milkId, usedParts: null, reason: 'AMOUNT_MISSING' },
+        ],
+      });
+    });
+
+    it('does not ask for an ingredient that was added and removed again', async () => {
+      const drink = await addDrink(['Small', 'Medium', 'Large']);
+      const saveSizes = (
+        count: number,
+        basedOnNumber: number,
+        lines: SaveRecipeLine[],
+      ) =>
+        save(
+          {
+            clientGeneratedId: randomUUID(),
+            basedOnNumber,
+            sizes: drink.sizeIds
+              .slice(0, count)
+              .map((sizeId) => ({ sizeId, lines })),
+          },
+          drink.id,
+        );
+      const [, medium, large] = drink.sizeIds;
+      const milk = ml(milkId, 150);
+      expect((await saveSizes(3, 0, [milk])).status).toBe(201);
+      await setActive(large!, false);
+      expect((await saveSizes(2, 1, [milk, ml(condensedId, 35)])).status).toBe(201);
+      await setActive(medium!, false);
+      expect((await saveSizes(1, 2, [milk])).status).toBe(201);
+      await setActive(medium!, true);
+      await setActive(large!, true);
+
+      expect(await taskOf(drink.id)).toMatchObject({ amountMissing: false });
+      const { sizes } = await read(drink.id);
+      expect(sizes[2]!.lines!.map((line) => line.inventoryItemId)).toEqual([milkId]);
+    });
+
+    it('loads the recipes of all drinks at once', async () => {
+      await addDrink();
+      const load = jest.spyOn(recipes, 'versionsOf');
+      try {
+        expect((await recipes.listTasks()).length).toBeGreaterThan(1);
+        expect(load).toHaveBeenCalledTimes(1);
+      } finally {
+        load.mockRestore();
+      }
     });
 
     it('asks about a new size, and not about one that is switched off', async () => {

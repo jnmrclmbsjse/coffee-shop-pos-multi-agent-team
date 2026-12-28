@@ -48,10 +48,9 @@ const saveInclude = {
   versions: { include: { lines: true } },
 } satisfies Prisma.RecipeSaveInclude;
 
-const activeSizes = {
-  where: { active: true },
+const allSizes = {
   orderBy: [{ sortWeight: 'asc' }, { name: 'asc' }],
-  select: { id: true, name: true },
+  select: { id: true, name: true, active: true },
 } satisfies Prisma.Product$variantsArgs;
 
 type SavedRow = Prisma.RecipeSaveGetPayload<{ include: typeof saveInclude }>;
@@ -133,7 +132,7 @@ export class RecipesService {
       this.prisma.product.findMany({
         where: { active: true, variants: { some: { active: true } } },
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
-        select: { id: true, name: true, variants: activeSizes },
+        select: { id: true, name: true, variants: allSizes },
       }),
       this.listIngredients(),
     ]);
@@ -144,7 +143,7 @@ export class RecipesService {
     );
 
     return products.map(({ id, name, variants }) => {
-      const lists = this.linesOf(variants, versions).map((lines) => lines ?? []);
+      const lists = this.sizesOf(variants, versions).map(({ lines }) => lines ?? []);
       return {
         productId: id,
         productName: name,
@@ -169,7 +168,7 @@ export class RecipesService {
         where: { id: productId },
         select: {
           name: true,
-          variants: activeSizes,
+          variants: allSizes,
           recipeSaves: { orderBy: { number: 'desc' }, take: 1 },
         },
       }),
@@ -182,7 +181,6 @@ export class RecipesService {
       product.variants.map(({ id }) => id),
       { newestOnly: true },
     );
-    const lines = this.linesOf(product.variants, versions);
     return {
       productId,
       productName: product.name,
@@ -190,22 +188,25 @@ export class RecipesService {
       saveId: newest?.id ?? null,
       startsOn: newest ? isoDate(newest.startsOn) : null,
       nextStartsOn,
-      sizes: product.variants.map(({ id, name }, index) => ({
-        id,
-        name,
-        lines: lines[index]!,
-      })),
+      sizes: this.sizesOf(product.variants, versions),
     };
   }
 
-  /** The newest lines of each size of one drink, or null without a recipe. */
-  private linesOf(
-    sizes: { id: string }[],
+  /**
+   * The active sizes of one drink with their newest lines, or null without a
+   * recipe. Give all sizes: one that is off can know a newer ingredient.
+   */
+  private sizesOf(
+    sizes: { id: string; name: string; active: boolean }[],
     versions: Map<string, RecipeVersion[]>,
-  ): (RecipeLine[] | null)[] {
-    const newest = sizes.map(({ id }) => versions.get(id)?.[0] ?? null);
-    const known = newest.filter((version) => version !== null);
-    return newest.map((version) => version && completeLines(version, known));
+  ): ProductRecipe['sizes'] {
+    const newest = sizes.flatMap(({ id }) => versions.get(id)?.[0] ?? []);
+    return sizes
+      .filter(({ active }) => active)
+      .map(({ id, name }) => {
+        const version = versions.get(id)?.[0];
+        return { id, name, lines: version ? completeLines(version, newest) : null };
+      });
   }
 
   /** The versions of each size, newest first. A size without one is left out. */

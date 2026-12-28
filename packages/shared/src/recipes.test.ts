@@ -197,6 +197,20 @@ describe('A size that was switched off while the recipe changed', () => {
     expect(completeLines(added, [removed])).toEqual(added.lines);
   });
 
+  it('does not miss an ingredient that was added and removed again', () => {
+    const removed = version(3, '2026-12-28', [ml('milk', 150)]);
+
+    expect(completeLines(first, [added, removed])).toEqual(first.lines);
+    expect(completeLines(first, [removed, added])).toEqual(first.lines);
+
+    const on = (businessDate: string) =>
+      ingredientsUsed(sold({ businessDate }), [first], [[added], [removed]], items);
+    expect(on('2026-12-27')).toMatchObject({
+      ingredients: [{ inventoryItemId: 'milk' }, { inventoryItemId: 'condensed' }],
+    });
+    expect((on('2026-12-28') as { ingredients: unknown[] }).ingredients).toHaveLength(1);
+  });
+
   it('keeps an empty list empty', () => {
     expect(completeLines(version(1, '2026-12-01', []), [added])).toEqual([]);
   });

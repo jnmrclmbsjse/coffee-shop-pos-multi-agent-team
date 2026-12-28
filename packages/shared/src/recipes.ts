@@ -123,8 +123,11 @@ export function recipeOn(
 
 /**
  * The lines of one size. A size that was switched off while the recipe changed
- * does not know a newer ingredient, so its amount is missing. An ingredient
- * that the newest version does not name was removed, and stays out.
+ * does not know a newer ingredient, so its amount is missing. Only the newest
+ * save of the drink counts: what it does not name was removed again.
+ *
+ * `otherSizes` must include sizes that are off now. One of them can hold the
+ * newest save.
  */
 export function completeLines(
   version: RecipeVersion,
@@ -133,8 +136,9 @@ export function completeLines(
   // An empty list is "no ingredient list", which says more.
   if (version.lines.length === 0) return [];
   const named = new Set(version.lines.map((line) => line.inventoryItemId));
+  const newest = Math.max(version.number, ...otherSizes.map(({ number }) => number));
   const later = otherSizes
-    .filter(({ number }) => number > version.number)
+    .filter(({ number }) => number === newest && number > version.number)
     .flatMap(({ lines }) => lines.map((line) => line.inventoryItemId))
     .filter((itemId) => !named.has(itemId));
   return [
@@ -178,8 +182,8 @@ function reasonUnknown(
  * The ingredients that one sold line used. Cups and lids are left out, because
  * the drink size subtracts them.
  *
- * `otherSizes` holds the versions of each other active size of the drink. They
- * tell which ingredients this size does not know yet.
+ * `otherSizes` holds the versions of each other size of the drink, also of the
+ * sizes that are off. They tell which ingredients this size does not know yet.
  */
 export function ingredientsUsed(
   sold: SoldLine,

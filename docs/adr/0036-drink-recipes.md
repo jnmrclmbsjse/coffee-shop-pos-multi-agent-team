@@ -83,7 +83,12 @@ What it used is worked out when the guide needs it.
 - A size that is switched off keeps its last recipe. It is not in the list of
   recipes to complete. After it is switched on again, an ingredient that the drink
   got in the meantime is missing for this size. One that was removed in the
-  meantime does not come back in the other sizes. One function, `completeLines`,
-  decides this from the save numbers, for the page, the list and the guide.
+  meantime does not come back in the other sizes. One that was added and removed
+  again is not missing. One function, `completeLines`, decides this for the page,
+  the list and the guide. It looks only at the newest save of the drink; for the
+  guide, at the newest save that was valid on that day.
+- That newest save can belong to a size that is off now. So whoever calls
+  `completeLines` or `ingredientsUsed` gives the versions of all sizes of the
+  drink, active or not. The page and the list still show active sizes only.
 - An older version of the app ignores the new tables. It still works, except that
   it cannot delete a stock item that a recipe names.
