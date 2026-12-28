@@ -35,6 +35,20 @@ often made before the last sale.
 - Cups and lids that are compared with sales are never filled from the last
   closing count. A copied number would hide the gap that the count must show.
   Staff can still repeat their last storage number with one tap, item by item.
+  - **Amended 2026-12-28.** The opening count also has one button that fills the
+    storage of every item from its last count, except cups and lids. It fills
+    only untouched empty boxes. Storage seldom changes overnight. The closing
+    count has no such button: it stays item by item.
+    - An amount is filled only when it was counted on or after the day of the
+      last closing count, and before the day of this count. An older amount would
+      count as today's. Staff can still use it for one item, with its date beside
+      it. Without a closing count there is no button.
+    - A correction does not fill an item with a saved storage answer.
+    - **Known limits:** a delivery, wastage or refill of the counter after the
+      last count is not in the filled amount. When the last closing count is
+      itself old, because later days closed without one, its amounts are still
+      filled. The page shows from which day they are and asks staff to change
+      them.
 
 ### The cut-off time
 
