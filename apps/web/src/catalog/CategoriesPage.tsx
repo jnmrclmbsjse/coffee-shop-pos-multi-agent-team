@@ -2,7 +2,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type DragEvent,
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
@@ -14,7 +13,18 @@ import {
   reorderCategories,
   updateCategory,
 } from './api';
-import { Icon, LoadingRows, Notice, StateBadge, Switch } from './components';
+import { Button } from '../ui/Button';
+import { DataTable, EmptyState } from '../ui/DataTable';
+import { Dialog } from '../ui/Dialog';
+import { Field } from '../ui/Field';
+import { ResultCount } from '../ui/FilterBar';
+import { Icon } from '../ui/Icon';
+import { Notice } from '../ui/Notice';
+import { PageHeader } from '../ui/PageHeader';
+import { Panel } from '../ui/Panel';
+import { Switch } from '../ui/Switch';
+import { StateBadge } from './components';
+import './catalog.css';
 
 interface CategoryDraft {
   id?: string;
@@ -42,6 +52,7 @@ export function CategoriesPage() {
   const [draft, setDraft] = useState<CategoryDraft | null>(null);
   const [nameError, setNameError] = useState('');
   const [pageError, setPageError] = useState('');
+  const [saveError, setSaveError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -79,13 +90,13 @@ export function CategoriesPage() {
     );
     setNameError('');
     setPageError('');
-    requestAnimationFrame(() => nameRef.current?.focus());
+    setSaveError('');
   }
 
   function validateName(): string {
     const name = draft?.name.trim() ?? '';
     if (!name) {
-      return 'Enter a category name after trimming spaces.';
+      return 'Enter a category name.';
     }
     const duplicate = categories.some(
       (category) =>
@@ -109,7 +120,7 @@ export function CategoriesPage() {
     }
 
     setSaving(true);
-    setPageError('');
+    setSaveError('');
     try {
       const name = draft.name.trim();
       if (draft.id) {
@@ -144,7 +155,7 @@ export function CategoriesPage() {
         setNameError(error.message);
         nameRef.current?.focus();
       } else {
-        setPageError(
+        setSaveError(
           error instanceof CatalogApiError
             ? error.message
             : 'The category could not be saved. Try again.',
@@ -214,213 +225,204 @@ export function CategoriesPage() {
   }
 
   return (
-    <main className="catalog-page">
-      <div className="catalog-page-head">
-        <div>
-          <h1>Categories</h1>
-          <p>
-            Control how product groups appear. Stored weights update from the
-            order below.
-          </p>
-        </div>
-        <button className="catalog-button primary" onClick={() => openForm()}>
-          <Icon name="plus" />
-          Create category
-        </button>
-      </div>
+    <main className="ui-page">
+      <PageHeader
+        title="Categories"
+        help="Set the order in which product groups appear."
+        actions={
+          <Button kind="primary" onClick={() => openForm()}>
+            <Icon name="plus" />
+            Create category
+          </Button>
+        }
+      />
 
       {pageError && <Notice tone="danger" title={pageError} />}
       {notice && !pageError && <Notice tone="success" title={notice} />}
 
+      <ResultCount>
+        {categories.length}{' '}
+        {categories.length === 1 ? 'category' : 'categories'}
+      </ResultCount>
+      <Panel>
+        <DataTable
+          label="All categories"
+          stacked
+          loading={loading}
+          rows={categories}
+          rowKey={(category) => category.id}
+          rowProps={(category) => ({
+            className: draggedId === category.id ? 'is-dragging' : undefined,
+            onDragOver: (event) => event.preventDefault(),
+            onDrop: () => dropOn(category.id),
+          })}
+          empty={
+            <EmptyState title="No categories yet">
+              <p>Create the first category to start organising products.</p>
+              <Button onClick={() => openForm()}>Create category</Button>
+            </EmptyState>
+          }
+          columns={[
+            {
+              key: 'order',
+              heading: 'Order',
+              width: '84px',
+              cell: (category) => (
+                <button
+                  className={`drag-handle${liftedId === category.id ? ' is-lifted' : ''}`}
+                  type="button"
+                  draggable
+                  data-category-handle={category.id}
+                  aria-label={`Reorder ${category.name}. Press Space, then Arrow keys.`}
+                  aria-pressed={liftedId === category.id}
+                  onDragStart={(event) => {
+                    setDraggedId(category.id);
+                    event.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onDragEnd={() => setDraggedId(null)}
+                  onKeyDown={(event) => handleKeyboardOrder(event, category.id)}
+                >
+                  <Icon name="grip" />
+                </button>
+              ),
+            },
+            {
+              key: 'name',
+              heading: 'Category name',
+              cell: (category) => <strong>{category.name}</strong>,
+            },
+            {
+              key: 'weight',
+              heading: 'Sort number',
+              numeric: true,
+              cell: (category) => category.sortWeight,
+            },
+            {
+              key: 'products',
+              heading: 'Products',
+              numeric: true,
+              cell: (category) => category.productCount,
+            },
+            {
+              key: 'status',
+              heading: 'On the menu',
+              cell: (category) => (
+                <StateBadge
+                  active={category.active}
+                  trueLabel="Active"
+                  falseLabel="Inactive"
+                />
+              ),
+            },
+            {
+              key: 'upsize',
+              heading: 'Free upsize',
+              cell: (category) => (
+                <StateBadge
+                  active={category.freeUpsizeEligible}
+                  trueLabel="Qualifies"
+                  falseLabel="Not eligible"
+                />
+              ),
+            },
+            {
+              key: 'actions',
+              heading: <span className="sr-only">Actions</span>,
+              label: 'Actions',
+              cell: (category) => (
+                <div className="ui-row-actions">
+                  <Button onClick={() => openForm(category)}>Edit</Button>
+                </div>
+              ),
+            },
+          ]}
+        />
+      </Panel>
+
       {draft && (
-        <form className="category-form" noValidate onSubmit={submit}>
-          <div className="catalog-field">
-            <label htmlFor="category-name">
-              Category name <span aria-hidden="true">*</span>
-            </label>
-            <input
-              ref={nameRef}
-              id="category-name"
-              value={draft.name}
-              aria-invalid={Boolean(nameError)}
-              aria-describedby={nameError ? 'category-name-error' : undefined}
-              disabled={saving}
-              onChange={(event) => {
-                setDraft({ ...draft, name: event.target.value });
-                setNameError('');
-              }}
-            />
-            {nameError && (
-              <p className="catalog-field-error" id="category-name-error">
-                {nameError}
-              </p>
+        <Dialog
+          title={draft.id ? 'Edit category' : 'Create category'}
+          busy={saving}
+          initialFocusRef={nameRef}
+          onClose={() => setDraft(null)}
+          onSubmit={submit}
+          actions={
+            <>
+              <Button
+                onClick={() => {
+                  if (!saving) setDraft(null);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button kind="primary" type="submit" busy={saving}>
+                Save category
+              </Button>
+            </>
+          }
+        >
+          {saveError && <Notice tone="danger" title={saveError} />}
+          <Field
+            id="category-name"
+            label="Category name"
+            required
+            error={nameError}
+          >
+            {(control) => (
+              <input
+                {...control}
+                ref={nameRef}
+                value={draft.name}
+                onChange={(event) => {
+                  setDraft({ ...draft, name: event.target.value });
+                  setNameError('');
+                }}
+              />
             )}
-          </div>
-          <div className="catalog-field">
-            <label htmlFor="category-state">Catalog state</label>
-            <select
-              id="category-state"
-              value={draft.active ? 'active' : 'inactive'}
-              disabled={saving}
-              onChange={(event) =>
-                setDraft({ ...draft, active: event.target.value === 'active' })
-              }
-            >
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
-            </select>
-            <p className="catalog-field-help">
-              Inactive categories stay out of the POS.
-            </p>
-          </div>
-          <div className="catalog-field category-upsize-field">
-            <span className="catalog-field-label">Free upsize</span>
-            <div className="category-upsize-control">
+          </Field>
+          <Field
+            id="category-state"
+            label="On the menu"
+            help="Inactive categories stay out of the POS."
+          >
+            {(control) => (
+              <select
+                {...control}
+                value={draft.active ? 'active' : 'inactive'}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    active: event.target.value === 'active',
+                  })
+                }
+              >
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            )}
+          </Field>
+          <div className="ui-field">
+            <div className="ui-switch-row">
               <Switch
                 checked={draft.freeUpsizeEligible}
                 label="Category qualifies for free upsize"
-                disabled={saving}
                 onChange={(freeUpsizeEligible) =>
                   setDraft({ ...draft, freeUpsizeEligible })
                 }
               />
-              <span>
-                {draft.freeUpsizeEligible ? 'Qualifies' : 'Does not qualify'}
-              </span>
+              <strong>
+                {draft.freeUpsizeEligible
+                  ? 'Qualifies for free upsize'
+                  : 'Does not qualify for free upsize'}
+              </strong>
             </div>
-            <p className="catalog-field-help">
+            <p className="ui-field-help">
               Drinks in this category can receive the free upsize on future
               orders.
             </p>
           </div>
-          <div className="catalog-form-actions">
-            <button
-              className="catalog-button primary"
-              type="submit"
-              disabled={saving}
-            >
-              {saving ? 'Saving…' : 'Save category'}
-            </button>
-            <button
-              className="catalog-button"
-              type="button"
-              disabled={saving}
-              onClick={() => setDraft(null)}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
+        </Dialog>
       )}
-
-      <section className="catalog-panel" aria-labelledby="category-list-title">
-        <div className="catalog-panel-head">
-          <h2 id="category-list-title">All categories</h2>
-          <span>
-            {categories.length} {categories.length === 1 ? 'category' : 'categories'}
-          </span>
-        </div>
-        <div className="catalog-table-wrap">
-          <table className="catalog-table">
-            <thead>
-              <tr>
-                <th scope="col">Order</th>
-                <th scope="col">Category name</th>
-                <th scope="col">Stored weight</th>
-                <th scope="col">Status</th>
-                <th scope="col">Free upsize</th>
-                <th scope="col">Products</th>
-                <th scope="col">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <LoadingRows columns={7} />
-              ) : categories.length === 0 ? (
-                <tr>
-                  <td colSpan={7}>
-                    <div className="catalog-empty">
-                      <Icon name="grid" />
-                      <h3>No categories yet</h3>
-                      <p>Create the first category to start organizing products.</p>
-                      <button
-                        className="catalog-button"
-                        onClick={() => openForm()}
-                      >
-                        Create category
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                categories.map((category) => (
-                  <tr
-                    key={category.id}
-                    className={draggedId === category.id ? 'is-dragging' : ''}
-                    onDragOver={(event: DragEvent) => event.preventDefault()}
-                    onDrop={() => dropOn(category.id)}
-                  >
-                    <td data-label="Order">
-                      <button
-                        className={`drag-handle${liftedId === category.id ? ' is-lifted' : ''}`}
-                        type="button"
-                        draggable
-                        data-category-handle={category.id}
-                        aria-label={`Reorder ${category.name}. Press Space, then Arrow keys.`}
-                        aria-pressed={liftedId === category.id}
-                        onDragStart={(event) => {
-                          setDraggedId(category.id);
-                          event.dataTransfer.effectAllowed = 'move';
-                        }}
-                        onDragEnd={() => setDraggedId(null)}
-                        onKeyDown={(event) =>
-                          handleKeyboardOrder(event, category.id)
-                        }
-                      >
-                        <Icon name="grip" />
-                      </button>
-                    </td>
-                    <td data-label="Category name">
-                      <strong>{category.name}</strong>
-                    </td>
-                    <td data-label="Stored weight" className="numeric">
-                      {category.sortWeight}
-                    </td>
-                    <td data-label="Status">
-                      <StateBadge
-                        active={category.active}
-                        trueLabel="Active"
-                        falseLabel="Inactive"
-                      />
-                    </td>
-                    <td data-label="Free upsize">
-                      <StateBadge
-                        active={category.freeUpsizeEligible}
-                        trueLabel="Qualifies"
-                        falseLabel="Not eligible"
-                      />
-                    </td>
-                    <td data-label="Products" className="numeric">
-                      {category.productCount}
-                    </td>
-                    <td data-label="Actions" className="table-action">
-                      <button
-                        className="catalog-button small"
-                        onClick={() => openForm(category)}
-                      >
-                        <Icon name="edit" />
-                        Edit
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
     </main>
   );
 }

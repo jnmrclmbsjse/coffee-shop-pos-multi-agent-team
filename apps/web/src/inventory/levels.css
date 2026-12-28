@@ -40,7 +40,7 @@
 }
 
 /* Drawings in one column line up. */
-.report-table.restock-report-table .num {
+.ui-table.restock-report-table .num {
   text-align: left;
 }
 
@@ -54,7 +54,26 @@
   white-space: nowrap;
 }
 
+/* The level under its label, so the table fits beside the menu. */
+.inventory-items-table .level-target {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
 @media (max-width: 760px) {
+  /* A label is right above the drawing here. */
+  .ui-table.restock-report-table .level-drawing {
+    margin-block: 0;
+  }
+
+  .inventory-items-table .level-target {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
   .inventory-items-table td:has(.level-target) {
     grid-column: span 2;
   }

@@ -1,17 +1,19 @@
 /* The owner's table of gaps in cups and lids, on the daily inventory report. */
 
-.stock-gaps {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
-  padding: var(--space-5);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--fg);
+.stock-gaps-count,
+.stock-gaps-none {
+  padding: var(--space-4) var(--space-5);
 }
 
-.stock-gaps h2,
+.stock-gaps-count + .stock-gaps-count {
+  border-top: 1px solid var(--border);
+}
+
+.stock-gaps > .ui-notice,
+.stock-gaps > .ui-loading {
+  margin: var(--space-4) var(--space-5);
+}
+
 .stock-gaps h3,
 .stock-gaps p {
   margin: 0;
@@ -24,24 +26,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-.stock-gaps h2 {
-  font-size: 20px;
-}
-
-.stock-gaps h3 {
-  font-size: 16px;
-}
-
-.stock-gaps p {
+.stock-gaps-count p,
+.stock-gaps-none {
   color: var(--ink-soft);
   font-size: 14px;
-}
-
-.stock-gaps-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
 }
 
 .stock-gaps-count {
@@ -64,6 +52,11 @@
   text-align: left;
   vertical-align: top;
   overflow-wrap: anywhere;
+}
+
+/* Only a name of an item may break inside a word. */
+.stock-gaps td {
+  overflow-wrap: break-word;
 }
 
 .stock-gaps thead th {
@@ -92,10 +85,6 @@
 }
 
 @media (max-width: 760px) {
-  .stock-gaps {
-    padding: var(--space-4);
-  }
-
   .stock-gaps table,
   .stock-gaps tbody,
   .stock-gaps tbody tr,

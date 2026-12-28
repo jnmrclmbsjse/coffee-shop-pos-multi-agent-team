@@ -6,12 +6,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import {
-  Link,
-  useNavigate,
-  useParams,
-  useSearchParams,
-} from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type {
   CatalogCategorySummary,
   InventoryItemOption,
@@ -30,20 +25,26 @@ import {
   updateProduct,
   type ProductInput,
 } from './api';
+import { AmountInput } from '../ui/AmountInput';
+import { Button, buttonClass } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { Field } from '../ui/Field';
+import { Icon } from '../ui/Icon';
+import { Loading, Notice } from '../ui/Notice';
+import { PageHeader } from '../ui/PageHeader';
+import { Panel } from '../ui/Panel';
+import { Switch, SwitchSetting } from '../ui/Switch';
+import { withArrivalNotice } from '../ui/use-arrival-notice';
 import {
-  Icon,
-  Notice,
-  PromotionBadge,
-  StateBadge,
-  Switch,
-} from './components';
+  DELETING_WARNING,
+  SAVING_WARNING,
+  useLeaveWarning,
+} from '../ui/use-leave-warning';
+import { useMounted } from '../ui/use-mounted';
+import { PromotionBadge, StateBadge } from './components';
 import { formatCentsAsPesosInput, parsePesosToCents } from './money';
-import { productListPath, recipeFilterOf } from '../recipes/RecipeFilters';
 import { RecipeSection } from '../recipes/RecipeSection';
-import { useLeaveWarning } from '../ui/use-leave-warning';
-
-const SAVE_WITHOUT_RECIPE =
-  'The recipe is not saved yet. If you save the product now, your recipe changes are lost. Save the product anyway?';
+import './catalog.css';
 
 function leaveQuestion(productChanged: boolean, recipeChanged: boolean) {
   const what = !recipeChanged
@@ -77,7 +78,6 @@ interface SizeErrors {
   name?: string;
   price?: string;
   mapping?: string;
-  remove?: string;
 }
 
 interface FormErrors {
@@ -155,12 +155,12 @@ export function ProductEditorPage() {
   const { id } = useParams<{ id: string }>();
   const isEditing = Boolean(id);
   const navigate = useNavigate();
+  // The address carries the list's search, so the list opens as it was.
+  const listPath = `/catalog/products${useLocation().search}`;
   const [draft, setDraft] = useState<ProductDraft>(emptyDraft);
+  // What the server holds, to tell when there is something to lose.
+  const [saved, setSaved] = useState(draft);
   const [original, setOriginal] = useState<Product | null>(null);
-  const [saved, setSaved] = useState<ProductDraft | null>(null);
-  const [recipeChanged, setRecipeChanged] = useState(false);
-  const [searchParams] = useSearchParams();
-  const listPath = productListPath(recipeFilterOf(searchParams));
   const [categories, setCategories] = useState<CatalogCategorySummary[]>([]);
   const [inventoryItems, setInventoryItems] = useState<InventoryItemOption[]>([]);
   const [errors, setErrors] = useState<FormErrors>({ sizes: {} });
@@ -168,10 +168,16 @@ export function ProductEditorPage() {
   const [orderNotice, setOrderNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [removingKey, setRemovingKey] = useState('');
+  const [sizeToRemove, setSizeToRemove] = useState<SizeDraft | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState('');
+  const [recipeChanged, setRecipeChanged] = useState(false);
+  /** Waits for a yes, because the page and its unsaved recipe close. */
+  const [inputToSave, setInputToSave] = useState<ProductInput | null>(null);
   const [draggedKey, setDraggedKey] = useState<string | null>(null);
   const [liftedKey, setLiftedKey] = useState<string | null>(null);
   const validationRef = useRef<HTMLDivElement>(null);
+  const mounted = useMounted();
 
   useEffect(() => {
     let active = true;
@@ -211,11 +217,14 @@ export function ProductEditorPage() {
     };
   }, [id]);
 
-  const productChanged =
-    saved !== null && draftText(draft) !== draftText(saved);
+  const productChanged = !loading && draftText(draft) !== draftText(saved);
   useLeaveWarning(
-    productChanged || recipeChanged,
-    leaveQuestion(productChanged, recipeChanged),
+    saving || removing || productChanged || recipeChanged,
+    removing
+      ? DELETING_WARNING
+      : saving
+        ? SAVING_WARNING
+        : leaveQuestion(productChanged, recipeChanged),
   );
 
   const inventoryIds = new Set(inventoryItems.map((item) => item.id));
@@ -241,7 +250,7 @@ export function ProductEditorPage() {
       nextErrors.categoryId = 'Choose a category.';
     }
     if (!name) {
-      nextErrors.name = 'Enter a product name after trimming spaces.';
+      nextErrors.name = 'Enter a product name.';
     }
     const packagingServings = Number(draft.packagingServings);
     if (
@@ -314,13 +323,16 @@ export function ProductEditorPage() {
     };
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
     const input = validate();
     if (!input) return;
-    if (recipeChanged && !window.confirm(SAVE_WITHOUT_RECIPE)) return;
+    if (recipeChanged) setInputToSave(input);
+    else void saveProduct(input);
+  }
 
+  async function saveProduct(input: ProductInput) {
     setSaving(true);
     setPageError('');
     try {
@@ -329,7 +341,12 @@ export function ProductEditorPage() {
       } else {
         await createProduct(input);
       }
-      navigate(listPath, { replace: true });
+      if (!mounted.current) return;
+      // A new product may not match the search, so it shows in the whole list.
+      navigate(id ? listPath : '/catalog/products', {
+        replace: true,
+        state: withArrivalNotice(`${input.name} was saved.`),
+      });
     } catch (error) {
       const message =
         error instanceof CatalogApiError
@@ -361,44 +378,46 @@ export function ProductEditorPage() {
     }
   }
 
-  async function deleteSize(size: SizeDraft) {
-    if (draft.sizes.length === 1 || removingKey) return;
-    setRemovingKey(size.key);
-    setPageError('');
-    setErrors((current) => ({
+  function dropSize(size: SizeDraft) {
+    setDraft((current) => ({
       ...current,
-      sizes: { ...current.sizes, [size.key]: {} },
+      sizes: current.sizes.filter((item) => item.key !== size.key),
     }));
+    setOrderNotice(`${size.name || 'Size'} was removed.`);
+  }
+
+  function askToRemove(size: SizeDraft) {
+    if (draft.sizes.length === 1) return;
+    // A size that was never saved has nothing to lose.
+    if (!id || !size.id) {
+      dropSize(size);
+      return;
+    }
+    setRemoveError('');
+    setSizeToRemove(size);
+  }
+
+  async function deleteSize() {
+    if (!id || !sizeToRemove?.id || removing) return;
+    setRemoving(true);
+    setPageError('');
+    setRemoveError('');
     try {
-      if (id && size.id) {
-        await removeSize(id, size.id);
-      }
-      setDraft((current) => ({
+      await removeSize(id, sizeToRemove.id);
+      dropSize(sizeToRemove);
+      setSaved((current) => ({
         ...current,
-        sizes: current.sizes.filter((item) => item.key !== size.key),
+        sizes: current.sizes.filter(({ key }) => key !== sizeToRemove.key),
       }));
-      setSaved(
-        (current) =>
-          current && {
-            ...current,
-            sizes: current.sizes.filter((item) => item.id !== size.id),
-          },
-      );
-      setOrderNotice(`${size.name || 'Size'} was removed.`);
+      setSizeToRemove(null);
     } catch (error) {
-      const message =
+      setRemoveError(
         error instanceof CatalogApiError
           ? error.message
-          : 'This size could not be removed.';
-      setErrors((current) => ({
-        ...current,
-        sizes: {
-          ...current.sizes,
-          [size.key]: { ...current.sizes[size.key], remove: message },
-        },
-      }));
+          : 'This size could not be removed.',
+      );
     } finally {
-      setRemovingKey('');
+      setRemoving(false);
     }
   }
 
@@ -420,14 +439,13 @@ export function ProductEditorPage() {
           lidInventoryItemId: size.lidInventoryItemId || null,
         })),
       );
-      const place = (size: SizeDraft) => next.findIndex(({ id }) => id === size.id);
-      setSaved(
-        (current) =>
-          current && {
-            ...current,
-            sizes: current.sizes.toSorted((a, b) => place(a) - place(b)),
-          },
-      );
+      // Only the order was sent. Typed names and prices are still unsaved.
+      setSaved((current) => ({
+        ...current,
+        sizes: next.flatMap(({ key }) =>
+          current.sizes.filter((size) => size.key === key),
+        ),
+      }));
       setOrderNotice('Size order saved.');
     } catch {
       setDraft((current) => ({ ...current, sizes: previous }));
@@ -480,232 +498,186 @@ export function ProductEditorPage() {
     (category) => category.id === draft.categoryId,
   );
 
+  const title = isEditing
+    ? `Edit ${original?.name ?? 'product'}`
+    : 'Create product';
+
   if (loading) {
     return (
-      <main className="catalog-page">
-        <div className="editor-loading" role="status">
-          <span className="catalog-spinner" aria-hidden="true" />
-          Loading product editor…
-        </div>
+      <main className="ui-page">
+        <Loading label="Loading product editor…" />
       </main>
     );
   }
 
   return (
-    <main className="catalog-page">
-      <div className="catalog-page-head">
-        <div>
-          <div className="breadcrumbs">
-            <Link to={listPath}>Products</Link>
-            <Icon name="chevron" />
-            <span>{isEditing ? 'Edit product' : 'Create product'}</span>
+    <main className="ui-page">
+      <PageHeader
+        title={title}
+        help="“On the menu” decides if the POS lists a product. Availability decides if it can be ordered today."
+        actions={
+          <div className="ui-actions">
+            <Link className={buttonClass()} to={listPath}>
+              Cancel
+            </Link>
+            <Button
+              kind="primary"
+              type="submit"
+              form="product-form"
+              busy={saving}
+              disabled={Boolean(pageError && !original && isEditing)}
+            >
+              Save product
+            </Button>
           </div>
-          <h1>{isEditing ? `Edit ${original?.name ?? 'product'}` : 'Create product'}</h1>
-          <p>
-            Catalog visibility and service availability are independent.
-            Required text is trimmed when saved.
-          </p>
-        </div>
-        <div className="catalog-head-actions">
-          <Link className="catalog-button" to={listPath}>
-            Cancel
-          </Link>
-          <button
-            className="catalog-button primary"
-            type="submit"
-            form="product-form"
-            disabled={saving || Boolean(pageError && !original && isEditing)}
-          >
-            {saving ? 'Saving…' : 'Save product'}
-          </button>
-        </div>
-      </div>
+        }
+      />
 
-      {pageError && <Notice tone="danger" title={pageError} />}
+      {pageError && <Notice tone="danger" title={pageError} takeFocus />}
+      {errors.summary && (
+        <div ref={validationRef} tabIndex={-1}>
+          <Notice tone="danger" title="Product cannot be saved yet">
+            <p>{errors.summary}</p>
+          </Notice>
+        </div>
+      )}
       {orderNotice && !pageError && (
         <Notice tone="success" title={orderNotice} />
       )}
 
       <div className="product-editor-layout">
         <form
-          className="catalog-panel product-form"
+          className="ui-page-stack"
           id="product-form"
           noValidate
+          // What is typed during a save would be lost without a word.
+          inert={saving}
           onSubmit={submit}
         >
-          <section className="form-section" aria-labelledby="details-heading">
-            <div className="section-heading">
-              <h2 id="details-heading">Product details</h2>
-              <p>Used across the back office and point of sale.</p>
-            </div>
-            <div className="product-detail-grid">
-              <div className="catalog-field">
-                <label htmlFor="product-category">
-                  Category <span aria-hidden="true">*</span>
-                </label>
-                <select
+          <Panel
+            title="Product details"
+            help="Used across the back office and point of sale."
+          >
+            <div className="ui-panel-body">
+              <div className="ui-form-grid">
+                <Field
                   id="product-category"
-                  value={draft.categoryId}
-                  aria-invalid={Boolean(errors.categoryId)}
-                  aria-describedby={
-                    errors.categoryId ? 'product-category-error' : undefined
-                  }
-                  onChange={(event) => {
-                    setDraft({ ...draft, categoryId: event.target.value });
-                    setErrors((current) => ({
-                      ...current,
-                      categoryId: undefined,
-                      summary: undefined,
-                    }));
-                  }}
+                  label="Category"
+                  required
+                  error={errors.categoryId}
                 >
-                  <option value="">Choose a category</option>
-                  {categories.map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
-                </select>
-                {errors.categoryId && (
-                  <p
-                    className="catalog-field-error"
-                    id="product-category-error"
-                  >
-                    {errors.categoryId}
-                  </p>
-                )}
-              </div>
-              <div className="catalog-field">
-                <label htmlFor="product-name">
-                  Product name <span aria-hidden="true">*</span>
-                </label>
-                <input
-                  id="product-name"
-                  value={draft.name}
-                  aria-invalid={Boolean(errors.name)}
-                  aria-describedby={
-                    errors.name ? 'product-name-error' : 'product-name-help'
-                  }
-                  onChange={(event) => {
-                    setDraft({ ...draft, name: event.target.value });
-                    setErrors((current) => ({
-                      ...current,
-                      name: undefined,
-                      summary: undefined,
-                    }));
-                  }}
-                />
-                {errors.name ? (
-                  <p className="catalog-field-error" id="product-name-error">
-                    {errors.name}
-                  </p>
-                ) : (
-                  <p className="catalog-field-help" id="product-name-help">
-                    Leading and trailing spaces are removed on save.
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="catalog-field servings-field">
-              <label htmlFor="product-packaging-servings">
-                Drinks handed over per item sold{' '}
-                <span aria-hidden="true">*</span>
-              </label>
-              <div className="servings-input-row">
-                <input
-                  id="product-packaging-servings"
-                  name="packagingServings"
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={draft.packagingServings}
-                  aria-invalid={
-                    errors.packagingServings ? true : undefined
-                  }
-                  aria-describedby={
-                    errors.packagingServings
-                      ? 'product-packaging-servings-error'
-                      : 'product-packaging-servings-help'
-                  }
-                  onChange={(event) => {
-                    setDraft({
-                      ...draft,
-                      packagingServings: event.target.value,
-                    });
-                    setErrors((current) => ({
-                      ...current,
-                      packagingServings: undefined,
-                      summary: undefined,
-                    }));
-                  }}
-                />
-                {Number.isInteger(Number(draft.packagingServings)) &&
-                  Number(draft.packagingServings) > 1 && (
-                    <PromotionBadge>
-                      {draft.packagingServings} drinks / sale
-                    </PromotionBadge>
+                  {(control) => (
+                    <select
+                      {...control}
+                      value={draft.categoryId}
+                      onChange={(event) => {
+                        setDraft({ ...draft, categoryId: event.target.value });
+                        setErrors((current) => ({
+                          ...current,
+                          categoryId: undefined,
+                          summary: undefined,
+                        }));
+                      }}
+                    >
+                      <option value="">Choose a category</option>
+                      {categories.map((category) => (
+                        <option key={category.id} value={category.id}>
+                          {category.name}
+                        </option>
+                      ))}
+                    </select>
                   )}
-              </div>
-              {errors.packagingServings ? (
-                <p
-                  className="catalog-field-error"
-                  id="product-packaging-servings-error"
+                </Field>
+                <Field
+                  id="product-name"
+                  label="Product name"
+                  required
+                  error={errors.name}
                 >
-                  {errors.packagingServings}
-                </p>
-              ) : (
-                <p
-                  className="catalog-field-help"
-                  id="product-packaging-servings-help"
-                >
-                  Used to count cups, lids and ingredients. It does not change the
-                  product price, discounts, tax, or order total.
-                </p>
-              )}
-            </div>
+                  {(control) => (
+                    <input
+                      {...control}
+                      value={draft.name}
+                      onChange={(event) => {
+                        setDraft({ ...draft, name: event.target.value });
+                        setErrors((current) => ({
+                          ...current,
+                          name: undefined,
+                          summary: undefined,
+                        }));
+                      }}
+                    />
+                  )}
+                </Field>
+              </div>
 
-            <div className="state-settings">
-              <div className="state-setting">
-                <div>
-                  <strong>Catalog state</strong>
-                  <p>Inactive products are hidden from the POS.</p>
-                </div>
-                <div className="state-setting-control">
-                  <Switch
-                    checked={draft.active}
-                    label="Catalog active"
-                    onChange={(active) => setDraft({ ...draft, active })}
-                  />
-                  <span>{draft.active ? 'Active' : 'Inactive'}</span>
-                </div>
-              </div>
-              <div className="state-setting">
-                <div>
-                  <strong>Service availability</strong>
-                  <p>Sold-out products remain visible but cannot be ordered.</p>
-                </div>
-                <div className="state-setting-control">
-                  <Switch
-                    checked={draft.available}
-                    label="Currently available"
-                    onChange={(available) => setDraft({ ...draft, available })}
-                  />
-                  <span>{draft.available ? 'Available' : 'Sold out'}</span>
-                </div>
+              <Field
+                id="product-packaging-servings"
+                label="Drinks handed over per item sold"
+                required
+                help={
+                  errors.packagingServings
+                    ? undefined
+                    : 'Used to count cups, lids and ingredients. It does not change the product price, discounts, tax, or order total.'
+                }
+                error={errors.packagingServings}
+              >
+                {(control) => (
+                  <div className="servings-input-row">
+                    <input
+                      {...control}
+                      name="packagingServings"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={draft.packagingServings}
+                      onChange={(event) => {
+                        setDraft({
+                          ...draft,
+                          packagingServings: event.target.value,
+                        });
+                        setErrors((current) => ({
+                          ...current,
+                          packagingServings: undefined,
+                          summary: undefined,
+                        }));
+                      }}
+                    />
+                    {Number.isInteger(Number(draft.packagingServings)) &&
+                      Number(draft.packagingServings) > 1 && (
+                        <PromotionBadge>
+                          {draft.packagingServings} drinks / sale
+                        </PromotionBadge>
+                      )}
+                  </div>
+                )}
+              </Field>
+
+              <div className="ui-settings">
+                <SwitchSetting
+                  title="On the menu"
+                  help="Inactive products are hidden from the POS."
+                  states={['Active', 'Inactive']}
+                  checked={draft.active}
+                  onChange={(active) => setDraft({ ...draft, active })}
+                />
+                <SwitchSetting
+                  title="Service availability"
+                  help="Sold-out products remain visible but cannot be ordered."
+                  label="Currently available"
+                  states={['Available', 'Sold out']}
+                  checked={draft.available}
+                  onChange={(available) => setDraft({ ...draft, available })}
+                />
               </div>
             </div>
-          </section>
+          </Panel>
 
-          <section className="form-section" aria-labelledby="sizes-heading">
-            <div className="section-heading with-action">
-              <div>
-                <h2 id="sizes-heading">Sizes and prices</h2>
-                <p>Drag rows to set the authoritative size order.</p>
-              </div>
-              <button
-                className="catalog-button small"
-                type="button"
+          <Panel
+            title="Sizes and prices"
+            help="Drag a row by its handle to change the order."
+            actions={
+              <Button
                 onClick={() =>
                   setDraft((current) => ({
                     ...current,
@@ -715,258 +687,300 @@ export function ProductEditorPage() {
               >
                 <Icon name="plus" />
                 Add size
-              </button>
+              </Button>
+            }
+          >
+            <div className="ui-panel-body">
+              {draft.sizes.map((size, index) => (
+                <SizeRow
+                  key={size.key}
+                  size={size}
+                  index={index}
+                  only={draft.sizes.length === 1}
+                  errors={errors.sizes[size.key] ?? {}}
+                  items={inventoryItems}
+                  dragging={draggedKey === size.key}
+                  lifted={liftedKey === size.key}
+                  onDragKey={setDraggedKey}
+                  onDrop={() => dropOn(size.key)}
+                  onKeyboardOrder={(event) =>
+                    handleKeyboardOrder(event, size.key)
+                  }
+                  onChange={(change) => updateSize(size.key, change)}
+                  onRemove={() => askToRemove(size)}
+                />
+              ))}
+              {inventoryItems.length === 0 && (
+                <p className="ui-field-help">
+                  No stock items are available yet. Cup and Lid may stay set to
+                  No mapping.
+                </p>
+              )}
             </div>
-
-            <div className="size-list">
-              {draft.sizes.map((size, index) => {
-                const sizeErrors = errors.sizes[size.key] ?? {};
-                const staleCup =
-                  size.cupInventoryItemId &&
-                  !inventoryIds.has(size.cupInventoryItemId);
-                const staleLid =
-                  size.lidInventoryItemId &&
-                  !inventoryIds.has(size.lidInventoryItemId);
-                return (
-                  <div
-                    className={`size-row${draggedKey === size.key ? ' is-dragging' : ''}${Object.keys(sizeErrors).length ? ' has-error' : ''}`}
-                    key={size.key}
-                    onDragOver={(event: DragEvent) => event.preventDefault()}
-                    onDrop={() => dropOn(size.key)}
-                  >
-                    <button
-                      className={`drag-handle${liftedKey === size.key ? ' is-lifted' : ''}`}
-                      type="button"
-                      draggable
-                      data-size-handle={size.key}
-                      aria-label={`Reorder ${size.name || `size ${index + 1}`}. Press Space, then Arrow keys.`}
-                      aria-pressed={liftedKey === size.key}
-                      onDragStart={(event) => {
-                        setDraggedKey(size.key);
-                        event.dataTransfer.effectAllowed = 'move';
-                      }}
-                      onDragEnd={() => setDraggedKey(null)}
-                      onKeyDown={(event) =>
-                        handleKeyboardOrder(event, size.key)
-                      }
-                    >
-                      <Icon name="grip" />
-                    </button>
-                    <div className="catalog-field">
-                      <label htmlFor={`size-name-${size.key}`}>
-                        Label <span aria-hidden="true">*</span>
-                      </label>
-                      <input
-                        id={`size-name-${size.key}`}
-                        value={size.name}
-                        aria-invalid={Boolean(sizeErrors.name)}
-                        onChange={(event) =>
-                          updateSize(size.key, { name: event.target.value })
-                        }
-                      />
-                      {sizeErrors.name && (
-                        <p className="catalog-field-error">{sizeErrors.name}</p>
-                      )}
-                    </div>
-                    <div className="catalog-field">
-                      <label htmlFor={`size-price-${size.key}`}>
-                        Price <span aria-hidden="true">*</span>
-                      </label>
-                      <div className="peso-input">
-                        <span aria-hidden="true">₱</span>
-                        <input
-                          id={`size-price-${size.key}`}
-                          type="text"
-                          inputMode="decimal"
-                          placeholder="0.00"
-                          value={size.pricePesos}
-                          aria-invalid={Boolean(sizeErrors.price)}
-                          onChange={(event) =>
-                            updateSize(size.key, {
-                              pricePesos: event.target.value,
-                            })
-                          }
-                        />
-                      </div>
-                      {sizeErrors.price && (
-                        <p className="catalog-field-error">{sizeErrors.price}</p>
-                      )}
-                    </div>
-                    <div className="catalog-field">
-                      <label htmlFor={`size-cup-${size.key}`}>
-                        Cup stock item
-                      </label>
-                      <select
-                        id={`size-cup-${size.key}`}
-                        value={size.cupInventoryItemId}
-                        aria-invalid={Boolean(staleCup)}
-                        onChange={(event) =>
-                          updateSize(size.key, {
-                            cupInventoryItemId: event.target.value,
-                          })
-                        }
-                      >
-                        {staleCup && (
-                          <option value={size.cupInventoryItemId}>
-                            Unavailable saved mapping
-                          </option>
-                        )}
-                        <option value="">No mapping</option>
-                        {inventoryItems.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="catalog-field">
-                      <label htmlFor={`size-lid-${size.key}`}>
-                        Lid stock item
-                      </label>
-                      <select
-                        id={`size-lid-${size.key}`}
-                        value={size.lidInventoryItemId}
-                        aria-invalid={Boolean(staleLid)}
-                        onChange={(event) =>
-                          updateSize(size.key, {
-                            lidInventoryItemId: event.target.value,
-                          })
-                        }
-                      >
-                        {staleLid && (
-                          <option value={size.lidInventoryItemId}>
-                            Unavailable saved mapping
-                          </option>
-                        )}
-                        <option value="">No mapping</option>
-                        {inventoryItems.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="size-state">
-                      <Switch
-                        checked={size.active}
-                        label={`${size.name || `Size ${index + 1}`} active`}
-                        onChange={(active) => updateSize(size.key, { active })}
-                      />
-                      <span>{size.active ? 'Active' : 'Inactive'}</span>
-                    </div>
-                    <button
-                      className="catalog-button small danger remove-size"
-                      type="button"
-                      disabled={draft.sizes.length === 1 || removingKey === size.key}
-                      title={
-                        draft.sizes.length === 1
-                          ? 'Every product must keep at least one size'
-                          : `Remove ${size.name || `size ${index + 1}`}`
-                      }
-                      onClick={() => void deleteSize(size)}
-                    >
-                      <Icon name="trash" />
-                      <span className="sr-only">
-                        Remove {size.name || `size ${index + 1}`}
-                      </span>
-                    </button>
-                    {(sizeErrors.mapping || sizeErrors.remove) && (
-                      <p className="size-row-error" role="alert">
-                        {sizeErrors.mapping ?? sizeErrors.remove}
-                      </p>
-                    )}
-                    {inventoryItems.length === 0 && (
-                      <p className="size-row-help">
-                        No stock items are available yet. Cup and Lid may stay
-                        set to No mapping.
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-
-          {errors.summary && (
-            <div ref={validationRef} tabIndex={-1}>
-              <Notice tone="danger" title="Product cannot be saved yet">
-                <p>{errors.summary}</p>
-              </Notice>
-            </div>
-          )}
+          </Panel>
         </form>
 
-        <aside className="catalog-panel editor-summary">
-          <div className="catalog-panel-head">
-            <h2>Record summary</h2>
-          </div>
-          <dl>
-            <div>
-              <dt>Category</dt>
-              <dd>{selectedCategory?.name ?? 'Not selected'}</dd>
-            </div>
-            <div>
-              <dt>Catalog</dt>
-              <dd>
-                <StateBadge
-                  active={draft.active}
-                  trueLabel="Active"
-                  falseLabel="Inactive"
-                />
-              </dd>
-            </div>
-            <div>
-              <dt>Service</dt>
-              <dd>
-                <StateBadge
-                  active={draft.available}
-                  trueLabel="Available"
-                  falseLabel="Sold out"
-                />
-              </dd>
-            </div>
-            <div>
-              <dt>Size order</dt>
-              <dd>
-                {draft.sizes
-                  .map((size) => size.name.trim() || 'Untitled size')
-                  .join(', ')}
-              </dd>
-            </div>
-          </dl>
-          <div className="summary-save">
-            <button
-              className="catalog-button primary"
+        <Panel className="editor-summary" title="Record summary">
+          <div className="ui-panel-body">
+            <dl className="ui-facts">
+              <div>
+                <dt>Category</dt>
+                <dd>{selectedCategory?.name ?? 'Not selected'}</dd>
+              </div>
+              <div>
+                <dt>On the menu</dt>
+                <dd>
+                  <StateBadge
+                    active={draft.active}
+                    trueLabel="Active"
+                    falseLabel="Inactive"
+                  />
+                </dd>
+              </div>
+              <div>
+                <dt>Service</dt>
+                <dd>
+                  <StateBadge
+                    active={draft.available}
+                    trueLabel="Available"
+                    falseLabel="Sold out"
+                  />
+                </dd>
+              </div>
+              <div>
+                <dt>Size order</dt>
+                <dd>
+                  {draft.sizes
+                    .map((size) => size.name.trim() || 'Untitled size')
+                    .join(', ')}
+                </dd>
+              </div>
+            </dl>
+            <Button
+              kind="primary"
               type="submit"
               form="product-form"
-              disabled={saving}
+              busy={saving}
             >
-              {saving ? 'Saving…' : 'Save product'}
-            </button>
-            <p>
-              Prices display in pesos and are sent to the catalog as integer
-              cents.
-            </p>
+              Save product
+            </Button>
           </div>
-        </aside>
+        </Panel>
       </div>
+
       {id && original && (
-        <RecipeSection
-          key={id}
-          productId={id}
-          removedSizeIds={original.variants
-            .map((size) => size.id)
-            .filter((sizeId) => !draft.sizes.some((size) => size.id === sizeId))}
-          newSize={draft.sizes.some(
-            (size) =>
-              size.active &&
-              !original.variants.some(({ id, active }) => id === size.id && active),
-          )}
-          productChanged={productChanged}
-          listPath={listPath}
-          onChanged={setRecipeChanged}
-        />
+        <div inert={saving}>
+          <RecipeSection
+            key={id}
+            productId={id}
+            removedSizeIds={original.variants
+              .map((size) => size.id)
+              .filter((sizeId) => !draft.sizes.some((size) => size.id === sizeId))}
+            newSize={draft.sizes.some(
+              (size) =>
+                size.active &&
+                !original.variants.some(
+                  (known) => known.id === size.id && known.active,
+                ),
+            )}
+            productChanged={productChanged}
+            listPath={listPath}
+            onChanged={setRecipeChanged}
+          />
+        </div>
+      )}
+
+      {inputToSave && (
+        <ConfirmDialog
+          title="Save the product without its recipe?"
+          action="Save product anyway"
+          busy={false}
+          onConfirm={() => {
+            setInputToSave(null);
+            void saveProduct(inputToSave);
+          }}
+          onClose={() => setInputToSave(null)}
+        >
+          <p>
+            The recipe is not saved yet. If you save the product now, your
+            recipe changes are lost.
+          </p>
+        </ConfirmDialog>
+      )}
+
+      {sizeToRemove && (
+        <ConfirmDialog
+          title={`Remove ${sizeToRemove.name || 'this size'}?`}
+          action="Remove size"
+          busy={removing}
+          error={removeError}
+          onConfirm={() => void deleteSize()}
+          onClose={() => setSizeToRemove(null)}
+        >
+          <p>
+            The size is deleted now, without saving the product. This cannot be
+            undone.
+          </p>
+        </ConfirmDialog>
       )}
     </main>
+  );
+}
+
+function SizeRow({
+  size,
+  index,
+  only,
+  errors,
+  items,
+  dragging,
+  lifted,
+  onDragKey,
+  onDrop,
+  onKeyboardOrder,
+  onChange,
+  onRemove,
+}: {
+  size: SizeDraft;
+  index: number;
+  /** The last size left: it cannot be removed. */
+  only: boolean;
+  errors: SizeErrors;
+  items: InventoryItemOption[];
+  dragging: boolean;
+  lifted: boolean;
+  onDragKey: (key: string | null) => void;
+  onDrop: () => void;
+  onKeyboardOrder: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  onChange: (change: Partial<SizeDraft>) => void;
+  onRemove: () => void;
+}) {
+  const name = size.name || `size ${index + 1}`;
+  return (
+    <div
+      className={`size-row${dragging ? ' is-dragging' : ''}${Object.keys(errors).length ? ' has-error' : ''}`}
+      onDragOver={(event: DragEvent) => event.preventDefault()}
+      onDrop={onDrop}
+    >
+      <button
+        className={`drag-handle${lifted ? ' is-lifted' : ''}`}
+        type="button"
+        draggable
+        data-size-handle={size.key}
+        aria-label={`Reorder ${name}. Press Space, then Arrow keys.`}
+        aria-pressed={lifted}
+        onDragStart={(event) => {
+          onDragKey(size.key);
+          event.dataTransfer.effectAllowed = 'move';
+        }}
+        onDragEnd={() => onDragKey(null)}
+        onKeyDown={onKeyboardOrder}
+      >
+        <Icon name="grip" />
+      </button>
+      <Field
+        id={`size-name-${size.key}`}
+        label="Label"
+        required
+        error={errors.name}
+      >
+        {(control) => (
+          <input
+            {...control}
+            value={size.name}
+            onChange={(event) => onChange({ name: event.target.value })}
+          />
+        )}
+      </Field>
+      <Field
+        id={`size-price-${size.key}`}
+        label="Price"
+        required
+        error={errors.price}
+      >
+        {(control) => (
+          <AmountInput
+            {...control}
+            placeholder="0.00"
+            value={size.pricePesos}
+            onChange={(event) => onChange({ pricePesos: event.target.value })}
+          />
+        )}
+      </Field>
+      <StockItemField
+        id={`size-cup-${size.key}`}
+        label="Cup stock item"
+        items={items}
+        value={size.cupInventoryItemId}
+        onChange={(cupInventoryItemId) => onChange({ cupInventoryItemId })}
+      />
+      <StockItemField
+        id={`size-lid-${size.key}`}
+        label="Lid stock item"
+        items={items}
+        value={size.lidInventoryItemId}
+        onChange={(lidInventoryItemId) => onChange({ lidInventoryItemId })}
+      />
+      <div className="ui-switch-row size-state">
+        <Switch
+          checked={size.active}
+          label={`${size.name || `Size ${index + 1}`} active`}
+          onChange={(active) => onChange({ active })}
+        />
+        <span>{size.active ? 'Active' : 'Inactive'}</span>
+      </div>
+      <Button
+        className="remove-size"
+        aria-label={`Remove ${name}`}
+        disabled={only}
+        title={
+          only ? 'Every product must keep at least one size' : `Remove ${name}`
+        }
+        onClick={onRemove}
+      >
+        <Icon name="trash" />
+      </Button>
+      {errors.mapping && (
+        <p className="ui-field-error size-row-error" role="alert">
+          {errors.mapping}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function StockItemField({
+  id,
+  label,
+  items,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  items: InventoryItemOption[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const stale = value !== '' && !items.some((item) => item.id === value);
+  return (
+    <Field id={id} label={label}>
+      {(control) => (
+        <select
+          {...control}
+          value={value}
+          aria-invalid={stale || undefined}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          {stale && <option value={value}>Unavailable saved mapping</option>}
+          <option value="">No mapping</option>
+          {items.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+      )}
+    </Field>
   );
 }

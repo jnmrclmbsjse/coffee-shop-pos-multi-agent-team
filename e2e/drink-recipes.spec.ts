@@ -118,7 +118,7 @@ test('the owner saves a recipe, finds it again and copies it to another drink', 
     .getByRole('link', { name: 'Edit' })
     .click();
 
-  await expect(page).toHaveURL(/\/edit\?recipe=no-list#recipe$/);
+  await expect(page).toHaveURL(/\/edit\?search=\w+&recipe=no-list#recipe$/);
   await expect(recipe(page)).toContainText('No recipe yet');
   await expect(recipe(page).getByRole('heading')).toBeInViewport();
   await recipe(page).getByRole('button', { name: 'Add ingredient' }).click();
@@ -161,7 +161,7 @@ test('the owner saves a recipe, finds it again and copies it to another drink', 
     recipe(page).getByRole('link', { name: 'Back to the list' }),
   ).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/catalog\/products\?recipe=no-list$/);
+  await expect(page).toHaveURL(/\/catalog\/products\?search=\w+&recipe=no-list$/);
   await page.getByPlaceholder('Search product name').fill(TAG);
   await page.getByRole('button', { name: 'Amount missing 1' }).click();
   await expect(page.getByRole('row', { name: new RegExp(LATTE) })).toBeVisible();
@@ -181,18 +181,19 @@ test('the owner saves a recipe, finds it again and copies it to another drink', 
   await expect(amount(page, STRAW, 'Extra large', 'pc')).toBeFocused();
 
   // Both leave the page: the link, and saving the product.
-  for (const leave of [
-    page.getByRole('link', { name: 'Products' }).last(),
-    page.getByRole('button', { name: 'Save product' }).first(),
-  ]) {
-    const question = page.waitForEvent('dialog');
-    const leaving = leave.click();
-    const dialog = await question;
-    expect(dialog.message()).toContain('not saved');
-    await dialog.dismiss();
-    await leaving;
-    await expect(amount(page, MILK, 'Regular')).toHaveValue('150');
-  }
+  const question = page.waitForEvent('dialog');
+  const leaving = page.getByRole('link', { name: 'Products' }).last().click();
+  const dialog = await question;
+  expect(dialog.message()).toContain('not saved');
+  await dialog.dismiss();
+  await leaving;
+  await expect(amount(page, MILK, 'Regular')).toHaveValue('150');
+
+  await page.getByRole('button', { name: 'Save product' }).first().click();
+  const saveQuestion = page.getByRole('alertdialog');
+  await expect(saveQuestion).toContainText('not saved');
+  await saveQuestion.getByRole('button', { name: 'Cancel' }).click();
+  await expect(amount(page, MILK, 'Regular')).toHaveValue('150');
 
   await recipe(page).getByRole('button', { name: 'Save recipe' }).click();
   await expect(recipe(page)).toContainText('Recipe saved');

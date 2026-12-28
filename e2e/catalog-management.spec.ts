@@ -175,7 +175,7 @@ async function createProduct(
   await categorySelect(page).selectOption({ label: options.category });
   await page.locator('#product-name').fill(options.name);
   if (options.active === false) {
-    await page.getByRole('switch', { name: 'Catalog active' }).click();
+    await page.getByRole('switch', { name: 'On the menu' }).click();
   }
   if (options.available === false) {
     await page.getByRole('switch', { name: 'Currently available' }).click();
@@ -218,9 +218,9 @@ test.describe('Catalog management (story #40)', () => {
     await createCategory(page, name, true);
 
     const row = categoryRow(page, name);
-    // Columns: name, a numeric stored weight, Active status, 0 products.
+    // Columns: name, a numeric sort number, Active on the menu, 0 products.
     await expect(row.getByText('Active', { exact: true })).toBeVisible();
-    await expect(row.locator('td[data-label="Stored weight"]')).toHaveText(/\d+/);
+    await expect(row.locator('td[data-label="Sort number"]')).toHaveText(/\d+/);
     await expect(row.locator('td[data-label="Products"]')).toHaveText('0');
 
     // Persist across reload.
@@ -344,26 +344,35 @@ test.describe('Catalog management (story #40)', () => {
     await search.fill('');
 
     // Filter by category.
-    await page.getByLabel('Filter by category').selectOption({ label: catB });
+    await page.getByRole('combobox', { name: 'Category' }).selectOption({ label: catB });
     await expect(productRow(page, croissant)).toBeVisible();
     await expect(productRow(page, flatWhite)).toHaveCount(0);
-    await page.getByLabel('Filter by category').selectOption('');
+    await page.getByRole('combobox', { name: 'Category' }).selectOption('');
 
     // Filter by active status (inactive shows Cold Brew, hides the active ones).
-    await page.getByLabel('Filter by catalog state').selectOption('inactive');
+    await page.getByRole('combobox', { name: 'On the menu' }).selectOption('inactive');
     await expect(productRow(page, coldBrew)).toBeVisible();
     await expect(productRow(page, flatWhite)).toHaveCount(0);
-    await page.getByLabel('Filter by catalog state').selectOption('all');
+    await page.getByRole('combobox', { name: 'On the menu' }).selectOption('');
 
     // Sort by product name — verify our three products are in ascending order.
-    await page.getByLabel('Sort products').selectOption('name');
-    const names = await page
-      .locator('tbody tr td[data-label="Product name"] strong')
-      .allInnerTexts();
-    const mine = names.filter((n) =>
-      [flatWhite, croissant, coldBrew].includes(n),
-    );
-    expect(mine).toEqual([...mine].sort((a, b) => a.localeCompare(b)));
+    await page
+      .getByRole('columnheader', { name: 'Product name' })
+      .getByRole('button')
+      .click();
+    await expect(
+      page.getByRole('columnheader', { name: 'Product name' }),
+    ).toHaveAttribute('aria-sort', 'ascending');
+    // The server sorts, so the new order comes a moment after the click.
+    const mine = async () =>
+      (
+        await page
+          .locator('tbody tr td[data-label="Product name"] strong')
+          .allInnerTexts()
+      ).filter((n) => [flatWhite, croissant, coldBrew].includes(n));
+    await expect
+      .poll(mine)
+      .toEqual([flatWhite, croissant, coldBrew].sort((a, b) => a.localeCompare(b)));
   });
 
   // AC / edge: inactive product and sold-out-but-active product are represented
@@ -511,7 +520,7 @@ test.describe('Catalog management (story #40)', () => {
     // Edit: flip active and available, confirm on return via the list.
     await page.goto('/catalog/products');
     await productRow(page, name).getByRole('link', { name: 'Edit' }).click();
-    await page.getByRole('switch', { name: 'Catalog active' }).click(); // -> inactive
+    await page.getByRole('switch', { name: 'On the menu' }).click(); // -> inactive
     await page.getByRole('switch', { name: 'Currently available' }).click(); // -> sold out
     await page.getByRole('button', { name: 'Save product' }).first().click();
     await expect(page).toHaveURL(/\/catalog\/products$/);
@@ -583,7 +592,7 @@ test.describe('Catalog management (story #40)', () => {
     await fillSize(sizeRow(page, 0), 'Solo', '-1');
     await page.getByRole('button', { name: 'Save product' }).first().click();
     await expect(page).toHaveURL(/\/catalog\/products\/new$/);
-    await expect(sizeRow(page, 0).locator('.catalog-field-error')).toContainText(
+    await expect(sizeRow(page, 0).locator('.ui-field-error')).toContainText(
       /price/i,
     );
 
@@ -591,7 +600,7 @@ test.describe('Catalog management (story #40)', () => {
     await sizePriceInput(sizeRow(page, 0)).fill('');
     await page.getByRole('button', { name: 'Save product' }).first().click();
     await expect(page).toHaveURL(/\/catalog\/products\/new$/);
-    await expect(sizeRow(page, 0).locator('.catalog-field-error')).toContainText(
+    await expect(sizeRow(page, 0).locator('.ui-field-error')).toContainText(
       /price/i,
     );
 
@@ -721,6 +730,10 @@ test.describe('Catalog management (story #40)', () => {
     await productRow(page, name).getByRole('link', { name: 'Edit' }).click();
     await expect(page.locator('.size-row')).toHaveCount(2);
     await sizeRow(page, 1).getByRole('button', { name: /^Remove / }).click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Remove size' })
+      .click();
     await expect(page.locator('.size-row')).toHaveCount(1);
     // The lone remaining size is now guarded again.
     await expect(

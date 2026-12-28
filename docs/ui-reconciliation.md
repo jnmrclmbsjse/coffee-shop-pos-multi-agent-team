@@ -71,6 +71,24 @@ consolidated advisory record incorrectly described the administrator links as
 missing that attribute. A2 therefore owns only the missing non-colour visual
 indicator.
 
+## Later change: administrator groups (#173)
+
+Story #174 fixed the administrator groups as Workspace, Catalog and Operations.
+The consistent-screens plan replaced them on 27 Dec 2026. Operations had grown
+to seven links that have little in common, so a link was hard to find.
+
+| Group | Links |
+| --- | --- |
+| Sales | Dashboard, Order History, Reports |
+| Menu and stock | Categories, Products, Inventory |
+| Team | Staff, Schedule, Compensation |
+| Money | Journal |
+
+Link names and addresses did not change. Every link has its own icon, so A1
+still holds: Journal no longer shares the wallet with Compensation. A2, A3 and
+A4 still hold too. The bar above each page is gone. The person signed in is
+named above Sign out.
+
 ## Screen record
 
 Shared-shell IDs in the `Differs` column refer to the register above. A screen

@@ -1,4 +1,4 @@
-import {
+import { type Locator,
   expect,
   test,
   type APIRequestContext,
@@ -327,16 +327,27 @@ async function gotoStaffRow(page: Page, member: StaffMemberPayload): Promise<voi
   ).toHaveCount(1);
 }
 
+/** Open a row's "More" menu and return one of its actions. */
+async function rowAction(
+  page: Page,
+  member: StaffMemberPayload,
+  action: string,
+): Promise<Locator> {
+  await page
+    .getByRole('button', {
+      name: `More actions for ${member.displayName}`,
+      exact: true,
+    })
+    .click();
+  return page.getByRole('menuitem', { name: action });
+}
+
 /** Open the rotation dialog from the roster row's entry point. */
 async function openCredentialDialog(
   page: Page,
   member: StaffMemberPayload,
 ): Promise<void> {
-  await page
-    .getByRole('button', {
-      name: `Replace password or PIN for ${member.displayName}`,
-    })
-    .click();
+  await (await rowAction(page, member, 'Replace password or PIN')).click();
   await expect(
     dialog(page).getByRole('heading', { name: 'Replace password or PIN' }),
   ).toBeVisible();
@@ -357,7 +368,7 @@ async function fillCredentialForm(
 }
 
 function submitCredentialForm(page: Page): Promise<void> {
-  return page.getByRole('button', { name: 'Save credential changes' }).click();
+  return page.getByRole('button', { name: 'Save password or PIN' }).click();
 }
 
 /** Add one product to the current order on the Take Order page. */
@@ -446,7 +457,7 @@ test('password only: the new password signs in, the old one stops working, and t
   await dialog(page).getByRole('button', { name: 'Done' }).click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(
-    page.getByText(`${fixture.member.displayName}'s login credentials were updated.`),
+    page.getByText(`${fixture.member.displayName}'s password or PIN was updated.`),
   ).toBeVisible();
 
   // Round trip: the new password starts a session, the old one no longer does.
@@ -938,7 +949,7 @@ test('a staff session cannot rotate credentials or open the administrator staff 
   await expect(page).toHaveURL(/\/pos(\/order)?$/);
   await expect(
     page.getByRole('button', {
-      name: `Replace password or PIN for ${target.member.displayName}`,
+      name: `More actions for ${target.member.displayName}`,
     }),
   ).toHaveCount(0);
 });
@@ -1049,7 +1060,7 @@ test('"no login account" and "staff member not found" are distinguishable and ne
   await submitCredentialForm(page);
 
   await expect(dialog(page).getByText('No login account')).toBeVisible();
-  await expect(dialog(page)).toContainText('No credentials were changed.');
+  await expect(dialog(page)).toContainText('Nothing was changed.');
   await expect(
     dialog(page).getByRole('heading', { name: /replaced/ }),
   ).toHaveCount(0);
@@ -1070,20 +1081,15 @@ test('the rotation entry point is offered only for a member who has a login acco
   await signInAsAdmin(page);
   await gotoStaffRow(page, withAccount.member);
   await expect(
-    page.getByRole('button', {
-      name: `Replace password or PIN for ${withAccount.member.displayName}`,
-    }),
+    await rowAction(page, withAccount.member, 'Replace password or PIN'),
   ).toBeVisible();
+  await page.keyboard.press('Escape');
 
   await gotoStaffRow(page, withoutAccount);
   await expect(
-    page.getByRole('button', {
-      name: `Replace password or PIN for ${withoutAccount.displayName}`,
-    }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole('button', {
-      name: `Create login account for ${withoutAccount.displayName}`,
-    }),
+    await rowAction(page, withoutAccount, 'Create login account'),
   ).toBeVisible();
+  await expect(
+    page.getByRole('menuitem', { name: 'Replace password or PIN' }),
+  ).toHaveCount(0);
 });

@@ -105,7 +105,6 @@ describe('the total to move in Bulk add', () => {
     render(panel(DAYS));
     await tick(23);
     expect(screen.getByText('3 of 4 selected')).toBeInTheDocument();
-    expect(screen.getByText('3 days selected')).toBeInTheDocument();
     expectBoth('Total to move ₱1,798.00');
 
     await tick(24);
@@ -116,7 +115,7 @@ describe('the total to move in Bulk add', () => {
     await tick(26);
     expectBoth('Total to move ₱0.00');
     await tick(23);
-    expect(screen.getByText('1 day selected')).toBeInTheDocument();
+    expect(screen.getByText('1 of 4 selected')).toBeInTheDocument();
     expectBoth('Total to move ₱350.00');
   });
 
@@ -197,11 +196,13 @@ describe('the total to move in Bulk add', () => {
         '₱200.00 more GCash was sent than came in from sales and customers.',
       ),
     ).toBeVisible();
-    expectBoth(
+    expect(shown(top())).toBe(
       'Total to move ₱729.00Does not include ₱450.00 that went out on 2 of the ticked days. Record a withdrawal for each.',
     );
+    // This bar stays on the screen, so it is low.
+    expect(shown(bottom())).toBe('Total to move ₱729.00');
     await tick(26);
-    expectBoth(
+    expect(shown(top())).toBe(
       'Total to move ₱729.00Does not include ₱200.00 that went out on 24 Dec. Record a withdrawal for it.',
     );
     await tick(24);
@@ -280,6 +281,8 @@ describe('the total to move in Bulk add', () => {
     const view = render(panel(DAYS));
     const save = () =>
       screen.getByRole('button', { name: 'Save selected deposits' });
+    // Saved days leave the list at once, so one day stays to look at.
+    await user.click(screen.getAllByRole('checkbox').at(-1)!);
     await user.dblClick(save());
     await waitFor(() => expect(save()).toBeDisabled());
     await user.click(save());

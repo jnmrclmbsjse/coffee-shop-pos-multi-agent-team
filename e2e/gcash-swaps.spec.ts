@@ -212,8 +212,9 @@ test('the closed day is suggested less the swap, saved once, and kept', async ({
     { businessDate: YESTERDAY, amountCents: 58_200 },
   ]);
 
+  // The address keeps the ledger and the tab.
   await page.reload();
-  await page.getByRole('button', { name: /^Gcash/ }).click();
+  await page.getByRole('button', { name: 'Activity', exact: true }).click();
   await expect(page.locator('.journal-activity-table')).toContainText('₱582.00');
   await page.getByRole('button', { name: 'Bulk add', exact: true }).click();
   await expect(page.getByText('No deposits to add')).toBeVisible();
