@@ -6,12 +6,17 @@ import { Role } from '@coffee-shop/shared';
 import { AppModule } from './app.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { RolesGuard } from './auth/roles.guard';
+import { CatalogService } from './catalog/catalog.service';
 import { CompensationService } from './compensation/compensation.service';
 import { configureApp } from './configure-app';
 import { JournalService } from './journal/journal.service';
 import { OrdersService } from './orders/orders.service';
 import { PrismaService } from './prisma/prisma.service';
+import { StaffService } from './staff/staff.service';
 import { TradingDayService } from './trading-day/trading-day.service';
+
+// Starts the whole API, which can take a while on a busy machine.
+jest.setTimeout(60_000);
 
 const ID = '9e55c455-879c-4ea8-8365-433e0e2cf4a3';
 const DATE = '2026-08-15';
@@ -21,7 +26,7 @@ type Body = Record<string, unknown>;
 interface Save {
   name: string;
   path: string;
-  method?: 'PATCH';
+  method?: 'PATCH' | 'PUT';
   /** The service call a good request ends in. */
   service: keyof typeof services;
   call: string;
@@ -30,6 +35,8 @@ interface Save {
   required: string[];
   /** Fields that hold a whole number, in centavos or pieces. */
   wholeNumbers: string[];
+  /** Set for a balance, which can start below zero. */
+  mayBeNegative?: true;
 }
 
 const services = {
@@ -37,6 +44,8 @@ const services = {
     create: jest.fn(),
     addLine: jest.fn(),
     updateLine: jest.fn(),
+    incrementLine: jest.fn(),
+    decrementLine: jest.fn(),
     complete: jest.fn(),
     void: jest.fn(),
   },
@@ -48,14 +57,29 @@ const services = {
   },
   compensation: {
     create: jest.fn(),
+    update: jest.fn(),
     createAdjustment: jest.fn(),
+    updateAdjustment: jest.fn(),
     upsertCommissionRate: jest.fn(),
     getDailyGrossSuggestion: jest.fn(),
   },
   journal: {
+    createLedger: jest.fn(),
+    updateLedger: jest.fn(),
+    updateRate: jest.fn(),
     createDeposit: jest.fn(),
+    updateDeposit: jest.fn(),
     createWithdrawal: jest.fn(),
+    updateWithdrawal: jest.fn(),
     createDepositsBulk: jest.fn(),
+  },
+  staff: {
+    create: jest.fn(),
+    update: jest.fn(),
+  },
+  catalog: {
+    createProduct: jest.fn(),
+    updateProduct: jest.fn(),
   },
 } as const;
 
@@ -65,6 +89,8 @@ const movement = {
   amountCents: 500,
   description: 'Ice',
 };
+
+const size = { name: 'Large', priceCents: 15_000, sortWeight: 1, active: true };
 
 const saves: Save[] = [
   {
@@ -94,6 +120,24 @@ const saves: Save[] = [
     body: { quantity: 2 },
     required: [],
     wholeNumbers: ['quantity', 'freeUpsizeCount'],
+  },
+  {
+    name: 'one more of an item',
+    path: `/orders/${ID}/lines/${ID}/increment`,
+    service: 'orders',
+    call: 'incrementLine',
+    body: { requestId: ID },
+    required: [],
+    wholeNumbers: [],
+  },
+  {
+    name: 'one less of an item',
+    path: `/orders/${ID}/lines/${ID}/decrement`,
+    service: 'orders',
+    call: 'decrementLine',
+    body: { requestId: ID },
+    required: [],
+    wholeNumbers: [],
   },
   {
     name: 'a payment',
@@ -173,6 +217,16 @@ const saves: Save[] = [
     wholeNumbers: ['salaryCents', 'commissionCents', 'personalCommissionCents'],
   },
   {
+    name: 'an edited pay record',
+    path: `/compensation/entries/${ID}`,
+    method: 'PATCH',
+    service: 'compensation',
+    call: 'update',
+    body: { salaryCents: 50_000, commissionCents: 0 },
+    required: ['salaryCents', 'commissionCents'],
+    wholeNumbers: ['salaryCents', 'commissionCents', 'personalCommissionCents'],
+  },
+  {
     name: 'a pay adjustment',
     path: '/compensation/adjustments',
     service: 'compensation',
@@ -194,6 +248,20 @@ const saves: Save[] = [
     wholeNumbers: ['amountCents'],
   },
   {
+    name: 'an edited pay adjustment',
+    path: `/compensation/adjustments/${ID}`,
+    method: 'PATCH',
+    service: 'compensation',
+    call: 'updateAdjustment',
+    body: {
+      effectiveDate: DATE,
+      amountCents: 100,
+      description: 'Extra shift',
+    },
+    required: ['effectiveDate', 'amountCents', 'description'],
+    wholeNumbers: ['amountCents'],
+  },
+  {
     name: 'a commission rate',
     path: `/compensation/staff/${ID}/commission-rates`,
     service: 'compensation',
@@ -203,10 +271,55 @@ const saves: Save[] = [
     wholeNumbers: ['ratePerBandCents'],
   },
   {
+    name: 'a new ledger',
+    path: '/journal/ledgers',
+    service: 'journal',
+    call: 'createLedger',
+    body: { name: 'Rent', startDate: DATE },
+    required: ['name', 'startDate'],
+    wholeNumbers: ['startingBalanceCents'],
+    mayBeNegative: true,
+  },
+  {
+    name: 'an edited ledger',
+    path: `/journal/ledgers/${ID}`,
+    method: 'PATCH',
+    service: 'journal',
+    call: 'updateLedger',
+    body: { startDate: DATE, startingBalanceCents: -500 },
+    required: ['startDate', 'startingBalanceCents'],
+    wholeNumbers: ['startingBalanceCents'],
+    mayBeNegative: true,
+  },
+  {
+    name: 'a ledger rate',
+    path: `/journal/ledgers/${ID}/rate`,
+    method: 'PUT',
+    service: 'journal',
+    call: 'updateRate',
+    body: { chairAmountCents: 700, chairThresholdCents: 50_000 },
+    required: [],
+    wholeNumbers: [
+      'rentPercentBasisPoints',
+      'chairAmountCents',
+      'chairThresholdCents',
+    ],
+  },
+  {
     name: 'a journal deposit',
     path: `/journal/ledgers/${ID}/deposits`,
     service: 'journal',
     call: 'createDeposit',
+    body: { businessDate: DATE, amountCents: 0 },
+    required: ['businessDate', 'amountCents'],
+    wholeNumbers: ['amountCents'],
+  },
+  {
+    name: 'an edited journal deposit',
+    path: `/journal/deposits/${ID}`,
+    method: 'PATCH',
+    service: 'journal',
+    call: 'updateDeposit',
     body: { businessDate: DATE, amountCents: 0 },
     required: ['businessDate', 'amountCents'],
     wholeNumbers: ['amountCents'],
@@ -219,6 +332,60 @@ const saves: Save[] = [
     body: { withdrawnOn: DATE, amountCents: 100 },
     required: ['withdrawnOn', 'amountCents'],
     wholeNumbers: ['amountCents'],
+  },
+  {
+    name: 'an edited journal withdrawal',
+    path: `/journal/withdrawals/${ID}`,
+    method: 'PATCH',
+    service: 'journal',
+    call: 'updateWithdrawal',
+    body: { withdrawnOn: DATE, amountCents: 100 },
+    required: ['withdrawnOn', 'amountCents'],
+    wholeNumbers: ['amountCents'],
+  },
+  {
+    name: 'a new staff member with a base salary',
+    path: '/staff',
+    service: 'staff',
+    call: 'create',
+    body: { displayName: 'Ana', baseSalaryCents: 50_000 },
+    required: ['displayName'],
+    wholeNumbers: ['baseSalaryCents'],
+  },
+  {
+    name: 'an edited base salary',
+    path: `/staff/${ID}`,
+    method: 'PATCH',
+    service: 'staff',
+    call: 'update',
+    body: { baseSalaryCents: 50_000 },
+    required: [],
+    wholeNumbers: ['baseSalaryCents'],
+  },
+  {
+    name: 'a new product',
+    path: '/catalog/products',
+    service: 'catalog',
+    call: 'createProduct',
+    body: {
+      categoryId: ID,
+      name: 'Latte',
+      active: true,
+      available: true,
+      sizes: [size],
+    },
+    required: ['categoryId', 'name', 'active', 'available', 'sizes'],
+    wholeNumbers: [],
+  },
+  {
+    name: 'an edited product',
+    path: `/catalog/products/${ID}`,
+    method: 'PATCH',
+    service: 'catalog',
+    call: 'updateProduct',
+    body: { sizes: [size] },
+    required: [],
+    wholeNumbers: [],
   },
 ];
 
@@ -250,6 +417,10 @@ describe('Request checks on every save of money', () => {
       .useValue(services.compensation)
       .overrideProvider(JournalService)
       .useValue(services.journal)
+      .overrideProvider(StaffService)
+      .useValue(services.staff)
+      .overrideProvider(CatalogService)
+      .useValue(services.catalog)
       .overrideGuard(JwtAuthGuard)
       .useValue(signedIn)
       .overrideGuard(RolesGuard)
@@ -302,7 +473,8 @@ describe('Request checks on every save of money', () => {
 
     it('is refused when a number is not whole', async () => {
       for (const field of save.wholeNumbers) {
-        for (const wrong of ['100', 100.5, -1, true, [100]]) {
+        const wrongs = ['100', 100.5, true, [100]];
+        for (const wrong of save.mayBeNegative ? wrongs : [...wrongs, -1]) {
           await refused({ ...save.body, [field]: wrong });
         }
       }
@@ -314,6 +486,45 @@ describe('Request checks on every save of money', () => {
         await refused({ ...save.body, [field]: null });
       }
     });
+  });
+
+  it.each(['createProduct', 'updateProduct'])(
+    'checks the price of each size in %s',
+    async (call) => {
+      const save = saves.find((candidate) => candidate.call === call)!;
+      for (const wrong of [
+        { ...size, priceCents: '15000' },
+        { ...size, priceCents: 150.5 },
+        { ...size, priceCents: -1 },
+        { ...size, priceCents: undefined },
+        { ...size, costCents: 1 },
+        'Large',
+      ]) {
+        const body = { ...save.body, sizes: [size, wrong] };
+        expect([wrong, await send(save, body)]).toEqual([wrong, 400]);
+      }
+      expect(callOf(save)).not.toHaveBeenCalled();
+    },
+  );
+
+  it('checks the load allowance inside a pay record', async () => {
+    const save = saves.find(({ name }) => name === 'a pay record')!;
+    const withAllowance = (loadAllowance: unknown) =>
+      send(save, { ...save.body, loadAllowance });
+
+    expect(await withAllowance({ amountCents: 100 })).toBe(201);
+    callOf(save).mockClear();
+    for (const wrong of [
+      { amountCents: '100' },
+      { amountCents: 100.5 },
+      { amountCents: -1 },
+      {},
+      { amountCents: 100, paid: true },
+      100,
+    ]) {
+      expect([wrong, await withAllowance(wrong)]).toEqual([wrong, 400]);
+    }
+    expect(callOf(save)).not.toHaveBeenCalled();
   });
 
   it('checks each payment inside a payment request', async () => {
@@ -386,8 +597,9 @@ describe('Request checks on every save of money', () => {
   });
 
   it('refuses an address with an order ID that is not one', async () => {
+    const payment = saves.find(({ call }) => call === 'complete')!;
     expect(
-      await send({ ...saves[3]!, path: '/orders/12/complete' }, saves[3]!.body),
+      await send({ ...payment, path: '/orders/12/complete' }, payment.body),
     ).toBe(400);
     expect(services.orders.complete).not.toHaveBeenCalled();
   });
