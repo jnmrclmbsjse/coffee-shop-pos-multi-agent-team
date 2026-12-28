@@ -551,7 +551,7 @@ describeWithDatabase('Values that the database cannot keep', () => {
       );
     });
 
-    it('still adds up two full lines of the dearest size', async () => {
+    it('still fits a line of 1,000 of the dearest size, added in two times', async () => {
       const { path } = await newOrder(dearestSizeId, 500);
       const line = { productVariantId: dearestSizeId, quantity: 500 };
       expect(await send('POST', `${path}/lines`, line, 'till')).toMatchObject({
