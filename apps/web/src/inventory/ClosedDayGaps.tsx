@@ -20,18 +20,18 @@ function differenceClass(varianceQty: number | null): string {
  */
 export function ClosedDayGaps({ lines }: { lines: DayClosingLine[] }) {
   return (
-    <section className="staff-close-section" aria-labelledby="packaging-title">
-      <div className="staff-section-heading">
+    <section className="pos-panel" aria-labelledby="packaging-title">
+      <div className="pos-panel-head">
         <h2 id="packaging-title">Cup / lid balance</h2>
-        <p>Counted, compared with the expected number.</p>
+        <p className="pos-help">Counted, compared with the expected number.</p>
       </div>
       {lines.length === 0 ? (
-        <div className="staff-packaging-empty">
+        <div className="pos-help staff-packaging-empty">
           No cup or lid items are marked for reconciliation.
         </div>
       ) : (
-        <div className="staff-inventory-table-wrap staff-packaging-table closed-day-gaps">
-          <table>
+        <div className="pos-table-wrap staff-packaging-table closed-day-gaps">
+          <table className="pos-table">
             <caption className="sr-only">Differences in cups and lids</caption>
             <thead>
               <tr>

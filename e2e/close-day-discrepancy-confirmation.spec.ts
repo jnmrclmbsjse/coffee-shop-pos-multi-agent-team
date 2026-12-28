@@ -289,7 +289,7 @@ test('cash over opens the dialog, lists only the cash discrepancy, and does not 
   await expect(panel).toHaveAccessibleName(
     'Close the day with these discrepancies?',
   );
-  await expect(panel.getByRole('button', { name: 'Go back' })).toBeFocused();
+  await expect(panel.getByRole('heading', { level: 2 })).toBeFocused();
 
   // The dialog states that administrators will see the discrepancies.
   await expect(panel).toContainText('visible to administrators');
@@ -570,13 +570,15 @@ test('Escape and the backdrop dismiss the dialog without closing the day, and th
   await expect(actualCashInput(page)).toHaveValue(CASH_OVER);
   await expect(reasonInput(page)).toHaveValue('kept');
 
-  // Re-open, then dismiss by the backdrop. The click is placed in a corner so
-  // it lands on the backdrop rather than on the centred panel.
+  // Re-open. A press in the corner lands outside the window, which must not
+  // lose the review; the close button dismisses it.
   await closeDayButton(page).click();
   await expect(dialog(page)).toBeVisible();
   await page
-    .locator('.logout-dialog-backdrop')
+    .locator('.ui-dialog-backdrop')
     .click({ position: { x: 4, y: 4 } });
+  await expect(dialog(page)).toBeVisible();
+  await dialog(page).getByRole('button', { name: 'Close', exact: true }).click();
   await expect(dialog(page)).toHaveCount(0);
   expectStillOpen(10);
 });

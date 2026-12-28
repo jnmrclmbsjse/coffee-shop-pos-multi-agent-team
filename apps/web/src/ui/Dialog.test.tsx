@@ -324,4 +324,41 @@ describe('Dialog', () => {
     const { dialog } = await openWindow();
     expect(dialog.closest('.staff-inventory-shell')).not.toBeNull();
   });
+
+  it.each(['removed', 'disabled'])(
+    'Dialog_WhenTheOpenerIs%s_FocusesTheFallback',
+    async (change) => {
+      function Example() {
+        const headingRef = useRef<HTMLHeadingElement>(null);
+        const [open, setOpen] = useState(false);
+        const [gone, setGone] = useState(false);
+        return (
+          <>
+            <h2 ref={headingRef} tabIndex={-1}>
+              Order #1
+            </h2>
+            {!(gone && change === 'removed') && (
+              <Button disabled={gone} onClick={() => setOpen(true)}>
+                Edit
+              </Button>
+            )}
+            {open && (
+              <Dialog
+                title="Edit item"
+                fallbackFocusRef={headingRef}
+                onClose={() => {
+                  setGone(true);
+                  setOpen(false);
+                }}
+              />
+            )}
+          </>
+        );
+      }
+      render(<Example />);
+      await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      await userEvent.keyboard('{Escape}');
+      expect(screen.getByRole('heading', { name: 'Order #1' })).toHaveFocus();
+    },
+  );
 });

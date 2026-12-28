@@ -110,7 +110,7 @@ function soleLine(page: Page): Locator {
  * The API returns lines ordered by their (random UUID) id, so the rendered
  * order is not insertion order and a positional index would silently point at
  * the wrong line. Every filter is applied in turn, so `orderLineShowing(page,
- * 'Regular ·', 'Senior')` is the Regular line that carries the Senior discount.
+ * 'Regular', 'Senior')` is the Regular line that carries the Senior discount.
  */
 function orderLineShowing(page: Page, ...texts: string[]): Locator {
   return texts.reduce<Locator>(
@@ -166,7 +166,7 @@ async function signInAsStaff(page: Page): Promise<void> {
 
 async function openTakeOrder(page: Page): Promise<void> {
   await page.goto('/pos/order');
-  await expect(page.getByRole('heading', { name: 'Take order' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Take order', level: 1 })).toBeVisible();
 }
 
 async function signInAndOpenTakeOrder(page: Page): Promise<void> {
@@ -190,12 +190,23 @@ async function addSize(
   await expect(currentOrder(page).getByText('Order is empty')).toBeHidden();
 }
 
-async function openLineEditor(
+/** Availability is behind "Edit sold out", so a stray tap cannot change it. */
+async function setSoldOut(
   page: Page,
-  line: Locator,
-  control: 'Preferences' | 'Discount' | 'Free upsize',
-): Promise<Locator> {
-  await line.getByRole('button', { name: control }).click();
+  productName: string,
+  soldOut: boolean,
+): Promise<void> {
+  await page.getByRole('button', { name: 'Edit sold out' }).click();
+  const toggle = productCard(page, productName).getByRole('switch', {
+    name: `Sold out: ${productName}`,
+  });
+  await toggle.click();
+  await expect(toggle).toBeChecked({ checked: soldOut });
+  await page.getByRole('button', { name: 'Done' }).click();
+}
+
+async function openLineEditor(page: Page, line: Locator): Promise<Locator> {
+  await line.getByRole('button', { name: /^Edit / }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   return dialog;
@@ -227,6 +238,19 @@ async function clickOnScreen(
   await control.click();
 }
 
+async function removeLine(page: Page, line: Locator): Promise<void> {
+  const dialog = await openLineEditor(page, line);
+  await dialog.getByRole('button', { name: /^Remove / }).click();
+  await expect(dialog).toBeHidden();
+}
+
+async function openParkedOrders(page: Page, count: number): Promise<Locator> {
+  await page.getByRole('button', { name: `Parked (${count})` }).click();
+  const dialog = page.getByRole('dialog', { name: 'Parked orders' });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
 async function saveLineEditor(page: Page, dialog: Locator): Promise<void> {
   await dialog.getByRole('button', { name: 'Save line' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
@@ -241,7 +265,7 @@ test.describe('Access and business day', () => {
     await signInAndOpenTakeOrder(page);
 
     await expect(
-      page.getByRole('heading', { name: 'Take order' }),
+      page.getByRole('heading', { name: 'Take order', level: 1 }),
     ).toBeVisible();
     await expect(currentOrder(page)).toContainText('New order');
     await expect(currentOrder(page).getByText('Order is empty')).toBeVisible();
@@ -345,10 +369,8 @@ test.describe('Touch layout at 1024×768', () => {
     const controls: Array<[string, Locator]> = [
       ['product size', sizeButton(page, catalog.products.espresso.name, 'Regular')],
       [
-        'availability',
-        productCard(page, catalog.products.espresso.name).getByRole('button', {
-          name: /^Mark /,
-        }),
+        'edit sold out',
+        catalogPane(page).getByRole('button', { name: 'Edit sold out' }),
       ],
       [
         'order type Dine-in',
@@ -364,11 +386,12 @@ test.describe('Touch layout at 1024×768', () => {
       ],
       ['increase quantity', line.getByRole('button', { name: /^Increase / })],
       ['decrease quantity', line.getByRole('button', { name: /^Decrease / })],
-      ['preferences', line.getByRole('button', { name: 'Preferences' })],
-      ['discount', line.getByRole('button', { name: 'Discount' })],
-      ['free upsize', line.getByRole('button', { name: 'Free upsize' })],
-      ['remove line', line.getByRole('button', { name: /^Remove / })],
-      ['park', currentOrder(page).getByRole('button', { name: 'Park order' })],
+      ['edit line', line.getByRole('button', { name: /^Edit / })],
+      ['parked', currentOrder(page).getByRole('button', { name: /^Parked/ })],
+      [
+        'park',
+        currentOrder(page).getByRole('button', { name: 'Park', exact: true }),
+      ],
       ['charge', currentOrder(page).getByRole('button', { name: /^Charge/ })],
     ];
 
@@ -442,14 +465,14 @@ test.describe('Catalog rendering and availability', () => {
     ]);
 
     const espresso = productCard(page, catalog.products.espresso.name);
-    await expect(espresso).toContainText('Available');
+    await expect(espresso).not.toContainText('Sold out');
     // Each size shows its label and current price.
     await expect(
       espresso.getByRole('button', { name: /^Regular/ }),
-    ).toContainText('₱150.00');
+    ).toContainText('₱150');
     await expect(
       espresso.getByRole('button', { name: /^Large/ }),
-    ).toContainText('₱180.00');
+    ).toContainText('₱180');
 
     // The eligible category is marked as such; the other is not.
     await expect(
@@ -492,9 +515,7 @@ test.describe('Catalog rendering and availability', () => {
     await searchFor(page, catalog.products.tiny.name);
 
     try {
-      await productCard(page, catalog.products.tiny.name)
-        .getByRole('button', { name: 'Mark sold out' })
-        .click();
+      await setSoldOut(page, catalog.products.tiny.name, true);
       await expect(announcement(page)).toContainText('marked sold out');
       expect(readProductAvailability(catalog.products.tiny.id)).toBe(false);
 
@@ -539,9 +560,7 @@ test.describe('Catalog rendering and availability', () => {
       }
 
       // Marking it available again also persists.
-      await productCard(page, catalog.products.tiny.name)
-        .getByRole('button', { name: 'Mark available' })
-        .click();
+      await setSoldOut(page, catalog.products.tiny.name, false);
       await expect(announcement(page)).toContainText('marked available');
       expect(readProductAvailability(catalog.products.tiny.id)).toBe(true);
     } finally {
@@ -591,7 +610,7 @@ test.describe('Order header', () => {
 
     const name = currentOrder(page).getByLabel('Customer name (optional)');
     // No name yet — the order is a walk-in, shown by the placeholder.
-    await expect(name).toHaveAttribute('placeholder', 'Walk-in');
+    await expect(name).toHaveAttribute('placeholder', 'Customer name');
     expect(readOrders()[0].customerName).toBeNull();
 
     await name.fill('Mina Santos');
@@ -625,7 +644,7 @@ test.describe('Lines', () => {
     expect(first.status).toBe('PARKED');
 
     // Park it, start another: the next order takes the next number.
-    await currentOrder(page).getByRole('button', { name: 'Park order' }).click();
+    await currentOrder(page).getByRole('button', { name: 'Park', exact: true }).click();
     await expect(announcement(page)).toContainText('Order #1 parked.');
     await addSize(page, catalog.products.espresso.name, 'Regular');
     await expect(currentOrder(page)).toContainText('Order #2');
@@ -650,6 +669,21 @@ test.describe('Lines', () => {
     await expect(orderLines(page)).toHaveCount(2);
   });
 
+  test('AddItem_WhenTappedFast_LosesNoTap', async ({ page }) => {
+    await signInAndOpenTakeOrder(page);
+    await searchFor(page, catalog.products.espresso.name);
+    const size = sizeButton(page, catalog.products.espresso.name, 'Regular');
+    // The mouse does not wait for the button to be ready, and nor do fingers.
+    const box = (await size.boundingBox())!;
+    for (let tap = 0; tap < 3; tap += 1) {
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    }
+
+    await expect(orderLines(page).getByLabel('Quantity 3')).toBeVisible();
+    expect(readOrders()).toHaveLength(1);
+    expect(readOrders()[0].lines[0].quantity).toBe(3);
+  });
+
   test('quantity can be increased, decreased, and the last unit removes the line', async ({
     page,
   }) => {
@@ -667,7 +701,7 @@ test.describe('Lines', () => {
 
     // Reducing the last unit removes the line — and with it the empty order.
     await line.getByRole('button', { name: /^Decrease / }).click();
-    expect(readOrders()).toHaveLength(0);
+    await expect.poll(() => readOrders()).toHaveLength(0);
     // The discard succeeded, so the screen must follow it: no error, and the
     // deleted order must not still be sitting in the panel.
     await expect(errorAlert(page)).toHaveCount(0);
@@ -683,9 +717,7 @@ test.describe('Lines', () => {
     await addSize(page, catalog.products.espresso.name, 'Large');
     await expect(orderLines(page)).toHaveCount(2);
 
-    await orderLineShowing(page, 'Regular ·')
-      .getByRole('button', { name: /^Remove / })
-      .click();
+    await removeLine(page, orderLineShowing(page, 'Regular'));
     await expect(orderLines(page)).toHaveCount(1);
     const lines = readOrders()[0].lines;
     expect(lines).toHaveLength(1);
@@ -700,8 +732,7 @@ test.describe('Lines', () => {
 
     const dialog = await openLineEditor(
       page,
-      orderLineShowing(page, 'Regular ·'),
-      'Preferences',
+      orderLineShowing(page, 'Regular'),
     );
     for (const preference of ['Sweeter', 'Stronger', 'Less sweet', 'Less ice']) {
       await dialog.getByRole('checkbox', { name: preference }).check();
@@ -724,10 +755,10 @@ test.describe('Lines', () => {
     expect(large.preferences).toEqual([]);
     expect(large.preferenceNote).toBeNull();
 
-    await expect(orderLineShowing(page, 'Regular ·')).toContainText(
+    await expect(orderLineShowing(page, 'Regular')).toContainText(
       'Serve in a ceramic cup',
     );
-    await expect(orderLineShowing(page, 'Large ·')).not.toContainText('Sweeter');
+    await expect(orderLineShowing(page, 'Large')).not.toContainText('Sweeter');
   });
 
   test('a whitespace-only note is stored as absent and 255 characters is accepted', async ({
@@ -737,20 +768,20 @@ test.describe('Lines', () => {
     await searchFor(page, catalog.products.espresso.name);
     await addSize(page, catalog.products.espresso.name, 'Regular');
 
-    const whitespace = await openLineEditor(page, soleLine(page), 'Preferences');
+    const whitespace = await openLineEditor(page, soleLine(page));
     await whitespace.getByLabel('Preparation note (optional)').fill('     ');
     await saveLineEditor(page, whitespace);
     expect(readOrders()[0].lines[0].preferenceNote).toBeNull();
 
     const boundary = 'x'.repeat(255);
-    const atLimit = await openLineEditor(page, soleLine(page), 'Preferences');
+    const atLimit = await openLineEditor(page, soleLine(page));
     await atLimit.getByLabel('Preparation note (optional)').fill(boundary);
     await expect(atLimit).toContainText('255 / 255 characters');
     await saveLineEditor(page, atLimit);
     expect(readOrders()[0].lines[0].preferenceNote).toBe(boundary);
 
     // One character over is refused with a clear message and nothing is saved.
-    const overLimit = await openLineEditor(page, soleLine(page), 'Preferences');
+    const overLimit = await openLineEditor(page, soleLine(page));
     await overLimit.getByLabel('Preparation note (optional)').fill('y'.repeat(256));
     await expect(overLimit).toContainText(
       'Shorten the note to 255 characters or fewer.',
@@ -772,8 +803,7 @@ test.describe('Lines', () => {
 
     const pwd = await openLineEditor(
       page,
-      orderLineShowing(page, 'Regular ·'),
-      'Discount',
+      orderLineShowing(page, 'Regular'),
     );
     await expect(pwd).not.toContainText('ID number');
     await expect(pwd).toContainText('without customer ID details');
@@ -790,8 +820,7 @@ test.describe('Lines', () => {
 
     const senior = await openLineEditor(
       page,
-      orderLineShowing(page, 'Large ·'),
-      'Discount',
+      orderLineShowing(page, 'Large'),
     );
     await senior.getByRole('radio', { name: 'Senior' }).check();
     await saveLineEditor(page, senior);
@@ -804,8 +833,7 @@ test.describe('Lines', () => {
     // Back to None clears just that line's discount.
     const none = await openLineEditor(
       page,
-      orderLineShowing(page, 'Regular ·'),
-      'Discount',
+      orderLineShowing(page, 'Regular'),
     );
     await none.getByRole('radio', { name: 'None' }).check();
     await saveLineEditor(page, none);
@@ -827,7 +855,7 @@ test.describe('Merge-key negatives', () => {
     await addSize(page, catalog.products.espresso.name, 'Regular');
 
     // Give line one a preference, then add the same product and size again.
-    const preferences = await openLineEditor(page, soleLine(page), 'Preferences');
+    const preferences = await openLineEditor(page, soleLine(page));
     await preferences.getByRole('checkbox', { name: 'Stronger' }).check();
     await saveLineEditor(page, preferences);
     await sizeButton(page, catalog.products.espresso.name, 'Regular').click();
@@ -837,7 +865,6 @@ test.describe('Merge-key negatives', () => {
     const clear = await openLineEditor(
       page,
       orderLineShowing(page, 'Stronger'),
-      'Preferences',
     );
     await clear.getByRole('checkbox', { name: 'Stronger' }).uncheck();
     await saveLineEditor(page, clear);
@@ -859,7 +886,7 @@ test.describe('Merge-key negatives', () => {
 
     // Discounted line does not absorb a plain add.
     await addSize(page, catalog.products.espresso.name, 'Regular');
-    const discount = await openLineEditor(page, soleLine(page), 'Discount');
+    const discount = await openLineEditor(page, soleLine(page));
     await discount.getByRole('radio', { name: 'Senior' }).check();
     await saveLineEditor(page, discount);
     await sizeButton(page, catalog.products.espresso.name, 'Regular').click();
@@ -870,7 +897,6 @@ test.describe('Merge-key negatives', () => {
     const upsize = await openLineEditor(
       page,
       orderLines(page).filter({ hasNotText: 'Senior' }),
-      'Free upsize',
     );
     await upsize.getByRole('button', { name: 'Increase free upsize count' }).click();
     await saveLineEditor(page, upsize);
@@ -896,24 +922,18 @@ test.describe('Free upsize', () => {
     await searchFor(page, catalog.products.croissant.name);
     await addSize(page, catalog.products.croissant.name, 'Regular');
     const croissantLine = orderLineShowing(page, catalog.products.croissant.name);
-    await expect(
-      croissantLine.getByRole('button', { name: 'Free upsize' }),
-    ).toBeDisabled();
+    const ineligible = await openLineEditor(page, croissantLine);
+    await expect(ineligible.getByRole('radio', { name: 'PWD' })).toBeVisible();
+    await expect(ineligible).not.toContainText('Free upsize');
+    await ineligible.getByRole('button', { name: 'Cancel' }).click();
     expect(readOrders()[0].lines[0].freeUpsizeEligible).toBe(false);
 
     // Adding an eligible line makes it available on that line, not the other.
     await searchFor(page, catalog.products.espresso.name);
     await addSize(page, catalog.products.espresso.name, 'Regular');
     const espressoLine = orderLineShowing(page, catalog.products.espresso.name);
-    await expect(
-      croissantLine.getByRole('button', { name: 'Free upsize' }),
-    ).toBeDisabled();
-    await expect(
-      espressoLine.getByRole('button', { name: 'Free upsize' }),
-    ).toBeEnabled();
-
     // The promotion attaches to the eligible line only.
-    const upsize = await openLineEditor(page, espressoLine, 'Free upsize');
+    const upsize = await openLineEditor(page, espressoLine);
     await upsize.getByRole('button', { name: 'Increase free upsize count' }).click();
     await saveLineEditor(page, upsize);
     const order = readOrders()[0];
@@ -931,14 +951,14 @@ test.describe('Free upsize', () => {
 
     await expect(totalRow(page, 'Amount due')).toHaveText('₱150.00');
 
-    const upsize = await openLineEditor(page, soleLine(page), 'Free upsize');
+    const upsize = await openLineEditor(page, soleLine(page));
     await upsize.getByRole('button', { name: 'Increase free upsize count' }).click();
     await saveLineEditor(page, upsize);
 
     await expect(totalRow(page, 'Free upsize')).toHaveText('−₱30.00');
-    await expect(totalRow(page, 'Line discounts')).toHaveText('₱0.00');
+    await expect(totalRow(page, 'Discounts')).toHaveText('₱0.00');
     await expect(totalRow(page, 'Amount due')).toHaveText('₱120.00');
-    await expect(soleLine(page)).toContainText('1 free upsize · −₱30.00');
+    await expect(soleLine(page)).toContainText('1 free upsize −₱30.00');
   });
 
   test('the upsize count may equal the quantity but never exceed it', async ({
@@ -950,7 +970,7 @@ test.describe('Free upsize', () => {
     await soleLine(page).getByRole('button', { name: /^Increase / }).click();
     await expect.poll(() => readOrders()[0].lines[0].quantity).toBe(2);
 
-    const upsize = await openLineEditor(page, soleLine(page), 'Free upsize');
+    const upsize = await openLineEditor(page, soleLine(page));
     const increase = upsize.getByRole('button', {
       name: 'Increase free upsize count',
     });
@@ -976,11 +996,11 @@ test.describe('Free upsize', () => {
     await searchFor(page, catalog.products.tiny.name);
     await addSize(page, catalog.products.tiny.name, 'Regular'); // ₱25.00
 
-    const upsize = await openLineEditor(page, soleLine(page), 'Free upsize');
+    const upsize = await openLineEditor(page, soleLine(page));
     await upsize.getByRole('button', { name: 'Increase free upsize count' }).click();
     await upsize.getByRole('button', { name: 'Save line' }).click();
 
-    await expect(errorAlert(page)).toContainText(
+    await expect(upsize.getByRole('alert')).toContainText(
       'Free upsize value cannot exceed the line gross amount',
     );
     const line = readOrders()[0].lines[0];
@@ -999,11 +1019,11 @@ test.describe('Totals', () => {
     await searchFor(page, catalog.products.espresso.name);
     await addSize(page, catalog.products.espresso.name, 'Regular'); // ₱150.00
 
-    const upsize = await openLineEditor(page, soleLine(page), 'Free upsize');
+    const upsize = await openLineEditor(page, soleLine(page));
     await upsize.getByRole('button', { name: 'Increase free upsize count' }).click();
     await saveLineEditor(page, upsize);
 
-    const senior = await openLineEditor(page, soleLine(page), 'Discount');
+    const senior = await openLineEditor(page, soleLine(page));
     await senior.getByRole('radio', { name: 'Senior' }).check();
     await saveLineEditor(page, senior);
 
@@ -1016,7 +1036,7 @@ test.describe('Totals', () => {
     expect(line.lineTotalCents).toBe(9600);
 
     await expect(soleLine(page)).toContainText('₱96.00');
-    await expect(soleLine(page)).toContainText('Senior · −₱24.00');
+    await expect(soleLine(page)).toContainText('Senior −₱24.00');
   });
 
   test('the four totals are shown separately, in order, and never netted', async ({
@@ -1025,24 +1045,24 @@ test.describe('Totals', () => {
     await signInAndOpenTakeOrder(page);
     await searchFor(page, catalog.products.espresso.name);
     await addSize(page, catalog.products.espresso.name, 'Regular');
-    const upsize = await openLineEditor(page, soleLine(page), 'Free upsize');
+    const upsize = await openLineEditor(page, soleLine(page));
     await upsize.getByRole('button', { name: 'Increase free upsize count' }).click();
     await saveLineEditor(page, upsize);
-    const senior = await openLineEditor(page, soleLine(page), 'Discount');
+    const senior = await openLineEditor(page, soleLine(page));
     await senior.getByRole('radio', { name: 'Senior' }).check();
     await saveLineEditor(page, senior);
 
     await expect(
       currentOrder(page).locator('dl.current-order-totals dt'),
     ).toHaveText([
-      'Pre-discount subtotal',
+      'Subtotal',
       'Free upsize',
-      'Line discounts',
+      'Discounts',
       'Amount due',
     ]);
-    await expect(totalRow(page, 'Pre-discount subtotal')).toHaveText('₱150.00');
+    await expect(totalRow(page, 'Subtotal')).toHaveText('₱150.00');
     await expect(totalRow(page, 'Free upsize')).toHaveText('−₱30.00');
-    await expect(totalRow(page, 'Line discounts')).toHaveText('−₱24.00');
+    await expect(totalRow(page, 'Discounts')).toHaveText('−₱24.00');
     await expect(totalRow(page, 'Amount due')).toHaveText('₱96.00');
   });
 
@@ -1060,16 +1080,15 @@ test.describe('Totals', () => {
 
     // Mix the money features so the sum is not trivially the subtotal.
     const espressoLine = orderLineShowing(page, catalog.products.espresso.name);
-    const upsize = await openLineEditor(page, espressoLine, 'Free upsize');
+    const upsize = await openLineEditor(page, espressoLine);
     await upsize.getByRole('button', { name: 'Increase free upsize count' }).click();
     await saveLineEditor(page, upsize);
-    const senior = await openLineEditor(page, espressoLine, 'Discount');
+    const senior = await openLineEditor(page, espressoLine);
     await senior.getByRole('radio', { name: 'Senior' }).check();
     await saveLineEditor(page, senior);
     const pwd = await openLineEditor(
       page,
       orderLineShowing(page, catalog.products.roundUp.name),
-      'Discount',
     );
     await pwd.getByRole('radio', { name: 'PWD' }).check();
     await saveLineEditor(page, pwd);
@@ -1090,7 +1109,7 @@ test.describe('Totals', () => {
       .evaluateAll((articles) =>
         articles.map(
           (article) =>
-            article.querySelector('.current-order-line-main strong')
+            article.querySelector('.order-line-name > strong')
               ?.textContent ?? '',
         ),
       );
@@ -1121,7 +1140,6 @@ test.describe('Totals', () => {
       const dialog = await openLineEditor(
         page,
         orderLineShowing(page, productName),
-        'Discount',
       );
       await dialog.getByRole('radio', { name: 'Senior' }).check();
       await saveLineEditor(page, dialog);
@@ -1190,8 +1208,8 @@ test.describe('Snapshots', () => {
       await expect(
         currentOrder(page).getByText(catalog.products.latte.name),
       ).toHaveCount(0);
-      await expect(page.getByText('Parked orders')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+      const parked = await openParkedOrders(page, 1);
+      await expect(parked.getByRole('button', { name: /^Resume/ })).toBeVisible();
     } finally {
       editCatalogAfterSale({
         productId: catalog.products.latte.id,
@@ -1224,27 +1242,28 @@ test.describe('Park and resume', () => {
 
     await soleLine(page).getByRole('button', { name: /^Increase / }).click();
     await expect.poll(() => readOrders()[0].lines[0].quantity).toBe(2);
-    const preferences = await openLineEditor(page, soleLine(page), 'Preferences');
+    const preferences = await openLineEditor(page, soleLine(page));
     await preferences.getByRole('checkbox', { name: 'Less ice' }).check();
     await preferences.getByLabel('Preparation note (optional)').fill('Extra hot');
     await saveLineEditor(page, preferences);
-    const upsize = await openLineEditor(page, soleLine(page), 'Free upsize');
+    const upsize = await openLineEditor(page, soleLine(page));
     await upsize.getByRole('button', { name: 'Increase free upsize count' }).click();
     await saveLineEditor(page, upsize);
-    const discount = await openLineEditor(page, soleLine(page), 'Discount');
+    const discount = await openLineEditor(page, soleLine(page));
     await discount.getByRole('radio', { name: 'PWD' }).check();
     await saveLineEditor(page, discount);
 
     const parkedTotals = readOrders()[0];
 
-    await currentOrder(page).getByRole('button', { name: 'Park order' }).click();
+    await currentOrder(page).getByRole('button', { name: 'Park', exact: true }).click();
     await expect(announcement(page)).toContainText('Order #1 parked.');
     await expect(currentOrder(page).getByText('Order is empty')).toBeVisible();
     // Parking records no payment.
     expect(readOrders()[0].status).toBe('PARKED');
     expect(readOrders()[0].payments).toHaveLength(0);
 
-    await page.getByRole('button', { name: 'Resume' }).click();
+    const parked = await openParkedOrders(page, 1);
+    await parked.getByRole('button', { name: /^Resume/ }).click();
     await expect(currentOrder(page)).toContainText('Order #1');
     await expect(
       currentOrder(page).getByLabel('Customer name (optional)'),
@@ -1256,7 +1275,7 @@ test.describe('Park and resume', () => {
     ).toHaveAttribute('aria-pressed', 'true');
     await expect(soleLine(page)).toContainText('Less ice');
     await expect(soleLine(page)).toContainText('Extra hot');
-    await expect(soleLine(page)).toContainText('1 free upsize · −₱30.00');
+    await expect(soleLine(page)).toContainText('1 free upsize −₱30.00');
     await expect(soleLine(page)).toContainText('PWD');
     await expect(totalRow(page, 'Amount due')).toHaveText(
       `₱${(parkedTotals.totalCents / 100).toFixed(2)}`,
@@ -1276,7 +1295,7 @@ test.describe('Park and resume', () => {
     await expect(announcement(page)).toContainText('Empty order discarded.');
 
     // No parked order appeared.
-    await expect(page.getByText('Parked orders')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Parked (0)' })).toBeDisabled();
     expect(readOrders()).toHaveLength(0);
 
     // The next real order still takes number 1.
@@ -1294,7 +1313,7 @@ test.describe('Park and resume', () => {
     await addSize(page, catalog.products.espresso.name, 'Regular');
     expect(readOrders()).toHaveLength(1);
 
-    await soleLine(page).getByRole('button', { name: /^Remove / }).click();
+    await removeLine(page, soleLine(page));
     expect(readOrders()).toHaveLength(0);
     await expect(errorAlert(page)).toHaveCount(0);
     await expect(announcement(page)).toContainText('Empty order discarded.');
@@ -1309,15 +1328,16 @@ test.describe('Park and resume', () => {
     await signInAndOpenTakeOrder(page);
     await searchFor(page, catalog.products.latte.name);
     await addSize(page, catalog.products.latte.name, 'Regular');
-    await currentOrder(page).getByRole('button', { name: 'Park order' }).click();
+    await currentOrder(page).getByRole('button', { name: 'Park', exact: true }).click();
     await expect(announcement(page)).toContainText('Order #1 parked.');
 
     setProductAvailability(catalog.products.latte.id, false);
     try {
       await page.reload();
+      const parked = await openParkedOrders(page, 1);
       await clickOnScreen(
         page,
-        page.getByRole('button', { name: 'Resume' }),
+        parked.getByRole('button', { name: /^Resume/ }),
         'Resume parked order',
       );
 
@@ -1425,7 +1445,7 @@ test.describe('Idempotency', () => {
     await sizeButton(page, catalog.products.espresso.name, 'Regular').click();
     await page.waitForTimeout(1_000);
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Take order' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Take order', level: 1 })).toBeVisible();
 
     // The in-flight save was recorded once, as order #1, and is resumable.
     await expect.poll(() => readOrders().length).toBe(1);
@@ -1433,6 +1453,7 @@ test.describe('Idempotency', () => {
     expect(orders[0].dayOrderNumber).toBe(1);
     expect(orders[0].status).toBe('PARKED');
     expect(orders[0].lines).toHaveLength(1);
-    await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+    const parked = await openParkedOrders(page, 1);
+    await expect(parked.getByRole('button', { name: /^Resume/ })).toBeVisible();
   });
 });

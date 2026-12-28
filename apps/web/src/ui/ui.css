@@ -85,6 +85,15 @@
   background: var(--danger);
 }
 
+/* A chosen option. The line under it keeps colour from being the only cue. */
+.ui-button[aria-pressed='true'],
+.ui-button[aria-selected='true'] {
+  border-color: var(--accent);
+  color: var(--focus);
+  background: var(--success-surface);
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+
 @media (hover: hover) {
   .ui-button:hover {
     border-color: var(--muted);
@@ -159,6 +168,12 @@
   background-color: var(--surface);
   font: inherit;
   font-size: var(--ui-control-text);
+}
+
+/* Safari's own colour is too pale to read. */
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 
 textarea.ui-control {
@@ -242,6 +257,109 @@ textarea.ui-control {
 .ui-field-error {
   color: var(--danger);
   font-weight: 600;
+}
+
+/* A peso amount */
+
+.ui-money {
+  position: relative;
+  display: block;
+}
+
+.ui-money > span {
+  position: absolute;
+  inset: 0 auto 0 var(--space-3);
+  display: flex;
+  align-items: center;
+  color: var(--ink-soft);
+  font-weight: 650;
+  pointer-events: none;
+}
+
+.ui-money > .ui-control {
+  padding-left: var(--space-8);
+  font-variant-numeric: tabular-nums;
+}
+
+/* One choice from a few */
+
+.ui-choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ui-choices > legend {
+  margin-bottom: var(--space-1);
+  padding: 0;
+  color: var(--ink-soft);
+  font-size: var(--ui-label-text);
+  font-weight: 650;
+}
+
+.ui-choices > div {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.ui-choices label {
+  position: relative;
+  display: grid;
+}
+
+.ui-choices input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.ui-choices label > span {
+  min-height: var(--ui-control-height);
+  display: grid;
+  align-content: center;
+  padding: var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: var(--ui-button-text);
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.ui-choices small {
+  margin-top: var(--space-1);
+  color: var(--muted);
+  font-size: var(--ui-label-text);
+  font-weight: 500;
+}
+
+.ui-choices input:checked + span {
+  border-color: var(--accent);
+  color: var(--focus);
+  background: var(--success-surface);
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+
+.ui-choices input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.ui-choices input:disabled {
+  cursor: not-allowed;
+}
+
+.ui-choices input:disabled + span {
+  color: var(--muted);
+  background: var(--surface-subtle);
 }
 
 /* Badge */

@@ -4,11 +4,8 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
+  type RefObject,
 } from 'react';
-import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
   cents,
@@ -24,10 +21,18 @@ import {
   defaultStaffSelection,
   useSignedInStaffMemberId,
 } from '../auth/signed-in-staff';
+import { getClosingCountSheet } from '../inventory/api';
 import { ClosedDayGaps } from '../inventory/ClosedDayGaps';
-import { formatMoney } from '../reporting/format';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { ChoiceGroup } from '../ui/ChoiceGroup';
+import { Dialog } from '../ui/Dialog';
+import { Field } from '../ui/Field';
+import { shopDate } from '../reporting/format';
+import { MoneyInput } from '../ui/MoneyInput';
+import { formatDate, formatDateTime, formatMoney, formatTime } from '../ui/format';
 import {
   TradingDayApiError,
   closeBusinessDay,
@@ -37,6 +42,13 @@ import {
   listActiveTradingDayStaff,
   openBusinessDay,
 } from './api';
+import '../staff/pos-page.css';
+import './trading-day.css';
+
+const DAY_TYPES = [
+  { value: DayType.NORMAL, label: 'Normal day' },
+  { value: DayType.PEAK, label: 'Peak day' },
+] as const;
 
 interface OpenFieldErrors {
   businessDate?: string;
@@ -114,25 +126,6 @@ function parsePesosToCents(value: string): MoneyCents | null {
   return Number.isSafeInteger(total) ? cents(total) : null;
 }
 
-function fullBusinessDate(value: string): string {
-  const [year, month, day] = value.split('-').map(Number);
-  return new Intl.DateTimeFormat('en-PH', {
-    weekday: 'long',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'Asia/Manila',
-  }).format(new Date(Date.UTC(year!, month! - 1, day)));
-}
-
-function openedTime(value: string): string {
-  return new Intl.DateTimeFormat('en-PH', {
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: 'Asia/Manila',
-  }).format(new Date(value));
-}
-
 function dayTypeLabel(value: DayType): string {
   return value === DayType.PEAK ? 'Peak day' : 'Normal day';
 }
@@ -160,48 +153,7 @@ function LoadError({
       {messages.map((message) => (
         <p key={message}>{message}</p>
       ))}
-      <button
-        className="staff-inventory-button secondary"
-        type="button"
-        onClick={onRetry}
-      >
-        Try again
-      </button>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  htmlFor,
-  error,
-  optional,
-  children,
-}: {
-  label: string;
-  htmlFor: string;
-  error?: string;
-  optional?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div className="staff-inventory-field">
-      <label htmlFor={htmlFor}>
-        {label}
-        {optional ? (
-          <span className="staff-inventory-helper"> (optional)</span>
-        ) : (
-          <span className="staff-inventory-required" aria-hidden="true">
-            {' '}*
-          </span>
-        )}
-      </label>
-      {children}
-      {error && (
-        <p className="staff-inventory-field-error" id={`${htmlFor}-error`}>
-          {error}
-        </p>
-      )}
+      <Button onClick={onRetry}>Try again</Button>
     </div>
   );
 }
@@ -209,7 +161,7 @@ function Field({
 function FormMessages({ messages }: { messages: string[] }) {
   if (messages.length === 0) return null;
   return (
-    <div className="staff-inventory-message error" role="alert">
+    <div className="pos-note is-danger" role="alert">
       {messages.map((message) => (
         <p key={message}>{message}</p>
       ))}
@@ -229,19 +181,23 @@ function focusField(form: HTMLFormElement, name: string) {
 
 function OpenDaySummary({ day }: { day: CurrentOpenBusinessDay }) {
   return (
-    <section className="staff-day-open-summary" aria-labelledby="day-open-title">
-      <div className="staff-day-open-banner">
-        <span>Day open</span>
-        <div>
-          <h2 id="day-open-title">
-            {day.businessDate
-              ? fullBusinessDate(day.businessDate)
-              : 'Business date unavailable'}
-          </h2>
-          <p>Take orders and record cash against this day; close it at end of shift.</p>
-        </div>
+    <section
+      className="pos-panel staff-day-open-summary"
+      aria-labelledby="day-open-title"
+    >
+      <div className="pos-panel-head">
+        <h2 id="day-open-title">
+          {day.businessDate
+            ? formatDate(day.businessDate)
+            : 'Business date unavailable'}
+        </h2>
+        <Badge tone="success">Day open</Badge>
+        <p className="pos-help">
+          Take orders and record cash against this day; close it at end of
+          shift.
+        </p>
       </div>
-      <dl className="staff-day-summary-list">
+      <dl className="pos-facts staff-day-summary-list">
         <div>
           <dt>Day type</dt>
           <dd>{day.dayType ? dayTypeLabel(day.dayType) : '— unavailable'}</dd>
@@ -260,7 +216,7 @@ function OpenDaySummary({ day }: { day: CurrentOpenBusinessDay }) {
         </div>
         <div>
           <dt>Opened at</dt>
-          <dd>{day.openedAt ? openedTime(day.openedAt) : '— unavailable'}</dd>
+          <dd>{day.openedAt ? formatTime(day.openedAt) : '— unavailable'}</dd>
         </div>
       </dl>
     </section>
@@ -275,7 +231,9 @@ export function OpenBusinessDayPage() {
   const [loading, setLoading] = useState(true);
   const [loadVersion, setLoadVersion] = useState(0);
   const [loadMessages, setLoadMessages] = useState<string[]>([]);
-  const [businessDate, setBusinessDate] = useState('');
+  const [chosenDate, setChosenDate] = useState<string | null>(null);
+  // Read on every render, so filling in the form updates a date left from yesterday.
+  const businessDate = chosenDate ?? shopDate();
   const [dayType, setDayType] = useState<DayType | ''>('');
   const [openingFloat, setOpeningFloat] = useState('');
   const [openedBy, setOpenedBy] = useState('');
@@ -375,7 +333,7 @@ export function OpenBusinessDayPage() {
   }
 
   return (
-    <main id="staff-main" className="staff-inventory-workspace staff-inventory-screen">
+    <main id="staff-main" className="staff-inventory-workspace staff-inventory-screen pos-page">
       <StaffPageHeading
         title="Open business day"
         description="Start the day everything else anchors on: orders, cash, and counts."
@@ -392,100 +350,64 @@ export function OpenBusinessDayPage() {
         <OpenDaySummary day={day} />
       ) : (
         <form
-          className="staff-inventory-panel staff-open-day-form"
+          className="pos-panel pos-stack staff-open-day-form"
           noValidate
           onSubmit={handleSubmit}
         >
-          <div className="staff-day-form-grid">
+          <div className="pos-form-grid">
             <Field
+              id="businessDate"
               label="Business date"
-              htmlFor="businessDate"
+              required
               error={fieldErrors.businessDate}
             >
-              <input
-                id="businessDate"
-                name="businessDate"
-                type="date"
-                required
-                value={businessDate}
-                disabled={isSubmitting}
-                aria-invalid={Boolean(fieldErrors.businessDate)}
-                aria-describedby={
-                  fieldErrors.businessDate ? 'businessDate-error' : undefined
-                }
-                onChange={(event) => {
-                  setBusinessDate(event.target.value);
-                  setFieldErrors((errors) => ({
-                    ...errors,
-                    businessDate: undefined,
-                  }));
-                }}
-              />
+              {(control) => (
+                <input
+                  {...control}
+                  name="businessDate"
+                  type="date"
+                  required
+                  value={businessDate}
+                  disabled={isSubmitting}
+                  onChange={(event) => {
+                    setChosenDate(event.target.value);
+                    setFieldErrors((errors) => ({
+                      ...errors,
+                      businessDate: undefined,
+                    }));
+                  }}
+                />
+              )}
             </Field>
 
-            <fieldset className="staff-day-type-fieldset">
-              <legend>
-                Day type
-                <span className="staff-inventory-required" aria-hidden="true">
-                  {' '}*
-                </span>
-              </legend>
-              <div className="staff-day-type-options">
-                {[
-                  [DayType.NORMAL, 'Normal day'],
-                  [DayType.PEAK, 'Peak day'],
-                ].map(([value, label]) => (
-                  <label key={value}>
-                    <input
-                      type="radio"
-                      name="dayType"
-                      value={value}
-                      required
-                      checked={dayType === value}
-                      disabled={isSubmitting}
-                      aria-invalid={Boolean(fieldErrors.dayType)}
-                      aria-describedby={
-                        fieldErrors.dayType ? 'dayType-error' : undefined
-                      }
-                      onChange={() => {
-                        setDayType(value as DayType);
-                        setFieldErrors((errors) => ({
-                          ...errors,
-                          dayType: undefined,
-                        }));
-                      }}
-                    />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </div>
-              {fieldErrors.dayType && (
-                <p className="staff-inventory-field-error" id="dayType-error">
-                  {fieldErrors.dayType}
-                </p>
-              )}
-            </fieldset>
+            <ChoiceGroup
+              name="dayType"
+              legend="Day type"
+              choices={DAY_TYPES}
+              value={dayType}
+              required
+              disabled={isSubmitting}
+              error={fieldErrors.dayType}
+              onChange={(value) => {
+                setDayType(value);
+                setFieldErrors((errors) => ({ ...errors, dayType: undefined }));
+              }}
+            />
 
             <Field
+              id="openingFloat"
               label="Opening cash float"
-              htmlFor="openingFloat"
+              required
               error={fieldErrors.openingFloat}
             >
-              <div className="staff-money-input">
-                <span aria-hidden="true">₱</span>
-                <input
-                  id="openingFloat"
+              {(control) => (
+                <MoneyInput
+                  {...control}
                   name="openingFloat"
-                  type="text"
-                  inputMode="decimal"
                   required
                   placeholder="0.00"
                   value={openingFloat}
                   disabled={isSubmitting}
-                  aria-invalid={Boolean(fieldErrors.openingFloat)}
-                  aria-describedby={
-                    fieldErrors.openingFloat ? 'openingFloat-error' : undefined
-                  }
                   onChange={(event) => {
                     setOpeningFloat(event.target.value);
                     setFieldErrors((errors) => ({
@@ -494,51 +416,46 @@ export function OpenBusinessDayPage() {
                     }));
                   }}
                 />
-              </div>
+              )}
             </Field>
 
             <Field
+              id="openedBy"
               label="Opened by"
-              htmlFor="openedBy"
+              required
               error={fieldErrors.openedBy}
             >
-              <select
-                id="openedBy"
-                name="openedBy"
-                required
-                value={openedBy}
-                disabled={isSubmitting}
-                aria-invalid={Boolean(fieldErrors.openedBy)}
-                aria-describedby={
-                  fieldErrors.openedBy ? 'openedBy-error' : undefined
-                }
-                onChange={(event) => {
-                  setOpenedBy(event.target.value);
-                  setFieldErrors((errors) => ({
-                    ...errors,
-                    openedBy: undefined,
-                  }));
-                }}
-              >
-                <option value="">Choose active staff</option>
-                {staff.map((member) => (
-                  <option key={member.id} value={member.id}>
-                    {member.displayName}
-                  </option>
-                ))}
-              </select>
+              {(control) => (
+                <select
+                  {...control}
+                  name="openedBy"
+                  required
+                  value={openedBy}
+                  disabled={isSubmitting}
+                  onChange={(event) => {
+                    setOpenedBy(event.target.value);
+                    setFieldErrors((errors) => ({
+                      ...errors,
+                      openedBy: undefined,
+                    }));
+                  }}
+                >
+                  <option value="">Choose active staff</option>
+                  {staff.map((member) => (
+                    <option key={member.id} value={member.id}>
+                      {member.displayName}
+                    </option>
+                  ))}
+                </select>
+              )}
             </Field>
           </div>
 
           <FormMessages messages={formMessages} />
-          <div className="staff-inventory-actions">
-            <button
-              className="staff-inventory-button primary"
-              type="submit"
-              disabled={isSubmitting}
-            >
+          <div className="pos-actions">
+            <Button kind="primary" type="submit" busy={isSubmitting}>
               {isSubmitting ? 'Opening day…' : 'Open day'}
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -552,16 +469,42 @@ function quantityText(value: number): string {
   }).format(value);
 }
 
+type ItemSizes = Record<string, string | null>;
+
+/** The closing summary has no sizes, and cups of each size share a name. */
+function nameWithSize(id: string, name: string, sizes: ItemSizes): string {
+  return sizes[id] ? `${name} · ${sizes[id]}` : name;
+}
+
 type PackagingFigure = Pick<
   PackagingReconciliationRow,
-  'inventoryItemId' | 'itemName' | 'expectedQty' | 'actualQty' | 'varianceQty'
+  | 'inventoryItemId'
+  | 'itemName'
+  | 'basis'
+  | 'closingCount'
+  | 'expectedQty'
+  | 'actualQty'
+  | 'varianceQty'
 > & { expectedAfterCount?: boolean };
+
+function countsStorage(row: PackagingFigure): boolean {
+  return row.basis === 'COUNTER_AND_STORAGE';
+}
+
+/** Counted, but no earlier full count gives an expected number. */
+function hasNothingToCompare(row: PackagingFigure): boolean {
+  return (
+    countsStorage(row) &&
+    !row.expectedAfterCount &&
+    row.expectedQty === null &&
+    row.actualQty !== null
+  );
+}
 
 function packagingExpected(row: PackagingFigure): string {
   if (row.expectedAfterCount) return '— shown after the count';
-  return row.expectedQty === null
-    ? '— no opening count'
-    : quantityText(row.expectedQty);
+  if (row.expectedQty !== null) return quantityText(row.expectedQty);
+  return countsStorage(row) ? '— no full count yet' : '— no opening count';
 }
 
 function packagingActual(
@@ -569,12 +512,20 @@ function packagingActual(
   hasClosingCount: boolean,
 ): string {
   if (row.actualQty !== null) return quantityText(row.actualQty);
+  const count = countsStorage(row) ? row.closingCount : null;
+  if (count && count.counterQty !== null) return '— storage not counted';
+  if (count && count.storageQty !== null) return '— counter not counted';
   return hasClosingCount ? '— not in count' : '— no closing count';
 }
 
 function packagingVariance(row: PackagingFigure): string {
   if (row.varianceQty === null) {
     if (row.expectedAfterCount) return '— needs closing count';
+    if (countsStorage(row)) {
+      return hasNothingToCompare(row)
+        ? '— no full count to compare'
+        : '— needs counter and storage';
+    }
     if (row.expectedQty === null && row.actualQty === null) {
       return '— needs both counts';
     }
@@ -650,12 +601,12 @@ function CashSummary({
   ];
 
   return (
-    <section className="staff-close-section" aria-labelledby="cash-summary-title">
-      <div className="staff-section-heading">
+    <section className="pos-panel" aria-labelledby="cash-summary-title">
+      <div className="pos-panel-head">
         <h2 id="cash-summary-title">Cash summary</h2>
-        <p>Online sales are excluded from expected drawer cash.</p>
+        <p className="pos-help">Online sales are excluded from expected drawer cash.</p>
       </div>
-      <dl className="staff-cash-summary">
+      <dl className="pos-amounts staff-cash-summary">
         {rows.map((row) => (
           <div className={row.className} key={row.label}>
             <dt>
@@ -682,42 +633,47 @@ function PackagingSummary({
   hasClosingStockCount: boolean;
 }) {
   return (
-    <section className="staff-close-section" aria-labelledby="packaging-title">
-      <div className="staff-section-heading">
+    <section className="pos-panel" aria-labelledby="packaging-title">
+      <div className="pos-panel-head">
         <h2 id="packaging-title">Cup / lid balance</h2>
-        <p>Unknown counts are labelled separately from recorded zeroes.</p>
+        <p className="pos-help">Unknown counts are labelled separately from recorded zeroes.</p>
       </div>
       {rows.length === 0 ? (
-        <div className="staff-packaging-empty">
+        <div className="pos-help staff-packaging-empty">
           No cup or lid items are marked for reconciliation.
         </div>
       ) : (
-        <>
-          <div className="staff-inventory-table-wrap staff-packaging-table">
-            <table>
+        <div className="pos-table-wrap staff-packaging-table">
+            <table className="pos-table">
               <caption className="sr-only">
                 Expected and actual cup and lid balances
               </caption>
               <thead>
                 <tr>
                   <th scope="col">Item</th>
-                  <th scope="col">Expected</th>
-                  <th scope="col">Actual</th>
-                  <th scope="col">Var</th>
+                  <th className="num" scope="col">
+                    Expected
+                  </th>
+                  <th className="num" scope="col">
+                    Actual
+                  </th>
+                  <th className="num" scope="col">
+                    Var
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.inventoryItemId}>
                     <th scope="row">{row.itemName}</th>
-                    <td className={row.expectedQty === null ? 'unknown' : 'staff-number-cell'}>
+                    <td className={row.expectedQty === null ? 'num unknown' : 'num'}>
                       {packagingExpected(row)}
                     </td>
-                    <td className={row.actualQty === null ? 'unknown' : 'staff-number-cell'}>
+                    <td className={row.actualQty === null ? 'num unknown' : 'num'}>
                       {packagingActual(row, hasClosingStockCount)}
                     </td>
                     <td
-                      className={
+                      className={`num ${
                         row.varianceQty === null
                           ? 'unknown'
                           : row.varianceQty < 0
@@ -725,9 +681,9 @@ function PackagingSummary({
                             : row.varianceQty > 0
                               ? 'variance-over'
                               : 'variance-balanced'
-                      }
+                      }`}
                     >
-                      {row.varianceQty === null
+                      {row.varianceQty === null && !hasNothingToCompare(row)
                         ? '— needs count'
                         : packagingVariance(row)}
                     </td>
@@ -736,38 +692,28 @@ function PackagingSummary({
               </tbody>
             </table>
           </div>
-          <p className="staff-table-scroll-hint">
-            Swipe sideways to review every balance column.
-          </p>
-        </>
       )}
     </section>
   );
 }
 
-function closedTimestamp(value: string): string {
-  return new Intl.DateTimeFormat('en-PH', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'Asia/Manila',
-  }).format(new Date(value));
-}
-
 function LatestClosingPanel({
   closing,
+  sizes,
 }: {
   closing: DayClosing & { businessDate: string };
+  sizes: ItemSizes;
 }) {
   return (
-    <section className="staff-inventory-panel" aria-labelledby="last-closing-title">
-      <div className="staff-section-heading">
+    <section className="pos-stack" aria-labelledby="last-closing-title">
+      <div className="pos-panel-head">
         <h2 id="last-closing-title">Last closed day</h2>
-        <p>This is the stored closing record and cannot be changed.</p>
+        <p className="pos-help">This is the stored closing record and cannot be changed.</p>
       </div>
-      <dl className="staff-day-summary-list">
+      <dl className="pos-facts staff-day-summary-list">
         <div>
           <dt>Business date</dt>
-          <dd>{fullBusinessDate(closing.businessDate)}</dd>
+          <dd>{formatDate(closing.businessDate)}</dd>
         </div>
         <div>
           <dt>Closed by</dt>
@@ -775,14 +721,23 @@ function LatestClosingPanel({
         </div>
         <div>
           <dt>Closed at</dt>
-          <dd>{closedTimestamp(closing.closedAt)}</dd>
+          <dd>{formatDateTime(closing.closedAt)}</dd>
         </div>
       </dl>
       <div className="staff-close-layout">
-        <ClosedDayGaps lines={closing.lines} />
+        <ClosedDayGaps
+          lines={closing.lines.map((line) => ({
+            ...line,
+            itemNameSnapshot: nameWithSize(
+              line.inventoryItemId,
+              line.itemNameSnapshot,
+              sizes,
+            ),
+          }))}
+        />
         <CashSummary summary={closing} openingLabel="Opening float" />
       </div>
-      <dl className="staff-day-summary-list">
+      <dl className="pos-facts staff-day-summary-list">
         <div>
           <dt>Actual cash counted</dt>
           <dd>{formatMoney(closing.actualCashCents)}</dd>
@@ -823,18 +778,13 @@ function discrepancyClass(value: MoneyCents | null): string {
   return 'balanced';
 }
 
-function focusableDialogButtons(container: HTMLElement): HTMLButtonElement[] {
-  return [
-    ...container.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
-  ];
-}
-
 function CloseDiscrepancyDialog({
   cashDiscrepancy,
   actualCash,
   packaging,
   hasClosingStockCount,
   busy,
+  returnFocusRef,
   onDismiss,
   onConfirm,
 }: {
@@ -843,74 +793,28 @@ function CloseDiscrepancyDialog({
   packaging: PackagingFigure[];
   hasClosingStockCount: boolean;
   busy: boolean;
+  returnFocusRef: RefObject<HTMLButtonElement | null>;
   onDismiss: () => void;
   onConfirm: () => void;
 }) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const goBackRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    queueMicrotask(() => goBackRef.current?.focus());
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (busy) dialogRef.current?.focus();
-  }, [busy]);
-
-  const dismiss = () => {
-    if (!busy) onDismiss();
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      dismiss();
-      return;
-    }
-    if (event.key !== 'Tab' || !dialogRef.current) return;
-    const buttons = focusableDialogButtons(dialogRef.current);
-    if (buttons.length === 0) {
-      event.preventDefault();
-      dialogRef.current.focus();
-      return;
-    }
-    const first = buttons[0]!;
-    const last = buttons.at(-1)!;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
-
-  const handleBackdrop = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.target === event.currentTarget) dismiss();
-  };
-
-  return createPortal(
-    <div className="logout-dialog-backdrop" onMouseDown={handleBackdrop}>
-      <div
-        ref={dialogRef}
-        className="logout-dialog close-confirm-dialog"
-        role="dialog"
-        tabIndex={-1}
-        aria-modal="true"
-        aria-labelledby="close-confirm-title"
-        aria-describedby="close-confirm-description"
-        onKeyDown={handleKeyDown}
-      >
-        <h2 id="close-confirm-title">Close the day with these discrepancies?</h2>
-        <p id="close-confirm-description">
-          These discrepancies will be recorded with the close and visible to
-          administrators in the daily reconciliation and cup / lid reports.
-        </p>
+  return (
+    <Dialog
+      title="Close the day with these discrepancies?"
+      description="These discrepancies will be recorded with the close and visible to administrators in the daily reconciliation and cup / lid reports."
+      busy={busy}
+      returnFocusRef={returnFocusRef}
+      onClose={onDismiss}
+      actions={
+        <>
+          <Button busy={busy} onClick={onDismiss}>
+            Go back
+          </Button>
+          <Button kind="primary" busy={busy} onClick={onConfirm}>
+            {busy ? 'Closing day…' : 'Close day anyway'}
+          </Button>
+        </>
+      }
+    >
         <ul className="close-confirm-list">
           {cashDiscrepancy !== null && cashDiscrepancy !== 0 && (
             <li>
@@ -959,35 +863,7 @@ function CloseDiscrepancyDialog({
             </li>
           ))}
         </ul>
-        <div className="logout-dialog-actions">
-          <button
-            ref={goBackRef}
-            type="button"
-            disabled={busy}
-            onClick={dismiss}
-          >
-            Go back
-          </button>
-          <button
-            className="is-primary"
-            type="button"
-            disabled={busy}
-            aria-busy={busy}
-            onClick={onConfirm}
-          >
-            {busy ? (
-              <span className="button-loading">
-                <span className="spinner" aria-hidden="true" />
-                Closing day…
-              </span>
-            ) : (
-              'Close day anyway'
-            )}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+    </Dialog>
   );
 }
 
@@ -1002,6 +878,7 @@ export function CloseBusinessDayPage() {
   const [actualCash, setActualCash] = useState('');
   const [varianceReason, setVarianceReason] = useState('');
   const [closedBy, setClosedBy] = useState('');
+  const [sizes, setSizes] = useState<ItemSizes>({});
   const [fieldErrors, setFieldErrors] = useState<CloseFieldErrors>({});
   const [formMessages, setFormMessages] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -1029,12 +906,20 @@ export function CloseBusinessDayPage() {
     if (summary?.expectedCashCents === undefined) return null;
     return cents(actualCashCents - summary.expectedCashCents);
   }, [actualCashCents, summary?.expectedCashCents]);
+  const packaging = useMemo(
+    () =>
+      summary?.packaging.map((row) => ({
+        ...row,
+        itemName: nameWithSize(row.inventoryItemId, row.itemName, sizes),
+      })) ?? [],
+    [summary?.packaging, sizes],
+  );
   const packagingDiscrepancies = useMemo(
     () =>
-      summary?.packaging.filter(
+      packaging.filter(
         (row) => row.varianceQty === null || row.varianceQty !== 0,
-      ) ?? [],
-    [summary?.packaging],
+      ),
+    [packaging],
   );
 
   useEffect(() => {
@@ -1054,6 +939,17 @@ export function CloseBusinessDayPage() {
           setClosedBy(
             defaultStaffSelection(activeStaff, signedInStaffMemberId),
           );
+        }
+        if (closingSummary.isOpen) {
+          // Closing the day must not wait for sizes, or fail without them.
+          void getClosingCountSheet()
+            .then(({ items }) => {
+              if (cancelled) return;
+              setSizes(
+                Object.fromEntries(items.map(({ id, size }) => [id, size])),
+              );
+            })
+            .catch(() => undefined);
         }
       } catch (error) {
         if (!cancelled) {
@@ -1103,7 +999,6 @@ export function CloseBusinessDayPage() {
   function dismissConfirmation() {
     if (isSubmitting) return;
     setConfirmOpen(false);
-    queueMicrotask(() => closeButtonRef.current?.focus());
   }
 
   async function performClose(validActualCashCents: MoneyCents) {
@@ -1170,7 +1065,7 @@ export function CloseBusinessDayPage() {
   }
 
   return (
-    <main id="staff-main" className="staff-inventory-workspace staff-inventory-screen">
+    <main id="staff-main" className="staff-inventory-workspace staff-inventory-screen pos-page">
       <StaffPageHeading
         title="Close business day"
         description="Review both reconciliations, count the drawer, then close."
@@ -1184,7 +1079,7 @@ export function CloseBusinessDayPage() {
           onRetry={() => setLoadVersion((version) => version + 1)}
         />
       ) : !summary?.isOpen ? (
-        <>
+        <div className="pos-stack">
           {didClose && (
             <strong
               ref={closeSuccessRef}
@@ -1202,18 +1097,18 @@ export function CloseBusinessDayPage() {
               onRetry={() => setLatestVersion((version) => version + 1)}
             />
           ) : latestClosing ? (
-            <LatestClosingPanel closing={latestClosing} />
+            <LatestClosingPanel closing={latestClosing} sizes={sizes} />
           ) : (
             <div className="staff-inventory-blocking" role="status">
               <p>No business day is open to close.</p>
             </div>
           )}
-        </>
+        </div>
       ) : (
-        <>
+        <div className="pos-stack">
           {!summary.hasClosingStockCount && (
-            <aside className="staff-closing-advisory" aria-label="Closing count advisory">
-              <strong>No closing count submitted yet.</strong>
+            <aside className="pos-note is-warning staff-closing-advisory" aria-label="Closing count advisory">
+              <strong>No closing count submitted yet.</strong>{' '}
               <span>
                 Cup and lid variances cannot be finalized.{' '}
                 <Link to="/pos/closing">Do the closing count.</Link>
@@ -1223,42 +1118,36 @@ export function CloseBusinessDayPage() {
 
           <div className="staff-close-layout">
             <PackagingSummary
-              rows={summary.packaging}
+              rows={packaging}
               hasClosingStockCount={summary.hasClosingStockCount}
             />
             <CashSummary summary={summary} />
           </div>
 
           <form
-            className="staff-inventory-panel staff-close-day-form"
+            className="pos-panel pos-stack staff-close-day-form"
             noValidate
             onSubmit={handleSubmit}
           >
-            <div className="staff-section-heading">
+            <div className="pos-panel-head">
               <h2>Count and close</h2>
-              <p>Count the physical cash in the drawer before closing the day.</p>
+              <p className="pos-help">Count the physical cash in the drawer before closing the day.</p>
             </div>
-            <div className="staff-close-form-grid">
+            <div className="pos-form-grid">
               <Field
+                id="actualCash"
                 label="Actual cash counted"
-                htmlFor="actualCash"
+                required
                 error={fieldErrors.actualCash}
               >
-                <div className="staff-money-input">
-                  <span aria-hidden="true">₱</span>
-                  <input
-                    id="actualCash"
+                {(control) => (
+                  <MoneyInput
+                    {...control}
                     name="actualCash"
-                    type="text"
-                    inputMode="decimal"
                     required
                     placeholder="0.00"
                     value={actualCash}
                     disabled={isSubmitting}
-                    aria-invalid={Boolean(fieldErrors.actualCash)}
-                    aria-describedby={
-                      fieldErrors.actualCash ? 'actualCash-error' : undefined
-                    }
                     onChange={(event) => {
                       setActualCash(event.target.value);
                       resetAttemptId();
@@ -1268,84 +1157,87 @@ export function CloseBusinessDayPage() {
                       }));
                     }}
                   />
-                </div>
+                )}
               </Field>
 
               <div className="staff-discrepancy" aria-live="polite">
                 <span>Discrepancy</span>
-                <strong
-                  className={discrepancyClass(discrepancyCents)}
-                >
+                <strong className={discrepancyClass(discrepancyCents)}>
                   {discrepancyText(discrepancyCents, actualCash)}
                 </strong>
                 <small>Physical cash counted minus expected cash.</small>
               </div>
 
               <Field
-                label="Discrepancy reason"
-                htmlFor="varianceReason"
-                optional
+                id="varianceReason"
+                label={
+                  <>
+                    Discrepancy reason{' '}
+                    <span className="pos-optional">(optional)</span>
+                  </>
+                }
               >
-                <textarea
-                  id="varianceReason"
-                  name="varianceReason"
-                  rows={3}
-                  placeholder="e.g. short by change given, over from tips"
-                  value={varianceReason}
-                  disabled={isSubmitting}
-                  onChange={(event) => {
-                    setVarianceReason(event.target.value);
-                    resetAttemptId();
-                  }}
-                />
+                {(control) => (
+                  <textarea
+                    {...control}
+                    name="varianceReason"
+                    rows={2}
+                    placeholder="e.g. short by change given, over from tips"
+                    value={varianceReason}
+                    disabled={isSubmitting}
+                    onChange={(event) => {
+                      setVarianceReason(event.target.value);
+                      resetAttemptId();
+                    }}
+                  />
+                )}
               </Field>
 
               <Field
+                id="closedBy"
                 label="Closed by"
-                htmlFor="closedBy"
+                required
                 error={fieldErrors.closedBy}
               >
-                <select
-                  id="closedBy"
-                  name="closedBy"
-                  required
-                  value={closedBy}
-                  disabled={isSubmitting}
-                  aria-invalid={Boolean(fieldErrors.closedBy)}
-                  aria-describedby={
-                    fieldErrors.closedBy ? 'closedBy-error' : undefined
-                  }
-                  onChange={(event) => {
-                    setClosedBy(event.target.value);
-                    resetAttemptId();
-                    setFieldErrors((errors) => ({
-                      ...errors,
-                      closedBy: undefined,
-                    }));
-                  }}
-                >
-                  <option value="">Choose active staff</option>
-                  {staff.map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {member.displayName}
-                    </option>
-                  ))}
-                </select>
+                {(control) => (
+                  <select
+                    {...control}
+                    name="closedBy"
+                    required
+                    value={closedBy}
+                    disabled={isSubmitting}
+                    onChange={(event) => {
+                      setClosedBy(event.target.value);
+                      resetAttemptId();
+                      setFieldErrors((errors) => ({
+                        ...errors,
+                        closedBy: undefined,
+                      }));
+                    }}
+                  >
+                    <option value="">Choose active staff</option>
+                    {staff.map((member) => (
+                      <option key={member.id} value={member.id}>
+                        {member.displayName}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </Field>
             </div>
 
             <FormMessages messages={formMessages} />
-            <div className="staff-inventory-actions">
-              <button
+            <div className="pos-actions">
+              <Button
                 ref={closeButtonRef}
-                className="staff-inventory-button primary"
+                kind="primary"
                 type="submit"
-                disabled={isSubmitting}
+                busy={isSubmitting}
                 aria-haspopup="dialog"
                 aria-expanded={confirmOpen}
               >
                 {isSubmitting ? 'Closing day…' : 'Close day'}
-              </button>
+              </Button>
             </div>
           </form>
           {confirmOpen && (
@@ -1355,6 +1247,7 @@ export function CloseBusinessDayPage() {
               packaging={packagingDiscrepancies}
               hasClosingStockCount={summary.hasClosingStockCount}
               busy={isSubmitting}
+              returnFocusRef={closeButtonRef}
               onDismiss={dismissConfirmation}
               onConfirm={() => {
                 if (actualCashCents !== null) {
@@ -1363,7 +1256,7 @@ export function CloseBusinessDayPage() {
               }}
             />
           )}
-        </>
+        </div>
       )}
     </main>
   );

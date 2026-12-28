@@ -949,6 +949,20 @@ test.describe('Order History list (story #93)', () => {
     await expect(facts).toHaveText(['Tip₱0.00', 'Change owed₱0.00']);
   });
 
+  test('OrderDetails_OnAPhone_PutTheFactsUnderEachOther', async ({ page }) => {
+    await setPageSize(page, 50);
+    const link = orderRow(page, DAY_A, 1).locator('a.order-number-link');
+    await expect(link).toHaveCSS('min-height', '44px');
+    await link.click();
+    await page.setViewportSize({ width: 375, height: 812 });
+    const facts = page.locator('.order-detail-meta > div');
+    await expect(facts.first()).toHaveCSS('border-right-width', '0px');
+    const lefts = await facts.evaluateAll((elements) =>
+      elements.map((element) => element.getBoundingClientRect().left),
+    );
+    expect(new Set(lefts).size).toBe(1);
+  });
+
   test('AC: status renders Completed / Parked / Void, and a void keeps the ORIGINAL positive figures', async ({
     page,
   }) => {
@@ -1890,7 +1904,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
 // ===========================================================================
 
 function staffLedgerCount(page: Page): Locator {
-  return page.locator('.staff-order-result-count');
+  return page.locator('.staff-order-ledger-region').getByRole('status');
 }
 
 function isStaffLedgerResponse(url: string): boolean {
@@ -1949,7 +1963,7 @@ test.describe('Staff order history gains no Service filter (story #465)', () => 
     await expect
       .poll(() =>
         filters
-          .locator('.staff-order-filter-grid label > span')
+          .locator('.staff-order-filter-row label')
           .evaluateAll((spans) =>
             spans.map((span) => (span.textContent ?? '').trim()),
           ),

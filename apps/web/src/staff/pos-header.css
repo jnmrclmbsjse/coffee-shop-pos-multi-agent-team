@@ -1,0 +1,365 @@
+/* The POS header row and its menu, on every POS screen. */
+
+.staff-workspace-header {
+  position: sticky;
+  z-index: 10;
+  top: 0;
+  height: 64px;
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.staff-workspace-header-inner {
+  width: min(100%, 1504px);
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 auto;
+  padding: 0 var(--space-5);
+}
+
+.staff-workspace-header .ui-button {
+  flex: none;
+}
+
+.staff-workspace-brand {
+  min-width: 0;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.staff-workspace-title {
+  min-width: 0;
+}
+
+.staff-workspace-title h1 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 20px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cashier-shell-control {
+  min-width: 0;
+  display: flex;
+  flex: 0 1 auto;
+  gap: var(--space-2);
+}
+
+.staff-workspace-header .cashier-indicator {
+  min-width: 96px;
+  flex: 0 1 auto;
+}
+
+.cashier-indicator > span {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.staff-workspace-header .cashier-refresh {
+  border-style: dashed;
+}
+
+.staff-workspace-day-context {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: 14px;
+  line-height: 1.25;
+  text-align: right;
+}
+
+.staff-workspace-day-context strong,
+.staff-workspace-day-context span {
+  display: block;
+}
+
+.staff-workspace-day-context span {
+  color: var(--muted);
+}
+
+/* The title is in the header row, so the page starts with its help text. */
+.staff-inventory-page-heading p {
+  margin-top: 0;
+}
+
+.staff-inventory-shell .staff-inventory-page-heading {
+  align-items: center;
+  margin-bottom: var(--space-4);
+}
+
+/* Menu */
+
+.pos-menu:focus {
+  outline: none;
+}
+
+.pos-menu-retry {
+  justify-self: start;
+}
+
+.pos-menu {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+
+.pos-menu h3 {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.pos-menu ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.staff-nav-item {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--fg);
+  background: var(--surface);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .staff-nav-item[href]:hover {
+    background: var(--surface-subtle);
+  }
+}
+
+.staff-nav-item:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.staff-nav-item.is-unavailable {
+  border-style: dashed;
+  color: var(--muted);
+  background: var(--surface-subtle);
+}
+
+/* The bar and the weight mark the current screen without colour. */
+.staff-nav-item[aria-current='page'] {
+  color: var(--focus);
+  background: var(--success-surface);
+  box-shadow: inset 4px 0 0 var(--focus);
+  font-weight: 750;
+}
+
+.staff-nav-lock {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.pos-menu-user {
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.ui-dialog-actions:has(.pos-menu-user) {
+  align-items: center;
+}
+
+@media (max-width: 900px) {
+  .staff-workspace-header-inner {
+    gap: var(--space-2);
+  }
+
+  /* A connection error or a message about the cashier takes a second row. */
+  .staff-workspace-header:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty)) {
+    height: auto;
+  }
+
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty)) {
+    height: auto;
+    flex-wrap: wrap;
+    padding-top: var(--space-2);
+    padding-bottom: var(--space-2);
+  }
+
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable) > .staff-workspace-day-context {
+    flex: 1 0 100%;
+    order: 1;
+    justify-content: space-between;
+    text-align: left;
+  }
+
+  /* Only the message goes below. The cashier button stays beside the title. */
+  .cashier-shell-control:has(.cashier-notice:not(:empty)) {
+    display: contents;
+  }
+
+  .cashier-shell-control .cashier-notice:not(:empty) {
+    flex: 1 0 100%;
+    order: 1;
+  }
+}
+
+/* A phone puts the day under the title, and connection errors in rows below. */
+@media (max-width: 760px) {
+  .staff-workspace-header {
+    height: auto;
+  }
+
+  .staff-workspace-header-inner {
+    height: 63px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto;
+    align-content: center;
+    gap: 0 var(--space-2);
+    padding: 0 var(--space-4);
+  }
+
+  .staff-workspace-brand {
+    display: contents;
+  }
+
+  .staff-workspace-brand .ucm-logo,
+  .cashier-shell-control,
+  .pos-menu-button {
+    grid-row: 1 / 3;
+  }
+
+  .staff-workspace-title {
+    grid-column: 2;
+    align-self: end;
+  }
+
+  .staff-workspace-title h1 {
+    font-size: 16px;
+  }
+
+  .cashier-shell-control {
+    max-width: 28vw;
+    grid-column: 3;
+  }
+
+  .staff-workspace-header .cashier-indicator {
+    min-width: 0;
+    padding: 0 var(--space-3);
+  }
+
+  .staff-workspace-header .cashier-indicator > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.2;
+    text-align: left;
+    white-space: normal;
+  }
+
+  /* Still read out, but the name needs the room. */
+  .cashier-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .pos-menu-button {
+    grid-column: 4;
+  }
+
+  .staff-workspace-day-context {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+    text-align: left;
+  }
+
+  .staff-workspace-day-context > div {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .staff-workspace-day-context strong,
+  .staff-workspace-day-context span {
+    display: inline;
+  }
+
+  .staff-workspace-day-context strong::after {
+    content: ' ';
+  }
+
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty)) {
+    height: auto;
+    padding-top: var(--space-2);
+    padding-bottom: var(--space-2);
+    row-gap: var(--space-2);
+  }
+
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty)) > * {
+    grid-row: auto;
+  }
+
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty))
+    .staff-workspace-brand
+    > * {
+    grid-row: 1;
+    align-self: center;
+  }
+
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty))
+    .pos-menu-button {
+    grid-row: 1;
+  }
+
+  .staff-workspace-header-inner:has(.cashier-refresh, .is-unavailable, .cashier-notice:not(:empty))
+    > :is(.cashier-shell-control, .staff-workspace-day-context) {
+    width: auto;
+    max-width: none;
+    grid-column: 1 / -1;
+  }
+
+  .cashier-shell-control:has(.cashier-notice:not(:empty)) {
+    display: flex;
+  }
+
+  .cashier-shell-control .cashier-notice:not(:empty) {
+    flex: 0 1 auto;
+    order: 0;
+  }
+
+  .staff-workspace-day-context.is-unavailable > div {
+    flex: 1;
+    white-space: normal;
+  }
+
+  .pos-menu {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

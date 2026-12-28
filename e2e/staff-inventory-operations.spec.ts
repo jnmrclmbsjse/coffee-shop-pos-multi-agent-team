@@ -19,6 +19,7 @@ import {
   expectPictures,
   switchToPictures,
 } from './fixtures/level-view';
+import { choosePosScreen, headerDay } from './fixtures/pos-menu';
 
 /**
  * End-to-end coverage for story #108 — "Record opening and closing stock counts,
@@ -153,13 +154,6 @@ const ITEM_SPECS: Record<string, SeedItemSpec> = {
 let items: Record<string, SeededItem>;
 let staff: Record<string, SeededStaff>;
 let businessDate: string;
-
-/** The business date exactly as the screens render it (StaffInventoryPages.tsx). */
-function businessDateLabel(isoDate: string): string {
-  return new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium' }).format(
-    new Date(`${isoDate}T00:00:00`),
-  );
-}
 
 test.describe.configure({ mode: 'serial' });
 
@@ -341,16 +335,13 @@ test.describe('navigation and business-day context (#108)', () => {
   }) => {
     await signInAsStaff(page);
 
-    const nav = page.getByRole('navigation', { name: 'Staff workspace' });
-    await expect(nav).toBeVisible();
-
     for (const [linkName, expectedPath, heading] of [
       ['Opening', '/pos/opening', 'Opening count'],
       ['Closing', '/pos/closing', 'Closing count'],
       ['Restock', '/pos/restock', 'Restock'],
       ['Deliveries & Wastage', '/pos/movements', 'Deliveries & wastage'],
     ] as const) {
-      await nav.getByRole('link', { name: linkName }).click();
+      await choosePosScreen(page, linkName);
       await expect(page).toHaveURL(new RegExp(`${expectedPath}$`));
       await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
     }
@@ -360,12 +351,11 @@ test.describe('navigation and business-day context (#108)', () => {
     page,
   }) => {
     await signInAsStaff(page);
-    const expectedDate = businessDateLabel(businessDate);
 
     for (const path of ['/pos/opening', '/pos/closing', '/pos/movements']) {
       await gotoScreen(page, path);
       const context = page.locator('[aria-label="Business day context"]');
-      await expect(context).toContainText(expectedDate);
+      await expect(context).toContainText(headerDay(businessDate));
       await expect(context).toContainText('Normal day');
     }
 
@@ -374,7 +364,7 @@ test.describe('navigation and business-day context (#108)', () => {
     await submitSeededClosingCount(page);
     await gotoScreen(page, '/pos/restock');
     const restockDayContext = page.locator('[aria-label="Business day context"]');
-    await expect(restockDayContext).toContainText(expectedDate);
+    await expect(restockDayContext).toContainText(headerDay(businessDate));
     await expect(restockDayContext).toContainText('Normal day');
     await expect(page.locator('.restock-source')).toContainText(
       /^From the closing count of \d+ \w+ \d{4}, /,

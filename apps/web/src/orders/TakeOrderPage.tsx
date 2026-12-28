@@ -3,12 +3,10 @@ import {
   useEffect,
   useRef,
   useState,
-  type FormEvent,
+  type ReactNode,
 } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  LineDiscountKind,
-  LinePreference,
   OrderStatus,
   ServiceType,
   type CatalogCategorySummary,
@@ -16,7 +14,6 @@ import {
   type LineItem,
   type Order,
   type Product,
-  type UpdateOrderLineInput,
 } from '@coffee-shop/shared';
 import { getDeviceId } from '../auth/device';
 import {
@@ -24,7 +21,7 @@ import {
   listProducts,
   updateProductAvailability,
 } from '../catalog/api';
-import { formatPeso } from '../catalog/money';
+import { StaffPageTitle } from '../staff/StaffPageTitle';
 import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
 import {
   addOrderLine,
@@ -46,24 +43,29 @@ import {
   CompletedOrderDialog,
   VoidOrderDialog,
 } from './OrderSettlementDialogs';
-import { linePreferenceLabel } from '../reporting/orderHistoryFormat';
+import { EditItemDialog } from './EditItemDialog';
+import { useMaybePaidOrders } from './MaybePaidOrders';
+import { OrderPanel } from './OrderPanel';
+import { ParkedOrdersDialog } from './ParkedOrdersDialog';
+import { ProductList } from './ProductList';
+import { Button, buttonClass } from '../ui/Button';
+import { formatTime } from '../ui/format';
+import './take-order.css';
 
-type EditorKind = 'preferences' | 'discount' | 'upsize';
-type SettlementDialog = 'charge' | 'completed' | 'void' | null;
-
-interface EditorState {
-  kind: EditorKind;
-  lineId: string;
-}
-
-const DISCOUNT_LABELS: Record<LineDiscountKind, string> = {
-  [LineDiscountKind.NONE]: 'None',
-  [LineDiscountKind.PWD]: 'PWD',
-  [LineDiscountKind.SENIOR]: 'Senior',
-};
+type OrderWindow = 'charge' | 'completed' | 'void' | 'parked' | null;
 
 function newClientGeneratedId(): string {
   return globalThis.crypto.randomUUID();
+}
+
+/** The order in the panel. A queued change keeps the one it was tapped on. */
+interface Draft {
+  clientId: string;
+  order: Order | null;
+}
+
+function newDraft(): Draft {
+  return { clientId: newClientGeneratedId(), order: null };
 }
 
 function orderErrorMessage(error: unknown): string {
@@ -72,238 +74,62 @@ function orderErrorMessage(error: unknown): string {
     : 'The order change could not be saved. Try again.';
 }
 
+/** The payment can be stored even when its reply never came. */
+function gotNoReply(error: unknown): boolean {
+  return (
+    !(error instanceof OrderCaptureApiError) ||
+    [502, 503, 504].includes(error.status)
+  );
+}
+
+const PAYMENT_NO_REPLY_MESSAGE =
+  'No reply from the shop system. The payment may already be saved. Tap Complete again to check. It will not charge twice.';
+const STILL_NO_ANSWER_MESSAGE = 'Still no answer. Try again later.';
+const DAY_CLOSED_MESSAGE =
+  'The business day has been closed. Open a business day before the next order.';
+/** Never for an order that may be paid: entering it again would charge twice. */
+const DAY_CLOSED_WITH_ORDER_MESSAGE =
+  'The business day has been closed, so this order cannot be changed or paid. Open a business day, then enter it again.';
+
+function discardedMessage(order: Order): string {
+  return `Order #${order.dayOrderNumber} was discarded and can no longer be opened.`;
+}
+
+function isDiscarded(error: unknown): boolean {
+  return error instanceof OrderCaptureApiError && error.status === 404;
+}
+
 /** Worded to stay true for an order that was paid and then voided. */
 function alreadyPaidMessage(order: Order): string {
-  return `Order #${order.dayOrderNumber} was already charged. Do not collect payment for it again. Check Order history.`;
+  return `Order #${order.dayOrderNumber} was already charged. Do not collect payment for it again. Check Order History.`;
 }
 
-function deduction(cents: number): string {
-  return cents === 0 ? formatPeso(0) : `−${formatPeso(cents)}`;
-}
-
-function itemCount(order: Order): number {
-  return order.lines.reduce((total, line) => total + line.quantity, 0);
-}
-
-function lineName(line: LineItem): string {
-  return `${line.productNameSnapshot}, ${line.variantNameSnapshot}`;
-}
-
-function LineEditor({
-  kind,
-  line,
-  isSaving,
-  onClose,
-  onSave,
+function TakeOrderState({
+  heading,
+  isWarning = false,
+  warnings,
+  children,
+  ...rest
 }: {
-  kind: EditorKind;
-  line: LineItem;
-  isSaving: boolean;
-  onClose: () => void;
-  onSave: (input: UpdateOrderLineInput) => Promise<void>;
+  heading: string;
+  isWarning?: boolean;
+  /** Payment warnings, which the cashier must see on every page state. */
+  warnings: ReactNode;
+  children: ReactNode;
+  'aria-live'?: 'polite';
 }) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const [preferences, setPreferences] = useState<LinePreference[]>(
-    line.preferences,
-  );
-  const [note, setNote] = useState(line.preferenceNote ?? '');
-  const [discountKind, setDiscountKind] = useState(line.discountKind);
-  const [freeUpsizeCount, setFreeUpsizeCount] = useState(
-    line.freeUpsizeCount,
-  );
-  const trimmedNoteLength = note.trim().length;
-  const title =
-    kind === 'preferences'
-      ? `Preferences for ${lineName(line)}`
-      : kind === 'discount'
-        ? `Discount for ${lineName(line)}`
-        : `Free upsize for ${lineName(line)}`;
-
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    dialogRef.current?.querySelector<HTMLElement>('button, input, textarea')?.focus();
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !isSaving) onClose();
-    };
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [isSaving, onClose]);
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (kind === 'preferences') {
-      if (trimmedNoteLength > 255) return;
-      void onSave({
-        preferences,
-        preferenceNote: note.trim() || null,
-      });
-    } else if (kind === 'discount') {
-      void onSave({ discountKind });
-    } else {
-      void onSave({ freeUpsizeCount });
-    }
-  };
-
-  const togglePreference = (preference: LinePreference) => {
-    setPreferences((current) =>
-      current.includes(preference)
-        ? current.filter((value) => value !== preference)
-        : [...current, preference],
-    );
-  };
-
   return (
-    <div className="order-dialog-backdrop" role="presentation">
-      <div
-        ref={dialogRef}
-        className="order-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="order-editor-title"
-      >
-        <form onSubmit={submit}>
-          <header className="order-dialog-header">
-            <div>
-              <span>
-                {kind === 'upsize' ? 'Promotion' : 'Line customization'}
-              </span>
-              <h2 id="order-editor-title">{title}</h2>
-            </div>
-            <button type="button" onClick={onClose} disabled={isSaving}>
-              Close
-            </button>
-          </header>
-
-          {kind === 'preferences' && (
-            <div className="order-dialog-body">
-              <fieldset className="order-choice-fieldset">
-                <legend>Choose any that apply</legend>
-                <div className="order-check-grid">
-                  {Object.values(LinePreference).map((preference) => (
-                    <label key={preference}>
-                      <input
-                        type="checkbox"
-                        checked={preferences.includes(preference)}
-                        onChange={() => togglePreference(preference)}
-                      />
-                      <span>{linePreferenceLabel(preference)}</span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-              {preferences.includes(LinePreference.SWEETER) &&
-                preferences.includes(LinePreference.LESS_SWEET) && (
-                  <p className="order-editor-note">
-                    Sweeter and Less sweet are both selected. This combination
-                    will be saved as requested.
-                  </p>
-                )}
-              <label className="order-field" htmlFor="preference-note">
-                <span>Preparation note (optional)</span>
-                <textarea
-                  id="preference-note"
-                  value={note}
-                  rows={4}
-                  aria-invalid={trimmedNoteLength > 255}
-                  aria-describedby="preference-note-count preference-note-error"
-                  onChange={(event) => setNote(event.target.value)}
-                />
-              </label>
-              <p
-                id="preference-note-count"
-                className="order-character-count"
-                aria-live="polite"
-              >
-                {trimmedNoteLength} / 255 characters
-              </p>
-              {trimmedNoteLength > 255 && (
-                <p id="preference-note-error" className="order-field-error" role="alert">
-                  Shorten the note to 255 characters or fewer.
-                </p>
-              )}
-            </div>
-          )}
-
-          {kind === 'discount' && (
-            <div className="order-dialog-body">
-              <fieldset className="order-choice-fieldset">
-                <legend>Apply to this line only</legend>
-                <div className="order-radio-stack">
-                  {Object.values(LineDiscountKind).map((discount) => (
-                    <label key={discount}>
-                      <input
-                        type="radio"
-                        name="line-discount"
-                        value={discount}
-                        checked={discountKind === discount}
-                        onChange={() => setDiscountKind(discount)}
-                      />
-                      <span>{DISCOUNT_LABELS[discount]}</span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-              <p className="order-editor-note">
-                PWD and Senior are recorded without customer ID details. The
-                server returns the discount amount for this line.
-              </p>
-            </div>
-          )}
-
-          {kind === 'upsize' && (
-            <div className="order-dialog-body">
-              <p className="order-editor-note is-promotion">
-                This promotion belongs to this eligible line and is shown
-                separately from PWD or Senior discount.
-              </p>
-              <div className="order-upsize-stepper" role="group" aria-label="Free upsize count">
-                <button
-                  type="button"
-                  aria-label="Decrease free upsize count"
-                  disabled={freeUpsizeCount === 0}
-                  onClick={() => setFreeUpsizeCount((count) => count - 1)}
-                >
-                  −
-                </button>
-                <output aria-live="polite">
-                  <strong>{freeUpsizeCount}</strong>
-                  <span>of {line.quantity} drinks</span>
-                </output>
-                <button
-                  type="button"
-                  aria-label="Increase free upsize count"
-                  disabled={freeUpsizeCount === line.quantity}
-                  onClick={() => setFreeUpsizeCount((count) => count + 1)}
-                >
-                  +
-                </button>
-              </div>
-              <p className="order-editor-note">
-                Choose from zero through this line’s quantity. The saved value
-                is returned by the server with updated totals.
-              </p>
-            </div>
-          )}
-
-          <footer className="order-dialog-actions">
-            <button type="button" onClick={onClose} disabled={isSaving}>
-              Cancel
-            </button>
-            <button
-              className="is-primary"
-              type="submit"
-              disabled={isSaving || (kind === 'preferences' && trimmedNoteLength > 255)}
-            >
-              {isSaving ? 'Saving…' : 'Save line'}
-            </button>
-          </footer>
-        </form>
+    <main id="staff-main" className="take-order-state" {...rest}>
+      <StaffPageTitle>Take order</StaffPageTitle>
+      {warnings}
+      <div>
+        {isWarning && (
+          <span className="take-order-state-icon" aria-hidden="true">!</span>
+        )}
+        <h2>{heading}</h2>
+        {children}
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -314,23 +140,29 @@ export function TakeOrderPage() {
     retryBusinessDay,
   } = useStaffWorkspaceBusinessDay();
   const deviceIdRef = useRef<string | null>(null);
+  const orderHeadingRef = useRef<HTMLHeadingElement>(null);
   const completionInFlightRef = useRef(false);
   const completionIdRef = useRef<string | null>(null);
+  const paymentIsUnknownRef = useRef(false);
   const voidClientGeneratedIdRef = useRef<string | null>(null);
-  const [clientGeneratedId, setClientGeneratedId] = useState(
-    newClientGeneratedId,
-  );
+  // Queued changes read these, because they can run before the page renders.
+  const draftRef = useRef<Draft | null>(null);
+  const customerNameRef = useRef('');
+  const serviceTypeRef = useRef(ServiceType.DINE_IN);
+  const changesRef = useRef<Promise<unknown>>(Promise.resolve());
+  const togglingRef = useRef(new Set<string>());
+  /** When the day that this order belongs to was opened. */
+  const dayOpenedAtRef = useRef<string | null>(null);
   const [categories, setCategories] = useState<CatalogCategorySummary[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [parkedOrders, setParkedOrders] = useState<Order[]>([]);
-  const [order, setOrder] = useState<Order | null>(null);
-  const [customerName, setCustomerName] = useState('');
-  const [serviceType, setServiceType] = useState(ServiceType.DINE_IN);
-  const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
-  const [editor, setEditor] = useState<EditorState | null>(null);
-  const [settlementDialog, setSettlementDialog] =
-    useState<SettlementDialog>(null);
+  const [order, setOrderState] = useState<Order | null>(null);
+  const [customerName, setCustomerNameState] = useState('');
+  const [serviceType, setServiceTypeState] = useState(ServiceType.DINE_IN);
+  const [unsavedLines, setUnsavedLines] = useState(0);
+  const [editedLineId, setEditedLineId] = useState<string | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [openWindow, setOpenWindow] = useState<OrderWindow>(null);
   const [voidRecord, setVoidRecord] = useState<Order | null>(null);
   const [settlementError, setSettlementError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -338,8 +170,45 @@ export function TakeOrderPage() {
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  /** Kept apart from errors, which the next tap clears. */
+  const {
+    orders: maybePaidOrders,
+    warn: warnMaybePaid,
+    dismiss: dismissMaybePaid,
+    clear: clearMaybePaid,
+    isUnknown: isMaybePaid,
+    isCurrent: isCurrentWarning,
+    labelFor: maybePaidLabel,
+    messageFor: maybePaidMessage,
+  } = useMaybePaidOrders();
+  const [checkResults, setCheckResults] = useState<
+    { id: string; label: string; text: string }[]
+  >([]);
+  const removeCheckResult = (id: string) =>
+    setCheckResults((results) => results.filter((result) => result.id !== id));
+  const [checkedAgainId, setCheckedAgainId] = useState<string | null>(null);
 
   if (deviceIdRef.current === null) deviceIdRef.current = getDeviceId();
+  draftRef.current ??= newDraft();
+
+  /** Park, Charge and Resume wait until every tap is saved. */
+  const isBusy = pendingAction !== null || unsavedLines > 0;
+  const dayIsClosed = businessDay !== null && !businessDay.isOpen;
+  /** Never taken off the screen by a day that another tablet closed. */
+  const isInUse = order !== null || openWindow !== null || isBusy;
+
+  const setOrder = (next: Order | null) => {
+    draftRef.current!.order = next;
+    setOrderState(next);
+  };
+  const setCustomerName = (next: string) => {
+    customerNameRef.current = next;
+    setCustomerNameState(next);
+  };
+  const setServiceType = (next: ServiceType) => {
+    serviceTypeRef.current = next;
+    setServiceTypeState(next);
+  };
 
   useEffect(() => {
     document.title = 'Take Order · UCM Coffee Studio';
@@ -370,34 +239,93 @@ export function TakeOrderPage() {
       setCategories(activeCategories);
       setProducts(nextProducts.filter((product) => product.active));
       setParkedOrders(nextParkedOrders);
-      setActiveCategoryId((current) =>
-        current && activeCategories.some((category) => category.id === current)
-          ? current
-          : (activeCategories[0]?.id ?? null),
-      );
     } catch {
       setLoadError(true);
     } finally {
       setIsLoading(false);
     }
-  }, [businessDay?.isOpen]);
+  }, [businessDay?.isOpen, businessDay?.openedAt]);
 
   useEffect(() => {
     void loadWorkspace();
   }, [loadWorkspace]);
 
   const clearDraft = (reuseClientId: boolean) => {
+    if (!reuseClientId) draftRef.current = newDraft();
     setOrder(null);
     setCustomerName('');
     setServiceType(ServiceType.DINE_IN);
-    setEditor(null);
-    setSettlementDialog(null);
+    setEditedLineId(null);
+    setOpenWindow(null);
     setVoidRecord(null);
     setSettlementError(null);
     completionIdRef.current = null;
+    paymentIsUnknownRef.current = false;
     voidClientGeneratedIdRef.current = null;
-    if (!reuseClientId) setClientGeneratedId(newClientGeneratedId());
   };
+
+  /** Asks if a payment without a reply was saved, and shows the order if so. */
+  const checkPayment = async (
+    unsure: Order,
+  ): Promise<'paid' | 'unpaid' | 'discarded' | 'unknown'> => {
+    setPendingAction('check-payment');
+    try {
+      // A change that is still saving would make this answer an old one.
+      await changesRef.current;
+      const current = await getOrder(unsure.clientGeneratedId);
+      paymentIsUnknownRef.current = false;
+      clearMaybePaid(current.clientGeneratedId);
+      setOrder(current);
+      if (current.status === OrderStatus.PARKED) return 'unpaid';
+      removeFromParkedList(current.id);
+      setOpenWindow('completed');
+      setMessage(`Order #${current.dayOrderNumber} completed.`);
+      return 'paid';
+    } catch (error) {
+      if (isDiscarded(error)) {
+        removeFromParkedList(unsure.id);
+        clearMaybePaid(unsure.clientGeneratedId);
+        clearDraft(false);
+        setErrorMessage(discardedMessage(unsure));
+        return 'discarded';
+      }
+      warnMaybePaid(unsure);
+      return 'unknown';
+    } finally {
+      setSettlementError(null);
+      setPendingAction(null);
+    }
+  };
+
+  // A tablet can stay on this page overnight, or sleep through the change of
+  // day. It decides when nothing is saving, because only then is it known which
+  // order is on the screen.
+  useEffect(() => {
+    if (!businessDay?.isOpen || isBusy) return;
+    const { openedAt } = businessDay;
+    const previous = dayOpenedAtRef.current;
+    dayOpenedAtRef.current = openedAt;
+    if (previous === null || previous === openedAt) return;
+    const current = draftRef.current!.order;
+    // Paid, so it still shows the change due. Or started in the new day, before
+    // this page knew about it.
+    const isKept =
+      current !== null &&
+      (current.status === OrderStatus.COMPLETED ||
+        Date.parse(current.recordedAt) >= Date.parse(openedAt!));
+    if (isKept) return;
+    const startEmpty = () => {
+      clearDraft(false);
+      if (current) setMessage('A new business day is open, so this is a new order.');
+    };
+    if (!current || !paymentIsUnknownRef.current) {
+      startEmpty();
+      return;
+    }
+    void checkPayment(current).then((payment) => {
+      if (payment !== 'paid') startEmpty();
+    });
+  }, [businessDay?.isOpen, businessDay?.openedAt, isBusy]);
 
   const removeFromParkedList = (orderId: string) => {
     setParkedOrders((current) =>
@@ -405,75 +333,104 @@ export function TakeOrderPage() {
     );
   };
 
-  const runOrderMutation = async (
-    key: string,
-    mutation: () => Promise<Order | null>,
-    successMessage?: string,
-  ) => {
-    if (pendingAction !== null) return;
-    setPendingAction(key);
+  /**
+   * Saves changes one at a time, in the order they were tapped, so a fast tap
+   * waits its turn instead of being dropped. `change` gets the order as the
+   * changes before it left it, and returns undefined when nothing is left to do.
+   */
+  const queueChange = (
+    change: (draft: Draft) => Promise<Order | null> | undefined,
+    reportError: (message: string) => void = setErrorMessage,
+  ): Promise<boolean> => {
+    const draft = draftRef.current!;
     setErrorMessage(null);
     setMessage(null);
-    try {
-      const result = await mutation();
-      if (result === null) {
-        if (order) removeFromParkedList(order.id);
-        clearDraft(true);
-        setMessage('Empty order discarded.');
-      } else {
+    const run = async () => {
+      if (draft.order && draft.order.status !== OrderStatus.PARKED) return false;
+      const before = draft.order;
+      try {
+        const saving = change(draft);
+        if (!saving) return true;
+        const result = await saving;
+        draft.order = result;
+        // The order may have been parked while its name was saving.
+        if (draftRef.current !== draft) return true;
+        if (result === null) {
+          if (before) {
+            removeFromParkedList(before.id);
+            clearMaybePaid(before.clientGeneratedId);
+          }
+          clearDraft(true);
+          setMessage('Empty order discarded.');
+          return true;
+        }
+        // Keep a name that is still being typed.
+        if (customerNameRef.current.trim() === (before?.customerName ?? '')) {
+          setCustomerName(result.customerName ?? '');
+        }
         setOrder(result);
-        setCustomerName(result.customerName ?? '');
         setServiceType(result.serviceType);
-        if (successMessage) setMessage(successMessage);
+        return true;
+      } catch (error) {
+        reportError(orderErrorMessage(error));
+        return false;
       }
-      return result;
-    } catch (error) {
-      setErrorMessage(orderErrorMessage(error));
-      return undefined;
+    };
+    const result = changesRef.current.then(run);
+    changesRef.current = result;
+    return result;
+  };
+
+  /** Park and Charge wait for these, because they change the amount due. */
+  const queueLineChange = async (
+    ...change: Parameters<typeof queueChange>
+  ): Promise<boolean> => {
+    setUnsavedLines((count) => count + 1);
+    try {
+      return await queueChange(...change);
     } finally {
-      setPendingAction(null);
+      setUnsavedLines((count) => count - 1);
     }
   };
 
-  const addVariant = async (productVariantId: string) => {
+  const addVariant = (productVariantId: string) => {
     const input = { productVariantId };
-    await runOrderMutation('add-line', () =>
-      order
-        ? addOrderLine(order.clientGeneratedId, input)
+    void queueLineChange(({ clientId, order: current }) =>
+      current
+        ? addOrderLine(current.clientGeneratedId, input)
         : createOrder({
             ...input,
-            clientGeneratedId,
+            clientGeneratedId: clientId,
             deviceId: deviceIdRef.current!,
-            customerName: customerName.trim() || null,
-            serviceType,
+            customerName: customerNameRef.current.trim() || null,
+            serviceType: serviceTypeRef.current,
           }),
     );
   };
 
-  const saveCustomerName = async () => {
-    const normalized = customerName.trim();
-    if (!order || normalized === (order.customerName ?? '')) return;
-    await runOrderMutation('order-header', () =>
-      updateOrder(order.clientGeneratedId, {
-        customerName: normalized || null,
-      }),
-    );
+  const saveCustomerName = () => {
+    const name = customerName.trim();
+    if (name === (order?.customerName ?? '')) return;
+    void queueChange(({ order: current }) => {
+      if (!current || name === (current.customerName ?? '')) return undefined;
+      return updateOrder(current.clientGeneratedId, { customerName: name || null });
+    });
   };
 
-  const chooseServiceType = async (nextServiceType: ServiceType) => {
-    if (nextServiceType === serviceType) return;
-    if (!order) {
-      setServiceType(nextServiceType);
-      return;
-    }
-    await runOrderMutation('order-header', () =>
-      updateOrder(order.clientGeneratedId, { serviceType: nextServiceType }),
-    );
+  const chooseServiceType = (nextServiceType: ServiceType) => {
+    void queueChange(({ order: current }) => {
+      if (!current) {
+        setServiceType(nextServiceType);
+        return undefined;
+      }
+      if (current.serviceType === nextServiceType) return undefined;
+      return updateOrder(current.clientGeneratedId, { serviceType: nextServiceType });
+    });
   };
 
   const toggleAvailability = async (product: Product) => {
-    if (pendingAction !== null) return;
-    setPendingAction(`availability-${product.id}`);
+    if (togglingRef.current.has(product.id)) return;
+    togglingRef.current.add(product.id);
     setErrorMessage(null);
     try {
       const updated = await updateProductAvailability(
@@ -491,30 +448,42 @@ export function TakeOrderPage() {
     } catch {
       setErrorMessage('Availability could not be changed. Try again.');
     } finally {
-      setPendingAction(null);
+      togglingRef.current.delete(product.id);
     }
   };
 
-  const changeLine = async (
-    action: 'increment' | 'decrement' | 'remove',
-    line: LineItem,
-  ) => {
-    if (!order) return;
-    const operation =
-      action === 'increment'
-        ? () => incrementOrderLine(order.clientGeneratedId, line.id)
-        : action === 'decrement'
-          ? () => decrementOrderLine(order.clientGeneratedId, line.id)
-          : () => removeOrderLine(order.clientGeneratedId, line.id);
-    await runOrderMutation(`${action}-${line.id}`, operation);
+  const increaseLine = ({ id }: LineItem) => {
+    void queueLineChange(({ order: current }) =>
+      current?.lines.some((line) => line.id === id)
+        ? incrementOrderLine(current.clientGeneratedId, id)
+        : undefined,
+    );
   };
 
-  const saveLineEditor = async (input: UpdateOrderLineInput) => {
-    if (!order || !editor) return;
-    const result = await runOrderMutation('line-editor', () =>
-      updateOrderLine(order.clientGeneratedId, editor.lineId, input),
+  const decreaseLine = ({ id }: LineItem) => {
+    void queueLineChange(({ order: current }) => {
+      const line = current?.lines.find((candidate) => candidate.id === id);
+      const upsizeNeedsQuantity =
+        line && line.quantity > 1 && line.freeUpsizeCount >= line.quantity;
+      if (!current || !line || upsizeNeedsQuantity) return undefined;
+      return decrementOrderLine(current.clientGeneratedId, id);
+    });
+  };
+
+  /** Runs from the "Edit item" window, which stays open when it fails. */
+  const changeEditedLine = async (
+    mutation: (orderId: string, lineId: string) => Promise<Order | null>,
+  ) => {
+    if (!editedLineId) return;
+    setEditError(null);
+    setPendingAction('edit-line');
+    const saved = await queueLineChange(
+      ({ order: current }) =>
+        current ? mutation(current.clientGeneratedId, editedLineId) : undefined,
+      setEditError,
     );
-    if (result) setEditor(null);
+    setPendingAction(null);
+    if (saved) setEditedLineId(null);
   };
 
   const parkCurrentOrder = async () => {
@@ -523,9 +492,12 @@ export function TakeOrderPage() {
       setMessage('Empty order discarded.');
       return;
     }
+    if (paymentIsUnknownRef.current) warnMaybePaid(order);
     clearDraft(false);
     setMessage(`Order #${order.dayOrderNumber} parked.`);
     try {
+      // The customer name may still be saving.
+      await changesRef.current;
       setParkedOrders(await listParkedOrders());
     } catch {
       setErrorMessage('The order was parked, but the parked list could not be refreshed.');
@@ -535,28 +507,43 @@ export function TakeOrderPage() {
   // The list can be out of date: another till may have paid or changed the
   // order since it loaded, so always open the server's current copy.
   const resumeOrder = async (parkedOrder: Order) => {
-    if (pendingAction !== null) return;
+    if (isBusy) return;
+    if (dayIsClosed) {
+      const id = parkedOrder.clientGeneratedId;
+      if (maybePaidOrders.some((unsure) => unsure.clientGeneratedId === id)) {
+        setErrorMessage(maybePaidMessage(parkedOrder));
+      } else {
+        setErrorMessage(
+          isMaybePaid(id) ? DAY_CLOSED_MESSAGE : DAY_CLOSED_WITH_ORDER_MESSAGE,
+        );
+      }
+      return;
+    }
     const label = `Order #${parkedOrder.dayOrderNumber}`;
     setPendingAction('resume-order');
     setErrorMessage(null);
     setMessage(null);
     try {
       const current = await getOrder(parkedOrder.clientGeneratedId);
+      clearMaybePaid(current.clientGeneratedId);
       if (current.status !== OrderStatus.PARKED) {
         removeFromParkedList(parkedOrder.id);
         setErrorMessage(alreadyPaidMessage(current));
         return;
       }
       completionIdRef.current = null;
-      setClientGeneratedId(current.clientGeneratedId);
+      paymentIsUnknownRef.current = false;
+      draftRef.current = { clientId: current.clientGeneratedId, order: current };
       setOrder(current);
       setCustomerName(current.customerName ?? '');
       setServiceType(current.serviceType);
+      setOpenWindow(null);
       setMessage(`${label} resumed.`);
     } catch (error) {
-      if (error instanceof OrderCaptureApiError && error.status === 404) {
+      if (isDiscarded(error)) {
         removeFromParkedList(parkedOrder.id);
-        setErrorMessage(`${label} was discarded and can no longer be opened.`);
+        clearMaybePaid(parkedOrder.clientGeneratedId);
+        setErrorMessage(discardedMessage(parkedOrder));
       } else {
         setErrorMessage(
           `${label} could not be opened. Check the connection and try again.`,
@@ -567,18 +554,65 @@ export function TakeOrderPage() {
     }
   };
 
+  /** From the warning. The order can be of another day, or not on the screen. */
+  const checkAgain = async (unsure: Order) => {
+    const id = unsure.clientGeneratedId;
+    const label = maybePaidLabel(unsure);
+    const showResult = (text: string) =>
+      setCheckResults((results) => [
+        ...results.filter((result) => result.id !== id),
+        { id, label, text },
+      ]);
+    // It can be paid later on another device, so the text says when it was true.
+    const notPaid = () =>
+      `${label} is not paid. Checked at ${formatTime(new Date().toISOString())}.`;
+    setMessage(null);
+    if (id === order?.clientGeneratedId) {
+      const payment = await checkPayment(unsure);
+      if (payment === 'unpaid') showResult(notPaid());
+      if (payment === 'unknown') setMessage(STILL_NO_ANSWER_MESSAGE);
+      return;
+    }
+    setCheckedAgainId(id);
+    try {
+      const current = await getOrder(id);
+      if (!isCurrentWarning(unsure)) return;
+      clearMaybePaid(id);
+      if (current.status === OrderStatus.PARKED) {
+        showResult(notPaid());
+      } else {
+        removeFromParkedList(current.id);
+        showResult(`${label} was paid.`);
+      }
+    } catch (error) {
+      if (!isCurrentWarning(unsure)) return;
+      if (isDiscarded(error)) {
+        removeFromParkedList(unsure.id);
+        clearMaybePaid(id);
+        showResult(discardedMessage(unsure));
+      } else {
+        setMessage(STILL_NO_ANSWER_MESSAGE);
+      }
+    } finally {
+      setCheckedAgainId(null);
+    }
+  };
+
   /** Shows the stored order when the server refused a second payment. */
-  const showIfAlreadyPaid = async (clientId: string): Promise<boolean> => {
+  const showIfAlreadyPaid = async (
+    clientId: string,
+  ): Promise<'paid' | 'unpaid' | 'unknown'> => {
     try {
       const current = await getOrder(clientId);
-      if (current.status === OrderStatus.PARKED) return false;
+      clearMaybePaid(clientId);
+      if (current.status === OrderStatus.PARKED) return 'unpaid';
       setOrder(current);
       removeFromParkedList(current.id);
-      setSettlementDialog(null);
+      setOpenWindow(null);
       setErrorMessage(alreadyPaidMessage(current));
-      return true;
+      return 'paid';
     } catch {
-      return false;
+      return 'unknown';
     }
   };
 
@@ -593,28 +627,50 @@ export function TakeOrderPage() {
     completionInFlightRef.current = true;
     setPendingAction('complete-order');
     setSettlementError(null);
+    removeCheckResult(order.clientGeneratedId);
     try {
+      await changesRef.current;
       completionIdRef.current ??= newClientGeneratedId();
       const completed = await completeOrder(order.clientGeneratedId, {
         ...input,
         completionId: completionIdRef.current,
       });
+      paymentIsUnknownRef.current = false;
+      clearMaybePaid(completed.clientGeneratedId);
       removeFromParkedList(completed.id);
       setOrder(completed);
       setCustomerName(completed.customerName ?? '');
       setServiceType(completed.serviceType);
-      setSettlementDialog('completed');
+      setOpenWindow('completed');
       setMessage(`Order #${completed.dayOrderNumber} completed.`);
     } catch (error) {
-      const alreadyPaid =
-        error instanceof OrderCaptureApiError &&
-        error.status === 409 &&
-        (await showIfAlreadyPaid(order.clientGeneratedId));
-      if (!alreadyPaid) setSettlementError(orderErrorMessage(error));
+      if (gotNoReply(error)) {
+        paymentIsUnknownRef.current = true;
+        // Now, because the cashier can leave the page from this window.
+        warnMaybePaid(order);
+        setSettlementError(PAYMENT_NO_REPLY_MESSAGE);
+        return;
+      }
+      if (error instanceof OrderCaptureApiError && error.status === 409) {
+        const stored = await showIfAlreadyPaid(order.clientGeneratedId);
+        paymentIsUnknownRef.current = stored === 'unknown';
+        if (stored === 'unknown') warnMaybePaid(order);
+        if (stored === 'paid') return;
+      }
+      setSettlementError(orderErrorMessage(error));
     } finally {
       completionInFlightRef.current = false;
       setPendingAction(null);
     }
+  };
+
+  const closeChargeWindow = async () => {
+    if (!order || !paymentIsUnknownRef.current) {
+      setSettlementError(null);
+      setOpenWindow(null);
+      return;
+    }
+    if ((await checkPayment(order)) !== 'paid') setOpenWindow(null);
   };
 
   const voidCurrentOrder = async (reason: string) => {
@@ -631,7 +687,7 @@ export function TakeOrderPage() {
         voidReason: reason,
       });
       setVoidRecord(correction);
-      setSettlementDialog('completed');
+      setOpenWindow('completed');
       setMessage(
         `Order #${order.dayOrderNumber} marked void. Enter a new order for any correction.`,
       );
@@ -648,479 +704,259 @@ export function TakeOrderPage() {
     setMessage('New walk-in order ready.');
   };
 
-  if (businessDayLoadError) {
-    return (
-      <main id="staff-main" className="take-order-state">
-        <div>
-          <h1>Business day could not be checked</h1>
-          <p>Check the connection before starting an order.</p>
-          <button type="button" onClick={retryBusinessDay}>Try again</button>
-        </div>
-      </main>
-    );
-  }
-
-  if (businessDay === null || isLoading) {
-    return (
-      <main id="staff-main" className="take-order-state" aria-live="polite">
-        <div>
-          <h1>Loading Take Order</h1>
-          <p>Checking the business day, catalog, and parked orders.</p>
-        </div>
-      </main>
-    );
-  }
-
-  if (!businessDay.isOpen) {
-    return (
-      <main id="staff-main" className="take-order-state">
-        <div>
-          <span className="take-order-state-icon" aria-hidden="true">!</span>
-          <h1>No business day is open</h1>
-          <p>
-            An order cannot be started until today’s business day is open.
-          </p>
-          <Link to="/pos/open">Open business day</Link>
-        </div>
-      </main>
-    );
-  }
-
-  if (loadError) {
-    return (
-      <main id="staff-main" className="take-order-state">
-        <div>
-          <h1>Take Order could not be loaded</h1>
-          <p>Check the connection, then reload the catalog and parked orders.</p>
-          <button type="button" onClick={() => void loadWorkspace()}>Try again</button>
-        </div>
-      </main>
-    );
-  }
-
-  const normalizedSearch = search.trim().toLocaleLowerCase('en-US');
-  const visibleProducts = products.filter(
-    (product) =>
-      product.category.active &&
-      product.variants.some((variant) => variant.active) &&
-      (normalizedSearch.length === 0 ||
-        product.name.toLocaleLowerCase('en-US').includes(normalizedSearch)),
+  // The charge window has its own message about its order.
+  const shownWarnings = maybePaidOrders.filter(
+    ({ clientGeneratedId }) =>
+      openWindow !== 'charge' || clientGeneratedId !== order?.clientGeneratedId,
   );
-  const activeEditorLine = editor
-    ? order?.lines.find((line) => line.id === editor.lineId) ?? null
-    : null;
+  const paymentWarnings = shownWarnings.map((unsure) => {
+    const id = unsure.clientGeneratedId;
+    const isChecking =
+      checkedAgainId === id ||
+      (pendingAction === 'check-payment' && order?.clientGeneratedId === id);
+    const action = isChecking ? 'Checking…' : 'Check again';
+    return (
+      <div className="take-order-error" key={id}>
+        <p role="alert">{maybePaidMessage(unsure)}</p>
+        <div className="take-order-error-actions">
+          <Button
+            aria-label={`${action}: ${maybePaidLabel(unsure)}`}
+            busy={isChecking || isBusy || checkedAgainId !== null}
+            onClick={() => void checkAgain(unsure)}
+          >
+            {action}
+          </Button>
+          <Button
+            aria-label={`Dismiss: ${maybePaidLabel(unsure)}`}
+            onClick={() => dismissMaybePaid(id)}
+          >
+            Dismiss
+          </Button>
+        </div>
+      </div>
+    );
+  });
+  const checkNotices = (
+    <div className="take-order-results" aria-live="polite">
+      {checkResults.map(({ id, label, text }) => (
+        <div className="take-order-error is-result" key={id}>
+          <p>{text}</p>
+          <Button aria-label={`Dismiss: ${label}`} onClick={() => removeCheckResult(id)}>
+            Dismiss
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+  const stateNotices = (
+    <>
+      {paymentWarnings}
+      {checkNotices}
+      {message && (
+        <p className="take-order-message" role="status">
+          {message}
+        </p>
+      )}
+    </>
+  );
+
+  if (businessDayLoadError && !isInUse) {
+    return (
+      <TakeOrderState heading="Business day could not be checked" warnings={stateNotices}>
+        <p>Check the connection before starting an order.</p>
+        <Button kind="primary" onClick={retryBusinessDay}>Try again</Button>
+      </TakeOrderState>
+    );
+  }
+
+  if (businessDay === null || (isLoading && !isInUse)) {
+    return (
+      <TakeOrderState heading="Loading Take Order" aria-live="polite" warnings={stateNotices}>
+        <p>Checking the business day, catalog, and parked orders.</p>
+      </TakeOrderState>
+    );
+  }
+
+  if (dayIsClosed && !isInUse) {
+    return (
+      <TakeOrderState heading="No business day is open" isWarning warnings={stateNotices}>
+        <p>
+          An order cannot be started until today’s business day is open.
+        </p>
+        <Link className={buttonClass('primary')} to="/pos/open">
+          Open business day
+        </Link>
+      </TakeOrderState>
+    );
+  }
+
+  if (loadError && !isInUse) {
+    return (
+      <TakeOrderState heading="Take Order could not be loaded" warnings={stateNotices}>
+        <p>Check the connection, then reload the catalog and parked orders.</p>
+        <Button kind="primary" onClick={() => void loadWorkspace()}>Try again</Button>
+      </TakeOrderState>
+    );
+  }
+
+  const editedLine = order?.lines.find((line) => line.id === editedLineId);
   const otherParkedOrders = parkedOrders.filter(
     (parkedOrder) => parkedOrder.id !== order?.id,
   );
 
   return (
     <main id="staff-main" className="take-order-page">
-      <div className="take-order-announcements" aria-live="polite" aria-atomic="true">
-        {message && <p className="take-order-message">{message}</p>}
-        {errorMessage && <p className="take-order-error" role="alert">{errorMessage}</p>}
-      </div>
-
-      <section className="take-order-catalog" aria-labelledby="take-order-title">
-        <header className="take-order-pane-heading">
-          <div>
-            <h1 id="take-order-title">Take order</h1>
-            <p>Select a size to add it to the current order.</p>
-          </div>
-          <label>
-            <span className="sr-only">Search products</span>
-            <input
-              type="search"
-              value={search}
-              placeholder="Search products"
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </label>
-        </header>
-
-        <nav className="take-order-categories" aria-label="Product categories">
-          {categories.map((category) => (
-            <button
-              key={category.id}
-              type="button"
-              aria-pressed={activeCategoryId === category.id}
-              aria-controls={`order-category-${category.id}`}
-              onClick={() => {
-                setActiveCategoryId(category.id);
-                document
-                  .getElementById(`order-category-${category.id}`)
-                  ?.scrollIntoView({ behavior: 'auto', block: 'start' });
-              }}
-            >
-              {category.name}
-            </button>
-          ))}
-        </nav>
-
-        <div className="take-order-product-scroll">
-          {categories.map((category) => {
-            const categoryProducts = visibleProducts.filter(
-              (product) => product.categoryId === category.id,
-            );
-            if (categoryProducts.length === 0) return null;
-            return (
-              <section
-                id={`order-category-${category.id}`}
-                className="take-order-category-section"
-                key={category.id}
-                aria-labelledby={`order-category-title-${category.id}`}
-              >
-                <header>
-                  <h2 id={`order-category-title-${category.id}`}>{category.name}</h2>
-                  {category.freeUpsizeEligible && <span>Free upsize eligible</span>}
-                </header>
-                <div className="take-order-product-grid">
-                  {categoryProducts.map((product) => (
-                    <article
-                      key={product.id}
-                      className={`take-order-product${product.available ? '' : ' is-sold-out'}`}
-                    >
-                      <div className="take-order-product-heading">
-                        <div>
-                          <h3>{product.name}</h3>
-                          <span className="take-order-product-state">
-                            {product.available ? 'Available' : 'Sold out · Unbuyable'}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          className="take-order-availability"
-                          aria-pressed={!product.available}
-                          disabled={pendingAction !== null}
-                          onClick={() => void toggleAvailability(product)}
-                        >
-                          {product.available ? 'Mark sold out' : 'Mark available'}
-                        </button>
-                      </div>
-                      <div className="take-order-size-grid" aria-label={`Sizes for ${product.name}`}>
-                        {product.variants
-                          .filter((variant) => variant.active)
-                          .map((variant) => (
-                            <button
-                              key={variant.id}
-                              type="button"
-                              disabled={
-                                !product.available ||
-                                pendingAction !== null ||
-                                order?.status === OrderStatus.COMPLETED
-                              }
-                              onClick={() => void addVariant(variant.id)}
-                            >
-                              <span>{variant.name}</span>
-                              <strong>{formatPeso(variant.priceCents)}</strong>
-                            </button>
-                          ))}
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              </section>
-            );
-          })}
-          {visibleProducts.length === 0 && (
-            <div className="take-order-empty-catalog">
-              <strong>No matching products</strong>
-              <span>Clear the search to see the active catalog.</span>
+      <ProductList
+        categories={categories}
+        products={products}
+        canAdd={
+          !dayIsClosed &&
+          order?.status !== OrderStatus.COMPLETED &&
+          pendingAction !== 'check-payment'
+        }
+        onAdd={addVariant}
+        onToggleAvailability={(product) => void toggleAvailability(product)}
+        notices={
+          <>
+            {dayIsClosed && (
+              <div className="take-order-error">
+                <p role="status">
+                  {order?.status === OrderStatus.PARKED &&
+                  !paymentIsUnknownRef.current
+                    ? DAY_CLOSED_WITH_ORDER_MESSAGE
+                    : DAY_CLOSED_MESSAGE}
+                </p>
+              </div>
+            )}
+            {paymentWarnings}
+            {checkNotices}
+          </>
+        }
+        messages={
+          <div className="take-order-messages">
+            <div aria-live="polite" aria-atomic="true">
+              {message && <p className="take-order-message">{message}</p>}
             </div>
-          )}
-        </div>
-      </section>
-
-      <aside className="take-order-current" aria-labelledby="current-order-title">
-        <header className="current-order-header">
-          <div>
-            <span>Current order</span>
-            <h2 id="current-order-title">
-              {order ? `Order #${order.dayOrderNumber}` : 'New order'}
-            </h2>
-            {order?.status === OrderStatus.COMPLETED && (
-              <strong className={`current-order-status${voidRecord ? ' is-void' : ''}`}>
-                {voidRecord ? 'Void' : 'Completed'}
-              </strong>
+            {errorMessage && openWindow !== 'parked' && (
+              <div className="take-order-error">
+                <p role="alert">{errorMessage}</p>
+                <Button onClick={() => setErrorMessage(null)}>Dismiss</Button>
+              </div>
             )}
           </div>
-          <p className="current-order-cashier">
-            <span>Cashier</span>
-            <strong>{order?.cashierNameSnapshot ?? (order ? 'No cashier' : 'Set on first item')}</strong>
-          </p>
-        </header>
+        }
+      />
 
-        <div className="current-order-details">
-          <label className="order-field" htmlFor="order-customer-name">
-            <span>Customer name (optional)</span>
-            <input
-              id="order-customer-name"
-              value={customerName}
-              maxLength={255}
-              placeholder="Walk-in"
-              disabled={
-                pendingAction === 'order-header' ||
-                order?.status === OrderStatus.COMPLETED
-              }
-              onChange={(event) => setCustomerName(event.target.value)}
-              onBlur={() => void saveCustomerName()}
-            />
-          </label>
-          <fieldset className="order-service-type">
-            <legend>Order type</legend>
-            <div>
-              <button
-                type="button"
-                aria-pressed={serviceType === ServiceType.DINE_IN}
-                disabled={
-                  pendingAction === 'order-header' ||
-                  order?.status === OrderStatus.COMPLETED
-                }
-                onClick={() => void chooseServiceType(ServiceType.DINE_IN)}
-              >
-                Dine-in
-              </button>
-              <button
-                type="button"
-                aria-pressed={serviceType === ServiceType.TAKE_OUT}
-                disabled={
-                  pendingAction === 'order-header' ||
-                  order?.status === OrderStatus.COMPLETED
-                }
-                onClick={() => void chooseServiceType(ServiceType.TAKE_OUT)}
-              >
-                Take-out
-              </button>
-            </div>
-          </fieldset>
-        </div>
+      <OrderPanel
+        order={order}
+        isVoid={voidRecord !== null}
+        dayIsClosed={dayIsClosed}
+        isChecking={pendingAction === 'check-payment'}
+        busy={isBusy}
+        isAdding={unsavedLines > 0 && !order?.lines.length}
+        headingRef={orderHeadingRef}
+        customerName={customerName}
+        serviceType={serviceType}
+        parkedCount={otherParkedOrders.length}
+        onCustomerNameChange={setCustomerName}
+        onCustomerNameSave={saveCustomerName}
+        onServiceTypeChange={chooseServiceType}
+        onDecrease={decreaseLine}
+        onIncrease={increaseLine}
+        onEdit={(line) => {
+          setEditError(null);
+          setEditedLineId(line.id);
+        }}
+        onShowParked={() => {
+          setErrorMessage(null);
+          setOpenWindow('parked');
+        }}
+        onPark={() => void parkCurrentOrder()}
+        onCharge={() => {
+          // This window hides the warning on the page, so it must say it too.
+          setSettlementError(
+            paymentIsUnknownRef.current ? PAYMENT_NO_REPLY_MESSAGE : null,
+          );
+          setOpenWindow('charge');
+        }}
+        onReview={() => {
+          setSettlementError(null);
+          setOpenWindow('completed');
+        }}
+        onStartNew={startNewOrder}
+      />
 
-        <div className="current-order-lines">
-          {!order || order.lines.length === 0 ? (
-            <div className="current-order-empty">
-              <strong>Order is empty</strong>
-              <span>Choose a product size to begin.</span>
-            </div>
-          ) : (
-            order.lines.map((line) => {
-              const decrementWouldInvalidateUpsize =
-                line.quantity > 1 && line.freeUpsizeCount >= line.quantity;
-              return (
-                <article className="current-order-line" key={line.id}>
-                  <div className="current-order-line-main">
-                    <div>
-                      <h3>{line.productNameSnapshot}</h3>
-                      <p>
-                        {line.variantNameSnapshot} · {formatPeso(line.unitPriceCents)} each
-                      </p>
-                    </div>
-                    <strong>{formatPeso(line.lineTotalCents)}</strong>
-                  </div>
-                  <div className="current-order-line-details">
-                    {line.preferences.map((preference) => (
-                      <span key={preference}>
-                        {linePreferenceLabel(preference)}
-                      </span>
-                    ))}
-                    {line.freeUpsizeCount > 0 && (
-                      <span className="is-promotion">
-                        {line.freeUpsizeCount} free upsize{line.freeUpsizeCount === 1 ? '' : 's'} · {deduction(line.freeUpsizeCents)}
-                      </span>
-                    )}
-                    {line.discountKind !== LineDiscountKind.NONE && (
-                      <span className="is-discount">
-                        {DISCOUNT_LABELS[line.discountKind]} · {deduction(line.discountCents)}
-                      </span>
-                    )}
-                    {line.preferenceNote && (
-                      <p><strong>Note:</strong> {line.preferenceNote}</p>
-                    )}
-                  </div>
-                  <div className="current-order-line-actions" aria-label={`Controls for ${lineName(line)}`}>
-                    <button
-                      type="button"
-                      aria-label={`Decrease ${line.productNameSnapshot} quantity`}
-                      aria-describedby={decrementWouldInvalidateUpsize ? `decrement-help-${line.id}` : undefined}
-                      disabled={
-                        pendingAction !== null ||
-                        decrementWouldInvalidateUpsize ||
-                        order.status === OrderStatus.COMPLETED
-                      }
-                      onClick={() => void changeLine('decrement', line)}
-                    >
-                      −
-                    </button>
-                    <output aria-label={`Quantity ${line.quantity}`}>{line.quantity}</output>
-                    <button
-                      type="button"
-                      aria-label={`Increase ${line.productNameSnapshot} quantity`}
-                      disabled={pendingAction !== null || order.status === OrderStatus.COMPLETED}
-                      onClick={() => void changeLine('increment', line)}
-                    >
-                      +
-                    </button>
-                    <button type="button" disabled={pendingAction !== null || order.status === OrderStatus.COMPLETED} onClick={() => setEditor({ kind: 'preferences', lineId: line.id })}>
-                      Preferences
-                    </button>
-                    <button type="button" disabled={pendingAction !== null || order.status === OrderStatus.COMPLETED} onClick={() => setEditor({ kind: 'discount', lineId: line.id })}>
-                      Discount
-                    </button>
-                    <button
-                      type="button"
-                      className="is-promotion"
-                      disabled={
-                        pendingAction !== null ||
-                        !line.freeUpsizeEligible ||
-                        order.status === OrderStatus.COMPLETED
-                      }
-                      aria-describedby={!line.freeUpsizeEligible ? `upsize-help-${line.id}` : undefined}
-                      onClick={() => setEditor({ kind: 'upsize', lineId: line.id })}
-                    >
-                      Free upsize
-                    </button>
-                    <button
-                      type="button"
-                      className="is-remove"
-                      aria-label={`Remove ${line.productNameSnapshot}`}
-                      disabled={pendingAction !== null || order.status === OrderStatus.COMPLETED}
-                      onClick={() => void changeLine('remove', line)}
-                    >
-                      Remove
-                    </button>
-                    {decrementWouldInvalidateUpsize && (
-                      <span id={`decrement-help-${line.id}`} className="sr-only">
-                        Reduce the free upsize count before reducing quantity.
-                      </span>
-                    )}
-                    {!line.freeUpsizeEligible && (
-                      <span id={`upsize-help-${line.id}`} className="sr-only">
-                        This line is not eligible for the free upsize promotion.
-                      </span>
-                    )}
-                  </div>
-                </article>
-              );
-            })
-          )}
-        </div>
-
-        <dl className="current-order-totals" aria-live="polite">
-          <div><dt>Pre-discount subtotal</dt><dd>{formatPeso(order?.subtotalCents ?? 0)}</dd></div>
-          <div className="is-promotion"><dt>Free upsize</dt><dd>{deduction(order?.freeUpsizeCents ?? 0)}</dd></div>
-          <div className="is-discount"><dt>Line discounts</dt><dd>{deduction(order?.discountCents ?? 0)}</dd></div>
-          <div className="is-due"><dt>Amount due</dt><dd>{formatPeso(order?.totalCents ?? 0)}</dd></div>
-        </dl>
-
-        <div className="current-order-actions">
-          {order?.status === OrderStatus.COMPLETED ? (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setSettlementError(null);
-                  setSettlementDialog('completed');
-                }}
-              >
-                Review completed order
-              </button>
-              <button className="is-primary" type="button" onClick={startNewOrder}>
-                Start new order
-              </button>
-            </>
-          ) : (
-            <>
-              <button type="button" disabled={pendingAction !== null} onClick={() => void parkCurrentOrder()}>
-                {order ? 'Park order' : 'Discard empty order'}
-              </button>
-              <button
-                className="is-primary"
-                type="button"
-                disabled={!order || order.lines.length === 0 || pendingAction !== null}
-                onClick={() => {
-                  setSettlementError(null);
-                  setSettlementDialog('charge');
-                }}
-              >
-                Charge {formatPeso(order?.totalCents ?? 0)}
-              </button>
-            </>
-          )}
-        </div>
-
-        {otherParkedOrders.length > 0 && (
-          <section className="parked-orders" aria-labelledby="parked-orders-title">
-            <header>
-              <h3 id="parked-orders-title">Parked orders</h3>
-              <span>{otherParkedOrders.length}</span>
-            </header>
-            <ul>
-              {otherParkedOrders.map((parkedOrder) => (
-                <li key={parkedOrder.id}>
-                  <div>
-                    <strong>#{parkedOrder.dayOrderNumber} · {parkedOrder.customerName ?? 'Walk-in'}</strong>
-                    <span>
-                      {parkedOrder.serviceType === ServiceType.DINE_IN ? 'Dine-in' : 'Take-out'} · {itemCount(parkedOrder)} item{itemCount(parkedOrder) === 1 ? '' : 's'} · {formatPeso(parkedOrder.totalCents)}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={pendingAction !== null || order !== null}
-                    title={order ? 'Park the current order before resuming another.' : undefined}
-                    onClick={() => void resumeOrder(parkedOrder)}
-                  >
-                    Resume
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-      </aside>
-
-      {editor && activeEditorLine && (
-        <LineEditor
-          key={`${editor.kind}-${editor.lineId}`}
-          kind={editor.kind}
-          line={activeEditorLine}
-          isSaving={pendingAction === 'line-editor'}
-          onClose={() => setEditor(null)}
-          onSave={saveLineEditor}
+      {editedLine && (
+        <EditItemDialog
+          key={editedLine.id}
+          line={editedLine}
+          busy={pendingAction === 'edit-line'}
+          error={editError}
+          fallbackFocusRef={orderHeadingRef}
+          onClose={() => setEditedLineId(null)}
+          onSave={(changes) =>
+            void changeEditedLine((orderId, lineId) =>
+              updateOrderLine(orderId, lineId, changes),
+            )
+          }
+          onRemove={() => void changeEditedLine(removeOrderLine)}
         />
       )}
 
-      {settlementDialog === 'charge' && order && (
+      {openWindow === 'parked' && (
+        <ParkedOrdersDialog
+          orders={otherParkedOrders}
+          orderIsOpen={order !== null}
+          busy={isBusy}
+          error={errorMessage}
+          fallbackFocusRef={orderHeadingRef}
+          onClose={() => {
+            setErrorMessage(null);
+            setOpenWindow(null);
+          }}
+          onResume={(parkedOrder) => void resumeOrder(parkedOrder)}
+        />
+      )}
+
+      {openWindow === 'charge' && order && (
         <ChargeSheet
           order={order}
+          fallbackFocusRef={orderHeadingRef}
           isSaving={pendingAction === 'complete-order'}
+          isChecking={pendingAction === 'check-payment'}
           serverError={settlementError}
-          onClose={() => {
-            setSettlementError(null);
-            setSettlementDialog(null);
+          onInputChange={() => {
+            // Other amounts do not tell whether the first payment was saved.
+            if (!paymentIsUnknownRef.current) setSettlementError(null);
           }}
+          onClose={() => void closeChargeWindow()}
           onComplete={completeCurrentOrder}
         />
       )}
 
-      {settlementDialog === 'completed' && order && (
+      {openWindow === 'completed' && order && (
         <CompletedOrderDialog
           order={order}
+          fallbackFocusRef={orderHeadingRef}
           voidReason={voidRecord?.voidReason ?? null}
-          onClose={() => setSettlementDialog(null)}
+          onClose={() => setOpenWindow(null)}
           onStartNewOrder={startNewOrder}
           onVoid={() => {
             setSettlementError(null);
-            setSettlementDialog('void');
+            setOpenWindow('void');
           }}
         />
       )}
 
-      {settlementDialog === 'void' && order && !voidRecord && (
+      {openWindow === 'void' && order && !voidRecord && (
         <VoidOrderDialog
           order={order}
+          fallbackFocusRef={orderHeadingRef}
           isSaving={pendingAction === 'void-order'}
           serverError={settlementError}
           onClose={() => {
             setSettlementError(null);
-            setSettlementDialog('completed');
+            setOpenWindow('completed');
           }}
           onConfirm={voidCurrentOrder}
         />

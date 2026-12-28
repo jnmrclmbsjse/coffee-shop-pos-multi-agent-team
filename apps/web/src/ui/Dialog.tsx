@@ -119,6 +119,8 @@ interface DialogProps {
   initialFocusRef?: RefObject<HTMLElement | null>;
   /** Only when the opener is gone by the time the window closes. */
   returnFocusRef?: RefObject<HTMLElement | null>;
+  /** Where focus goes when the opener has been removed or disabled. */
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
   /**
    * While saving, Esc, the close button and a second send do nothing, and the
    * fields cannot change: what is typed then would not be saved.
@@ -158,6 +160,7 @@ function DialogWindow({
   startAction,
   initialFocusRef,
   returnFocusRef,
+  fallbackFocusRef,
   busy = false,
   wide = false,
   role = 'dialog',
@@ -219,7 +222,8 @@ function DialogWindow({
     return () => {
       unlockPageScroll();
       const target = returnFocusRef?.current ?? opener;
-      if (target?.isConnected) target.focus();
+      if (target?.isConnected && !target.matches(':disabled')) target.focus();
+      else fallbackFocusRef?.current?.focus();
     };
     // Focus moves once, when the window opens.
   }, []);

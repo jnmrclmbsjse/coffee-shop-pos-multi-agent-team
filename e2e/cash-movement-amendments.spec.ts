@@ -316,14 +316,14 @@ async function amend(
     await page.getByRole('button', { name: 'Check correction' }).click();
     await page.getByRole('button', { name: 'Save correction' }).click();
     await expect(
-      page.locator('.staff-inventory-message.success'),
+      page.locator('.pos-note.is-success'),
     ).toContainText('Correction saved.');
     await page.getByRole('button', { name: 'Done' }).click();
     return;
   }
   await goToReview(page);
   await confirmCorrection(page);
-  await expect(page.locator('.staff-inventory-message.success')).toContainText(
+  await expect(page.locator('.pos-note.is-success')).toContainText(
     'Correction recorded once.',
   );
   await expect(page.locator('.staff-inventory-loading')).toHaveCount(0);
@@ -514,7 +514,7 @@ test('amending a ₱100.00 cash-in to ₱80.00 appends one linked correction and
   await page.locator('#cash-amount').fill('100');
   await page.locator('#cash-reason').fill(`Float top-up ${TAG}`);
   await page.getByRole('button', { name: 'Record entry' }).click();
-  await expect(page.locator('.staff-inventory-message.success')).toBeVisible();
+  await expect(page.locator('.pos-note.is-success')).toBeVisible();
 
   const originalId = readAmendableCashMovements()[0]!.id;
   const originalBefore = readCashMovementById(originalId);
@@ -540,7 +540,7 @@ test('amending a ₱100.00 cash-in to ₱80.00 appends one linked correction and
   expect(countCashMovements()).toBe(1);
 
   await confirmCorrection(page);
-  await expect(page.locator('.staff-inventory-message.success')).toContainText(
+  await expect(page.locator('.pos-note.is-success')).toContainText(
     'Correction recorded once.',
   );
   await expect(page.locator('.staff-inventory-loading')).toHaveCount(0);
@@ -712,7 +712,7 @@ test('cancelling from the review step records no entry, issues no request and ch
   await goToReview(page);
   await page.getByRole('button', { name: 'Cancel, record nothing' }).click();
 
-  await expect(page.locator('.staff-inventory-message.success')).toContainText(
+  await expect(page.locator('.pos-note.is-success')).toContainText(
     'Correction cancelled. Nothing was recorded.',
   );
   expect(amendmentRequests).toEqual([]);
@@ -756,7 +756,7 @@ test('double-clicking Confirm and replaying the same request record exactly one 
 
   const confirm = page.getByRole('button', { name: /^Confirm(ing)? correction|^Confirming…/ });
   await page.getByRole('button', { name: 'Confirm correction' }).dblclick();
-  await expect(page.locator('.staff-inventory-message.success')).toContainText(
+  await expect(page.locator('.pos-note.is-success')).toContainText(
     'Correction recorded once.',
   );
   await expect(confirm).toHaveCount(0);
@@ -881,10 +881,10 @@ test('a submission for an entry corrected meanwhile is refused and staff are pro
   await confirmCorrection(page);
 
   // The loser records nothing and is told which correction won.
-  await expect(page.locator('.staff-inventory-message.success')).toContainText(
+  await expect(page.locator('.pos-note.is-success')).toContainText(
     `${entryReference(targetId)} was already corrected by ${entryReference(winnerId)}.`,
   );
-  await expect(page.locator('.staff-inventory-message.success')).toContainText(
+  await expect(page.locator('.pos-note.is-success')).toContainText(
     'No correction was recorded by this request.',
   );
 
