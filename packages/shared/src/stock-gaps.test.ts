@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { StockGapReason } from './domain.js';
-import { reasonsForGap } from './stock-gaps.js';
+import { countedPieces, reasonsForGap, stockGap } from './stock-gaps.js';
 
 describe('reasons for a gap', () => {
   it('offers only reasons that fit "short" for missing stock', () => {
@@ -30,5 +30,19 @@ describe('reasons for a gap', () => {
   it('asks for no reason without a gap or without an expected number', () => {
     expect(reasonsForGap(0)).toEqual([]);
     expect(reasonsForGap(null)).toEqual([]);
+  });
+});
+
+describe('the gap of a cup or lid', () => {
+  it('adds counter and storage by piece', () => {
+    expect(countedPieces({ quantity: 27, storageQuarters: 400 })).toBe(127);
+    expect(countedPieces({ quantity: 0, storageQuarters: 0 })).toBe(0);
+  });
+
+  it('is below zero when short, and unknown without both numbers', () => {
+    expect(stockGap(127, 129)).toBe(-2);
+    expect(stockGap(129, 129)).toBe(0);
+    expect(stockGap(null, 129)).toBeNull();
+    expect(stockGap(127, null)).toBeNull();
   });
 });

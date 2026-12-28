@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { countedTotal, stockGap } from '@coffee-shop/shared';
+import { countedPieces, stockGap } from '@coffee-shop/shared';
 import type {
   PackagingReconciliationRow,
   StockGapCount,
@@ -17,6 +17,7 @@ import {
   PackagingReconciliationService,
   type PackagingReconciliationTradingDay,
 } from './packaging-reconciliation.service';
+import { linePieces, savedLineSelect } from './saved-count-line';
 
 const gapCountSelect = {
   id: true,
@@ -28,8 +29,7 @@ const gapCountSelect = {
   lines: {
     select: {
       inventoryItemId: true,
-      quantity: true,
-      storageQuarters: true,
+      ...savedLineSelect,
       expectedQuantity: true,
       firstTotalQuantity: true,
       gapReason: true,
@@ -39,6 +39,8 @@ const gapCountSelect = {
 } satisfies Prisma.StockCountSelect;
 
 type GapCount = Prisma.StockCountGetPayload<{ select: typeof gapCountSelect }>;
+
+const NOT_COUNTED = { counterQty: null, storageQty: null, totalQty: null };
 
 const toPhase = (phase: StockCountPhase) =>
   phase === StockCountPhase.OPEN ? 'open' : 'close';
@@ -143,7 +145,7 @@ export class StockGapsService {
           inventoryItemId: row.inventoryItem.id,
           itemName: row.inventoryItem.name,
           size: row.inventoryItem.size,
-          firstQty: countedTotal(row)!,
+          firstQty: countedPieces(row),
           expectedQty: row.expectedQuantity,
           seenAt: row.shownAt.toISOString(),
         })),
@@ -181,14 +183,15 @@ export class StockGapsService {
         const line = lines.get(row.inventoryItemId);
         // An item added later was not skipped by this count.
         if (line === undefined && item.createdAt > count.recordedAt) return [];
-        const counterQty = line?.quantity ?? null;
-        const storageQuarters = line?.storageQuarters ?? null;
+        const { counterQty, storageQty, totalQty } = line
+          ? linePieces(line)
+          : NOT_COUNTED;
         const comparesCounterOnly = row.basis === 'COUNTER_ONLY';
         const countedQty = comparesCounterOnly
           ? counterQty
-          : countedTotal({ quantity: counterQty, storageQuarters });
+          : totalQty;
         const { expectedQty, now } = expectedFor(line, row);
-        const isBlank = counterQty === null && storageQuarters === null;
+        const isBlank = counterQty === null && storageQty === null;
         const isHalf = !isBlank && countedQty === null;
         const savedExpected = line?.expectedQuantity ?? null;
         const shown = first.get(row.inventoryItemId);

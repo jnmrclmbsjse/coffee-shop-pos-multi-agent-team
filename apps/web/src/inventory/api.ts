@@ -14,6 +14,7 @@ import type {
   StockLevel,
   StockCategorySummary,
   StockGapsReport,
+  StockItemSizes,
   StockMovementHistory,
   StockMovementHistoryQuery,
   StockMovementList,
@@ -29,7 +30,7 @@ export interface StockCategoryInput {
   active: boolean;
 }
 
-export interface InventoryItemInput {
+export interface InventoryItemInput extends Partial<StockItemSizes> {
   categoryId: string;
   name: string;
   unit: string;

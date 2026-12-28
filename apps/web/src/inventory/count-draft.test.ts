@@ -78,6 +78,7 @@ const draft = (overrides: Partial<StoredCountDraft> = {}): StoredCountDraft => (
   submittedBy: 'staff',
   shiftLead: '',
   notes: '',
+  packItems: [],
   values: { cup: '9', milk: StockLevel.HALF },
   storage: {},
   step: 'counter',
@@ -210,6 +211,61 @@ describe('unfinished count', () => {
     expect(readCountDraft('close')?.cups ?? null).toEqual({
       expected: {},
       answers: {},
+    });
+  });
+
+  it('continues a draft of each version before the two were joined', () => {
+    const cup = { ...item('cup', CountMethod.QUANTITY), reconciled: true };
+    const milk = {
+      ...item('milk', CountMethod.QUANTITY),
+      storageByPack: true,
+      openOneMeasured: true,
+    };
+    const continued = (missing: keyof StoredCountDraft, typed: object) => {
+      const older: Partial<StoredCountDraft> = {
+        ...draft({ values: { cup: '9', milk: '3' } }),
+        ...typed,
+      };
+      delete older[missing];
+      window.localStorage.setItem(
+        'ucm.stock-count.close.v1',
+        JSON.stringify(older),
+      );
+      const decision = decideCountDraft(
+        readCountDraft('close'),
+        sheet({ items: [cup, milk] }),
+      );
+      expect(decision.action).toBe('resume');
+      return (decision as { draft: StoredCountDraft }).draft;
+    };
+
+    // It knew the gaps of cups, and typed all storage one by one.
+    const cups = {
+      expected: { cup: 111 },
+      answers: {
+        cup: { reason: StockGapReason.DAMAGED, words: '', isShort: true },
+      },
+    };
+    expect(
+      continued('packItems', { cups, storage: { cup: '100', milk: '24' } }),
+    ).toMatchObject({
+      values: { cup: '9', milk: '3' },
+      // 24 cartons are not 24 cases, so staff count the milk again.
+      storage: { cup: '100' },
+      packItems: ['milk'],
+      cups,
+    });
+
+    // It knew packs and the open one.
+    const values = { cup: '9', milk: '3', 'milk:open': StockLevel.HALF };
+    const byPack = {
+      values,
+      storage: { cup: '100', milk: '2.75' },
+      packItems: ['milk'],
+    };
+    expect(continued('cups', byPack)).toMatchObject({
+      ...byPack,
+      cups: { expected: {}, answers: {} },
     });
   });
 

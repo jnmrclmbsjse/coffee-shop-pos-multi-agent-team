@@ -51,6 +51,20 @@ count says nothing. So the number has to come after the count.
   difference". Last night's total is nearly the next opening number.
 - What closing the day saves, the owner's report and the cash do not change.
 
+### Restock, and items with sizes (ADR 0033)
+
+- Restock shows what was counted, never the expected number. A cup or lid whose
+  newest count is not from the open day has no numbers there, and no amount to
+  refill or buy: last night's total is nearly the next opening number. It is listed
+  under "Cannot tell yet" until staff count it. So the list of cups to buy is
+  there after the closing count, until the day is closed.
+- A saved cup or lid is always read in pieces, with the sizes on its count line. A
+  delivery by pack is saved in pieces and counts for the expected number.
+- An item can have been stored by pack before the owner had it compared. A
+  correction that keeps that storage answer also keeps the size of that pack. The
+  count page does not take those packs for a number of cups: staff count storage
+  again to see the difference.
+
 ### The first answers are kept
 
 - Before the server answers, it saves the two answers in

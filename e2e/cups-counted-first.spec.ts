@@ -8,6 +8,7 @@ import {
   type PackagingCatalog,
   type SeededItem,
 } from './fixtures/packaging-servings';
+import { runPrisma } from './fixtures/reporting-seed';
 
 /**
  * Cups and lids are counted first (ADR 0035). The unit and API tests cover the
@@ -205,6 +206,18 @@ for (const [width, height] of [
       await page.setViewportSize({ width, height });
       await signInAsStaff(page);
       await countInTheMorningAndSell(page, apiOrigin(baseURL));
+      const asksOpenOne = catalog.items.bareCup!;
+      const setOpenOne = (data: object) =>
+        runPrisma(`await prisma.inventoryItem.update({
+          where: { id: '${asksOpenOne.id}' },
+          data: ${JSON.stringify(data)},
+        });`);
+      setOpenOne({
+        reconciled: false,
+        baseUnit: 'ML',
+        fullSize: 1000,
+        openOneMeasured: true,
+      });
       await page.route(
         '**/inventory/counts/expected-amounts',
         async (route) => {
@@ -234,6 +247,16 @@ for (const [width, height] of [
         expect(await next.boundingBox()).toEqual(before);
       };
       for (const name of names) await typeAtCounter(name, '26');
+      // An item that asks how full the open one is, on the same page.
+      await typeAtCounter(asksOpenOne.name, '3');
+      const openOne = rows.filter({ hasText: asksOpenOne.name });
+      const half = openOne.getByText('Half', { exact: true });
+      await half.scrollIntoViewIfNeeded();
+      const afterOpenOne = await nextTo(asksOpenOne.name);
+      const beforeLevel = (await afterOpenOne.boundingBox())!;
+      await half.click();
+      await expect(openOne.getByLabel('Half', { exact: true })).toBeChecked();
+      expect(await afterOpenOne.boundingBox()).toEqual(beforeLevel);
       // Storage is not answered, so there is no line that says so.
       await expect(page.locator('.cup-gap')).toHaveCount(0);
       await page
@@ -274,7 +297,14 @@ for (const [width, height] of [
           loading === 'never' ? 'not load' : '125 counted · 128 expected',
         );
       }
-      await expect(page.getByRole('radio')).toHaveCount(0);
+      await expect(page.locator('.cup-gap-reasons')).toHaveCount(0);
+      await expect(openOne.getByLabel('Half', { exact: true })).toBeChecked();
+      setOpenOne({
+        reconciled: true,
+        baseUnit: null,
+        fullSize: null,
+        openOneMeasured: false,
+      });
     });
   }
 }

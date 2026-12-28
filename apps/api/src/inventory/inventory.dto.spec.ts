@@ -182,8 +182,46 @@ describe('The storage amount of a count line', () => {
     expect(lines[0]!.storageQuarters).toBe(amount);
   });
 
-  it.each([-1, 0.25, '4', 2_147_483_648])('refuses %s', async (amount) => {
+  it.each([-1, 0.25, '4', 4_000_001])('refuses %s', async (amount) => {
     await expect(receive(amount)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  const receiveLine = (line: object) =>
+    pipe.transform(
+      {
+        phase: 'close',
+        submittedByStaffMemberId: id,
+        lines: [{ inventoryItemId: id, ...line }],
+      },
+      { type: 'body', metatype: SubmitStockCountDto },
+    ) as Promise<SubmitStockCountDto>;
+
+  it.each([
+    { quantity: 1_000_001 },
+    { quantity: 1, storageQuarters: 4_000_001 },
+  ])('says in plain words that %j is too large', async (line) => {
+    await expect(receiveLine(line)).rejects.toMatchObject({
+      response: {
+        message: [
+          expect.stringContaining(
+            'This number is too large. The most for one item is 1,000,000.',
+          ),
+        ],
+      },
+    });
+  });
+
+  it('takes the largest number, packs and how full the open one is', async () => {
+    const line = {
+      quantity: 1_000_000,
+      storageQuarters: 4_000_000,
+      storageByPack: true,
+      openLevel: 'HALF',
+    };
+    expect((await receiveLine(line)).lines[0]).toMatchObject(line);
+    await expect(
+      receiveLine({ quantity: 1, openLevel: 'BRIM' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });
 
@@ -193,6 +231,16 @@ describe('Deliveries and wastage', () => {
     [
       'This amount is too large. The most for one entry is 1,000,000.',
       { quantity: 1_000_001 },
+    ],
+    [
+      'This amount is too large. The most for one entry is 1,000,000.',
+      { quantity: 1_000_001, baseUnit: 'PIECE' },
+    ],
+    [null, { quantity: 1_008_000, baseUnit: 'ML' }],
+    [null, { quantity: 100_000_000, baseUnit: 'G' }],
+    [
+      'This amount is too large. The most for one entry is 100,000,000.',
+      { quantity: 100_000_001, baseUnit: 'G' },
     ],
     [null, { businessDate: '2026-12-28' }],
     ['businessDate must be a valid date', { businessDate: '2026-02-31' }],

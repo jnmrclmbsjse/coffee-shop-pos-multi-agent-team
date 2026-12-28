@@ -12,7 +12,9 @@ import {
   cents,
   CountMethod,
   DayType,
+  StockBaseUnit,
   StockGapReason,
+  StockLevel,
   type CountSheet,
   type CountSheetItem,
   type ExpectedAmountsInput,
@@ -923,5 +925,61 @@ describe('cups and lids are counted first', () => {
         { inventoryItemId: cup.id, quantity: 27, storageQuarters: 400 },
       ]);
     });
+
+    it('does not take saved packs for a number of cups', async () => {
+      await correct(line(cup, 27, 2, { storageByPack: true }));
+      await press('2. Storage');
+      expect(
+        screen.getByText('Count both places to see the difference.'),
+      ).toBeInTheDocument();
+      expect(asked).toEqual([]);
+      await userEvent.type(storage(), '100');
+      await userEvent.tab();
+      expect(await screen.findByText('2 pieces short')).toBeInTheDocument();
+    });
+  });
+
+  it('asks how full the open one is beside the line of a cup', async () => {
+    const milk = item('milk-id', 'Milk', {
+      unit: 'carton',
+      reconciled: false,
+      baseUnit: StockBaseUnit.ML,
+      fullSize: 1000,
+      openOneMeasured: true,
+    });
+    await open(sheetWith([cup, milk]));
+    const user = userEvent.setup();
+    await user.type(counter('Milk'), '3');
+    await user.click(screen.getByLabelText('Half'));
+    await press('2. Storage');
+    await user.type(storage('Milk'), '4');
+    await countCup('27', '100');
+    await screen.findByText('2 pieces short');
+    expect(asked.flatMap(({ lines }) => lines)).toEqual([
+      { inventoryItemId: cup.id, quantity: 27, storageQuarters: 400 },
+    ]);
+
+    await press('1. Counter');
+    expect(screen.getByLabelText('Half')).toBeChecked();
+    expect(screen.getByText('2 pieces short')).toBeInTheDocument();
+    await press('Next');
+    later();
+    await user.click(screen.getByLabelText('Cracked or damaged'));
+    expect(screen.getByLabelText('Half')).toBeChecked();
+    expect(screen.getByText('All counted')).toBeInTheDocument();
+    await submit();
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]!.lines).toEqual([
+      expect.objectContaining({
+        inventoryItemId: cup.id,
+        gapReason: StockGapReason.DAMAGED,
+      }),
+      expect.objectContaining({
+        inventoryItemId: milk.id,
+        quantity: 3,
+        openLevel: StockLevel.HALF,
+        storageQuarters: 16,
+      }),
+    ]);
   });
 });

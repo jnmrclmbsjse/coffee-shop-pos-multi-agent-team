@@ -3,7 +3,7 @@ import {
   ConflictException,
   Injectable,
 } from '@nestjs/common';
-import { countedTotal, STORAGE_QUARTERS_PER_UNIT } from '@coffee-shop/shared';
+import { countedPieces, STORAGE_QUARTERS_PER_UNIT } from '@coffee-shop/shared';
 import type {
   ExpectedAmounts,
   ExpectedAmountsInput,
@@ -46,7 +46,7 @@ export async function firstShown(
   return new Map(
     shown.map(({ inventoryItemId, shownAt, ...answers }) => [
       inventoryItemId,
-      { total: countedTotal(answers)!, shownAt },
+      { total: countedPieces(answers), shownAt },
     ]),
   );
 }

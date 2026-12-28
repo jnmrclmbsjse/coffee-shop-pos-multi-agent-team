@@ -1,9 +1,9 @@
 import { Prisma, StockCountPhase } from '@prisma/client';
+import type { StoredCountLine } from './saved-count-line';
 
-export interface NewestCountedLine {
+export interface NewestCountedLine extends StoredCountLine {
+  id: string;
   inventoryItemId: string;
-  quantity: number | null;
-  storageQuarters: number;
   phase: StockCountPhase;
   businessDate: Date;
   cutOffAt: Date;
@@ -14,8 +14,16 @@ const utcTimestamp = (value: Date) =>
 const utcDate = (value: Date) =>
   Prisma.sql`${value.toISOString().slice(0, 10)}::date`;
 
+const NEEDED_ANSWERS = {
+  ANY: Prisma.empty,
+  STORAGE: Prisma.sql`AND line.storage_quarters IS NOT NULL`,
+  COUNTER_AND_STORAGE: Prisma.sql`
+    AND line.storage_quarters IS NOT NULL
+    AND line.quantity IS NOT NULL`,
+};
+
 /**
- * The newest line with a storage answer for each item. Counts that were
+ * The newest line with the needed answers for each item. Counts that were
  * corrected are left out. The business day decides before the time does: a
  * count can be added to an earlier day that was opened again.
  */
@@ -26,8 +34,7 @@ export function newestCountedLines(
     itemIds: string[];
     businessDate: { upTo: Date } | { before: Date };
     cutOffBefore?: Date;
-    /** Only lines with the counter and the storage both counted. */
-    fullOnly: boolean;
+    needs: keyof typeof NEEDED_ANSWERS;
   },
 ): Promise<NewestCountedLine[]> {
   const dateScope =
@@ -37,15 +44,21 @@ export function newestCountedLines(
   const cutOffScope = scope.cutOffBefore
     ? Prisma.sql`AND stock_count.cut_off_at < ${utcTimestamp(scope.cutOffBefore)}`
     : Prisma.empty;
-  const fullScope = scope.fullOnly
-    ? Prisma.sql`AND line.quantity IS NOT NULL`
-    : Prisma.empty;
 
   return client.$queryRaw<NewestCountedLine[]>(Prisma.sql`
     SELECT DISTINCT ON (line.inventory_item_id)
+      line.id AS "id",
       line.inventory_item_id AS "inventoryItemId",
       line.quantity AS "quantity",
+      line.level::text AS "level",
+      line.open_level::text AS "openLevel",
       line.storage_quarters AS "storageQuarters",
+      line.storage_by_pack AS "storageByPack",
+      line.open_one_measured AS "openOneMeasured",
+      line.base_unit::text AS "baseUnit",
+      line.full_size AS "fullSize",
+      line.pack_name AS "packName",
+      line.pack_size AS "packSize",
       stock_count.phase::text AS "phase",
       stock_count.business_date AS "businessDate",
       stock_count.cut_off_at AS "cutOffAt"
@@ -53,11 +66,10 @@ export function newestCountedLines(
     INNER JOIN stock_counts AS stock_count
       ON stock_count.id = line.stock_count_id
     WHERE line.inventory_item_id = ANY(${scope.itemIds}::uuid[])
-      AND line.storage_quarters IS NOT NULL
       AND stock_count.location_id IS NOT DISTINCT FROM ${scope.locationId}::uuid
       AND ${dateScope}
       ${cutOffScope}
-      ${fullScope}
+      ${NEEDED_ANSWERS[scope.needs]}
       AND NOT EXISTS (
         SELECT 1
         FROM stock_counts AS correction

@@ -5,25 +5,24 @@ import {
   Logger,
 } from '@nestjs/common';
 import type {
-  CountedBoxes,
   CountSheet,
   CountSheetItem,
   InventoryStaffOption,
   SubmittedStockCount,
 } from '@coffee-shop/shared';
 import {
-  countedTotal,
   CountMethod as SharedCountMethod,
   reasonsForGap,
   stockGap,
   StockGapReason as SharedStockGapReason,
+  savedLineCount,
+  StockBaseUnit as SharedBaseUnit,
   StockLevel as SharedStockLevel,
   STORAGE_QUARTERS_PER_UNIT,
 } from '@coffee-shop/shared';
 import {
   CountMethod,
   Prisma,
-  type StockCountLine,
   StockCountPhase as PrismaStockCountPhase,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -41,7 +40,16 @@ import {
   SubmitStockCountDto,
   SubmitStockCountLineDto,
 } from './inventory.dto';
-import { newestCountedLines } from './newest-counted-lines';
+import {
+  newestCountedLines,
+  type NewestCountedLine,
+} from './newest-counted-lines';
+import {
+  linePieces,
+  savedLineSelect,
+  type StoredCountLine,
+  toSavedLine,
+} from './saved-count-line';
 import { saveOnce } from './stock-save-replay';
 
 const submittedCountInclude = {
@@ -77,36 +85,81 @@ const openingSheetItem = {
   OR: [{ critical: true }, { reconciled: true }],
 } satisfies Prisma.InventoryItemWhereInput;
 
-type CountLineValues = Pick<
-  StockCountLine,
+const itemSizesSelect = {
+  baseUnit: true,
+  fullSize: true,
+  packName: true,
+  packSize: true,
+  storageByPack: true,
+  openOneMeasured: true,
+  buyWhenStorageBelow: true,
+} satisfies Prisma.InventoryItemSelect;
+
+const countedItemSelect = {
+  id: true,
+  active: true,
+  critical: true,
+  reconciled: true,
+  countMethod: true,
+  ...itemSizesSelect,
+} satisfies Prisma.InventoryItemSelect;
+
+type CountedItem = Prisma.InventoryItemGetPayload<{
+  select: typeof countedItemSelect;
+}>;
+
+const gapSelect = {
+  expectedQuantity: true,
+  firstTotalQuantity: true,
+  gapReason: true,
+  gapReasonNotes: true,
+} satisfies Prisma.StockCountLineSelect;
+
+type GapValues = Prisma.StockCountLineGetPayload<{ select: typeof gapSelect }>;
+
+const correctedLineSelect = {
+  inventoryItemId: true,
+  ...savedLineSelect,
+  acceptedCounterParts: true,
+  acceptedFullSize: true,
+  notes: true,
+  ...gapSelect,
+} satisfies Prisma.StockCountLineSelect;
+
+type CountLineValues = Prisma.StockCountLineGetPayload<{
+  select: typeof correctedLineSelect;
+}>;
+
+type CountLineAnswers = Pick<
+  CountLineValues,
   | 'inventoryItemId'
   | 'quantity'
   | 'level'
+  | 'openLevel'
   | 'storageQuarters'
+  | 'storageByPack'
   | 'notes'
-  | 'expectedQuantity'
-  | 'firstTotalQuantity'
-  | 'gapReason'
-  | 'gapReasonNotes'
 >;
 
 /** What is kept about the gap of a line that staff answered (ADR 0035). */
 function gapValues(
-  counted: CountedBoxes,
+  counted: StoredCountLine,
   given: SubmitStockCountLineDto,
-  earlier: CountLineValues | undefined,
+  earlier: (StoredCountLine & GapValues) | undefined,
   { expected, firstTotals }: ExpectedForCount,
-) {
-  const total = countedTotal(counted);
-  const expectedQuantity =
-    total === null ? null : (expected.get(given.inventoryItemId) ?? null);
+): GapValues {
+  const expectedNow = expected.get(given.inventoryItemId) ?? null;
+  // Only cups and lids have a number, so only they are read in pieces.
+  const total = expectedNow === null ? null : linePieces(counted).totalQty;
+  const expectedQuantity = total === null ? null : expectedNow;
   const gap = stockGap(total, expectedQuantity);
-  const earlierTotal = earlier ? countedTotal(earlier) : null;
   const earlierExpected = earlier?.expectedQuantity ?? null;
+  const earlierTotal =
+    earlier && earlierExpected !== null ? linePieces(earlier).totalQty : null;
   // The saved count showed the number, so its total came before the number.
   const firstTotalQuantity =
     earlier?.firstTotalQuantity ??
-    (earlierExpected === null ? null : earlierTotal) ??
+    earlierTotal ??
     firstTotals.get(given.inventoryItemId) ??
     null;
   const isSameGap = gap === stockGap(earlierTotal, earlierExpected);
@@ -122,33 +175,107 @@ function gapValues(
   };
 }
 
+const countsCounter = (line: SubmitStockCountLineDto) =>
+  line.quantity !== undefined ||
+  line.level !== undefined ||
+  (line.openLevel ?? null) !== null;
+
 /**
- * The lines to store. Readers use only the latest count in a chain, so a
+ * What a correction can bring along. An answer by the other count method, or an
+ * open one that is not asked for, does not fit beside the new answer.
+ */
+function keptAnswers<Line extends CountLineAnswers>(
+  earlier: Line | undefined,
+  // No method: the stored line has no counter answer, so nothing was kept.
+  method: CountMethod | null,
+  keepsOpenOne: boolean,
+): Line | undefined {
+  if (earlier === undefined) return undefined;
+  const isOtherMethod =
+    (earlier.quantity !== null && method !== CountMethod.QUANTITY) ||
+    (earlier.level !== null && method !== CountMethod.LEVEL) ||
+    // Pieces in storage are not the packs of a how-full item.
+    (earlier.storageByPack === false && method === CountMethod.LEVEL);
+  if (isOtherMethod) return undefined;
+  return keepsOpenOne ? earlier : { ...earlier, openLevel: null };
+}
+
+/**
+ * The answers to store. Readers use only the latest count in a chain, so a
  * correction brings along every answer it does not give: whole items, and the
  * counter or the storage of an item. The note belongs to the counter.
+ */
+function mergeAnswers(
+  line: SubmitStockCountLineDto,
+  earlier: CountLineAnswers | undefined,
+): CountLineAnswers {
+  const answersStorage = (line.storageQuarters ?? null) !== null;
+  const keepsStorage = !answersStorage && earlier?.storageQuarters != null;
+  return {
+    inventoryItemId: line.inventoryItemId,
+    quantity: line.quantity ?? earlier?.quantity ?? null,
+    level: line.level ?? earlier?.level ?? null,
+    openLevel: line.openLevel ?? earlier?.openLevel ?? null,
+    storageQuarters: line.storageQuarters ?? earlier?.storageQuarters ?? null,
+    // The unit goes with the answer: 100 pieces must never become 100 packs.
+    storageByPack: keepsStorage
+      ? (earlier.storageByPack ?? false)
+      : (line.storageByPack ?? false),
+    notes: line.notes ?? (countsCounter(line) ? null : (earlier?.notes ?? null)),
+  };
+}
+
+/**
+ * The lines to store, with the sizes they are counted with. A line that a
+ * correction does not touch keeps the sizes of the count it comes from.
  */
 function linesToStore(
   input: SubmitStockCountLineDto[],
   correctedLines: CountLineValues[],
+  items: Map<string, CountedItem>,
   shown: ExpectedForCount,
 ): CountLineValues[] {
   const corrected = new Map(
     correctedLines.map((line) => [line.inventoryItemId, line]),
   );
-  const given = input.map((line) => {
-    const earlier = corrected.get(line.inventoryItemId);
+  const given = input.map((line): CountLineValues => {
+    const item = items.get(line.inventoryItemId)!;
+    const earlier = keptAnswers(
+      corrected.get(line.inventoryItemId),
+      item.countMethod,
+      !item.reconciled,
+    );
     corrected.delete(line.inventoryItemId);
-    const countsCounter =
-      line.quantity !== undefined || line.level !== undefined;
+    const answers = mergeAnswers(line, earlier);
+    const isLevel = item.countMethod === CountMethod.LEVEL;
+    const keepsAccepted = !countsCounter(line);
+    // Packs from before a cup was counted by piece hold what they held then.
+    const pack =
+      item.reconciled && answers.storageByPack ? (earlier ?? item) : item;
     const counted = {
-      quantity: line.quantity ?? earlier?.quantity ?? null,
-      level: line.level ?? earlier?.level ?? null,
-      storageQuarters: line.storageQuarters ?? earlier?.storageQuarters ?? null,
+      ...answers,
+      storageByPack: isLevel || answers.storageByPack,
+      // Today's question decides: a page or a count from before it was switched
+      // off must not leave the item without a total.
+      openOneMeasured:
+        isLevel ||
+        answers.openLevel !== null ||
+        (item.openOneMeasured &&
+          (line.openLevel !== undefined ||
+            (earlier?.openOneMeasured ?? false))),
+      baseUnit: pack.baseUnit,
+      fullSize: item.fullSize,
+      packName: pack.packName,
+      packSize: pack.packSize,
     };
     return {
-      inventoryItemId: line.inventoryItemId,
       ...counted,
-      notes: line.notes ?? (countsCounter ? null : (earlier?.notes ?? null)),
+      acceptedCounterParts: keepsAccepted
+        ? (earlier?.acceptedCounterParts ?? null)
+        : null,
+      acceptedFullSize: keepsAccepted
+        ? (earlier?.acceptedFullSize ?? null)
+        : null,
       ...gapValues(counted, line, earlier, shown),
     };
   });
@@ -159,18 +286,42 @@ function isSameCount(
   stored: ReplayedStockCountRecord,
   input: SubmitStockCountDto,
 ): boolean {
-  const expected = new Map(
-    linesToStore(input.lines, stored.corrects?.lines ?? [], {
-      // As it was then: a sale since the first try does not make this another count.
-      expected: new Map(
-        stored.lines.map((line) => [
-          line.inventoryItemId,
-          line.expectedQuantity,
-        ]),
-      ),
-      firstTotals: new Map(),
-    }).map((line) => [line.inventoryItemId, line]),
+  const expected = new Map<
+    string,
+    CountLineAnswers & Pick<GapValues, 'gapReason' | 'gapReasonNotes'>
+  >(
+    stored.corrects?.lines.map((line) => [line.inventoryItemId, line]),
   );
+  const storedById = new Map(
+    stored.lines.map((line) => [line.inventoryItemId, line]),
+  );
+  const corrected = new Map(
+    stored.corrects?.lines.map((line) => [line.inventoryItemId, line]),
+  );
+  // As it was then: a sale since the first try does not make this another count.
+  const shown = {
+    expected: new Map(
+      stored.lines.map((line) => [line.inventoryItemId, line.expectedQuantity]),
+    ),
+    firstTotals: new Map<string, number>(),
+  };
+  for (const line of input.lines) {
+    const saved = storedById.get(line.inventoryItemId);
+    let method: CountMethod | null = null;
+    if (saved?.level != null) method = CountMethod.LEVEL;
+    else if (saved?.quantity != null) method = CountMethod.QUANTITY;
+    const earlier = keptAnswers(
+      corrected.get(line.inventoryItemId),
+      method,
+      saved?.openOneMeasured !== false,
+    );
+    expected.set(line.inventoryItemId, {
+      ...mergeAnswers(line, earlier),
+      ...(saved
+        ? gapValues(saved, line, earlier, shown)
+        : { gapReason: null, gapReasonNotes: null }),
+    });
+  }
   return (
     stored.phase ===
       (input.phase === 'open'
@@ -187,7 +338,12 @@ function isSameCount(
         match !== undefined &&
         line.quantity === match.quantity &&
         line.level === match.level &&
+        line.openLevel === match.openLevel &&
         line.storageQuarters === match.storageQuarters &&
+        // Only a counted item can be stored in either unit.
+        (line.quantity === null ||
+          line.storageQuarters === null ||
+          (line.storageByPack ?? false) === (match.storageByPack ?? false)) &&
         line.notes === match.notes &&
         line.gapReason === match.gapReason &&
         line.gapReasonNotes === match.gapReasonNotes
@@ -281,13 +437,7 @@ export class StockCountsService {
           where: {
             id: { in: input.lines.map((line) => line.inventoryItemId) },
           },
-          select: {
-            id: true,
-            active: true,
-            critical: true,
-            reconciled: true,
-            countMethod: true,
-          },
+          select: countedItemSelect,
         }),
       ]);
 
@@ -326,10 +476,24 @@ export class StockCountsService {
         }
         if (
           item.countMethod === CountMethod.QUANTITY &&
+          !line.storageByPack &&
           (line.storageQuarters ?? 0) % STORAGE_QUARTERS_PER_UNIT !== 0
         ) {
           throw new BadRequestException(
             `Storage must be a whole number for inventory item ${line.inventoryItemId}`,
+          );
+        }
+        if (item.reconciled && line.storageByPack) {
+          throw new BadRequestException(
+            `Cups and lids are counted by piece in storage. Reload this page for inventory item ${line.inventoryItemId}`,
+          );
+        }
+        if (
+          (line.openLevel ?? null) !== null &&
+          (item.reconciled || item.countMethod === CountMethod.LEVEL)
+        ) {
+          throw new BadRequestException(
+            `How full the open one is cannot be saved for inventory item ${line.inventoryItemId}`,
           );
         }
       }
@@ -351,19 +515,7 @@ export class StockCountsService {
               locationId: true,
               phase: true,
               cutOffAt: true,
-              lines: {
-                select: {
-                  inventoryItemId: true,
-                  quantity: true,
-                  level: true,
-                  storageQuarters: true,
-                  notes: true,
-                  expectedQuantity: true,
-                  firstTotalQuantity: true,
-                  gapReason: true,
-                  gapReasonNotes: true,
-                },
-              },
+              lines: { select: correctedLineSelect },
             },
           }),
           transaction.stockCount.findFirst({
@@ -415,6 +567,21 @@ export class StockCountsService {
             firstTotals: new Map<string, number>(),
           };
 
+      const lines = linesToStore(
+        input.lines,
+        correctedLines,
+        itemById,
+        shown,
+      );
+      const openAlone = lines.find(
+        (line) => line.openLevel !== null && line.quantity === null,
+      );
+      if (openAlone !== undefined) {
+        throw new BadRequestException(
+          `Count the full ones too, or enter 0, for inventory item ${openAlone.inventoryItemId}`,
+        );
+      }
+
       return transaction.stockCount.create({
         data: {
           clientGeneratedId: input.clientGeneratedId ?? null,
@@ -428,7 +595,7 @@ export class StockCountsService {
           notes: input.notes ?? null,
           correctsStockCountId,
           cutOffAt,
-          lines: { create: linesToStore(input.lines, correctedLines, shown) },
+          lines: { create: lines },
         },
         include: submittedCountInclude,
       });
@@ -498,6 +665,7 @@ export class StockCountsService {
           reconciled: true,
           categoryId: true,
           category: { select: { name: true } },
+          ...itemSizesSelect,
         },
       }),
       this.prisma.stockCount.findFirst({
@@ -530,7 +698,7 @@ export class StockCountsService {
           locationId: openDay.locationId,
           itemIds: items.map((item) => item.id),
           businessDate: { upTo: openDay.businessDate },
-          fullOnly: false,
+          needs: 'STORAGE',
         })
       ).map((line) => [line.inventoryItemId, line]),
     );
@@ -540,10 +708,7 @@ export class StockCountsService {
       phase,
       items: items.map((item) => ({
         ...this.toSheetItem(item),
-        lastStorageQuarters: lastStorage.get(item.id)?.storageQuarters ?? null,
-        lastStorageDate:
-          lastStorage.get(item.id)?.businessDate.toISOString().slice(0, 10) ??
-          null,
+        ...this.lastStorageOf(item, lastStorage.get(item.id)),
       })),
       submittedCount:
         submittedCount === null
@@ -579,8 +744,12 @@ export class StockCountsService {
 
       const hasQuantity = line.quantity !== undefined;
       const hasLevel = line.level !== undefined;
+      const hasOpenLevel = (line.openLevel ?? null) !== null;
       const hasStorage = (line.storageQuarters ?? null) !== null;
-      if ((hasQuantity && hasLevel) || !(hasQuantity || hasLevel || hasStorage)) {
+      if (
+        (hasQuantity && hasLevel) ||
+        !(hasQuantity || hasLevel || hasOpenLevel || hasStorage)
+      ) {
         throw new BadRequestException(
           `Exactly one count value, a storage amount, or both are required for inventory item ${line.inventoryItemId}`,
         );
@@ -634,21 +803,54 @@ export class StockCountsService {
       : PrismaStockCountPhase.CLOSE;
   }
 
-  private toSheetItem(item: {
-    id: string;
-    name: string;
-    size: string | null;
-    unit: string;
-    countMethod: CountMethod;
-    critical: boolean;
-    reconciled: boolean;
-    categoryId: string;
-    category: { name: string };
-  }): Omit<CountSheetItem, 'lastStorageQuarters' | 'lastStorageDate'> {
+  /** An answer in another unit than today's would be a wrong hint. */
+  private lastStorageOf(
+    item: { countMethod: CountMethod; storageByPack: boolean },
+    line: NewestCountedLine | undefined,
+  ): Pick<
+    CountSheetItem,
+    'lastStorageQuarters' | 'lastStoragePackQuarters' | 'lastStorageDate'
+  > {
+    const isLevel = item.countMethod === CountMethod.LEVEL;
+    if (
+      line === undefined ||
+      (!isLevel && (line.storageByPack ?? false) !== item.storageByPack)
+    ) {
+      return {
+        lastStorageQuarters: null,
+        lastStoragePackQuarters: null,
+        lastStorageDate: null,
+      };
+    }
+    const byPack = !isLevel && item.storageByPack;
+    return {
+      lastStorageQuarters: byPack ? null : line.storageQuarters,
+      lastStoragePackQuarters: byPack ? line.storageQuarters : null,
+      lastStorageDate: line.businessDate.toISOString().slice(0, 10),
+    };
+  }
+
+  private toSheetItem(
+    item: {
+      id: string;
+      name: string;
+      size: string | null;
+      unit: string;
+      countMethod: CountMethod;
+      critical: boolean;
+      reconciled: boolean;
+      categoryId: string;
+      category: { name: string };
+    } & Pick<CountedItem, keyof typeof itemSizesSelect>,
+  ): Omit<
+    CountSheetItem,
+    'lastStorageQuarters' | 'lastStoragePackQuarters' | 'lastStorageDate'
+  > {
     const { category, ...rest } = item;
     return {
       ...rest,
       countMethod: item.countMethod as SharedCountMethod,
+      baseUnit: item.baseUnit as SharedBaseUnit | null,
       categoryName: category.name,
     };
   }
@@ -695,8 +897,11 @@ export class StockCountsService {
         itemName: line.inventoryItem.name,
         quantity: line.quantity,
         level: line.level as SharedStockLevel | null,
+        openLevel: line.openLevel as SharedStockLevel | null,
         storageQuarters: line.storageQuarters,
-        totalQuantity: countedTotal(line),
+        storageByPack: line.storageByPack,
+        totalQuantity:
+          line.quantity === null ? null : savedLineCount(toSavedLine(line)),
         notes: line.notes,
         expectedQuantity: line.expectedQuantity,
         gapReason: line.gapReason as SharedStockGapReason | null,

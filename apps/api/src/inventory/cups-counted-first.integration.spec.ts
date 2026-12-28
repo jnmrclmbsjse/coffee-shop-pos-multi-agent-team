@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
-import { MovementType, StockGapReason } from '@coffee-shop/shared';
+import {
+  MovementType,
+  StockBaseUnit,
+  StockGapReason,
+} from '@coffee-shop/shared';
 import type {
   MoneyCents,
   StockGapRow,
@@ -11,6 +15,7 @@ import {
   DayType,
   LineDiscountKind,
   OrderStatus,
+  type Prisma,
   SaleKind,
   ServiceType,
   TradingDayStatus,
@@ -26,6 +31,7 @@ import type {
   SubmitStockCountDto,
 } from './inventory.dto';
 import { PackagingReconciliationService } from './packaging-reconciliation.service';
+import { RestockService } from './restock.service';
 import { StockCountsService } from './stock-counts.service';
 import { StockGapsService } from './stock-gaps.service';
 import { StockMovementsService } from './stock-movements.service';
@@ -51,6 +57,7 @@ describeWithDatabase('Cups are counted first, against Postgres', () => {
   let expected: ExpectedAmountsService;
   let gaps: StockGapsService;
   let movements: StockMovementsService;
+  let restock: RestockService;
   let reconciliation: PackagingReconciliationService;
   let locationId: string;
   const locationIds: string[] = [];
@@ -284,6 +291,7 @@ describeWithDatabase('Cups are counted first, against Postgres', () => {
     counts = new StockCountsService(prisma, tradingDay, expected);
     gaps = new StockGapsService(prisma, tradingDay, reconciliation);
     movements = new StockMovementsService(prisma, tradingDay);
+    restock = new RestockService(prisma, tradingDay);
 
     await prisma.staffMember.create({
       data: { id: staffId, displayName: 'Maya', isActive: true },
@@ -1290,5 +1298,243 @@ describeWithDatabase('Cups are counted first, against Postgres', () => {
         ).resolves.toBe(1);
       },
     );
+  });
+
+  describe('with item sizes (ADR 0033)', () => {
+    const sleeves = {
+      baseUnit: StockBaseUnit.PIECE,
+      packName: 'sleeve',
+      packSize: 50,
+    };
+    let sizedId: typeof cupId;
+
+    /** A cup that nobody sells here, so only counts and deliveries matter. */
+    beforeEach(async () => {
+      sizedId = randomUUID();
+      await prisma.inventoryItem.create({
+        data: {
+          id: sizedId,
+          sku: `TEST-${sizedId}`,
+          name: 'Sized cup',
+          categoryId,
+          unit: 'pcs',
+          countMethod: CountMethod.QUANTITY,
+          critical: true,
+          reconciled: true,
+          createdAt: at(-1, '00:00'),
+          ...sleeves,
+        },
+      });
+    });
+    afterEach(() =>
+      prisma.inventoryItem.update({
+        where: { id: sizedId },
+        data: { active: false },
+      }),
+    );
+    const resize = (data: Prisma.InventoryItemUpdateInput) =>
+      prisma.inventoryItem.update({ where: { id: sizedId }, data });
+    const linesOf = async (stockCountId: string) =>
+      new Map(
+        (
+          await prisma.stockCountLine.findMany({ where: { stockCountId } })
+        ).map((stored) => [stored.inventoryItemId, stored]),
+      );
+
+    it('counts a delivery by pack in pieces, and leaves out one in ml', async () => {
+      const day = await startDay(0);
+      await countAt(at(0, '08:00'), 'open', [line(sizedId, 54, 100)]);
+      // Three sleeves of 50, as the form sends them.
+      const delivery = await movements.create({
+        clientGeneratedId: randomUUID(),
+        inventoryItemId: sizedId,
+        type: MovementType.DELIVERY,
+        quantity: 150,
+        baseUnit: StockBaseUnit.PIECE,
+        recordedByStaffMemberId: staffId,
+        reason: 'Supplier: 3 sleeves of 50',
+      } as CreateStockMovementDto);
+      await prisma.stockMovement.update({
+        where: { id: delivery.id },
+        data: { recordedAt: at(0, '09:00') },
+      });
+      await prisma.stockMovement.create({
+        data: {
+          locationId,
+          businessDate: day.businessDate,
+          inventoryItemId: sizedId,
+          type: MovementType.DELIVERY,
+          quantity: 24_000,
+          baseUnit: StockBaseUnit.ML,
+          recordedAt: at(0, '10:00'),
+        },
+      });
+
+      await expect(show('close', 54, 250, sizedId)).resolves.toBe(304);
+      const saved = await counts.submit(
+        countInput('close', [line(sizedId, 54, 250)]),
+      );
+      expect(saved.lines[0]).toMatchObject({
+        totalQuantity: 304,
+        expectedQuantity: 304,
+      });
+      await expect(gapRow(day, 'close', sizedId)).resolves.toMatchObject({
+        countedQty: 304,
+        expectedQty: 304,
+        gapQty: 0,
+      });
+    });
+
+    it('saves the sizes and the gap on one line, and corrects each by its own rule', async () => {
+      await startDay(0);
+      await countAt(at(0, '08:00'), 'open', [
+        line(sizedId, 54, 100),
+        line(lidId, 20, 100),
+      ]);
+      await show('close', 40, 100, sizedId);
+      const input = countInput('close', [
+        line(sizedId, 50, 100, { gapReason: StockGapReason.DAMAGED }),
+        line(lidId, 19, 100),
+      ]);
+      const saved = await counts.submit(input);
+      const first = {
+        ...sleeves,
+        storageByPack: false,
+        openOneMeasured: false,
+        expectedQuantity: 154,
+        firstTotalQuantity: 140,
+        gapReason: StockGapReason.DAMAGED,
+      };
+      expect((await linesOf(saved.id)).get(sizedId)).toMatchObject(first);
+      await expect(counts.submit(input)).resolves.toMatchObject({
+        id: saved.id,
+      });
+
+      await resize({ packName: 'box', packSize: 100 });
+      const correction = countInput(
+        'close',
+        [line(sizedId, 48, 102)],
+        saved.id,
+      );
+      const corrected = await counts.submit(correction);
+      const lines = await linesOf(corrected.id);
+      // The same gap keeps its reason. The sizes are those of today.
+      expect(lines.get(sizedId)).toMatchObject({
+        ...first,
+        packName: 'box',
+        packSize: 100,
+      });
+      const lid = (await linesOf(saved.id)).get(lidId)!;
+      expect(lid.expectedQuantity).toBe(120);
+      expect(lines.get(lidId)).toEqual({
+        ...lid,
+        id: expect.any(String),
+        stockCountId: corrected.id,
+      });
+
+      await expect(counts.submit(correction)).resolves.toMatchObject({
+        id: corrected.id,
+      });
+      correction.lines[0]!.gapReason = StockGapReason.UNKNOWN;
+      await expect(counts.submit(correction)).rejects.toThrow();
+    });
+
+    it('makes no false gap when the owner changes the pack or the storage unit', async () => {
+      // Not a cup yet: storage is counted in sleeves of 50.
+      await resize({ reconciled: false, storageByPack: true });
+      const day = await startDay(0);
+      const opening = await countAt(at(0, '08:00'), 'open', [
+        line(sizedId, 20, 2, { storageByPack: true }),
+      ]);
+      await resize({ reconciled: true, storageByPack: false, packSize: 100 });
+
+      await expect(show('close', 20, 100, sizedId)).resolves.toBe(120);
+      // A correction of the counter alone keeps the 2 sleeves of 50.
+      const correction = countInput(
+        'open',
+        [{ inventoryItemId: sizedId, quantity: 25 }],
+        opening.id,
+      );
+      const corrected = await counts.submit(correction);
+      expect(corrected.lines[0]).toMatchObject({ totalQuantity: 125 });
+      await expect(counts.submit(correction)).resolves.toMatchObject({
+        id: corrected.id,
+      });
+      await expect(show('close', 25, 100, sizedId)).resolves.toBe(125);
+
+      await counts.submit(countInput('close', [line(sizedId, 25, 100)]));
+      await expect(gapRow(day, 'close', sizedId)).resolves.toMatchObject({
+        countedQty: 125,
+        gapQty: 0,
+      });
+    });
+
+    it('never gives staff the expected number in Restock', async () => {
+      const cupInRestock = async () => {
+        const status = await restock.getStatus();
+        expect(JSON.stringify(status)).not.toMatch(/expected/i);
+        expect(JSON.stringify(status)).not.toMatch(/\b129\b/);
+        return status.rows.find((row) => row.inventoryItemId === cupId);
+      };
+      await dayWith129Expected();
+      // What was counted this morning, without the 25 that were sold since.
+      await expect(cupInRestock()).resolves.toMatchObject({
+        quantity: 54,
+        totalQuantity: 154,
+        countedPhase: 'open',
+      });
+
+      await counts.submit(countInput('close', cups(27)));
+      await expect(cupInRestock()).resolves.toMatchObject({
+        quantity: 27,
+        storageQuarters: null,
+        totalQuantity: null,
+        countedPhase: 'close',
+      });
+      await expect(show('close', 27, 100)).resolves.toBe(129);
+      await expect(cupInRestock()).resolves.toMatchObject({ quantity: 27 });
+
+      // Three short, and saved with its expected number.
+      const { id } = (await prisma.stockCount.findFirst({
+        where: { locationId, phase: 'CLOSE' },
+      }))!;
+      await counts.submit(countInput('close', cups(27, 99), id));
+      await expect(cupInRestock()).resolves.toMatchObject({
+        quantity: 27,
+        totalQuantity: 126,
+      });
+    });
+
+    it('hides last night\'s cups in Restock until staff count again', async () => {
+      const day = await startDay(0);
+      await countAt(at(0, '20:00'), 'close', [
+        ...cups(31, 86),
+        line(napkinId, 31, 86),
+      ]);
+      const rowsNow = async () => {
+        const { rows } = await restock.getStatus();
+        return new Map(rows.map((row) => [row.inventoryItemId, row]));
+      };
+      const expectHidden = async () => {
+        const rows = await rowsNow();
+        expect(rows.get(cupId)).toMatchObject({ reason: 'COUNT_FIRST' });
+        expect(JSON.stringify(rows.get(cupId))).not.toMatch(/\b(31|86|117|344)\b/);
+        // Nobody compares napkins, so their last count stays useful.
+        expect(rows.get(napkinId)).toMatchObject({ totalQuantity: 117 });
+      };
+      expect((await rowsNow()).get(cupId)).toMatchObject({ totalQuantity: 117 });
+
+      await closeDay(day, at(0, '20:30'));
+      // The shop has no location yet, and Restock looks for its last day there.
+      jest
+        .spyOn(prisma.tradingDay, 'findFirst')
+        .mockResolvedValueOnce(day as never);
+      await expectHidden();
+      await startDay(1);
+      await expectHidden();
+
+      await countAt(at(1, '08:00'), 'open', cups(30, 86));
+      expect((await rowsNow()).get(cupId)).toMatchObject({ totalQuantity: 116 });
+    });
   });
 });

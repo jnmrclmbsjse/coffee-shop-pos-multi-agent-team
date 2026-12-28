@@ -7,12 +7,17 @@ import {
 import {
   CountMethod as SharedCountMethod,
   DayType as SharedDayType,
+  itemSizeProblems,
+  NO_ITEM_SIZES,
   StockLevel as SharedStockLevel,
 } from '@coffee-shop/shared';
 import type {
   InventoryItem,
   InventoryItemOption,
+  ItemSizeRulesInput,
   ParLevel,
+  StockBaseUnit as SharedStockBaseUnit,
+  StockItemSizes,
 } from '@coffee-shop/shared';
 import { CountMethod, DayType, Prisma, StockLevel } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -32,6 +37,28 @@ const inventoryItemInclude = {
 type InventoryItemRecord = Prisma.InventoryItemGetPayload<{
   include: typeof inventoryItemInclude;
 }>;
+
+// Values that were not sent keep the saved one, so an older caller that does not
+// know sizes never changes them.
+function mergeSizes(
+  saved: Readonly<StockItemSizes>,
+  sent: Partial<StockItemSizes>,
+): StockItemSizes {
+  const keep = <T>(value: T | undefined, otherwise: T): T =>
+    value === undefined ? otherwise : value;
+  return {
+    baseUnit: keep(sent.baseUnit, saved.baseUnit),
+    fullSize: keep(sent.fullSize, saved.fullSize),
+    packName: keep(sent.packName, saved.packName),
+    packSize: keep(sent.packSize, saved.packSize),
+    storageByPack: keep(sent.storageByPack, saved.storageByPack),
+    openOneMeasured: keep(sent.openOneMeasured, saved.openOneMeasured),
+    buyWhenStorageBelow: keep(
+      sent.buyWhenStorageBelow,
+      saved.buyWhenStorageBelow,
+    ),
+  };
+}
 
 @Injectable()
 export class InventoryItemsService {
@@ -84,6 +111,12 @@ export class InventoryItemsService {
   async create(input: CreateInventoryItemDto): Promise<InventoryItem> {
     await this.requireCategory(input.categoryId);
     this.validateReconciled(input.reconciled, input.countMethod);
+    const sizes = mergeSizes(NO_ITEM_SIZES, input);
+    this.requireValidSizes({
+      ...sizes,
+      countMethod: input.countMethod,
+      reconciled: input.reconciled,
+    });
     const id = randomUUID();
     try {
       const item = await this.prisma.inventoryItem.create({
@@ -98,6 +131,7 @@ export class InventoryItemsService {
           critical: input.critical,
           reconciled: input.reconciled,
           active: input.active,
+          ...sizes,
         },
         include: inventoryItemInclude,
       });
@@ -111,36 +145,41 @@ export class InventoryItemsService {
     id: string,
     input: UpdateInventoryItemDto,
   ): Promise<InventoryItem> {
-    const existing = await this.findItem(id);
-    if (!existing) {
-      throw new NotFoundException('Stock item not found');
-    }
-    if (input.categoryId !== undefined) {
-      await this.requireCategory(input.categoryId);
-    }
-    this.validateReconciled(
-      input.reconciled ?? existing.reconciled,
-      (input.countMethod as CountMethod | undefined) ??
-        existing.countMethod,
-    );
-    if (
-      input.countMethod !== undefined &&
-      input.countMethod !== existing.countMethod
-    ) {
-      await this.requireNeverCounted(id);
-    }
-
     try {
-      const item = await this.prisma.inventoryItem.update({
-        where: { id },
-        data: {
-          ...input,
-          countMethod: input.countMethod as CountMethod | undefined,
-          size: input.size === undefined ? undefined : input.size,
-        },
-        include: inventoryItemInclude,
+      return await this.prisma.$transaction(async (tx) => {
+        // Sizes are checked together, so two saves at once must take turns.
+        await tx.$queryRaw(
+          Prisma.sql`SELECT "id" FROM "inventory_items" WHERE "id" = ${id}::uuid FOR UPDATE`,
+        );
+        const existing = await this.findItem(id, tx);
+        if (!existing) {
+          throw new NotFoundException('Stock item not found');
+        }
+        if (input.categoryId !== undefined) {
+          await this.requireCategory(input.categoryId, tx);
+        }
+        const countMethod =
+          (input.countMethod as CountMethod | undefined) ??
+          existing.countMethod;
+        const reconciled = input.reconciled ?? existing.reconciled;
+        this.validateReconciled(reconciled, countMethod);
+        if (countMethod !== existing.countMethod) {
+          await this.requireNeverCounted(id, tx);
+        }
+        const sizes = this.changedSizes(existing, input, countMethod);
+        this.requireValidSizes({ ...sizes, countMethod, reconciled });
+
+        const item = await tx.inventoryItem.update({
+          where: { id },
+          data: {
+            ...input,
+            ...sizes,
+            countMethod: input.countMethod as CountMethod | undefined,
+          },
+          include: inventoryItemInclude,
+        });
+        return this.toInventoryItem(item);
       });
-      return this.toInventoryItem(item);
     } catch (error: unknown) {
       this.rethrowConstraint(error);
     }
@@ -231,8 +270,11 @@ export class InventoryItemsService {
 
   // Saved counts hold a number or a level. Changing the method would leave them
   // in a form the item no longer uses.
-  private async requireNeverCounted(id: string): Promise<void> {
-    const counted = await this.prisma.stockCountLine.findFirst({
+  private async requireNeverCounted(
+    id: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<void> {
+    const counted = await tx.stockCountLine.findFirst({
       where: { inventoryItemId: id },
       select: { id: true },
     });
@@ -246,8 +288,11 @@ export class InventoryItemsService {
     }
   }
 
-  private async requireCategory(id: string): Promise<void> {
-    const category = await this.prisma.stockCategory.findUnique({
+  private async requireCategory(
+    id: string,
+    client: Prisma.TransactionClient = this.prisma,
+  ): Promise<void> {
+    const category = await client.stockCategory.findUnique({
       where: { id },
       select: { id: true },
     });
@@ -273,11 +318,55 @@ export class InventoryItemsService {
     return item;
   }
 
-  private findItem(id: string): Promise<InventoryItemRecord | null> {
-    return this.prisma.inventoryItem.findUnique({
+  private findItem(
+    id: string,
+    client: Prisma.TransactionClient = this.prisma,
+  ): Promise<InventoryItemRecord | null> {
+    return client.inventoryItem.findUnique({
       where: { id },
       include: inventoryItemInclude,
     });
+  }
+
+  private sizesOf(record: InventoryItemRecord): StockItemSizes {
+    return {
+      baseUnit: record.baseUnit as SharedStockBaseUnit | null,
+      fullSize: record.fullSize,
+      packName: record.packName,
+      packSize: record.packSize,
+      storageByPack: record.storageByPack,
+      openOneMeasured: record.openOneMeasured,
+      buyWhenStorageBelow: record.buyWhenStorageBelow,
+    };
+  }
+
+  // The limit is a number of pieces or packs, so it means something else once
+  // storage is counted in another way.
+  private changedSizes(
+    existing: InventoryItemRecord,
+    input: UpdateInventoryItemDto,
+    countMethod: CountMethod,
+  ): StockItemSizes {
+    const sizes = mergeSizes(this.sizesOf(existing), input);
+    const countedAnotherWay =
+      countMethod !== existing.countMethod ||
+      (countMethod === CountMethod.QUANTITY &&
+        sizes.storageByPack !== existing.storageByPack);
+    return countedAnotherWay && input.buyWhenStorageBelow === undefined
+      ? { ...sizes, buyWhenStorageBelow: null }
+      : sizes;
+  }
+
+  private requireValidSizes(
+    item: Omit<ItemSizeRulesInput, 'countMethod'> & {
+      countMethod: CountMethod | SharedCountMethod;
+    },
+  ): void {
+    const problem = itemSizeProblems({
+      ...item,
+      countMethod: item.countMethod as SharedCountMethod,
+    })[0];
+    if (problem) throw new BadRequestException(problem);
   }
 
   private validateReconciled(
@@ -406,6 +495,7 @@ export class InventoryItemsService {
       critical: record.critical,
       reconciled: record.reconciled,
       active: record.active,
+      ...this.sizesOf(record),
       parLevels: record.parLevels.map((parLevel) =>
         this.toParLevel(parLevel),
       ),

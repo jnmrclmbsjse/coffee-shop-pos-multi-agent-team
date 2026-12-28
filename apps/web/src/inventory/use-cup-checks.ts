@@ -6,7 +6,7 @@ import {
   type MouseEvent,
 } from 'react';
 import {
-  countedTotal,
+  countedPieces,
   CountMethod,
   reasonsForGap,
   stockGap,
@@ -128,7 +128,12 @@ export function useCupChecks({
         : counter && counter / STORAGE_QUARTERS_PER_UNIT;
     const stored = quarters(storage[id]);
     const storageQuarters =
-      stored === undefined ? (saved?.storageQuarters ?? null) : stored;
+      stored === undefined
+        ? // Packs, from before it was compared, are not a number of cups.
+          saved?.storageByPack
+          ? null
+          : (saved?.storageQuarters ?? null)
+        : stored;
     const isWhole =
       Number.isInteger(quantity) &&
       storageQuarters !== null &&
@@ -143,7 +148,7 @@ export function useCupChecks({
     const counted = items.includes(item) ? answersFor(item) : null;
     if (counted === null) return null;
     const saved = correctedLines.get(item.id);
-    const countedQty = countedTotal(counted)!;
+    const countedQty = countedPieces(counted);
     const expectedQty =
       expected[item.id] ??
       saved?.expectedQuantity ??

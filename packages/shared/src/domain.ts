@@ -1,4 +1,10 @@
+import type { StockBaseUnit, StockItemSizes } from './item-sizes.js';
 import type { MoneyCents } from './money.js';
+import type {
+  BuyAmount,
+  NoRestockReason,
+  StockAmount,
+} from './stock-guide.js';
 
 export interface Product {
   id: string;
@@ -76,7 +82,7 @@ export interface StockCategorySummary extends StockCategory {
   itemCount: number;
 }
 
-export interface InventoryItem {
+export interface InventoryItem extends StockItemSizes {
   id: string;
   sku: string;
   name: string;
@@ -635,8 +641,13 @@ export interface StockCountLine {
   inventoryItemId: string;
   quantity: number | null;
   level: StockLevel | null;
+  // How full the open one is, for an item counted by number that asks for it.
+  openLevel?: StockLevel | null;
   // Quarters of a unit in storage. Null means storage was not counted.
   storageQuarters: number | null;
+  // The unit of `storageQuarters`: a pack, or one of what is counted. Null on a
+  // line from before sizes were saved.
+  storageByPack?: boolean | null;
   // Counter plus storage, for an item counted by number with both counted.
   totalQuantity: number | null;
   // Note about this item during the count. Null when none was given. Distinct
@@ -659,6 +670,8 @@ export interface StockMovement {
   inventoryItemId: string;
   type: MovementType;
   quantity: number;
+  // What `quantity` is in. Null means in the item's own unit, one by one.
+  baseUnit?: StockBaseUnit | null;
   recordedByStaffMemberId: string | null;
   recordedByNameSnapshot: string | null;
   reason: string | null;
@@ -731,7 +744,7 @@ export interface InventoryStaffOption {
   displayName: string;
 }
 
-export interface CountSheetItem {
+export interface CountSheetItem extends Partial<StockItemSizes> {
   id: string;
   name: string;
   size: string | null;
@@ -744,8 +757,12 @@ export interface CountSheetItem {
   // rather than as a nested list so the sheet stays a flat, ordered array.
   categoryId: string;
   categoryName: string;
-  // The newest storage answer for this item, from any earlier count.
+  // The newest storage answer for this item, from any earlier count. Null when
+  // it was counted in another unit than today, or by pack for a counted item.
   lastStorageQuarters: number | null;
+  // The same for a counted item that is stored by pack. It has its own field so
+  // that a page from before packs never shows 3 packs as 3 pieces.
+  lastStoragePackQuarters?: number | null;
   // The business day of that count.
   lastStorageDate: string | null;
 }
@@ -774,8 +791,14 @@ export interface SubmitStockCountLineInput {
   // At the counter: a number or a level, matching how the item is counted.
   quantity?: number;
   level?: StockLevel;
+  // How full the open one is. Null means asked and not answered, left out means
+  // that the page did not ask.
+  openLevel?: StockLevel | null;
   // Left out means "not counted". In a correction it keeps the saved answer.
   storageQuarters?: number | null;
+  // For an item counted by number: the page asked for packs. Left out means it
+  // asked for single pieces, as every older page does.
+  storageByPack?: boolean;
   notes?: string | null;
   // Only kept when the saved count has a gap that the reason fits. In a
   // correction, null takes the saved reason away.
@@ -823,6 +846,9 @@ export interface CreateStockMovementInput {
   inventoryItemId: string;
   type: MovementType;
   quantity: number;
+  // Set when `quantity` is an amount in pieces, ml or g, worked out from packs.
+  // Left out in a correction of the same item, it keeps the saved unit.
+  baseUnit?: StockBaseUnit | null;
   recordedByStaffMemberId?: string | null;
   reason?: string | null;
   // The deliveries of this item on the open day that the person has seen. When
@@ -886,20 +912,47 @@ export type RestockStatus =
   | 'BELOW_PAR'
   | 'ENOUGH';
 
-export interface RestockStatusRow {
+export interface RestockTask extends StockAmount {
+  status: RestockStatus;
+}
+
+export interface RestockBuyTask extends BuyAmount {
+  status: RestockStatus;
+}
+
+export interface RestockStatusRow extends Partial<StockItemSizes> {
   inventoryItemId: string;
   itemName: string;
   critical: boolean;
   countMethod: CountMethod;
-  // At the counter. The status compares this with par, not the total.
+  // At the counter.
   quantity: number | null;
   level: StockLevel | null;
+  openLevel?: StockLevel | null;
   storageQuarters?: number | null;
+  // How storage was counted in this count. `storageByPack` is how it is today.
+  countedByPack?: boolean;
   totalQuantity?: number | null;
+  size?: string | null;
+  unit?: string;
+  // The business day and the kind of the count this row comes from.
+  countedOn?: string;
+  countedPhase?: StockCountPhase;
+  // What to take from storage, and what to buy. An item can need both.
+  refill?: RestockTask | null;
+  buy?: RestockBuyTask | null;
+  // STORAGE_LOW: only the owner's storage limit asks for it.
+  buyReason?: 'BELOW_TARGET' | 'STORAGE_LOW' | null;
+  // Why the app cannot tell if (more) must be bought. `refill` can still be set,
+  // and `buy` by the owner's storage limit. COUNT_FIRST: staff count this cup or
+  // lid again before they see a number, so the row has none (ADR 0035).
+  reason?: NoRestockReason | 'COUNT_FIRST' | null;
   // Quantity-counted items carry a numeric par; level-counted items carry a
   // level-valued par. Exactly one side is populated, matching countMethod.
   par: number | null;
   parLevel: StockLevel | null;
+  // The worse of `refill` and `buy`. With neither known, or without a target, the
+  // counter counts too.
   status: RestockStatus;
   // The counter's note about this item on the count this row came from.
   notes: string | null;
