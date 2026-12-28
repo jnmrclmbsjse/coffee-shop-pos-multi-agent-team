@@ -1,6 +1,7 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter } from 'react-router-dom';
+import { StaffLogoutControl } from '../auth/LogoutControls';
 import { SignedInAs } from '../auth/session-test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -15,6 +16,9 @@ import {
   CashAndExpensesPage,
   parseCashAmount,
 } from './CashAndExpensesPage';
+
+const auth = vi.hoisted(() => ({ logout: vi.fn() }));
+vi.mock('../auth/api', () => auth);
 
 const staff = [
   { id: '8ce77958-342f-4c1a-a8dd-bc3fcd71a96a', displayName: 'Maya Santos' },
@@ -114,6 +118,8 @@ function renderPage(signedInStaffMemberId: string | null = null) {
     <SignedInAs staffMemberId={signedInStaffMemberId}>
       <MemoryRouter>
         <CashAndExpensesPage />
+        <Link to="/pos/order">Take Order</Link>
+        <StaffLogoutControl />
       </MemoryRouter>
     </SignedInAs>,
   );
@@ -148,11 +154,17 @@ async function fillRequiredFields(amount = '12.34', reason = 'Test reason') {
   return user;
 }
 
+const notConfirmed = (button: string) =>
+  `We could not confirm that this was saved. Tap ${button} again: it will not be saved twice. Until then, you cannot change the type or amend another entry.`;
+const NOT_CONFIRMED = notConfirmed('Record entry');
+const CORRECTION_NOT_CONFIRMED = notConfirmed('Confirm correction');
+
 describe('cash and expenses page', () => {
   const fetchMock = vi.fn<typeof fetch>();
 
   beforeEach(() => {
     fetchMock.mockReset();
+    auth.logout.mockReset();
     vi.stubGlobal('fetch', fetchMock);
   });
 
@@ -372,7 +384,7 @@ describe('cash and expenses page', () => {
     fetchMock.mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname;
       if (path === '/trading-day/current') return response(200, openDay);
-      if (path === '/trading-day/current/cash-movements') return response(200, { businessDay: openDay, movements: [] });
+      if (path === '/trading-day/current/cash-movements') return response(200, { businessDay: openDay, movements: postCount === 2 ? [movement()] : [] });
       if (path === '/inventory/counts/staff') return response(200, staff);
       if (path === '/trading-day/cash-movements' && init?.method === 'POST') {
         postCount += 1;
@@ -388,7 +400,7 @@ describe('cash and expenses page', () => {
     const user = await fillRequiredFields();
 
     await user.click(screen.getByRole('button', { name: 'Record entry' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Temporary failure');
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
     const recordButton = screen.getByRole('button', { name: 'Record entry' });
     await user.dblClick(recordButton);
 
@@ -496,13 +508,17 @@ describe('cash and expenses page', () => {
   });
 
   it('keeps an unconfirmed expense: the type and Amend wait for a clear answer', async () => {
-    openPageFetch(fetchMock, [movement({ id: 'cash-in-entry' })]);
-    const pageFetch = fetchMock.getMockImplementation()!;
+    const pageMock = vi.fn<typeof fetch>();
+    openPageFetch(pageMock, [movement({ id: 'cash-in-entry' })]);
     let saves = 0;
     fetchMock.mockImplementation(async (url, init) => {
-      if (init?.method !== 'POST') return pageFetch(url, init);
+      if (init?.method !== 'POST') return pageMock(url, init);
       saves += 1;
       if (saves === 1) throw new TypeError('Failed to fetch');
+      openPageFetch(pageMock, [
+        movement({ id: 'cash-in-entry' }),
+        movement({ kind: CashMovementKind.EXPENSE, category: 'Supplies' }),
+      ]);
       return response(201, movement({ kind: CashMovementKind.EXPENSE, category: 'Supplies' }));
     });
     const user = userEvent.setup();
@@ -517,11 +533,14 @@ describe('cash and expenses page', () => {
       expect(screen.getByRole('radio', { name })).toBeDisabled();
     }
     expect(screen.getByRole('button', { name: /^Amend/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Amend/ })).toHaveAccessibleDescription(
+      notConfirmed('Save Supplies'),
+    );
 
     await user.click(screen.getByRole('button', { name: 'Save Supplies' }));
     await screen.findByText('Saved.');
     expect(screen.getByRole('radio', { name: /^Add cash to drawer/ })).toBeEnabled();
-    expect(screen.getByRole('button', { name: /^Amend/ })).toBeEnabled();
+    expect(screen.getAllByRole('button', { name: /^Amend/ })[0]).toBeEnabled();
     const ids = fetchMock.mock.calls
       .filter(([, init]) => init?.method === 'POST')
       .map(([, init]) => JSON.parse(String(init?.body)).clientGeneratedId);
@@ -578,6 +597,9 @@ describe('cash and expenses page', () => {
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByRole('heading', { name: 'Record an entry' })).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'We could not confirm the correction. Check the list before you correct this entry again.',
+    );
     expect(screen.getByRole('button', { name: /^Amend Add cash to drawer/ })).toBeEnabled();
   });
 
@@ -628,13 +650,15 @@ describe('cash and expenses page', () => {
     });
 
     it('locks the page until an unconfirmed swap is known', async () => {
-      openPageFetch(fetchMock, [movement({ id: 'coins' })]);
+      const entries = [movement({ id: 'coins' })];
+      openPageFetch(fetchMock, entries);
       const pageFetch = fetchMock.getMockImplementation()!;
       let saves = 0;
       fetchMock.mockImplementation(async (url, init) => {
         if (init?.method !== 'POST') return pageFetch(url, init);
         saves += 1;
         if (saves === 1) throw new TypeError('Failed to fetch');
+        entries.push(swap);
         return response(201, swap);
       });
       const user = userEvent.setup();
@@ -650,7 +674,9 @@ describe('cash and expenses page', () => {
       for (const type of types.getAllByRole('radio')) {
         expect(type).toBeDisabled();
       }
-      expect(screen.getByRole('button', { name: /^Amend/ })).toBeDisabled();
+      const amend = screen.getByRole('button', { name: /^Amend/ });
+      expect(amend).toBeDisabled();
+      expect(amend).toHaveAccessibleDescription(notConfirmed('Save swap'));
       await user.click(screen.getByRole('button', { name: 'Save swap' }));
       await screen.findByText('Saved.');
       expect(types.getByRole('radio', { name: /^Expense/ })).toBeEnabled();
@@ -796,7 +822,7 @@ describe('cash and expenses page', () => {
     fetchMock.mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname;
       if (path === '/trading-day/current') return response(200, openDay);
-      if (path === '/trading-day/current/cash-movements') return response(200, { businessDay: openDay, movements: [movement()] });
+      if (path === '/trading-day/current/cash-movements') return response(200, { businessDay: openDay, movements: postCount === 2 ? [movement({ id: 'correction' })] : [movement()] });
       if (path === '/inventory/counts/staff') return response(200, staff);
       if (path === '/trading-day/cash-movements/movement-1/amendments' && init?.method === 'POST') {
         postCount += 1;
@@ -812,7 +838,7 @@ describe('cash and expenses page', () => {
     await user.click(screen.getByRole('button', { name: 'Review correction' }));
 
     await confirmCorrection(user);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Temporary failure No correction was recorded.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(CORRECTION_NOT_CONFIRMED);
     await user.dblClick(screen.getByRole('button', { name: 'Confirm correction' }));
     expect(screen.getByRole('button', { name: 'Confirming…' })).toHaveAttribute('aria-disabled', 'true');
     expect(postCount).toBe(2);
@@ -974,6 +1000,884 @@ describe('cash and expenses page', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('This entry could not be found. No correction was recorded');
     expect(screen.getByRole('button', { name: 'Refresh ledger' })).toBeEnabled();
+  });
+
+  describe('when a save gets no answer', () => {
+    const LOST = new TypeError('Failed to fetch');
+    const FIRST_TRY_SAVED =
+      'Your first try was saved, so your later change was not. Check the entry in the list. To change it, use Amend.';
+    type Answer = Response | Error;
+    /**
+     * Each POST takes the next answer. The ledger shows what `stored` returns
+     * after that many of them. The day is closed when it returns null, and the
+     * ledger does not load when it returns undefined.
+     */
+    function answerSaves(
+      answers: Array<(body: Record<string, unknown>) => Answer>,
+      stored: (saves: number) => CashMovement[] | null | undefined = () => [],
+    ) {
+      const bodies: Array<Record<string, unknown>> = [];
+      openPageFetch(fetchMock);
+      const pageFetch = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (init?.method === 'POST') {
+          const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+          bodies.push(body);
+          const answer = answers[bodies.length - 1]!(body);
+          if (answer instanceof Error) throw answer;
+          return answer;
+        }
+        if (path === '/trading-day/current/cash-movements') {
+          const movements = stored(bodies.length);
+          if (movements === undefined) return response(500);
+          return response(200, {
+            businessDay: movements ? openDay : noOpenDay,
+            movements: movements ?? [],
+          });
+        }
+        if (path === '/trading-day/current' && stored(bodies.length) === null) {
+          return response(200, noOpenDay);
+        }
+        return pageFetch(url, init);
+      });
+      return bodies;
+    }
+    const lost = () => LOST;
+    const refused = (status: number, body: unknown) => () => response(status, body);
+    const savedDifferently = refused(409, {
+      message: 'Already saved with other values',
+      reason: 'ALREADY_SAVED_DIFFERENTLY',
+      savedId: 'movement-1',
+    });
+    const record = (user: ReturnType<typeof userEvent.setup>) =>
+      user.click(screen.getByRole('button', { name: 'Record entry' }));
+
+    it('Entry_WhenTheAmountChangesAfterNoAnswer_KeepsItsId', async () => {
+      const bodies = answerSaves(
+        [lost, lost, () => response(201, movement())],
+        (saves) => (saves === 3 ? [movement()] : []),
+      );
+      renderPage();
+      const user = await fillRequiredFields();
+      await record(user);
+      expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+      expect(screen.getByLabelText(/^Amount/)).toHaveValue('12.34');
+      await record(user);
+      await waitFor(() => expect(bodies).toHaveLength(2));
+      expect(bodies[1]).toEqual(bodies[0]);
+      await waitFor(() => expect(screen.getByLabelText(/^Amount/)).toBeEnabled());
+
+      await user.type(screen.getByLabelText(/^Amount/), '{Backspace}');
+      expect(screen.getByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+      await record(user);
+      expect(await screen.findByText(/Entry recorded/)).toBeInTheDocument();
+      expect(bodies[2]).toMatchObject({
+        amountCents: 1230,
+        clientGeneratedId: bodies[0]!.clientGeneratedId,
+      });
+    });
+
+    it('Entry_WhileNotConfirmed_LocksTheTypeAndAmend', async () => {
+      answerSaves(
+        [lost, () => response(201, movement())],
+        (saves) => [movement({ id: 'other' }), ...(saves === 2 ? [movement()] : [])],
+      );
+      renderPage();
+      const user = await fillRequiredFields();
+      await record(user);
+      await screen.findByRole('alert');
+      expect(screen.getByRole('radio', { name: /Expense/ })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /^Amend/ })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /^Amend/ })).toHaveAccessibleDescription(
+        NOT_CONFIRMED,
+      );
+      await record(user);
+      await screen.findByText('Entry recorded. It is in today\'s ledger.');
+      expect(screen.getAllByRole('button', { name: /^Amend/ })[0]).not.toHaveAccessibleDescription();
+      expect(screen.getByRole('radio', { name: /Expense/ })).toBeEnabled();
+      expect(screen.getAllByRole('button', { name: /^Amend/ })[0]).toBeEnabled();
+    });
+
+    it('Entry_WhenTheLedgerHasIt_CountsAsRecorded', async () => {
+      let id = '';
+      answerSaves(
+        [(body) => ((id = String(body.clientGeneratedId)), LOST)],
+        () => id
+          ? [movement({ id, description: 'Test reason', recordedByStaffMemberId: null })]
+          : [],
+      );
+      renderPage();
+      const user = await fillRequiredFields();
+      await record(user);
+      expect(await screen.findByText(/Entry recorded/)).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByLabelText(/^Amount/)).toHaveValue('');
+      expect(screen.getAllByRole('row')).toHaveLength(2);
+    });
+
+    it('Entry_WhenAnEarlierTryWasSaved_SaysSoAndShowsIt', async () => {
+      let tries = 0;
+      const bodies = answerSaves(
+        [lost, () => ((tries += 1), savedDifferently()), () => response(201, movement({ id: 'new' }))],
+        () => (tries ? [movement()] : []),
+      );
+      renderPage();
+      const user = await fillRequiredFields();
+      await record(user);
+      await screen.findByRole('alert');
+      await user.type(screen.getByLabelText(/^Amount/), '{Backspace}');
+      await record(user);
+      expect(
+        await screen.findByText(
+          FIRST_TRY_SAVED,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/No entry was saved/)).not.toBeInTheDocument();
+      expect(await screen.findByRole('cell', { name: '₱12.34' })).toBeInTheDocument();
+      expect(screen.getByLabelText(/^Amount/)).toHaveValue('');
+
+      await user.type(screen.getByLabelText(/^Amount/), '5');
+      await user.type(screen.getByLabelText(/^Reason/), 'Next');
+      await record(user);
+      await waitFor(() => expect(bodies).toHaveLength(3));
+      expect(bodies[2]!.clientGeneratedId).not.toBe(bodies[0]!.clientGeneratedId);
+    });
+
+    it('Entry_WhenTheIdWasUsedElsewhere_KeepsTheFormAndTakesANewId', async () => {
+      const bodies = answerSaves([
+        refused(409, { message: 'Try this save again.', reason: 'ALREADY_SAVED_DIFFERENTLY' }),
+        () => response(201, movement()),
+      ]);
+      renderPage();
+      const user = await fillRequiredFields();
+      await record(user);
+      expect(await screen.findByRole('alert')).toHaveTextContent('Try this save again.');
+      expect(screen.getByLabelText(/^Amount/)).toHaveValue('12.34');
+      await record(user);
+      await waitFor(() => expect(bodies).toHaveLength(2));
+      expect(bodies[1]!.clientGeneratedId).not.toBe(bodies[0]!.clientGeneratedId);
+    });
+
+    it.each([
+      ['Alone', [], false],
+      ['AfterNoAnswer', [lost], true],
+    ])('Entry_Refused%s_UsesTheRightId', async (_when, before, isSame) => {
+      const bodies = answerSaves([
+        ...before,
+        refused(400, { message: ['amountCents must be positive'] }),
+        () => response(201, movement()),
+      ]);
+      renderPage();
+      const user = await fillRequiredFields();
+      for (let count = 1; count <= before.length + 1; count += 1) {
+        await record(user);
+        await waitFor(() => expect(bodies).toHaveLength(count));
+        await waitFor(() => expect(screen.getByLabelText(/^Amount/)).toBeEnabled());
+      }
+      expect(screen.getByLabelText(/^Amount/)).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.queryAllByText(NOT_CONFIRMED)).toHaveLength(isSame ? 1 : 0);
+      await record(user);
+      await waitFor(() => expect(bodies).toHaveLength(before.length + 2));
+      const [last, previous] = [bodies.at(-1)!, bodies.at(-2)!];
+      expect(last.clientGeneratedId === previous.clientGeneratedId).toBe(isSame);
+    });
+
+    async function reviewAndConfirm(user: User) {
+      await user.click(screen.getByRole('button', { name: 'Review correction' }));
+      await confirmCorrection(user);
+    }
+    async function amendTo(value: string) {
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(await screen.findByRole('button', { name: /^Amend Add cash to drawer/ }));
+      await user.clear(screen.getByLabelText(/^Correct amount/));
+      await user.type(screen.getByLabelText(/^Correct amount/), value);
+      await reviewAndConfirm(user);
+      return user;
+    }
+
+    it('Correction_WhenTheValuesChangeAfterNoAnswer_KeepsItsId', async () => {
+      const bodies = answerSaves(
+        [lost, () => response(201, movement({ id: 'fixed' }))],
+        (saves) => [movement({ id: saves === 2 ? 'fixed' : 'movement-1' })],
+      );
+      const user = await amendTo('20');
+      expect(await screen.findByRole('alert')).toHaveTextContent(CORRECTION_NOT_CONFIRMED);
+      expect(screen.queryByText(/Nothing has been recorded/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/record nothing/)).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Edit corrected values' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        notConfirmed('Review correction and then Confirm correction'),
+      );
+      // At the top of the form, which is where the page goes.
+      expect(
+        screen.getByRole('alert').compareDocumentPosition(
+          screen.getByLabelText(/^Correct amount/),
+        ),
+      ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(screen.queryByText(/record nothing/)).not.toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: /Expense/ })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /^Amend/ })).toBeDisabled();
+      await user.type(screen.getByLabelText(/^Correct amount/), '5');
+      await reviewAndConfirm(user);
+      expect(await screen.findByText(/Correction recorded once/)).toBeInTheDocument();
+      expect(bodies[1]).toMatchObject({
+        amountCents: 20500,
+        clientGeneratedId: bodies[0]!.clientGeneratedId,
+      });
+    });
+
+    it('Correction_CancelledAfterNoAnswer_SaysItCouldBeSaved', async () => {
+      const bodies = answerSaves([lost, lost], () => [movement()]);
+      const user = await amendTo('20');
+      await screen.findByRole('alert');
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'We could not confirm the correction. Check the list before you correct this entry again.',
+      );
+      expect(screen.queryByText(/Nothing was recorded/)).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: /^Amend Add cash to drawer/ }));
+      await reviewAndConfirm(user);
+      await waitFor(() => expect(bodies).toHaveLength(2));
+      expect(bodies[1]!.clientGeneratedId).not.toBe(bodies[0]!.clientGeneratedId);
+    });
+
+    it('Correction_WhenTheLedgerHasIt_CountsAsRecorded', async () => {
+      let id = '';
+      answerSaves(
+        [(body) => ((id = String(body.clientGeneratedId)), LOST)],
+        () => id
+          ? [
+              movement({
+                id,
+                amountCents: cents(2000),
+                amendsCashMovementId: 'movement-1',
+                recordedByStaffMemberId: null,
+              }),
+              movement({ supersededByCashMovementId: id }),
+            ]
+          : [movement()],
+      );
+      await amendTo('20');
+      expect(await screen.findByText(/Correction recorded once/)).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('Correction_WhenAnEarlierTryWasSaved_SaysSo', async () => {
+      answerSaves([lost, savedDifferently], () => [movement()]);
+      const user = await amendTo('20');
+      await screen.findByRole('alert');
+      await user.click(screen.getByRole('button', { name: 'Edit corrected values' }));
+      await user.type(screen.getByLabelText(/^Correct amount/), '5');
+      await reviewAndConfirm(user);
+      expect(
+        await screen.findByText(
+          FIRST_TRY_SAVED,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/No correction was recorded/)).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Record an entry' })).toBeInTheDocument();
+    });
+
+    it.each(['Entry', 'Correction'])('%s_WhenTheLedgerHasOtherValues_SaysSo', async (what) => {
+      let id = '';
+      answerSaves(
+        [lost, (body) => ((id = String(body.clientGeneratedId)), LOST)],
+        () => (id ? [movement({ id, amountCents: cents(9900) })] : [movement()]),
+      );
+      if (what === 'Entry') {
+        renderPage();
+        const user = await fillRequiredFields();
+        await record(user);
+        await screen.findByRole('alert');
+        await record(user);
+      } else {
+        const user = await amendTo('20');
+        await screen.findByRole('alert');
+        await confirmCorrection(user);
+      }
+      expect(
+        await screen.findByText(
+          FIRST_TRY_SAVED,
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('Correction_WhenTheIdWasUsedElsewhere_TakesANewId', async () => {
+      const bodies = answerSaves(
+        [
+          refused(409, { message: 'Try this save again.', reason: 'ALREADY_SAVED_DIFFERENTLY' }),
+          () => response(201, movement({ id: 'fixed' })),
+        ],
+        () => [movement()],
+      );
+      const user = await amendTo('20');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Try this save again.');
+      await confirmCorrection(user);
+      await waitFor(() => expect(bodies).toHaveLength(2));
+      expect(bodies[1]!.clientGeneratedId).not.toBe(bodies[0]!.clientGeneratedId);
+    });
+
+    it('Correction_RefusedAfterNoAnswer_KeepsItsIdAndSaysItIsNotKnown', async () => {
+      const bodies = answerSaves(
+        [
+          lost,
+          refused(400, { message: ['description should not be empty'] }),
+          () => response(201, movement({ id: 'fixed' })),
+        ],
+        () => [movement()],
+      );
+      const user = await amendTo('20');
+      await screen.findByRole('alert');
+      await confirmCorrection(user);
+      expect(await screen.findByLabelText(/^Correct description/)).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      );
+      expect(screen.getByText(
+        notConfirmed('Review correction and then Confirm correction'),
+      )).toBeInTheDocument();
+      expect(screen.queryByText(/No correction was recorded/)).not.toBeInTheDocument();
+      await reviewAndConfirm(user);
+      await waitFor(() => expect(bodies).toHaveLength(3));
+      expect(bodies[2]!.clientGeneratedId).toBe(bodies[0]!.clientGeneratedId);
+    });
+
+    it.each([
+      ['amount', { amountCents: cents(1243) }],
+      ['description', { description: 'Other reason' }],
+      ['type', { kind: CashMovementKind.CASH_OUT }],
+      ['name', { recordedByStaffMemberId: staff[0]!.id }],
+    ])('Entry_WhenOnlyTheStored%sDiffers_IsNotCalledRecorded', async (_what, other) => {
+      let id = '';
+      answerSaves(
+        [(body) => ((id = String(body.clientGeneratedId)), LOST)],
+        () => id
+          ? [movement({
+              id,
+              description: 'Test reason',
+              recordedByStaffMemberId: null,
+              ...other,
+            })]
+          : [],
+      );
+      renderPage();
+      const user = await fillRequiredFields();
+      await record(user);
+      expect(await screen.findByRole('alert')).toHaveTextContent(FIRST_TRY_SAVED);
+      expect(screen.queryByText(/Entry recorded/)).not.toBeInTheDocument();
+    });
+
+    it('Entry_WhenARepeatFailsToo_SaysSoAgain', async () => {
+      let fail: (error: Error) => void = () => undefined;
+      openPageFetch(fetchMock);
+      const pageFetch = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((url, init) =>
+        init?.method === 'POST'
+          ? new Promise<Response>((_, reject) => (fail = reject))
+          : pageFetch(url, init),
+      );
+      renderPage();
+      const user = await fillRequiredFields();
+      await record(user);
+      fail(LOST);
+      const first = await screen.findByRole('alert');
+      await record(user);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      fail(LOST);
+      const second = await screen.findByRole('alert');
+      expect(second).toHaveTextContent(NOT_CONFIRMED);
+      expect(second).not.toBe(first);
+    });
+
+    const SAVED_BEFORE_CLOSE =
+      'This was saved before the day closed. Ask the owner to check that day.';
+    const FIRST_TRY_BEFORE_CLOSE =
+      'Your first try was saved before the day closed, so your later change was not. Ask the owner to check that day.';
+
+    describe.each([
+      ['TheDayClosed', null],
+      ['AnotherDayIsOpen', [movement({ id: 'next-day', description: 'Next day' })]],
+    ])('When%s', (_when, after) => {
+      const stored = (saves: number) => (saves > 1 ? after : [movement({ id: 'other' })]);
+      /** After the page has loaded the day again. */
+      async function expectOnly(text: string) {
+        await screen.findByText(after ? 'Next day' : 'No business day is open');
+        expect(screen.getByText(text)).toBeInTheDocument();
+        expect(screen.queryAllByRole('row')).toHaveLength(after ? 2 : 0);
+        expect(screen.queryByText(/recorded\. |recorded once|^Saved\.|No entry was saved/)).toBeNull();
+        expect(screen.queryByText(FIRST_TRY_SAVED)).toBeNull();
+      }
+
+      it.each([
+        ['Saved', () => response(201, movement()), SAVED_BEFORE_CLOSE],
+        ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
+      ])('Entry_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
+        answerSaves([lost, answer], stored);
+        renderPage();
+        const user = await fillRequiredFields();
+        await record(user);
+        await screen.findByRole('alert');
+        await record(user);
+        await expectOnly(text);
+      });
+
+      it.each([
+        ['Saved', () => response(201, movement({ id: 'fixed' })), SAVED_BEFORE_CLOSE],
+        ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
+      ])('Correction_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
+        answerSaves([lost, answer], stored);
+        const user = await amendTo('20');
+        await screen.findByRole('alert');
+        await confirmCorrection(user);
+        await expectOnly(text);
+      });
+
+      it.each([
+        [
+          'Saved',
+          () => response(201, movement({ kind: CashMovementKind.EXPENSE, category: 'Supplies' })),
+          SAVED_BEFORE_CLOSE,
+        ],
+        ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
+      ])('Expense_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
+        answerSaves([lost, answer], stored);
+        const user = await saveSupplies();
+        await screen.findByText(notConfirmed('Save Supplies'));
+        await user.click(screen.getByRole('button', { name: 'Save Supplies' }));
+        await expectOnly(text);
+      });
+
+      it.each([
+        ['Saved', () => response(201, swap()), SAVED_BEFORE_CLOSE],
+        ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
+      ])('Swap_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
+        answerSaves([lost, answer], stored);
+        const user = await saveSwap();
+        await screen.findByText(notConfirmed('Save swap'));
+        await user.click(screen.getByRole('button', { name: 'Save swap' }));
+        await expectOnly(text);
+      });
+
+      it('SwapCorrection_Saved_SendsStaffToTheOwner', async () => {
+        answerSaves([lost, () => response(201, swap({ id: 'fixed' }))], (saves) =>
+          saves > 1 ? after : [swap()],
+        );
+        const user = await correctSwap();
+        await screen.findByText(notConfirmed('Save correction'));
+        await press(user, 'Save correction');
+        await expectOnly(SAVED_BEFORE_CLOSE);
+      });
+    });
+
+    it('Swap_WhenTheLedgerHasIt_CountsAsSaved', async () => {
+      let id = '';
+      const bodies = answerSaves(
+        [
+          (body) => {
+            id = String(body.clientGeneratedId);
+            return LOST;
+          },
+        ],
+        () => (id ? [swap({ id, recordedByStaffMemberId: bodies[0]!.recordedByStaffMemberId as string | null })] : []),
+      );
+      await saveSwap();
+      expect(await screen.findByText('Saved.')).toBeInTheDocument();
+      expect(screen.queryByText(/could not confirm/)).not.toBeInTheDocument();
+    });
+
+    it('Swap_WhenTheLedgerHasOtherValues_SaysTheFirstTryWasSaved', async () => {
+      let id = '';
+      const bodies = answerSaves(
+        [
+          () => LOST,
+          (body) => {
+            id = String(body.clientGeneratedId);
+            return LOST;
+          },
+        ],
+        () => (id ? [swap({ id })] : []),
+      );
+      const user = await saveSwap();
+      await screen.findByText(notConfirmed('Save swap'));
+      await chooseType(user, /^Customer sent GCash/);
+      await user.click(screen.getByRole('button', { name: 'Save swap' }));
+      expect(await screen.findByText('Your first try was saved.')).toBeInTheDocument();
+      expect(bodies[1]!.clientGeneratedId).toBe(bodies[0]!.clientGeneratedId);
+    });
+
+    it.each([
+      ['TheValues', { message: ['amountCents must be positive'] }],
+      ['AnUnknownField', { message: ['property purpose should not exist'] }],
+    ])('Swap_WhenARepeatIsRefusedFor%s_IsStillNotKnown', async (_what, body) => {
+      const bodies = answerSaves([lost, refused(400, body), refused(400, body)]);
+      const user = await saveSwap();
+      await screen.findByText(notConfirmed('Save swap'));
+      await user.click(screen.getByRole('button', { name: 'Save swap' }));
+      expect(
+        await screen.findByText(
+          'We could not confirm that this was saved. Check the values and the name of who recorded it, then save again: it will not be saved twice.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Not saved/)).not.toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: /^Expense/ })).toBeDisabled();
+      await user.click(screen.getByRole('button', { name: 'Save swap' }));
+      await waitFor(() => expect(bodies).toHaveLength(3));
+      expect(bodies[2]!.clientGeneratedId).toBe(bodies[0]!.clientGeneratedId);
+    });
+
+    it('SwapCorrection_CancelledAfterNoAnswer_SaysToCheckTheList', async () => {
+      answerSaves([lost], () => [swap()]);
+      const user = await correctSwap();
+      await screen.findByText(notConfirmed('Save correction'));
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'We could not confirm the correction. Check the list before you correct this entry again.',
+      );
+    });
+
+    describe('when the ledger does not load after a repeat', () => {
+      function answerOnceWithoutLedger() {
+        let failed = false;
+        answerSaves([lost, () => response(201, movement({ id: 'saved' }))], (saves) => {
+          if (saves < 2 || failed) return [movement({ id: 'other' })];
+          failed = true;
+          return undefined;
+        });
+      }
+
+      it('Entry_CountsAsRecorded', async () => {
+        answerOnceWithoutLedger();
+        renderPage();
+        const user = await fillRequiredFields();
+        await record(user);
+        await screen.findByRole('alert');
+        await record(user);
+        expect(await screen.findByText(/Entry recorded/)).toHaveTextContent(
+          'The ledger could not be loaded again, so it may not show this entry yet.',
+        );
+        expect(screen.queryByText(SAVED_BEFORE_CLOSE)).not.toBeInTheDocument();
+      });
+
+      it('Correction_CountsAsRecorded', async () => {
+        answerOnceWithoutLedger();
+        const user = await amendTo('20');
+        await screen.findByRole('alert');
+        await confirmCorrection(user);
+        expect(await screen.findByText(/Correction recorded once/)).toBeInTheDocument();
+        expect(screen.queryByText(SAVED_BEFORE_CLOSE)).not.toBeInTheDocument();
+      });
+    });
+
+    describe('when the page is opened again', () => {
+      const LEFT_ENTRY =
+        'An earlier entry may not be saved. Check the list before you record it again.';
+      const LEFT_CORRECTION =
+        'An earlier correction may not be saved. Check the list before you correct the entry again.';
+      const MARK = 'ucm.unconfirmed-save.v1.cash';
+
+      it.each([
+        ['Entry', LEFT_ENTRY],
+        ['Expense', LEFT_ENTRY],
+        ['Correction', LEFT_CORRECTION],
+      ])('%s_WithoutAnAnswer_IsMentionedUntilDismissed', async (what, text) => {
+        answerSaves([lost], () => [movement()]);
+        if (what === 'Correction') await amendTo('20');
+        else if (what === 'Expense') await saveSupplies();
+        else {
+          renderPage();
+          await record(await fillRequiredFields());
+        }
+        await screen.findByText(/could not confirm/);
+        // The kind of entry and the day, and nothing of what was typed.
+        expect({ ...window.sessionStorage }).toEqual({
+          [MARK]: `${what === 'Correction' ? 'correction' : 'entry'} ${openDay.openedAt}`,
+        });
+
+        cleanup();
+        renderPage();
+        expect(await screen.findByRole('alert')).toHaveTextContent(text);
+        await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+        cleanup();
+        renderPage();
+        await screen.findByRole('heading', { name: 'Record an entry' });
+        expect(screen.queryByText(text)).not.toBeInTheDocument();
+      });
+
+      it.each([
+        ['Entry_OfTheDayBefore', 'entry 2026-07-30T00:00:00.000Z',
+          'An entry from an earlier day may not be saved. Do not record it again. Ask the owner to check that day.'],
+        ['Correction_OfTheDayBefore', 'correction 2026-07-30T00:00:00.000Z',
+          'A correction from an earlier day may not be saved. Ask the owner to check that day.'],
+        ['Entry_WithoutADay', 'entry',
+          'An entry from an earlier day may not be saved. Do not record it again. Ask the owner to check that day.'],
+      ])('%s_SendsStaffToTheOwnerUntilDismissed', async (_what, mark, text) => {
+        window.sessionStorage.setItem(MARK, mark);
+        answerSaves([]);
+        renderPage();
+        expect(await screen.findByRole('alert')).toHaveTextContent(text);
+        await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(window.sessionStorage).toHaveLength(0);
+      });
+
+      it('AnotherEntry_DoesNotClearTheReminder', async () => {
+        window.sessionStorage.setItem(MARK, `entry ${openDay.openedAt}`);
+        answerSaves([() => response(201, movement())]);
+        renderPage();
+        await record(await fillRequiredFields());
+        await screen.findByText(/Entry recorded/);
+        expect(screen.getByText(LEFT_ENTRY)).toBeInTheDocument();
+        expect(window.sessionStorage).toHaveLength(1);
+      });
+
+      it('SavedEntry_IsNotMentioned', async () => {
+        answerSaves([() => response(201, movement())]);
+        renderPage();
+        await record(await fillRequiredFields());
+        await screen.findByText(/Entry recorded/);
+        expect(window.sessionStorage).toHaveLength(0);
+      });
+
+      it('ClosedDay_SendsStaffToTheOwner', async () => {
+        window.sessionStorage.setItem(MARK, `entry ${openDay.openedAt}`);
+        answerSaves([], () => null);
+        renderPage();
+        expect(
+          await screen.findByText(
+            'Your last entry may not be saved, and the day is closed now. Ask the owner to check that day.',
+          ),
+        ).toBeInTheDocument();
+      });
+
+      it('BlockedStorage_DoesNotBreakThePage', async () => {
+        for (const method of ['getItem', 'setItem', 'removeItem'] as const) {
+          vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+            throw new DOMException('Blocked', 'SecurityError');
+          });
+        }
+        answerSaves([lost]);
+        renderPage();
+        await record(await fillRequiredFields());
+        expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+      });
+    });
+
+    it('CorrectionForm_AfterNoAnswer_ShowsItsMessage', async () => {
+      const scrollIntoView = vi.fn();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      answerSaves([lost], () => [movement()]);
+      const user = await amendTo('20');
+      await screen.findByRole('alert');
+      expect(scrollIntoView.mock.contexts.at(-1)).toContainElement(
+        screen.getByRole('button', { name: 'Confirm correction' }),
+      );
+      await user.click(screen.getByRole('button', { name: 'Edit corrected values' }));
+      expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByRole('alert'));
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+
+    const swap = (values: Partial<CashMovement> = {}) =>
+      movement({
+        id: 'swap-entry',
+        purpose: CashMovementPurpose.GCASH_SENT,
+        amountCents: cents(50_000),
+        description: '',
+        ...values,
+      });
+
+    async function saveSwap() {
+      const user = userEvent.setup();
+      renderPage();
+      await chooseType(user, /^GCash swap/);
+      await chooseType(user, /^Customer gave cash/);
+      await user.type(screen.getByLabelText(/^Amount/), '500');
+      await user.click(screen.getByRole('button', { name: 'Save swap' }));
+      return user;
+    }
+
+    /** A button of a view that just opened does nothing for a moment. */
+    async function press(user: User, name: string) {
+      const button = screen.getByRole('button', { name });
+      await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled', 'true'));
+      await user.click(button);
+    }
+
+    async function correctSwap() {
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(await screen.findByRole('button', { name: /^Amend GCash/ }));
+      const amount = screen.getByLabelText(/^Amount/);
+      await user.clear(amount);
+      await user.type(amount, '300');
+      await user.click(screen.getByRole('button', { name: 'Check correction' }));
+      await press(user, 'Save correction');
+      return user;
+    }
+
+    async function saveSupplies() {
+      const user = userEvent.setup();
+      renderPage();
+      await chooseType(user, /^Expense/);
+      await chooseType(user, /^Supplies$/);
+      await user.type(screen.getByLabelText(/^Amount in pesos/), '50');
+      await user.click(screen.getByRole('button', { name: 'Save Supplies' }));
+      return user;
+    }
+
+    it('Expense_WhenTheLedgerHasIt_CountsAsSaved', async () => {
+      let id = '';
+      answerSaves(
+        [(body) => ((id = String(body.clientGeneratedId)), LOST)],
+        () => id
+          ? [movement({
+              id,
+              kind: CashMovementKind.EXPENSE,
+              amountCents: cents(5000),
+              description: '',
+              category: 'Supplies',
+              expenseCategoryId: 'supplies',
+              recordedByStaffMemberId: null,
+            })]
+          : [],
+      );
+      await saveSupplies();
+      expect(await screen.findByText('Saved.')).toBeInTheDocument();
+      expect(screen.queryByText(/could not confirm/)).not.toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: /^Add cash to drawer/ })).toBeEnabled();
+    });
+
+    describe('leaving the page', () => {
+      const leave = () => fireEvent.click(screen.getByRole('link', { name: 'Take Order' }));
+      const question =
+        'This entry may not be saved yet. If you leave, check the list before you record it again. Leave this page?';
+
+      it('Entry_WhileNotConfirmed_IsQuestioned', async () => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        answerSaves(
+          [lost, () => response(201, movement())],
+          (saves) => (saves === 2 ? [movement()] : []),
+        );
+        renderPage();
+        const user = await fillRequiredFields();
+        leave();
+        expect(confirm).not.toHaveBeenCalled();
+
+        await record(user);
+        await screen.findByRole('alert');
+        leave();
+        expect(confirm).toHaveBeenCalledExactlyOnceWith(question);
+        expect(screen.getByLabelText(/^Amount/)).toHaveValue('12.34');
+
+        await record(user);
+        await screen.findByText(/Entry recorded/);
+        leave();
+        expect(confirm).toHaveBeenCalledTimes(1);
+      });
+
+      it.each(['Entry', 'Correction'])('%s_WhileTheFirstSaveRuns_IsQuestioned', async (what) => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        let answer: (reply: Response) => void = () => undefined;
+        answerSaves([], () => [movement()]);
+        const pageFetch = fetchMock.getMockImplementation()!;
+        fetchMock.mockImplementation((url, init) =>
+          init?.method === 'POST'
+            ? new Promise<Response>((resolve) => (answer = resolve))
+            : pageFetch(url, init),
+        );
+        if (what === 'Entry') {
+          renderPage();
+          await record(await fillRequiredFields());
+        } else await amendTo('20');
+        leave();
+        expect(confirm).toHaveBeenCalledExactlyOnceWith(question);
+
+        answer(response(201, movement({ id: 'saved' })));
+        await screen.findByText(/recorded(\. It is now| once)/);
+        leave();
+        expect(confirm).toHaveBeenCalledTimes(1);
+        const unload = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(unload);
+        expect(unload.defaultPrevented).toBe(false);
+      });
+
+      it('Expense_WhileNotConfirmed_IsQuestioned', async () => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        answerSaves([lost]);
+        await saveSupplies();
+        await screen.findByText(/could not confirm/);
+        leave();
+        expect(confirm).toHaveBeenCalledExactlyOnceWith(question);
+      });
+
+      async function signOut(user: ReturnType<typeof userEvent.setup>) {
+        await user.click(screen.getByRole('button', { name: 'Sign out' }));
+        const dialog = screen.getByRole('dialog', { name: 'Sign out of this session?' });
+        await user.click(within(dialog).getByRole('button', { name: 'Sign out' }));
+        return dialog;
+      }
+
+      it('SignOut_WhileNotConfirmed_IsQuestioned', async () => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        answerSaves([lost]);
+        renderPage();
+        const user = await fillRequiredFields();
+        await record(user);
+        await screen.findByText(NOT_CONFIRMED);
+        const dialog = await signOut(user);
+        expect(confirm).toHaveBeenCalledExactlyOnceWith(
+          'A cash entry may not be saved. The reminder goes away when you sign out, so check this first or tell the owner. Sign out?',
+        );
+        expect(auth.logout).not.toHaveBeenCalled();
+        expect(screen.getByLabelText(/^Amount/)).toHaveValue('12.34');
+
+        confirm.mockReturnValue(true);
+        await user.click(within(dialog).getByRole('button', { name: 'Sign out' }));
+        await waitFor(() => expect(auth.logout).toHaveBeenCalledOnce());
+      });
+
+      it('SignOut_WithRemindersOfOtherPages_NamesThemAll', async () => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        for (const kind of ['payment', 'order']) {
+          window.sessionStorage.setItem(`ucm.unconfirmed-save.v1.${kind}`, kind);
+        }
+        answerSaves([lost]);
+        renderPage();
+        const user = await fillRequiredFields();
+        await record(user);
+        await screen.findByText(NOT_CONFIRMED);
+        await signOut(user);
+        expect(confirm).toHaveBeenCalledExactlyOnceWith(
+          'A payment may already be saved. A change to an order may not be saved. A cash entry may not be saved. The reminder goes away when you sign out, so check this first or tell the owner. Sign out?',
+        );
+      });
+
+      it('SignOut_WhenNothingWaits_IsNotQuestioned', async () => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        answerSaves([]);
+        renderPage();
+        await signOut(await fillRequiredFields());
+        expect(auth.logout).toHaveBeenCalledOnce();
+        expect(confirm).not.toHaveBeenCalled();
+      });
+    });
+
+    it('CorrectionMessage_WhenTheTypeIsExpense_IsStillShown', async () => {
+      answerSaves([], () => [movement()]);
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(await screen.findByRole('radio', { name: /Expense/ }));
+      await user.click(screen.getByRole('button', { name: /^Amend Add cash to drawer/ }));
+      await user.click(screen.getByRole('button', { name: 'Cancel, record nothing' }));
+      expect(
+        await screen.findByText('Correction cancelled. Nothing was recorded.'),
+      ).toBeInTheDocument();
+    });
   });
 
   it('defaults Recorded by to the signed-in staff member', async () => {

@@ -6,6 +6,7 @@ import type {
   DayType,
   ExpectedAmounts,
   ExpectedAmountsInput,
+  IngredientGuideReport,
   InventoryItem,
   InventoryItemListFilters,
   InventoryStaffOption,
@@ -259,6 +260,14 @@ export function getExpectedAmounts(
 export function getStockGaps(businessDate: string): Promise<StockGapsReport> {
   return request(
     `/inventory/gaps?businessDate=${encodeURIComponent(businessDate)}`,
+  );
+}
+
+export function getIngredientGuide(
+  businessDate: string,
+): Promise<IngredientGuideReport> {
+  return request(
+    `/inventory/ingredient-guide?businessDate=${encodeURIComponent(businessDate)}`,
   );
 }
 

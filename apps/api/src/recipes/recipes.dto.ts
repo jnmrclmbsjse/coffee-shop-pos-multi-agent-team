@@ -10,6 +10,7 @@ import {
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsInt,
   IsNumber,
@@ -65,6 +66,10 @@ export class SaveRecipeDto implements SaveRecipeInput {
   @IsInt()
   @Min(0)
   basedOnNumber!: number;
+
+  /** A page that was opened before the mark existed does not send it. */
+  @IsBoolean()
+  usesNoIngredients = false;
 
   @IsArray()
   @ArrayMinSize(1)

@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setUnauthorizedHandler } from '../auth/session-fetch';
-import { decrementOrderLine, refreshBusinessDays, removeOrderLine } from './api';
+import {
+  decrementOrderLine,
+  incrementOrderLine,
+  refreshBusinessDays,
+  removeOrderLine,
+} from './api';
 
 describe('order capture API client', () => {
   afterEach(() => {
@@ -16,7 +21,7 @@ describe('order capture API client', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     await expect(
-      decrementOrderLine('order/id', 'line/id'),
+      decrementOrderLine('order/id', 'line/id', { requestId: 'tap-1' }),
     ).resolves.toBeNull();
     expect(fetchMock).toHaveBeenCalledWith(
       'http://localhost:3000/orders/order%2Fid/lines/line%2Fid/decrement',
@@ -59,8 +64,30 @@ describe('order capture API client', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(decrementOrderLine('order-1', 'line-1')).resolves.toEqual(
+    await expect(decrementOrderLine('order-1', 'line-1', {})).resolves.toEqual(
       returnedOrder,
     );
+  });
+
+  it.each([
+    ['plus', incrementOrderLine],
+    ['minus', decrementOrderLine],
+  ])('Step_Of%s_SendsTheIdOfTheTap', async (_label, step) => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}'));
+    vi.stubGlobal('fetch', fetchMock);
+    await step('order-1', 'line-1', { requestId: 'tap-1' });
+    expect(fetchMock.mock.calls[0]![1]!.body).toBe('{"requestId":"tap-1"}');
+  });
+
+  it('Refusal_WithAReason_KeepsItForThePage', async () => {
+    const body = { message: 'Already saved.', reason: 'ALREADY_SAVED_DIFFERENTLY', savedId: 'order-1' };
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify(body), { status: 409 }),
+    ));
+    await expect(incrementOrderLine('order-1', 'line-1', {})).rejects.toMatchObject({
+      status: 409,
+      reason: body.reason,
+      savedId: body.savedId,
+    });
   });
 });

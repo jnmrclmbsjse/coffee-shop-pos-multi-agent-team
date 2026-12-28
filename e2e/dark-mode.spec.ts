@@ -7,7 +7,7 @@ import {
   seedInventoryItems,
 } from './fixtures/inventory-operations';
 import { openPosMenu } from './fixtures/pos-menu';
-import { shopToday } from './fixtures/reporting-seed';
+import { runPrisma, shopToday } from './fixtures/reporting-seed';
 import {
   openOrderDay,
   resetOrderWorld,
@@ -66,6 +66,15 @@ test.beforeAll(() => {
   opener = seedOrderStaff(`QA Theme Opener ${RUN}`);
   resetOrderWorld();
   openOrderDay({ businessDate: shopToday(), openedByStaffMemberId: opener.id });
+});
+
+// A drink with a recipe cannot be deleted, and the next file clears the drinks.
+test.afterAll(() => {
+  runPrisma(`
+    const product = { category: { name: ${JSON.stringify(shop.categoryName)} } };
+    await prisma.recipeVersion.deleteMany({ where: { recipeSave: { product } } });
+    await prisma.recipeSave.deleteMany({ where: { product } });
+  `);
 });
 
 async function signInAsStaff(page: Page): Promise<void> {
@@ -254,6 +263,155 @@ const fillOf = (part: Locator) =>
     return [red!, green!] as const;
   });
 
+test('IngredientGuide_CanBeRead, dark', async ({ page }) => {
+  await rememberTheme(page, 'dark');
+  await signInAsAdmin(page);
+  await page.route('**/inventory/ingredient-guide?*', (route) =>
+    route.fulfill({ json: ingredientGuide() }),
+  );
+  await page.goto('/reports/daily-inventory');
+  const panel = page.getByRole('region', {
+    name: 'Ingredients: expected and counted',
+  });
+  await expect(panel.getByRole('rowheader')).toHaveCount(4);
+  for (const days of await panel.locator('summary').all()) await days.click();
+  await expectReadable(page, 'dark', 'ingredients of one day');
+  await page.route('**/inventory/ingredient-guide?*', (route) => route.abort());
+  await page.reload();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expectReadable(page, 'dark', 'ingredients not loaded');
+});
+
+/** Every mark and note of the panel. A real one needs a week of closed days. */
+function ingredientGuide() {
+  const days = [1, 2, 3, 4, 5, 6, 7].map((day) => ({
+    businessDate: `2026-12-0${day}`,
+    state: 'SAVED',
+  }));
+  const bottle = {
+    unit: 'bottle',
+    baseUnit: 'ML',
+    fullSize: 330,
+    packName: 'can',
+    packSize: 330,
+  };
+  const amount = (ml: number, level: string) => ({
+    parts: ml * 240,
+    quantity: null,
+    level,
+    storageQuarters: 8,
+    storageByPack: true,
+  });
+  const row = (itemName: string, gaps: number[], rest = {}) => ({
+    inventoryItemId: itemName,
+    itemName,
+    ...bottle,
+    expected: amount(935, 'THREE_QUARTERS'),
+    counted: amount(825, 'HALF'),
+    reason: null,
+    drinks: [],
+    state: 'COUNTED',
+    missingPlace: null,
+    gapParts: gaps.at(-1)! * 240,
+    isGap: Math.abs(gaps.at(-1)!) > 50,
+    startedOn: '2026-12-01',
+    openingGapParts: null,
+    openingIsGap: null,
+    recent: gaps.map((gap, index) => ({
+      ...bottle,
+      businessDate: days[index + 7 - gaps.length]!.businessDate,
+      gapParts: gap * 240,
+      isGap: Math.abs(gap) > 50,
+      mayBeTooHigh: false,
+    })),
+    ...rest,
+  });
+  return {
+    businessDate: '2026-12-07',
+    state: 'SAVED',
+    days,
+    rows: [
+      row('Condensed milk', [-110, 5, -120, -110], {
+        drinks: ['Mocha', 'Latte'],
+      }),
+      row('Chocolate syrup', [110, 10, 165], {
+        drinks: ['Mocha'],
+        openingGapParts: -110 * 240,
+        openingIsGap: true,
+      }),
+      row('Vanilla syrup', [10, -20], { drinks: ['Mocha'] }),
+      row('Oat milk', [0], {
+        expected: null,
+        counted: null,
+        reason: 'NO_STARTING_POINT',
+        state: 'HALF_COUNTED',
+        missingPlace: 'STORAGE',
+        gapParts: null,
+        isGap: null,
+        recent: [],
+      }),
+      row('Napkins', [0], { expected: null, reason: 'NOT_IN_RECIPE' }),
+    ],
+  };
+}
+
+test('Recipe_CanBeRead, dark', async ({ page }) => {
+  test.setTimeout(90_000);
+  const milk = `QA Theme Milk ${RUN}`;
+  const straw = `QA Theme Boba straw ${RUN}`;
+  const item = {
+    unit: 'pcs',
+    countMethod: 'QUANTITY',
+    critical: false,
+    par: null,
+  } as const;
+  seedInventoryItems(`${RUN}R`, {
+    milk: { ...item, name: milk },
+    straw: { ...item, name: straw },
+  });
+  const drink = shop.productNames[0]!;
+  await rememberTheme(page, 'dark');
+  await signInAsAdmin(page);
+  await page.goto('/catalog/products');
+  await page.getByPlaceholder('Search product name').fill(drink);
+  await page.getByRole('button', { name: /^No recipe \d/ }).click();
+  await expectReadable(page, 'dark', 'products without a recipe');
+  await page
+    .getByRole('row', { name: new RegExp(drink) })
+    .getByRole('link', { name: 'Edit' })
+    .click();
+
+  const recipe = page.getByRole('region', { name: 'Recipe' });
+  await expect(recipe).toContainText('No recipe yet');
+  await expectReadable(page, 'dark', 'no recipe yet');
+  await recipe.getByRole('button', { name: 'Add ingredient' }).click();
+  const add = page.getByRole('dialog', { name: 'Add ingredients' });
+  await add.getByRole('checkbox', { name: new RegExp(milk) }).check();
+  await add.getByRole('checkbox', { name: new RegExp(straw) }).check();
+  await expectReadable(page, 'dark', 'ingredients to add');
+  await add.getByRole('button', { name: 'Add 2' }).click();
+
+  const amount = (size: string) =>
+    recipe.getByRole('textbox', { name: `${milk}, ${size} (pc)` });
+  await recipe
+    .getByRole('checkbox', { name: `Not used: ${straw}, 12oz` })
+    .check();
+  await amount('12oz').fill('two');
+  await recipe.getByRole('button', { name: 'Save recipe' }).click();
+  await expect(recipe).toContainText('Correct the marked amounts');
+  await expectReadable(page, 'dark', 'recipe with a wrong amount');
+  await amount('12oz').fill('2');
+  await recipe.getByRole('button', { name: `Remove ${straw}` }).click();
+  await expectReadable(page, 'dark', 'ingredient removed');
+  await recipe.getByRole('button', { name: 'Save recipe' }).click();
+  await expect(recipe).toContainText('Recipe saved');
+  await expectReadable(page, 'dark', 'recipe saved');
+
+  await recipe.getByRole('button', { name: `Remove ${milk}` }).click();
+  await recipe.getByRole('checkbox', { name: /uses no ingredients/ }).check();
+  await expectReadable(page, 'dark', 'product without ingredients');
+});
+
 test('DayWithProblems_CanBeRead, dark', async ({ page }) => {
   test.setTimeout(120_000);
   const today = shopToday();
@@ -365,6 +523,96 @@ test('CheckAgain_WithNoOpenDayOrNoNetwork_CanBeRead, dark', async ({
     await expectReadable(page, 'dark', `${list}, not loaded again`);
     await page.unroute(api);
   }
+});
+
+test('SaveWithoutAnAnswer_CanBeRead, dark', async ({ page }) => {
+  test.setTimeout(120_000);
+  resetOrderWorld();
+  openOrderDay({ businessDate: shopToday(), openedByStaffMemberId: opener.id });
+  const api = (url: URL) => url.origin === API && url.pathname !== '/auth/me';
+  const lose = () => page.route(api, (route) => route.abort());
+  await rememberTheme(page, 'dark');
+  await signInAsStaff(page);
+  await page.goto('/pos/order');
+  await page.getByRole('button', { name: shop.categoryName }).click();
+  const size = page
+    .locator('.take-order-product')
+    .first()
+    .getByRole('button')
+    .first();
+  await size.click();
+  await page
+    .getByRole('complementary')
+    .getByRole('button', { name: /^Edit/ })
+    .click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('checkbox').first().check();
+  await lose();
+  await dialog.getByRole('button', { name: 'Save line' }).click();
+  await expect(dialog.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expectReadable(page, 'dark', 'the order window without an answer');
+
+  await page.unroute(api);
+  await page.reload();
+  await expect(
+    page.getByText(/^Your last change to an order may not be saved/),
+  ).toBeVisible();
+  await expectReadable(page, 'dark', 'an order change left without an answer');
+
+  await page.goto('/pos/cash');
+  // Another choice counts only a moment after the last one.
+  const tap = (label: Locator) =>
+    expect(async () => {
+      await label.click();
+      await expect(label.getByRole('radio')).toBeChecked({ timeout: 100 });
+    }).toPass();
+  const choose = (type: string) =>
+    tap(page.locator('.gcash-choices label', { hasText: type }).first());
+  const unconfirmed = page.getByText(/^We could not confirm that this was/);
+  const leave = async (where: string) => {
+    await expect(unconfirmed).toBeVisible();
+    await expectReadable(page, 'dark', where);
+    await page.unroute(api);
+    page.once('dialog', (warning) => warning.accept());
+    await page.reload();
+    await expect(page.getByText(/may not be saved/)).toBeVisible();
+    await expectReadable(page, 'dark', `${where}, after a reload`);
+    await page.getByRole('button', { name: 'Dismiss' }).click();
+  };
+  await choose('Add cash to drawer');
+  await page.locator('#cash-amount').fill('100');
+  await page.locator('#cash-reason').fill('Float');
+  await lose();
+  await page.getByRole('button', { name: 'Record entry' }).click();
+  await leave('a cash entry without an answer');
+
+  await choose('Expense');
+  const expense = page.getByRole('form', { name: 'New expense' });
+  await tap(expense.locator('.expense-choice-grid label').first());
+  await expense.getByLabel(/^Amount in pesos/).fill('45');
+  await lose();
+  await expense.getByRole('button', { name: /^Save/ }).click();
+  await leave('an expense without an answer');
+
+  await choose('GCash swap');
+  const swap = page.getByRole('form', { name: 'New GCash swap' });
+  await tap(swap.locator('label', { hasText: 'Customer gave cash' }));
+  await swap.getByLabel(/^Amount/).fill('54');
+  await lose();
+  await swap.getByRole('button', { name: 'Save swap' }).click();
+  await leave('a GCash swap without an answer');
+
+  await choose('Add cash to drawer');
+  await page.locator('#cash-amount').fill('100');
+  await page.locator('#cash-reason').fill('Float');
+  await page.getByRole('button', { name: 'Record entry' }).click();
+  await expect(page.locator('.pos-note.is-success')).toBeVisible();
+  await page.getByRole('button', { name: /^Amend/ }).click();
+  await page.locator('#cash-amend-amount').fill('80');
+  await page.getByRole('button', { name: 'Review correction' }).click();
+  await lose();
+  await page.getByRole('button', { name: 'Confirm correction' }).click();
+  await leave('a correction without an answer');
 });
 
 test('EmptyTickBox_InDarkMode_LooksReadyToUse', async ({ page }) => {

@@ -965,6 +965,7 @@ describe('session logout', () => {
     const { navigateTo } = renderAt('/pos/opening');
 
     await screen.findByRole('heading', { name: 'Opening count' });
+    window.sessionStorage.setItem('ucm.unconfirmed-save.v1.cash', 'entry');
     await openPosMenu();
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
     const dialog = screen.getByRole('dialog', {
@@ -976,17 +977,27 @@ describe('session logout', () => {
     await waitFor(() =>
       expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus(),
     );
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false);
+    await user.click(within(dialog).getByRole('button', { name: 'Sign out' }));
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(
+      'A cash entry may not be saved. The reminder goes away when you sign out, so check this first or tell the owner. Sign out?',
+    );
+    expect(dialog).toBeInTheDocument();
+    expect(window.sessionStorage).toHaveLength(1);
+    confirm.mockReturnValueOnce(true);
     await user.click(within(dialog).getByRole('button', { name: 'Sign out' }));
 
     expect(
       await screen.findByRole('heading', { name: 'Who’s signing in?' }),
     ).toBeInTheDocument();
+    confirm.mockRestore();
     expect(screen.getByRole('status')).toHaveTextContent(
       'You have been signed out.',
     );
     expect(screen.getByRole('button', { name: /Maya Santos/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Ben Alonzo/ })).toBeInTheDocument();
     expect(readRememberedStaff()).toEqual(rememberedBeforeLogout);
+    expect(window.sessionStorage).toHaveLength(0);
     expect(
       fetchMock.mock.calls.some(
         ([url, init]) =>

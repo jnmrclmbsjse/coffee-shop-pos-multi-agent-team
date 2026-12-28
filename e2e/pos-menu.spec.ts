@@ -269,3 +269,54 @@ test('PosHeader_OnAPhone_ShowsTheCashierName', async ({ page }) => {
     })),
   ).toEqual({ cutAtTheSide: false, cutBelow: false });
 });
+
+test('CashierNotice_OnBothIpadSizes_IsReadInFull', async ({ page }) => {
+  openDay();
+  let cashier: { id: string; displayName: string } | null = null;
+  await page.route('**/sales/active-cashier?*', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { cashier } });
+  });
+  const header = page.locator('header.staff-workspace-header');
+  const notice = header.getByText(
+    'Choose the cashier again. If the PIN was changed, enter the new one.',
+  );
+
+  for (const size of IPAD_SIZES) {
+    await page.setViewportSize(size);
+    cashier = { id: staff.lead.id, displayName: staff.lead.displayName };
+    // The longest title of the POS.
+    await page.goto('/pos/movements');
+    await expect(page.locator('.cashier-indicator')).toContainText(cashier.displayName);
+    await expect(notice).toHaveCount(0);
+
+    // The PIN was changed on another device while this tablet slept.
+    cashier = null;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(notice).toBeVisible();
+    await expect(page.locator('.cashier-indicator')).toContainText('No cashier selected');
+
+    const layout = await header.evaluate((element) => {
+      const own = element.getBoundingClientRect();
+      return {
+        isOneRow: own.height === 64,
+        cut: Array.from(element.querySelectorAll('h1, .cashier-notice, .cashier-indicator > span'))
+          .filter((part) => part.scrollWidth > part.clientWidth)
+          .map((part) => part.textContent),
+        outside: Array.from(element.querySelectorAll('h1, button, .cashier-notice'))
+          .filter((part) => {
+            const box = part.getBoundingClientRect();
+            return box.top < own.top || box.bottom > own.bottom || box.right > innerWidth;
+          })
+          .map((part) => part.textContent),
+        sideways: document.documentElement.scrollWidth > innerWidth,
+      };
+    });
+    expect(layout, `the notice at ${size.width}px`).toEqual({
+      isOneRow: size.width > 900,
+      cut: [],
+      outside: [],
+      sideways: false,
+    });
+  }
+});

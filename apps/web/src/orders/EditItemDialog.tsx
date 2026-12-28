@@ -3,27 +3,23 @@ import {
   LineDiscountKind,
   LinePreference,
   type LineItem,
-  type UpdateOrderLineInput,
 } from '@coffee-shop/shared';
 import { linePreferenceLabel } from '../reporting/orderHistoryFormat';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { DISCOUNT_LABELS, lineName } from './orderText';
+import type { LineChoices } from './stored-value';
 
 const NOTE_LIMIT = 255;
-
-function sameChoices(one: LinePreference[], other: LinePreference[]): boolean {
-  return (
-    one.length === other.length && one.every((choice) => other.includes(choice))
-  );
-}
 
 /** One window for everything on a line, sent as one save. */
 export function EditItemDialog({
   line,
   busy,
   error,
+  onTryAgain,
+  isRetrying,
   fallbackFocusRef,
   onClose,
   onSave,
@@ -32,9 +28,12 @@ export function EditItemDialog({
   line: LineItem;
   busy: boolean;
   error: string | null;
+  /** Set while nothing answers. The window stays until the server does. */
+  onTryAgain?: () => void;
+  isRetrying: boolean;
   fallbackFocusRef: RefObject<HTMLElement | null>;
   onClose: () => void;
-  onSave: (changes: UpdateOrderLineInput) => void;
+  onSave: (chosen: LineChoices) => void;
   onRemove: () => void;
 }) {
   const [preferences, setPreferences] = useState(line.preferences);
@@ -46,16 +45,12 @@ export function EditItemDialog({
 
   const save = () => {
     if (noteTooLong) return;
-    const changes: UpdateOrderLineInput = {
-      ...(!sameChoices(preferences, line.preferences) && { preferences }),
-      ...(trimmedNote !== (line.preferenceNote ?? '') && {
-        preferenceNote: trimmedNote || null,
-      }),
-      ...(discountKind !== line.discountKind && { discountKind }),
-      ...(freeUpsizeCount !== line.freeUpsizeCount && { freeUpsizeCount }),
-    };
-    if (Object.keys(changes).length === 0) onClose();
-    else onSave(changes);
+    onSave({
+      preferences,
+      preferenceNote: trimmedNote || null,
+      discountKind,
+      freeUpsizeCount,
+    });
   };
 
   return (
@@ -96,9 +91,14 @@ export function EditItemDialog({
       }
     >
       {error && (
-        <p className="order-window-error" role="alert">
-          {error}
-        </p>
+        <div className="order-window-error">
+          {isRetrying ? <p>Trying again…</p> : <p role="alert">{error}</p>}
+          {onTryAgain && (
+            <Button busy={isRetrying} onClick={onTryAgain}>
+              Try again
+            </Button>
+          )}
+        </div>
       )}
       <div className="edit-item">
         <div>

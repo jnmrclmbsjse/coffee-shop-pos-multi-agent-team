@@ -9,6 +9,7 @@ import { RolesGuard } from './auth/roles.guard';
 import { CatalogService } from './catalog/catalog.service';
 import { CompensationService } from './compensation/compensation.service';
 import { configureApp } from './configure-app';
+import { IngredientGuideService } from './inventory/ingredient-guide.service';
 import { JournalService } from './journal/journal.service';
 import { OrdersService } from './orders/orders.service';
 import { PrismaService } from './prisma/prisma.service';
@@ -51,7 +52,7 @@ const services = {
   },
   days: {
     open: jest.fn(),
-    close: jest.fn(),
+    close: jest.fn().mockResolvedValue({ id: 'closing-1' }),
     recordCashMovement: jest.fn(),
     amendCashMovement: jest.fn(),
   },
@@ -413,6 +414,8 @@ describe('Request checks on every save of money', () => {
       .useValue(services.orders)
       .overrideProvider(TradingDayService)
       .useValue(services.days)
+      .overrideProvider(IngredientGuideService)
+      .useValue({ saveForClosing: jest.fn() })
       .overrideProvider(CompensationService)
       .useValue(services.compensation)
       .overrideProvider(JournalService)
