@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter } from 'react-router-dom';
 import { StaffLogoutControl } from '../auth/LogoutControls';
@@ -1275,6 +1275,84 @@ describe('cash and expenses page', () => {
         await user.click(screen.getByRole('button', { name: 'Confirm correction' }));
         expect(await screen.findByText(/Correction recorded once/)).toBeInTheDocument();
         expect(screen.queryByText(SAVED_BEFORE_CLOSE)).not.toBeInTheDocument();
+      });
+    });
+
+    describe('when the page is opened again', () => {
+      const LEFT_ENTRY =
+        'Your last entry may not be saved. Check the list before you record it again.';
+      const LEFT_CORRECTION =
+        'Your last correction may not be saved. Check the list before you correct the entry again.';
+
+      it.each([
+        ['Entry', LEFT_ENTRY],
+        ['Expense', LEFT_ENTRY],
+        ['Correction', LEFT_CORRECTION],
+      ])('%s_WithoutAnAnswer_IsMentionedUntilDismissed', async (what, text) => {
+        answerSaves([lost], () => [movement()]);
+        if (what === 'Correction') await amendTo('20');
+        else if (what === 'Expense') await saveSupplies();
+        else {
+          renderPage();
+          await record(await fillRequiredFields());
+        }
+        await screen.findByText(/could not confirm/);
+        // The page and the kind of entry, and nothing of what was typed.
+        expect({ ...window.sessionStorage }).toEqual({
+          'ucm.unconfirmed-save.v1.cash': what === 'Correction' ? 'correction' : 'entry',
+        });
+
+        cleanup();
+        renderPage();
+        expect(await screen.findByRole('alert')).toHaveTextContent(text);
+        await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+        cleanup();
+        renderPage();
+        await screen.findByLabelText(/^Amount/);
+        expect(screen.queryByText(text)).not.toBeInTheDocument();
+      });
+
+      it('AnotherEntry_DoesNotClearTheReminder', async () => {
+        window.sessionStorage.setItem('ucm.unconfirmed-save.v1.cash', 'entry');
+        answerSaves([() => response(201, movement())]);
+        renderPage();
+        await record(await fillRequiredFields());
+        await screen.findByText(/Entry recorded/);
+        expect(screen.getByText(LEFT_ENTRY)).toBeInTheDocument();
+        expect(window.sessionStorage).toHaveLength(1);
+      });
+
+      it('SavedEntry_IsNotMentioned', async () => {
+        answerSaves([() => response(201, movement())]);
+        renderPage();
+        await record(await fillRequiredFields());
+        await screen.findByText(/Entry recorded/);
+        expect(window.sessionStorage).toHaveLength(0);
+      });
+
+      it('ClosedDay_SendsStaffToTheOwner', async () => {
+        window.sessionStorage.setItem('ucm.unconfirmed-save.v1.cash', 'entry');
+        answerSaves([], () => null);
+        renderPage();
+        expect(
+          await screen.findByText(
+            'Your last entry may not be saved, and the day is closed now. Ask the owner to check that day.',
+          ),
+        ).toBeInTheDocument();
+      });
+
+      it('BlockedStorage_DoesNotBreakThePage', async () => {
+        for (const method of ['getItem', 'setItem', 'removeItem'] as const) {
+          vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+            throw new DOMException('Blocked', 'SecurityError');
+          });
+        }
+        answerSaves([lost]);
+        renderPage();
+        await record(await fillRequiredFields());
+        expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
       });
     });
 

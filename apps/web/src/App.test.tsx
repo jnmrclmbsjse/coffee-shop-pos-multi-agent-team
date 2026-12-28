@@ -948,6 +948,7 @@ describe('session logout', () => {
     const { navigateTo } = renderAt('/pos/opening');
 
     await screen.findByRole('heading', { name: 'Opening count' });
+    window.sessionStorage.setItem('ucm.unconfirmed-save.v1.cash', 'entry');
     await openPosMenu();
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
     const dialog = screen.getByRole('dialog', {
@@ -970,6 +971,7 @@ describe('session logout', () => {
     expect(screen.getByRole('button', { name: /Maya Santos/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Ben Alonzo/ })).toBeInTheDocument();
     expect(readRememberedStaff()).toEqual(rememberedBeforeLogout);
+    expect(window.sessionStorage).toHaveLength(0);
     expect(
       fetchMock.mock.calls.some(
         ([url, init]) =>

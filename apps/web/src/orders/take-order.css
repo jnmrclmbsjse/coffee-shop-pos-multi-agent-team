@@ -87,6 +87,13 @@
   padding: 0 var(--space-5) var(--space-5);
 }
 
+/* So that the last product can be scrolled clear of the messages. */
+.take-order-product-scroll::after {
+  content: "";
+  display: block;
+  height: var(--messages-height);
+}
+
 .take-order-category + .take-order-category {
   margin-top: var(--space-5);
 }
@@ -696,6 +703,10 @@
 
   .take-order-product-scroll {
     overflow: visible;
+  }
+
+  .take-order-product-scroll::after {
+    content: none;
   }
 
   /* Above the Charge row, which stays at the bottom of the screen. */
