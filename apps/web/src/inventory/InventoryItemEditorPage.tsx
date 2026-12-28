@@ -478,6 +478,8 @@ export function InventoryItemEditorPage() {
         className="ui-page-stack"
         id="inventory-item-form"
         noValidate
+        // What is typed during a save would be lost without a word.
+        inert={saving}
         onSubmit={submit}
       >
         <Panel

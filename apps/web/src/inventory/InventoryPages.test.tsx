@@ -1,5 +1,5 @@
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CountMethod, DayType, StockLevel } from '@coffee-shop/shared';
@@ -264,6 +264,29 @@ describe('inventory management pages', () => {
     await user.click(screen.getByRole('link', { name: 'Cancel' }));
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText('Pack name')).toHaveValue('sleeve');
+  });
+
+  it('ItemEditor_WhileSaving_LocksItsFields', async () => {
+    let answer!: (reply: Response) => void;
+    fetchMock.mockImplementation((url, init) =>
+      init?.method === 'PATCH'
+        ? new Promise((resolve) => (answer = resolve))
+        : Promise.resolve(
+            new URL(String(url)).pathname === '/inventory/categories'
+              ? response(200, [category])
+              : response(200, item),
+          ),
+    );
+    const user = userEvent.setup();
+    renderEditor(`/inventory/items/${item.id}/edit`);
+    const name = await screen.findByDisplayValue(item.name);
+    await user.type(name, 's');
+    await user.click(screen.getByRole('button', { name: 'Save stock item' }));
+    await waitFor(() => expect(name.closest('[inert]')).not.toBeNull());
+
+    act(() => answer(response(500, {})));
+    await waitFor(() => expect(name.closest('[inert]')).toBeNull());
+    expect(name).toHaveValue(`${item.name}s`);
   });
 
   it.each([

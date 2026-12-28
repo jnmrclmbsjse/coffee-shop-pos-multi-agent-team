@@ -486,7 +486,7 @@ export function ProductEditorPage() {
         }
       />
 
-      {pageError && <Notice tone="danger" title={pageError} />}
+      {pageError && <Notice tone="danger" title={pageError} takeFocus />}
       {errors.summary && (
         <div ref={validationRef} tabIndex={-1}>
           <Notice tone="danger" title="Product cannot be saved yet">
@@ -503,6 +503,8 @@ export function ProductEditorPage() {
           className="ui-page-stack"
           id="product-form"
           noValidate
+          // What is typed during a save would be lost without a word.
+          inert={saving}
           onSubmit={submit}
         >
           <Panel

@@ -280,8 +280,14 @@
   font-style: italic;
 }
 
-.ui-table .report-places {
-  display: block;
+.ui-table .report-places,
+.ui-table .report-unavailable {
+  white-space: normal;
+}
+
+/* Breaks between the counter and the storage, never inside one. */
+.report-places > span {
+  white-space: nowrap;
 }
 
 .report-variance {

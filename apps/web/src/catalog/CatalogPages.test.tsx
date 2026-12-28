@@ -1,5 +1,5 @@
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CategoriesPage } from './CategoriesPage';
@@ -344,6 +344,24 @@ describe('catalog management pages', () => {
         expect(listRequests().at(-1)!.search).toContain('active=true');
       },
     );
+
+    it('ProductEditor_WhileSaving_LocksItsFields', async () => {
+      let answer!: (reply: Response) => void;
+      const user = userEvent.setup();
+      renderCatalog(`/catalog/products/${product.id}/edit`);
+      const name = await screen.findByLabelText(/Product name/);
+      fetchMock.mockImplementation(
+        () => new Promise((resolve) => (answer = resolve)),
+      );
+      await user.type(name, 's');
+      await user.click(screen.getAllByText('Save product')[0]!);
+      await waitFor(() => expect(name.closest('[inert]')).not.toBeNull());
+
+      act(() => answer(response(500, {})));
+      await waitFor(() => expect(name.closest('[inert]')).toBeNull());
+      expect(name).toHaveValue(`${product.name}s`);
+      expect(screen.getByRole('alert')).toHaveFocus();
+    });
 
     it('ProductSave_WhenDone_SaysSoOnce', async () => {
       const user = userEvent.setup();

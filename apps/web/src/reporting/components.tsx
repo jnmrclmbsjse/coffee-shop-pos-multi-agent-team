@@ -439,7 +439,8 @@ function Places({
 }) {
   return (
     <small className="report-places">
-      Counter {counter ?? 'not counted'} · Storage {storage ?? 'not counted'}
+      <span>Counter {counter ?? 'not counted'} ·</span>{' '}
+      <span>Storage {storage ?? 'not counted'}</span>
     </small>
   );
 }

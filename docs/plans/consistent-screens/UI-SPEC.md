@@ -52,7 +52,7 @@ Link names do not change. Every link has its own icon.
 | Rows as cards | A stacked table turns each row into a card with the heading beside each value: at 760px and below, or at 900px and below when it is `stacked="tablet"` (Staff). |
 | Amount in a table | Close to the start of the row, before long text, so it is seen without a swipe. |
 | Saving in a window | Fields cannot change while a save runs, and Esc, ✕ and a second send do nothing. Focus returns to the field after a refusal. |
-| Saving on a page | After a save or a delete on its own page, the list opens and says it once: "Spanish Latte was saved." A reload does not repeat it. |
+| Saving on a page | The fields of a product and of an inventory item cannot change while the save runs. After a save or a delete on its own page, the list opens and says it once: "Spanish Latte was saved." A reload does not repeat it. |
 | Leaving with changes | Product, inventory item, Schedule and Journal Bulk add ask before typed work is lost. A good save asks nothing. |
 | Address | Tabs, report dates, Compensation dates, the Journal ledger, and the search and filters of Order History and Products are in the address. Save and Cancel on a product return to the same search. A new product returns to the full list, so it is always in view. |
 | Dates to choose | Always "From" and "To". Wrong order: "The To date must be on or after the From date." |
