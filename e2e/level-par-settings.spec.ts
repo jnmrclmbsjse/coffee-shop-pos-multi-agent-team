@@ -177,7 +177,7 @@ async function chooseLevel(
   choice: LevelChoice,
 ): Promise<void> {
   const prefix = day === 'Normal day' ? 'normal' : 'peak';
-  const id = `${prefix}-level-${LEVEL_ENUM[choice].toLowerCase()}`;
+  const id = `${prefix}-level-${LEVEL_ENUM[choice]}`;
   await dayGroup(page, day).locator(`label[for="${id}"]`).click();
   await expect(levelRadio(page, day, choice)).toBeChecked();
 }
@@ -213,7 +213,7 @@ async function expectLevelControls(page: Page, day: DayLabel): Promise<void> {
   const group = dayGroup(page, day);
   await expect(group.getByRole('radio')).toHaveCount(LEVEL_CHOICES.length);
   await expect(
-    group.locator('.level-radio-option label'),
+    group.locator('.level-option label'),
   ).toHaveText([...LEVEL_CHOICES]);
   const fields = quantityFields(page, day);
   await expect(fields.par).toHaveCount(0);

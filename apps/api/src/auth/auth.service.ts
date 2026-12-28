@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import {
   HttpException,
   HttpStatus,
@@ -29,6 +29,11 @@ import {
   THROTTLED_MESSAGE,
 } from './auth.constants';
 import type { AuthTokenPayload, SignInClient } from './auth.types';
+import {
+  credentialsMark,
+  pinMark,
+  type Credentials,
+} from './credentials-mark';
 
 const DUMMY_PASSWORD_HASH =
   '$argon2id$v=19$m=65536,p=4,t=3$JhMQSBwJoG57ZJAQym8M4w$6/N1/P+wObGqzGAF1x3CF2WqOkOnHj2TyptxKZMgAdU';
@@ -44,24 +49,6 @@ const ACCOUNTS_PER_DEVICE = 20;
 interface KnownDevice {
   id: string;
   accounts: Array<{ id: string; credentials: string }>;
-}
-
-interface Credentials {
-  id: string;
-  passwordHash: string;
-  pinHash: string | null;
-}
-
-/**
- * Changes with the password or PIN, so replacing one also withdraws the limits
- * of browsers that used the old one. The hashes are salted, so this reveals
- * nothing about them.
- */
-function credentialsMark(user: Credentials): string {
-  return createHash('sha256')
-    .update(`${user.passwordHash}|${user.pinHash ?? ''}`)
-    .digest('base64url')
-    .slice(0, 16);
 }
 
 export interface LoginResult<TResponse = LoginResponse> {
@@ -147,6 +134,7 @@ export class AuthService {
       sub: authenticatedUser.id,
       username: authenticatedUser.username,
       role: authenticatedUser.role,
+      credentials: credentialsMark(user),
     };
 
     return {
@@ -187,7 +175,7 @@ export class AuthService {
 
     this.throttle.succeeded(throttleKey, origin);
     const result = await this.staffLoginResult(user, device);
-    await this.appendDefaultCashier(deviceId, user.id);
+    await this.appendDefaultCashier(deviceId, user);
     return result;
   }
 
@@ -226,15 +214,16 @@ export class AuthService {
 
     this.throttle.succeeded(throttleKey, origin);
     const result = await this.staffLoginResult(user, device);
-    await this.appendDefaultCashier(deviceId, user.id);
+    await this.appendDefaultCashier(deviceId, user);
     return result;
   }
 
+  /** Returns the mark of the PIN that was checked. */
   async authorizeCashierPin(
     staffMemberId: string,
     pin: unknown,
     client: SignInClient,
-  ): Promise<void> {
+  ): Promise<string> {
     const user = UUID_PATTERN.test(staffMemberId)
       ? await this.usersService.findByStaffMemberId(staffMemberId)
       : null;
@@ -259,6 +248,7 @@ export class AuthService {
     }
 
     this.throttle.succeeded(throttleKey, origin);
+    return pinMark(user.pinHash);
   }
 
   /**
@@ -399,6 +389,7 @@ export class AuthService {
       username: authenticatedUser.username,
       displayName: authenticatedUser.displayName,
       role: authenticatedUser.role,
+      credentials: credentialsMark(user),
     };
 
     return {
@@ -410,21 +401,24 @@ export class AuthService {
 
   private async appendDefaultCashier(
     deviceId: string,
-    userId: string,
+    user: Credentials,
   ): Promise<void> {
     try {
-      const linkedMember = await this.usersService.findLinkedStaffMember(userId);
+      const linkedMember = await this.usersService.findLinkedStaffMember(
+        user.id,
+      );
       const activeMember = linkedMember?.isActive ? linkedMember : null;
 
       await this.cashierSelectionService.appendSelection({
         deviceId,
         locationId: activeMember?.locationId ?? null,
         staffMemberId: activeMember?.id ?? null,
-        selectedByUserId: userId,
+        selectedByUserId: user.id,
+        pinMark: activeMember ? pinMark(user.pinHash) : null,
       });
     } catch (error) {
       this.logger.error(
-        `Failed to record the default cashier for staff user ${userId}`,
+        `Failed to record the default cashier for staff user ${user.id}`,
         error instanceof Error ? error.stack : undefined,
       );
     }

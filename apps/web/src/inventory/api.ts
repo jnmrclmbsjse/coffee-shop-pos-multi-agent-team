@@ -4,6 +4,8 @@ import type {
   CorrectStockMovementInput,
   CreateStockMovementInput,
   DayType,
+  ExpectedAmounts,
+  ExpectedAmountsInput,
   InventoryItem,
   InventoryItemListFilters,
   InventoryStaffOption,
@@ -11,6 +13,7 @@ import type {
   RestockStatusResult,
   StockLevel,
   StockCategorySummary,
+  StockGapsReport,
   StockItemSizes,
   StockMovementHistory,
   StockMovementHistoryQuery,
@@ -243,6 +246,22 @@ export function submitStockCount(
   });
 }
 
+/** The server keeps the answers it is asked with (ADR 0035). */
+export function getExpectedAmounts(
+  input: ExpectedAmountsInput,
+): Promise<ExpectedAmounts> {
+  return request('/inventory/counts/expected-amounts', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function getStockGaps(businessDate: string): Promise<StockGapsReport> {
+  return request(
+    `/inventory/gaps?businessDate=${encodeURIComponent(businessDate)}`,
+  );
+}
+
 export function listStockMovements(): Promise<StockMovementList> {
   return request('/inventory/movements');
 }
@@ -275,6 +294,11 @@ export function correctStockMovement(
     `/inventory/movements/${encodeURIComponent(movementId)}/corrections`,
     { method: 'POST', body: JSON.stringify(input) },
   );
+}
+
+/** Like Restock, with the cups and lids that staff did not count today. */
+export function getBuyList(): Promise<RestockStatusResult> {
+  return request('/inventory/buy-list');
 }
 
 export function getRestockStatus(): Promise<RestockStatusResult> {

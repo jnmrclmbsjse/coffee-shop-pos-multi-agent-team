@@ -7136,18 +7136,11 @@ textarea {
     column-gap: var(--space-8);
   }
 
-  /*
-   * Half the width means the item and its control stack, and the eight level
-   * buttons need two rows instead of one.
-   */
+  /* Half the width means the item and its control stack. */
   .staff-count-groups .staff-count-row {
     align-items: start;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
-  }
-
-  .staff-count-groups .staff-level-options {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
@@ -7257,12 +7250,6 @@ textarea {
   margin: 0;
   padding: 0;
   border: 0;
-}
-
-.staff-level-options {
-  display: grid;
-  grid-template-columns: repeat(8, minmax(72px, 1fr));
-  gap: var(--space-1);
 }
 
 .staff-radio-option {
@@ -7833,10 +7820,6 @@ textarea {
 
 @media (max-width: 1000px) {
 
-  .staff-level-options {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
   .staff-movement-form {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -7957,10 +7940,6 @@ textarea {
 }
 
 @media (max-width: 480px) {
-  .staff-level-options {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .staff-submitted-banner,
   .staff-fill-source-banner {
     align-items: flex-start;

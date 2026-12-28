@@ -1,0 +1,43 @@
+# The path check, started by pull_request_target.
+#
+# It only fetches the commits of a pull request, to list the changed file names.
+# Never check out or run anything from the pull request here.
+name: Path Restriction Check (default branch)
+
+on:
+  pull_request_target:
+    # edited: a new target branch changes what the pull request contains.
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+# The rules and the checker come from the default branch, never from the pull
+# request, so a pull request is judged by the rules it asks to change.
+jobs:
+  path-restriction-trusted:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the default branch with full history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Check changed paths against role allow-list
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch --quiet origin "refs/pull/${PULL_REQUEST}/head"
+          python3 scripts/ci/check_path_restrictions.py "$AUTHOR" "$BASE_SHA" "$HEAD_SHA"

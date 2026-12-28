@@ -199,6 +199,43 @@ test('PosHeader_WithADayStatus_IsOneRowOf64Pixels', async ({ page }) => {
   }
 });
 
+test('PosHeader_WhenTheCashierIsLost_ShowsTheWholeNotice', async ({ page }) => {
+  openDay();
+  let cashier: { id: string; displayName: string } | null = null;
+  await page.route('**/active-cashier*', (route) => route.fulfill({ json: { cashier } }));
+  const notice = page.locator('.cashier-notice');
+  for (const size of [...IPAD_SIZES, { width: 390, height: 844 }]) {
+    cashier = { id: staff.lead.id, displayName: 'Maria Clara Sample' };
+    await page.setViewportSize(size);
+    await page.goto('/pos/order');
+    await expect(page.getByRole('button', { name: 'Cashier: Maria Clara Sample' })).toBeVisible();
+    await expect(notice).toBeEmpty();
+    // The PIN was changed on another device while this till slept.
+    cashier = null;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(notice).toHaveText(
+      'Choose the cashier again. If the PIN was changed, enter the new one.',
+    );
+    const layout = await page.locator('header.staff-workspace-header').evaluate((header) => {
+      const frame = header.getBoundingClientRect();
+      const parts = Array.from(
+        header.querySelectorAll('h1, .cashier-notice, .cashier-indicator > span, button'),
+      );
+      return {
+        cut: parts.filter((part) => part.scrollWidth > part.clientWidth + 1).map((part) => part.textContent),
+        outside: parts
+          .filter((part) => {
+            const box = part.getBoundingClientRect();
+            return box.top < frame.top || box.bottom > frame.bottom || box.right > innerWidth;
+          })
+          .map((part) => part.textContent),
+        sideways: document.documentElement.scrollWidth > innerWidth,
+      };
+    });
+    expect(layout, `at ${size.width}px`).toEqual({ cut: [], outside: [], sideways: false });
+  }
+});
+
 test('PosHeader_OnAPhone_ShowsTheCashierName', async ({ page }) => {
   openDay();
   await page.route('**/active-cashier*', (route) =>

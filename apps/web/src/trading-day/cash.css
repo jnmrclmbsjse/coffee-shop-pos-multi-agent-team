@@ -33,10 +33,6 @@
   outline: none;
 }
 
-.staff-cash-category-slot[aria-hidden='true'] {
-  display: none;
-}
-
 .staff-cash-kind {
   display: inline-flex;
   align-items: center;

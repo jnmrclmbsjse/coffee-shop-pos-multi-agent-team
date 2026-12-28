@@ -26,6 +26,7 @@ describe('JournalController', () => {
     'createLedger',
     'getLedger',
     'updateLedger',
+    'updateSuggestion',
     'getRate',
     'updateRate',
     'getMissingDays',
@@ -61,6 +62,7 @@ describe('JournalController', () => {
       createLedger: jest.fn().mockResolvedValue({ id: 'ledger-id' }),
       getLedger: jest.fn().mockResolvedValue({ id: 'ledger-id' }),
       updateLedger: jest.fn().mockResolvedValue({ id: 'ledger-id' }),
+      updateSuggestion: jest.fn().mockResolvedValue({ id: 'ledger-id' }),
       getRate: jest.fn().mockResolvedValue(null),
       updateRate: jest.fn().mockResolvedValue({ id: 'rate-id' }),
       getMissingDays: jest.fn().mockResolvedValue([]),
@@ -98,6 +100,9 @@ describe('JournalController', () => {
       startDate: '2026-10-06',
       startingBalanceCents: 0,
     } as never);
+    await controller.updateSuggestion('ledger-id', {
+      suggestionKind: 'ONLINE_SALES',
+    } as never);
     await controller.getRate('ledger-id');
     await controller.updateRate('ledger-id', rateInput as never, request);
     await controller.getMissingDays('ledger-id');
@@ -127,6 +132,9 @@ describe('JournalController', () => {
     expect(service.updateLedger).toHaveBeenCalledWith('ledger-id', {
       startDate: '2026-10-06',
       startingBalanceCents: 0,
+    });
+    expect(service.updateSuggestion).toHaveBeenCalledWith('ledger-id', {
+      suggestionKind: 'ONLINE_SALES',
     });
     expect(service.getRate).toHaveBeenCalledWith('ledger-id');
     expect(service.updateRate).toHaveBeenCalledWith(
