@@ -83,6 +83,7 @@ const PAYMENT_NO_REPLY_MESSAGE =
   'No reply from the shop system. The payment may already be saved. Tap Complete again to check. It will not charge twice.';
 const DAY_CLOSED_MESSAGE =
   'The business day has been closed. Open a business day before the next order.';
+/** Never for an order that may be paid: entering it again would charge twice. */
 const DAY_CLOSED_WITH_ORDER_MESSAGE =
   'The business day has been closed, so this order cannot be changed or paid. Open a business day, then enter it again.';
 
@@ -694,7 +695,8 @@ export function TakeOrderPage() {
             {dayIsClosed && (
               <div className="take-order-error">
                 <p role="status">
-                  {order?.status === OrderStatus.PARKED
+                  {order?.status === OrderStatus.PARKED &&
+                  !paymentIsUnknownRef.current
                     ? DAY_CLOSED_WITH_ORDER_MESSAGE
                     : DAY_CLOSED_MESSAGE}
                 </p>

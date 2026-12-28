@@ -1084,6 +1084,14 @@ describe('Take Order workspace', () => {
       expect(screen.queryByText(MAYBE_PAID)).not.toBeInTheDocument();
     });
 
+    it('MaybePaid_WhenTheDayCloses_DoesNotSayToEnterTheOrderAgain', async () => {
+      await loseTheReplyAndTheCheck();
+      changeDay(NO_OPEN_DAY);
+      expect(screen.getByText(/The business day has been closed/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByText(/enter it again/)).not.toBeInTheDocument();
+    });
+
     it('MaybePaid_WhenTheDayIsRefreshed_KeepsTheWarning', async () => {
       await loseTheReplyAndTheCheck();
       // The order is newer than this, so it stays on the screen.
