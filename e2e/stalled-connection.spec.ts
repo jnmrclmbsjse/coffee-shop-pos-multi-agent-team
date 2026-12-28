@@ -295,6 +295,6 @@ test('a withdrawal whose reply is lost is stored once, and the page does not say
   const row = page.getByRole('row').filter({ hasText: note });
   await expect(row).toHaveCount(1);
   await row.getByRole('button', { name: /^Delete/ }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Delete withdrawal' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete withdrawal' }).click();
   await expect(row).toHaveCount(0);
 });
