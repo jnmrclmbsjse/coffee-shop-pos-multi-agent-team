@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useSyncExternalStore } from 'react';
 import { LevelTick } from './LevelChoice';
 import './levels.css';
 
@@ -24,21 +24,28 @@ function rememberedView(): LevelView {
   }
 }
 
-/** How this browser shows levels, for everyone who uses it. */
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function chooseView(view: LevelView) {
+  try {
+    window.localStorage.setItem(LEVEL_VIEW_KEY, view);
+    notStored = null;
+  } catch {
+    notStored = view;
+  }
+  listeners.forEach((listener) => listener());
+}
+
+/** How this browser shows levels. Every level on the page changes at once. */
 export function useLevelView(): [LevelView, (view: LevelView) => void] {
-  const [view, setView] = useState(rememberedView);
-  return [
-    view,
-    (next) => {
-      setView(next);
-      try {
-        window.localStorage.setItem(LEVEL_VIEW_KEY, next);
-        notStored = null;
-      } catch {
-        notStored = next;
-      }
-    },
-  ];
+  return [useSyncExternalStore(subscribe, rememberedView), chooseView];
 }
 
 /** Keep it above the rows and out of the sticky bar, so that it never moves. */
@@ -51,7 +58,13 @@ export function LevelViewSwitch({
 }) {
   const id = useId();
   return (
-    <fieldset className="level-view-switch">
+    <fieldset
+      className="level-view-switch"
+      onKeyDown={(event) => {
+        // Return would submit the count around it.
+        if (event.key === 'Enter') event.preventDefault();
+      }}
+    >
       <legend>
         View<span className="sr-only"> levels as</span>
       </legend>

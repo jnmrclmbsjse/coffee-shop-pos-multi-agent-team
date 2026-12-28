@@ -501,7 +501,7 @@ test.describe('opening count sheet (#108)', () => {
 
     const row = countRow(page, items.sanitizer.name);
     await expect(row.getByRole('radio')).toHaveCount(8);
-    await expect(row.locator('.staff-radio-option label')).toHaveText(
+    await expect(row.locator('.level-option label')).toHaveText(
       LEVEL_CHOICES,
     );
     for (const choice of LEVEL_CHOICES) {
@@ -603,7 +603,7 @@ test.describe('closing count sheet (#108)', () => {
     await expect(quantity).toHaveValue('0');
 
     const levelRow = countRow(page, items.sanitizer.name);
-    await expect(levelRow.locator('.staff-radio-option label')).toHaveText(
+    await expect(levelRow.locator('.level-option label')).toHaveText(
       LEVEL_CHOICES,
     );
     for (const choice of LEVEL_CHOICES) {

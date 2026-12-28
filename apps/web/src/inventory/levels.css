@@ -1,9 +1,15 @@
 /* The level of a container: the drawing, the choice and the view switch. */
 
-.level-drawing {
+/* Two classes each, because .catalog-page restyles every svg. */
+.level-option .level-drawing {
   width: 28px;
   height: 38px;
   flex: none;
+}
+
+.level-drawing-inside,
+.level-drawing-fill {
+  stroke: none;
 }
 
 .level-drawing-inside {
@@ -22,24 +28,31 @@
 }
 
 .level-value {
-  display: inline-flex;
-  vertical-align: middle;
-  align-items: center;
-  gap: var(--space-2);
+  white-space: nowrap;
 }
 
+/* The drawing reaches past its line, so the words stay where they are. */
 .level-value .level-drawing {
   width: 21px;
   height: 29px;
+  margin: -5px var(--space-2) -5px 0;
+  vertical-align: middle;
 }
 
 .level-target {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0 var(--space-2);
+  gap: var(--space-2);
+  min-height: 32px;
   color: var(--ink-soft);
   font-size: 14px;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .inventory-items-table td:has(.level-target) {
+    grid-column: span 2;
+  }
 }
 
 /* Two halves of four: one row of eight, or two rows of four. */
@@ -105,7 +118,7 @@
   font-size: 16px;
 }
 
-.level-tick {
+.level-option .level-tick {
   position: absolute;
   top: 2px;
   right: 2px;
@@ -151,7 +164,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  margin: 0;
+  margin: 0 0 var(--space-4);
   padding: 0;
   border: 0;
 }

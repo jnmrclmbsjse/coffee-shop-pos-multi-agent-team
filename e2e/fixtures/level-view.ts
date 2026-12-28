@@ -3,7 +3,8 @@ import { expect, type Locator, type Page } from '@playwright/test';
 /** Shows the levels as pictures. The switch must stay under the finger. */
 export async function switchToPictures(page: Page): Promise<void> {
   const toggle = page.locator('.level-view-switch');
-  await toggle.scrollIntoViewIfNeeded();
+  // Brings it clear of the header, so that the tap itself does not scroll.
+  await toggle.getByText('Pictures', { exact: true }).hover();
   const before = await toggle.boundingBox();
   expect(before).not.toBeNull();
   await toggle.getByText('Pictures', { exact: true }).click();

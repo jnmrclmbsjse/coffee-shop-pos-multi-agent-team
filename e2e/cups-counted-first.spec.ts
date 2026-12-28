@@ -509,7 +509,7 @@ test('"Next" and "Go back" open the reasons below the steps, and a double tap ch
     .dblclick();
   await expect(lists).toHaveCount(1);
   await expect(page.locator(':focus')).toHaveAttribute('type', 'radio');
-  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(openList.getByRole('radio', { checked: true })).toHaveCount(0);
   await expect
     .poll(() =>
       isBelowSteps('.staff-count-row:has(:focus) .staff-count-item-name'),
@@ -525,7 +525,7 @@ test('"Next" and "Go back" open the reasons below the steps, and a double tap ch
   // At once, and twice: one gap further, not two, and no reason chosen.
   await page.getByRole('button', { name: 'Next', exact: true }).dblclick();
   await expect(lists).toHaveCount(1);
-  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(openList.getByRole('radio', { checked: true })).toHaveCount(0);
   await expect(left).toContainText(`${before - 1} reason`);
   const second = await openList.locator('.staff-count-item-name').innerText();
   expect(second).not.toBe(first);
