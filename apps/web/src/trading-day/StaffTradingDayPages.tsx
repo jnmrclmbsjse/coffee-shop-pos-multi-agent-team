@@ -23,7 +23,6 @@ import {
 } from '@coffee-shop/shared';
 import {
   defaultStaffSelection,
-  useIsAdmin,
   useSignedInStaffMemberId,
 } from '../auth/signed-in-staff';
 import { getClosingCountSheet } from '../inventory/api';
@@ -53,7 +52,6 @@ import { useLeaveWarning } from '../ui/use-leave-warning';
 import {
   TradingDayApiError,
   closeBusinessDay,
-  getClosingHistory,
   getClosingSummary,
   getCurrentBusinessDay,
   getLatestClosing,
@@ -1003,10 +1001,6 @@ export function CloseBusinessDayPage() {
   const { businessDay, clearBusinessDay, retryBusinessDay } =
     useStaffWorkspaceBusinessDay();
   const dayKey = dayKeyOf(businessDay);
-  const isAdmin = useIsAdmin();
-  const [firstCountedCents, setFirstCountedCents] = useState<MoneyCents | null>(
-    null,
-  );
   const [summary, setSummary] =
     useState<TradingDayClosingSummaryWithReopening | null>(null);
   const [unpaidOrders, setUnpaidOrders] = useState<UnpaidOrder[]>([]);
@@ -1173,26 +1167,6 @@ export function CloseBusinessDayPage() {
     setVarianceReason('');
     setLoadVersion((version) => version + 1);
   }, [dayKey]);
-
-  // Staff may not read the closings of a day.
-  const reopenedDayId =
-    isAdmin && summary?.isOpen && summary.reopeningId && businessDay?.id
-      ? businessDay.id
-      : null;
-  useEffect(() => {
-    setFirstCountedCents(null);
-    if (reopenedDayId === null) return;
-    let cancelled = false;
-    void getClosingHistory(reopenedDayId)
-      .then(({ closings }) => {
-        if (!cancelled) setFirstCountedCents(closings[0]?.actualCashCents ?? null);
-      })
-      // Only a reminder, so the day closes without it.
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [reopenedDayId]);
 
   useLeaveWarning(
     unconfirmed !== null,
@@ -1561,11 +1535,6 @@ export function CloseBusinessDayPage() {
               <Field
                 id="actualCash"
                 label="Actual cash counted"
-                help={
-                  firstCountedCents === null
-                    ? undefined
-                    : `First counted: ${formatMoney(firstCountedCents)}`
-                }
                 required
                 error={fieldErrors.actualCash}
               >

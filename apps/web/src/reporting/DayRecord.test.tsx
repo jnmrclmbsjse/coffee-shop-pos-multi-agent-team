@@ -226,8 +226,12 @@ describe('the closing record of a day', () => {
       expect(await openReopen()).toHaveTextContent(text);
     });
 
-    it('Reopen_WithNothingSaved_DoesNotMentionIt', async () => {
-      expect(await openReopen()).not.toHaveTextContent('Already saved');
+    it('Reopen_WithNothingSaved_StillSaysWhatDoesNotChange', async () => {
+      const dialog = await openReopen();
+      expect(dialog).toHaveTextContent(
+        'Saved deposits, pay entries and payslips do not change by themselves.',
+      );
+      expect(dialog).not.toHaveTextContent('Already saved');
     });
 
     it('Reopen_OfToday_DoesNotSayThatTodayCannotBeOpen', async () => {
@@ -246,7 +250,7 @@ describe('the closing record of a day', () => {
     await reopenFor('  The milk expense was missing  ');
     expect(
       await screen.findByText(
-        'Sunday, 27 December 2026 is open again. Close it again when the changes are done.',
+        'Sunday, 27 December 2026 is open again. Staff close it again on the till when the changes are done.',
       ),
     ).toBeInTheDocument();
     expect(sent()).toEqual([
@@ -272,16 +276,17 @@ describe('the closing record of a day', () => {
   });
 
   describe('refusals', () => {
-    it('OtherDayOpen_LinksToCloseDay', async () => {
+    it('OtherDayOpen_SaysWhoClosesIt', async () => {
       const message = 'Close 28 Dec 2026 first. Only one day can be open at a time.';
       reopenings = [reply(409, { code: 'OTHER_DAY_OPEN', message })];
       await openReopen();
       await reopenFor('Late');
       expect(await screen.findByText(message)).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Go to Close Day' })).toHaveAttribute(
-        'href',
-        '/pos/close',
-      );
+      // The till is for staff logins, so an admin gets no link to it.
+      expect(
+        screen.getByText('Staff close a day on the till: Menu, then Close Day.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
     });
 
     it('DayAlreadyOpen_LoadsTheRecordAgain', async () => {

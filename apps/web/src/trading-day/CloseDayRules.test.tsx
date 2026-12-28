@@ -2,7 +2,6 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Role } from '@coffee-shop/shared';
 import { SignedInAs } from '../auth/session-test-utils';
 import { StaffWorkspaceLayout } from '../staff/StaffWorkspace';
 import { CloseBusinessDayPage } from './StaffTradingDayPages';
@@ -93,9 +92,9 @@ function Address() {
   );
 }
 
-function open(role = Role.STAFF) {
+function open() {
   render(
-    <SignedInAs staffMemberId={staff.id} role={role}>
+    <SignedInAs staffMemberId={staff.id}>
       <MemoryRouter initialEntries={['/pos/close']}>
         <Routes>
           <Route element={<StaffWorkspaceLayout />}>
@@ -138,8 +137,6 @@ describe('closing rules', () => {
       switch (pathname) {
         case '/trading-day/current':
           return reply(200, currentDay);
-        case '/trading-day/day-1/closings':
-          return reply(200, { closings: [closing('first', { actualCashCents: 115_000 })] });
         case '/trading-day/current/closing-summary':
           return answer(next(summaries));
         case '/orders/parked':
@@ -447,7 +444,6 @@ describe('closing rules', () => {
   });
 
   describe('a reopened day', () => {
-    const FIRST = 'First counted: ₱1,150.00';
     const closingsRead = () =>
       fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/closings'));
 
@@ -455,18 +451,10 @@ describe('closing rules', () => {
       summaries = [summary({ reopeningId: 'again' })];
     });
 
-    it('Reopened_ForAnAdmin_ShowsWhatWasCountedFirst', async () => {
-      open(Role.ADMIN);
-      expect(await cash()).toHaveValue('');
-      await screen.findByText(FIRST);
-      expect(await cash()).toHaveAccessibleDescription(FIRST);
-    });
-
-    it('Reopened_ForStaff_DoesNotAskForTheFirstClosing', async () => {
+    it('Reopened_StartsEmptyAndDoesNotAskForTheFirstClosing', async () => {
       open();
-      await screen.findByText('Check the closing count of cups and lids.');
+      expect(await cash()).toHaveValue('');
       expect(closingsRead()).toHaveLength(0);
-      expect(screen.queryByText(/First counted/)).not.toBeInTheDocument();
     });
 
     it('Reopened_AsksToCheckTheCupsAndLids', async () => {
@@ -480,12 +468,11 @@ describe('closing rules', () => {
       expect(within(note).getByRole('link')).toHaveAttribute('href', '/pos/closing');
     });
 
-    it('OrdinaryDay_ShowsNeither', async () => {
+    it('OrdinaryDay_DoesNotAskToCheckTheCount', async () => {
       summaries = [summary()];
-      open(Role.ADMIN);
+      open();
       await cash();
       expect(screen.queryByText(/Check the closing count/)).not.toBeInTheDocument();
-      expect(closingsRead()).toHaveLength(0);
     });
 
     it('Closed_ThenOpenAgain_StartsWithAnEmptyCountAndANewId', async () => {

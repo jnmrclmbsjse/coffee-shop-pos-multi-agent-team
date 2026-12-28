@@ -140,7 +140,7 @@ function DayRecordDialog({
           onOutOfDate={showChange}
           onReopened={() =>
             showChange(
-              `${formatFullDate(businessDate)} is open again. Close it again when the changes are done.`,
+              `${formatFullDate(businessDate)} is open again. Staff close it again on the till when the changes are done.`,
             )
           }
         />

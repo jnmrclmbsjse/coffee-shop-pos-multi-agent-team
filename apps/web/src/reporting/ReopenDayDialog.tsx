@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
 import {
   ReopenRefusal,
   type DayClosingHistory,
@@ -24,13 +23,15 @@ function counted(count: number, name: string, names: string): string {
 function savedText({
   journalDeposits,
   payEntries,
-}: DayClosingHistory['savedFromThisDay']): string | null {
+}: DayClosingHistory['savedFromThisDay']): string {
   const parts = [
     journalDeposits > 0 &&
       counted(journalDeposits, 'journal deposit', 'journal deposits'),
     payEntries > 0 && counted(payEntries, 'pay entry', 'pay entries'),
   ].filter(Boolean);
-  if (parts.length === 0) return null;
+  if (parts.length === 0) {
+    return 'Saved deposits, pay entries and payslips do not change by themselves.';
+  }
   return `Already saved from this day: ${parts.join(' and ')}. ${
     journalDeposits + payEntries === 1
       ? 'It does not change by itself. Check it'
@@ -59,7 +60,6 @@ export function ReopenDayDialog({
   const [isSaving, setIsSaving] = useState(false);
   const [isUnsure, setIsUnsure] = useState(false);
   const reasonRef = useRef<HTMLInputElement>(null);
-  const saved = savedText(savedFromThisDay);
   useLeaveWarning(
     isUnsure,
     'This day may be open again. If you leave, check it in Reports. Leave this page?',
@@ -147,7 +147,7 @@ export function ReopenDayDialog({
           or after it closes.
         </p>
       )}
-      {saved && <p className="day-record-text">{saved}</p>}
+      <p className="day-record-text">{savedText(savedFromThisDay)}</p>
       <Field
         label="Why are you reopening this day?"
         help="Staff can read this reason while the day is open."
@@ -174,7 +174,9 @@ export function ReopenDayDialog({
       {error && (
         <div className="day-record-error" role="alert" ref={bringIntoView}>
           <p>{error}</p>
-          {otherDayIsOpen && <Link to="/pos/close">Go to Close Day</Link>}
+          {otherDayIsOpen && (
+            <p>Staff close a day on the till: Menu, then Close Day.</p>
+          )}
         </div>
       )}
     </Dialog>
