@@ -12,7 +12,7 @@ import {
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
-import { formatDayAndMonth, formatFullDate } from '../ui/format';
+import { formatDate, formatDayAndMonth, formatFullDate } from '../ui/format';
 import { Notice } from '../ui/Notice';
 import { useLeaveWarning } from '../ui/use-leave-warning';
 import { shopDate } from './format';
@@ -38,6 +38,14 @@ function savedText({
       ? 'It does not change by itself. Check it'
       : 'They do not change by themselves. Check them'
   } after you close the day again. Payslips you already gave out do not change either.`;
+}
+
+/** Once today is closed, the till cannot open it again. */
+function closeFirstText(openBusinessDate: string | null): string {
+  const how = 'Staff close a day on the till: Menu, then Close Day.';
+  return openBusinessDate === shopDate()
+    ? `${how} Afterwards, reopen ${formatDate(openBusinessDate)} here too if the shop still sells today. Staff cannot open it again.`
+    : how;
 }
 
 export function ReopenDayDialog({
@@ -97,7 +105,8 @@ export function ReopenDayDialog({
         return;
       }
       setIsUnsure(false);
-      const { code, message, status } = failure as TradingDayApiError;
+      const { code, message, openBusinessDate, status } =
+        failure as TradingDayApiError;
       if (
         code === ReopenRefusal.DAY_ALREADY_OPEN ||
         code === ReopenRefusal.NO_CLOSING_RECORD
@@ -110,7 +119,7 @@ export function ReopenDayDialog({
           title: status === 403 ? 'Only an admin can reopen a day.' : message,
           text:
             code === ReopenRefusal.OTHER_DAY_OPEN
-              ? 'Staff close a day on the till: Menu, then Close Day.'
+              ? closeFirstText(openBusinessDate)
               : undefined,
         });
       }

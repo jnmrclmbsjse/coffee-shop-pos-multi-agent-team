@@ -279,15 +279,22 @@ describe('the closing record of a day', () => {
   });
 
   describe('refusals', () => {
-    it('OtherDayOpen_SaysWhoClosesIt', async () => {
-      const message = 'Close 28 Dec 2026 first. Only one day can be open at a time.';
-      reopenings = [reply(409, { code: 'OTHER_DAY_OPEN', message })];
+    it.each([
+      ['2026-12-26', ''],
+      // Today. Closed, it needs an admin again.
+      [
+        '2026-12-28',
+        ' Afterwards, reopen 28 Dec 2026 here too if the shop still sells today. Staff cannot open it again.',
+      ],
+    ])('OtherDayOpen_On%s_SaysWhoClosesIt', async (openBusinessDate, more) => {
+      const message = 'Close that day first. Only one day can be open at a time.';
+      reopenings = [reply(409, { code: 'OTHER_DAY_OPEN', message, openBusinessDate })];
       await openReopen();
       await reopenFor('Late');
       expect(await screen.findByText(message)).toBeInTheDocument();
       // The till is for staff logins, so an admin gets no link to it.
       expect(
-        screen.getByText('Staff close a day on the till: Menu, then Close Day.'),
+        screen.getByText(`Staff close a day on the till: Menu, then Close Day.${more}`),
       ).toBeInTheDocument();
       expect(screen.queryByRole('link')).not.toBeInTheDocument();
     });
