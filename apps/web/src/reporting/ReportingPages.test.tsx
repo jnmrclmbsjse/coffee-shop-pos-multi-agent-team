@@ -136,6 +136,14 @@ function renderReportsPage(address = '/reports') {
   );
 }
 
+function renderDashboard() {
+  return render(
+    <MemoryRouter>
+      <DashboardPage />
+    </MemoryRouter>,
+  );
+}
+
 describe('reporting pages', () => {
   const fetchMock = vi.fn<typeof fetch>();
 
@@ -179,14 +187,14 @@ describe('reporting pages', () => {
   it('shows the open business date and readable chart values', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(dashboard));
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    render(<DashboardPage />);
+    renderDashboard();
 
     expect(
       await screen.findByRole('heading', { name: 'Current trading day' }),
     ).toBeInTheDocument();
     expect(screen.getByText('Owner alerts')).toBeInTheDocument();
     expect(
-      screen.getByText('25 Jul 2026', { selector: '.trading-summary strong' }),
+      screen.getByText('25 Jul', { selector: '.trading-summary strong' }),
     ).toBeInTheDocument();
     expect(screen.getAllByText('₱30,240.00')).not.toHaveLength(0);
     expect(screen.getByText('143 sold')).toBeInTheDocument();
@@ -208,13 +216,13 @@ describe('reporting pages', () => {
         })),
       }),
     );
-    const { container } = render(<DashboardPage />);
+    const { container } = renderDashboard();
 
     const values = await screen.findByRole('table', {
       name: 'Sales trend values',
       hidden: true,
     });
-    expect(within(values).getAllByText('24 Jul 2026')).toHaveLength(2);
+    expect(within(values).getAllByText('24 Jul')).toHaveLength(2);
     expect(container.querySelectorAll('.sales-bar-day')).toHaveLength(2);
     // React says here when two rows share a key.
     expect(logged).not.toHaveBeenCalled();
@@ -224,13 +232,165 @@ describe('reporting pages', () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({ summary: null, salesTrend: [], topProducts: [] }),
     );
-    render(<DashboardPage />);
+    renderDashboard();
 
     expect(
       await screen.findByText('No trading day data yet.'),
     ).toBeInTheDocument();
     expect(screen.getByText('No sales trend data yet.')).toBeInTheDocument();
     expect(screen.getByText('No sales in this range.')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: /trading day/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  describe('the sales widgets of the Dashboard', () => {
+    const TITLES = {
+      'trading day': 'Current trading day',
+      'sales trend': 'Sales trend',
+      'top products': 'Top base products',
+    };
+    type Name = keyof typeof TITLES;
+    const NAMES = Object.keys(TITLES) as Name[];
+    const failed = () => new Response('{}', { status: 500 });
+
+    it.each(NAMES)(
+      'SalesWidgets_WhenTheRequestFails_RecoverTogether (%s)',
+      async (name) => {
+        fetchMock.mockResolvedValueOnce(failed());
+        renderDashboard();
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          'The trading day could not be loaded.',
+        );
+        for (const each of NAMES) {
+          expect(
+            screen.getByText(`The ${each} could not be loaded.`),
+          ).toBeVisible();
+        }
+        expect(screen.getByText('Owner alerts')).toBeVisible();
+
+        let answer: (response: Response) => void = () => {};
+        fetchMock.mockReturnValueOnce(
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+        );
+        const retry = screen.getByRole('button', { name: `Try again: ${name}` });
+        retry.focus();
+        fireEvent.click(retry);
+        fireEvent.click(retry);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        for (const each of NAMES) {
+          expect(screen.getByText(`Loading the ${each}…`)).toBeVisible();
+        }
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(retry).toHaveFocus();
+
+        answer(jsonResponse(dashboard));
+        for (const title of Object.values(TITLES)) {
+          expect(await screen.findByRole('heading', { name: title })).toBeVisible();
+        }
+        expect(screen.getAllByText('₱30,240.00')).not.toHaveLength(0);
+        expect(screen.getByText('143 sold')).toBeVisible();
+        expect(screen.queryByText(/could not be loaded/)).not.toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: TITLES[name] })).toHaveFocus();
+      },
+    );
+
+    it('SlowSales_WhileAlertsAnswer_HoldNothingBack', () => {
+      fetchMock.mockReturnValueOnce(new Promise(() => {}));
+      renderDashboard();
+
+      expect(screen.getByText('Owner alerts')).toBeVisible();
+      for (const name of NAMES) {
+        expect(screen.getByText(`Loading the ${name}…`)).toBeVisible();
+      }
+    });
+
+    it('ReportLinks_OnTheDashboard_CarryTheDatesOfTheirWidget', async () => {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({
+          ...dashboard,
+          summary: { ...dashboard.summary, date: '2026-07-22' },
+        }),
+      );
+      renderDashboard();
+
+      await screen.findByText('143 sold');
+      expect(
+        screen
+          .getAllByRole('link')
+          .map((link) => [link.getAttribute('aria-label'), link.getAttribute('href')]),
+      ).toEqual([
+        [
+          'Open report: Current trading day',
+          '/reports?from=2026-07-22&to=2026-07-22#daily-reconciliation',
+        ],
+        [
+          'Open report: Sales trend',
+          '/reports?from=2026-07-13&to=2026-07-26#daily-reconciliation',
+        ],
+        [
+          'Open report: Top base products',
+          '/reports?from=2026-07-13&to=2026-07-26#product-sales',
+        ],
+      ]);
+    });
+
+    it('LatestClosedDay_InAnotherYear_ShowsTheYear', async () => {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({
+          ...dashboard,
+          summary: { ...dashboard.summary, status: 'closed', date: '2025-12-30' },
+        }),
+      );
+      renderDashboard();
+
+      expect(await screen.findByText('30 Dec 2025')).toBeVisible();
+    });
+
+    it('SalesTrend_AcrossTwoMonths_NamesEachMonthOnce', async () => {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({
+          ...dashboard,
+          salesTrend: ['2026-07-30', '2026-07-31', '2026-08-01', '2026-08-02'].map(
+            (date) => ({ ...dashboard.salesTrend[0], date }),
+          ),
+        }),
+      );
+      const { container } = renderDashboard();
+
+      await screen.findByText('143 sold');
+      expect(
+        Array.from(
+          container.querySelectorAll('.sales-bar-day'),
+          (day) => day.textContent,
+        ),
+      ).toEqual(['30Jul', '31', '1Aug', '2']);
+    });
+
+    it('SalesFigures_WhenTheOwnerComesBack_AreReadAgain', async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse(dashboard));
+      renderDashboard();
+      await screen.findByText('143 sold');
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({
+          ...dashboard,
+          summary: { ...dashboard.summary, orderCount: 41 },
+        }),
+      );
+
+      const comeBack = () => fireEvent(document, new Event('visibilitychange'));
+      vi.setSystemTime(Date.now() + 30_000);
+      comeBack();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      vi.setSystemTime(Date.now() + 31_000);
+      comeBack();
+
+      expect(screen.getByText('39')).toBeVisible();
+      expect(await screen.findByText('41')).toBeVisible();
+    });
   });
 
   it('renders null cash as unavailable and a recorded zero as money', async () => {

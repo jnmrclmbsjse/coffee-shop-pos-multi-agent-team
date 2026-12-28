@@ -4,13 +4,16 @@ import {
   useLayoutEffect,
   useReducer,
   useRef,
+  useState,
 } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '../ui/Button';
 import {
   ATTENTION_SOURCES,
+  type AttentionItem,
   type AttentionSource,
   checkedWords,
+  MAX_OPEN_LINES,
 } from './attention-sources';
 import {
   attentionReducer,
@@ -20,12 +23,49 @@ import {
   startState,
   summaryWords,
 } from './attention-state';
+import { useCheckOnReturn } from './use-check-on-return';
 import './attention-panel.css';
 
-const RECHECK_AFTER_MS = 60_000;
+/** After this, a slow check gets a cell of its own. */
+const FIRST_ANSWERS_MS = 1_000;
 
-function AttentionRow({
-  source,
+function Alert({ label, item }: { label: string; item: AttentionItem }) {
+  const [open, setOpen] = useState(false);
+  const { lines, to, action } = item;
+  const folded = lines.length - MAX_OPEN_LINES;
+  const toggle = open ? 'Show less' : `Show ${folded} more`;
+  return (
+    <>
+      <div className="attention-words">
+        {/* Two cups can have the same words, so the words are no key. */}
+        {(open ? lines : lines.slice(0, MAX_OPEN_LINES)).map((line, index) => (
+          <p key={index}>{line}</p>
+        ))}
+      </div>
+      <div className="attention-actions">
+        <Link
+          className="ui-link attention-action"
+          to={to}
+          aria-label={`${action}: ${label}`}
+        >
+          {action}
+        </Link>
+        {folded > 0 && (
+          <Button
+            aria-label={`${toggle}: ${label}`}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            {toggle}
+          </Button>
+        )}
+      </div>
+    </>
+  );
+}
+
+function AttentionCell({
+  source: { id, label, subject },
   row,
   onRetry,
 }: {
@@ -34,39 +74,26 @@ function AttentionRow({
   onRetry: () => void;
 }) {
   const item = itemOf(row);
-  if (item) {
-    return (
-      <li data-source={source.id}>
-        <Link className="attention-row" to={item.to}>
-          <strong>{source.label}</strong>{' '}
-          <span className="attention-words">
-            {item.lines.map((line) => (
-              <span key={line}>{line} </span>
-            ))}
-          </span>{' '}
-          <span className="attention-action">{item.action}</span>
-        </Link>
-      </li>
-    );
-  }
   return (
-    <li className="attention-row" data-source={source.id}>
-      <strong>{source.label}</strong>{' '}
-      {row.answer === 'failed' ? (
+    <li className="attention-cell" data-source={id}>
+      <h3>{label}</h3>
+      {item ? (
+        <Alert label={label} item={item} />
+      ) : row.answer === 'failed' ? (
         <>
-          <span className="attention-words">
-            Could not check {source.subject}.
-          </span>{' '}
-          <Button
-            aria-label={`Try again: ${source.label}`}
-            busy={row.pending}
-            onClick={onRetry}
-          >
-            Try again
-          </Button>
+          <p className="attention-words">Could not check {subject}.</p>
+          <div className="attention-actions">
+            <Button
+              aria-label={`Try again: ${label}`}
+              busy={row.pending}
+              onClick={onRetry}
+            >
+              Try again
+            </Button>
+          </div>
         </>
       ) : (
-        <span className="attention-checking">Checking…</span>
+        <p className="attention-checking">Checking…</p>
       )}
     </li>
   );
@@ -86,6 +113,7 @@ export function AttentionPanel({
   const listRef = useRef<HTMLUListElement>(null);
   const newestCheck = useRef(new Map<string, symbol>());
   const focusedRow = useRef<string | null>(null);
+  const [waited, setWaited] = useState(false);
 
   const check = useCallback(async (source: AttentionSource) => {
     const thisCheck = Symbol(source.id);
@@ -109,34 +137,27 @@ export function AttentionPanel({
     dispatch({ type: 'answered', id: source.id, answer });
   }, []);
 
+  useCheckOnReturn(
+    useCallback(() => {
+      for (const source of sources) void check(source);
+    }, [check, sources]),
+  );
+
   useEffect(() => {
     const checks = newestCheck.current;
-    let checkedAt = 0;
-    const checkAll = () => {
-      checkedAt = Date.now();
-      for (const source of sources) void check(source);
-    };
-    const handleVisibilityChange = () => {
-      if (
-        document.visibilityState === 'visible' &&
-        Date.now() - checkedAt >= RECHECK_AFTER_MS
-      ) {
-        checkAll();
-      }
-    };
-    checkAll();
-    document.addEventListener('visibilitychange', handleVisibilityChange);
+    const timer = window.setTimeout(() => setWaited(true), FIRST_ANSWERS_MS);
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.clearTimeout(timer);
       checks.clear();
     };
-  }, [check, sources]);
+  }, []);
 
   // An answer can replace the link or button that had the keyboard.
   useLayoutEffect(() => {
     const id = focusedRow.current;
     if (id === null) return;
     focusedRow.current = null;
+    if (document.activeElement !== document.body) return;
     const row = Array.from(
       listRef.current?.querySelectorAll<HTMLElement>('[data-source]') ?? [],
     ).find((element) => element.dataset.source === id);
@@ -144,7 +165,10 @@ export function AttentionPanel({
     (target ?? headingRef.current)?.focus();
   }, [rows]);
 
-  const visible = sources.filter((source) => !isClear(rows[source.id]!));
+  const started = waited || summary !== null;
+  const visible = started
+    ? sources.filter((source) => !isClear(rows[source.id]!))
+    : [];
   const allClear =
     visible.length === 0 && summary?.alerts === 0 && summary.failures === 0;
 
@@ -155,9 +179,9 @@ export function AttentionPanel({
       </h2>
       {visible.length > 0 && (
         // Safari drops the list role when the bullets are hidden.
-        <ul ref={listRef} role="list">
+        <ul className="attention-cells" ref={listRef} role="list">
           {visible.map((source) => (
-            <AttentionRow
+            <AttentionCell
               key={source.id}
               source={source}
               row={rows[source.id]!}

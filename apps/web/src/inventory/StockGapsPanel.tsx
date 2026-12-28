@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type Ref } from 'react';
 import type {
   StockGapCount,
   StockGapRow,
@@ -46,7 +46,16 @@ const itemName = ({
 }) => (size ? `${name} · ${size}` : name);
 
 /** The owner's table of gaps in cups and lids, for one business day. */
-export function StockGapsPanel({ businessDate }: { businessDate: string }) {
+export function StockGapsPanel({
+  businessDate,
+  headingRef,
+  onAnswered,
+}: {
+  businessDate: string;
+  headingRef?: Ref<HTMLHeadingElement>;
+  /** Runs when the gaps, or their error, are on screen. */
+  onAnswered?: (businessDate: string) => void;
+}) {
   const [loaded, setLoaded] = useState<{
     date: string;
     report: StockGapsReport | null;
@@ -65,11 +74,16 @@ export function StockGapsPanel({ businessDate }: { businessDate: string }) {
     };
   }, [businessDate, attempt]);
 
+  useEffect(() => {
+    if (loaded) onAnswered?.(loaded.date);
+  }, [loaded, onAnswered]);
+
   // The first render of another day still has the answer for the last one.
   const shown = loaded?.date === businessDate ? loaded : null;
   return (
     <Panel
       className="stock-gaps"
+      headingRef={headingRef}
       title="Gaps in cups and lids"
       help="Counter and storage together, compared with the expected number."
     >

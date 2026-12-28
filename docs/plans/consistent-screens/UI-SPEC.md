@@ -64,7 +64,7 @@ Link names do not change. Every link has its own icon.
 
 | Page | Contract |
 | --- | --- |
-| Dashboard | Alerts come directly after the page header. Two business days on one date are two bars and two rows. |
+| Dashboard | A page of widgets. See [Dashboard widgets](#dashboard-widgets). Two business days on one date are two bars and two rows. |
 | Order History | "No orders match" with "Clear filters" when filtered, "No sales orders" when there are none. Rows per page sits beside the page buttons. |
 | Products, Categories | The setting that shows a product or category on the POS is called "On the menu". Its values stay Active and Inactive. The place of a category in the order is its "Sort number", here and in Inventory. |
 | Inventory item | "Sizes and storage" sits between Item details and Item settings. It saves with the item. |
@@ -78,6 +78,54 @@ Link names do not change. Every link has its own icon.
 | Salary taken from the drawer | A card between the tabs and the filters, on all three tabs, with an amber border while something waits. The note on a payslip stays out of its picture. |
 | Journal | One ledger at a time, with Activity and Bulk add tabs. A suggestion is marked as suggested until it is saved. The balance changes only when a deposit or withdrawal is saved. "Refresh list" in Bulk add also reads the ledger again. A refresh that fails keeps the rows and the typed amounts. A row that was not typed over follows a new suggestion. |
 | Reports | The title is "Reports" on every tab. The dates stay in the address. |
+
+### Dashboard widgets
+
+The page answers three questions in this order: how is the day going, what needs the owner, and where to go next. The order is the same at every width, for the eye, the keyboard and a screen reader.
+
+| Widget | Shows | Goes to |
+| --- | --- | --- |
+| 1. Trading day | "Current trading day" or "Latest closed trading day", Open or Closed, the business date, then gross sales (largest), completed orders, cash sales, online sales, average order value and cash tips | "Open report": Reports from and to the business date, at Daily reconciliation |
+| 2. Needs your attention | One cell for each alert, most serious first. No alert, no cell | The place that each alert names. Cash: Reports for the 7 days of the alert, at Daily reconciliation. Cups and lids: Daily inventory of the first gap's day, at "Gaps in cups and lids" |
+| 3. Sales trend | Cash and online bars for the trading days in the last 14 dates, and the same numbers as a table under "Read sales values" | "Open report": Reports for the last 14 dates, at Daily reconciliation |
+| 4. Top base products | Five products of the last 14 dates with quantity, revenue and a bar, variants combined | "Open report": Reports for the last 14 dates, at Product sales |
+
+For a screen reader, the four "Open report" links end in their own widget: "Open report: Cash", "Open report: Top base products".
+
+The widgets follow the room beside the menu, not the width of the browser, because the menu can be closed.
+
+| Room beside the menu | For example | Trading day | Attention | Trend and products |
+| --- | --- | --- | --- | --- |
+| More than 760 | Browser at 1440 or 1180, menu open or closed | Six figures in one row, gross sales wider | Three cells in a row | Side by side, same height; the chart fills it |
+| 760 or less | Browser at 820, menu open or closed | Two rows of three | Two cells in a row | One above the other |
+| Browser at 760 or less, menu at the bottom | 375 | Three rows of two | One cell in a row | One above the other |
+
+At 1180 × 820 the six figures, the attention heading and the first row of alerts are visible without scrolling. The owner never has to scroll to learn that something needs him. All amounts in one row line up, and ₱123,456.00 fits.
+
+Three to a row: four alerts are 2 + 2 and five are 3 + 2, so no row has a hole. A cell that is alone in its row has its action beside its words, not at the far edge.
+
+| State | Contract |
+| --- | --- |
+| Loading | Each widget keeps its title and says what it loads. A slow widget never holds back another. The alerts show one line, "Checking…", until all have answered or one second has passed. Then every cell is at its fixed place, and a slow one says "Checking…" there. |
+| Checked again | When the owner comes back to the page after a minute or more, the alerts and the sales figures are read again. The old ones stay until the new answer is in. An open list stays open. |
+| Failed | The widget says what could not be loaded and has its own "Try again". The others stay. Widgets 1, 3 and 4 share one answer from the server, so they fail and recover together: "Try again" on one sets all three to loading, and a screen reader hears the failure once. After a good retry, the keyboard goes to the title of the widget where it was asked. |
+| Empty | One short line. All alerts clear: "Nothing needs your attention." and what was checked. |
+| Alert cell | Not a link. It holds its words, one action link and, when needed, one button. |
+| Long alert | The first three lines, then the button "Show 2 more", which opens the rest in place and becomes "Show less". The focus stays on it. The largest shortage of cups and the ₱ sum of the cash alert are always among the first three. |
+| Buy | "Urgent:" and "Not urgent:", five names in all. The others are "and 2 more on the Buy list", because the link shows them. |
+| Dates | `26 Dec` on this page, from `ui/format`. The year shows only when the latest trading day is in another year. Under the bars stand day numbers, with the month at the first bar and where it changes. The reports keep the year. |
+| Sizes | No text under 14px. Links and buttons are at least 44px high. Colours come from tokens only. |
+
+A link to a part of a report scrolls to it once its data is there, and its heading takes the focus. This happens once: not after a reload, Back or a change of date, and not when the owner has already moved on. On a day without counts, the Cups link lands on the message that says so.
+
+**What moved**
+
+- The trading day is above the alerts, so alerts cannot push the sales figures down. Gross sales comes before completed orders.
+- Alerts are cells and no longer full-width rows. Only the action is a link.
+- The lines "and 2 more" for cups and "2 more days with no salary recorded" are gone, because the rest now opens in place.
+- The single error for the whole page is now one for each widget, with "Try again" in place of "Refresh the page".
+- Removed text: "Paid orders" under Completed orders and "Cash and online" under Gross sales.
+- No figure, alert or link was removed.
 
 ### Counts in the daily inventory report
 

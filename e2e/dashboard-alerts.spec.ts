@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { isoShift } from './fixtures/reporting-seed';
+import { isoShift, shopToday } from './fixtures/reporting-seed';
 import {
   balanceDrawers,
   clearAlertsWorld,
@@ -11,7 +11,7 @@ import {
 
 /**
  * The owner opens the Dashboard and sees what needs attention. The panel is
- * `AttentionPanel`, placed at the top of the Dashboard.
+ * `AttentionPanel`, below the figures of the trading day.
  */
 
 const ADMIN_USERNAME = process.env.E2E_ADMIN_USERNAME ?? 'admin';
@@ -36,6 +36,13 @@ function panel(page: Page): Locator {
   return page.getByRole('region', { name: 'Needs your attention' });
 }
 
+/** The cell of one alert: its words, its link and its buttons. */
+function alert(page: Page, label: string): Locator {
+  return panel(page)
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name: label, exact: true }) });
+}
+
 /** `26 Dec`, as the panel writes it. */
 function dayAndMonth(isoDate: string): string {
   const date = new Date(`${isoDate}T00:00:00.000Z`);
@@ -48,7 +55,7 @@ function dayAndMonth(isoDate: string): string {
 
 async function expectAddress(page: Page, address: string): Promise<void> {
   await expect
-    .poll(() => page.evaluate(() => location.pathname + location.search))
+    .poll(() => page.evaluate(() => location.pathname + location.search + location.hash))
     .toBe(address);
 }
 
@@ -115,9 +122,9 @@ test.afterAll(() => clearAlertsWorld());
 test('each alert matches its own page and opens it', async ({ page }) => {
   await signInAsAdmin(page);
   const [yesterday, second, third] = world.days.map(dayAndMonth);
-  const cash = panel(page).getByRole('link', { name: /^Cash/ });
-  const salary = panel(page).getByRole('link', { name: /^Salary/ });
-  const journal = panel(page).getByRole('link', { name: /^Journal/ });
+  const cash = alert(page, 'Cash');
+  const salary = alert(page, 'Salary');
+  const journal = alert(page, 'Journal');
 
   await expect(cash).toContainText(`${yesterday}: ₱120.00 short`);
   await expect(cash).toContainText(
@@ -131,10 +138,10 @@ test('each alert matches its own page and opens it', async ({ page }) => {
   await expect(journal).toContainText('Chair: 3 days not recorded');
   await expect(journal).toContainText('Rent: 3 days not recorded');
 
-  await cash.click();
+  await cash.getByRole('link').click();
   await expectAddress(
     page,
-    `/reports?from=${isoShift(world.days[0], -6)}&to=${world.days[0]}`,
+    `/reports?from=${isoShift(world.days[0], -6)}&to=${world.days[0]}#daily-reconciliation`,
   );
   const newestDay = page
     .getByRole('table', { name: /Daily reconciliation/ })
@@ -144,14 +151,14 @@ test('each alert matches its own page and opens it', async ({ page }) => {
   await expect(newestDay).toContainText('Short');
 
   await page.goBack();
-  await salary.click();
+  await salary.getByRole('link').click();
   await expectAddress(page, `/compensation?day=${world.days[2]}`);
   await expect(
     page.getByRole('heading', { name: 'Compensation', level: 1 }),
   ).toBeVisible();
 
   await page.goBack();
-  await journal.click();
+  await journal.getByRole('link').click();
   await expectAddress(page, `/journal?ledger=${world.chairId}`);
   await page.getByRole('button', { name: /^Bulk add/ }).click();
   await expect(page.getByRole('checkbox', { name: /^Include/ })).toHaveCount(3);
@@ -166,12 +173,12 @@ test('one alert that cannot load leaves the others, and can be tried again', asy
   await expect(
     panel(page).getByText('Could not check the Journal.'),
   ).toBeVisible();
-  await expect(panel(page).getByRole('link', { name: /^Cash/ })).toBeVisible();
-  await expect(panel(page).getByRole('link', { name: /^Salary/ })).toBeVisible();
+  await expect(alert(page, 'Cash').getByRole('link')).toBeVisible();
+  await expect(alert(page, 'Salary').getByRole('link')).toBeVisible();
 
   await page.unroute(`${API_BASE_URL}/alerts/journal`);
   await panel(page).getByRole('button', { name: 'Try again: Journal' }).click();
-  await expect(panel(page).getByRole('link', { name: /^Journal/ })).toBeVisible();
+  await expect(alert(page, 'Journal').getByRole('link')).toBeVisible();
 });
 
 test('nothing is left to do only when every alert is clear', async ({ page }) => {
@@ -229,13 +236,13 @@ test('the cups row opens the day of the gap, not the day without a count', async
   ]);
   await page.reload();
 
-  const cups = panel(page).getByRole('link', { name: /^Cups and lids/ });
+  const cups = alert(page, 'Cups and lids');
   await expect(cups).toContainText(
     `${dayAndMonth(newest)}: cups were not counted`,
   );
   await expect(cups).toContainText(`Open ${dayAndMonth(older)}`);
-  await cups.click();
-  await expectAddress(page, `/reports/daily-inventory?date=${older}`);
+  await cups.getByRole('link').click();
+  await expectAddress(page, `/reports/daily-inventory?date=${older}#cup-gaps`);
   await expect(page.getByLabel('Business date')).toHaveValue(older);
 });
 
@@ -266,9 +273,9 @@ test('the owner opens the Buy list from the Dashboard', async ({ page }) => {
   await answerStock(page, ['Straws', 'Napkins']);
   await page.reload();
 
-  const buy = panel(page).getByRole('link', { name: /^Buy/ });
+  const buy = alert(page, 'Buy');
   await expect(buy).toContainText('Napkins, Straws');
-  await buy.click();
+  await buy.getByRole('link').click();
   await expectAddress(page, '/buy-list');
   await expect(
     page.getByRole('heading', { name: 'Buy list', level: 1 }),
@@ -278,26 +285,55 @@ test('the owner opens the Buy list from the Dashboard', async ({ page }) => {
   );
 });
 
-test('on a phone the words wrap and each row is easy to tap', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await signInAsAdmin(page);
-  await answerPayday(page, { date: '2026-12-31', daysAway: 3 });
-  await answerCups(page, [
-    {
-      businessDate: world.days[0],
-      uncounted: null,
-      withoutNumber: 0,
-      items: [
-        {
-          itemName: 'PET cup',
-          size: '16oz',
-          phase: 'close',
-          state: 'COUNTED',
-          gapQty: -4,
-        },
-      ],
+const LONG_CUPS = (day: string) => [
+  {
+    businessDate: day,
+    uncounted: null,
+    withoutNumber: 0,
+    items: ['16oz', '22oz', '12oz', '8oz', '6oz'].map((size, index) => ({
+      itemName: 'PET cup',
+      size,
+      phase: 'close',
+      state: 'COUNTED',
+      gapQty: index - 9,
+    })),
+  },
+];
+
+/** Large amounts, so that a figure that does not fit is seen here. */
+const answerSales = (page: Page) =>
+  answer(page, '/reporting/dashboard', {
+    summary: {
+      date: shopToday(),
+      status: 'open',
+      orderCount: 870,
+      grossSalesCents: 12_345_600,
+      cashSalesCents: 7_345_600,
+      onlineSalesCents: 5_000_000,
+      averageOrderValueCents: 14_190,
+      cashTipsCents: 142_000,
     },
-  ]);
+    salesTrend: Array.from({ length: 14 }, (_, index) => ({
+      date: isoShift(shopToday(), index - 13),
+      cashSalesCents: 1_000_000 + index * 10_000,
+      onlineSalesCents: 500_000,
+    })),
+    topProducts: ['Spanish Latte', 'Americano', 'Matcha', 'Mocha', 'Cocoa'].map(
+      (productName, index) => ({
+        productId: productName,
+        productName,
+        quantitySold: 90 - index,
+        cupsSold: 90 - index,
+        revenueCents: 900_000 - index * 100_000,
+      }),
+    ),
+  });
+
+async function openWithSixAlerts(page: Page): Promise<void> {
+  await signInAsAdmin(page);
+  await answerSales(page);
+  await answerPayday(page, { date: '2026-12-31', daysAway: 3 });
+  await answerCups(page, LONG_CUPS(world.days[0]));
   await answerStock(page, [
     'Chocolate powder',
     'Condensed milk',
@@ -307,22 +343,234 @@ test('on a phone the words wrap and each row is easy to tap', async ({ page }) =
     'Straws',
   ]);
   await page.reload();
+  await expect(panel(page).getByRole('listitem')).toHaveCount(6);
+  await expect(page.getByText('Spanish Latte')).toBeVisible();
+}
 
-  const rows = panel(page).getByRole('link');
-  await expect(rows).toHaveCount(6);
-  for (const row of await rows.all()) {
-    expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  }
-  const words = await rows.first().getByText('7 days to').boundingBox();
-  const action = await rows.first().getByText('Open report').boundingBox();
-  expect(action!.y).toBeGreaterThanOrEqual(words!.y + words!.height);
-  expect(
-    await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth -
-        document.documentElement.clientWidth,
-    ),
-  ).toBe(0);
+const boxOf = async (part: Locator) => (await part.boundingBox())!;
+const bottomOf = async (part: Locator) => {
+  const { y, height } = await boxOf(part);
+  return y + height;
+};
+
+/** What is too small, cut off or too wide, by name. */
+const faults = (page: Page) =>
+  page.locator('.ui-page').evaluate((main) => {
+    const found: string[] = [];
+    const name = (element: Element) =>
+      `${element.tagName} ${element.className} "${element.textContent?.trim().slice(0, 30)}"`;
+    const { scrollWidth, clientWidth } = document.documentElement;
+    if (scrollWidth > clientWidth) found.push('the page scrolls sideways');
+    for (const element of main.querySelectorAll<HTMLElement>('*')) {
+      if (!element.checkVisibility()) continue;
+      const text = Array.from(element.childNodes).some(
+        (node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim(),
+      );
+      if (text && parseFloat(getComputedStyle(element).fontSize) < 14) {
+        found.push(`small text: ${name(element)}`);
+      }
+      if (
+        element.matches('a, button, summary') &&
+        element.getBoundingClientRect().height < 44
+      ) {
+        found.push(`small target: ${name(element)}`);
+      }
+      if (
+        element.matches('.report-metric dd, .sales-bars') &&
+        element.scrollWidth > element.clientWidth
+      ) {
+        found.push(`cut off: ${name(element)}`);
+      }
+    }
+    return found;
+  });
+
+const setMenuWidth = (page: Page, width: number) =>
+  page.addStyleTag({
+    content: `
+      .catalog-admin-shell { grid-template-columns: ${width}px minmax(0, 1fr); }
+      .admin-sidebar { overflow: hidden; }
+    `,
+  });
+
+for (const [width, height, inARow] of [
+  [1440, 900, 3],
+  [1180, 820, 3],
+  [820, 1180, 2],
+  [375, 812, 1],
+] as const) {
+  test(`at ${width} wide the widgets fit, and are easy to read and tap`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await openWithSixAlerts(page);
+
+    const cells = panel(page).getByRole('listitem');
+    if (width >= 1180) {
+      const figures = page.locator('.report-metric');
+      await expect(figures).toHaveCount(6);
+      for (const figure of await figures.all()) {
+        expect(await bottomOf(figure)).toBeLessThanOrEqual(height);
+      }
+      for (const cell of (await cells.all()).slice(0, inARow)) {
+        expect(await bottomOf(cell)).toBeLessThanOrEqual(height);
+      }
+    }
+    const cellsInARow = async () => {
+      const tops = await Promise.all(
+        (await cells.all()).map(async (cell) => Math.round((await boxOf(cell)).y)),
+      );
+      return tops.filter((top) => top === tops[0]).length;
+    };
+    expect(await cellsInARow()).toBe(inARow);
+
+    await alert(page, 'Cups and lids')
+      .getByRole('button', { name: 'Show 2 more: Cups and lids' })
+      .click();
+    await expect(alert(page, 'Cups and lids')).toContainText('PET cup 6oz');
+
+    expect(await faults(page)).toEqual([]);
+
+    if (width === 375) {
+      const words = alert(page, 'Cash').getByText('7 days to');
+      const action = alert(page, 'Cash').getByRole('link');
+      expect((await boxOf(action)).y).toBeGreaterThanOrEqual(await bottomOf(words));
+      return;
+    }
+
+    // The widgets follow the room beside the menu, also when it is closed.
+    await setMenuWidth(page, 68);
+    expect(await cellsInARow()).toBe(inARow);
+    expect(await faults(page)).toEqual([]);
+    await setMenuWidth(page, width - 640);
+    expect(await cellsInARow()).toBe(2);
+    expect(await faults(page)).toEqual([]);
+  });
+}
+
+for (const [width, count, rows] of [
+  [1440, 5, [3, 2]],
+  [1440, 4, [2, 2]],
+  [820, 5, [2, 2, 1]],
+  [1440, 1, [1]],
+] as const) {
+  test(`at ${width} wide ${count} alerts fill their rows`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signInAsAdmin(page);
+    const shown = ['cups', 'buy', 'payday', 'salary', 'journal'].slice(0, count);
+    const has = (id: string) => shown.includes(id);
+    await answer(page, '/alerts/cash', { lastClosedDay: null, recentDays: null });
+    await answerCups(page, LONG_CUPS(world.days[0]));
+    await answerStock(page, has('buy') ? ['Straws'] : []);
+    await answerPayday(page, has('payday') ? { date: '2026-12-31', daysAway: 3 } : null);
+    await answer(page, '/alerts/salary', {
+      days: has('salary') ? [{ businessDate: world.days[0], staff: [] }] : [],
+    });
+    if (!has('journal')) await answer(page, '/alerts/journal', { ledgers: [] });
+    await page.reload();
+
+    const cells = panel(page).getByRole('listitem');
+    await expect(cells).toHaveCount(count);
+    const list = await boxOf(panel(page).getByRole('list'));
+    const boxes = await Promise.all((await cells.all()).map(boxOf));
+    let first = 0;
+    for (const inRow of rows) {
+      const row = boxes.slice(first, first + inRow);
+      expect(new Set(row.map(({ y }) => Math.round(y))).size).toBe(1);
+      const last = row.at(-1)!;
+      expect(Math.abs(last.x + last.width - (list.x + list.width))).toBeLessThan(2);
+      first += inRow;
+    }
+    if (count === 1) {
+      const words = await boxOf(cells.getByText(/^PET cup 16oz/));
+      const action = await boxOf(cells.getByRole('link'));
+      expect(action.x - (words.x + words.width)).toBeLessThan(120);
+      expect(action.y).toBeLessThan(await bottomOf(cells));
+    }
+  });
+}
+
+test('failed sales figures leave the alerts working, and come back together', async ({
+  page,
+}) => {
+  await signInAsAdmin(page);
+  const sales = `${API_BASE_URL}/reporting/dashboard`;
+  await page.route(sales, (route) => route.abort());
+  await page.reload();
+
+  await expect(page.getByRole('alert')).toHaveText('The trading day could not be loaded.');
+  await expect(page.getByText('The sales trend could not be loaded.')).toBeVisible();
+  await expect(page.getByText('The top products could not be loaded.')).toBeVisible();
+  await expect(alert(page, 'Cash').getByRole('link')).toBeVisible();
+
+  await page.unroute(sales);
+  await answerSales(page);
+  await page.getByRole('button', { name: 'Try again: top products' }).click();
+  await expect(page.getByText('Spanish Latte')).toBeVisible();
+  await expect(page.locator('.report-metric')).toHaveCount(6);
+  await expect(page.getByRole('heading', { name: 'Top base products' })).toBeFocused();
+});
+
+test('the Cash and Cups links land on their part of the report', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await signInAsAdmin(page);
+  const day = world.days[0];
+  await answerCups(page, LONG_CUPS(day));
+  await answer(page, `/reporting/daily-inventory?date=${day}`, {
+    businessDate: day,
+    locationId: null,
+    hasInventoryInformation: true,
+    reconciliation: Array.from({ length: 16 }, (_, index) => ({
+      inventoryItemId: `cup-${index}`,
+      itemName: `Cup ${index}`,
+      openingQty: 12,
+      deliveriesQty: 0,
+      wastageQty: 0,
+      soldQty: 2,
+      expectedQty: 10,
+      actualQty: 10,
+      varianceQty: 0,
+    })),
+    countNotes: [],
+    restock: {
+      businessDay: {
+        isOpen: false,
+        businessDate: day,
+        dayType: 'NORMAL',
+        openingFloatCents: 0,
+        openedByDisplayName: 'Maya',
+        openedAt: `${day}T00:30:00.000Z`,
+      },
+      hasCount: false,
+      selectedPhase: null,
+      selectedCountId: null,
+      selectedCountRecordedAt: null,
+      rows: [],
+    },
+  });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`${API_BASE_URL}/inventory/gaps?*`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.reload();
+
+  await alert(page, 'Cups and lids').getByRole('link').click();
+  const gaps = page.getByRole('heading', { name: 'Gaps in cups and lids' });
+  await expect(page.getByText('Loading gaps…')).toBeAttached();
+  await expect(gaps).not.toBeFocused();
+  release();
+  await expect(gaps).toBeFocused();
+  await expect(gaps).toBeInViewport({ ratio: 1 });
+
+  await page.goBack();
+  await alert(page, 'Cash').getByRole('link').click();
+  const days = page.getByRole('heading', { name: 'Daily reconciliation' });
+  await expect(days).toBeFocused();
+  await expect(days).toBeInViewport({ ratio: 1 });
 });
 
 test('staff are refused every alert', async ({ request }) => {

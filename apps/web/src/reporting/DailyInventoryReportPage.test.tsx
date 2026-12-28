@@ -127,6 +127,26 @@ describe('daily inventory report page', () => {
     );
   });
 
+  it('CupsLink_ForADayWithoutCounts_LandsOnTheExplanation', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        dailyReport({
+          hasInventoryInformation: false,
+          hasSales: false,
+          reconciliation: [],
+        }),
+      ),
+    );
+    renderPage('?date=2026-07-26#cup-gaps');
+
+    const heading = await screen.findByRole('heading', {
+      name: 'Nothing was counted or sold on this day',
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.queryByText(/Gaps in cups/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('shows both phases of session notes, attributed, marking corrections', async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse(

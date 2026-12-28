@@ -1,33 +1,5 @@
 /* Dashboard and the three reports. */
 
-.trading-summary {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-
-.trading-summary > header {
-  padding: var(--space-3) var(--space-5);
-  border-bottom: 1px solid var(--border);
-}
-
-.trading-summary > header p {
-  margin: 0;
-  color: var(--muted);
-}
-
-.trading-summary > header p strong {
-  color: var(--fg);
-}
-
-.summary-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .summary-metrics,
 .report-totals {
   display: grid;
@@ -70,13 +42,6 @@
   display: block;
   color: var(--muted);
   font-size: 13px;
-}
-
-.dashboard-panels {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(320px, 0.7fr);
-  align-items: start;
-  gap: var(--space-5);
 }
 
 .chart-legend {
@@ -385,12 +350,6 @@
 .count-item-notes li span {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-@media (max-width: 1179px) {
-  .dashboard-panels {
-    grid-template-columns: 1fr;
-  }
 }
 
 @media (max-width: 760px) {

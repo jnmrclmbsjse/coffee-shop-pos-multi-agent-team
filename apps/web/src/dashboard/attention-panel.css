@@ -1,9 +1,8 @@
-/* What the owner has to look at, at the top of the Dashboard. */
+/* What the owner has to look at, as cells that share the width of the page. */
 
 .attention-panel {
   /* Holds the .sr-only summary. */
   position: relative;
-  margin-bottom: var(--space-6);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   overflow: hidden;
@@ -12,9 +11,7 @@
 
 section.attention-panel h2 {
   margin: 0;
-  padding: var(--space-4) var(--space-6);
-  font-size: 20px;
-  line-height: 1.3;
+  padding: var(--space-3) var(--space-5);
 }
 
 .attention-panel h2:focus {
@@ -33,52 +30,82 @@ section.attention-panel h2 {
   list-style: none;
 }
 
-.attention-panel li {
-  border-top: 1px solid var(--border);
+/* Six columns, so that two or three cells can share a row. */
+.attention-cells {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 
-.attention-row {
-  min-height: var(--touch-min);
-  display: grid;
-  grid-template-columns: 112px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-1) var(--space-4);
-  padding: var(--space-3) var(--space-6);
-  color: var(--fg);
+/* The left line of the first cell falls outside the card. */
+.attention-cell {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  grid-column: span 2;
+  margin-left: -1px;
+  padding: var(--space-3) var(--space-5) var(--space-1);
+  border-top: 1px solid var(--border);
+  border-left: 1px solid var(--border);
   font-size: 15px;
   line-height: 1.4;
-  text-decoration: none;
+}
+
+/* Two cells, four cells, and the last two of five. */
+.attention-cell:nth-child(3n + 1):nth-last-child(2),
+.attention-cell:nth-child(3n + 2):last-child,
+.attention-cell:first-child:nth-last-child(4),
+.attention-cell:first-child:nth-last-child(4) ~ .attention-cell {
+  grid-column: span 3;
 }
 
 .attention-words {
-  min-width: 0;
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
 
-.attention-words > span {
-  display: block;
+.attention-cell p {
+  margin: 0;
 }
 
 .attention-checking {
   color: var(--muted);
 }
 
-.attention-action {
-  color: var(--focus);
-  font-weight: 650;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+/* The actions of one row of cells line up. */
+.attention-actions {
+  min-height: calc(var(--touch-min) + var(--space-2));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+  margin-top: auto;
 }
 
-@media (hover: hover) {
-  a.attention-row:hover {
-    background: var(--surface-subtle);
-  }
+.attention-action {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Alone in its row: the action stands beside the words. */
+.attention-cell:only-child {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-5);
+  grid-column: span 6;
+  padding-block: var(--space-2);
+}
+
+.attention-cell:only-child > .attention-actions {
+  margin-top: 0;
 }
 
 .attention-panel .attention-note {
   margin: 0;
-  padding: var(--space-3) var(--space-6);
+  padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--border);
   color: var(--muted);
   font-size: 15px;
@@ -92,16 +119,32 @@ section.attention-panel h2 {
   color: var(--fg);
 }
 
-@media (max-width: 760px) {
-  section.attention-panel h2,
-  .attention-row,
-  .attention-panel .attention-note {
-    padding-left: var(--space-4);
-    padding-right: var(--space-4);
+/* The room beside the menu, which can be open or closed. */
+@container dashboard (max-width: 760px) {
+  .attention-cells > .attention-cell:nth-child(n):nth-child(n) {
+    grid-column: span 3;
   }
 
-  .attention-row {
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: start;
+  .attention-cells > .attention-cell:last-child:nth-child(odd) {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-5);
+    grid-column: span 6;
+    padding-block: var(--space-2);
+  }
+
+  .attention-cell:last-child:nth-child(odd) > .attention-actions {
+    margin-top: 0;
+  }
+}
+
+/* The menu is at the bottom here, so the browser is as wide as the room. */
+@media (max-width: 760px) {
+  .attention-cells > .attention-cell:nth-child(n):nth-child(n) {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    grid-column: span 6;
   }
 }

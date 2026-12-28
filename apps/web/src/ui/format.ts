@@ -68,6 +68,13 @@ export function formatDayAndMonth(isoDate: string): string {
   return formatDate(isoDate).replace(/ \d{4}$/, '');
 }
 
+/** `27 Dec`, or `27 Dec 2025` when that is not the year of `today`. */
+export function formatDayNear(isoDate: string, today: string): string {
+  return isoDate.slice(0, 4) === today.slice(0, 4)
+    ? formatDayAndMonth(isoDate)
+    : formatDate(isoDate);
+}
+
 /** `Sun 27 Dec`, for headers and day columns. */
 export function formatDay(isoDate: string): string {
   const date = calendarDate(isoDate);

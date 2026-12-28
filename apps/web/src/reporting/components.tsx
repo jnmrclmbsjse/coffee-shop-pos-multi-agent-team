@@ -7,7 +7,7 @@ import type {
   SalesReportTotals,
   StockPlacesCount,
 } from '@coffee-shop/shared';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode, type Ref } from 'react';
 import {
   addMoney,
   CountMethod,
@@ -104,7 +104,13 @@ function Variance({ value }: { value: number | null }) {
 
 const RECONCILIATION_PAGE_SIZE = 15;
 
-export function ReconciliationTable({ rows }: { rows: DailyReconciliation[] }) {
+export function ReconciliationTable({
+  rows,
+  headingRef,
+}: {
+  rows: DailyReconciliation[];
+  headingRef?: Ref<HTMLHeadingElement>;
+}) {
   const [page, setPage] = useState(1);
   const totalPages = Math.max(
     1,
@@ -119,6 +125,7 @@ export function ReconciliationTable({ rows }: { rows: DailyReconciliation[] }) {
   return (
     <Panel
       title="Daily reconciliation"
+      headingRef={headingRef}
       help="Newest day first. Open Details for tips, cash float, cash in and out, and the reason for a variance. Cash figures include corrections made while the day was open. The CSV file starts with the oldest day and leaves out the cash float."
     >
       <DataTable
@@ -257,7 +264,9 @@ export function ProductSalesTable({
   allTimeLoading,
   allTimeError,
   onScopeChange,
+  headingRef,
 }: {
+  headingRef?: Ref<HTMLHeadingElement>;
   products: ProductSales[];
   scope: 'range' | 'allTime';
   allTimeLoading: boolean;
@@ -297,6 +306,7 @@ export function ProductSalesTable({
   return (
     <Panel
       title="Product sales"
+      headingRef={headingRef}
       help="Base products, with all variants combined."
       actions={allTime && <Badge tone="information">All time</Badge>}
     >

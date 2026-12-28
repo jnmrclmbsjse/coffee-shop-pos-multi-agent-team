@@ -1,0 +1,160 @@
+/* The widgets of the Dashboard. The bars themselves are in reporting.css. */
+
+/* The widgets follow the room beside the menu, not the width of the browser. */
+.dashboard > .ui-page-stack {
+  container: dashboard / inline-size;
+}
+
+.dashboard :is(.ui-panel-head p, .report-metric dt),
+.dashboard :is(.chart-legend, .sales-bar-day, .product-bar-label small),
+.dashboard .ui-table thead th {
+  font-size: 14px;
+}
+
+.dashboard .ui-panel-head {
+  min-height: 52px;
+}
+
+.dashboard .trading-summary .ui-panel-head {
+  padding-block: var(--space-3);
+}
+
+.dashboard .trading-summary .ui-panel-head p {
+  margin-top: var(--space-1);
+}
+
+.dashboard .ui-panel-head p strong {
+  color: var(--fg);
+}
+
+.dashboard .summary-metrics {
+  grid-template-columns: 1.35fr repeat(5, minmax(0, 1fr));
+}
+
+/* A label can take two lines. The amounts beside it still line up. */
+.dashboard .report-metric {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  gap: 0;
+  padding: var(--space-3) var(--space-1) var(--space-3) var(--space-3);
+}
+
+.dashboard .report-metric:first-child {
+  padding-left: var(--space-5);
+  background: var(--success-surface);
+}
+
+.dashboard .report-metric dt {
+  align-self: end;
+  line-height: 1.3;
+}
+
+.dashboard .report-metric dd {
+  line-height: 28px;
+}
+
+.dashboard .report-metric:first-child dd {
+  font-size: 22px;
+}
+
+.dashboard .ui-empty {
+  min-height: 0;
+  padding: var(--space-5);
+}
+
+.dashboard .ui-loading {
+  margin: 0;
+  border: 0;
+}
+
+.dashboard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 var(--space-4);
+}
+
+.dashboard-link {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--focus);
+  font-size: 15px;
+  font-weight: 650;
+  text-underline-offset: 3px;
+}
+
+.dashboard-failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-4) var(--space-5);
+}
+
+.dashboard-failure > :first-child {
+  margin: 0;
+}
+
+.dashboard-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(320px, 0.7fr);
+  gap: var(--space-5);
+}
+
+.sales-trend-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.dashboard .sales-bars {
+  height: auto;
+  min-height: 200px;
+  flex: 1 0 auto;
+}
+
+.sales-bar-day > span {
+  min-height: 2.6em;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.sales-bar-day > span > span {
+  display: block;
+}
+
+.dashboard .product-bars {
+  gap: var(--space-3);
+  padding-block: var(--space-4);
+}
+
+@container dashboard (max-width: 760px) {
+  .dashboard-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard .summary-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dashboard .report-metric:nth-child(n) {
+    padding-left: var(--space-5);
+  }
+
+  .dashboard .report-metric:first-child dd {
+    font-size: 20px;
+  }
+}
+
+@media (max-width: 760px) {
+  .dashboard .sales-bar-day {
+    min-width: 0;
+  }
+
+  .dashboard .summary-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
