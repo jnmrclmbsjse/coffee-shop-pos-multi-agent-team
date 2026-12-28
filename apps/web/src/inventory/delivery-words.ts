@@ -59,7 +59,7 @@ export type MeasuredItem = Partial<StockItemSizes> & {
 };
 
 const MEASURE_WORD =
-  '(?:ml|cl|l|g|kg|oz|lbs?|(?:milli)?lit(?:er|re)s?|(?:kilo)?grams?)';
+  '(?:mls?|cl|l|g|kgs?|kilos?|oz|lbs?|(?:milli)?lit(?:er|re)s?|(?:kilo)?grams?)';
 const MEASURE = new RegExp(`^${MEASURE_WORD}$`, 'i');
 
 /**
@@ -182,7 +182,7 @@ const COMMON_PACKS = [
 /** `big ` in `10 big boxes`, but not `from the ` in `5 from the box`. */
 const PACK_KIND = String.raw`(?:(?!(?:an?|the|of|out|from|in|on|with|per|and|or|for|to)\b)[^\s,\d]+ ){0,2}`;
 /** The name of a pack that the item had before. */
-const OLD_PACK = String.raw`(?:(?!\b(?:of|out|from)\b)[^,])+?`;
+const OLD_PACK = String.raw`(?!(?:of|out|from) )(?:(?! (?:of|out|from) )[^,])+?`;
 
 export interface ReasonPacks {
   /** `2 cases of 12 cartons` */
@@ -225,13 +225,15 @@ export function packsInReason(
     sizeUnitWord(unit, 1),
     sizeUnitWord(unit, 2),
   ];
-  const both = (name: string | null) => [packWord(name, 1), packWord(name, 2)];
+  const both = (name: string | null | undefined) => [packWord(name, 1), packWord(name, 2)];
   const isItemUnit = (name: string) =>
     item?.unit !== undefined &&
     isSameWord(unitWord(item.unit, 1), packWord(name, 1));
   // The owner's name for a pack can have a comma or " of " in it.
+  // A pack with the name of the item itself is saved as "packs".
+  const isUnnamed = packOf(item)?.packName === null;
   const names = packNames
-    .filter((name) => name != null)
+    .filter((name) => name != null && !(isUnnamed && isItemUnit(name)))
     .flatMap(both)
     .map(escaped);
   // `2 boxes of 50` are 2, for an item that is itself counted in boxes.
