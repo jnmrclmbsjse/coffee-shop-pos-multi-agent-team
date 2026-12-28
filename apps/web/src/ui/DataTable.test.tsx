@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DataTable, type SortState } from './DataTable';
 
 const PEOPLE = [
@@ -98,4 +98,116 @@ it('DataTable_WhenEmpty_ShowsTheMessageInstead', () => {
   render(<People rows={[]} />);
   expect(screen.getByText('Nobody yet')).toBeVisible();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
+});
+
+describe('a table and its card', () => {
+  const HINT = 'Swipe the table left to see more.';
+  let resize: () => void = () => undefined;
+
+  /** jsdom has no layout, so the test says how wide the card and table are. */
+  function layOut(card: number, table: number) {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(card);
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(
+      function (this: HTMLElement) {
+        // Every column the table shows takes a share of its full width.
+        const shown = this.querySelectorAll('thead th').length;
+        return Math.max(card, (table * shown) / 4);
+      },
+    );
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(onResize: () => void) {
+          resize = onResize;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function Shifts({ foldable = false }: { foldable?: boolean }) {
+    return (
+      <DataTable
+        label="Shifts"
+        rows={PEOPLE}
+        rowKey={(person) => person.id}
+        detailsLabel={(person) => person.name}
+        columns={[
+          { key: 'name', heading: 'Name', cell: (person) => person.name },
+          { key: 'shifts', heading: 'Shifts', cell: (person) => person.shifts },
+          {
+            key: 'pay',
+            heading: 'Pay',
+            foldable,
+            cell: (person) => `₱${person.shifts}.00`,
+          },
+          {
+            key: 'actions',
+            heading: 'Actions',
+            cell: () => <button type="button">Edit</button>,
+          },
+        ]}
+      />
+    );
+  }
+
+  it('DataTable_WhenItFits_ShowsNoHint', () => {
+    layOut(800, 800);
+    render(<Shifts />);
+    expect(screen.queryByText(HINT)).not.toBeInTheDocument();
+    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+    expect(document.querySelector('.is-cut')).toBeNull();
+  });
+
+  it('DataTable_WhenWiderThanItsCard_SaysSoUntilItFitsAgain', () => {
+    layOut(500, 800);
+    render(<Shifts />);
+    expect(screen.getByText(HINT)).toBeVisible();
+    const region = screen.getByRole('region', { name: 'Shifts, scrolls sideways' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region).toHaveClass('is-cut');
+    for (const edit of screen.getAllByRole('button', { name: 'Edit' })) {
+      expect(edit.closest('td')).toHaveClass('is-fixed');
+    }
+
+    // At the end nothing is cut, but the line stays so the page does not jump.
+    region.scrollLeft = 300;
+    fireEvent.scroll(region);
+    expect(region).not.toHaveClass('is-cut');
+    expect(screen.getByText(HINT)).toBeVisible();
+
+    layOut(800, 800);
+    act(() => resize());
+    expect(screen.queryByText(HINT)).not.toBeInTheDocument();
+    layOut(500, 800);
+    act(() => resize());
+    expect(screen.getByText(HINT)).toBeVisible();
+  });
+
+  it('DataTable_WhenTooNarrow_MovesFoldableColumnsIntoDetails', async () => {
+    layOut(700, 800);
+    render(<Shifts foldable />);
+    expect(
+      screen.queryByRole('columnheader', { name: 'Pay' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('₱5.00')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Details for Jun' }));
+    expect(screen.getByText('Pay')).toBeVisible();
+    expect(screen.getByText('₱5.00')).toBeVisible();
+
+    // Wide enough for the narrow table is not wide enough for the full one.
+    layOut(799, 800);
+    act(() => resize());
+    expect(screen.queryByRole('columnheader', { name: 'Pay' })).toBeNull();
+    layOut(800, 800);
+    act(() => resize());
+    expect(screen.getByRole('columnheader', { name: 'Pay' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Details/ })).toBeNull();
+  });
 });

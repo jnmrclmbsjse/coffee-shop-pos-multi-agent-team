@@ -221,7 +221,6 @@ export function AdjustmentsView({
         <DataTable
           label="Compensation adjustments table"
           className="adjustment-table"
-          minWidth="800px"
           rows={rows}
           rowKey={(adjustment) => adjustment.id}
           loading={loading}
@@ -275,15 +274,6 @@ export function AdjustmentsView({
               ),
             },
             {
-              key: 'description',
-              heading: 'Description',
-              cell: (adjustment) => (
-                <span className="adjustment-description">
-                  {adjustment.description}
-                </span>
-              ),
-            },
-            {
               key: 'amount',
               heading: 'Amount',
               numeric: true,
@@ -293,6 +283,15 @@ export function AdjustmentsView({
                 >
                   {formatMoney(signedAdjustmentAmount(adjustment))}
                 </strong>
+              ),
+            },
+            {
+              key: 'description',
+              heading: 'Description',
+              cell: (adjustment) => (
+                <span className="adjustment-description">
+                  {adjustment.description}
+                </span>
               ),
             },
             {

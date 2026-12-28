@@ -271,7 +271,7 @@
   cursor: pointer;
 }
 
-.report-scope-toggle + .ui-table-region {
+.report-scope-toggle + .ui-table-frame {
   border-top: 1px solid var(--border);
 }
 

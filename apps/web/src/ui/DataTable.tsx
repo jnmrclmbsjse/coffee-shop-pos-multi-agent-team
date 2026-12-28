@@ -1,8 +1,13 @@
 import {
   Fragment,
+  useCallback,
+  useEffect,
   useId,
+  useLayoutEffect,
+  useRef,
   useState,
   type ComponentProps,
+  type CSSProperties,
   type ReactNode,
 } from 'react';
 
@@ -27,6 +32,80 @@ export interface Column<Row> {
   /** The cell that names the row. */
   rowHeader?: boolean;
   width?: string;
+  /** Moves into Details while the table is wider than its card. */
+  foldable?: boolean;
+}
+
+/** How a table sits in its card. `cut` means more is hidden on the right. */
+interface Fit {
+  wide: boolean;
+  cut: boolean;
+  /** The card's width, for the details under a row. */
+  view: number;
+  /** The width the full table needs, while its foldable columns are away. */
+  foldedAt: number | null;
+}
+
+/** Follows the real widths, so it is right after a resize and for new rows. */
+function useFit(canFold: boolean) {
+  const [fit, setFit] = useState<Fit>({
+    wide: false,
+    cut: false,
+    view: 0,
+    foldedAt: null,
+  });
+  const regionRef = useRef<HTMLDivElement | null>(null);
+
+  const measure = useCallback(() => {
+    const region = regionRef.current;
+    if (!region) return;
+    const { clientWidth: view, scrollWidth, scrollLeft } = region;
+    const wide = scrollWidth - view > 1;
+    setFit((current) => {
+      const next: Fit = {
+        wide,
+        cut: wide && scrollLeft + view < scrollWidth - 1,
+        view,
+        foldedAt:
+          current.foldedAt === null
+            ? canFold && wide
+              ? scrollWidth
+              : null
+            : view >= current.foldedAt
+              ? null
+              : current.foldedAt,
+      };
+      return (Object.keys(next) as (keyof Fit)[]).every(
+        (key) => next[key] === current[key],
+      )
+        ? current
+        : next;
+    });
+  }, [canFold]);
+
+  useLayoutEffect(measure);
+
+  const hasRegion = useCallback(
+    (region: HTMLDivElement | null) => {
+      regionRef.current = region;
+      if (!region || typeof ResizeObserver === 'undefined') return;
+      const observer = new ResizeObserver(measure);
+      observer.observe(region);
+      if (region.firstElementChild) observer.observe(region.firstElementChild);
+      return () => {
+        regionRef.current = null;
+        observer.disconnect();
+      };
+    },
+    [measure],
+  );
+
+  useEffect(() => {
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [measure]);
+
+  return { fit, measure, regionRef: hasRegion };
 }
 
 function SortHeading({
@@ -65,14 +144,14 @@ function SortHeading({
  */
 export function DataTable<Row, Key extends string = string>({
   label,
-  columns,
+  columns: allColumns,
   rows,
   rowKey,
   sort,
   onSort,
   loading = false,
   empty,
-  details,
+  details: pageDetails,
   detailsLabel,
   footer,
   rowProps,
@@ -97,14 +176,46 @@ export function DataTable<Row, Key extends string = string>({
   rowProps?: (row: Row) => ComponentProps<'tr'>;
   /** On a phone, each row becomes a card. */
   stacked?: boolean;
-  /** Below this width the table scrolls sideways inside its card. */
+  /**
+   * Below this width the table scrolls sideways inside its card. Any table that
+   * is wider than its card says so and keeps its last actions in view.
+   */
   minWidth?: string;
   className?: string;
 }) {
   const [openRows, setOpenRows] = useState<ReadonlySet<string>>(new Set());
   const id = useId();
+  const { fit, measure, regionRef } = useFit(
+    allColumns.some((column) => column.foldable),
+  );
   if (rows.length === 0 && !loading) return <>{empty}</>;
+  const folded =
+    fit.foldedAt === null
+      ? []
+      : allColumns.filter((column) => column.foldable);
+  const columns = allColumns.filter((column) => !folded.includes(column));
+  const details = (pageDetails || folded.length > 0) && ((row: Row) => (
+    <>
+      {folded.length > 0 && (
+        <dl className="ui-facts">
+          {folded.map((column) => (
+            <div key={column.key}>
+              <dt>{column.heading}</dt>
+              <dd>{column.cell(row, rows.indexOf(row))}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {pageDetails?.(row)}
+    </>
+  ));
   const columnCount = columns.length + (details ? 1 : 0);
+  const fixedKey =
+    !details && columns.at(-1)?.key === 'actions' ? 'actions' : undefined;
+  const cellClass = (column: Column<Row>) =>
+    [column.numeric && 'num', column.key === fixedKey && 'is-fixed']
+      .filter(Boolean)
+      .join(' ') || undefined;
 
   function sortBy(column: Column<Row>) {
     const direction =
@@ -125,122 +236,143 @@ export function DataTable<Row, Key extends string = string>({
   }
 
   return (
-    <div
-      className="ui-table-region"
-      {...(minWidth && {
-        role: 'region',
-        tabIndex: 0,
-        'aria-label': `${label}, scrolls sideways`,
-      })}
-    >
-      <table
-        className={`ui-table${stacked ? ' is-stacked' : ''} ${className}`.trim()}
-        style={minWidth ? { minWidth } : undefined}
-        aria-label={label}
+    <div className="ui-table-frame">
+      {fit.wide && (
+        <p className="ui-table-hint">Swipe the table left to see more.</p>
+      )}
+      <div
+        ref={regionRef}
+        className={[
+          'ui-table-region',
+          fit.wide && 'is-wide',
+          fit.cut && 'is-cut',
+          (details || fixedKey) && 'has-fixed',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        onScroll={measure}
+        {...(fit.wide && {
+          role: 'region',
+          tabIndex: 0,
+          'aria-label': `${label}, scrolls sideways`,
+          style: { '--ui-table-view': `${fit.view}px` } as CSSProperties,
+        })}
       >
-        {columns.some((column) => column.width) && (
-          <colgroup>
-            {columns.map((column) => (
-              <col key={column.key} style={{ width: column.width }} />
-            ))}
-            {details && <col />}
-          </colgroup>
-        )}
-        <thead>
-          <tr>
-            {columns.map((column) => {
-              const direction =
-                sort?.key === column.key ? sort.direction : null;
-              return (
-                <th
-                  key={column.key}
-                  scope="col"
-                  className={column.numeric ? 'num' : undefined}
-                  aria-sort={
-                    column.sortable
-                      ? direction === null
-                        ? 'none'
-                        : direction === 'asc'
-                          ? 'ascending'
-                          : 'descending'
-                      : undefined
-                  }
-                >
-                  {column.sortable ? (
-                    <SortHeading
-                      label={column.heading}
-                      direction={direction}
-                      onClick={() => sortBy(column)}
-                    />
-                  ) : (
-                    column.heading
-                  )}
-                </th>
-              );
-            })}
-            {details && (
-              <th scope="col">
-                <span className="sr-only">Details</span>
-              </th>
-            )}
-          </tr>
-        </thead>
-        <tbody>
-          {loading && rows.length === 0 ? (
-            <LoadingRows columns={columnCount} />
-          ) : (
-            rows.map((row, index) => {
-              const key = rowKey(row);
-              const open = openRows.has(key);
-              return (
-                <Fragment key={key}>
-                  <tr {...rowProps?.(row)}>
-                    {columns.map((column) => {
-                      const Cell = column.rowHeader ? 'th' : 'td';
-                      return (
-                        <Cell
-                          key={column.key}
-                          scope={column.rowHeader ? 'row' : undefined}
-                          className={column.numeric ? 'num' : undefined}
-                          data-label={
-                            column.label ??
-                            (typeof column.heading === 'string'
-                              ? column.heading
-                              : undefined)
-                          }
-                        >
-                          {column.cell(row, index)}
-                        </Cell>
-                      );
-                    })}
-                    {details && (
-                      <td className="ui-table-actions">
-                        <button
-                          className="ui-table-details"
-                          type="button"
-                          aria-expanded={open}
-                          aria-controls={`${id}-${key}`}
-                          aria-label={`Details for ${detailsLabel?.(row) ?? key}`}
-                          onClick={() => toggleDetails(key)}
-                        >
-                          Details
-                          <span aria-hidden="true">{open ? '▴' : '▾'}</span>
-                        </button>
-                      </td>
-                    )}
-                  </tr>
-                  {details && open && (
-                    <tr className="ui-table-details-row" id={`${id}-${key}`}>
-                      <td colSpan={columnCount}>{details(row)}</td>
-                    </tr>
-                  )}
-                </Fragment>
-              );
-            })
+        <table
+          className={`ui-table${stacked ? ' is-stacked' : ''} ${className}`.trim()}
+          style={
+            minWidth && fit.foldedAt === null ? { minWidth } : undefined
+          }
+          aria-label={label}
+        >
+          {columns.some((column) => column.width) && (
+            <colgroup>
+              {columns.map((column) => (
+                <col key={column.key} style={{ width: column.width }} />
+              ))}
+              {details && <col />}
+            </colgroup>
           )}
-        </tbody>
-        {footer && <tfoot>{footer}</tfoot>}
-      </table>
+          <thead>
+            <tr>
+              {columns.map((column) => {
+                const direction =
+                  sort?.key === column.key ? sort.direction : null;
+                return (
+                  <th
+                    key={column.key}
+                    scope="col"
+                    className={cellClass(column)}
+                    aria-sort={
+                      column.sortable
+                        ? direction === null
+                          ? 'none'
+                          : direction === 'asc'
+                            ? 'ascending'
+                            : 'descending'
+                        : undefined
+                    }
+                  >
+                    {column.sortable ? (
+                      <SortHeading
+                        label={column.heading}
+                        direction={direction}
+                        onClick={() => sortBy(column)}
+                      />
+                    ) : (
+                      column.heading
+                    )}
+                  </th>
+                );
+              })}
+              {details && (
+                <th scope="col" className="is-fixed">
+                  <span className="sr-only">Details</span>
+                </th>
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {loading && rows.length === 0 ? (
+              <LoadingRows columns={columnCount} />
+            ) : (
+              rows.map((row, index) => {
+                const key = rowKey(row);
+                const open = openRows.has(key);
+                return (
+                  <Fragment key={key}>
+                    <tr {...rowProps?.(row)}>
+                      {columns.map((column) => {
+                        const Cell = column.rowHeader ? 'th' : 'td';
+                        return (
+                          <Cell
+                            key={column.key}
+                            scope={column.rowHeader ? 'row' : undefined}
+                            className={cellClass(column)}
+                            data-label={
+                              column.label ??
+                              (typeof column.heading === 'string'
+                                ? column.heading
+                                : undefined)
+                            }
+                          >
+                            {column.cell(row, index)}
+                          </Cell>
+                        );
+                      })}
+                      {details && (
+                        <td className="ui-table-actions is-fixed">
+                          <button
+                            className="ui-table-details"
+                            type="button"
+                            aria-expanded={open}
+                            aria-controls={`${id}-${key}`}
+                            aria-label={`Details for ${detailsLabel?.(row) ?? key}`}
+                            onClick={() => toggleDetails(key)}
+                          >
+                            Details
+                            <span aria-hidden="true">{open ? '▴' : '▾'}</span>
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                    {details && open && (
+                      <tr className="ui-table-details-row" id={`${id}-${key}`}>
+                        <td colSpan={columnCount}>
+                          <div className="ui-table-details-body">
+                            {details(row)}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })
+            )}
+          </tbody>
+          {footer && <tfoot>{footer}</tfoot>}
+        </table>
+      </div>
     </div>
   );
 }

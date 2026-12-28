@@ -286,6 +286,26 @@
 
 /* Table */
 
+/* The shadow lies over the table, so both share a grid cell. */
+.ui-table-frame {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ui-table-frame > .ui-table-region {
+  grid-column: 1;
+}
+
+.ui-table-frame > .ui-table-hint {
+  margin: 0;
+  padding: var(--space-2) var(--space-5);
+  border-bottom: 1px solid var(--border);
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 650;
+}
+
 .ui-table-region {
   position: relative;
   width: 100%;
@@ -371,6 +391,66 @@
   .ui-table tbody tr:hover:not(.ui-table-loading, .ui-table-details-row) {
     background: color-mix(in oklab, var(--surface-subtle) 70%, var(--surface));
   }
+}
+
+/* A table wider than its card. The last actions stay at the right edge, and a
+   shadow marks where the table is cut. */
+
+.ui-table-region.is-wide .ui-table .is-fixed {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--surface);
+  /* The row line, which does not follow a sticky cell. */
+  box-shadow: inset 0 1px 0 var(--border);
+}
+
+.ui-table-region.is-wide .ui-table thead .is-fixed {
+  background: var(--surface-subtle);
+  box-shadow: none;
+}
+
+@media (hover: hover) {
+  .ui-table-region.is-wide .ui-table tbody tr:hover > .is-fixed {
+    background: color-mix(in oklab, var(--surface-subtle) 70%, var(--surface));
+  }
+}
+
+.ui-table-region.is-cut.has-fixed .ui-table .is-fixed::after,
+.ui-table-frame:has(> .is-cut:not(.has-fixed))::after {
+  width: 14px;
+  background: linear-gradient(
+    to left,
+    color-mix(in oklab, var(--fg) 20%, transparent),
+    transparent
+  );
+  content: '';
+  pointer-events: none;
+}
+
+.ui-table-region.is-cut.has-fixed .ui-table .is-fixed::after {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  bottom: 0;
+}
+
+.ui-table-frame:has(> .is-cut:not(.has-fixed))::after {
+  grid-row: 2;
+  grid-column: 1;
+  justify-self: end;
+}
+
+/* Stays in view while the rows above it scroll. */
+.ui-table-region.is-wide .ui-table-details-body {
+  position: sticky;
+  left: var(--space-5);
+  width: calc(var(--ui-table-view) - 2 * var(--space-5));
+}
+
+.ui-table-details-body {
+  display: grid;
+  gap: var(--space-3);
 }
 
 .ui-table tr.is-dragging {
