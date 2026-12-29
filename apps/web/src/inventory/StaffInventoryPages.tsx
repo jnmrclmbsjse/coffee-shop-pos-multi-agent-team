@@ -29,6 +29,7 @@ import {
 } from '../auth/signed-in-staff';
 import { readTime } from '../dashboard/keep-answer';
 import { useCheckOnReturn } from '../dashboard/use-check-on-return';
+import { shopDate } from '../reporting/format';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
@@ -57,11 +58,14 @@ import {
 import {
   clearCountDraft,
   decideCountDraft,
+  isFromEarlierReopening,
   isStoredByPack,
   lastStorageQuartersOf,
   keepRightStorage,
+  mayCountAgain,
   openKey,
   readCountDraft,
+  withLastChange,
   withoutFilledCups,
   writeCountDraft,
   type CountStep,
@@ -108,10 +112,12 @@ import { OpenOneControl } from './OpenOneControl';
 import {
   errorMessages,
   isAlreadySaved,
+  isNewCountRefused,
   isOtherDayOpen,
   isRefused,
   isServerOlder,
   outOfDateMessage,
+  unknownFields,
   useSaveId,
   useTypedForDay,
 } from './saving';
@@ -146,14 +152,6 @@ function formatBusinessDate(value: string | null): string {
     dateStyle: 'medium',
     timeZone: 'Asia/Manila',
   }).format(new Date(Date.UTC(year!, month! - 1, day)));
-}
-
-function formatRecordedAt(value: string): string {
-  return new Intl.DateTimeFormat('en-PH', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'Asia/Manila',
-  }).format(new Date(value));
 }
 
 function itemMeta(item: Pick<CountSheetItem, 'size' | 'unit'>): string {
@@ -346,6 +344,7 @@ function ReadOnlyCount({
   justSaved,
   savedMessage,
   onRecordAnother,
+  onCountAgain,
 }: {
   sheet: CountSheet;
   submitted: SubmittedStockCount;
@@ -355,6 +354,7 @@ function ReadOnlyCount({
   savedMessage: string;
   /** Left out while an unfinished count waits for a decision. */
   onRecordAnother?: () => void;
+  onCountAgain: () => void;
 }) {
   const lines = new Map(
     submitted.lines.map((line) => [line.inventoryItemId, line]),
@@ -372,11 +372,11 @@ function ReadOnlyCount({
         <div ref={messageRef} tabIndex={-1}>
           <strong>Count submitted</strong>
           <span>
-            {formatRecordedAt(submitted.recordedAt)} by{' '}
+            {formatDateTime(submitted.recordedAt)} by{' '}
             {submitted.submittedByNameSnapshot}
           </span>
         </div>
-        {onRecordAnother && (
+        {onRecordAnother && !sheet.countAgain && (
           <button
             className="staff-inventory-button secondary"
             type="button"
@@ -391,6 +391,14 @@ function ReadOnlyCount({
         <p className="staff-inventory-message" role="status">
           {savedMessage}
         </p>
+      )}
+      {onRecordAnother && sheet.countAgain && (
+        <CountAgainOrCorrect
+          laterBusinessDate={sheet.countAgain.laterBusinessDate}
+          countTime={formatDateTime(submitted.cutOffAt)}
+          onCountAgain={onCountAgain}
+          onCorrect={onRecordAnother}
+        />
       )}
       {submitted.notes !== null && (
         <section
@@ -438,6 +446,59 @@ function ReadOnlyCount({
         ))}
       </div>
     </div>
+  );
+}
+
+const COUNT_LAST =
+  'Enter all sales, deliveries and wastage first. Count last, then close the day.';
+
+/** The day was opened again after its closing count. */
+function CountAgainOrCorrect({
+  laterBusinessDate,
+  countTime,
+  onCountAgain,
+  onCorrect,
+}: {
+  laterBusinessDate: string | null;
+  countTime: string;
+  onCountAgain: () => void;
+  onCorrect: () => void;
+}) {
+  return (
+    <section
+      className="staff-inventory-message staff-count-draft"
+      aria-label="This day was opened again"
+    >
+      {laterBusinessDate === null ? (
+        <>
+          <p>
+            This day was opened again after this count. Did somebody enter a
+            sale, a delivery or wastage since, also a forgotten one? Then count
+            again: enter what is there now. This count stays as it is.
+          </p>
+          <p>
+            Is a number in this count wrong? Then correct it: enter what was
+            there at {countTime}. If both are true, count again.
+          </p>
+          <p>{COUNT_LAST}</p>
+        </>
+      ) : (
+        <p>
+          You cannot count this day again. {formatDate(laterBusinessDate)} was
+          already opened, so what is there now is not the stock of this day.
+          You can only correct a mistake in this count: enter what was there at{' '}
+          {countTime}.
+        </p>
+      )}
+      <div className="staff-count-draft-actions">
+        {laterBusinessDate === null && (
+          <Button kind="primary" onClick={onCountAgain}>
+            Count again
+          </Button>
+        )}
+        <Button onClick={onCorrect}>Correct this count</Button>
+      </div>
+    </section>
   );
 }
 
@@ -551,6 +612,8 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   const [fieldErrors, setFieldErrors] = useState<CountFieldErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [recordingAnother, setRecordingAnother] = useState(false);
+  // "Count again" is a new count beside the saved one, so it corrects nothing.
+  const [againAfter, setAgainAfter] = useState<string | null>(null);
   const [justSaved, setJustSaved] = useState(false);
   const [savedMessage, setSavedMessage] = useState('');
   // An unfinished count from this device, continued on this page.
@@ -559,6 +622,8 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   const [waitingDraft, setWaitingDraft] = useState<StoredCountDraft | null>(
     null,
   );
+  // Why the count that waits was not saved a moment ago.
+  const [refusal, setRefusal] = useState('');
   const [expiredDate, setExpiredDate] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [confirmingMissing, setConfirmingMissing] = useState(false);
@@ -590,6 +655,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
         setExpiredDate(null);
         const decision = decideCountDraft(readCountDraft(phase), nextSheet);
         setWaitingDraft(decision.action === 'ask' ? decision.draft : null);
+        setRefusal('');
         if (decision.action === 'resume') {
           applyDraft(decision.draft, nextStaff);
           setRecordingAnother(nextSheet.submittedCount !== null);
@@ -626,7 +692,10 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     sheet.businessDay.isOpen &&
     waitingDraft === null &&
     (sheet.submittedCount === null || recordingAnother);
-  const corrected = recordingAnother ? (sheet?.submittedCount ?? null) : null;
+  const corrected =
+    recordingAnother && againAfter === null
+      ? (sheet?.submittedCount ?? null)
+      : null;
   const correctedLines = useMemo(
     () =>
       new Map(corrected?.lines.map((line) => [line.inventoryItemId, line])),
@@ -640,6 +709,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     values,
     storage,
     correctedLines,
+    reopeningId: againAfter,
     enabled: isEditing,
   });
   const lines = cups.addReasons(countLines);
@@ -831,6 +901,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     setItemNotes(draft.itemNotes);
     cups.restore(draft.cups);
     setTypedFor(draft.typedFor);
+    setAgainAfter(draft.reopeningId);
     saveId.restore(draft.saveId);
     sentItemIds.current = new Set(draft.sentItemIds);
     setResumedAt(draft.changedAt);
@@ -840,43 +911,47 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     .filter(isStoredByPack)
     .map(({ id }) => id);
 
+  const toDraft = (businessDate: string): StoredCountDraft => ({
+    businessDate,
+    typedFor,
+    correctsStockCountId: corrected?.id ?? null,
+    correctsCutOffAt: corrected?.cutOffAt ?? null,
+    reopeningId: againAfter,
+    signedInStaffMemberId,
+    submittedBy,
+    shiftLead,
+    notes,
+    values,
+    storage,
+    packItems,
+    filledStorage,
+    step,
+    fillState,
+    itemNotes,
+    cups: cups.checks,
+    saveId: saveId.pending(),
+    sentItemIds: [...sentItemIds.current],
+    changedAt: new Date().toISOString(),
+  });
+
+  const hasEntries = () =>
+    saveId.pending() !== null ||
+    notes.trim() !== '' ||
+    cups.hasAnswers ||
+    // A number that the page took out can leave its note behind.
+    [values, storage, itemNotes].some((entries) =>
+      Object.values(entries).some((value) => value !== ''),
+    );
+
   function storeDraft() {
     if (!isEditing || sheet.businessDay.businessDate === null) return;
-    const hasEntries =
-      saveId.pending() !== null ||
-      notes.trim() !== '' ||
-      cups.hasAnswers ||
-      [values, storage].some((entries) =>
-        Object.values(entries).some((value) => value !== ''),
-      );
-    if (!hasEntries) {
+    if (!hasEntries()) {
       clearCountDraft(phase);
       setTypedFor(null);
       return;
     }
     setCanStoreDraft(
-      writeCountDraft(phase, {
-        businessDate: sheet.businessDay.businessDate,
-        typedFor,
-        correctsStockCountId: recordingAnother
-          ? (sheet.submittedCount?.id ?? null)
-          : null,
-        signedInStaffMemberId,
-        submittedBy,
-        shiftLead,
-        notes,
-        values,
-        storage,
-        packItems,
-        filledStorage,
-        step,
-        fillState,
-        itemNotes,
-        cups: cups.checks,
-        saveId: saveId.pending(),
-        sentItemIds: [...sentItemIds.current],
-        changedAt: new Date().toISOString(),
-      }),
+      writeCountDraft(phase, toDraft(sheet.businessDay.businessDate)),
     );
   }
 
@@ -886,6 +961,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     isEditing,
     sheet,
     recordingAnother,
+    againAfter,
     typedFor,
     submittedBy,
     shiftLead,
@@ -899,12 +975,31 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     cups.checks,
   ]);
 
-  function continueWaitingDraft(draft: StoredCountDraft) {
-    // It now corrects the saved count, so it is a new save.
-    applyDraft({ ...draft, saveId: null, sentItemIds: [] }, staff);
+  function continueWaitingDraft(draft: StoredCountDraft, current: CountSheet) {
+    // It now corrects the saved count, or it is the new count after another
+    // reopening. So it is a new save.
+    applyDraft(
+      {
+        ...draft,
+        reopeningId: isFromEarlierReopening(current, draft.reopeningId)
+          ? current.countAgain!.reopeningId
+          : null,
+        // Shown for the time of another count.
+        cups: { ...draft.cups, expected: {} },
+        saveId: null,
+        sentItemIds: [],
+      },
+      staff,
+    );
     setWaitingDraft(null);
+    setRefusal('');
     setRecordingAnother(true);
     screenRef.current?.focus();
+  }
+
+  function goToTop() {
+    window.scrollTo(0, 0);
+    screenRef.current?.focus({ preventScroll: true });
   }
 
   function deleteDraft() {
@@ -913,6 +1008,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     returnFocusRef.current = screenRef.current;
     setConfirmingDelete(false);
     setWaitingDraft(null);
+    setRefusal('');
     setRecordingAnother(false);
     resetDraft();
   }
@@ -928,6 +1024,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     saveId.renew();
     sentItemIds.current = new Set();
     setTypedFor(null);
+    setAgainAfter(null);
     setSubmittedBy(
       defaultStaffSelection(availableStaff, signedInStaffMemberId),
     );
@@ -959,6 +1056,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     );
     setCountDraft((typed) => withoutFilledCups(typed, current.items));
     setRecordingAnother(current.submittedCount !== null);
+    setAgainAfter((after) => (mayCountAgain(current, after) ? after : null));
   }
 
   // Staff changed the sheet after a try that was in fact saved. Keep what they
@@ -982,6 +1080,50 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     setFieldErrors({ lines: savedTryMessage(current, savedId, countedDate) });
   }
 
+  // Nothing was saved. Show the count that is there now, and keep what staff
+  // typed beside it until they decide.
+  async function letStaffDecide(why: string, countedDate: string) {
+    saveId.renew();
+    let current: CountSheet;
+    try {
+      current = await loadCountSheet(phase);
+    } catch {
+      storeDraft();
+      setFieldErrors({
+        lines: `${why} The saved count could not be loaded. Your entries are still here. Submit again to load it.`,
+      });
+      return;
+    }
+    const decision = decideCountDraft(
+      withLastChange(phase, toDraft(countedDate)),
+      current,
+    );
+    const isOtherDay =
+      decision.action === 'remove' && decision.expiredDate !== null;
+    if (isOtherDay) {
+      showOtherDay(current, countedDate);
+      return;
+    }
+    if (decision.action === 'ask') {
+      writeCountDraft(phase, decision.draft);
+      clearForm(staff);
+      setWaitingDraft(decision.draft);
+      setRefusal(why);
+    } else if (decision.action === 'remove') {
+      resetDraft();
+      setSavedMessage(
+        `${current.submittedCount!.submittedByNameSnapshot} already saved the same numbers. You do not have to do anything.`,
+      );
+    } else {
+      showSheet(current, countedDate);
+      setFieldErrors({ lines: why });
+      return;
+    }
+    setSheet(current);
+    setRecordingAnother(false);
+    goToTop();
+  }
+
   // Nothing was saved. Show the sheet of the day that is open now, with what
   // staff typed, so that they decide whether it belongs to that day.
   async function continueOnOtherDay(
@@ -1000,6 +1142,10 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       });
       return;
     }
+    showOtherDay(current, countedDate);
+  }
+
+  function showOtherDay(current: CountSheet, countedDate: string | null) {
     showSheet(current, countedDate);
     setFieldErrors({
       lines: current.businessDay.isOpen
@@ -1144,7 +1290,12 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       const clientGeneratedId = saveId.current();
       // Before it is sent: a page that reloads now can still retry it safely.
       storeDraft();
-      const send = (sent: SubmitStockCountLineInput[]) =>
+      const seenStockCountId =
+        againAfter === null ? (sheet.submittedCount?.id ?? null) : undefined;
+      const send = (
+        sent: SubmitStockCountLineInput[],
+        seen: string | null | undefined,
+      ) =>
         submitStockCount({
           clientGeneratedId,
           businessDate: sheet.businessDay.businessDate ?? undefined,
@@ -1154,21 +1305,34 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
           notes: notes.trim() || null,
           // "Record another count" corrects the count that was on screen, so the
           // back office can label it a correction rather than a second count.
-          correctsStockCountId: recordingAnother
-            ? (sheet.submittedCount?.id ?? null)
-            : null,
+          correctsStockCountId: corrected?.id ?? null,
+          reopeningId: againAfter ?? undefined,
+          seenStockCountId: seen,
           lines: sent,
         });
-      const submitted = await send(lines).catch((error: unknown) => {
-        const hasReasons = lines.some((line) => line.gapReason !== undefined);
-        if (!isServerOlder(error) || !hasReasons || countLines.length === 0) {
-          throw error;
-        }
-        // It does not know the reasons yet. The count matters more.
-        return send(countLines);
-      });
+      const submitted = await send(lines, seenStockCountId).catch(
+        (error: unknown) => {
+          // An older server gets the count without what it does not know yet.
+          // The count matters more.
+          const unknown = unknownFields(error);
+          const dropsSeen = unknown.includes('seenStockCountId');
+          const dropsReasons =
+            unknown.some((field) => field !== 'seenStockCountId') &&
+            lines.some((line) => line.gapReason !== undefined) &&
+            countLines.length > 0;
+          if (!dropsSeen && !dropsReasons) throw error;
+          return send(
+            dropsReasons ? countLines : lines,
+            dropsSeen ? undefined : seenStockCountId,
+          );
+        },
+      );
       setSavedMessage(cups.savedMessage(submitted, lines));
-      setSheet({ ...sheet, submittedCount: submitted });
+      setSheet({
+        ...sheet,
+        submittedCount: submitted,
+        countAgain: againAfter === null ? sheet.countAgain : null,
+      });
       setRecordingAnother(false);
       setJustSaved(true);
       resetDraft();
@@ -1185,6 +1349,10 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
           error.message,
           sheet.businessDay.businessDate,
         );
+        return;
+      }
+      if (isNewCountRefused(error)) {
+        await letStaffDecide(error.message, sheet.businessDay.businessDate!);
         return;
       }
       if (isRefused(error) && !isRetry) {
@@ -1244,12 +1412,59 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     returnFocusRef.current = null;
     setConfirmingDelete(true);
   };
+  const goBackToSavedCount = () => {
+    setRecordingAnother(false);
+    resetDraft();
+    goToTop();
+  };
+  /** A correction, or a new count after this reopening. */
+  const startAnotherCount = (reopeningId: string | null) => {
+    resetDraft();
+    setJustSaved(false);
+    setSavedMessage('');
+    setRecordingAnother(true);
+    setAgainAfter(reopeningId);
+    // What the count is for stands above the first item.
+    goToTop();
+  };
   const startAgainButton = (
     <div className="staff-count-draft-actions">
       <Button disabled={isSubmitting} onClick={askToDelete}>
         {startsAgain ? 'Start again' : 'Delete unfinished count'}
       </Button>
     </div>
+  );
+  // The other messages have their own way back.
+  const backToSavedCount = resumedAt === null && typedFor === null && (
+    <div className="staff-count-draft-actions">
+      <Button
+        disabled={isSubmitting}
+        onClick={hasEntries() ? askToDelete : goBackToSavedCount}
+      >
+        Back to the saved count
+      </Button>
+    </div>
+  );
+  const laterDay = sheet.countAgain?.laterBusinessDate ?? null;
+  const isWaitingNewCount = (waitingDraft?.reopeningId ?? null) !== null;
+  const isForClosedReopening =
+    waitingDraft !== null &&
+    isFromEarlierReopening(sheet, waitingDraft.reopeningId);
+  const isAfterLaterDay = isWaitingNewCount && laterDay !== null;
+  const waitsForNewerCount = !isForClosedReopening && !isAfterLaterDay;
+  // A correction is already for the time below, unless a new count came since.
+  const isForOtherTime =
+    waitingDraft !== null &&
+    (waitingDraft.correctsStockCountId === null ||
+      waitingDraft.correctsCutOffAt !==
+        (sheet.submittedCount?.cutOffAt ?? null));
+  const useWaitingDraft = (
+    <Button onClick={() => continueWaitingDraft(waitingDraft!, sheet)}>
+      Use unfinished count
+    </Button>
+  );
+  const deleteWaitingDraft = (
+    <Button onClick={askToDelete}>Delete unfinished count</Button>
   );
   const answerError = (answerStep: CountStep, itemId: string) => {
     const wrong = fieldErrors.answer;
@@ -1311,12 +1526,36 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
         ) : submitted ? (
           <>
             {waitingDraft && (
-              <div className="staff-inventory-message staff-count-draft">
+              <div className="staff-inventory-message staff-count-draft staff-count-decision">
+                {isAfterLaterDay ? (
+                  // Also after a reload, when the refusal is gone.
+                  <p role="alert">
+                    <strong>
+                      {formatDate(laterDay)} was already opened, so what is
+                      there now is not the stock of{' '}
+                      {formatDate(waitingDraft.businessDate)}.
+                      {waitingDraft.saveId === null &&
+                        ' This count was not saved.'}
+                    </strong>
+                  </p>
+                ) : (
+                  refusal && (
+                    <p role="alert">
+                      <strong>
+                        {isForClosedReopening
+                          ? 'This count was not saved.'
+                          : refusal}
+                      </strong>
+                    </p>
+                  )
+                )}
                 <p>
                   {submitted.submittedByNameSnapshot} saved the {countName}{' '}
-                  count below on {formatDateTime(submitted.recordedAt)}. This
-                  device also has an unfinished {countName} count, last changed{' '}
-                  {formatDateTime(waitingDraft.changedAt)}.
+                  count below on {formatDateTime(submitted.recordedAt)}.{' '}
+                  {refusal && waitsForNewerCount
+                    ? 'Your numbers are still on this device as an unfinished count'
+                    : `This device also has an unfinished ${countName} count`}
+                  , last changed {formatDateTime(waitingDraft.changedAt)}.
                 </p>
                 {waitingDraft.saveId !== null && (
                   <p>
@@ -1324,17 +1563,54 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                     could not confirm it. It may already be saved.
                   </p>
                 )}
-                <p>
-                  If you use the unfinished count, its values replace the saved
-                  ones.
-                </p>
+                {isForClosedReopening ? (
+                  <p>
+                    The day was closed and opened again since. Count the items
+                    again if something was sold, delivered or thrown away since.
+                    If you use the unfinished count, it is a new count. The
+                    saved count stays as it is.
+                  </p>
+                ) : isAfterLaterDay ? (
+                  <p>
+                    You counted later, so your numbers are probably not right
+                    for {formatDateTime(submitted.cutOffAt)}. Delete the
+                    unfinished count. Use it only if you know that it shows what
+                    was there at {formatDateTime(submitted.cutOffAt)}: its
+                    values then replace the saved ones.
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      To use your numbers, tap Use unfinished count, check them
+                      and submit. They then replace the saved ones.
+                      {isForOtherTime &&
+                        ` Do this only if they are right for ${formatDateTime(submitted.cutOffAt)}, the time of the count below.`}{' '}
+                      Nothing is saved until you submit.
+                    </p>
+                    <p>
+                      To keep the count below, tap Delete unfinished count. This
+                      removes only your numbers from this device.
+                    </p>
+                  </>
+                )}
+                {!waitsForNewerCount && (
+                  <p>
+                    Use unfinished count opens your numbers first. Nothing is
+                    saved until you submit.
+                  </p>
+                )}
                 <div className="staff-count-draft-actions">
-                  <Button onClick={() => continueWaitingDraft(waitingDraft)}>
-                    Use unfinished count
-                  </Button>
-                  <Button onClick={askToDelete}>
-                    Delete unfinished count
-                  </Button>
+                  {isAfterLaterDay ? (
+                    <>
+                      {deleteWaitingDraft}
+                      {useWaitingDraft}
+                    </>
+                  ) : (
+                    <>
+                      {useWaitingDraft}
+                      {deleteWaitingDraft}
+                    </>
+                  )}
                 </div>
               </div>
             )}
@@ -1344,14 +1620,10 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
               justSaved={justSaved}
               savedMessage={savedMessage}
               onRecordAnother={
-                waitingDraft
-                  ? undefined
-                  : () => {
-                      resetDraft();
-                      setJustSaved(false);
-                      setSavedMessage('');
-                      setRecordingAnother(true);
-                    }
+                waitingDraft ? undefined : () => startAnotherCount(null)
+              }
+              onCountAgain={() =>
+                startAnotherCount(sheet.countAgain!.reopeningId)
               }
             />
           </>
@@ -1379,17 +1651,31 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                 you leave or reload this page.
               </p>
             )}
+            {againAfter !== null && (
+              <div className="staff-inventory-message staff-count-draft">
+                <p>
+                  This is a new count. Count everything that is there now, at
+                  the counter and in storage. The earlier closing count stays as
+                  it is.
+                </p>
+                <p>{COUNT_LAST}</p>
+                {backToSavedCount}
+              </div>
+            )}
             {corrected && (
-              <p className="staff-inventory-message">
-                This corrects the latest {countName} count. The values you
-                enter replace the saved ones. Items you leave empty keep their
-                saved count.{' '}
-                <span>
-                  Enter what was there at{' '}
-                  {countTime ?? 'the time of that count'}: sales after that
-                  time are not part of this count.
-                </span>
-              </p>
+              <div className="staff-inventory-message staff-count-draft">
+                <p>
+                  This corrects the latest {countName} count. The values you
+                  enter replace the saved ones. Items you leave empty keep their
+                  saved count.{' '}
+                  <span>
+                    Enter what was there at{' '}
+                    {countTime ?? 'the time of that count'}, not what is there
+                    now.
+                  </span>
+                </p>
+                {backToSavedCount}
+              </div>
             )}
             {step === 'counter' &&
               phase === 'open' &&
@@ -2451,6 +2737,12 @@ export function StockMovementsPage() {
     );
   }
 
+  const { businessDate } = data.businessDay;
+  const isToday = businessDate === null || businessDate === shopDate();
+  const entriesName = isToday
+    ? "Today's entries"
+    : `Entries of ${formatDate(businessDate)}`;
+
   return (
     <main id="staff-main" className="staff-inventory-workspace">
       <section
@@ -2613,13 +2905,15 @@ export function StockMovementsPage() {
             </form>
             <section className="delivery-today" aria-labelledby="today-movements">
               <h2 id="today-movements" ref={listHeadingRef} tabIndex={-1}>
-                Today&apos;s entries
+                {entriesName}
               </h2>
               <CorrectionMessage result={correction} />
               {listIsOldMessage}
               {data.movements.length === 0 ? (
                 <p className="delivery-quiet" role="status">
-                  No movements recorded today.
+                  {isToday
+                    ? 'No movements recorded today.'
+                    : 'No movements recorded on this day.'}
                 </p>
               ) : (
                 <>
@@ -2629,7 +2923,7 @@ export function StockMovementsPage() {
                   </p>
                   <div aria-live="polite">
                     <MovementEntryList
-                      label="Today's entries"
+                      label={entriesName}
                       entries={toChains(data.movements)}
                       items={items}
                       busy={isSubmitting}

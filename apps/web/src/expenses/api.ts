@@ -20,6 +20,10 @@ export class ExpensesApiError extends Error {
     readonly correctedById: string | null = null,
     /** The server is older than this page, and does not know a field. */
     readonly isOlderServer = false,
+    /** Names a refusal that is not about the values. */
+    readonly code: string | null = null,
+    /** The day that is open now, when that is why the save was refused. */
+    readonly openBusinessDate: string | null = null,
   ) {
     super(message);
   }
@@ -34,12 +38,17 @@ async function request<T>(
   path: string,
   method = 'GET',
   body?: unknown,
+  options?: { isRepeatSafe?: boolean },
 ): Promise<T> {
-  const response = await sessionFetch(path, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  const response = await sessionFetch(
+    path,
+    {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    },
+    options,
+  );
   if (response.ok) return (await response.json()) as T;
 
   // The reply of a gateway is not JSON.
@@ -57,6 +66,8 @@ async function request<T>(
     text('savedId'),
     text('supersededByCashMovementId'),
     problems.some((line) => /^property .+ should not exist$/.test(String(line))),
+    text('code'),
+    text('openBusinessDate'),
   );
 }
 
@@ -78,13 +89,17 @@ export function updateExpenseCategory(
   id: string,
   input: UpdateExpenseCategoryInput,
 ): Promise<ManagedExpenseCategory> {
-  return request(`/expense-categories/${id}`, 'PATCH', input);
+  return request(`/expense-categories/${id}`, 'PATCH', input, {
+    isRepeatSafe: true,
+  });
 }
 
 export function orderExpenseCategories(
   ids: string[],
 ): Promise<ManagedExpenseCategory[]> {
-  return request('/expense-categories/order', 'PUT', { ids });
+  return request('/expense-categories/order', 'PUT', { ids }, {
+    isRepeatSafe: true,
+  });
 }
 
 /** Saves a new expense, or the correction of the entry `correctedId`. */

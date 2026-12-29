@@ -6,14 +6,15 @@ import {
 } from '@coffee-shop/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { OnlineSalesSettingsDialog } from '../gcash/OnlineSalesSettingsDialog';
+import { saveFailure, type SaveFailure } from '../saving/save-failure';
 import { AmountInput } from '../ui/AmountInput';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { Loading, Notice } from '../ui/Notice';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import {
   getJournalSuggestionRate,
-  journalErrorText,
   updateJournalSuggestionRate,
 } from './api';
 import {
@@ -82,8 +83,9 @@ function RateSettingsDialog({ ledger, onClose, onSaved }: SettingsProps) {
   const [errors, setErrors] = useState<RateErrors>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [formError, setFormError] = useState('');
+  const [formError, setFormError] = useState<SaveFailure | null>(null);
   const [saving, setSaving] = useState(false);
+  useLeaveWarning(saving, SAVING_WARNING);
   const firstFieldRef = useRef<HTMLInputElement>(null);
 
   // The field is not there until the settings have loaded.
@@ -118,7 +120,7 @@ function RateSettingsDialog({ ledger, onClose, onSaved }: SettingsProps) {
   function change(field: keyof RateDraft, value: string) {
     setDraft((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
-    setFormError('');
+    setFormError(null);
   }
 
   function validate(): { errors: RateErrors; input?: UpdateJournalSuggestionRateInput } {
@@ -170,16 +172,16 @@ function RateSettingsDialog({ ledger, onClose, onSaved }: SettingsProps) {
     }
 
     setSaving(true);
-    setFormError('');
+    setFormError(null);
     try {
       await updateJournalSuggestionRate(ledger.id, input);
       onSaved(ledger.name);
     } catch (error) {
       setFormError(
-        journalErrorText(
-          error,
-          'The suggestion settings could not be saved. Try again.',
-        ),
+        saveFailure(error, 'settings', {
+          isPlural: true,
+          place: 'Suggestion settings',
+        }),
       );
       setSaving(false);
     }
@@ -230,6 +232,7 @@ function RateSettingsDialog({ ledger, onClose, onSaved }: SettingsProps) {
             kind="primary"
             type="submit"
             busy={saving}
+            busyText="Saving…"
             disabled={loading || Boolean(loadError)}
           >
             Save settings
@@ -243,8 +246,8 @@ function RateSettingsDialog({ ledger, onClose, onSaved }: SettingsProps) {
         </Notice>
       )}
       {formError && (
-        <Notice tone="danger" title="Settings not saved">
-          <p>{formError}</p>
+        <Notice tone="danger" title={formError.title}>
+          <p>{formError.text}</p>
         </Notice>
       )}
       <p>

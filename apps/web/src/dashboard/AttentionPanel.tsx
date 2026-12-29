@@ -62,15 +62,21 @@ function Alert({
   retry: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const { lines, to, action } = item;
+  const { to, action } = item;
+  const lines = [
+    ...item.lines.map((words) => ({ words, className: undefined })),
+    ...(item.quietLines ?? []).map((words) => ({ words, className: 'attention-quiet' })),
+  ];
   const folded = lines.length - MAX_OPEN_LINES;
   const toggle = open ? 'Show less' : `Show ${folded} more`;
   return (
     <>
       <div className="attention-words">
         {/* Two cups can have the same words, so the words are no key. */}
-        {(open ? lines : lines.slice(0, MAX_OPEN_LINES)).map((line, index) => (
-          <p key={index}>{line}</p>
+        {(open ? lines : lines.slice(0, MAX_OPEN_LINES)).map(({ words, className }, index) => (
+          <p key={index} className={className}>
+            {words}
+          </p>
         ))}
         {oldSince !== null && (
           <p className="attention-old">
@@ -227,7 +233,8 @@ export function AttentionPanel({
     <section className="attention-panel" aria-labelledby="attention-title">
       <h2 id="attention-title" ref={headingRef} tabIndex={-1}>
         Needs your attention
-        {visible.some((source) => itemOf(rows[source.id]!)) && (
+        {/* A quiet line alone is no warning. */}
+        {visible.some((source) => itemOf(rows[source.id]!)?.lines.length) && (
           <Icon name="alert" className="attention-mark" />
         )}
       </h2>

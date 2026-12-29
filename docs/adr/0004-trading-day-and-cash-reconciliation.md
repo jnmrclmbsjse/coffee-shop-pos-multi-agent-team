@@ -140,7 +140,8 @@ inconsistency is not carried into v2.
   corrections are new records, never edits (ADR 0001).
 - The single permitted mutation in this context is the trading day's
   `OPEN → CLOSED` transition (setting `status`, `closedAt`,
-  `closedByStaffMemberId`). **Re-opening a closed day is not supported in v1**;
+  `closedByStaffMemberId`). **Re-opening a closed day is not supported in v1**
+  (replaced on 2026-12-28 by ADR 0026: an administrator can reopen it);
   a corrected count is a new `CashCount` appended to the closed day, so
   `actual_cash` and variance move while the history of what was counted stays
   intact.

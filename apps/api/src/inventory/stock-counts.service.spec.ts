@@ -52,6 +52,9 @@ describe('StockCountsService', () => {
       tradingDay: {
         findFirst: jest.fn().mockResolvedValue(null),
       },
+      dayReopening: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
       // Saving locks the open day first.
       $queryRaw: jest.fn().mockResolvedValue([{ id: 'day-id' }]),
       $transaction: jest.fn(),
@@ -789,6 +792,7 @@ describe('StockCountsService', () => {
       items: [],
       submittedCount: null,
       lastClosingCount: null,
+      countAgain: null,
     });
   });
 

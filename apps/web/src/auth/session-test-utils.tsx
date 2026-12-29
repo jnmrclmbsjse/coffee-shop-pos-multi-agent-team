@@ -25,6 +25,8 @@ export function SignedInAs({
     <AuthContext.Provider
       value={{
         status: 'authenticated',
+        sessionCheck: 'waiting',
+        retrySessionCheck: () => undefined,
         user,
         notice: null,
         signedOutPath: null,

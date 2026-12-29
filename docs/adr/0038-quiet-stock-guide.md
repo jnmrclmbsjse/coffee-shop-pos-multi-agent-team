@@ -42,13 +42,26 @@ units, so an earlier day cannot be worked out again later.
   `keeps_ingredient_guide`, without help from the app. Marked, but no figures: the
   owner reads "The figures of this day could not be saved". Days that were closed
   before this version are not marked, and say so.
-- A day has one record. A repeated or parallel request saves nothing twice. A
-  repeated request does fill in a record that is missing.
+- Each closing has one record. A repeated or parallel request saves nothing twice.
+  A repeated request does fill in a record that is missing.
 - Rows are only added. The report reads them and works nothing out again. A row
   keeps the name, unit and sizes, each part of the sum, and the counted amount.
 - Database CHECK rules keep the sum right. They also refuse a gap without two
   numbers, and a missing number without a reason.
 - An open day has no figures yet.
+- **A day that was opened again (ADR 0026)** has no figures until it is closed
+  again. That closing gets a record of its own, and the owner sees the newest one.
+  - A closing that was opened again gets no record any more, also not from a
+    repeated request. The day may be half changed by then. The record is made from
+    one moment (`REPEATABLE READ`), and that moment also shows if the closing was
+    opened again. So it does not take the lock for closing, which would hold up a
+    till.
+  - An exact amount goes on only from an earlier day, never from an earlier closing
+    of the same day. The morning is worked out again.
+  - When staff counted again (ADR 0030), the record compares with that newest closing
+    count, and the next day starts from it. The earlier closing count of the day is
+    never a start for it.
+  - Later days that are already closed keep their figures.
 
 ### Where a day starts during the quiet run
 

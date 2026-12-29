@@ -9,11 +9,13 @@ import type {
   UpdateStaffCredentialsInput,
   UpdateStaffCredentialsResponse,
 } from '@coffee-shop/shared';
+import { isRefusal } from '../saving/save-failure';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { ErrorSummary } from '../ui/ErrorSummary';
 import { Field } from '../ui/Field';
 import { Notice } from '../ui/Notice';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import { StaffApiError, updateStaffCredentials } from './api';
 
 type CredentialField = 'password' | 'pin';
@@ -85,6 +87,7 @@ export function StaffCredentialDialog({
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [shown, setShown] = useState<CredentialField | null>(null);
   const [saving, setSaving] = useState(false);
+  useLeaveWarning(saving, SAVING_WARNING);
   const [success, setSuccess] =
     useState<UpdateStaffCredentialsResponse | null>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -164,6 +167,14 @@ export function StaffCredentialDialog({
           title: 'Access denied',
           message: 'Nothing was changed. Administrator access is required to replace a staff password or PIN.',
         });
+      } else if (!isRefusal(error)) {
+        const replaced = [draft.password && 'password', draft.pin && 'PIN']
+          .filter(Boolean)
+          .join(' and ');
+        setRefusal({
+          title: 'Changes not confirmed',
+          message: `We could not confirm that the new ${replaced} ${draft.password && draft.pin ? 'were' : 'was'} saved. The old one may not work any more. When the connection is back, sign in with the new ${replaced} to check.`,
+        });
       } else {
         setRefusal({
           title: 'Password or PIN could not be saved',
@@ -226,7 +237,12 @@ export function StaffCredentialDialog({
             >
               Cancel
             </Button>
-            <Button kind="primary" type="submit" busy={saving}>
+            <Button
+              kind="primary"
+              type="submit"
+              busy={saving}
+              busyText="Saving…"
+            >
               Save password or PIN
             </Button>
           </>

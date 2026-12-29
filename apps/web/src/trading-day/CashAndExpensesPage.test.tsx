@@ -1,9 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { StaffLogoutControl } from '../auth/LogoutControls';
 import { SignedInAs } from '../auth/session-test-utils';
+import { tapChoice } from '../gcash/ready-test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NoAnswerError } from '../connection/fetch-answer';
 import {
   CashMovementKind,
   CashMovementPurpose,
@@ -12,6 +14,7 @@ import {
   type CashMovement,
   type CurrentOpenBusinessDay,
 } from '@coffee-shop/shared';
+import { StaffWorkspaceLayout } from '../staff/StaffWorkspace';
 import {
   CashAndExpensesPage,
   parseCashAmount,
@@ -127,15 +130,8 @@ function renderPage(signedInStaffMemberId: string | null = null) {
 
 type User = ReturnType<typeof userEvent.setup>;
 
-/** A type or a form that just changed takes no other choice for a moment. */
-async function chooseType(user: User, name: RegExp = /^Add cash to drawer/) {
-  await screen.findByRole('radio', { name });
-  await waitFor(async () => {
-    const choice = screen.getByRole('radio', { name });
-    await user.click(choice);
-    expect(choice).toBeChecked();
-  });
-}
+const chooseType = (user: User, name: RegExp = /^Add cash to drawer/) =>
+  tapChoice(user, name);
 
 /** A review that just opened does nothing for a moment. */
 async function confirmCorrection(user: User) {
@@ -163,12 +159,15 @@ describe('cash and expenses page', () => {
   const fetchMock = vi.fn<typeof fetch>();
 
   beforeEach(() => {
+    // The open day of these tests is today.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-07-31T09:00:00Z') });
     fetchMock.mockReset();
     auth.logout.mockReset();
     vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -351,6 +350,100 @@ describe('cash and expenses page', () => {
     expect(screen.getByLabelText(/^Reason/)).toHaveAttribute('aria-invalid', 'true');
     await waitFor(() => expect(screen.getByLabelText(/^Amount/)).toHaveFocus());
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+  });
+
+  it.each(['record', 'correct'])('says the limit before it sends: %s', async (action) => {
+    openPageFetch(fetchMock, [movement()]);
+    const user = userEvent.setup();
+    renderPage();
+    if (action === 'record') await chooseType(user);
+    else {
+      await user.click(await screen.findByRole('button', { name: /Amend Add cash to drawer/ }));
+    }
+
+    const amount = screen.getByLabelText(action === 'record' ? /^Amount/ : /^Correct amount/);
+    await user.clear(amount);
+    await user.type(amount, '1000000.01');
+    await user.click(
+      screen.getByRole('button', {
+        name: action === 'record' ? 'Record entry' : 'Review correction',
+      }),
+    );
+
+    expect(screen.getByText('The amount can be at most ₱1,000,000.00.')).toBeVisible();
+    expect(amount).toBeInvalid();
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+  });
+
+  it('corrects the words of an entry from before the limit', async () => {
+    openPageFetch(fetchMock, [movement({ amountCents: cents(2_147_483_647) })]);
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /Amend Add cash to drawer/ }));
+    await user.type(screen.getByLabelText(/^Correct description/), ' from the bank');
+    await user.click(screen.getByRole('button', { name: 'Review correction' }));
+
+    expect(await screen.findByRole('heading', { name: 'Review correction' })).toBeVisible();
+  });
+
+  it('shows why an entry does not fit in the day', async () => {
+    const message =
+      'Not saved. The money into the drawer on one day can be at most ₱10,000,000.00. If this amount is right, another one of this day is wrong. Open Cash & Expenses and tap Amend beside it, or void the order with the wrong amount. Then try again.';
+    openPageFetch(fetchMock);
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) =>
+      init?.method === 'POST'
+        ? response(409, { message, reason: 'DAY_TOTAL_TOO_LARGE' })
+        : answer(url, init),
+    );
+    renderPage();
+    const user = await fillRequiredFields();
+
+    await user.click(screen.getByRole('button', { name: 'Record entry' }));
+
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.getByLabelText(/^Amount/)).not.toHaveValue('');
+  });
+
+  it('shows an amount that the server finds too large at its field', async () => {
+    const message = 'The amount can be at most ₱1,000,000.00.';
+    openPageFetch(fetchMock);
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) =>
+      init?.method === 'POST'
+        ? response(400, { message, reason: 'AMOUNT_TOO_LARGE' })
+        : answer(url, init),
+    );
+    renderPage();
+    const user = await fillRequiredFields();
+
+    await user.click(screen.getByRole('button', { name: 'Record entry' }));
+
+    const amount = screen.getByLabelText(/^Amount/);
+    await waitFor(() => expect(amount).toBeInvalid());
+    expect(amount).toHaveAccessibleDescription(expect.stringContaining(message));
+  });
+
+  it('shows a corrected amount that the server finds too large at its field', async () => {
+    const message = 'Enter ₱1,000,000.00 or less, or keep the old amount.';
+    openPageFetch(fetchMock, [movement({ amountCents: cents(2_147_483_647) })]);
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) =>
+      init?.method === 'POST'
+        ? response(400, { message, reason: 'AMOUNT_TOO_LARGE' })
+        : answer(url, init),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /Amend Add cash to drawer/ }));
+    await user.type(screen.getByLabelText(/^Correct description/), ' from the bank');
+    await user.click(screen.getByRole('button', { name: 'Review correction' }));
+    await confirmCorrection(user);
+
+    const amount = await screen.findByLabelText(/^Correct amount/);
+    await waitFor(() => expect(amount).toBeInvalid());
+    expect(amount).toHaveAccessibleDescription(expect.stringContaining(message));
   });
 
   it('maps server validation to its field instead of a generic banner', async () => {
@@ -953,7 +1046,7 @@ describe('cash and expenses page', () => {
     await confirmCorrection(user);
 
     expect(await screen.findByRole('heading', { name: 'No business day is open' })).toBeInTheDocument();
-    expect(screen.getByText('The business day closed before confirmation. No correction was recorded. The recorded close and totals did not change.')).toBeInTheDocument();
+    expect(screen.getByText('The business day closed before confirmation. No correction was recorded. The recorded close and totals did not change. Ask the owner to reopen 31 Jul 2026 if it still needs the correction.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Amend' })).not.toBeInTheDocument();
   });
 
@@ -1076,6 +1169,16 @@ describe('cash and expenses page', () => {
         amountCents: 1230,
         clientGeneratedId: bodies[0]!.clientGeneratedId,
       });
+    });
+
+    it('Entry_ThatWaitedTheWholeLimit_IsReportedWithoutALookUp', async () => {
+      answerSaves([() => new NoAnswerError(false, true)]);
+      renderPage();
+      const user = await fillRequiredFields();
+      const before = fetchMock.mock.calls.length;
+      await record(user);
+      expect(await screen.findByRole('alert')).toHaveTextContent(NOT_CONFIRMED);
+      expect(fetchMock.mock.calls).toHaveLength(before + 1);
     });
 
     it('Entry_WhileNotConfirmed_LocksTheTypeAndAmend', async () => {
@@ -1371,6 +1474,28 @@ describe('cash and expenses page', () => {
       expect(screen.queryByText(/Entry recorded/)).not.toBeInTheDocument();
     });
 
+    it.each(['Entry', 'Correction'])('%s_WhenTheDayIsFull_LeavesNoReminder', async (kind) => {
+      const message =
+        'Not saved. The money out of the drawer on one day can be at most ₱10,000,000.00.';
+      answerSaves(
+        [lost, refused(409, { message, reason: 'DAY_TOTAL_TOO_LARGE' })],
+        () => [movement()],
+      );
+      let user: ReturnType<typeof userEvent.setup>;
+      const isEntry = kind === 'Entry';
+      if (isEntry) {
+        renderPage();
+        user = await fillRequiredFields();
+        await record(user);
+      } else {
+        user = await amendTo('20');
+      }
+      expect(await screen.findByText(/could not confirm/)).toBeInTheDocument();
+      await (isEntry ? record(user) : confirmCorrection(user));
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(screen.queryByText(/could not confirm/)).not.toBeInTheDocument();
+    });
+
     it('Entry_WhenARepeatFailsToo_SaysSoAgain', async () => {
       let fail: (error: Error) => void = () => undefined;
       openPageFetch(fetchMock);
@@ -1393,10 +1518,10 @@ describe('cash and expenses page', () => {
       expect(second).not.toBe(first);
     });
 
-    const SAVED_BEFORE_CLOSE =
-      'This was saved before the day closed. Ask the owner to check that day.';
+    const savedBeforeClose = (amount: string) =>
+      `${amount} was saved in 31 Jul 2026, before that day closed. Do not record it again. Ask the owner to check 31 Jul 2026.`;
     const FIRST_TRY_BEFORE_CLOSE =
-      'Your first try was saved before the day closed, so your later change was not. Ask the owner to check that day.';
+      'Your first try was saved in 31 Jul 2026, before that day closed. Your later change was not saved. Do not record it again. Ask the owner to check 31 Jul 2026.';
 
     describe.each([
       ['TheDayClosed', null],
@@ -1406,14 +1531,14 @@ describe('cash and expenses page', () => {
       /** After the page has loaded the day again. */
       async function expectOnly(text: string) {
         await screen.findByText(after ? 'Next day' : 'No business day is open');
-        expect(screen.getByText(text)).toBeInTheDocument();
+        expect(screen.getByText(/ was saved in /)).toHaveTextContent(text);
         expect(screen.queryAllByRole('row')).toHaveLength(after ? 2 : 0);
         expect(screen.queryByText(/recorded\. |recorded once|^Saved\.|No entry was saved/)).toBeNull();
         expect(screen.queryByText(FIRST_TRY_SAVED)).toBeNull();
       }
 
       it.each([
-        ['Saved', () => response(201, movement()), SAVED_BEFORE_CLOSE],
+        ['Saved', () => response(201, movement()), savedBeforeClose('₱12.34')],
         ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
       ])('Entry_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
         answerSaves([lost, answer], stored);
@@ -1426,7 +1551,11 @@ describe('cash and expenses page', () => {
       });
 
       it.each([
-        ['Saved', () => response(201, movement({ id: 'fixed' })), SAVED_BEFORE_CLOSE],
+        [
+          'Saved',
+          () => response(201, movement({ id: 'fixed', amountCents: cents(2_000) })),
+          savedBeforeClose('₱20.00'),
+        ],
         ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
       ])('Correction_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
         answerSaves([lost, answer], stored);
@@ -1439,8 +1568,16 @@ describe('cash and expenses page', () => {
       it.each([
         [
           'Saved',
-          () => response(201, movement({ kind: CashMovementKind.EXPENSE, category: 'Supplies' })),
-          SAVED_BEFORE_CLOSE,
+          () =>
+            response(
+              201,
+              movement({
+                kind: CashMovementKind.EXPENSE,
+                category: 'Supplies',
+                amountCents: cents(5_000),
+              }),
+            ),
+          savedBeforeClose('₱50.00'),
         ],
         ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
       ])('Expense_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
@@ -1452,7 +1589,7 @@ describe('cash and expenses page', () => {
       });
 
       it.each([
-        ['Saved', () => response(201, swap()), SAVED_BEFORE_CLOSE],
+        ['Saved', () => response(201, swap()), savedBeforeClose('₱500.00')],
         ['SavedDifferently', savedDifferently, FIRST_TRY_BEFORE_CLOSE],
       ])('Swap_%s_SendsStaffToTheOwner', async (_how, answer, text) => {
         answerSaves([lost, answer], stored);
@@ -1463,13 +1600,14 @@ describe('cash and expenses page', () => {
       });
 
       it('SwapCorrection_Saved_SendsStaffToTheOwner', async () => {
-        answerSaves([lost, () => response(201, swap({ id: 'fixed' }))], (saves) =>
+        const fixed = swap({ id: 'fixed', amountCents: cents(30_000) });
+        answerSaves([lost, () => response(201, fixed)], (saves) =>
           saves > 1 ? after : [swap()],
         );
         const user = await correctSwap();
         await screen.findByText(notConfirmed('Save correction'));
         await press(user, 'Save correction');
-        await expectOnly(SAVED_BEFORE_CLOSE);
+        await expectOnly(savedBeforeClose('₱300.00'));
       });
     });
 
@@ -1559,7 +1697,7 @@ describe('cash and expenses page', () => {
         expect(await screen.findByText(/Entry recorded/)).toHaveTextContent(
           'The ledger could not be loaded again, so it may not show this entry yet.',
         );
-        expect(screen.queryByText(SAVED_BEFORE_CLOSE)).not.toBeInTheDocument();
+        expect(screen.queryByText(/before that day closed/)).not.toBeInTheDocument();
       });
 
       it('Correction_CountsAsRecorded', async () => {
@@ -1568,7 +1706,7 @@ describe('cash and expenses page', () => {
         await screen.findByRole('alert');
         await confirmCorrection(user);
         expect(await screen.findByText(/Correction recorded once/)).toBeInTheDocument();
-        expect(screen.queryByText(SAVED_BEFORE_CLOSE)).not.toBeInTheDocument();
+        expect(screen.queryByText(/before that day closed/)).not.toBeInTheDocument();
       });
     });
 
@@ -1624,6 +1762,44 @@ describe('cash and expenses page', () => {
         await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
         expect(window.sessionStorage).toHaveLength(0);
+      });
+
+      it.each([
+        ['EntryOfThisDay', `entry ${openDay.openedAt}`, LEFT_ENTRY],
+        ['EntryOfALaterDay', 'entry 2026-08-01T00:00:00.000Z',
+          'An entry from another day may not be saved. Do not record it again. Ask the owner to check that day.'],
+        ['CorrectionOfALaterDay', 'correction 2026-08-01T00:00:00.000Z',
+          'A correction from another day may not be saved. Ask the owner to check that day.'],
+      ])('ReopenedDay_With%s_IsMentionedAndTheDayStaysNamed', async (_what, mark, text) => {
+        window.sessionStorage.setItem(MARK, mark);
+        answerSaves([]);
+        const pageFetch = fetchMock.getMockImplementation()!;
+        const reopening = {
+          id: 'reopening',
+          reopenedByName: 'Ana',
+          reason: 'Missed expense',
+          reopenedAt: '2026-08-01T14:00:00.000Z',
+        };
+        fetchMock.mockImplementation(async (url, init) =>
+          new URL(String(url)).pathname === '/trading-day/current'
+            ? response(200, { ...openDay, reopening })
+            : pageFetch(url, init),
+        );
+        render(
+          <SignedInAs staffMemberId={null}>
+            <MemoryRouter initialEntries={['/pos/cash']}>
+              <Routes>
+                <Route path="/pos" element={<StaffWorkspaceLayout />}>
+                  <Route path="cash" element={<CashAndExpensesPage />} />
+                </Route>
+              </Routes>
+            </MemoryRouter>
+          </SignedInAs>,
+        );
+        expect(await screen.findByRole('alert')).toHaveTextContent(text);
+        // The list answers with the day alone, without its reopening.
+        await screen.findByRole('heading', { name: 'Record an entry' });
+        expect(screen.getByText(/31 July 2026 is open again/)).toBeInTheDocument();
       });
 
       it('AnotherEntry_DoesNotClearTheReminder', async () => {
@@ -1922,12 +2098,13 @@ describe('cash amount parsing', () => {
     ['0.1', 10],
     ['12.34', 1234],
     ['19.99', 1999],
-    ['21474836.47', 2_147_483_647],
+    // The form says the limit.
+    ['1000000.01', 100_000_001],
   ])('converts %s pesos to exact integer cents', (value, expected) => {
     expect(parseCashAmount(value)).toBe(expected);
   });
 
-  it.each(['', 'words', '0', '-1', '12.345', '21474836.48'])('rejects invalid amount %s without rounding', (value) => {
+  it.each(['', 'words', '0', '-1', '12.345', '99999999999999999'])('rejects invalid amount %s without rounding', (value) => {
     expect(parseCashAmount(value)).toBeNull();
   });
 });

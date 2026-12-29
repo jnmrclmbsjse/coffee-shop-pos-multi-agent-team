@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CountMethod, type StockCategorySummary } from '@coffee-shop/shared';
+import {
+  CountMethod,
+  MAX_DATABASE_INTEGER,
+  MAX_NAME_LENGTH,
+  type StockCategorySummary,
+} from '@coffee-shop/shared';
 import { Link } from 'react-router-dom';
 import { StateBadge } from '../catalog/components';
+import { deleteFailure, saveFailure } from '../saving/save-failure';
 import { Button, buttonClass } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { DataTable, EmptyState } from '../ui/DataTable';
@@ -15,10 +21,10 @@ import { Panel } from '../ui/Panel';
 import { Switch } from '../ui/Switch';
 import { Tabs, useTab } from '../ui/Tabs';
 import { useArrivalNotice } from '../ui/use-arrival-notice';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import {
   createStockCategory,
   deleteStockCategory,
-  InventoryApiError,
   listInventoryItems,
   listStockCategories,
   reorderStockCategories,
@@ -74,6 +80,7 @@ export function InventoryPage() {
   const [categoryErrors, setCategoryErrors] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState('');
   const [savingCategory, setSavingCategory] = useState(false);
+  useLeaveWarning(savingCategory, SAVING_WARNING);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [updatingCategoryId, setUpdatingCategoryId] = useState('');
@@ -157,8 +164,14 @@ export function InventoryPage() {
     const name = categoryDraft.name.trim();
     const sortWeight = Number(categoryDraft.sortWeight);
     if (!name) errors.name = 'Enter a category name.';
+    else if (name.length > MAX_NAME_LENGTH) {
+      errors.name = `The category name can have at most ${MAX_NAME_LENGTH} characters.`;
+    }
     if (!Number.isInteger(sortWeight)) {
       errors.sortWeight = 'Enter a whole number for the sort number.';
+    } else if (Math.abs(sortWeight) > MAX_DATABASE_INTEGER) {
+      errors.sortWeight =
+        'This sort number is too long. Enter a shorter one, such as 10.';
     }
     setCategoryErrors(errors);
     if (Object.keys(errors).length > 0) {
@@ -177,10 +190,7 @@ export function InventoryPage() {
       setCategoryDraft(null);
       setNotice(`${saved.name} was ${categoryDraft.id ? 'updated' : 'created'}.`);
     } catch (error) {
-      const message =
-        error instanceof InventoryApiError
-          ? error.messages.join(' ')
-          : 'The category could not be saved. Try again.';
+      const message = saveFailure(error, 'category').text;
       if (message.toLocaleLowerCase('en-US').includes('name')) {
         setCategoryErrors({ name: message });
       } else {
@@ -202,11 +212,7 @@ export function InventoryPage() {
       setNotice(`${categoryDraft.name} was deleted.`);
       await loadCategories();
     } catch (error) {
-      setDeleteError(
-        error instanceof InventoryApiError
-          ? error.messages.join(' ')
-          : 'The category could not be deleted. Try again.',
-      );
+      setDeleteError(deleteFailure(error, 'category').text);
     } finally {
       setSavingCategory(false);
     }
@@ -224,11 +230,7 @@ export function InventoryPage() {
       );
       setNotice(`${updated.name} is now ${updated.active ? 'active' : 'inactive'}.`);
     } catch (error) {
-      setPageError(
-        error instanceof InventoryApiError
-          ? error.message
-          : 'The category state could not be changed.',
-      );
+      setPageError(saveFailure(error, 'category').text);
     } finally {
       setUpdatingCategoryId('');
     }
@@ -245,9 +247,13 @@ export function InventoryPage() {
     try {
       await reorderStockCategories(weighted);
       setNotice('Category order saved.');
-    } catch {
+    } catch (error) {
       setCategories(previous);
-      setPageError('The category order could not be saved. Try again.');
+      setPageError(
+        saveFailure(error, 'new category order', {
+          refused: 'The category order could not be saved. Try again.',
+        }).text,
+      );
     }
   }
 
@@ -628,7 +634,12 @@ export function InventoryPage() {
               >
                 Cancel
               </Button>
-              <Button kind="primary" type="submit" busy={savingCategory}>
+              <Button
+                kind="primary"
+                type="submit"
+                busy={savingCategory}
+                busyText="Saving…"
+              >
                 Save category
               </Button>
             </>

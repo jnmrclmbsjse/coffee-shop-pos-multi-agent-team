@@ -157,6 +157,9 @@ describeWithDatabase('Repeating a save through the running API', () => {
     await prisma.saleLine.deleteMany({
       where: { sale: { tradingDayId: openDayId } },
     });
+    await prisma.sale.deleteMany({
+      where: { tradingDayId: openDayId, correctsSaleId: { not: null } },
+    });
     await prisma.sale.deleteMany({ where: { tradingDayId: openDayId } });
     await prisma.cashMovement.deleteMany({
       where: { tradingDayId: openDayId, amendsCashMovementId: { not: null } },
@@ -987,6 +990,50 @@ describeWithDatabase('Repeating a save through the running API', () => {
       expect(again.status).toBe(201);
       expect(await post('/orders', request)).toEqual(removed);
       expect(await quantities(request.clientGeneratedId)).toEqual({ Mocha: 1 });
+    });
+
+    it('refuses a late repeat after the order was removed', async () => {
+      const request = first();
+      await post('/orders', request);
+      const order = `/orders/${request.clientGeneratedId}`;
+      const line = { productVariantId: mochaId, requestId: newId() };
+      await post(`${order}/lines`, line);
+      const removal = await post(`${order}/remove`, {
+        clientGeneratedId: randomUUID(),
+        deviceId: request.deviceId,
+        voidReason: 'Customer left',
+      });
+      expect(removal.status).toBe(201);
+
+      const refused = {
+        status: 409,
+        body: expect.objectContaining({
+          message: 'This order was removed. Start a new order.',
+          reason: 'SAVED_ENTRY_REMOVED',
+        }),
+      };
+      expect(await post('/orders', request)).toEqual(refused);
+      expect(await post(`${order}/lines`, line)).toEqual(refused);
+      expect(
+        await post('/orders', { ...request, requestId: newId() }),
+      ).toEqual(refused);
+      expect(
+        await post(`${order}/lines`, { ...line, requestId: newId() }),
+      ).toEqual(refused);
+    });
+
+    it('answers a late repeat after the day was closed', async () => {
+      const request = first();
+      const started = await post('/orders', request);
+      const setStatus = (status: TradingDayStatus) =>
+        prisma.tradingDay.update({ where: { id: openDayId }, data: { status } });
+      await setStatus(TradingDayStatus.CLOSED);
+      try {
+        expect(await post('/orders', request)).toEqual(started);
+        expect((await post('/orders', first())).status).toBe(409);
+      } finally {
+        await setStatus(TradingDayStatus.OPEN);
+      }
     });
 
     it('answers an older till, which sends no request ID, as before', async () => {

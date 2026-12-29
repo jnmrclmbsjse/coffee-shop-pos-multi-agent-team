@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { DrawerSalary } from '../drawer-salary/DrawerSalary';
 import { shopDate } from '../reporting/format';
+import { deleteFailure } from '../saving/save-failure';
 import { listStaffMembers } from '../staff/api';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -23,6 +24,7 @@ import { Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Tabs, useTab } from '../ui/Tabs';
+import { DELETING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import { useAddressOpened } from '../ui/use-address-opened';
 import { AdjustmentsView } from './AdjustmentsView';
 import { deleteCompensationEntry, listCompensationEntries } from './api';
@@ -32,7 +34,8 @@ import {
   type CompensationFilter,
 } from './CompensationFilters';
 import { cutoffContaining, type CompensationDateRange } from './domain';
-import { EntryDialog, errorText, type LateResult } from './EntryDialog';
+import { EntryDialog, type LateResult } from './EntryDialog';
+import { PayReminders } from './PayReminders';
 import { PayslipView } from './PayslipView';
 import './compensation.css';
 
@@ -100,6 +103,7 @@ export function CompensationPage() {
     useState<StaffCompensationEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  useLeaveWarning(deleting, DELETING_WARNING, { isOtherTabSafe: true });
   const deleteTargetRef = useRef(deleteTarget);
   deleteTargetRef.current = deleteTarget;
   /** The answer to a save whose window Back had closed. Shows on every tab. */
@@ -134,7 +138,11 @@ export function CompensationPage() {
   function reportLate(result: LateResult) {
     setLate(result);
     if (result.tone !== 'success') return;
-    // Either tab can have read its list before the save was done.
+    readAgain();
+  }
+
+  /** Either tab can have read its list before the save was done. */
+  function readAgain() {
     setLateSaves((count) => count + 1);
     payChanged();
   }
@@ -249,17 +257,14 @@ export function CompensationPage() {
       setDeleteTarget(null);
       payChanged();
     } catch (error) {
-      const failure = errorText(
-        error,
-        'The daily record could not be deleted. Try again.',
-      );
+      const failure = deleteFailure(error, 'daily record');
       if (closed()) {
         reportLate({
           tone: 'danger',
-          title: 'Daily record not deleted',
-          message: `${name}: ${failure}`,
+          title: failure.title,
+          message: `${name}: ${failure.text}`,
         });
-      } else setDeleteError(failure);
+      } else setDeleteError(failure.text);
     } finally {
       setDeleting(false);
     }
@@ -321,6 +326,8 @@ export function CompensationPage() {
         onEntriesChange={setDrawerEntries}
         pageHeadingRef={pageHeadingRef}
       />
+      {/* The late answer of a closed window says more. */}
+      {late?.tone !== 'danger' && <PayReminders shown={range} />}
       {late && (
         <Notice tone={late.tone} title={late.title}>
           <p>{late.message}</p>
@@ -463,6 +470,7 @@ export function CompensationPage() {
           version={drawerVersion + lateSaves}
           onChanged={payChanged}
           onLate={reportLate}
+          onCheckList={readAgain}
         />
       )}
       {section === 'payslips' && (
@@ -491,6 +499,7 @@ export function CompensationPage() {
           onClose={() => setEditing(null)}
           onSaved={reportSaved}
           onLate={reportLate}
+          onCheckList={readAgain}
         />
       )}
       {deleteTarget && (

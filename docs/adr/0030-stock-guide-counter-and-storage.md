@@ -114,11 +114,67 @@ gap      = actual - expected, empty when either one is unknown
   a day has one closing.
 - The close screen always works the figures out from the records as they are now.
 - An entry added after its day was over happened before that day's closing count.
-  A day is over for deliveries and wastage once it was first closed, and for
-  sales once the next day began. So the entry changes its own day, and the next
-  day does not count it again.
+  A day is over for deliveries and wastage once it was first closed. For sales
+  it is over at the later of its first closing and 04:00 shop time on the next
+  date, or when the next day began, if that was earlier. So the entry changes its
+  own day, and the next day does not count it again.
+  - **Amended 2026-12-28.** Before, only the next day ended a day for sales. A
+    drink added to a reopened day the next morning, before the shop opened, then
+    left a false gap in that day's cups. Until 04:00 a day that is opened again
+    can still really sell a drink after its closing count.
+  - **Amended 2026-12-29.** A drink that is really sold after 04:00 on a reopened
+    day still counts as before the closing count that stands. A new closing count
+    ends the false gap (see "Counting again"). Without one, the cups and lids of
+    that day show one too many, and the next count of both places starts right.
 - A first count that is added after the next day began gets the start of that day
   as its cut-off. It still comes before every count and sale of the next day.
+
+### Counting again on a day that was opened again
+
+Added 2026-12-29.
+
+- A correction says what was there at the first count. After a reopening, staff may
+  need to say what is there now. The closing count page then offers both. "Count
+  again" is for a sale, a delivery or wastage that somebody entered since. That is
+  always right, also for a forgotten drink: its cup was gone at both counts.
+  "Correct this count" is only for a number that was wrong. When both are true, staff
+  count again.
+- A new count is a closing count of its own: every item, its own time, its own save
+  id, and no `correctsStockCountId`. The request names the reopening
+  (`reopeningId`), which the closing sheet gives in `countAgain`. The earlier counts
+  stay as they are.
+- Everything that compares goes by the newest closing count and its time: expected
+  amounts, gaps, the cup and lid figures, the guide for ingredients, and the next
+  day's start. A correction of the new count keeps the time of the new count. A
+  count that a new count replaced can no longer be corrected.
+- There is one new count for each reopening. After that only a correction is left,
+  until the day is closed and opened again.
+- A new count belongs to the newest reopening before it. When the day was opened
+  again twice and counted only after the second time, the first answers are those
+  from after the second time. A number that staff saw after the first one stays in the
+  owner's report as seen without a count.
+- **Closed and opened again during a new count:** the server refuses it with 409
+  `DAY_OPENED_AGAIN`. The page keeps the numbers and asks if they are still right,
+  before they go on as the new count of now.
+- **A later day was already opened:** there is no new count, because what is there
+  now is not the stock of the old day. The server refuses it with 409
+  `LATER_DAY_OPENED`, also when an older page sends a second closing count without a
+  reopening. Only the correction is left, and the page says why. A missed day that
+  was never opened again takes a second closing count, as before.
+- **Two devices count again:** the first one is saved. The second gets 409
+  `NEWER_COUNT_SAVED` and nothing is saved. Its page keeps the numbers beside the
+  saved count, and staff decide (ADR 0021).
+- Closing never asks for a new count. Without one, the first count stands, as
+  before.
+- **Known limit:** the rule for late entries (above) also holds after the new count.
+  A delivery or wastage after it, or a sale after 04:00, counts as before the new
+  count. Count last, then close: the closing count page and the Close Day page say so.
+  To count once more, the day is closed and opened again.
+  - "Count again" is not offered a second time after the same reopening. The first
+    answers are kept once for each reopening (`shown_count_again_amounts`), and a
+    reopening between two counts is what makes the second one a new count. One more
+    without a reopening needs a new place for its first answers and a new rule to
+    tell it from a correction.
 
 ## Consequences
 

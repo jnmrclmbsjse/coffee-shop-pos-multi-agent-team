@@ -22,6 +22,12 @@ import type {
 import { TradingDayService } from './trading-day.service';
 
 describe('TradingDayService', () => {
+  beforeEach(() => {
+    // 9:00 in Manila on the date in openingInput.
+    jest.useFakeTimers({ now: new Date('2026-07-23T01:00:00.000Z') });
+  });
+  afterEach(() => jest.useRealTimers());
+
   const day = {
     id: '10000000-0000-4000-8000-000000000001',
     locationId: null,
@@ -114,6 +120,7 @@ describe('TradingDayService', () => {
           dayClosingId: closeInput.clientGeneratedId,
           inventoryItemId: packagingRows[0]!.inventoryItemId,
           itemNameSnapshot: packagingRows[0]!.itemName,
+          inventoryItem: { size: '12oz' },
           expectedQty: 18,
           actualQty: 17,
           varianceQty: -1,
@@ -162,6 +169,9 @@ describe('TradingDayService', () => {
         findUnique: jest.fn(),
         create: jest.fn(),
       },
+      dayReopening: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       $transaction: jest.fn(),
       $queryRaw: jest.fn().mockResolvedValue([]),
     };
@@ -185,7 +195,7 @@ describe('TradingDayService', () => {
       { method: 'CASH', amountCents: 10000 },
       { method: 'ONLINE', amountCents: 2000 },
     ]);
-    prisma.sale.findMany.mockResolvedValue([
+    const sales = [
       {
         cashTipCents: 500,
         changeOwedCents: 100,
@@ -198,7 +208,11 @@ describe('TradingDayService', () => {
         changeSettledAt: new Date(),
         corrections: [],
       },
-    ]);
+    ];
+    prisma.sale.findMany.mockImplementation(
+      async ({ where }: { where: { status?: string } }) =>
+        where.status === 'PARKED' ? [] : sales,
+    );
     prisma.cashMovement.findMany.mockResolvedValue([
       { kind: CashMovementKind.CASH_IN, amountCents: 1000 },
       { kind: CashMovementKind.CASH_OUT, amountCents: 200 },
@@ -229,6 +243,7 @@ describe('TradingDayService', () => {
         lines: [
           expect.objectContaining({
             itemNameSnapshot: '12 oz cup',
+            size: '12oz',
             expectedQty: null,
             actualQty: null,
             varianceQty: -1,
@@ -239,6 +254,7 @@ describe('TradingDayService', () => {
     expect(prisma.dayClosing.findFirst).toHaveBeenCalledWith({
       where: {
         tradingDay: { status: TradingDayStatus.CLOSED },
+        reopening: { is: null },
       },
       orderBy: [
         { tradingDay: { businessDate: 'desc' } },
@@ -303,12 +319,14 @@ describe('TradingDayService', () => {
     prisma.tradingDay.findFirst.mockResolvedValue(day);
 
     await expect(service.getCurrentOpenDay()).resolves.toEqual({
+      id: day.id,
       isOpen: true,
       businessDate: '2026-07-23',
       dayType: 'PEAK',
       openingFloatCents: 50000,
       openedByDisplayName: 'Current Opener Name',
       openedAt: '2026-07-22T23:00:00.000Z',
+      reopening: null,
     });
     expect(prisma.tradingDay.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -328,6 +346,7 @@ describe('TradingDayService', () => {
       openingFloatCents: null,
       openedByDisplayName: null,
       openedAt: null,
+      reopening: null,
     });
   });
 
@@ -458,13 +477,13 @@ describe('TradingDayService', () => {
     const { prisma, service } = createHarness();
     prisma.tradingDay.findFirst
       .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ id: day.id });
+      .mockResolvedValueOnce({ status: TradingDayStatus.CLOSED });
     prisma.staffMember.findFirst.mockResolvedValue({
       id: openingInput.openedByStaffMemberId,
     });
 
     await expect(service.open(openingInput)).rejects.toThrow(
-      'A business day already exists for this business date',
+      /^\d+ \w{3} \d{4} was already closed\. Ask an admin to reopen it: Reports, Details of that day, Closing record, Reopen this day\.$/,
     );
     expect(prisma.tradingDay.create).not.toHaveBeenCalled();
   });
@@ -513,11 +532,14 @@ describe('TradingDayService', () => {
   it('composes the closing summary from shared cash and Inventory data', async () => {
     const { prisma, packaging, service } = createHarness();
     prisma.tradingDay.findFirst.mockResolvedValue(day);
-    prisma.stockCount.findFirst.mockResolvedValue({ id: 'count-id' });
+    prisma.stockCount.findFirst.mockResolvedValue({
+      cutOffAt: new Date('2026-07-23T12:00:00.000Z'),
+    });
     arrangeCash(prisma);
 
     await expect(service.getClosingSummary()).resolves.toEqual({
       isOpen: true,
+      reopeningId: null,
       businessDate: '2026-07-23',
       openingFloatCents: 50000,
       cashSalesCents: 10000,
@@ -531,6 +553,9 @@ describe('TradingDayService', () => {
       expectedCashCents: 61100,
       packaging: packagingRows,
       hasClosingStockCount: true,
+      closingCountCutOffAt: '2026-07-23T12:00:00.000Z',
+      countAgain: null,
+      isCountedAgain: false,
     });
     expect(packaging.getForTradingDay).toHaveBeenCalledWith(day);
   });
@@ -541,6 +566,7 @@ describe('TradingDayService', () => {
 
     await expect(service.getClosingSummary()).resolves.toEqual({
       isOpen: false,
+      reopeningId: null,
       businessDate: null,
       openingFloatCents: null,
       cashSalesCents: null,
@@ -554,6 +580,8 @@ describe('TradingDayService', () => {
       expectedCashCents: null,
       packaging: [],
       hasClosingStockCount: false,
+      closingCountCutOffAt: null,
+      countAgain: null,
     });
     expect(packaging.getForTradingDay).not.toHaveBeenCalled();
   });
@@ -568,6 +596,7 @@ describe('TradingDayService', () => {
         isOpen: true,
         packaging: packagingRows,
         hasClosingStockCount: false,
+        closingCountCutOffAt: null,
       }),
     );
   });
@@ -658,7 +687,7 @@ describe('TradingDayService', () => {
     };
     prisma.tradingDay.findFirst
       .mockResolvedValueOnce(day)
-      .mockResolvedValueOnce({ id: day.id });
+      .mockResolvedValueOnce(day);
     prisma.staffMember.findFirst.mockResolvedValue(closer);
     prisma.cashMovement.create.mockImplementation(
       async ({ data }: { data: Record<string, unknown> }) => ({
@@ -708,7 +737,7 @@ describe('TradingDayService', () => {
     const { prisma, service } = createHarness();
     prisma.tradingDay.findFirst
       .mockResolvedValueOnce(day)
-      .mockResolvedValueOnce({ id: day.id });
+      .mockResolvedValueOnce(day);
     prisma.cashMovement.create.mockImplementation(
       async ({ data }: { data: Record<string, unknown> }) => ({
         ...data,
@@ -737,7 +766,7 @@ describe('TradingDayService', () => {
     const { prisma, service } = createHarness();
     prisma.tradingDay.findFirst
       .mockResolvedValueOnce(day)
-      .mockResolvedValueOnce({ id: day.id });
+      .mockResolvedValueOnce(day);
     prisma.staffMember.findFirst.mockResolvedValue(null);
 
     await expect(
@@ -812,6 +841,8 @@ describe('TradingDayService', () => {
         tradingDayId: day.id,
         tradingDay: { status: TradingDayStatus.OPEN },
         amendedBy: null,
+        kind: CashMovementKind.EXPENSE,
+        amountCents: 250,
       });
     prisma.staffMember.findFirst.mockResolvedValue(closer);
     prisma.cashMovement.create.mockImplementation(
@@ -1107,6 +1138,7 @@ describe('TradingDayService', () => {
             dayClosingId: closeInput.clientGeneratedId,
             inventoryItemId: packagingRows[0]!.inventoryItemId,
             itemNameSnapshot: '12 oz cup',
+            inventoryItem: { size: null },
             expectedQty: null,
             actualQty: null,
             varianceQty: null,

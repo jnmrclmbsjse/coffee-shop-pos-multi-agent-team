@@ -4,6 +4,7 @@ import {
   SaleKind,
   StockCountPhase,
 } from '@prisma/client';
+import { lateClosingEnds } from '../trading-day/shop-date';
 
 /**
  * What changed the stock between two counts (ADR 0030). The same rules of time
@@ -75,9 +76,11 @@ interface CorrectableStockCount {
   correctsStockCountId: string | null;
 }
 
-export function latestStockCountCorrection<
-  T extends CorrectableStockCount,
->(counts: T[], phase: StockCountPhase): T | null {
+/** The newest version of each count of a phase, the newest count first. */
+function correctedStockCounts<T extends CorrectableStockCount>(
+  counts: T[],
+  phase: StockCountPhase,
+): T[] {
   const phaseCounts = counts.filter((count) => count.phase === phase);
   const correctedIds = new Set(
     phaseCounts.flatMap((count) =>
@@ -95,8 +98,20 @@ export function latestStockCountCorrection<
       right.recordedAt.getTime() - left.recordedAt.getTime() ||
       right.id.localeCompare(left.id),
   );
-  return chainLeaves[0] || null;
+  return chainLeaves;
 }
+
+export function latestStockCountCorrection<
+  T extends CorrectableStockCount,
+>(counts: T[], phase: StockCountPhase): T | null {
+  return correctedStockCounts(counts, phase)[0] || null;
+}
+
+/** The counts of a phase that a new count, not a correction, replaced. */
+export const replacedStockCounts = <T extends CorrectableStockCount>(
+  counts: T[],
+  phase: StockCountPhase,
+): T[] => correctedStockCounts(counts, phase).slice(1);
 
 /**
  * The newest row of each entry. A correction is recorded later than the entry
@@ -139,10 +154,31 @@ function happenedAt(
 }
 
 /**
+ * A day that is opened again the same evening can still sell a drink after its
+ * closing count. The next morning a sale for it is one that was forgotten.
+ */
+function salesEndAt(
+  { businessDate }: { businessDate: Date },
+  day: DayEnd | undefined,
+): Date | null {
+  const firstClosedAt = day?.firstClosedAt ?? null;
+  const eveningEndsAt = lateClosingEnds(businessDate);
+  return earliest(
+    day?.nextDayOpenedAt ?? null,
+    firstClosedAt && firstClosedAt > eveningEndsAt
+      ? firstClosedAt
+      : firstClosedAt && eveningEndsAt,
+  );
+}
+
+/**
  * Completed sales, without the ones cancelled by the end of this business
  * day. A later cancellation must not change an earlier day.
  */
-export function soldBy(businessDate: Date): Prisma.SaleWhereInput {
+export function soldBy(
+  businessDate: Date,
+  knownAt?: Date,
+): Prisma.SaleWhereInput {
   return {
     status: OrderStatus.COMPLETED,
     kind: SaleKind.PURCHASE,
@@ -150,6 +186,7 @@ export function soldBy(businessDate: Date): Prisma.SaleWhereInput {
       none: {
         kind: SaleKind.VOID,
         tradingDay: { businessDate: { lte: businessDate } },
+        ...(knownAt && { recordedAt: { lte: knownAt } }),
       },
     },
   };
@@ -225,7 +262,8 @@ export interface StockChanges {
 /**
  * Reads everything up to the end of the day once, from the oldest of `starts`.
  * The answer gives the deliveries, wastage and sold drinks after one start, up to
- * `endsAt`, or up to the end of the day without it.
+ * `endsAt`, or up to the end of the day without it. With `knownAt`, everything is
+ * as it was recorded at that moment.
  */
 export async function readStockChanges(
   client: Client,
@@ -233,10 +271,12 @@ export async function readStockChanges(
     tradingDay: { locationId, businessDate: lastDate },
     starts,
     saleLines: whereSaleLine = {},
+    knownAt,
   }: {
     tradingDay: { locationId: string | null; businessDate: Date };
     starts: ChangesStart[];
     saleLines?: Prisma.SaleLineWhereInput;
+    knownAt?: Date;
   },
 ): Promise<(start: ChangesStart, endsAt: Date | null) => StockChanges> {
   if (starts.length === 0) throw new Error('Stock changes need a start');
@@ -246,14 +286,21 @@ export async function readStockChanges(
   };
   const [movements, saleLines, ends] = await Promise.all([
     client.stockMovement.findMany({
-      where: { locationId, businessDate },
+      where: {
+        locationId,
+        businessDate,
+        ...(knownAt && { recordedAt: { lte: knownAt } }),
+      },
       select: movementSelect,
     }),
     client.saleLine.findMany({
       where: {
         sale: {
-          ...soldBy(lastDate),
-          completedAt: { gt: earliest(...starts.map((start) => start.cutOffAt))! },
+          ...soldBy(lastDate, knownAt),
+          completedAt: {
+            gt: earliest(...starts.map((start) => start.cutOffAt))!,
+            lte: knownAt,
+          },
           tradingDay: { locationId, businessDate },
         },
         ...whereSaleLine,
@@ -272,9 +319,7 @@ export async function readStockChanges(
   });
   const soldAt = saleLines.map((line) => {
     const day = ends.get(line.sale.tradingDay.businessDate.getTime());
-    // A day that is opened again the same evening can still sell a drink
-    // after its closing count, so only the next day ends it for sales.
-    const dayOverAt = day?.nextDayOpenedAt ?? null;
+    const dayOverAt = salesEndAt(line.sale.tradingDay, day);
     return { line, time: happenedAt(line.sale.completedAt!, dayOverAt, day) };
   });
 

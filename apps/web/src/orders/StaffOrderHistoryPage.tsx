@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -13,9 +12,10 @@ import {
   type BusinessDayListItem,
   type OrderHistoryPaymentMethod,
   type OrderHistoryStatus,
-  type StaffOrderLedger,
-  type StaffOrderLedgerOrder,
+  type StaffOrderLedgerOrderWithVoid,
   type StaffOrderLedgerQuery,
+  type StaffOrderLedgerWithVoids,
+  type VoidedOrder,
 } from '@coffee-shop/shared';
 import {
   formatLinePreferences,
@@ -23,24 +23,20 @@ import {
   formatServiceType,
 } from '../reporting/orderHistoryFormat';
 import { MoneyValue } from '../reporting/MoneyValue';
-import { getDeviceId } from '../auth/device';
 import { OrderStatusBadge } from '../pages/OrderStatusBadge';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
-import { formatDate, formatDateTime, formatMoney } from '../ui/format';
+import { formatDate, formatDay, formatDateTime, formatMoney } from '../ui/format';
 import { useAddress } from '../ui/useAddress';
 import {
   getStaffOrderLedger,
+  gotNoAnswer,
   listBusinessDays,
-  OrderCaptureApiError,
   settleOrderChange,
-  voidOrder,
 } from './api';
-import {
-  CHANGE_RETURNED_LABEL,
-  VoidOrderDialog,
-} from './OrderSettlementDialogs';
+import { VoidOrderDialog } from './VoidOrderDialog';
+import { CashBack, VoidRecord, voidedChangeLabel } from './VoidRecord';
 import '../staff/pos-page.css';
 import './staff-order-history.css';
 
@@ -107,7 +103,7 @@ function LinePreferences({
   preferences,
   note,
 }: {
-  preferences: StaffOrderLedgerOrder['lines'][number]['preferences'];
+  preferences: StaffOrderLedgerOrderWithVoid['lines'][number]['preferences'];
   note: string | null;
 }) {
   const label = formatLinePreferences(preferences, note);
@@ -145,16 +141,17 @@ function StaffPaymentFact({
   );
 }
 
-function changeLabel(order: StaffOrderLedgerOrder): string {
-  if (order.status === 'Void') return CHANGE_RETURNED_LABEL;
+function changeLabel(order: StaffOrderLedgerOrderWithVoid): string {
+  if (order.status === 'Void') return voidedChangeLabel(order.cashBack);
   return order.changeSettled ? 'Change given' : 'Change still owed';
 }
 
-function PaymentBreakdown({ order }: { order: StaffOrderLedgerOrder }) {
+function PaymentBreakdown({ order }: { order: StaffOrderLedgerOrderWithVoid }) {
   const noteId = `staff-order-payment-note-${order.id}`;
   const contextId = `staff-order-payment-context-${order.id}`;
+  const isPaidVoid = order.status === 'Void' && !order.removedUnpaid;
   const describedBy =
-    order.status === 'Void' ? `${contextId} ${noteId}` : noteId;
+    isPaidVoid ? `${contextId} ${noteId}` : noteId;
 
   return (
     <div
@@ -193,7 +190,7 @@ function PaymentBreakdown({ order }: { order: StaffOrderLedgerOrder }) {
         className="staff-order-payment-facts"
         aria-describedby={describedBy}
       >
-        {order.status === 'Void' && (
+        {isPaidVoid && (
           <p className="staff-order-payment-context" id={contextId}>
             Original payment record
           </p>
@@ -222,18 +219,40 @@ function PaymentBreakdown({ order }: { order: StaffOrderLedgerOrder }) {
   );
 }
 
+/** What the customer gets back, in view right after the void. */
+function HandBack({ order }: { order: StaffOrderLedgerOrderWithVoid }) {
+  if (!order.cashBack) return null;
+  const onlineCents = order.onlinePortionCents ?? 0;
+  return (
+    <div className="pos-note is-warning staff-order-hand-back">
+      <CashBack order={order} />
+      {onlineCents > 0 && (
+        <p>
+          Return the online payment of {formatMoney(onlineCents)} separately.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function StaffOrderCard({
   order,
+  isJustVoided = false,
   isSettling = false,
   onSettleChange,
   onVoid,
 }: {
-  order: StaffOrderLedgerOrder;
+  order: StaffOrderLedgerOrderWithVoid;
+  /** This page sent the void, so the amount goes to the top of the card. */
+  isJustVoided?: boolean;
   isSettling?: boolean;
-  onSettleChange?: (order: StaffOrderLedgerOrder) => void;
-  onVoid?: (order: StaffOrderLedgerOrder) => void;
+  onSettleChange?: (order: StaffOrderLedgerOrderWithVoid) => void;
+  onVoid?: (order: StaffOrderLedgerOrderWithVoid) => void;
 }) {
   const customerName = order.customerName ?? 'Walk-in';
+  // A void settles the change too, before anybody hands it over.
+  const wasHandedOver =
+    order.status !== 'Void' || order.cashBack?.owedChangeCents === 0;
   const showsCompletionFacts = order.status !== 'Parked';
 
   return (
@@ -246,7 +265,10 @@ export function StaffOrderCard({
               {' · '}
               {customerName}
             </h3>
-            <OrderStatusBadge status={order.status} />
+            <OrderStatusBadge
+              status={order.status}
+              removedUnpaid={order.removedUnpaid}
+            />
           </div>
           <dl className="staff-order-meta">
             <div>
@@ -284,6 +306,8 @@ export function StaffOrderCard({
           </dl>
         </header>
 
+        {isJustVoided && <HandBack order={order} />}
+
         <PaymentBreakdown order={order} />
 
         <ul className="staff-order-lines" aria-label="Order lines">
@@ -317,7 +341,7 @@ export function StaffOrderCard({
               <span>
                 {changeLabel(order)}
               </span>
-              {order.changeSettledAt && (
+              {order.changeSettledAt && wasHandedOver && (
                 <small>Handed over {formatDateTime(order.changeSettledAt)}</small>
               )}
             </div>
@@ -332,10 +356,19 @@ export function StaffOrderCard({
           </div>
         )}
 
-        {order.status === 'Void' && order.voidReason && (
-          <p className="staff-order-void-reason">
-            <strong>Void reason:</strong> {order.voidReason}
-          </p>
+        {order.status === 'Void' && (order.voidedAt || order.voidReason) && (
+          <div className="staff-order-void-reason">
+            <VoidRecord order={order} />
+            {!isJustVoided && <CashBack order={order} />}
+            {order.voidReason && (
+              <p>
+                <strong>
+                  {order.removedUnpaid ? 'Reason:' : 'Void reason:'}
+                </strong>{' '}
+                {order.voidReason}
+              </p>
+            )}
+          </div>
         )}
 
         {order.status === 'Completed' && onVoid && (
@@ -381,7 +414,7 @@ export function StaffOrderHistoryPage() {
   // shows this text, or a fast typist would lose letters.
   const [typedSearch, setTypedSearch] = useState<string | null>(null);
   const [days, setDays] = useState<BusinessDayList | null>(null);
-  const [ledger, setLedger] = useState<StaffOrderLedger | null>(null);
+  const [ledger, setLedger] = useState<StaffOrderLedgerWithVoids | null>(null);
   const [loadedLedgerKey, setLoadedLedgerKey] = useState('');
   const [daysLoading, setDaysLoading] = useState(true);
   const [ledgerLoading, setLedgerLoading] = useState(false);
@@ -392,14 +425,15 @@ export function StaffOrderHistoryPage() {
   const [settlingOrderId, setSettlingOrderId] = useState<string | null>(null);
   const [settlementMessage, setSettlementMessage] = useState<string | null>(null);
   const [settlementError, setSettlementError] = useState<string | null>(null);
-  const [voidTarget, setVoidTarget] = useState<StaffOrderLedgerOrder | null>(
+  /** Voids without an answer. The person can look at another day then. */
+  const [voidsInDoubt, setVoidsInDoubt] = useState<
+    { dayId: string; orderId: string; order: string; text: string }[]
+  >([]);
+  const [voidTarget, setVoidTarget] = useState<StaffOrderLedgerOrderWithVoid | null>(
     null,
   );
-  const [isVoiding, setIsVoiding] = useState(false);
-  const [voidError, setVoidError] = useState<string | null>(null);
-  // One correcting ID per original order, kept across retries so a void whose
-  // response was lost replays instead of failing as "already voided".
-  const voidIdsRef = useRef(new Map<string, string>());
+  /** Orders that this page sent a void for, also when it got no answer. */
+  const [voidedHere, setVoidedHere] = useState<string[]>([]);
   // A void removes the button that opened the window.
   const voidHeadingRef = useRef<HTMLElement | null>(null);
   const paramsKey = searchParams.toString();
@@ -504,7 +538,7 @@ export function StaffOrderHistoryPage() {
     updateParams({ status: undefined, payment: undefined, search: undefined });
   }
 
-  async function confirmChangeHandover(order: StaffOrderLedgerOrder) {
+  async function confirmChangeHandover(order: StaffOrderLedgerOrderWithVoid) {
     if (settlingOrderId !== null) return;
     setSettlingOrderId(order.id);
     setSettlementMessage(null);
@@ -532,66 +566,77 @@ export function StaffOrderHistoryPage() {
       );
     } catch (error) {
       setSettlementError(
-        error instanceof OrderCaptureApiError
-          ? error.message
-          : 'Change handover could not be recorded. Try again.',
+        gotNoAnswer(error) || !(error instanceof Error)
+          ? 'We could not confirm that the change was recorded. Tap Confirm change handed over again: it will not be recorded twice.'
+          : error.message,
       );
     } finally {
       setSettlingOrderId(null);
     }
   }
 
-  async function confirmVoid(reason: string) {
-    if (voidTarget === null || isVoiding) return;
-    const original = voidTarget;
-    const voidClientGeneratedId =
-      voidIdsRef.current.get(original.id) ?? globalThis.crypto.randomUUID();
-    voidIdsRef.current.set(original.id, voidClientGeneratedId);
-    setIsVoiding(true);
-    setVoidError(null);
-    try {
-      const correction = await voidOrder(original.clientGeneratedId, {
-        clientGeneratedId: voidClientGeneratedId,
-        deviceId: getDeviceId(),
-        voidReason: reason,
-      });
-      setLedger((current) =>
-        current
-          ? {
-              ...current,
-              orders: current.orders.map((candidate) =>
-                candidate.id === original.id
-                  ? {
-                      ...candidate,
-                      status: 'Void',
-                      voidReason: correction.voidReason ?? reason,
-                      changeSettled: true,
-                    }
-                  : candidate,
-              ),
-            }
-          : current,
-      );
-      setVoidTarget(null);
-      setSettlementError(null);
-      setSettlementMessage(
-        `Order #${original.dayOrderNumber} marked void. Enter a new order for any correction.`,
-      );
-    } catch (error) {
-      setVoidError(
-        error instanceof OrderCaptureApiError
-          ? error.message
-          : 'The order could not be voided. Try again.',
-      );
-    } finally {
-      setIsVoiding(false);
-    }
+  function endDoubt(orderId: string) {
+    setVoidsInDoubt((current) =>
+      current.filter((inDoubt) => inDoubt.orderId !== orderId),
+    );
   }
 
-  const closeVoidDialog = useCallback(() => {
-    setVoidError(null);
+  function showVoided(correction: VoidedOrder, message: string) {
+    if (voidTarget === null) return;
+    const original = voidTarget;
+    setVoidedHere((current) => [...current, original.id]);
+    setLedger((current) =>
+      current
+        ? {
+            ...current,
+            orders: current.orders.map((candidate) =>
+              candidate.id === original.id
+                ? {
+                    ...candidate,
+                    status: 'Void',
+                    voidReason: correction.voidReason,
+                    voidedAt: correction.recordedAt,
+                    voidedByName: correction.cashierNameSnapshot,
+                    cashBack: correction.cashBack,
+                    tipReturnedCents:
+                      correction.cashBack?.cashTipCents ?? null,
+                    changeSettled: true,
+                  }
+                : candidate,
+            ),
+          }
+        : current,
+    );
     setVoidTarget(null);
-  }, []);
+    setSettlementError(null);
+    endDoubt(original.id);
+    setSettlementMessage(message);
+  }
+
+  function closeVoidDialog(notice?: string) {
+    setVoidTarget(null);
+    if (voidTarget === null || !selectedDay) return;
+    if (!notice) {
+      if (!voidsInDoubt.some(({ orderId }) => orderId === voidTarget.id)) return;
+      // The void was refused now. Another till can be the reason, so read again.
+      endDoubt(voidTarget.id);
+      setLedgerAttempt((current) => current + 1);
+      return;
+    }
+    setVoidedHere((current) => [...current, voidTarget.id]);
+    setSettlementMessage(null);
+    setSettlementError(null);
+    setVoidsInDoubt((current) => [
+      ...current.filter(({ orderId }) => orderId !== voidTarget.id),
+      {
+        dayId: selectedDay.id,
+        orderId: voidTarget.id,
+        order: `Order #${voidTarget.dayOrderNumber} of ${formatDay(selectedDay.businessDate)}`,
+        text: notice,
+      },
+    ]);
+    setLedgerAttempt((current) => current + 1);
+  }
 
   // Staff may void only orders from the business day that is open now; the
   // API enforces the same rule, so an earlier day's ledger offers no void.
@@ -618,6 +663,20 @@ export function StaffOrderHistoryPage() {
             {settlementError}
           </p>
         )}
+        {voidsInDoubt.map(({ dayId, orderId, order, text }) => (
+          <div className="pos-note is-danger pos-stack" role="alert" key={orderId}>
+            <p>
+              {dayId === selectedDayId
+                ? `${text} Then tap Dismiss.`
+                : `${order} may already be void. Choose that business day to check it.`}
+            </p>
+            <div>
+              <Button aria-label={`Dismiss: ${order}`} onClick={() => endDoubt(orderId)}>
+                Dismiss
+              </Button>
+            </div>
+          </div>
+        ))}
       </div>
 
       <section className="staff-order-filters" aria-labelledby="staff-order-filters-title">
@@ -752,6 +811,7 @@ export function StaffOrderHistoryPage() {
                 <StaffOrderCard
                   key={order.id}
                   order={order}
+                  isJustVoided={voidedHere.includes(order.id)}
                   isSettling={settlingOrderId === order.id}
                   onSettleChange={(selectedOrder) => {
                     void confirmChangeHandover(selectedOrder);
@@ -759,7 +819,6 @@ export function StaffOrderHistoryPage() {
                   onVoid={
                     canVoid
                       ? (selectedOrder) => {
-                          setVoidError(null);
                           voidHeadingRef.current = document.getElementById(
                             `staff-order-${selectedOrder.id}`,
                           );
@@ -788,15 +847,15 @@ export function StaffOrderHistoryPage() {
         </section>
       )}
 
-      {voidTarget && (
+      {voidTarget && selectedDay && (
         <VoidOrderDialog
           order={voidTarget}
-          isSaving={isVoiding}
-          serverError={voidError}
+          orderDate={selectedDay.businessDate}
           fallbackFocusRef={voidHeadingRef}
           note="Only orders from the business day that is open now can be voided here."
+          whereToCheck="Check its card below."
           onClose={closeVoidDialog}
-          onConfirm={confirmVoid}
+          onVoided={showVoided}
         />
       )}
     </main>

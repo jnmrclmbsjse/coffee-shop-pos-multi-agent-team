@@ -29,13 +29,11 @@ import {
  * Two assertion habits run through the whole file, both aimed at the ways this
  * feature can pass by accident:
  *
- *  - **Absence is asserted, not just presence.** A gate that opens the dialog
- *     on every close, and a dialog that lists every reconciled item, would
- *     satisfy every presence-only assertion while breaking the two criteria
- *     that actually matter (only discrepancies are listed; no discrepancy means
- *     no dialog). So the balanced control item's name is asserted *missing*
- *     from the dialog, and the fully balanced day asserts the dialog never
- *     appears at all.
+ *  - **Absence is asserted, not just presence.** The dialog opens on every
+ *     close, but it lists only what does not balance. A dialog that lists every
+ *     reconciled item would satisfy every presence-only assertion. So the
+ *     balanced control item's name is asserted *missing* from the dialog, and
+ *     the fully balanced day asserts that nothing is listed at all.
  *  - **"Did not close" is read from the database, not from the screen.** "Go
  *     back leaves the day open" and "retrying must not duplicate the close"
  *     are claims about stored rows. A screen that merely fails to show a
@@ -61,14 +59,6 @@ const EXPECTED_CASH = '₱1,000.00';
 const CASH_BALANCED = '1000';
 const CASH_OVER = '1005';
 const CASH_SHORT = '995';
-
-/**
- * The message the stubbed failure returns. The screen surfaces the API's own
- * message when it has one (`apiMessages`), so asserting a distinctive string
- * proves the existing close error is what the staff member sees — a generic
- * fallback assertion would also pass if the message were dropped.
- */
-const CLOSE_FAILURE_MESSAGE = 'The close could not be recorded right now.';
 
 const ITEM_KEYS = ['Cup', 'Lid', 'Steady', 'SpareA', 'SpareB', 'SpareC'];
 
@@ -231,10 +221,10 @@ function expectStillOpen(offset: number): void {
 }
 
 // ---------------------------------------------------------------------------
-// No discrepancy — the dialog must not appear at all
+// No discrepancy: the dialog asks, but lists nothing
 // ---------------------------------------------------------------------------
 
-test('a fully balanced day closes directly, with no confirmation dialog', async ({
+test('a fully balanced day is asked about too, with no discrepancy listed', async ({
   page,
 }) => {
   await arrange(page, 1);
@@ -248,10 +238,14 @@ test('a fully balanced day closes directly, with no confirmation dialog', async 
 
   await closeDayButton(page).click();
 
-  // The gate is synchronous — it runs before the close request is issued — so a
-  // dialog that was going to appear is already in the DOM here, and nothing but
-  // one of its own buttons can dismiss it.
-  await expect(dialog(page)).toHaveCount(0);
+  await expect(dialog(page)).toContainText(
+    'After you close, staff cannot change this day. Only an admin can reopen it.',
+  );
+  expect(await dialogEntryNames(page)).toEqual([]);
+  expectStillOpen(1);
+  await dialog(page)
+    .getByRole('button', { name: 'Close day', exact: true })
+    .click();
   await expect(page.locator('.staff-close-success')).toHaveText(
     'Business day closed.',
   );
@@ -287,7 +281,7 @@ test('cash over opens the dialog, lists only the cash discrepancy, and does not 
   // panel on open rather than left behind on the Close day button.
   await expect(panel).toHaveAttribute('aria-modal', 'true');
   await expect(panel).toHaveAccessibleName(
-    'Close the day with these discrepancies?',
+    /^Close \w+day, \d{1,2} \w+ \d{4} with these discrepancies\?$/,
   );
   await expect(panel.getByRole('heading', { level: 2 })).toBeFocused();
 
@@ -707,7 +701,7 @@ test('a failed close leaves the day open with the error and the entered values, 
       await route.fulfill({
         status: 500,
         contentType: 'application/json',
-        body: JSON.stringify({ message: CLOSE_FAILURE_MESSAGE }),
+        body: JSON.stringify({ message: 'Internal server error' }),
       });
       return;
     }
@@ -718,11 +712,11 @@ test('a failed close leaves the day open with the error and the entered values, 
   await expect(dialog(page)).toBeVisible();
   await page.getByRole('button', { name: 'Close day anyway' }).click();
 
-  // The dialog gives way to the form's existing error, the day stays open, and
-  // nothing entered is lost.
+  // A server error does not say if the close was saved, so the form says that
+  // it is unknown. The day stays open, and nothing entered is lost.
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.locator('.staff-close-day-form')).toContainText(
-    CLOSE_FAILURE_MESSAGE,
+    'We could not confirm that the day was closed. Check the figures, then tap Close day again. It will not be closed twice.',
   );
   expectStillOpen(14);
   await expect(actualCashInput(page)).toHaveValue(CASH_SHORT);
@@ -804,9 +798,9 @@ test('the reason recorded at close is what the administrator sees on Reports and
       chunks.push(Buffer.from(chunk));
     }
     const lines = Buffer.concat(chunks).toString('utf8').trim().split(/\r?\n/);
-    expect(lines[0]!.endsWith(',Variance,Variance reason')).toBe(true);
+    expect(lines[0]!.endsWith(',Variance,Variance reason,Times reopened')).toBe(true);
     expect(lines.slice(1)).toEqual([
-      `${date},closed,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,1000.00,995.00,-5.00,"${reason}"`,
+      `${date},closed,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,1000.00,995.00,-5.00,"${reason}",0`,
     ]);
   } finally {
     await adminContext.close();

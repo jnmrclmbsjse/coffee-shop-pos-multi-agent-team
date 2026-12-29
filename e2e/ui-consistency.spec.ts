@@ -1160,7 +1160,7 @@ test.describe('reduced motion', () => {
   });
 });
 
-test.describe('Brand tints', () => {
+test.describe('Brand tints', { tag: '@browsers' }, () => {
   for (const theme of THEMES) test(`GreenTint_WhenRendered_IsGreen, ${theme}`, async ({ page }) => {
     await rememberTheme(page, theme);
     await page.goto('/pos');

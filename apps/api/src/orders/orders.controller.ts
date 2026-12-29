@@ -24,7 +24,11 @@ import {
   UpdateOrderLineDto,
   VoidOrderDto,
 } from './orders.dto';
-import { OrderRecord, OrdersService } from './orders.service';
+import {
+  OrderRecord,
+  OrdersService,
+  type VoidedOrderRecord,
+} from './orders.service';
 
 @Controller('orders')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -113,8 +117,16 @@ export class OrdersController {
     @Param('clientGeneratedId', new ParseUUIDPipe()) id: string,
     @Body() input: VoidOrderDto,
     @Req() request: AuthenticatedRequest,
-  ): Promise<OrderRecord> {
+  ): Promise<VoidedOrderRecord> {
     return this.ordersService.void(id, input, request.user!.role);
+  }
+
+  @Post(':clientGeneratedId/remove')
+  removeParked(
+    @Param('clientGeneratedId', new ParseUUIDPipe()) id: string,
+    @Body() input: VoidOrderDto,
+  ): Promise<OrderRecord> {
+    return this.ordersService.removeParked(id, input);
   }
 
   @Post(':clientGeneratedId/change-settlement')

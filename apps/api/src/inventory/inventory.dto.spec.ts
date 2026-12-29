@@ -160,6 +160,39 @@ describe('The business day of a count', () => {
   });
 });
 
+describe('The saved count that a count page showed', () => {
+  const pipe = new ValidationPipe({
+    transform: true,
+    whitelist: true,
+    forbidNonWhitelisted: true,
+  });
+  const id = '56fe72cc-5c03-466c-bd87-7c5d2d732bbe';
+  const receive = async (seen: object) => {
+    const input = (await pipe.transform(
+      {
+        phase: 'close',
+        submittedByStaffMemberId: id,
+        lines: [{ inventoryItemId: id, quantity: 1 }],
+        ...seen,
+      },
+      { type: 'body', metatype: SubmitStockCountDto },
+    )) as SubmitStockCountDto;
+    return input.seenStockCountId;
+  };
+
+  it('tells "showed none" from "did not say"', async () => {
+    await expect(receive({ seenStockCountId: null })).resolves.toBeNull();
+    await expect(receive({ seenStockCountId: id })).resolves.toBe(id);
+    await expect(receive({})).resolves.toBeUndefined();
+  });
+
+  it('refuses something that is not a count', async () => {
+    await expect(receive({ seenStockCountId: 'newest' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+});
+
 describe('The storage amount of a count line', () => {
   const pipe = new ValidationPipe({
     transform: true,

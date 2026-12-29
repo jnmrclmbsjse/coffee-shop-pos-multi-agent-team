@@ -33,6 +33,12 @@ interface MaybePaidOrders {
   isCurrent: (order: Order) => boolean;
   labelFor: (order: Order) => string;
   messageFor: (order: Order) => string;
+  /** Orders that may be void, until the person dismisses the reminder. */
+  voidReminders: Order[];
+  remindOfVoid: (order: Order) => void;
+  dismissVoidReminder: (clientGeneratedId: string) => void;
+  /** Missing until the list of days has loaded. */
+  dateOf: (order: Order) => string | undefined;
 }
 
 interface Entry {
@@ -63,6 +69,15 @@ export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
   entriesRef.current = entries;
   const [businessDates, setBusinessDates] = useState<Record<string, string>>({});
   const [attempt, setAttempt] = useState(0);
+  const [voidReminders, setVoidReminders] = useState<Order[]>([]);
+  const dismissVoidReminder = (clientGeneratedId: string) =>
+    setVoidReminders((current) =>
+      current.filter((one) => one.clientGeneratedId !== clientGeneratedId),
+    );
+  const remindOfVoid = (order: Order) => {
+    dismissVoidReminder(order.clientGeneratedId);
+    setVoidReminders((current) => [...current, order]);
+  };
 
   const clear = useCallback((clientGeneratedId: string) => {
     setEntries((current) =>
@@ -107,7 +122,9 @@ export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
 
   // Numbers start again each day, so a warning names its day. The order has
   // only the ID of the day, and the connection is often down at this moment.
-  const needsDate = orders.some(({ tradingDayId }) => !businessDates[tradingDayId]);
+  const needsDate = [...orders, ...voidReminders].some(
+    ({ tradingDayId }) => !businessDates[tradingDayId],
+  );
   useEffect(() => {
     if (!needsDate) return;
     let active = true;
@@ -141,8 +158,10 @@ export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
     (warned: Order) => entriesRef.current.some(({ order }) => order === warned),
     [],
   );
+  const dateOf = (order: Order): string | undefined =>
+    businessDates[order.tradingDayId];
   const labelFor = (order: Order) => {
-    const date = businessDates[order.tradingDayId];
+    const date = dateOf(order);
     return `Order #${order.dayOrderNumber}${date ? ` of ${formatDay(date)}` : ''}`;
   };
   const messageFor = (order: Order) =>
@@ -162,6 +181,10 @@ export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
         isCurrent,
         labelFor,
         messageFor,
+        voidReminders,
+        remindOfVoid,
+        dismissVoidReminder,
+        dateOf,
       }}
     >
       {children}

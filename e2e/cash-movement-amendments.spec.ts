@@ -424,7 +424,8 @@ async function closeDayThroughUi(page: Page, actualCash: string): Promise<void> 
   await page.getByRole('button', { name: 'Close day' }).click();
   const confirmation = page.getByRole('dialog');
   await expect(confirmation).toBeVisible();
-  await confirmation.getByRole('button', { name: 'Close day anyway' }).click();
+  // "Close day anyway" when something does not balance.
+  await confirmation.getByRole('button', { name: /^Close day/ }).click();
   await expect(page.locator('.staff-close-success')).toBeVisible();
 }
 

@@ -194,6 +194,7 @@ model User {
   employmentTypeChanges          StaffEmploymentTypeChange[]    @relation("StaffEmploymentTypeChangedBy")
   updatedStaffCustomFieldValues  StaffCustomFieldValue[]        @relation("StaffCustomFieldValueUpdatedBy")
   updatedScheduleWeeks           ScheduleWeek[]                  @relation("ScheduleWeekUpdatedBy")
+  dayReopenings                  DayReopening[]
   recipeSaves                    RecipeSave[]
   drawerSalaryAnswers DrawerSalaryAnswerRecord[]
 
@@ -630,6 +631,7 @@ model InventoryItem {
   stockMovements     StockMovement[]
   dayClosingLines    DayClosingLine[]
   shownExpected      ShownExpectedAmount[]
+  shownCountAgain       ShownCountAgainAmount[]
   cupProductVariants ProductVariant[] @relation("VariantCupInventoryItem")
   lidProductVariants ProductVariant[] @relation("VariantLidInventoryItem")
   recipeLines        RecipeLine[]
@@ -804,6 +806,23 @@ model ShownExpectedAmount {
   @@map("shown_expected_amounts")
 }
 
+// The same for a new closing count of a day that was opened again (ADR 0030).
+// The first closing count keeps its own answers in the table above.
+model ShownCountAgainAmount {
+  id               String        @id @default(uuid()) @db.Uuid
+  dayReopeningId   String        @map("day_reopening_id") @db.Uuid
+  inventoryItemId  String        @map("inventory_item_id") @db.Uuid
+  quantity         Int
+  storageQuarters  Int           @map("storage_quarters")
+  expectedQuantity Int           @map("expected_quantity")
+  shownAt          DateTime      @default(now()) @map("shown_at")
+  dayReopening     DayReopening  @relation(fields: [dayReopeningId], references: [id], onDelete: Cascade)
+  inventoryItem    InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
+
+  @@unique([dayReopeningId, inventoryItemId])
+  @@map("shown_count_again_amounts")
+}
+
 // Append-only: a correction is a new row that replaces the row it names, so
 // totals leave out every row with correctedBy. Not a running stock balance.
 model StockMovement {
@@ -850,7 +869,8 @@ model TradingDay {
   closedByStaffMember   StaffMember?     @relation("TradingDayClosedBy", fields: [closedByStaffMemberId], references: [id], onDelete: Restrict)
   cashCounts            CashCount[]
   cashMovements         CashMovement[]
-  dayClosing            DayClosing?
+  dayClosings           DayClosing[]
+  reopenings            DayReopening[]
   shownExpected         ShownExpectedAmount[]
   sales                 Sale[]
 
@@ -937,7 +957,9 @@ model ExpenseReadyAmount {
 // Immutable snapshot of the final cash reconciliation for one trading day.
 model DayClosing {
   id                     String           @id @default(uuid()) @db.Uuid
-  tradingDayId           String           @unique @map("trading_day_id") @db.Uuid
+  tradingDayId           String           @map("trading_day_id") @db.Uuid
+  // 1 for the first closing of a day, one higher each time it is closed again.
+  closingNumber          Int              @default(1) @map("closing_number")
   cashCountId            String           @unique @map("cash_count_id") @db.Uuid
   openingFloatCents      Int              @map("opening_float_cents")
   cashSalesCents         Int              @map("cash_sales_cents")
@@ -961,9 +983,30 @@ model DayClosing {
   // it, so a closing without saved figures is always seen (ADR 0038).
   keepsIngredientGuide   Boolean          @default(true) @map("keeps_ingredient_guide")
   lines                  DayClosingLine[]
+  // Set once an admin reopened the day after this closing.
+  reopening              DayReopening?
   ingredientGuide        IngredientGuide?
 
+  @@unique([tradingDayId, closingNumber])
   @@map("day_closings")
+}
+
+// Permanent: database triggers refuse every update and delete (ADR 0026).
+model DayReopening {
+  id                     String     @id @default(uuid()) @db.Uuid
+  tradingDayId           String     @map("trading_day_id") @db.Uuid
+  dayClosingId           String     @unique @map("day_closing_id") @db.Uuid
+  reopenedByUserId       String     @map("reopened_by_user_id") @db.Uuid
+  reopenedByNameSnapshot String     @map("reopened_by_name_snapshot")
+  reason                 String     @db.VarChar(255)
+  reopenedAt             DateTime   @map("reopened_at")
+  tradingDay             TradingDay @relation(fields: [tradingDayId], references: [id], onDelete: Restrict)
+  dayClosing             DayClosing @relation(fields: [dayClosingId], references: [id], onDelete: Restrict)
+  reopenedByUser         User       @relation(fields: [reopenedByUserId], references: [id], onDelete: Restrict)
+  shownCountAgain        ShownCountAgainAmount[]
+
+  @@index([tradingDayId])
+  @@map("day_reopenings")
 }
 
 // What should have been left of each ingredient, saved once when the day is
@@ -1083,6 +1126,8 @@ model Sale {
   cashReceivedCents    Int?          @map("cash_received_cents")
   changeOwedCents      Int           @default(0) @map("change_owed_cents")
   changeSettledAt      DateTime?     @map("change_settled_at")
+  // Only on a void: the owed change that went back with it. Null on older voids.
+  changeReturnedCents  Int?          @map("change_returned_cents")
   completedAt          DateTime?     @map("completed_at")
   completionId         String?       @map("completion_id") @db.Uuid
   voidReason           String?       @map("void_reason")

@@ -1,12 +1,12 @@
 import type {
   DailyInventoryReport,
   ExpenseReport,
-  OrderHistoryDetail,
-  OrderHistoryList,
+  OrderHistoryDetailWithVoid,
   OrderHistoryListQuery,
+  OrderHistoryListWithVoids,
   ProductSales,
-  ReportingDashboard,
-  SalesRangeReport,
+  ReportingDashboardWithReopenings,
+  SalesRangeReportWithReopenings,
 } from '@coffee-shop/shared';
 import { sessionFetch } from '../auth/session-fetch';
 
@@ -19,7 +19,7 @@ export class ReportingApiError extends Error {
 async function request<T>(path: string): Promise<T> {
   const response = await sessionFetch(path, {
     headers: { Accept: 'application/json' },
-  });
+  }, { isSlow: true });
 
   if (!response.ok) {
     throw new ReportingApiError(response.status);
@@ -33,11 +33,14 @@ function rangeQuery(from: string, to: string): string {
   return params.toString();
 }
 
-export function getDashboard(): Promise<ReportingDashboard> {
+export function getDashboard(): Promise<ReportingDashboardWithReopenings> {
   return request('/reporting/dashboard');
 }
 
-export function getReport(from: string, to: string): Promise<SalesRangeReport> {
+export function getReport(
+  from: string,
+  to: string,
+): Promise<SalesRangeReportWithReopenings> {
   return request(`/reporting/report?${rangeQuery(from, to)}`);
 }
 
@@ -61,7 +64,7 @@ export function getDailyInventoryReport(
 
 export function getOrderHistory(
   query: OrderHistoryListQuery,
-): Promise<OrderHistoryList> {
+): Promise<OrderHistoryListWithVoids> {
   const params = new URLSearchParams();
   if (query.status) params.set('status', query.status);
   if (query.paymentMethod) {
@@ -82,7 +85,7 @@ export function getOrderHistory(
 
 export function getOrderHistoryDetail(
   id: string,
-): Promise<OrderHistoryDetail> {
+): Promise<OrderHistoryDetailWithVoid> {
   return request(`/reporting/order-history/${encodeURIComponent(id)}`);
 }
 
@@ -95,6 +98,7 @@ export async function downloadReportCsv(
     {
       headers: { Accept: 'text/csv' },
     },
+    { isSlow: true },
   );
 
   if (!response.ok) {

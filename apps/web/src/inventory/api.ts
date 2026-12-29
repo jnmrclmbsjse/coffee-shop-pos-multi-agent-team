@@ -66,14 +66,22 @@ export class InventoryApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await sessionFetch(path, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...init?.headers,
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+  options?: { isRepeatSafe?: boolean },
+): Promise<T> {
+  const response = await sessionFetch(
+    path,
+    {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...init?.headers,
+      },
     },
-  });
+    options,
+  );
 
   if (!response.ok) {
     let messages = ['The inventory change could not be saved. Try again.'];
@@ -220,10 +228,11 @@ export function saveParLevel(
   dayType: DayType,
   input: ParLevelInput,
 ): Promise<ParLevel> {
-  return request(`/inventory/items/${itemId}/par-levels/${dayType}`, {
-    method: 'PUT',
-    body: JSON.stringify(input),
-  });
+  return request(
+    `/inventory/items/${itemId}/par-levels/${dayType}`,
+    { method: 'PUT', body: JSON.stringify(input) },
+    { isRepeatSafe: true },
+  );
 }
 
 export function getOpeningCountSheet(): Promise<CountSheet> {
@@ -251,10 +260,11 @@ export function submitStockCount(
 export function getExpectedAmounts(
   input: ExpectedAmountsInput,
 ): Promise<ExpectedAmounts> {
-  return request('/inventory/counts/expected-amounts', {
-    method: 'POST',
-    body: JSON.stringify(input),
-  });
+  return request(
+    '/inventory/counts/expected-amounts',
+    { method: 'POST', body: JSON.stringify(input) },
+    { isRepeatSafe: true },
+  );
 }
 
 export function getStockGaps(businessDate: string): Promise<StockGapsReport> {

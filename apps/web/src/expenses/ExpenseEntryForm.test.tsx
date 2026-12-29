@@ -8,6 +8,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NoAnswerError } from '../connection/fetch-answer';
 import {
   CashMovementKind,
   cents,
@@ -15,6 +16,7 @@ import {
   type ExpenseCategory,
 } from '@coffee-shop/shared';
 import { SignedInAs } from '../auth/session-test-utils';
+import { tapChoice } from '../gcash/ready-test-utils';
 import { ExpenseEntryForm } from './ExpenseEntryForm';
 
 const staff = [
@@ -125,13 +127,7 @@ describe('ExpenseEntryForm', () => {
     return view;
   }
 
-  /** A form that just opened takes no choice for a moment. */
-  const choose = (name: string) =>
-    waitFor(async () => {
-      const choice = screen.getByRole('radio', { name });
-      await user.click(choice);
-      expect(choice).toBeChecked();
-    });
+  const choose = (name: string) => tapChoice(user, name);
   async function press(name: string) {
     const button = screen.getByRole('button', { name });
     await waitFor(() =>
@@ -224,6 +220,45 @@ describe('ExpenseEntryForm', () => {
       'Enter an amount above zero, without commas, such as 50 or 1500.25.',
     );
     expect(scrollIntoView.mock.contexts.at(-1)).toBe(amount());
+  });
+
+  it('says the limit of an amount beside it, also when the server says it', async () => {
+    const limit = 'The amount can be at most ₱1,000,000.00.';
+    saves = [
+      () => reply(400, { message: limit, reason: 'AMOUNT_TOO_LARGE' }),
+    ];
+    await open();
+    await choose('Ice');
+    await user.type(amount(), '1000000.01');
+    await save();
+    expect(amount()).toHaveAccessibleDescription(limit);
+    expect(sent).toHaveLength(0);
+
+    await user.clear(amount());
+    await user.type(amount(), '1000000');
+    await save();
+    await waitFor(() => expect(amount()).toHaveAccessibleDescription(limit));
+    expect(sent).toHaveLength(1);
+  });
+
+  it('says only that the day is full when that is the answer to the second try', async () => {
+    const message =
+      'Not saved. The money out of the drawer on one day can be at most ₱10,000,000.00.';
+    saves = [
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+      () => reply(409, { message, reason: 'DAY_TOTAL_TOO_LARGE' }),
+    ];
+    await open();
+    await choose('Ice');
+    await user.type(amount(), '500');
+    await save();
+    expect(await screen.findByText(/could not confirm/)).toBeVisible();
+    await save();
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.queryByText(/could not confirm/)).not.toBeInTheDocument();
+    expect(amount()).toHaveValue('500');
   });
 
   it('names the category on the save button', async () => {
@@ -394,6 +429,16 @@ describe('ExpenseEntryForm', () => {
     await screen.findByText('Saved.');
     expect(isBusy()).toBe(false);
     expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it('Save_ThatWaitedTheWholeLimit_IsReportedWithoutALookUp', async () => {
+    saves = [() => Promise.reject(new NoAnswerError(false, true))];
+    await open();
+    await choose('Ice');
+    await user.type(amount(), '50');
+    await save();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not confirm/);
+    expect(findEntry).not.toHaveBeenCalled();
   });
 
   it('keeps the reason for the locked page while the save is not known', async () => {
@@ -640,6 +685,23 @@ describe('ExpenseEntryForm', () => {
       });
       await press('Done');
       expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('can keep an amount from before the limit, and not raise it', async () => {
+      await open({ ...salary, amountCents: cents(200_000_000) });
+      await user.clear(amount());
+      await user.type(amount(), '2000000.01');
+      await check();
+      expect(amount()).toHaveAccessibleDescription(
+        'Enter ₱1,000,000.00 or less, or keep the old amount.',
+      );
+      await user.clear(amount());
+      await user.type(amount(), '2000000');
+      await user.type(description(), ' night');
+      await check();
+      expect(
+        screen.getByRole('button', { name: 'Save correction' }),
+      ).toBeVisible();
     });
 
     it('keeps a hidden button of the entry', async () => {

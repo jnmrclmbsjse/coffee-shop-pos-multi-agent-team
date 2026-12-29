@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
+import { ValidationPipe } from '@nestjs/common';
 import { validate } from 'class-validator';
 import {
   CashMovementKind,
@@ -9,6 +10,7 @@ import {
   CloseBusinessDayDto,
   CreateCashMovementDto,
   OpenBusinessDayDto,
+  ReopenBusinessDayDto,
 } from './trading-day.dto';
 
 describe('trading day DTOs', () => {
@@ -53,8 +55,15 @@ describe('trading day DTOs', () => {
     );
   });
 
+  it('accepts an open request without a date, which means today', async () => {
+    await expect(
+      messages(OpenBusinessDayDto, { ...validOpen, businessDate: undefined }),
+    ).resolves.toEqual([]);
+  });
+
   it.each([
-    [{ ...validOpen, businessDate: undefined }, 'businessDate'],
+    [{ ...validOpen, businessDate: '' }, 'businessDate'],
+    [{ ...validOpen, businessDate: null }, 'businessDate'],
     [{ ...validOpen, businessDate: '07/23/2026' }, 'businessDate'],
     [{ ...validOpen, businessDate: '2026-02-30' }, 'businessDate'],
     [{ ...validOpen, dayType: undefined }, 'dayType'],
@@ -103,6 +112,8 @@ describe('trading day DTOs', () => {
     ],
     [{ ...validClose, actualCashCents: -1 }, 'actualCashCents'],
     [{ ...validClose, actualCashCents: 1.5 }, 'actualCashCents'],
+    [{ ...validClose, expectedCashCents: 1.5 }, 'expectedCashCents'],
+    [{ ...validClose, expectedCashCents: '100' }, 'expectedCashCents'],
     [
       { ...validClose, closedByStaffMemberId: undefined },
       'closedByStaffMemberId',
@@ -141,6 +152,25 @@ describe('trading day DTOs', () => {
     expect(invalid.join(' ')).toContain('description');
   });
 
+  it('takes the day on the screen with a new entry, and not with a correction', async () => {
+    const named = { ...validMovement, businessDate: '2026-12-27' };
+    expect(await messages(CreateCashMovementDto, named)).toEqual([]);
+    expect(
+      await messages(CreateCashMovementDto, {
+        ...validMovement,
+        businessDate: '27 Dec',
+      }),
+    ).toEqual(['businessDate must be a valid date']);
+    await expect(
+      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }).transform(
+        named,
+        { type: 'body', metatype: AmendCashMovementDto },
+      ),
+    ).rejects.toMatchObject({
+      response: { message: ['property businessDate should not exist'] },
+    });
+  });
+
   it.each([
     CashMovementKind.CASH_IN,
     CashMovementKind.CASH_OUT,
@@ -177,7 +207,10 @@ describe('trading day DTOs', () => {
     [{ ...validMovement, amountCents: 0 }, 'amountCents'],
     [{ ...validMovement, amountCents: -1 }, 'amountCents'],
     [{ ...validMovement, amountCents: 1.5 }, 'amountCents'],
-    [{ ...validMovement, amountCents: 2_147_483_648 }, 'amountCents'],
+    [
+      { ...validMovement, amountCents: 2_147_483_648 },
+      'The amount can be at most ₱1,000,000.00.',
+    ],
     [{ ...validMovement, description: undefined }, 'description'],
     [{ ...validMovement, description: '   ' }, 'description'],
     [
@@ -188,4 +221,54 @@ describe('trading day DTOs', () => {
     const result = await messages(CreateCashMovementDto, value);
     expect(result.join(' ')).toContain(field);
   });
+
+  it.each([
+    ['nothing', ''],
+    ['spaces', '   '],
+    ['no text at all', undefined],
+    ['only zero-width spaces', '\u200b\u200b'],
+    ['only an invisible filler', '\u3164'],
+    ['only an empty Braille cell', '\u2800'],
+  ])('refuses a reason to reopen with %s', async (_case, reason) => {
+    expect(await reasonMessages(reason)).toEqual([
+      'Write why you are reopening this day.',
+    ]);
+  });
+
+  it.each([
+    ['a NUL', 'Missed\u0000 expense'],
+    ['a line break', 'Missed\nexpense'],
+    ['a line separator', 'Missed\u2028expense'],
+    ['a direction change', 'Missed \u202eexpense'],
+    ['a direction isolate', 'Missed \u2066expense'],
+    ['half of a character pair', 'Missed \ud83d expense'],
+  ])('refuses a reason to reopen that contains %s', async (_case, reason) => {
+    expect(await reasonMessages(reason)).toEqual([
+      'The reason has a line break or a hidden character. Type it again on one line.',
+    ]);
+  });
+
+  it.each(['Missed expense', 'Kulang ang resibo ng gatas, ₱500', '忘れた', '👍🏽'])(
+    'accepts %s as a reason to reopen',
+    async (reason) => {
+      expect(await reasonMessages(`  ${reason}  `)).toEqual([]);
+    },
+  );
+
+  it('refuses a reason to reopen of more than 255 characters', async () => {
+    expect(await reasonMessages('x'.repeat(255))).toEqual([]);
+    expect(await reasonMessages('x'.repeat(256))).toEqual([
+      'The reason is too long. Use 255 characters or fewer.',
+    ]);
+  });
+
+  async function reasonMessages(reason: unknown): Promise<string[]> {
+    const errors = await validate(
+      plainToInstance(ReopenBusinessDayDto, {
+        clientGeneratedId: validClose.clientGeneratedId,
+        reason,
+      }),
+    );
+    return errors.flatMap((error) => Object.values(error.constraints ?? {}));
+  }
 });

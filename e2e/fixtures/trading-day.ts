@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { databaseUrl } from './database-url';
 
 const REPO_ROOT = resolve(__dirname, '../..');
 const API_DIR = resolve(REPO_ROOT, 'apps/api');
@@ -74,16 +74,6 @@ export interface TradingDayFixture {
     description: string;
     recordedAt: string;
   }>;
-}
-
-function databaseUrl(): string {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-
-  const env = readFileSync(resolve(REPO_ROOT, '.env'), 'utf8');
-  const match = /^DATABASE_URL\s*=\s*"?([^"\n]+)"?/m.exec(env);
-  if (!match) throw new Error('DATABASE_URL not found in environment or .env');
-
-  return match[1];
 }
 
 /**

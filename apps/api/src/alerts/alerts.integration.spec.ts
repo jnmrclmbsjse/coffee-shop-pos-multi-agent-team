@@ -382,14 +382,18 @@ describeWithDatabase('Owner alerts against Postgres', () => {
     /** Close Day saves one line for each cup it compares, counted or not. */
     const closeWithCup = async (day: string) => {
       const tradingDayId = await closedDay(day, 0);
-      await prisma.dayClosing.update({
+      const closing = await prisma.dayClosing.findFirstOrThrow({
         where: { tradingDayId },
+      });
+      await prisma.dayClosing.update({
+        where: { id: closing.id },
         data: {
           lines: {
             create: { inventoryItemId: cupId, itemNameSnapshot: 'Cup' },
           },
         },
       });
+      return closing;
     };
 
     const count = (
@@ -437,6 +441,38 @@ describeWithDatabase('Owner alerts against Postgres', () => {
       ).toBe(-4);
     });
 
+    it('says that a later change explains a gap at the count', async () => {
+      const { id } = await closeWithCup('2031-03-13');
+      await count(StockCountPhase.OPEN, '01:00', 20);
+      await count(StockCountPhase.CLOSE, '12:00', 19, 30);
+      await expect(ofCup()).resolves.toEqual([['2031-03-13', 'close', -1]]);
+
+      // What the closing after the sale saves.
+      await prisma.dayClosingLine.updateMany({
+        where: { dayClosingId: id },
+        data: { expectedQty: 29, actualQty: 29, varianceQty: 0 },
+      });
+      await expect(ofCup()).resolves.toEqual([]);
+      expect(
+        (await alerts.getCups()).days.flatMap(({ explained }) => explained),
+      ).toEqual([
+        {
+          itemName: `Cup ${tag}`,
+          size: null,
+          phase: 'close',
+          atCount: { gapQty: -1, isEarlierCount: false },
+          // No entry of the day gives 29.
+          change: null,
+        },
+      ]);
+      const report = await app.get(StockGapsService).getForDate('2031-03-13');
+      expect(
+        report.counts
+          .find(({ phase }) => phase === 'close')
+          ?.rows.find((row) => row.inventoryItemId === cupId),
+      ).toMatchObject({ gapQty: -1, laterExpectedQty: 29 });
+    });
+
     it('says when a closed day has no count of cups', async () => {
       await closeWithCup('2031-03-13');
 
@@ -450,6 +486,48 @@ describeWithDatabase('Owner alerts against Postgres', () => {
           },
         ],
       });
+    });
+
+    it('goes by the newest closing of a day that was opened and closed again', async () => {
+      const { id, cashCountId, closingNumber, ...first } =
+        await closeWithCup('2031-03-13');
+      const reopeningId = randomUUID();
+      await prisma.dayReopening.create({
+        data: {
+          id: reopeningId,
+          tradingDayId: first.tradingDayId,
+          dayClosingId: id,
+          reopenedByUserId: adminId,
+          reopenedByNameSnapshot: 'Owner',
+          reason: 'This item is not a cup',
+          reopenedAt: new Date('2031-03-13T14:00:00.000Z'),
+        },
+      });
+      try {
+        const cash = await prisma.cashCount.create({
+          data: {
+            tradingDayId: first.tradingDayId,
+            countedCents: first.actualCashCents,
+            countedByStaffMemberId: mayaId,
+          },
+        });
+        await prisma.dayClosing.create({
+          data: {
+            ...first,
+            cashCountId: cash.id,
+            closingNumber: closingNumber + 1,
+            closedAt: new Date('2031-03-13T15:00:00.000Z'),
+          },
+        });
+        expect(cashCountId).not.toBe(cash.id);
+        await expect(alerts.getCups()).resolves.toEqual({ days: [] });
+      } finally {
+        // A reopening refuses deletion, so its triggers are off for this alone.
+        await prisma.$transaction(async (transaction) => {
+          await transaction.$executeRaw`SET LOCAL session_replication_role = 'replica'`;
+          await transaction.dayReopening.delete({ where: { id: reopeningId } });
+        });
+      }
     });
 
     it('leaves out the days before an old item became a cup to compare', async () => {

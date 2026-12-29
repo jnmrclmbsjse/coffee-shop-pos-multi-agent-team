@@ -5,7 +5,17 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Role } from '@coffee-shop/shared';
+import {
+  addMoney,
+  atMostMoney,
+  calculateVoidCashBack,
+  cents,
+  type DayMoney,
+  MAX_LINE_QUANTITY,
+  MAX_ORDER_CENTS,
+  type OrderCashBack,
+  Role,
+} from '@coffee-shop/shared';
 import {
   CashMovementKind,
   LineDiscountKind,
@@ -25,6 +35,8 @@ import {
 } from '../client-requests/client-requests';
 import { PrismaService } from '../prisma/prisma.service';
 import { SalesService } from '../sales/sales.service';
+import { requireRoomInDay } from '../trading-day/day-cash';
+import { unpaidOrderWhere } from './unpaid-orders';
 import {
   AddOrderLineDto,
   CompleteOrderDto,
@@ -49,6 +61,12 @@ export const CHANGE_RETURNED_WITH_VOID_MESSAGE =
 export const ORDER_FROZEN_MESSAGE = 'Completed orders cannot be changed';
 export const STAFF_VOID_OPEN_DAY_ONLY_MESSAGE =
   'Staff can only void orders from the business day that is open now. Ask an administrator to void an order from an earlier day.';
+export const ORDER_REMOVED_MESSAGE =
+  'This order was removed. Start a new order.';
+export const ORDER_ALREADY_VOIDED_MESSAGE =
+  'This order was already voided.';
+export const PAID_ORDER_NOT_REMOVABLE_MESSAGE =
+  'This order is already paid, so it cannot be removed. Void it to give the money back.';
 export const ORDER_ALREADY_STARTED_MESSAGE =
   'This order was already started. Open it again before you add to it.';
 export const VOID_REQUEST_ID_IN_USE_MESSAGE =
@@ -63,6 +81,8 @@ export type OrderRecord = Prisma.SaleGetPayload<{
   include: typeof orderInclude;
 }>;
 
+export type VoidedOrderRecord = OrderRecord & OrderCashBack;
+
 type MutableLine = Pick<
   OrderRecord['lines'][number],
   | 'quantity'
@@ -72,11 +92,48 @@ type MutableLine = Pick<
   | 'freeUpsizeEligible'
 >;
 
+/** From what the void stored, so a repeat gives the same amount. */
+function withCashBack(
+  correction: OrderRecord,
+  original: { changeOwedCents: number },
+): VoidedOrderRecord {
+  const cash = correction.payments.find(
+    ({ method }) => method === PaymentMethod.CASH,
+  );
+  return {
+    ...correction,
+    cashBack: calculateVoidCashBack({
+      // `0 -` and not a minus sign, which makes -0 of zero.
+      cashPaymentCents: 0 - (cash?.amountCents ?? 0),
+      cashTipCents: 0 - correction.cashTipCents,
+      changeOwedCents: original.changeOwedCents,
+      changeReturnedCents: correction.changeReturnedCents,
+    }),
+  };
+}
+
 export interface LineAmounts {
   lineGrossCents: number;
   freeUpsizeCents: number;
   discountCents: number;
   lineTotalCents: number;
+}
+
+function requireLineQuantity(quantity: number): void {
+  if (quantity > MAX_LINE_QUANTITY) {
+    throw new BadRequestException(
+      `One line can have at most ${MAX_LINE_QUANTITY} of an item. Make another order for the rest.`,
+    );
+  }
+}
+
+/** An older order over the limit can still get smaller. */
+function requireOrderSize(subtotalCents: number, earlierCents = 0): void {
+  if (subtotalCents > MAX_ORDER_CENTS && subtotalCents > earlierCents) {
+    throw new BadRequestException(
+      `${atMostMoney('The items of one order', MAX_ORDER_CENTS)} Make another order for the rest.`,
+    );
+  }
 }
 
 export function calculateLineAmounts(line: MutableLine): LineAmounts {
@@ -258,6 +315,29 @@ export function validateTender(
   return { cashReceivedCents };
 }
 
+function paymentChange(
+  payments: { method: PaymentMethod; amountCents: number }[],
+): Pick<DayMoney, 'cashSalesCents' | 'onlineSalesCents'> {
+  const total = (method: PaymentMethod) =>
+    addMoney(
+      ...payments
+        .filter((payment) => payment.method === method)
+        .map(({ amountCents }) => cents(amountCents)),
+    );
+  return {
+    cashSalesCents: total(PaymentMethod.CASH),
+    onlineSalesCents: total(PaymentMethod.ONLINE),
+  };
+}
+
+/** The reason tells the till to drop its draft, as for any deleted record. */
+function orderRemoved(): ConflictException {
+  return new ConflictException({
+    message: ORDER_REMOVED_MESSAGE,
+    reason: 'SAVED_ENTRY_REMOVED',
+  });
+}
+
 @Injectable()
 export class OrdersService {
   constructor(
@@ -284,10 +364,7 @@ export class OrdersService {
         },
       },
       async (saleId) => {
-        const order = await this.prisma.sale.findUnique({
-          where: { id: saleId },
-          include: orderInclude,
-        });
+        const order = await this.findSavedOrder(saleId);
         if (order === null) throw savedEntryRemoved();
         return order;
       },
@@ -340,6 +417,7 @@ export class OrdersService {
         ]);
         const line = this.lineCreateData(input, variant);
         const amounts = calculateLineAmounts(line);
+        requireOrderSize(amounts.lineGrossCents);
 
         const order = await transaction.sale.create({
           data: {
@@ -390,6 +468,7 @@ export class OrdersService {
       input.clientGeneratedId,
       client,
     );
+    await this.requireStillUsable(order, client);
     if (order !== null && input.requestId != null) {
       throw new ConflictException({
         message: ORDER_ALREADY_STARTED_MESSAGE,
@@ -405,8 +484,7 @@ export class OrdersService {
     return this.prisma.sale.findMany({
       where: {
         tradingDayId: day.id,
-        kind: SaleKind.PURCHASE,
-        status: OrderStatus.PARKED,
+        ...unpaidOrderWhere,
       },
       orderBy: [{ dayOrderNumber: 'asc' }],
       include: orderInclude,
@@ -417,6 +495,13 @@ export class OrdersService {
     const order = await this.findByClientGeneratedId(clientGeneratedId);
     if (order === null || order.kind !== SaleKind.PURCHASE) {
       throw new NotFoundException('Order not found');
+    }
+    // A removed order cannot be resumed; it can be read in the order history.
+    if (
+      order.status === OrderStatus.PARKED &&
+      (await this.hasVoid(order.id, this.prisma))
+    ) {
+      throw new NotFoundException(ORDER_REMOVED_MESSAGE);
     }
     return order;
   }
@@ -478,6 +563,7 @@ export class OrdersService {
 
       if (mergeLine) {
         const quantity = mergeLine.quantity + (input.quantity ?? 1);
+        requireLineQuantity(quantity);
         await transaction.saleLine.update({
           where: { id: mergeLine.id },
           data: { quantity, ...calculateLineAmounts({ ...mergeLine, quantity }) },
@@ -546,6 +632,7 @@ export class OrdersService {
           await Promise.all(remember(transaction, order.id));
           const line = this.requireOwnedLine(order, lineId);
           const quantity = line.quantity + 1;
+          requireLineQuantity(quantity);
           await transaction.saleLine.update({
             where: { id: line.id },
             data: { quantity, ...calculateLineAmounts({ ...line, quantity }) },
@@ -617,12 +704,20 @@ export class OrdersService {
         }
         return order;
       }
+      await this.requireNotRemoved(order.id, transaction);
       if (order.lines.length === 0) {
         throw new BadRequestException('An empty order cannot be completed');
       }
-      await this.requireDayOpen(transaction, order.tradingDayId);
+      await this.requireDayOpen(transaction, order.tradingDayId, {
+        lock: 'UPDATE',
+      });
 
       const settlement = validateTender(order.totalCents, input);
+      await requireRoomInDay(transaction, order.tradingDayId, {
+        ...paymentChange(input.payments),
+        tipsCents: cents(input.cashTipCents ?? 0),
+        outstandingChangeCents: cents(input.changeOwedCents ?? 0),
+      });
       const updated = await transaction.sale.updateMany({
         where: { id: order.id, status: OrderStatus.PARKED },
         data: {
@@ -657,7 +752,7 @@ export class OrdersService {
     originalClientGeneratedId: string,
     input: VoidOrderDto,
     actorRole: Role,
-  ): Promise<OrderRecord> {
+  ): Promise<VoidedOrderRecord> {
     const replay = await this.findVoidReplay(
       input.clientGeneratedId,
       originalClientGeneratedId,
@@ -705,6 +800,24 @@ export class OrdersService {
         throw new ForbiddenException(STAFF_VOID_OPEN_DAY_ONLY_MESSAGE);
       }
 
+      // The refund includes the cash tip and withheld change, so nothing stays
+      // owed on a voided order.
+      const changeReturnedCents =
+        original.changeSettledAt === null ? original.changeOwedCents : 0;
+      await requireRoomInDay(transaction, day.id, {
+        ...paymentChange(
+          original.payments.map(({ method, amountCents }) => ({
+            method,
+            amountCents: -amountCents,
+          })),
+        ),
+        tipsCents: cents(-original.cashTipCents),
+        // Handed over below, before the refund is saved, so it counts here too.
+        cashOutCents: cents(
+          original.tradingDayId === day.id ? 0 : changeReturnedCents,
+        ),
+      });
+
       const [lastOrder, cashier] = await Promise.all([
         transaction.sale.findFirst({
           where: { tradingDayId: day.id },
@@ -714,9 +827,7 @@ export class OrdersService {
         this.salesService.activeCashier(input.deviceId, transaction),
       ]);
 
-      // The refund includes withheld change, so nothing stays owed on a voided
-      // order. A cash tip is not refunded and stays in the drawer.
-      if (original.changeOwedCents > 0 && original.changeSettledAt === null) {
+      if (changeReturnedCents > 0) {
         await this.payOwedChange(
           transaction,
           original,
@@ -726,7 +837,7 @@ export class OrdersService {
         );
       }
 
-      return transaction.sale.create({
+      const correction = await transaction.sale.create({
         data: {
           clientGeneratedId: input.clientGeneratedId,
           locationId: day.locationId,
@@ -744,7 +855,8 @@ export class OrdersService {
           freeUpsizeCents: -original.freeUpsizeCents,
           taxCents: -original.taxCents,
           totalCents: -original.totalCents,
-          cashTipCents: 0,
+          cashTipCents: -original.cashTipCents,
+          changeReturnedCents,
           voidReason: input.voidReason.trim(),
           lines: {
             create: original.lines.map((line) => ({
@@ -771,6 +883,73 @@ export class OrdersService {
               amountCents: -payment.amountCents,
             })),
           },
+        },
+        include: orderInclude,
+      });
+      return withCashBack(correction, original);
+    });
+  }
+
+  /**
+   * Takes an unpaid order off the parked list and keeps it in the order history
+   * with its reason. The correcting row carries no lines or money, because
+   * nothing was sold or paid.
+   *
+   * Kept apart from `void`, so a till with an old copy of an order that has
+   * since been paid is refused instead of refunding it.
+   */
+  async removeParked(
+    originalClientGeneratedId: string,
+    input: VoidOrderDto,
+  ): Promise<OrderRecord> {
+    return this.prisma.$transaction(async (transaction) => {
+      const original = await this.lockAndRequireOrder(
+        originalClientGeneratedId,
+        transaction,
+      );
+      const replay = await this.findVoidReplay(
+        input.clientGeneratedId,
+        originalClientGeneratedId,
+        transaction,
+      );
+      if (replay !== null) return replay;
+      if (original.status !== OrderStatus.PARKED) {
+        throw new ConflictException(
+          (await this.hasVoid(original.id, transaction))
+            ? ORDER_ALREADY_VOIDED_MESSAGE
+            : PAID_ORDER_NOT_REMOVABLE_MESSAGE,
+        );
+      }
+      await this.requireNotRemoved(original.id, transaction);
+
+      await this.lockTradingDay(transaction, original.tradingDayId);
+      await this.requireDayOpen(transaction, original.tradingDayId);
+      const [lastOrder, cashier] = await Promise.all([
+        transaction.sale.findFirst({
+          where: { tradingDayId: original.tradingDayId },
+          orderBy: { dayOrderNumber: 'desc' },
+          select: { dayOrderNumber: true },
+        }),
+        this.salesService.activeCashier(input.deviceId, transaction),
+      ]);
+
+      return transaction.sale.create({
+        data: {
+          clientGeneratedId: input.clientGeneratedId,
+          locationId: original.locationId,
+          tradingDayId: original.tradingDayId,
+          cashierStaffMemberId: cashier?.id ?? null,
+          cashierNameSnapshot: cashier?.displayName ?? null,
+          kind: SaleKind.VOID,
+          correctsSaleId: original.id,
+          dayOrderNumber: (lastOrder?.dayOrderNumber ?? 0) + 1,
+          status: OrderStatus.COMPLETED,
+          customerName: original.customerName,
+          serviceType: original.serviceType,
+          subtotalCents: 0,
+          taxCents: 0,
+          totalCents: 0,
+          voidReason: input.voidReason.trim(),
         },
         include: orderInclude,
       });
@@ -810,7 +989,7 @@ export class OrdersService {
       await this.requireDayOpen(
         transaction,
         day.id,
-        CHANGE_NEEDS_OPEN_DAY_MESSAGE,
+        { lock: 'UPDATE', message: CHANGE_NEEDS_OPEN_DAY_MESSAGE },
       );
       await this.payOwedChange(
         transaction,
@@ -828,8 +1007,9 @@ export class OrdersService {
    * day has already closed with that cash counted, so the payment is recorded
    * as cash out of the day whose drawer it left.
    *
-   * Callers hold a lock on the open day, so `changeSettledAt` is always on the
-   * correct side of that day's `closedAt`; the cash reads depend on it.
+   * Callers hold the update lock on the open day, so `changeSettledAt` is
+   * always on the correct side of that day's `closedAt`; the cash reads depend
+   * on it.
    */
   private async payOwedChange(
     transaction: Prisma.TransactionClient,
@@ -849,6 +1029,9 @@ export class OrdersService {
     });
     if (settled.count === 0 || order.tradingDayId === openDayId) return;
 
+    await requireRoomInDay(transaction, openDayId, {
+      cashOutCents: cents(order.changeOwedCents),
+    });
     const orderDay = await transaction.tradingDay.findUniqueOrThrow({
       where: { id: order.tradingDayId },
       select: { businessDate: true },
@@ -881,11 +1064,7 @@ export class OrdersService {
         operation,
         content: { clientGeneratedId, change },
       },
-      (saleId) =>
-        this.prisma.sale.findUnique({
-          where: { id: saleId },
-          include: orderInclude,
-        }),
+      (saleId) => this.findSavedOrder(saleId),
       save,
     );
   }
@@ -905,9 +1084,10 @@ export class OrdersService {
       if (order.status !== OrderStatus.PARKED) {
         throw new ConflictException(ORDER_FROZEN_MESSAGE);
       }
+      await this.requireNotRemoved(order.id, transaction);
       await this.requireDayOpen(transaction, order.tradingDayId);
       await mutation(transaction, order);
-      await this.recalculateOrder(transaction, order.id);
+      await this.recalculateOrder(transaction, order);
       return this.requireOrder(clientGeneratedId, transaction);
     });
   }
@@ -927,6 +1107,7 @@ export class OrdersService {
       if (order.status !== OrderStatus.PARKED) {
         throw new ConflictException(ORDER_FROZEN_MESSAGE);
       }
+      await this.requireNotRemoved(order.id, transaction);
       await this.requireDayOpen(transaction, order.tradingDayId);
       await mutation(transaction, order);
 
@@ -938,20 +1119,22 @@ export class OrdersService {
         return null;
       }
 
-      await this.recalculateOrder(transaction, order.id);
+      await this.recalculateOrder(transaction, order);
       return this.requireOrder(clientGeneratedId, transaction);
     });
   }
 
   private async recalculateOrder(
     transaction: Prisma.TransactionClient,
-    saleId: string,
+    order: Pick<OrderRecord, 'id' | 'subtotalCents'>,
   ): Promise<void> {
+    const saleId = order.id;
     const lines = await transaction.saleLine.findMany({ where: { saleId } });
     const subtotalCents = lines.reduce(
       (total, line) => total + line.lineGrossCents,
       0,
     );
+    requireOrderSize(subtotalCents, order.subtotalCents);
     const discountCents = lines.reduce(
       (total, line) => total + line.discountCents,
       0,
@@ -1049,21 +1232,71 @@ export class OrdersService {
 
   /**
    * The shared lock lets tills work at the same time but makes closing wait, so
-   * nothing lands on a day after its closing figures are read.
+   * nothing lands on a day after its closing figures are read. Money needs the
+   * update lock, so that two tills cannot both take the last room in a day.
    */
   private async requireDayOpen(
     transaction: Prisma.TransactionClient,
     tradingDayId: string,
-    message = NO_OPEN_DAY_MESSAGE,
+    {
+      message = NO_OPEN_DAY_MESSAGE,
+      lock = 'SHARE',
+    }: { message?: string; lock?: 'SHARE' | 'UPDATE' } = {},
   ): Promise<void> {
-    await transaction.$queryRaw(
-      Prisma.sql`SELECT "id" FROM "trading_days" WHERE "id" = ${tradingDayId}::uuid FOR SHARE`,
-    );
+    if (lock === 'UPDATE') await this.lockTradingDay(transaction, tradingDayId);
+    else {
+      await transaction.$queryRaw(
+        Prisma.sql`SELECT "id" FROM "trading_days" WHERE "id" = ${tradingDayId}::uuid FOR SHARE`,
+      );
+    }
     const day = await transaction.tradingDay.findFirst({
       where: { id: tradingDayId, status: TradingDayStatus.OPEN },
       select: { id: true },
     });
     if (day === null) throw new ConflictException(message);
+  }
+
+  /** Answers a repeated request with the order as it is now. */
+  private async findSavedOrder(saleId: string): Promise<OrderRecord | null> {
+    const order = await this.prisma.sale.findUnique({
+      where: { id: saleId },
+      include: orderInclude,
+    });
+    await this.requireStillUsable(order, this.prisma);
+    return order;
+  }
+
+  /** A removed order stays parked, so a till would go on with it. */
+  private async requireStillUsable(
+    order: OrderRecord | null,
+    client: Prisma.TransactionClient | PrismaService,
+  ): Promise<void> {
+    if (
+      order?.status === OrderStatus.PARKED &&
+      (await this.hasVoid(order.id, client))
+    ) {
+      throw orderRemoved();
+    }
+  }
+
+  /** Callers that go on to write hold the order's row lock. */
+  private async hasVoid(
+    saleId: string,
+    client: Prisma.TransactionClient | PrismaService,
+  ): Promise<boolean> {
+    const corrections = await client.sale.count({
+      where: { kind: SaleKind.VOID, correctsSaleId: saleId },
+    });
+    return corrections > 0;
+  }
+
+  private async requireNotRemoved(
+    saleId: string,
+    transaction: Prisma.TransactionClient,
+  ): Promise<void> {
+    if (await this.hasVoid(saleId, transaction)) {
+      throw orderRemoved();
+    }
   }
 
   private async requireOrder(
@@ -1105,7 +1338,7 @@ export class OrdersService {
     voidClientGeneratedId: string,
     originalClientGeneratedId: string,
     client: Prisma.TransactionClient | PrismaService,
-  ): Promise<OrderRecord | null> {
+  ): Promise<VoidedOrderRecord | null> {
     const existing = await this.findByClientGeneratedId(
       voidClientGeneratedId,
       client,
@@ -1114,9 +1347,11 @@ export class OrdersService {
     if (existing.kind === SaleKind.VOID && existing.correctsSaleId !== null) {
       const original = await client.sale.findUnique({
         where: { clientGeneratedId: originalClientGeneratedId },
-        select: { id: true },
+        select: { id: true, changeOwedCents: true },
       });
-      if (original?.id === existing.correctsSaleId) return existing;
+      if (original?.id === existing.correctsSaleId) {
+        return withCashBack(existing, original);
+      }
     }
     throw new ConflictException(VOID_REQUEST_ID_IN_USE_MESSAGE);
   }

@@ -22,6 +22,7 @@ import {
   type RememberedStaff,
 } from './auth/device';
 import { UcmLogo } from './Logo';
+import { SessionCheck } from './auth/SessionCheck';
 import { SessionNotice } from './auth/SessionNotice';
 
 const GENERIC_FAILURE =
@@ -78,8 +79,7 @@ function StaffSessionLoading() {
   return (
     <main className="staff-session-loading" aria-live="polite">
       <StaffBrand />
-      <span className="spinner spinner-dark" aria-hidden="true" />
-      <p>Checking staff access…</p>
+      <SessionCheck label="Opening the app…" />
     </main>
   );
 }

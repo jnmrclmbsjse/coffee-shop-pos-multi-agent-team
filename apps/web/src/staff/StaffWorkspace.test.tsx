@@ -331,6 +331,49 @@ describe('business day refresh', () => {
     expect(await screen.findByText('Peak day')).toBeInTheDocument();
   });
 
+  it('BusinessDay_WhenThePageGetsTheFocus_IsRefreshed', async () => {
+    renderWorkspace();
+    expect(await screen.findByText('No business day open')).toBeInTheDocument();
+    day = async () => response(200, openDay);
+    act(() => void window.dispatchEvent(new Event('focus')));
+    expect(await screen.findByText('Peak day')).toBeInTheDocument();
+  });
+
+  describe('a day that is not today', () => {
+    const DATE = 'Sunday, 27 December 2026';
+    const reopening = {
+      id: 'reopening',
+      reopenedByName: 'Ana',
+      reason: 'The milk <b>expense</b> was missing',
+      reopenedAt: '2026-12-28T01:10:00.000Z',
+    };
+    const BY = 'Reopened by Ana on 28 Dec 2026 at 9:10 AM: The milk <b>expense</b> was missing';
+
+    it.each([
+      ['StillOpenInTheMorning', '2026-12-27T20:00:00Z', null, `The open day is ${DATE}. Close it before you start today.`],
+      ['StillOpenAfterMidnight', '2026-12-27T19:59:00Z', null, `The open day is ${DATE}.`],
+      ['OpenAgain', '2026-12-28T02:00:00Z', reopening, `${DATE} is open again. Everything you save goes into that day, not today. ${BY}`],
+      ['OpenAgainOnTheSameDate', '2026-12-27T14:00:00Z', reopening, `${DATE} is open again. ${BY}`],
+    ])('OpenDay_%s_IsNamedInTheHeader', async (_when, now, reopened, text) => {
+      vi.setSystemTime(new Date(now));
+      day = async () => response(200, { ...openDay, reopening: reopened });
+      renderWorkspace();
+      const notice = await screen.findByText(new RegExp(DATE));
+      expect(notice.textContent).toBe(text);
+      expect(document.querySelector('.staff-workspace-header')).toContainElement(notice);
+    });
+
+    it('OpenDay_WhenMidnightPasses_IsNamed', async () => {
+      vi.setSystemTime(new Date('2026-12-27T15:59:00Z'));
+      day = async () => response(200, openDay);
+      renderWorkspace();
+      await screen.findByText('Peak day');
+      expect(screen.queryByText(/The open day is/)).not.toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(120_000));
+      expect(screen.getByText(`The open day is ${DATE}.`)).toBeInTheDocument();
+    });
+  });
+
   it('BusinessDay_WhenLeftOpen_IsRefreshedEveryMinute', async () => {
     renderWorkspace();
     expect(await screen.findByText('No business day open')).toBeInTheDocument();
@@ -346,6 +389,35 @@ describe('business day refresh', () => {
     const before = dayRequests();
     await act(() => vi.advanceTimersByTimeAsync(180_000));
     expect(dayRequests()).toBe(before);
+  });
+
+  it('BusinessDay_WhenTheConnectionFails_ComesBackWithIt', async () => {
+    day = async () => response(200, openDay);
+    renderWorkspace();
+    await screen.findByText('Peak day');
+    day = async () => Promise.reject(new Error('offline'));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(within(context()).getByText('No connection')).toBeInTheDocument();
+    expect(screen.queryByText('Business day unavailable')).not.toBeInTheDocument();
+
+    // The next answer to anything ends the notice. The day was never lost.
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(context()).toHaveTextContent(/Peak day$/);
+  });
+
+  it('BusinessDay_WhenItCouldNotLoad_LoadsByItselfWithTheConnection', async () => {
+    let isOnline = false;
+    fetchMock.mockImplementation(async (url) => {
+      if (!isOnline) throw new Error('offline');
+      return String(url).endsWith('/trading-day/current')
+        ? response(200, openDay)
+        : response(200, { cashier: null });
+    });
+    renderWorkspace();
+    expect(await screen.findByText('Business day unavailable')).toBeInTheDocument();
+    isOnline = true;
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(await screen.findByText('Peak day')).toBeInTheDocument();
   });
 
   it.each([
@@ -404,6 +476,28 @@ describe('business day refresh', () => {
 
     await act(async () => release(response(200, openDay)));
     expect(context()).toHaveTextContent('Peak day');
+  });
+
+  it.each([
+    ['OfTheSameDay', {}, true],
+    ['OfAnotherDay', { openedAt: '2027-01-02T00:00:00.000Z' }, false],
+  ])('Reopening_WhenAnAnswer%sLeavesItOut_StaysOnlyOnThatDay', async (_what, changes, stays) => {
+    function ShowAnswer() {
+      const { setBusinessDay } = useStaffWorkspaceBusinessDay();
+      const answer = { ...openDay, ...changes } as CurrentOpenBusinessDay;
+      return <button onClick={() => setBusinessDay(answer)}>Load the list</button>;
+    }
+    const reopening = {
+      id: 'reopening',
+      reopenedByName: 'Ana',
+      reason: 'Missed expense',
+      reopenedAt: '2026-12-28T01:00:00.000Z',
+    };
+    day = async () => response(200, { ...openDay, reopening });
+    renderWorkspace('/pos/order', <ShowAnswer />);
+    await screen.findByText(/is open again/);
+    act(() => screen.getByRole('button', { name: 'Load the list' }).click());
+    expect(screen.queryByText(/is open again/) !== null).toBe(stays);
   });
 
   it('BusinessDay_WhenThisTabletOpensTheDay_IgnoresAnEarlierRequest', async () => {

@@ -4,6 +4,7 @@ import {
   type StaffMember,
 } from '@coffee-shop/shared';
 import { useEffect, useRef, useState } from 'react';
+import { deleteFailure } from '../saving/save-failure';
 import { Badge, type BadgeTone } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -11,6 +12,7 @@ import { DataTable, EmptyState } from '../ui/DataTable';
 import { ResultCount } from '../ui/FilterBar';
 import { formatDate, formatDateRange, formatMoney } from '../ui/format';
 import { Notice } from '../ui/Notice';
+import { DELETING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import { Panel } from '../ui/Panel';
 import { useMounted } from '../ui/use-mounted';
 import { AdjustmentDialog, savedAdjustmentText } from './AdjustmentDialog';
@@ -29,7 +31,7 @@ import {
   signedAdjustmentAmount,
   sortAdjustments,
 } from './domain';
-import { errorText, type LateResult } from './EntryDialog';
+import type { LateResult } from './EntryDialog';
 
 const KIND_TONES: Record<CompensationAdjustmentKind, BadgeTone> = {
   [CompensationAdjustmentKind.ALLOWANCE]: 'success',
@@ -57,6 +59,7 @@ export function AdjustmentsView({
   version,
   onChanged,
   onLate,
+  onCheckList,
 }: {
   /** Goes up when a link, Back or Forward opens this page again. */
   opened: number;
@@ -71,6 +74,7 @@ export function AdjustmentsView({
   version: number;
   onChanged: () => void;
   onLate: (result: LateResult) => void;
+  onCheckList: () => void;
 }) {
   const mounted = useMounted();
   const [adjustments, setAdjustments] = useState<StaffCompensationAdjustment[]>(
@@ -95,6 +99,7 @@ export function AdjustmentsView({
     useState<StaffCompensationAdjustment | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  useLeaveWarning(deleting, DELETING_WARNING, { isOtherTabSafe: true });
   const { staffMemberId, from, to } = filter;
   const datesRefused = Boolean(filterDateError(filter));
 
@@ -214,20 +219,17 @@ export function AdjustmentsView({
       setDeleteTarget(null);
       onChanged();
     } catch (error) {
-      const failure = errorText(
-        error,
-        'The adjustment could not be deleted. Try again.',
-      );
+      const failure = deleteFailure(error, 'adjustment');
       if (!mounted.current) {
         onLate({
           tone: 'danger',
-          title: 'Adjustment not deleted',
-          message: `${adjustmentKindLabel(deleteTarget.kind)} “${deleteTarget.description}”: ${failure}`,
+          title: failure.title,
+          message: `${adjustmentKindLabel(deleteTarget.kind)} “${deleteTarget.description}”: ${failure.text}`,
         });
       } else if (error instanceof CompensationApiError && error.status === 403) {
         setDeleteTarget(null);
         setAccessDenied(true);
-      } else setDeleteError(failure);
+      } else setDeleteError(failure.text);
     } finally {
       setDeleting(false);
     }
@@ -390,6 +392,7 @@ export function AdjustmentsView({
           onClose={closeWindow}
           onSaved={reportSaved}
           onLate={onLate}
+          onCheckList={onCheckList}
           onDenied={() => {
             closeWindow();
             setAccessDenied(true);

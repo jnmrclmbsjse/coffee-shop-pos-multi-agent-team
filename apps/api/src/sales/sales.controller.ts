@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  MAX_NAME_LENGTH,
   Role,
   type ActiveCashier,
   type ActiveCashierResponse,
@@ -19,7 +20,6 @@ import { clientOf, type AuthenticatedRequest } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
-import { MAX_NAME_LENGTH } from '../request-fields';
 import type {
   ClearActiveCashierDto,
   SelectActiveCashierDto,

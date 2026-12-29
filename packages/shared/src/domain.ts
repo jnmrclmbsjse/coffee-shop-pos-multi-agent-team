@@ -725,6 +725,8 @@ export interface StockMovement {
 }
 
 export interface CurrentOpenBusinessDay {
+  /** Missing without an open day, and from an API older than the page. */
+  id?: string;
   isOpen: boolean;
   businessDate: string | null;
   dayType: DayType | null;
@@ -745,7 +747,8 @@ export interface BusinessDayList {
 }
 
 export interface OpenBusinessDayInput {
-  businessDate: string;
+  /** Left out, the server opens its own date in the shop. */
+  businessDate?: string;
   dayType: DayType;
   openingFloatCents: MoneyCents;
   openedByStaffMemberId: string;
@@ -756,7 +759,19 @@ export interface CloseBusinessDayInput {
   actualCashCents: MoneyCents;
   varianceReason?: string | null;
   closedByStaffMemberId: string;
+  /** The figure on the screen when the person confirmed. */
+  expectedCashCents?: MoneyCents | null;
 }
+
+/** Tells the closing screen which refusal it received. */
+export const CloseRefusal = {
+  PARKED_ORDERS: 'PARKED_ORDERS',
+  EXPECTED_CASH_CHANGED: 'EXPECTED_CASH_CHANGED',
+  OTHER_DAY_OPEN: 'OTHER_DAY_OPEN',
+} as const;
+
+/** The refusal for a day that is too old to open, or in the future. */
+export const BUSINESS_DATE_OUT_OF_RANGE = 'BUSINESS_DATE_OUT_OF_RANGE';
 
 export interface TradingDayClosingSummary {
   isOpen: boolean;
@@ -830,6 +845,21 @@ export interface CountSheet {
   // starting point. Null when none exists, and always null on the closing
   // sheet.
   lastClosingCount: SubmittedStockCount | null;
+  /** Missing from a server older than the page. Always null on the opening sheet. */
+  countAgain?: CountAgain | null;
+}
+
+/**
+ * Set when the open day was opened again after its last closing count. A new
+ * count then says what is there now. A correction says what was there then.
+ */
+export interface CountAgain {
+  /** The new count sends it back. */
+  reopeningId: string;
+  /** A later day was opened already, so a new count is refused. */
+  laterBusinessDate: string | null;
+  /** The closing count was corrected after the day was opened again. */
+  correctedSince?: boolean;
 }
 
 export interface SubmitStockCountLineInput {
@@ -856,6 +886,8 @@ export interface SubmitStockCountLineInput {
 export interface ExpectedAmountsInput {
   businessDate?: string;
   phase: StockCountPhase;
+  // Set while staff count again, as in SubmitStockCountInput.
+  reopeningId?: string;
   lines: {
     inventoryItemId: string;
     quantity: number;
@@ -883,6 +915,14 @@ export interface SubmitStockCountInput {
   // Set by "Record another count": the count on screen that this one corrects.
   // Absent for a first count.
   correctsStockCountId?: string | null;
+  // Set by "Count again": the reopening on the count sheet. When someone saved a
+  // newer closing count since, nothing is saved: 409 NEWER_COUNT_SAVED. When the
+  // day was closed and opened once more: 409 DAY_OPENED_AGAIN.
+  reopeningId?: string;
+  // The saved count that the page showed, or null when it showed none. When
+  // someone saved another one since, nothing is saved: 409 NEWER_COUNT_SAVED. An
+  // older page leaves it out, and "Count again" goes by `reopeningId`.
+  seenStockCountId?: string | null;
   lines: SubmitStockCountLineInput[];
 }
 
@@ -1048,6 +1088,13 @@ export interface PackagingReconciliationRow {
   varianceQty: number | null;
 }
 
+/** What was entered, changed or voided after a count (ADR 0035). */
+export type LaterStockChange =
+  | 'SALE_ENTERED'
+  | 'SALE_VOIDED'
+  | 'DELIVERY'
+  | 'WASTAGE';
+
 /** One cup or lid in one count, for the owner (ADR 0035). */
 export interface StockGapRow {
   inventoryItemId: string;
@@ -1071,20 +1118,30 @@ export interface StockGapRow {
   firstQty: number | null;
   // Null when the first value is the total of a corrected count.
   firstSeenAt: string | null;
+  // Set when the number that staff saw first was another one than `expectedQty`.
+  firstExpectedQty?: number | null;
   // Set when a sale or a delivery of the day was corrected after the count.
   laterExpectedQty: number | null;
+  // Set when only this explains `laterExpectedQty`.
+  laterChange?: LaterStockChange | null;
+  // The largest gap of a count that a new count of the same day replaced.
+  earlierCountGapQty?: number | null;
 }
 
 export interface StockGapCount {
   phase: StockCountPhase;
   submittedByNameSnapshot: string;
   recordedAt: string;
+  // The day was opened again after an earlier closing count.
+  isCountAgain?: boolean;
   rows: StockGapRow[];
 }
 
 /** Expected numbers that staff saw for a count that nobody saved. */
 export interface StockGapSeen {
   phase: StockCountPhase;
+  // Staff began to count again on a day that was opened again.
+  isCountAgain?: boolean;
   // The first one seen comes first.
   items: {
     inventoryItemId: string;
@@ -1336,6 +1393,11 @@ export interface CashMovement {
 
 export interface CreateCashMovementInput {
   clientGeneratedId: string;
+  /**
+   * The open day on the screen. When another day is open, nothing is saved. A
+   * page from before this field sends none.
+   */
+  businessDate?: string;
   kind: CashMovementKind;
   /**
    * A new entry without it is ordinary. A correction without it keeps the
@@ -1465,7 +1527,11 @@ export interface UpdateExpenseCategoryInput {
   readyAmounts?: ExpenseReadyAmount[];
 }
 
-export type AmendCashMovementInput = CreateCashMovementInput;
+/** The entry that it corrects has the day. */
+export type AmendCashMovementInput = Omit<
+  CreateCashMovementInput,
+  'businessDate'
+>;
 
 export interface CashMovementList {
   businessDay: CurrentOpenBusinessDay;
@@ -1499,6 +1565,8 @@ export interface DayClosingLine {
   dayClosingId: string;
   inventoryItemId: string;
   itemNameSnapshot: string;
+  /** The item's size today: a closing does not keep a copy of it. */
+  size?: string | null;
   // Staff get only the difference, so these two are null for them.
   expectedQty: number | null;
   actualQty: number | null;

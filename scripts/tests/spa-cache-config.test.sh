@@ -24,6 +24,20 @@ index_location="$({
 grep -Fq 'add_header Cache-Control "no-cache" always;' <<<"$index_location" ||
   fail "the exact /index.html location must always emit Cache-Control: no-cache"
 
+theme_location="$({
+  awk '
+    /^[[:space:]]*location = \/theme[.]js[[:space:]]*\{/ { capture = 1 }
+    capture { print }
+    capture && /^    \}/ { exit }
+  ' "$nginx_config"
+})"
+
+[[ -n "$theme_location" ]] ||
+  fail "nginx must define an exact /theme.js location"
+
+[[ "$(sed 1d <<<"$theme_location")" == "$(sed 1d <<<"$index_location")" ]] ||
+  fail "/theme.js must have the no-cache rule, origin check and security headers of /index.html"
+
 general_location="$({
   awk '
     /^[[:space:]]*location \/[[:space:]]*\{/ { capture = 1 }

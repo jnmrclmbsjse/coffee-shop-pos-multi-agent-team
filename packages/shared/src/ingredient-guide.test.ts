@@ -238,6 +238,19 @@ describe('an item without a number', () => {
     );
     expect(result).toMatchObject({ reason: 'AMOUNT_TOO_LARGE', expectedParts: null });
   });
+
+  it('gives no number for a suggestion that is too large to save', () => {
+    const expected = (quantity: number) =>
+      line(
+        { ...milk, fullSize: 1 },
+        { start: start({ quantity, level: StockLevel.EMPTY, storageByPack: false }) },
+      );
+    expect(expected(2_147_483_647).suggestion?.quantity).toBe(2_147_483_647);
+    expect(expected(2_147_483_648)).toMatchObject({
+      reason: 'AMOUNT_TOO_LARGE',
+      expectedParts: null,
+    });
+  });
 });
 
 describe('a difference that the count can show', () => {

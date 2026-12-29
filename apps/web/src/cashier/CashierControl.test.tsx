@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActiveCashier, SelectableStaffMember } from '@coffee-shop/shared';
 import { getDeviceId } from '../auth/device';
+import { noteRequest } from '../connection/connection-state';
 import {
   CashierApiError,
   clearActiveCashier,
@@ -70,6 +71,45 @@ describe('CashierControl', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(await screen.findByText(noPin.displayName)).toBeInTheDocument();
     expect(getActiveCashier).toHaveBeenCalledTimes(2);
+  });
+
+  it('Cashier_ChosenWithoutAnAnswer_ShowsTheStoredOne', async () => {
+    vi.mocked(getActiveCashier)
+      .mockResolvedValueOnce(previous)
+      .mockResolvedValue(noPin);
+    vi.mocked(listSelectableCashiers).mockResolvedValue([noPin]);
+    vi.mocked(selectActiveCashier).mockRejectedValue(new TypeError('offline'));
+    const user = userEvent.setup();
+    render(<CashierControl />);
+    await screen.findByText(previous.displayName);
+    await user.click(screen.getByRole('button', { name: /^Cashier: / }));
+    await user.click(await screen.findByRole('button', { name: /Mara Villanueva/ }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not reach the shop system. Check the internet connection, then try again.',
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /^Cashier: Mara/, hidden: true }),
+      ).toBeInTheDocument(),
+    );
+  });
+
+  it('Cashier_CheckedWithoutAConnection_KeepsItsPlaceAndIsCheckedLater', async () => {
+    vi.mocked(getActiveCashier).mockResolvedValueOnce(previous);
+    render(<CashierControl />);
+    await screen.findByText(previous.displayName);
+
+    vi.mocked(getActiveCashier).mockRejectedValueOnce(new TypeError('offline'));
+    act(() => noteRequest()(false));
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(getActiveCashier).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+
+    vi.mocked(getActiveCashier).mockResolvedValue(noPin);
+    act(() => noteRequest()(true));
+    expect(await screen.findByText(noPin.displayName)).toBeInTheDocument();
+    expect(screen.getAllByRole('button')).toHaveLength(1);
   });
 
   it('uses the keypad for a PIN-gated member and activates only after success', async () => {

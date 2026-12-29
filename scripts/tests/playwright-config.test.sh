@@ -32,4 +32,20 @@ if grep -Fq "http://127.0.0.1:" "$canonical_config"; then
   fail "the canonical E2E config must not mix 127.0.0.1 with localhost defaults"
 fi
 
+# The pull request job runs what is tagged @browsers, so a lost tag would drop
+# tests without a word. After adding or removing one, change the numbers here.
+listed="$(cd "$repo_root" && pnpm exec playwright test --config e2e/browser-checks.config.ts --list)" ||
+  fail "the browser checks must be listable"
+for engine in chromium webkit; do
+  while read -r expected spec; do
+    found="$(grep -cF "[$engine] › $spec:" <<<"$listed" || true)"
+    [[ "$found" == "$expected" ]] ||
+      fail "$engine must run $expected @browsers tests of $spec, not $found"
+  done <<'SPECS'
+17 order-settlement.spec.ts
+4 take-order.spec.ts
+2 ui-consistency.spec.ts
+SPECS
+done
+
 echo "Playwright configuration tests passed"

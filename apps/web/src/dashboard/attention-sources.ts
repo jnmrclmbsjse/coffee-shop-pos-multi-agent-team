@@ -3,6 +3,7 @@ import {
   type CupsAlert,
   type CupsAlertDay,
   type JournalAlert,
+  type LaterStockChange,
   type PaydayAlert,
   type RestockStatusResult,
   type RestockStatusRow,
@@ -28,6 +29,8 @@ import {
 
 export interface AttentionItem {
   lines: string[];
+  /** Good to know, below the others and less strong. */
+  quietLines?: string[];
   to: string;
   /** What the link opens, in a few words. */
   action: string;
@@ -90,6 +93,43 @@ export function cashItem({
 const itemCount = (count: number) =>
   count === 1 ? '1 item' : `${count} items`;
 
+const direction = (gapQty: number) =>
+  `${Math.abs(gapQty)} ${gapQty < 0 ? 'short' : 'over'}`;
+
+const cupName = ({ itemName: name, size }: { itemName: string; size: string | null }) =>
+  size ? `${name} ${size}` : name;
+
+const LATER_CHANGE_WORDS: Record<LaterStockChange, string> = {
+  SALE_ENTERED: 'a sale was entered later',
+  SALE_VOIDED: 'a sale was voided later',
+  DELIVERY: 'a delivery was entered or changed later',
+  WASTAGE: 'wastage was entered or changed later',
+};
+
+/** A gap at the count that is gone now, right or not (ADR 0035). */
+function explainedCupLines({ businessDate, explained = [] }: CupsAlertDay) {
+  const date = formatDayAndMonth(businessDate);
+  return explained.map((item) => {
+    const { atCount, newCountGapQty, phase, change } = item;
+    const opening = phase === 'open' ? 'opening ' : '';
+    const gap = `${cupName(item)}: ${direction(atCount.gapQty)} at`;
+    const changed = change
+      ? LATER_CHANGE_WORDS[change]
+      : 'something was changed later';
+    const now = `No gap now: ${changed}. Check that it is right.`;
+    const newCount = newCountGapQty
+      ? `, ${direction(newCountGapQty)} at the new count. ${now}`
+      : '. The new count has no gap.';
+    return {
+      businessDate,
+      difference: Math.abs(atCount.gapQty),
+      words: atCount.isEarlierCount
+        ? `${gap} an earlier ${opening}count on ${date}${newCount}`
+        : `${gap} the ${opening}count on ${date}. ${now}`,
+    };
+  });
+}
+
 function cupLines(day: CupsAlertDay) {
   const { businessDate, withoutNumber } = day;
   const date = formatDayAndMonth(businessDate);
@@ -99,16 +139,32 @@ function cupLines(day: CupsAlertDay) {
     difference,
     words,
   });
-  const lines = day.items.map(({ itemName: name, size, phase, state, gapQty }) => {
-    const item = size ? `${name} ${size}` : name;
-    if (gapQty === null) {
-      const counted = state === 'HALF_COUNTED' ? 'half counted' : 'not counted';
-      return line(3, `${item}: ${counted} on ${date}`);
-    }
-    const difference = Math.abs(gapQty);
-    const [order, direction] = gapQty < 0 ? [1, 'short'] : [2, 'over'];
+  const lines = day.items.map((item) => {
+    const { phase, state, gapQty, atCount, newCountGapQty } = item;
     const when = phase === 'open' ? `at opening on ${date}` : `on ${date}`;
-    return line(order, `${item}: ${difference} ${direction} ${when}`, difference);
+    const gapAtCount =
+      atCount &&
+      `${direction(atCount.gapQty)} at ${atCount.isEarlierCount ? 'an earlier' : 'the'} count`;
+    let before = gapAtCount ? `, ${gapAtCount}` : '';
+    // Three numbers in one sentence are hard to read.
+    if (gapAtCount && newCountGapQty !== undefined) {
+      const atNewCount = newCountGapQty ? direction(newCountGapQty) : 'no gap';
+      before = `. It was ${gapAtCount}, then ${atNewCount} at the new count.`;
+    }
+    if (gapQty === null) {
+      const counted =
+        state === 'HALF_COUNTED'
+          ? 'half counted'
+          : state === 'NOT_COUNTED'
+            ? 'not counted'
+            : 'cannot be checked yet';
+      return line(3, `${cupName(item)}: ${counted} ${when}${before}`);
+    }
+    return line(
+      gapQty < 0 ? 1 : 2,
+      `${cupName(item)}: ${direction(gapQty)} ${when}${before}`,
+      Math.abs(gapQty),
+    );
   });
   if (withoutNumber > 0) {
     lines.push(
@@ -150,11 +206,22 @@ export function cupsItem({ days }: CupsAlert): AttentionItem | null {
       right.difference - left.difference ||
       right.businessDate.localeCompare(left.businessDate),
   );
-  const [first] = lines;
+  const quietLines = days
+    .flatMap(explainedCupLines)
+    .sort(
+      (left, right) =>
+        right.difference - left.difference ||
+        right.businessDate.localeCompare(left.businessDate),
+    );
+  const first =
+    lines.find(({ difference }) => difference) ?? lines[0] ?? quietLines[0];
   if (!first) return null;
-  const { businessDate } = lines.find(({ difference }) => difference) ?? first;
+  const { businessDate } = first;
   return {
     lines: lines.map(({ words }) => words),
+    ...(quietLines.length > 0 && {
+      quietLines: quietLines.map(({ words }) => words),
+    }),
     to: `/reports/daily-inventory?date=${businessDate}#cup-gaps`,
     action: `Open ${formatDayAndMonth(businessDate)}`,
   };

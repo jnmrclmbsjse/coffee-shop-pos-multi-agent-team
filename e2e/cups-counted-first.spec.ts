@@ -194,6 +194,77 @@ test('the expected number comes only after both answers, and the gap reaches the
   await owner.context().close();
 });
 
+test('the slower of two devices hears of the newer count and decides', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const api = apiOrigin(baseURL);
+  const cup = catalog.items.cup!;
+  const typeCount = async (device: Page, cups: number) => {
+    await device.goto('/pos/closing');
+    await device.getByLabel(`Quantity for ${cup.name}`).fill(String(cups));
+    await device.getByRole('button', { name: '2. Storage', exact: true }).click();
+    await device.getByLabel(`Storage for ${cup.name}`).fill('100');
+    await device.locator('#close-submitted-by').selectOption(staff.id);
+  };
+  const submit = async (device: Page) => {
+    await device.getByRole('button', { name: 'Submit closing count' }).click();
+    await device.getByRole('button', { name: 'Submit anyway' }).click();
+  };
+  const closingCups = async () => {
+    const sheet = await page.request.get(`${api}/inventory/counts/closing-sheet`);
+    const { submittedCount } = (await sheet.json()) as {
+      submittedCount: { lines: { inventoryItemId: string; quantity: number }[] };
+    };
+    return submittedCount.lines.find(
+      ({ inventoryItemId }) => inventoryItemId === cup.id,
+    )!.quantity;
+  };
+
+  // The phone opens the page first, and the iPad saves first.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAsStaff(page);
+  await countInTheMorningAndSell(page, api);
+  await typeCount(page, 26);
+  const iPad = await (
+    await browser.newContext({ baseURL, viewport: { width: 1180, height: 734 } })
+  ).newPage();
+  await signInAsStaff(iPad);
+  await typeCount(iPad, 28);
+  await submit(iPad);
+  await expect(iPad.getByText('Count submitted')).toBeVisible();
+
+  await submit(page);
+  await expect(
+    page.getByText(
+      'Someone saved a newer closing count. This count was not saved.',
+    ),
+  ).toBeInViewport();
+  const savedBy = page.getByText(/saved the closing count below on/);
+  await expect(savedBy).toContainText(staff.name);
+  await expect(savedBy).toContainText(
+    'Your numbers are still on this device as an unfinished count',
+  );
+  // Only what happened is bold.
+  const weights = await savedBy
+    .locator('xpath=..')
+    .locator('p')
+    .evaluateAll((lines) => lines.map((line) => getComputedStyle(line).fontWeight));
+  expect(weights).toEqual(['650', '400', '400', '400']);
+  expect(await closingCups()).toBe(28);
+
+  await page.getByRole('button', { name: 'Use unfinished count' }).click();
+  await expect(page.getByLabel(`Storage for ${cup.name}`)).toHaveValue('100');
+  await page.getByRole('button', { name: '1. Counter', exact: true }).click();
+  await expect(page.getByLabel(`Quantity for ${cup.name}`)).toHaveValue('26');
+  expect(await closingCups()).toBe(28);
+  await submit(page);
+  await expect(page.getByText('Count submitted')).toBeVisible();
+  expect(await closingCups()).toBe(26);
+  await iPad.context().close();
+});
+
 for (const [width, height] of [
   [1180, 734],
   [820, 1094],
@@ -443,12 +514,8 @@ test('no answer for staff has the expected number before the count, Close Day in
     page.getByRole('heading', { name: 'Last closed day' }),
   ).toBeVisible();
   await expect(row.locator('td')).toHaveText(['Short 1']);
-  await post(page, `${api}/trading-day/open`, {
-    businessDate: '2027-07-02',
-    dayType: 'NORMAL',
-    openingFloatCents: 100_000,
-    openedByStaffMemberId: staff.id,
-  });
+  // Straight into the database, because the shop can open only recent days.
+  openPackagingDay({ businessDate: '2027-07-02', openedByStaffMemberId: staff.id });
   const next = (await (
     await page.request.get(`${api}/trading-day`)
   ).json()) as {

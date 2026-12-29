@@ -43,6 +43,11 @@ the stored row may no longer match the request that made it.
 
 A save that was refused does not use up its ID.
 
+An order that was removed before payment (ADR 0024) stays stored, but it counts
+as deleted here. Every create, item or payment for it gets `409`,
+`reason: SAVED_ENTRY_REMOVED`, with a message about the order. The till then
+drops its draft and the order ID.
+
 The check for another kind of save covers only the saves in `client_requests`. A
 stock entry or a cash movement keeps its ID on its own row, so the same ID in one
 of those tables and in `client_requests` is not compared. The browser makes a new

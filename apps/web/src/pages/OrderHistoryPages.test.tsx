@@ -15,7 +15,7 @@ import {
   LinePreference,
   ServiceType,
   cents,
-  type OrderHistoryDetail,
+  type OrderHistoryDetailWithVoid as OrderHistoryDetail,
 } from '@coffee-shop/shared';
 import { formatMoney } from '../ui/format';
 import { OrderHistoryPage } from './OrderHistoryPage';
@@ -118,7 +118,41 @@ const splitDetail: OrderHistoryDetail = {
   changeSettledAt: '2026-07-28T06:16:00.000Z',
   completedAt: '2026-07-28T06:15:00.000Z',
   voidReason: null,
+  voidedAt: null,
+  voidedByName: null,
+  removedUnpaid: false,
+  tipReturnedCents: null,
+  cashBack: null,
 };
+
+const cashBack = {
+  cashPaymentCents: cents(12_000),
+  cashTipCents: cents(1_000),
+  owedChangeCents: cents(0),
+  totalCents: cents(13_000),
+};
+
+/** The order as the void window loads it, and the day that is open. */
+function whatVoidLoads(
+  url: Parameters<typeof fetch>[0],
+  changes: Record<string, unknown> = {},
+) {
+  const { pathname } = new URL(String(url));
+  if (pathname === '/trading-day/current') {
+    return jsonResponse({ isOpen: true, businessDate: '2026-07-30' });
+  }
+  if (!pathname.startsWith('/orders/')) return null;
+  return jsonResponse({
+    cashTipCents: splitDetail.tipCents,
+    changeOwedCents: splitDetail.changeOwedCents,
+    changeSettledAt: splitDetail.changeSettledAt,
+    payments: [
+      { method: 'CASH', amountCents: splitDetail.cashPortionCents },
+      { method: 'ONLINE', amountCents: splitDetail.onlinePortionCents },
+    ],
+    ...changes,
+  });
+}
 
 function renderList(path = '/order-history') {
   return render(
@@ -349,6 +383,24 @@ describe('Order History pages', () => {
       await screen.findByText('Order history could not be loaded. Try again.'),
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Status')).toHaveValue('Void');
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        items: [],
+        page: 1,
+        pageSize: 10,
+        totalItems: 0,
+        totalPages: 0,
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByRole('heading', { name: 'No orders match' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Order history could not be loaded. Try again.'),
+    ).not.toBeInTheDocument();
+    expect(String(fetchMock.mock.lastCall![0])).toContain('status=Void');
   });
 
   it('opens a read-only split and PWD detail with empty preferences while retaining list URL state', async () => {
@@ -386,6 +438,135 @@ describe('Order History pages', () => {
       `http://localhost:3000/reporting/order-history/${completedId}`,
       expect.objectContaining({ credentials: 'include' }),
     );
+  });
+
+  it('Void_WithoutAnAnswer_SaysItIsNotConfirmed', async () => {
+    const lostVoid = { ...splitDetail, clientGeneratedId: 'void-without-answer' };
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'POST') throw new TypeError('offline');
+      return whatVoidLoads(url) ?? jsonResponse(lostVoid);
+    });
+    renderList(`/order-history/${completedId}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
+    await screen.findByText(/^This void will give back ₱/);
+    await userEvent.type(screen.getByLabelText('Reason for void'), 'Twice');
+    await userEvent.click(screen.getByRole('button', { name: 'Void completed order' }));
+    expect(
+      await screen.findByText(
+        'We could not confirm that this order was voided. Do not hand back cash yet. Tap Void completed order again: it will not be voided twice.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('Void_WithoutAnAnswer_LoadsTheOrderAgainWhenTheWindowCloses', async () => {
+    const lostVoid = { ...splitDetail, clientGeneratedId: 'void-then-cancel' };
+    let stored = false;
+    let readsFail = false;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'POST') {
+        stored = true;
+        throw new TypeError('offline');
+      }
+      const loads = whatVoidLoads(url);
+      if (loads) return loads;
+      if (readsFail) return jsonResponse({}, 500);
+      return jsonResponse(
+        stored ? { ...lostVoid, status: 'Void', voidReason: 'Twice', cashBack } : lostVoid,
+      );
+    });
+    renderList(`/order-history/${completedId}`);
+    const voidAndCancel = async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
+      await userEvent.type(await screen.findByLabelText('Reason for void'), 'Twice');
+      const confirm = screen.getByRole('button', { name: 'Void completed order' });
+      await waitFor(() => expect(confirm).toBeEnabled());
+      await userEvent.click(confirm);
+      await screen.findByText(/could not confirm/);
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    };
+    await voidAndCancel();
+    expect(
+      await screen.findByText(
+        'Order #3 of Tue 28 Jul may already be void. Check its status on this page. If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'Cash back for this void: ₱130.00 (₱120.00 payment, ₱10.00 tip). Hand it back once, if this was not done yet.',
+      ),
+    ).toBeInTheDocument();
+
+    // A failed reading must not leave the old Completed badge on the page.
+    cleanup();
+    stored = false;
+    lostVoid.clientGeneratedId = 'void-then-no-reading';
+    renderList(`/order-history/${completedId}`);
+    await screen.findByRole('button', { name: 'Void order' });
+    readsFail = true;
+    await voidAndCancel();
+    expect(await screen.findByText(/^Order details could not be loaded/)).toBeInTheDocument();
+    expect(screen.queryByText('Completed', { selector: '.ui-badge' })).not.toBeInTheDocument();
+
+    // Try again reads the order, and the advice stays.
+    readsFail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/^Cash back for this void/)).toBeInTheDocument();
+    expect(screen.getByText(/^Order #3 of Tue 28 Jul may already be void/)).toBeInTheDocument();
+    expect(screen.queryByText(/could not be loaded/)).not.toBeInTheDocument();
+  });
+
+  it('Void_InDoubtThenRefused_TakesTheReminderAway', async () => {
+    const refusal =
+      'Not saved. The money out of the drawer on one day can be at most ₱10,000,000.00.';
+    let isRefused = false;
+    let elsewhere = {};
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'POST') {
+        if (!isRefused) throw new TypeError('offline');
+        return jsonResponse({ message: refusal, reason: 'DAY_TOTAL_TOO_LARGE' }, 409);
+      }
+      return (
+        whatVoidLoads(url) ??
+        jsonResponse({
+          ...splitDetail,
+          ...elsewhere,
+          clientGeneratedId: 'void-on-a-full-day',
+        })
+      );
+    });
+    renderList(`/order-history/${completedId}`);
+    const sendVoid = async (result: string | RegExp) => {
+      const send = screen.getByRole('button', { name: 'Void completed order' });
+      await waitFor(() => expect(send).toBeEnabled());
+      await userEvent.click(send);
+      await screen.findByText(result);
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    };
+    await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
+    await userEvent.type(await screen.findByLabelText('Reason for void'), 'Twice');
+    await sendVoid(/could not confirm/);
+    expect(await screen.findByText(/may already be void/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText(/may already be void/)).toBeInTheDocument();
+
+    isRefused = true;
+    await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
+    elsewhere = { status: 'Void', voidReason: 'Voided at the other till' };
+    await sendVoid(refusal);
+    expect(screen.queryByText(/may already be void/)).not.toBeInTheDocument();
+    // Another till can be the reason, so the page reads the order again.
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Void order' })).not.toBeInTheDocument(),
+    );
+    expect(await screen.findByText('Voided at the other till')).toBeInTheDocument();
+  });
+
+  it('offers no other try for an order that is not there', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse({}, 404));
+    renderList(`/order-history/${completedId}`);
+    await screen.findByText('This sales order could not be found.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
   it('shows preferences in canonical order followed by the note', async () => {
@@ -448,6 +629,40 @@ describe('Order History pages', () => {
     expect(completedTerm?.parentElement).toHaveTextContent('—');
   });
 
+  it('History_WithARemovedOrder_ShowsWhoRemovedItAndNoPayment', async () => {
+    const removal = {
+      status: 'Void',
+      paymentMethod: null,
+      completedAt: null,
+      voidedAt: '2026-12-28T04:10:00.000Z',
+      voidedByName: null,
+      removedUnpaid: true,
+    } as const;
+    const told = 'Removed on 28 Dec 2026 at 12:10 PM. No cashier was selected.';
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        ...orderList,
+        items: [{ ...orderList.items[2], ...removal }],
+      }),
+    );
+    renderList();
+    const row = (await screen.findByText('Removed, not paid')).closest('tr')!;
+    expect(row).toHaveTextContent(told);
+    expect(within(row).getByLabelText('Tip not available')).toBeInTheDocument();
+    expect(within(row).queryByText('Void')).not.toBeInTheDocument();
+    cleanup();
+
+    renderDetail(
+      { ...splitDetail, ...removal, voidReason: 'Customer left' },
+      `/order-history/${voidId}`,
+    );
+    const heading = await screen.findByRole('heading', { name: 'Removed, not paid' });
+    expect(heading.parentElement).toHaveTextContent(told);
+    expect(heading.parentElement).toHaveTextContent('Customer left');
+    const summary = screen.getByRole('region', { name: 'Payment summary' });
+    expect(within(summary).getAllByText('—').length).toBeGreaterThanOrEqual(7);
+  });
+
   it('does not list change on a voided order as outstanding', async () => {
     fetchMock.mockResolvedValue(
       jsonResponse({
@@ -466,22 +681,44 @@ describe('Order History pages', () => {
     expect(within(table).queryByText('Outstanding')).not.toBeInTheDocument();
   });
 
-  it('explains change on an order that an older version voided', async () => {
+  it('says only what is known about change on an order that an older version voided', async () => {
     renderDetail(
-      { ...splitDetail, id: voidId, status: 'Void', changeSettledAt: null },
+      {
+        ...splitDetail,
+        id: voidId,
+        status: 'Void',
+        voidReason: 'Charged twice',
+        cashBack: { ...cashBack, owedChangeCents: null, totalCents: null },
+      },
       `/order-history/${voidId}`,
     );
-    expect(await screen.findByText('Returned with the void')).toBeInTheDocument();
+    expect((await screen.findByText('Change settled')).parentElement).toHaveTextContent(
+      'Not recorded',
+    );
+    expect(
+      screen.getByText(
+        'Cash back for this void: ₱120.00 payment, ₱10.00 tip. Change of ₱30.00 was owed too. This older record does not say if the customer already got it.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('shows change still owed as settled once the order is voided', async () => {
     const recordedAt = '2026-07-28T08:45:00.000Z';
     vi.stubGlobal(
       'fetch',
-      vi.fn<typeof fetch>(async (_url, init) =>
+      vi.fn<typeof fetch>(async (url, init) =>
         init?.method === 'POST'
-          ? jsonResponse({ voidReason: 'Charged twice', recordedAt }, 201)
-          : jsonResponse({ ...splitDetail, changeSettledAt: null }),
+          ? jsonResponse(
+              {
+                voidReason: 'Charged twice',
+                recordedAt,
+                payments: [],
+                cashBack: { ...cashBack, owedChangeCents: 3_000, totalCents: 16_000 },
+              },
+              201,
+            )
+          : (whatVoidLoads(url, { changeSettledAt: null }) ??
+            jsonResponse({ ...splitDetail, changeSettledAt: null })),
       ),
     );
     const user = userEvent.setup();
@@ -489,10 +726,12 @@ describe('Order History pages', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Void order' }));
     const dialog = await screen.findByRole('dialog', { name: 'Void this order?' });
+    await within(dialog).findByText(/^This void will give back ₱/);
     expect(
-      within(dialog).getByText(
-        'This customer is still owed ₱30.00 change. Hand it back together with the refund.',
-      ),
+      await within(dialog).findByText('Change still owed'),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/^The cash comes out of the drawer of Thursday, 30 July 2026\./),
     ).toBeInTheDocument();
     const settled = screen.getByText('Change settled').parentElement;
     expect(settled).toHaveTextContent('—');
@@ -504,7 +743,12 @@ describe('Order History pages', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
-    expect(settled).not.toHaveTextContent('—');
+    expect(settled).toHaveTextContent('In the cash back');
+    expect(
+      screen.getByText(
+        'Cash back for this void: ₱160.00 (₱120.00 payment, ₱10.00 tip, ₱30.00 change still owed). Hand it back once, if this was not done yet.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('voids a completed order with a required reason and shows it as Void', async () => {
@@ -519,9 +763,16 @@ describe('Order History pages', () => {
         init?.method === 'POST'
       ) {
         bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
-        return jsonResponse({ voidReason: 'Charged twice' }, 201);
+        return jsonResponse(
+          {
+            voidReason: 'Charged twice',
+            payments: [{ method: 'ONLINE', amountCents: -12_000 }],
+            cashBack,
+          },
+          201,
+        );
       }
-      return jsonResponse({}, 500);
+      return whatVoidLoads(url) ?? jsonResponse({}, 500);
     });
     vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
@@ -529,6 +780,7 @@ describe('Order History pages', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Void order' }));
     const dialog = await screen.findByRole('dialog', { name: 'Void this order?' });
+    await within(dialog).findByText(/^This void will give back ₱/);
     await user.click(
       within(dialog).getByRole('button', { name: 'Void completed order' }),
     );
@@ -556,7 +808,14 @@ describe('Order History pages', () => {
     expect(screen.getByText('Charged twice')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Void order' })).not.toBeInTheDocument();
     expect(
-      screen.getByText('Order 3 marked void. Enter a new order for any correction.'),
+      screen.getByText(
+        'Order #3 marked void. Hand back ₱130.00 in cash. Return the online payment of ₱120.00 separately. Enter a new order for any correction.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Cash back for this void: ₱130.00 (₱120.00 payment, ₱10.00 tip). Hand it back once, if this was not done yet.',
+      ),
     ).toBeInTheDocument();
   });
 
@@ -581,9 +840,12 @@ describe('Order History pages', () => {
         if (init?.method === 'POST') {
           const body = JSON.parse(String(init.body)) as Record<string, unknown>;
           voids.push({ path, clientGeneratedId: body.clientGeneratedId });
-          return jsonResponse({ voidReason: body.voidReason }, 201);
+          return jsonResponse(
+            { voidReason: body.voidReason, payments: [], cashBack },
+            201,
+          );
         }
-        return jsonResponse({}, 500);
+        return whatVoidLoads(url) ?? jsonResponse({}, 500);
       }),
     );
     function GoToSecond() {
@@ -607,6 +869,7 @@ describe('Order History pages', () => {
     async function voidShownOrder(reason: string) {
       await user.click(await screen.findByRole('button', { name: 'Void order' }));
       const dialog = await screen.findByRole('dialog', { name: 'Void this order?' });
+      await within(dialog).findByText(/^This void will give back ₱/);
       await user.type(within(dialog).getByLabelText('Reason for void'), reason);
       await user.click(
         within(dialog).getByRole('button', { name: 'Void completed order' }),
@@ -635,7 +898,7 @@ describe('Order History pages', () => {
       vi.fn<typeof fetch>(async (url, init) =>
         init?.method === 'POST'
           ? jsonResponse({ message: 'No business day is open' }, 409)
-          : jsonResponse(splitDetail),
+          : (whatVoidLoads(url) ?? jsonResponse(splitDetail)),
       ),
     );
     const user = userEvent.setup();
@@ -643,6 +906,7 @@ describe('Order History pages', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Void order' }));
     const dialog = await screen.findByRole('dialog', { name: 'Void this order?' });
+    await within(dialog).findByText(/^This void will give back ₱/);
     await user.type(within(dialog).getByLabelText('Reason for void'), 'Duplicate');
     await user.click(
       within(dialog).getByRole('button', { name: 'Void completed order' }),

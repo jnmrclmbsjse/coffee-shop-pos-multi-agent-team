@@ -24,6 +24,7 @@ import {
 import { Role } from '@coffee-shop/shared';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AdminLogoutControl } from './auth/LogoutControls';
+import { SessionCheck } from './auth/SessionCheck';
 import { SessionNotice } from './auth/SessionNotice';
 import { login } from './auth/api';
 import { signInErrorMessage } from './auth/sign-in-error';
@@ -35,6 +36,7 @@ import { ProductEditorPage } from './catalog/ProductEditorPage';
 import { ProductsPage } from './catalog/ProductsPage';
 import { InventoryItemEditorPage } from './inventory/InventoryItemEditorPage';
 import { InventoryPage } from './inventory/InventoryPage';
+import { ConnectionBanner } from './connection/ConnectionBanner';
 import { BuyListPage } from './inventory/BuyListPage';
 import { DeliveriesPage } from './inventory/DeliveriesPage';
 import { UcmLogo, type UcmLogoSize } from './Logo';
@@ -62,11 +64,16 @@ import { TakeOrderPage } from './orders/TakeOrderPage';
 import { SchedulePage } from './scheduling/SchedulePage';
 import { Button } from './ui/Button';
 import { deviceChoice } from './ui/device-choice';
+import { AppBoundary, PageBoundary } from './ui/ErrorBoundary';
 import { Icon } from './ui/Icon';
 import { AppearanceButton } from './ui/ThemeChoice';
 import { useMediaQuery } from './ui/useMediaQuery';
 
 const DEFAULT_ADMIN_PATH = '/dashboard';
+const WAYS_BACK = [
+  { to: DEFAULT_ADMIN_PATH, label: 'Dashboard' },
+  { to: '/order-history', label: 'Order History' },
+];
 const INVALID_CREDENTIALS_MESSAGE = 'Invalid username or password.';
 
 const ADMIN_NAV_GROUPS = [
@@ -158,12 +165,11 @@ function Brand({ logoSize = 'inline' }: { logoSize?: UcmLogoSize }) {
   );
 }
 
-function SessionLoading() {
+function SessionLoading({ label }: { label: string }) {
   return (
     <main className="session-loading" aria-live="polite">
       <Brand logoSize="hero" />
-      <span className="spinner spinner-dark" aria-hidden="true" />
-      <p>Checking administrator access…</p>
+      <SessionCheck label={label} />
     </main>
   );
 }
@@ -179,7 +185,15 @@ function ProtectedRoute({
   const location = useLocation();
 
   if (auth.status === 'checking') {
-    return <SessionLoading />;
+    return (
+      <SessionLoading
+        label={
+          role === Role.STAFF
+            ? 'Opening the app…'
+            : 'Checking administrator access…'
+        }
+      />
+    );
   }
 
   if (auth.status === 'authenticated' && auth.user?.role !== role) {
@@ -276,7 +290,7 @@ function SignInPage() {
   }
 
   if (auth.status === 'checking') {
-    return <SessionLoading />;
+    return <SessionLoading label="Checking administrator access…" />;
   }
 
   return (
@@ -604,6 +618,7 @@ function AdminLayout() {
     <div
       className={`admin-shell catalog-admin-shell${isClosed ? ' has-closed-menu' : ''}`}
     >
+      <ConnectionBanner />
       <aside className={`admin-sidebar${isClosed ? ' is-closed' : ''}`}>
         {!isPhone && (
           <Button
@@ -665,7 +680,9 @@ function AdminLayout() {
         </div>
       </aside>
       <div className="admin-workspace">
-        <Outlet />
+        <PageBoundary waysBack={WAYS_BACK}>
+          <Outlet />
+        </PageBoundary>
       </div>
     </div>
   );
@@ -777,9 +794,11 @@ export function AppRoutes() {
 
 export function App() {
   return (
-    <BrowserRouter>
-      <AppRoutes />
-    </BrowserRouter>
+    <AppBoundary>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </AppBoundary>
   );
 }
 

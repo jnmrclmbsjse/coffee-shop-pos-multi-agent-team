@@ -172,7 +172,7 @@ describe.each([
   const entries = () =>
     within(
       screen.getByRole('list', {
-        name: isOwner ? 'Entries of the open day' : "Today's entries",
+        name: isOwner ? 'Entries of the open day' : 'Entries of 30 Jul 2026',
       }),
     );
 

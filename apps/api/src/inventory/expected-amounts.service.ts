@@ -14,7 +14,8 @@ import {
   type OpenTradingDay,
   TradingDayService,
 } from '../trading-day/trading-day.service';
-import { newCutOff, refuseOtherDay } from './counted-day';
+import { requireCountAgain, reopeningCountedAfter } from './count-again';
+import { lockOpenDay, newCutOff, refuseOtherDay } from './counted-day';
 import { PackagingReconciliationService } from './packaging-reconciliation.service';
 
 /** Well under Prisma's 5 seconds for a transaction: tills wait for the day. */
@@ -30,23 +31,43 @@ export class ExpectedNotWorkedOut extends Error {}
 
 /** What was entered first, for items whose number was shown. */
 export async function firstShown(
-  client: Pick<Prisma.TransactionClient, 'shownExpectedAmount'>,
-  tradingDayId: string,
-  phase: StockCountPhase,
-): Promise<Map<string, { total: number; shownAt: Date }>> {
-  const shown = await client.shownExpectedAmount.findMany({
-    where: { tradingDayId, phase },
-    select: {
-      inventoryItemId: true,
-      quantity: true,
-      storageQuarters: true,
-      shownAt: true,
-    },
-  });
+  client: Pick<
+    Prisma.TransactionClient,
+    | 'dayReopening'
+    | 'shownCountAgainAmount'
+    | 'shownExpectedAmount'
+    | 'stockCount'
+    | 'tradingDay'
+  >,
+  day: Pick<OpenTradingDay, 'id' | 'locationId' | 'businessDate'>,
+  { phase, cutOffAt }: { phase: StockCountPhase; cutOffAt: Date },
+): Promise<
+  Map<string, { total: number; expectedQuantity: number; shownAt: Date }>
+> {
+  const select = {
+    inventoryItemId: true,
+    quantity: true,
+    storageQuarters: true,
+    expectedQuantity: true,
+    shownAt: true,
+  } as const;
+  const reopening =
+    phase === StockCountPhase.CLOSE
+      ? await reopeningCountedAfter(client, day, cutOffAt)
+      : null;
+  const shown = reopening
+    ? await client.shownCountAgainAmount.findMany({
+        where: { dayReopeningId: reopening.id },
+        select,
+      })
+    : await client.shownExpectedAmount.findMany({
+        where: { tradingDayId: day.id, phase },
+        select,
+      });
   return new Map(
-    shown.map(({ inventoryItemId, shownAt, ...answers }) => [
+    shown.map(({ inventoryItemId, expectedQuantity, shownAt, ...answers }) => [
       inventoryItemId,
-      { total: countedPieces(answers), shownAt },
+      { total: countedPieces(answers), expectedQuantity, shownAt },
     ]),
   );
 }
@@ -75,22 +96,28 @@ export class ExpectedAmountsService {
 
     const phase =
       input.phase === 'open' ? StockCountPhase.OPEN : StockCountPhase.CLOSE;
-    // A saved count can only be corrected, and a correction keeps its time.
-    const savedCount = await this.prisma.stockCount.findFirst({
-      where: {
-        locationId: openDay.locationId,
-        businessDate: openDay.businessDate,
-        phase,
-      },
-      orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
-      select: {
-        cutOffAt: true,
-        lines: {
-          where: { expectedQuantity: { not: null } },
-          select: { inventoryItemId: true },
-        },
-      },
-    });
+    const { reopeningId } = input;
+    if (reopeningId) {
+      await requireCountAgain(this.prisma, openDay, reopeningId);
+    }
+    // A correction keeps the time of the saved count. Counting again does not.
+    const savedCount = reopeningId
+      ? null
+      : await this.prisma.stockCount.findFirst({
+          where: {
+            locationId: openDay.locationId,
+            businessDate: openDay.businessDate,
+            phase,
+          },
+          orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
+          select: {
+            cutOffAt: true,
+            lines: {
+              where: { expectedQuantity: { not: null } },
+              select: { inventoryItemId: true },
+            },
+          },
+        });
     const cutOffAt =
       savedCount?.cutOffAt ?? (await newCutOff(this.prisma, openDay));
     // The page may still show an item that is not compared any more. The other
@@ -115,24 +142,44 @@ export class ExpectedAmountsService {
     );
 
     // Before the answer: a number is never shown without its first answers.
-    await this.prisma.shownExpectedAmount.createMany({
-      data: input.lines.flatMap((line) => {
+    await this.prisma.$transaction(async (transaction) => {
+      await lockOpenDay(
+        transaction,
+        openDay,
+        'The business day was just closed.',
+      );
+      const answers = input.lines.flatMap((line) => {
         const expectedQuantity = expected.get(line.inventoryItemId) ?? null;
         return expectedQuantity === null ||
           alreadyShown.has(line.inventoryItemId)
           ? []
           : [
               {
-                tradingDayId: openDay.id,
-                phase,
                 inventoryItemId: line.inventoryItemId,
                 quantity: line.quantity,
                 storageQuarters: line.storageQuarters,
                 expectedQuantity,
               },
             ];
-      }),
-      skipDuplicates: true,
+      });
+      if (reopeningId) {
+        await transaction.shownCountAgainAmount.createMany({
+          data: answers.map((answer) => ({
+            ...answer,
+            dayReopeningId: reopeningId,
+          })),
+          skipDuplicates: true,
+        });
+        return;
+      }
+      await transaction.shownExpectedAmount.createMany({
+        data: answers.map((answer) => ({
+          ...answer,
+          tradingDayId: openDay.id,
+          phase,
+        })),
+        skipDuplicates: true,
+      });
     });
 
     return {
@@ -169,7 +216,7 @@ export class ExpectedAmountsService {
           );
         }),
       ]);
-      const first = await firstShown(client, openDay.id, count.phase);
+      const first = await firstShown(client, openDay, count);
       await client.$executeRaw(
         Prisma.sql`SET LOCAL statement_timeout TO DEFAULT`,
       );

@@ -61,6 +61,10 @@ export interface StoredCountDraft {
   typedFor: string | null;
   /** The count that was on screen, when this one corrects it. */
   correctsStockCountId: string | null;
+  /** The time that it was counted for. Null when it is not known. */
+  correctsCutOffAt: string | null;
+  /** Set for "Count again": the reopening after which everything is counted. */
+  reopeningId: string | null;
   signedInStaffMemberId: string | null;
   submittedBy: string;
   shiftLead: string;
@@ -125,6 +129,12 @@ export function readCountDraft(
     return {
       ...stored,
       typedFor: typeof stored.typedFor === 'string' ? stored.typedFor : null,
+      correctsCutOffAt:
+        typeof stored.correctsCutOffAt === 'string'
+          ? stored.correctsCutOffAt
+          : null,
+      reopeningId:
+        typeof stored.reopeningId === 'string' ? stored.reopeningId : null,
       storage: isByItem(stored.storage) ? stored.storage : {},
       packItems: Array.isArray(stored.packItems) ? stored.packItems : [],
       filledStorage: Array.isArray(stored.filledStorage)
@@ -149,23 +159,26 @@ const countedPart = ({
 }: StoredCountDraft) =>
   JSON.stringify([values, storage, itemNotes, notes, cups.answers]);
 
-/**
- * False when the device refuses to store it: full, or private browsing.
- * Opening the page also stores, so `changedAt` moves only with the count.
- */
+/** Storing or sending a count is no change, so `changedAt` moves only with it. */
+export function withLastChange(
+  phase: StockCountPhase,
+  draft: StoredCountDraft,
+): StoredCountDraft {
+  const stored = readCountDraft(phase);
+  return stored !== null && countedPart(stored) === countedPart(draft)
+    ? { ...draft, changedAt: stored.changedAt }
+    : draft;
+}
+
+/** False when the device refuses to store it: full, or private browsing. */
 export function writeCountDraft(
   phase: StockCountPhase,
   draft: StoredCountDraft,
 ): boolean {
-  const stored = readCountDraft(phase);
-  const changedAt =
-    stored !== null && countedPart(stored) === countedPart(draft)
-      ? stored.changedAt
-      : draft.changedAt;
   try {
     window.localStorage.setItem(
       storageKey(phase),
-      JSON.stringify({ ...draft, changedAt }),
+      JSON.stringify(withLastChange(phase, draft)),
     );
     return true;
   } catch {
@@ -330,12 +343,33 @@ function isInSavedCount(draft: StoredCountDraft, sheet: CountSheet): boolean {
     });
 }
 
+/** Nobody saved a newer closing count since, and no later day was opened. */
+export const mayCountAgain = (
+  { countAgain }: CountSheet,
+  reopeningId: string | null,
+) =>
+  reopeningId !== null &&
+  countAgain?.reopeningId === reopeningId &&
+  countAgain.laterBusinessDate === null;
+
+/**
+ * A new count from before the day was closed and opened once more. It can go on
+ * as the new count of now, when staff say that its numbers are still right.
+ */
+export const isFromEarlierReopening = (
+  { countAgain }: CountSheet,
+  reopeningId: string | null,
+) =>
+  reopeningId !== null &&
+  countAgain?.laterBusinessDate === null &&
+  countAgain.reopeningId !== reopeningId;
+
 export type DraftDecision =
   | { action: 'none' }
   /** The draft belongs to a day that is over, or is already saved. */
   | { action: 'remove'; expiredDate: string | null }
   | { action: 'resume'; draft: StoredCountDraft }
-  /** Another count was saved since, so staff decide. */
+  /** Another count was saved, or the day was opened again: staff decide. */
   | { action: 'ask'; draft: StoredCountDraft };
 
 export function decideCountDraft(
@@ -348,10 +382,14 @@ export function decideCountDraft(
   }
   const draft = keepSheetItems(stored, sheet);
   const saved = sheet.submittedCount;
-  if (saved === null || saved.id === draft.correctsStockCountId) {
+  if (mayCountAgain(sheet, draft.reopeningId)) {
     return { action: 'resume', draft };
   }
-  return isInSavedCount(draft, sheet)
+  if (saved === null || saved.id === draft.correctsStockCountId) {
+    return { action: 'resume', draft: { ...draft, reopeningId: null } };
+  }
+  return !isFromEarlierReopening(sheet, draft.reopeningId) &&
+    isInSavedCount(draft, sheet)
     ? { action: 'remove', expiredDate: null }
     : { action: 'ask', draft };
 }

@@ -74,6 +74,9 @@ count says nothing. So the number has to come after the count.
   `shown_expected_amounts`: one row for each day, count (opening or closing) and
   item. The first one stays. A reload, "Start again", another device or a direct
   request does not replace it.
+- A new closing count on a day that was opened again (ADR 0030) is a new first
+  look. Its answers go to `shown_count_again_amounts`, one row for each reopening and
+  item. Those of the first closing count stay as they are.
 - Nothing is kept when there was no number to show, or when the saved count
   already shows the number of that item: a later guess is not a first count.
 - When staff saw a number and nobody saved that count, the owner's report says so
@@ -82,6 +85,8 @@ count says nothing. So the number has to come after the count.
 - The saved count line copies that first total (`first_total_quantity`). The
   owner sees it, with its time, when it is different from the saved count. Staff
   can change a count at any time: a second look is often right.
+- **Amended 2026-12-29.** The owner's table also gives the first expected number
+  when the saved one is different: "Expected was 379 when staff first saw it."
 
 ### The count screen does not move
 
@@ -150,6 +155,34 @@ count says nothing. So the number has to come after the count.
 - The table shows what the count saved. When a later record moves the expected
   number, the new number is beside it. The older table, "Cup and lid
   reconciliation", keeps following ADR 0030.
+- **Amended 2026-12-29.** The alert about missing cups (`GET /alerts/cups`) also uses
+  the new number when there is one. The table keeps the saved number because the
+  reason and the first value of staff belong to it.
+- A gap at the count never leaves the alert only because something was entered or
+  changed later. A forgotten sale explains a missing cup, but so does a sale that did
+  not happen, wastage changed from 1 to 2, or a delivery changed from 50 to 49. The
+  records cannot tell which it is, so the owner hears of it:
+  - The gap is the same or larger with the new number: the alert is as strong as
+    before.
+  - The gap is smaller, or the other way round: the alert is as strong, with the gap
+    at the count beside it. After a new count of the same day, that can be the gap of
+    an earlier count. Then the alert also gives the gap at the new count, or says
+    that it had none.
+  - The gap is gone: a quiet line says what the gap was and what was changed later,
+    and asks the owner to check that change. It does not say that the change is
+    right. A quiet line alone puts no warning mark on the panel.
+  This holds for opening and closing counts, and for days that were never opened
+  again.
+- The alert names the change (`laterChange`) only when the records show it for
+  certain. The server works the number out twice, with what was recorded when the
+  count was saved and with what is recorded now. The first one must be the saved
+  number, and only one of these may differ: sales, deliveries or wastage.
+- A new count of the same day (ADR 0030) does not hide the gap of the count that it
+  replaces. The table and the alert show it (`earlierCountGapQty`).
+- A correction saves the expected number of its own moment. The table and the alert
+  compare the corrected amount with the number of the first save. So sending the same
+  amount again hides nothing, and an amount that staff counted wrong can still be put
+  right.
 
 ## What this does and does not prevent
 
@@ -160,6 +193,10 @@ count says nothing. So the number has to come after the count.
 - The first value does not say who typed it, because the shop shares one login
   on the counter device. It also does not show intent: a typing mistake looks the same.
 - The number can still be worked out from the sales and the last count.
+- It does not prevent an entry that makes a gap go away before the count is saved.
+  Staff can type 378, see that 379 are expected, enter 1 as wastage and save without
+  a gap. That is right when a cup was really thrown away. The alert says nothing
+  about it. The owner's table does: it keeps the first expected number.
 - Staff see the figures of the closing count that they saved themselves, until the
   day is closed. A person who remembers them knows nearly the next opening number.
 

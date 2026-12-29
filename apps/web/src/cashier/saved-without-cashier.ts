@@ -4,7 +4,7 @@ const saves = new EventTarget();
 const SAVED = 'saved-without-cashier';
 
 /** Passes a new order or void on, and says so when it has no cashier. */
-export function noteCashierOf(order: Order): Order {
+export function noteCashierOf<T extends Order>(order: T): T {
   if (order.cashierNameSnapshot === null) saves.dispatchEvent(new Event(SAVED));
   return order;
 }

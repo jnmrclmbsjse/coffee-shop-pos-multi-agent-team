@@ -468,7 +468,7 @@ test('rejects every invalid amount and reason without recording an entry', async
     { amount: '-0.01', why: 'negative centavo' },
     { amount: 'abc', why: 'non-numeric' },
     { amount: '19.999', why: 'over-precision' },
-    { amount: '21474836.48', why: 'over-maximum' },
+    { amount: '1000000.01', why: 'over-maximum' },
   ];
 
   for (const { amount, why } of invalidAmounts) {
@@ -735,8 +735,9 @@ test('records an Expense with one tap and an amount, then another one', async ({
   await gotoCashScreen(page);
 
   await recordEntry(page, { type: 'Expense', amount: '45', category: 'Ice' });
+  // The open day is not today, so the message names it.
   await expect(page.locator('.pos-note.is-success')).toContainText(
-    'Saved. ₱45.00 for Ice.',
+    /Saved in \d{1,2} \w+ \d{4}\. ₱45\.00 for Ice\./,
   );
   // The exact text of the row. No separator is left behind without words.
   expect(await detailText(page, 0)).toBe('Ice');

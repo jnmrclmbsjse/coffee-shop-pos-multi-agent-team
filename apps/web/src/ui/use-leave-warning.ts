@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 
 /** React Router keeps each entry's position in the history state. */
 function historyIndex(): number | undefined {
@@ -16,12 +16,23 @@ interface Guard {
   message: string;
   /** Path and search: one page can hold several addresses, as the Journal does. */
   address: string;
+  /** Another address of the same page does not lose anything. */
+  isOtherTabSafe: boolean;
   index: number | undefined;
 }
 
-const currentAddress = () => window.location.pathname + window.location.search;
+const addressOf = ({ pathname, search }: Pick<Location, 'pathname' | 'search'>) =>
+  pathname + search;
 
-let guard: Guard | null = null;
+function staysAt(guard: Guard, next: Pick<Location, 'pathname' | 'search'>) {
+  return (
+    addressOf(next) === guard.address ||
+    (guard.isOtherTabSafe && next.pathname === guard.address.split('?')[0])
+  );
+}
+
+/** Newest last: a window over the page asks in place of the page. */
+const guards: Guard[] = [];
 let returning = false;
 
 // Added when this file loads, so it runs before the router's own listener.
@@ -32,8 +43,8 @@ window.addEventListener('popstate', (event) => {
     event.stopImmediatePropagation();
     return;
   }
-  if (!guard || currentAddress() === guard.address || confirmLeave())
-    return;
+  const guard = guards.at(-1);
+  if (!guard || staysAt(guard, window.location) || confirmLeave()) return;
   event.stopImmediatePropagation();
   returning = true;
   // The address has already moved, so step back to the page.
@@ -45,7 +56,7 @@ window.addEventListener('popstate', (event) => {
  * or else the page's own question.
  */
 export function confirmLeave(first: string | null = null): boolean {
-  const question = first ?? guard?.message ?? null;
+  const question = first ?? guards.at(-1)?.message ?? null;
   return question === null || window.confirm(question);
 }
 
@@ -63,21 +74,32 @@ export function useUnloadWarning(active: boolean) {
 
 /**
  * Asks before unsaved work is lost: closing the tab, a link to another page,
- * or Back and Forward. One page at a time can use it.
+ * or Back and Forward. A page and a window over it can both use it.
  *
  * React Router's own `useBlocker` needs a data router, and the app uses
  * `BrowserRouter`. So this stops the click or the history step before the
  * router sees it.
  */
-export function useLeaveWarning(active: boolean, message: string) {
+export function useLeaveWarning(
+  active: boolean,
+  message: string,
+  { isOtherTabSafe = false } = {},
+) {
   useUnloadWarning(active);
-  useEffect(() => {
+  // A layout effect, so no tap can come between the drawing and the clean-up.
+  useLayoutEffect(() => {
     if (!active) return;
-    const page = window.location.pathname;
-    guard = { message, address: currentAddress(), index: historyIndex() };
+    const guard = {
+      message,
+      address: addressOf(window.location),
+      isOtherTabSafe,
+      index: historyIndex(),
+    };
+    guards.push(guard);
 
     function onClick(event: MouseEvent) {
       if (
+        guards.at(-1) !== guard ||
         event.button !== 0 ||
         event.metaKey ||
         event.ctrlKey ||
@@ -92,7 +114,8 @@ export function useLeaveWarning(active: boolean, message: string) {
         (link.target && link.target !== '_self') ||
         link.origin !== window.location.origin ||
         // The menu link to this page drops the tab or ledger in the address.
-        (link.pathname === page && link.search === window.location.search)
+        (link.pathname === window.location.pathname &&
+          (isOtherTabSafe || link.search === window.location.search))
       )
         return;
       if (confirmLeave()) return;
@@ -102,8 +125,8 @@ export function useLeaveWarning(active: boolean, message: string) {
 
     document.addEventListener('click', onClick, true);
     return () => {
-      guard = null;
+      guards.splice(guards.indexOf(guard), 1);
       document.removeEventListener('click', onClick, true);
     };
-  }, [active, message]);
+  }, [active, isOtherTabSafe, message]);
 }

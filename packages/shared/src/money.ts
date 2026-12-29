@@ -7,10 +7,8 @@ export const COMMISSION_GROSS_BAND_CENTS = cents(100_000);
 export const COMMISSION_PER_BAND_CENTS = cents(5_000);
 export const RENT_ROUNDING_UNIT_CENTS = cents(100_000);
 export const RENT_ROUND_UP_HUNDREDS_DIGIT = 8;
-/** One item. A full line of the dearest item still fits in an order total. */
+/** One item. The database can hold a full line of the dearest one. */
 export const MAX_ITEM_PRICE_CENTS = cents(2_000_000);
-/** One payment, cash received, cash tip or change owed of an order. */
-export const MAX_ORDER_PAYMENT_CENTS = cents(100_000_000);
 
 export interface TenderAmount {
   method: 'CASH' | 'ONLINE';
