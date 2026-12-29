@@ -1019,7 +1019,11 @@ test.describe('Order History list (story #93)', () => {
         await page.setViewportSize({ width, height: 1106 });
         await gotoOrderHistory(page);
         await expectMenu(page, menu);
-        await expect(table(page).locator('.ui-badge')).toHaveCount(3);
+        await expect(table(page).locator('td:has(> .ui-badge)')).toHaveText([
+          'Removed, not paidRemoved by Coffee Shop Staff on 28 Dec 2026 at 11:49 AM',
+          'VoidVoided by Coffee Shop Staff on 28 Dec 2026 at 11:49 AM',
+          'Completed',
+        ]);
         await expect
           .poll(() => cutStatuses(page), { message: `${width}px wide` })
           .toEqual([]);
