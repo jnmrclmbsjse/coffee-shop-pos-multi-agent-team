@@ -372,7 +372,7 @@ Both screens share one form, and one page for a saved count. The count keeps its
 | --- | --- |
 | Wider than 900px (1180) | Two columns of items. "Submitted by", "Shift lead", the switch between words and pictures and the fill from the last closing count stand in one band above. |
 | 900px or less (820 and 734) | One column of items. The name, the field, its words and the buttons of an item are on one line. |
-| 760px or less (phone) | One column. The buttons of an item go under its field. |
+| 760px or less (phone) | One column. The buttons of an item go under its field. In storage, the words of an item with the buttons −¼ and +¼ have their own line under them. Nothing is cut at 360px. |
 
 **Why two columns, and not rows from left to right.** The list has five short categories. In rows across the page, each category needs its own heading line and leaves a hole when it has an odd number of items. In a trial with 16 items that made the list about 1,030px high. Two columns need about 735px, and only that fits two screens. Two columns also let a reason or a note open without moving the items of the other column.
 
@@ -386,9 +386,9 @@ Both screens share one form, and one page for a saved count. The count keeps its
 | Submit | In that bar, at the top, because the on-screen keyboard of the iPad covers the bottom of the page. What is missing for it is said under the bar. While "Go to 2. Storage" is the way on, Submit has the secondary look. It still works, and asks about the missing items. |
 | Words or pictures | The switch belongs to the counter step. It stands right of "Shift lead". On Opening at 1180 the fill box has that place, so the switch is under the two selects. |
 | Pictures | When an open one is asked with a number, the drawing stands beside its name above 900px. Everywhere else it stands above the name. |
-| Fill | The result, for example "Filled 11 items from the closing count of 26 Dec 2026.", takes the place of the rules in the green box, and a screen reader says it. The list below does not move. |
+| Fill | The result, for example "Filled 11 items from the closing count of 26 Dec 2026.", takes the place of the rules in the green box, and a screen reader says it. In storage, the advice to change a number if stock came in or went out stays under it. The list below does not move, and on a phone its rows keep their height. At 1180, a row with a long pack name can grow by 2px. |
 | Last count | The words give the date, and the button beside them gives the amount: "Last count, 26 Dec" and "Use 100". |
-| Item note | The button "Note" opens the field. As before, only a counted item can have one. A kept note is open. |
+| Item note | The button "Note" opens the field. As before, only a counted item can have one, and a screen reader says so on the grey button. A kept note is open. |
 | Height | At 1180x734 with 16 items and no note open, each step is at most 1,468px, also after the fill and with pictures. In words, 40px of that stay free while the notice about an earlier open day shows. |
 | Text size and targets | Text is 14px or more, and in fields 16px or more. Every target is 44px or more. |
 | No open day | As on Deliveries & wastage: "Check again", and a check when the person comes back after a minute or more. Not while typed numbers wait for a day. One check runs at a time, and a late answer never replaces an open count. |
