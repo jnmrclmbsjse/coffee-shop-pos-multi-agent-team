@@ -1127,7 +1127,7 @@ describe('staff order history page', () => {
       const before = loads().length;
       await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       expect(await screen.findByText(
-        'Order #9 of Fri 31 Jul may already be void. Check its card below. If it says Void, hand back the amount shown there. If it says Completed, tap Void order again.',
+        'Order #9 of Fri 31 Jul may already be void. Check its card below. If it says Void, hand back the amount shown there. If it says Completed, tap Void order again. Then tap Dismiss.',
       )).toBeInTheDocument();
       await waitFor(() => expect(loads()).toHaveLength(before + 1));
 
@@ -1175,7 +1175,6 @@ describe('staff order history page', () => {
       const owed = {
         ...completed,
         id: 'owed',
-        clientGeneratedId: 'owed',
         dayOrderNumber: 10,
         customerName: 'Owed',
         changeOwedCents: cents(5_000),
@@ -1183,6 +1182,7 @@ describe('staff order history page', () => {
       };
       let orders: StaffOrderLedgerOrder[];
       let answerLost: () => Response;
+      let isOtherLost = false;
 
       const cardOf = async (name: string) =>
         (await screen.findByRole('heading', { name })).closest('article')!;
@@ -1197,12 +1197,18 @@ describe('staff order history page', () => {
         await waitFor(() => expect(button).toBeEnabled());
         await userEvent.click(button);
       };
+      const reminder = (order: number) =>
+        new RegExp(`^Order #${order} .* may already be void`);
       const cancel = (dialog: HTMLElement) =>
         userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
       /** The page remembers a void in doubt, so each test has its own order. */
       async function leaveInDoubt(clientGeneratedId: string) {
-        orders = [{ ...lost, clientGeneratedId }, owed];
+        const otherId = `${clientGeneratedId}-other`;
+        orders = [
+          { ...lost, clientGeneratedId },
+          { ...owed, clientGeneratedId: otherId },
+        ];
         answerLost = () => {
           throw new TypeError('Failed to fetch');
         };
@@ -1210,7 +1216,8 @@ describe('staff order history page', () => {
           const path = new URL(String(url)).pathname;
           if (path === '/trading-day') return response(200, businessDays);
           if (path === `/orders/${clientGeneratedId}/void`) return answerLost();
-          if (path === '/orders/owed/void') {
+          if (path === `/orders/${otherId}/void`) {
+            if (isOtherLost) throw new TypeError('Failed to fetch');
             return response(201, {
               voidReason: 'Twice',
               recordedAt: '2026-07-31T12:30:00.000Z',
@@ -1238,14 +1245,39 @@ describe('staff order history page', () => {
         await send(dialog);
         await within(dialog).findByText(/could not confirm/);
         await cancel(dialog);
-        await screen.findByText(/^Order #9 .* may already be void/);
+        await screen.findByText(reminder(9));
       }
+
+      it('shows each void in doubt once, and Dismiss takes only its text away', async () => {
+        await leaveInDoubt('lost-two');
+        isOtherLost = true;
+        const dialog = await openWindow('Order #10 · Owed');
+        await userEvent.type(within(dialog).getByLabelText('Reason for void'), 'Twice');
+        await send(dialog);
+        await within(dialog).findByText(/could not confirm/);
+        await cancel(dialog);
+        isOtherLost = false;
+        await screen.findByText(reminder(10));
+        await cancel(await openWindow('Order #9 · Lost'));
+        expect(await screen.findAllByText(reminder(9))).toHaveLength(1);
+
+        await userEvent.click(
+          within(screen.getByText(reminder(9)).parentElement!).getByRole('button', {
+            name: 'Dismiss: Order #9 of Fri 31 Jul',
+          }),
+        );
+        expect(screen.queryByText(reminder(9))).not.toBeInTheDocument();
+        expect(screen.getByText(reminder(10))).toBeInTheDocument();
+        // The window still knows the void, so a second try sends the same one.
+        const again = await openWindow('Order #9 · Lost');
+        expect(within(again).getByText(/could not confirm/)).toBeInTheDocument();
+      });
 
       it('keeps the reminder when the window is only opened and closed', async () => {
         await leaveInDoubt('lost-cancel');
         await cancel(await openWindow('Order #9 · Lost'));
         await cancel(await openWindow('Order #10 · Owed'));
-        expect(screen.getByText(/^Order #9 .* may already be void/)).toBeInTheDocument();
+        expect(screen.getByText(reminder(9))).toBeInTheDocument();
       });
 
       it('keeps the reminder when another order changes', async () => {
@@ -1254,13 +1286,13 @@ describe('staff order history page', () => {
           await screen.findByRole('button', { name: 'Confirm change handed over' }),
         );
         await screen.findByText(/^Change handover recorded for order #10/);
-        expect(screen.getByText(/^Order #9 .* may already be void/)).toBeInTheDocument();
+        expect(screen.getByText(reminder(9))).toBeInTheDocument();
 
         const dialog = await openWindow('Order #10 · Owed');
         await userEvent.type(within(dialog).getByLabelText('Reason for void'), 'Twice');
         await send(dialog);
         await screen.findByText(/^Order #10 marked void/);
-        expect(screen.getByText(/^Order #9 .* may already be void/)).toBeInTheDocument();
+        expect(screen.getByText(reminder(9))).toBeInTheDocument();
       });
 
       it('shows the order as void when another till voided it', async () => {
@@ -1269,7 +1301,7 @@ describe('staff order history page', () => {
         const dialog = await openWindow('Order #9 · Lost');
         await send(dialog);
         await within(dialog).findByText('Order has already been voided');
-        orders = [{ ...orders[0]!, status: 'Void', cashBack: cashBack(15_000) }, owed];
+        orders = [{ ...orders[0]!, status: 'Void', cashBack: cashBack(15_000) }, orders[1]!];
         await cancel(dialog);
         expect(await screen.findByText(/^Cash back for this void: ₱150\.00/)).toBeInTheDocument();
         expect(

@@ -4,7 +4,7 @@
   position: absolute;
 }
 
-.staff-order-settlement-feedback > p + p {
+.staff-order-settlement-feedback > * + * {
   margin-top: var(--space-2);
 }
 

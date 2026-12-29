@@ -664,11 +664,18 @@ export function StaffOrderHistoryPage() {
           </p>
         )}
         {voidsInDoubt.map(({ dayId, orderId, order, text }) => (
-          <p className="pos-note is-danger" role="alert" key={orderId}>
-            {dayId === selectedDayId
-              ? text
-              : `${order} may already be void. Choose that business day to check it.`}
-          </p>
+          <div className="pos-note is-danger pos-stack" role="alert" key={orderId}>
+            <p>
+              {dayId === selectedDayId
+                ? `${text} Then tap Dismiss.`
+                : `${order} may already be void. Choose that business day to check it.`}
+            </p>
+            <div>
+              <Button aria-label={`Dismiss: ${order}`} onClick={() => endDoubt(orderId)}>
+                Dismiss
+              </Button>
+            </div>
+          </div>
         ))}
       </div>
 
