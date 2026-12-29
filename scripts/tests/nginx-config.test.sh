@@ -51,6 +51,7 @@ cp "$repo_root/deploy/nginx.conf" "$NGINX_DIR/default.conf"
 cp "$repo_root/deploy/nginx-security-headers.inc" "$NGINX_DIR/security-headers.inc"
 echo "the page" > "$sandbox/spa/index.html"
 echo "the script" > "$sandbox/spa/assets/app.js"
+echo "the theme" > "$sandbox/spa/theme.js"
 # Stands in for the API, and shows what reaches it.
 cat > "$NGINX_DIR/api.conf" <<'CONF'
 server {
@@ -96,7 +97,7 @@ get() {
 }
 has() { grep -qiF -- "$1" <<<"$answer"; }
 
-for path in / /index.html /pos/order /assets/app.js; do
+for path in / /index.html /theme.js /pos/order /assets/app.js; do
   get "$path"
   [[ "$status" == 200 ]] || fail "$path must be served"
   for header in 'strict-transport-security: max-age=' 'x-content-type-options: nosniff' \
@@ -106,6 +107,8 @@ for path in / /index.html /pos/order /assets/app.js; do
 done
 get /pos/order
 has 'cache-control: no-cache' && has 'the page' || fail "a deep link must get the uncached page"
+get /theme.js
+has 'cache-control: no-cache' && has 'the theme' || fail "/theme.js must be served uncached"
 get /assets/app.js
 if has 'cache-control: no-cache'; then fail "assets must stay cacheable"; fi
 get /api/orders
@@ -133,7 +136,7 @@ get /api/orders "$ORIGIN_SECRET" "$ORIGIN_PROBE"
 has 'secret=[] probe=[]' || fail "neither value may reach the API"
 
 use enforce
-for path in / /index.html /pos/order /assets/app.js /api/orders; do
+for path in / /index.html /theme.js /pos/order /assets/app.js /api/orders; do
   get "$path"
   [[ "$status" == 403 ]] || fail "$path must be refused without the secret"
   get "$path" "$(tr 'aB' 'Ab' <<<"$ORIGIN_SECRET")"
