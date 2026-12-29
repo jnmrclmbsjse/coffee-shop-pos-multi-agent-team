@@ -383,6 +383,24 @@ describe('Order History pages', () => {
       await screen.findByText('Order history could not be loaded. Try again.'),
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Status')).toHaveValue('Void');
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        items: [],
+        page: 1,
+        pageSize: 10,
+        totalItems: 0,
+        totalPages: 0,
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByRole('heading', { name: 'No orders match' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Order history could not be loaded. Try again.'),
+    ).not.toBeInTheDocument();
+    expect(String(fetchMock.mock.lastCall![0])).toContain('status=Void');
   });
 
   it('opens a read-only split and PWD detail with empty preferences while retaining list URL state', async () => {
