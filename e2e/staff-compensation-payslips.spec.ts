@@ -301,6 +301,15 @@ test.describe('Access to compensation (story #309)', () => {
     page,
   }) => {
     await signInAsAdmin(page);
+    // Its own record: with none, the table shows only while the page loads.
+    const name = newName('Access');
+    const member = await seedStaffMember(page, name);
+    await seedEntry(page, {
+      staffMemberId: member.id,
+      workDate: TODAY,
+      salaryCents: 60000,
+      commissionCents: 5000,
+    });
 
     // The nav entry exists…
     await page
@@ -315,7 +324,9 @@ test.describe('Access to compensation (story #309)', () => {
     await expect(
       page.getByRole('heading', { name: 'Compensation', level: 1 }),
     ).toBeVisible();
-    await expect(page.locator('.compensation-table')).toBeVisible();
+    await applyFilters(page, { staffName: name, from: TODAY, to: TODAY });
+    await expect(page.getByText('Showing 1 record', { exact: true })).toBeVisible();
+    await expect(recordRow(page, name, TODAY)).toBeVisible();
     await payslipsTab(page).click();
     await expect(
       page.getByRole('heading', { name: 'Generate payslip' }),

@@ -43,6 +43,25 @@ Short records (one screen or less) open in a window. Long ones (product, invento
 
 Link names do not change. Every link has its own icon.
 
+### Closing the side menu
+
+Above 760px only. The phone keeps its menu as it is.
+
+| Part | Rule |
+| --- | --- |
+| Button | Its own row at the top left of the menu, in the same place in both states, with the logo under it. At least 44px. Open, it shows an icon and the word "Menu". Closed, the icon with "Menu" under it. The accessible name is always "Full menu", with `aria-expanded`. |
+| Open | 228px, as today. This is the state on a new device. |
+| Closed | A strip of 88px: the logo without its name, then each link with its icon above and its name below at 12px or more. A name that is too wide breaks onto a second line and is never cut. A thin line stands between the groups, and each group keeps its accessible name. |
+| Sign out | Always with its words, and with clear space between it and Appearance, because it acts at once. Closed, Appearance comes first and Sign out last, so no link is next to it. The keyboard follows the same order. |
+| Signed in as | Shown when the menu is open. Closed, it is part of the accessible description of Sign out. |
+| Failed sign-out | Closed, the message lies beside the strip, over the page. It is whole, and it stays until the next try or until the owner closes it. |
+| Current page | The same green surface, bold name and bar at the left edge, in both states and in light and dark mode. The bar and the lines use tokens that show on dark. |
+| Short screen | The links scroll inside the menu. The button, Sign out and Appearance stay in sight. A change of state brings the current page fully into view. |
+| More links | A small arrow of 20px in `--ink-soft`, 3:1 or more: under the list when links lie below, above it when links lie above. Each arrow stands in a row of 20px at that edge of the list, on the plain menu surface. A link or a group name that is not whole in the room between the arrows is not drawn, so none is cut and none lies under an arrow. The keyboard still reaches it and brings it into view. The list keeps its size, so nothing jumps when an arrow comes or goes. After a change of page, a press of the menu button, a step with the keyboard or a turn of the iPad, a whole link stands at its top. A scroll with a finger stops where the finger leaves it. In a low window, with no room for two links between the arrows, there are no arrows and links can show cut. A list that fits has no arrow. The arrows are decoration: hidden from a screen reader, with no focus and no action. No shadow, band or gradient. |
+| Change of state | At once, with no movement. Focus stays on the button. The page keeps its scroll place, its typed values and its open window. |
+| Memory | On this device only, for every owner account that uses it. `localStorage`, `ucm.admin-menu.v1`, "open" or "closed". It holds when the iPad turns, and comes back after a narrow split view. Another open tab follows at its next load. |
+| Width of the page | Wide tables follow the room they have, as today, and the Dashboard widgets do the same. The other pages keep their rules, which follow the width of the browser. |
+
 ### Admin behaviour
 
 | Part | Rule |
