@@ -349,7 +349,7 @@ describe('filling the storage of the opening count', () => {
       ),
     ).toBeInTheDocument();
     // One item at a time, an old amount can still be used: its date is there.
-    expect(screen.getByText('Last count, 9 Jul: 2¼ cases')).toBeInTheDocument();
+    expect(screen.getByText('Last count, 9 Jul')).toBeInTheDocument();
     await user.click(
       screen.getByRole('button', {
         name: 'Use 2¼ cases, the last count, for Milk',
@@ -383,7 +383,7 @@ describe('filling the storage of the opening count', () => {
     await openStorage();
 
     expect(
-      [...document.querySelectorAll('.staff-fill-source-copy > *')].map(
+      [...document.querySelectorAll('.staff-fill-source-copy strong, .staff-fill-source-rules > *')].map(
         (line) => line.textContent,
       ),
     ).toEqual([

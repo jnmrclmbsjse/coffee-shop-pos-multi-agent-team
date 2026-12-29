@@ -78,9 +78,12 @@ const saved = (phase: StockCountPhase): SubmittedStockCount => {
 describe.each(['open', 'close'] as const)('Levels on the count sheet: %s', (phase) => {
   const user = userEvent.setup();
   let sent: SubmitStockCountInput | null;
+  /** Why the server says no. */
+  let refusal: string | null;
 
   beforeEach(() => {
     sent = null;
+    refusal = null;
     window.localStorage.clear();
   });
   afterEach(() => {
@@ -114,6 +117,9 @@ describe.each(['open', 'close'] as const)('Levels on the count sheet: %s', (phas
           lastClosingCount: null,
         });
       }
+      if (refusal !== null) {
+        return new Response(JSON.stringify({ message: refusal }), { status: 400 });
+      }
       sent = JSON.parse(String(init!.body)) as SubmitStockCountInput;
       return json(saved(phase));
     });
@@ -132,6 +138,70 @@ describe.each(['open', 'close'] as const)('Levels on the count sheet: %s', (phas
   const openCarton = () =>
     within(screen.getByRole('group', { name: 'How full is the open carton? (Milk)' }));
   const drawings = () => document.querySelectorAll('.level-drawing');
+
+  it('goes with Next and Enter to the open one that has no level yet', async () => {
+    await show([milk, straws]);
+    const next = screen.getByRole('button', { name: 'Next' });
+    await user.click(next);
+    const amount = screen.getByLabelText(/^Quantity for Milk/);
+    expect(amount).toHaveFocus();
+    await user.keyboard('3');
+    await user.click(next);
+    expect(radio('Empty')).toHaveFocus();
+    // Left open for now: the next press goes on, and later comes back.
+    await user.click(next);
+    expect(screen.getByLabelText(/^Quantity for Straws/)).toHaveFocus();
+    await user.keyboard('5');
+    await user.click(next);
+    expect(radio('Empty')).toHaveFocus();
+
+    await user.type(amount, '{Enter}');
+    expect(radio('Empty')).toHaveFocus();
+  });
+
+  it('goes to the open one when a saved count has only its number', async () => {
+    const count = saved(phase);
+    count.lines = [{ ...count.lines[1]!, openLevel: null }];
+    await show([milk], count);
+    await user.click(screen.getByRole('button', { name: /^Record another/ }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(radio('Empty')).toHaveFocus();
+  });
+
+  it('has one strong button at a time', async () => {
+    await show([straws]);
+    const submit = screen.getByRole('button', { name: /^Submit/ });
+    const go = () => screen.queryByRole('button', { name: 'Go to 2. Storage' });
+    await user.type(screen.getByLabelText(/^Quantity for Straws/), '5');
+    expect(go()).toHaveClass('is-primary');
+    expect(submit).not.toHaveClass('is-primary');
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    await user.click(go()!);
+    expect(go()).toBeNull();
+    expect(submit).toHaveClass('is-primary');
+  });
+
+  it('scrolls to a message once, not at each number after it', async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    await show([straws]);
+    const amount = screen.getByLabelText(/^Quantity for Straws/);
+    await user.type(amount, '1');
+    await user.click(screen.getByRole('button', { name: '2. Storage' }));
+    await user.type(screen.getByLabelText(/^Storage for Straws/), '1');
+    refusal = 'Shift lead must be an active staff member.';
+    await user.click(screen.getByRole('button', { name: /^Submit/ }));
+    await screen.findByText(refusal);
+    expect(scrolled).toHaveBeenCalled();
+    scrolled.mockClear();
+    await user.type(screen.getByLabelText(/^Storage for Straws/), '234');
+    expect(scrolled).not.toHaveBeenCalled();
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  });
 
   it('changes every level at once, keeps the answers and sends the same level', async () => {
     await show([syrup, milk, straws]);

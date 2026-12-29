@@ -7,8 +7,28 @@
 .staff-count-start {
   display: grid;
   grid-template-columns: minmax(0, 384px) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
   align-items: start;
-  gap: var(--space-4);
+  gap: var(--space-2) var(--space-4);
+}
+
+/* Beside the two selects, at the height of their boxes. */
+.staff-count-start .level-view-switch {
+  align-self: end;
+  margin: 0;
+}
+
+/* The fill box needs that place, so the switch goes under the selects. */
+.staff-count-start > .staff-fill-source,
+.staff-count-start > .staff-fill-no-source {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.staff-count-start:has(> .staff-fill-source, > .staff-fill-no-source)
+  .level-view-switch {
+  grid-column: 1;
+  align-self: start;
 }
 
 .staff-count-selectors {
@@ -62,28 +82,17 @@
 
 .staff-count-list-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 0 var(--space-4);
-  margin-bottom: var(--space-2);
-}
-
-/* Room for one more line: the list does not move when one comes or goes. */
-.staff-count-list-head > div {
-  min-height: 48px;
-  flex: 1 1 320px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.staff-count-list-head .level-view-switch {
-  margin: 0;
+  min-height: var(--touch-min);
+  margin-bottom: var(--space-1);
 }
 
 .staff-count-hint {
   color: var(--ink-soft);
+}
+
+.staff-inventory-panel:has(.staff-count-groups) .staff-inventory-helper {
+  font-size: 14px;
 }
 
 .staff-count-submit-hint {
@@ -91,6 +100,16 @@
   color: var(--ink-soft);
   font-size: 14px;
   font-weight: 650;
+}
+
+.staff-count-submit-hint:empty::before {
+  visibility: hidden;
+  content: attr(data-room);
+}
+
+/* The note about expected numbers takes that room. */
+.cup-list-top:has(.cup-list-note) + .staff-count-submit-hint:empty {
+  display: none;
 }
 
 /* Two columns, each read from top to bottom. */
@@ -104,7 +123,7 @@
 .staff-count-column {
   min-width: 0;
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
 .staff-count-group {
@@ -116,9 +135,9 @@
   padding-bottom: var(--space-1);
   border-bottom: 1px solid var(--border);
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 750;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.05em;
   line-height: 1.2;
   text-transform: uppercase;
 }
@@ -141,39 +160,37 @@
   .staff-count-quarter,
   .staff-level-fieldset:not(.staff-open-one)
 ) {
-  --count-name: 148px;
+  --count-name: 132px;
 }
 
 .staff-count-row:has(.staff-open-one) {
   --count-name: 176px;
 }
 
+.staff-count-row:has(> .cup-gap) {
+  row-gap: var(--space-1);
+}
+
 .staff-count-item-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-2);
   font-size: 16px;
   font-weight: 700;
   line-height: 1.25;
   overflow-wrap: break-word;
 }
 
-.staff-count-item-name span {
-  min-height: 20px;
-  display: inline-flex;
-  align-items: center;
+.staff-count-item-meta span {
   padding: 0 var(--space-1);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   color: var(--ink-soft);
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  font-weight: 650;
 }
 
 .staff-count-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
   color: var(--muted);
   font-size: 14px;
   line-height: 1.25;
@@ -284,16 +301,12 @@
   flex-direction: column;
 }
 
-.staff-count-row .level-option label {
-  padding-inline: 0;
-}
-
 .staff-count-fill,
 .staff-count-actions .staff-fill-indicator {
-  width: 92px;
+  width: 100px;
   min-height: var(--touch-min);
   padding: 0 var(--space-1);
-  font-size: 13px;
+  font-size: 14px;
   white-space: normal;
 }
 
@@ -305,17 +318,37 @@
   border-radius: var(--radius-sm);
   color: var(--ink-soft);
   background: var(--surface-subtle);
-  font-size: 13px;
-  font-weight: 750;
+  font-size: 14px;
+  font-weight: 700;
   line-height: 1.2;
   text-align: center;
 }
 
-/* One more short line beside the box, so the row keeps its height. */
+/* In place of "Last count", so the row keeps its height. */
 .staff-count-words .staff-fill-indicator {
+  display: inline;
   border: 0;
   background: none;
+  font-weight: inherit;
   text-align: left;
+}
+
+/* Smaller drawings, so that the longest list fits two screens of the iPad. */
+.staff-count-row .level-choice--pictures .level-option label {
+  gap: 0;
+  padding-block: var(--space-1);
+}
+
+.staff-count-row .level-choice--pictures .level-drawing {
+  width: 35px;
+  height: 48px;
+}
+
+/* A wide choice has room for the drawing beside its name. */
+.staff-open-one .level-choice--pictures .level-option label {
+  flex-direction: row;
+  justify-content: center;
+  gap: var(--space-2);
 }
 
 .staff-readonly-count {
@@ -329,7 +362,7 @@
 
 .staff-readonly-count dt {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.2;
 }
 
@@ -359,7 +392,7 @@
 
 .staff-count-next-step {
   width: 100%;
-  margin-top: var(--space-4);
+  margin-top: var(--space-3);
 }
 
 .staff-fill-source {
@@ -408,11 +441,20 @@
 
 .staff-fill-status {
   margin: 0;
+  font-size: 16px;
+  font-weight: 650;
 }
 
-.staff-fill-status.success {
-  margin-top: var(--space-2);
-  padding-block: var(--space-1);
+.staff-fill-source-done {
+  display: grid;
+}
+
+.staff-fill-source-done > * {
+  grid-area: 1 / 1;
+}
+
+.staff-fill-source-done > .staff-fill-source-rules {
+  visibility: hidden;
 }
 
 .staff-fill-no-source {
@@ -457,10 +499,10 @@
 
 /* The label and the help beside the box. */
 .staff-count-groups ~ .staff-inventory-field {
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: 384px minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   gap: var(--space-1) var(--space-4);
-  margin-top: var(--space-4);
+  margin-top: var(--space-3);
 }
 
 .staff-inventory-field .staff-count-notes {
@@ -478,19 +520,30 @@
   line-height: 1.35;
 }
 
-@media (max-width: 1179px) {
-  .staff-count-list-head > div {
-    min-height: 68px;
-  }
-}
-
 @media (max-width: 900px) {
-  .staff-count-start,
+  .staff-count-start {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-4);
+  }
+
+  .staff-count-start > .staff-count-selectors:not(:has(+ .level-view-switch)) {
+    grid-column: 1 / -1;
+  }
+
+  .staff-count-start > .staff-fill-source,
+  .staff-count-start > .staff-fill-no-source {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .staff-count-start:has(> .staff-fill-source, > .staff-fill-no-source)
+    .level-view-switch {
+    grid-column: 2;
+    align-self: end;
+  }
+
   .staff-count-groups {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .staff-count-groups {
     gap: var(--space-4);
   }
 
@@ -514,6 +567,12 @@
   .staff-count-steps p {
     font-size: 14px;
   }
+
+  .staff-open-one .level-choice--pictures .level-option label {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 0;
+  }
 }
 
 @media (max-width: 760px) {
@@ -526,9 +585,18 @@
     flex: 1 1 80px;
   }
 
-  .staff-count-list-head > div {
-    min-height: 110px;
-    flex-basis: 100%;
+  .staff-count-start {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    gap: var(--space-3);
+  }
+
+  .staff-count-start > .staff-fill-source,
+  .staff-count-start > .staff-fill-no-source,
+  .staff-count-start:has(> .staff-fill-source, > .staff-fill-no-source)
+    .level-view-switch {
+    grid-column: 1;
+    grid-row: auto;
   }
 
   .staff-count-steps > .ui-button[type='submit'] {

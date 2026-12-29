@@ -338,7 +338,7 @@ describe('staff inventory screens', () => {
       await screen.findByText('Fill from the last closing count'),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Closing count for Jul 29, 2026, submitted by Maya Santos.'),
+      screen.getByText('Closing count for 29 Jul 2026, submitted by Maya Santos.'),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -357,7 +357,7 @@ describe('staff inventory screens', () => {
     expect(quantity).toHaveValue(0);
     expect(level).toBeChecked();
     expect(screen.getByRole('button', { name: /^Add a note for Cup/ })).toBeEnabled();
-    expect(screen.getByText('Filled 2 items from the closing count of Jul 29, 2026.'))
+    expect(screen.getByText('Filled 2 items from the closing count of 29 Jul 2026.'))
       .toBeInTheDocument();
     expect(screen.getAllByText('From last closing')).toHaveLength(2);
     expect(quantity).toHaveAttribute(
@@ -448,7 +448,7 @@ describe('staff inventory screens', () => {
     expect(screen.getByRole('radio', { name: 'Half' })).not.toBeChecked();
     expect(screen.getByText('From last closing')).toBeInTheDocument();
     expect(
-      screen.getByText('Filled Cup from the closing count of Jul 29, 2026.'),
+      screen.getByText('Filled Cup from the closing count of 29 Jul 2026.'),
     ).toBeInTheDocument();
 
     await user.clear(quantity);
@@ -501,7 +501,7 @@ describe('staff inventory screens', () => {
     expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(12);
     expect(screen.getByLabelText(/Quantity for Flat lid/)).toHaveValue(null);
     expect(
-      screen.getByText('Filled 1 item from the closing count of Jul 29, 2026.'),
+      screen.getByText('Filled 1 item from the closing count of 29 Jul 2026.'),
     ).toBeInTheDocument();
   });
 
@@ -1254,7 +1254,8 @@ describe('staff inventory screens', () => {
       await user.click(step('2. Storage'));
 
       expect(screen.getByLabelText('Storage for Cup · 16 oz')).toHaveValue(null);
-      expect(screen.getByText('Last count, 27 Jul: 100')).toBeInTheDocument();
+      // The amount is on the button, which the next lines use.
+      expect(screen.getByText('Last count, 27 Jul')).toBeInTheDocument();
       expect(screen.getByText('3 left')).toBeInTheDocument();
       // Never counted before, so there is nothing to repeat.
       expect(

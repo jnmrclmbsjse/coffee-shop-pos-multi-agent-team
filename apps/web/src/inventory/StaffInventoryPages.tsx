@@ -146,15 +146,7 @@ interface CountFieldErrors {
 // stock_counts_notes_length_check database constraint. Kept as one constant so
 // the counter is warned before submitting rather than after a 400.
 const NOTES_MAX_LENGTH = 500;
-
-function formatBusinessDate(value: string | null): string {
-  if (!value) return '';
-  const [year, month, day] = value.split('-').map(Number);
-  return new Intl.DateTimeFormat('en-PH', {
-    dateStyle: 'medium',
-    timeZone: 'Asia/Manila',
-  }).format(new Date(Date.UTC(year!, month! - 1, day)));
-}
+const NOTHING_COUNTED = 'Count at least one item to enable submission.';
 
 function itemMeta(item: Pick<CountSheetItem, 'size' | 'unit'>): string {
   return [item.size, item.unit].filter(Boolean).join(' · ');
@@ -529,11 +521,11 @@ function CountAgainOrCorrect({
 function CountItemIdentity({ item }: { item: CountSheetItem }) {
   return (
     <div>
-      <div className="staff-count-item-name">
-        {item.name}
+      <div className="staff-count-item-name">{item.name}</div>
+      <div className="staff-count-item-meta">
+        {itemMeta(item)}
         {item.critical && <span>Critical</span>}
       </div>
-      <div className="staff-count-item-meta">{itemMeta(item)}</div>
     </div>
   );
 }
@@ -563,7 +555,14 @@ function FillBanner({
       <div className="staff-fill-source-banner">
         <div className="staff-fill-source-copy">
           <strong>{title}</strong>
-          {children}
+          {/* The result takes the place of the rules, which keep their room, so
+              that the list below does not move. */}
+          <div className={status ? 'staff-fill-source-done' : undefined}>
+            <p className="staff-fill-status" role="status" aria-live="polite">
+              {status}
+            </p>
+            <div className="staff-fill-source-rules">{children}</div>
+          </div>
         </div>
         <button
           type="button"
@@ -574,15 +573,6 @@ function FillBanner({
           {action}
         </button>
       </div>
-      <p
-        className={`staff-fill-status${
-          status ? ' staff-inventory-message success' : ''
-        }`}
-        role="status"
-        aria-live="polite"
-      >
-        {status}
-      </p>
     </div>
   );
 }
@@ -628,7 +618,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   const [storage, setStorage] = useState<CountDraft>({});
   const [filledStorage, setFilledStorage] = useState<string[]>([]);
   const [storageFillStatus, setStorageFillStatus] = useState('');
-  const { step, setStep, goTo, goToNext, goOnWithReturn, listTopRef } =
+  const { step, setStep, goTo, goToMissing, goToNext, goOnWithReturn, listTopRef } =
     useCountSteps(phase, sheet?.items ?? []);
   // Per-item notes, keyed by inventory item id — the same shape as `values`,
   // so one item's note travels with its count.
@@ -705,10 +695,10 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     };
   }, [phase, loadVersion, signedInStaffMemberId]);
 
+  const { lines: listError, submittedBy: by, shiftLead: lead, notes: note } =
+    fieldErrors;
   // Save is always in view, and what went wrong can be off the screen.
   useEffect(() => {
-    const { lines: listError, submittedBy: by, shiftLead: lead, notes: note } =
-      fieldErrors;
     const name =
       (listError && 'lines') ||
       (by && 'submitted-by') ||
@@ -718,7 +708,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     document
       .getElementById(`${phase}-${name}-error`)
       ?.scrollIntoView?.({ block: 'nearest' });
-  }, [fieldErrors, phase]);
+  }, [listError, by, lead, note, phase]);
 
   const countLines = useMemo(
     () =>
@@ -823,7 +813,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
         filledCount += 1;
       }
 
-      const sourceDate = formatBusinessDate(lastClosingCount.businessDate);
+      const sourceDate = formatDate(lastClosingCount.businessDate);
       return {
         values: nextValues,
         fillState: nextFillState,
@@ -845,7 +835,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
           ...closingValues(item.id, current.values),
         },
         fillState: { ...current.fillState, [item.id]: 'filled' },
-        fillStatus: `Filled ${item.name} from the closing count of ${formatBusinessDate(lastClosingCount.businessDate)}.`,
+        fillStatus: `Filled ${item.name} from the closing count of ${formatDate(lastClosingCount.businessDate)}.`,
       };
     });
   }
@@ -1570,12 +1560,13 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   const asksLevel =
     hasLevelItems || sheet.items.some(({ openOneMeasured }) => openOneMeasured);
 
+  const goesOnToStorage = step === 'counter' && missing.storage.length > 0;
   const submitHintId = `${phase}-submit-hint`;
   const submitHints = [
     !submittedBy && 'Choose Submitted by to enable submission.',
     submittedBy &&
       lines.length === 0 &&
-      'Count at least one item to enable submission.',
+      NOTHING_COUNTED,
     !canStoreDraft && 'Submit this count before you leave this page.',
   ].filter(Boolean);
 
@@ -1850,6 +1841,9 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   </select>
                 </Field>
               </div>
+              {step === 'counter' && asksLevel && (
+                <LevelViewSwitch value={levelView} onChange={setLevelView} />
+              )}
               {step === 'counter' &&
                 phase === 'open' &&
                 (lastClosingCount ? (
@@ -1862,7 +1856,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   >
                     <span>
                       Closing count for{' '}
-                      {formatBusinessDate(lastClosingCount.businessDate)}, submitted
+                      {formatDate(lastClosingCount.businessDate)}, submitted
                       by {lastClosingCount.submittedByNameSnapshot}.
                     </span>
                     {recordingAnother && (
@@ -1890,11 +1884,18 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
               disabled={isSubmitting}
               onStep={(value) => goTo(value, null)}
               onNext={() =>
-                goToNext(missing, undefined, cups.gapsWithoutReason, goToGap)
+                goToNext(
+                  missing,
+                  undefined,
+                  undefined,
+                  cups.gapsWithoutReason,
+                  goToGap,
+                )
               }
             >
               <Button
-                kind="primary"
+                // One strong button at a time: first the way to the storage.
+                kind={goesOnToStorage ? 'secondary' : 'primary'}
                 type="submit"
                 aria-describedby={
                   submitHints.length > 0 ? submitHintId : undefined
@@ -1923,16 +1924,15 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                       ? ' If an item has levels, choose how full the open one is.'
                       : ' For unopened packs, count every one, also those at the counter.')}
                 </CountListTop>
-                {submitHints.length > 0 && (
-                  <p className="staff-count-submit-hint" id={submitHintId}>
-                    {submitHints.join(' ')}
-                  </p>
-                )}
+                {/* Empty, it keeps its room, so that the list does not move. */}
+                <p
+                  className="staff-count-submit-hint"
+                  id={submitHintId}
+                  data-room={NOTHING_COUNTED}
+                >
+                  {submitHints.join(' ')}
+                </p>
               </div>
-              {/* Below the steps, so that they stay in place without it. */}
-              {step === 'counter' && asksLevel && (
-                <LevelViewSwitch value={levelView} onChange={setLevelView} />
-              )}
             </div>
             {step === 'storage' &&
               phase === 'open' &&
@@ -2149,7 +2149,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                               From last closing
                               <span className="sr-only">
                                 {' '}— from the closing count of{' '}
-                                {formatBusinessDate(lastClosingCount!.businessDate)}
+                                {formatDate(lastClosingCount!.businessDate)}
                               </span>
                             </span>
                           )}
@@ -2246,7 +2246,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
             {step === 'counter' && (
               <Button
                 className="staff-count-next-step"
-                kind={missing.storage.length > 0 ? 'primary' : 'secondary'}
+                kind={goesOnToStorage ? 'primary' : 'secondary'}
                 disabled={isSubmitting}
                 onClick={() => goTo('storage', missing.storage[0]?.id ?? null)}
               >
@@ -2332,7 +2332,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
               return;
             }
             const place = missing[step].length > 0 ? step : otherStep;
-            goTo(place, missing[place][0]!.id);
+            goToMissing(missing, place, missing[place][0]!);
           }}
           onClose={() => setConfirmingMissing(false)}
           onSubmit={() => void save()}

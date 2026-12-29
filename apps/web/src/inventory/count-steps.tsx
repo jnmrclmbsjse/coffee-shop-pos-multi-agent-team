@@ -26,6 +26,7 @@ import {
   type CountStep,
 } from './count-draft';
 import { amountWords } from './delivery-words';
+import { openOneId } from './OpenOneControl';
 import { packAmount, packWord } from './stock-words';
 import { StaffLevelValue } from './StockLevelValue';
 
@@ -122,17 +123,24 @@ export function findMissing({
   const saved = new Map(
     corrected?.lines.map((line) => [line.inventoryItemId, line]),
   );
+  const noAmount = items.filter(({ id }) => {
+    const line = saved.get(id);
+    return (
+      isBlank(values[id]) && (line?.quantity ?? line?.level ?? null) === null
+    );
+  });
+  const needsOpenLevel = (item: CountSheetItem) =>
+    asksOpenOne(item) &&
+    isBlank(values[openKey(item.id)]) &&
+    (saved.get(item.id)?.openLevel ?? null) === null;
+  /** Only how full the open one is. */
+  const onlyOpenMissing = items.filter(
+    (item) => !noAmount.includes(item) && needsOpenLevel(item),
+  );
   const missing = {
-    counter: items.filter((item) => {
-      const line = saved.get(item.id);
-      return (
-        (isBlank(values[item.id]) &&
-          (line?.quantity ?? line?.level ?? null) === null) ||
-        (asksOpenOne(item) &&
-          isBlank(values[openKey(item.id)]) &&
-          (line?.openLevel ?? null) === null)
-      );
-    }),
+    counter: items.filter(
+      (item) => noAmount.includes(item) || needsOpenLevel(item),
+    ),
     storage: items.filter(
       ({ id }) =>
         isBlank(storage[id]) &&
@@ -143,6 +151,7 @@ export function findMissing({
   const noCounter = new Set(missing.counter);
   return {
     ...missing,
+    onlyOpenMissing,
     notCounted: missing.counter.filter((item) => noStorage.has(item)),
     onlyCounterMissing: missing.counter.filter((item) => !noStorage.has(item)),
     onlyStorageMissing: missing.storage.filter((item) => !noCounter.has(item)),
@@ -289,13 +298,25 @@ export function useCountSteps(phase: StockCountPhase, items: CountSheetItem[]) {
     setJump(jumpRef.current);
   }
 
+  /** To the first question of an item that has no answer. */
+  function goToMissing(
+    missing: MissingAnswers,
+    nextStep: CountStep,
+    item: CountSheetItem,
+  ) {
+    const isOpenOne =
+      nextStep === 'counter' && missing.onlyOpenMissing.includes(item);
+    goTo(nextStep, item.id, isOpenOne ? openOneId(phase, item.id) : undefined);
+  }
+
   /**
-   * On to the next empty item after `itemId`, then from the top again. Once all
-   * is counted, on to the gaps without a reason.
+   * On to the open one of `itemId`, or to the next empty item, then from the
+   * top again. Once all is counted, on to the gaps without a reason.
    */
   function goToNext(
     missing: MissingAnswers,
     itemId = jumpRef.current?.itemId ?? null,
+    wasAtOpenOne = jumpRef.current?.targetId !== undefined,
     gapsWithoutReason: CountSheetItem[] = [],
     goToGap: (item: CountSheetItem) => void = () => {},
   ) {
@@ -307,10 +328,13 @@ export function useCountSteps(phase: StockCountPhase, items: CountSheetItem[]) {
         wanted[0]!
       );
     };
-    if (missing[step].length > 0) {
-      goTo(step, nextOf(missing[step]).id);
+    const openOne = missing.onlyOpenMissing.find(({ id }) => id === itemId);
+    if (step === 'counter' && openOne && !wasAtOpenOne) {
+      goToMissing(missing, step, openOne);
+    } else if (missing[step].length > 0) {
+      goToMissing(missing, step, nextOf(missing[step]));
     } else if (missing[other].length > 0) {
-      goTo(other, missing[other][0]!.id);
+      goToMissing(missing, other, missing[other][0]!);
     } else if (gapsWithoutReason.length > 0) {
       goToGap(nextOf(gapsWithoutReason));
     }
@@ -326,10 +350,10 @@ export function useCountSteps(phase: StockCountPhase, items: CountSheetItem[]) {
       return;
     }
     event.preventDefault();
-    goToNext(missing, itemId);
+    goToNext(missing, itemId, event.target.type === 'radio');
   }
 
-  return { step, setStep, goTo, goToNext, goOnWithReturn, listTopRef };
+  return { step, setStep, goTo, goToMissing, goToNext, goOnWithReturn, listTopRef };
 }
 
 /**
@@ -560,15 +584,14 @@ export function StorageControl({
             </p>
           ) : (
             lastStorageQuarters !== null && (
+              // The amount is on the button beside it.
               <p className="staff-storage-last">
-                Last count
+                {filledMark || 'Last count'}
                 {item.lastStorageDate &&
                   `, ${formatDayAndMonth(item.lastStorageDate)}`}
-                : {lastAmount}
               </p>
             )
           )}
-          {filledMark}
         </div>
         {!hasSaved && lastStorageQuarters !== null && (
           <Button
