@@ -238,16 +238,17 @@ Names, addresses and open-day rules do not change. A link that needs an open day
 
 ## Staff screens on a phone
 
-At 760px and below. Above that nothing here applies.
+At 760px and below. Above that nothing here applies. Known: from 761 to 767px wide some older rules for small screens still apply, so the first line of Restock is centred there. It stays as it is.
 
 | Part | Contract |
 | --- | --- |
-| Header | The whole title, on two lines if needed, with the date under it. The type of the day is read out and stands in the Menu window. "No connection" and "Still saving. Do not save again yet." hang below the header in one line of 20px, over the empty top of the page, so nothing moves. |
-| Order bar | Fixed to the bottom of the screen while the order has items and Park and Charge are out of sight: the number of items, the total and "View order". A completed order says so in place of the number. It is as high as the row with Park and Charge and covers that row until it is whole, so there is always one of the two and never both. |
+| Header | The whole title, on two lines if needed, with the date under it. The name of the cashier has two lines too. A longer name is cut at the end, and is whole in the cashier window. With no day open, "Open a day to record sales" has a row of its own. The type of the day is read out and stands in the Menu window. "No connection" and "Still saving. Do not save again yet." hang below the header in one line of 20px, over the empty top of the page, so nothing moves. |
+| Order bar | Fixed to the bottom of the screen while Park and Charge are out of sight. With items in the order: the number of items, the total and "View order". An order that is completed or void says which, in place of the number. With no order open and orders parked: "Parked (2)", which opens that window. Otherwise there is no bar. It is as high as the row with Park and Charge and covers that row until it is whole, so the two never show together. When the bar goes while it has the focus, the focus moves to the heading of the order. |
 | Tap on a size | Changes the bar and does not move the page. A screen reader hears the new amount due once, from the order. The bar is not a live region. After 1 second without an answer the bar says "Adding…" for a first item, and after 2 seconds "Saving…" for a later one. |
 | To the order | "View order", Resume and "Take payment" on Close Day bring the order into view, with the focus on its heading. |
-| Back to the products | "Back to products" is at the top of the order. After "View order" it returns to the same place in the products, otherwise to their start. |
-| Editing sold out | The bar stays above the order bar, and messages stay above both. |
+| Back to the products | "Back to products" is at the top of the order. After "View order" it returns to the same place in the products, otherwise to their start. Park, "Discard empty order" and "Start new order" also go to the start, with the focus there. |
+| Editing sold out | The bar stays above the order bar, and messages stay above both. Done keeps the place in the products. |
+| Messages in the order | A short message stays above "Amount due". While an error box shows, such as "No reply from the shop system", there is room for it below "Amount due", so the whole order can be scrolled clear of it. |
 | Categories | A tap shows the heading of the category below the header, not under it. |
 | Tables | "Cup / lid balance" on Close Day and the entries of Cash & Expenses show each row as a card, with the heading above each value, and never scroll sideways. The parts keep their table roles. |
 
