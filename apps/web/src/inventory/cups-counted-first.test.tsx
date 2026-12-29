@@ -768,6 +768,8 @@ describe('cups and lids are counted first', () => {
     expect(await screen.findByText('Count submitted')).toBeInTheDocument();
     expect(posted).toHaveLength(2);
     expect(posted[1]!.clientGeneratedId).toBe(posted[0]!.clientGeneratedId);
+    // The server still checks for a newer count.
+    expect(posted[1]).toHaveProperty('seenStockCountId', null);
     expect(posted[1]!.lines).toEqual([
       {
         inventoryItemId: cup.id,
@@ -805,6 +807,26 @@ describe('cups and lids are counted first', () => {
     expect(withoutSeen.lines[0]).toHaveProperty('gapReason');
     // The same ID, so a lost answer cannot save it twice.
     expect(posted[1]).toEqual(withoutSeen);
+  });
+
+  it('does not send the count again when the server refuses the count that was seen', async () => {
+    await open(sheetWith([cup]));
+    await countCup('29', '100');
+    await screen.findByText('129 counted · 129 expected');
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(init?.body).includes('seenStockCountId')) {
+        posted.push(JSON.parse(String(init!.body)) as SubmitStockCountInput);
+        return response(400, { message: ['seenStockCountId must be a UUID'] });
+      }
+      return answer(url, init);
+    });
+    await submit();
+    expect(
+      await screen.findByText(/seenStockCountId must be a UUID/),
+    ).toBeInTheDocument();
+    expect(posted).toHaveLength(1);
+    expect(screen.queryByText('Count submitted')).not.toBeInTheDocument();
   });
 
   it('drops both on a server that knows neither', async () => {
