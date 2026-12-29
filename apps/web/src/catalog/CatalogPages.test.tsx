@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CategoriesPage } from './CategoriesPage';
 import { ProductEditorPage } from './ProductEditorPage';
 import { ProductsPage } from './ProductsPage';
+import { tapAgainAsSoonAsPossible } from '../test/tap-again';
 
 // It has its own tests, and its requests would use up the answers below.
 vi.mock('../recipes/RecipeSection', () => ({ RecipeSection: () => null }));
@@ -372,7 +373,6 @@ describe('catalog management pages', () => {
       act(() => answer(response(500, {})));
       await waitFor(() => expect(name.closest('[inert]')).toBeNull());
       expect(name).toHaveValue(`${product.name}s`);
-      // The message takes the focus in an effect, after the fields unlock.
       await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus());
       expect(screen.getByRole('alert')).toHaveTextContent(
         'We could not confirm that the product was saved. It may already be saved. When the connection is back, reload the page and check the Products list before you save it again.',
@@ -447,11 +447,20 @@ describe('catalog management pages', () => {
       );
       await user.type(screen.getByLabelText(/Product name/), 'Spanish Latte');
       await user.type(screen.getByLabelText(/^Label/), 'Solo');
+      const again = tapAgainAsSoonAsPossible('Save product');
       await user.click(screen.getAllByText('Save product')[0]!);
       await screen.findByText('Spanish Latte was saved.');
+      again.stop();
       expect(document.querySelector('output')).toHaveTextContent(
         /^\/catalog\/products$/,
       );
+      // The form stays locked until the list shows, so nothing is added twice.
+      expect(again.hasTapped()).toBe(false);
+      expect(
+        fetchMock.mock.calls.filter(
+          ([, init]) => (init as RequestInit | undefined)?.method === 'POST',
+        ),
+      ).toHaveLength(1);
     });
   });
 
