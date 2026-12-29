@@ -51,6 +51,18 @@ footer. The navigation list owns vertical overflow and must use `min-height: 0`.
 On the mobile bottom rail, switch that same region to horizontal overflow and
 hide vertical overflow so the sign-out target remains fully visible.
 
+The owner menu can also be closed to a strip of 88px. A new link needs a name
+that fits there at 12px in bold, on one or two lines, and its own icon. Its
+closed styles sit under `.admin-sidebar.is-closed`, before the phone rules, and
+`App.tsx` never sets that class at 760px and below.
+
+When that list can scroll, an arrow at its edge shows that there are more links.
+`App.tsx` marks each link that is not whole between the arrows with `data-cut`,
+and the styles hide it with `opacity`, so the keyboard still reaches it. Never
+lay a shadow or an arrow over a link that shows.
+
+A choice that a device remembers uses `deviceChoice` from `ui/device-choice.ts`.
+
 ## Shared parts
 
 Buttons, fields, badges and windows come from `apps/web/src/ui/`. A page does not

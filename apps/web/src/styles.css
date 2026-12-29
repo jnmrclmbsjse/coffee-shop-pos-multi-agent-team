@@ -514,6 +514,10 @@ textarea {
   font-size: 14px;
 }
 
+.catalog-admin-shell.has-closed-menu {
+  grid-template-columns: 88px minmax(0, 1fr);
+}
+
 .admin-sidebar {
   position: sticky;
   top: 0;
@@ -527,8 +531,22 @@ textarea {
   background: var(--surface);
 }
 
+.admin-sidebar .admin-menu-button {
+  min-height: 48px;
+  align-self: flex-start;
+  padding: 0 var(--space-3);
+}
+
 .admin-sidebar > .brand {
   padding: 0 var(--space-2);
+}
+
+.admin-menu-list {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .admin-sidebar nav {
@@ -556,6 +574,8 @@ textarea {
   font-size: 14px;
   text-decoration: none;
   font-weight: 600;
+  /* Clear of the arrow when the list scrolls to this link. */
+  scroll-margin-block: 20px;
 }
 
 @media (hover: hover) {
@@ -584,6 +604,41 @@ textarea {
   stroke-width: 1.8;
 }
 
+/* The list has more links on this side. App.tsx hides every link that reaches
+   into this row, so the arrow never lies over one. */
+.admin-menu-more {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 20px;
+  display: grid;
+  place-items: end center;
+  color: var(--ink-soft);
+  pointer-events: none;
+}
+
+.admin-menu-more svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  transform: rotate(90deg);
+}
+
+.admin-menu-more.is-above {
+  top: 0;
+  bottom: auto;
+  place-items: start center;
+}
+
+.admin-menu-more.is-above svg {
+  transform: rotate(-90deg);
+}
+
 .admin-nav-label {
   margin: var(--space-2) var(--space-3) 0;
   color: var(--muted);
@@ -591,11 +646,21 @@ textarea {
   font-weight: 650;
 }
 
+/* Not whole in the list. Not visibility: the keyboard must still reach it. */
+.admin-sidebar nav a[data-cut],
+.admin-nav-label[data-cut] {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .admin-sidebar-user {
   flex: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-2);
+  /* Sign out acts at once, so nothing else sits close to it. */
+  gap: var(--space-2) var(--space-4);
+  /* The list ends at the line. */
+  margin-top: calc(var(--space-2) * -1);
   padding: var(--space-2) var(--space-2) 0;
   border-top: 1px solid var(--border);
 }
@@ -629,6 +694,7 @@ textarea {
 
   .admin-appearance {
     width: 100%;
+    margin-top: var(--space-2);
   }
 
   .admin-appearance > span {
@@ -651,12 +717,22 @@ textarea {
   grid-template-columns: 18px minmax(0, auto);
 }
 
-.admin-sign-out > p {
-  margin: 0;
+.admin-sign-out-message {
   color: var(--danger);
-  font-size: 12px;
   font-weight: 650;
   line-height: 1.35;
+}
+
+.admin-sign-out-message > p {
+  margin: 0;
+}
+
+.admin-sign-out-message,
+.admin-sidebar.is-closed .admin-appearance,
+.admin-sidebar.is-closed .admin-menu-button,
+.admin-sidebar.is-closed nav a,
+.admin-sidebar.is-closed .sign-out-button {
+  font-size: 12px;
 }
 
 .admin-sign-out .sign-out-button-content > span:last-child {
@@ -724,6 +800,114 @@ textarea {
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 1.8;
+}
+
+/* The closed owner menu. App.tsx never sets it on a phone. */
+.admin-sidebar.is-closed {
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.admin-sidebar.is-closed .admin-menu-button {
+  width: 64px;
+  flex-direction: column;
+  gap: 2px;
+  margin-left: var(--space-3);
+  padding: 0;
+}
+
+.admin-sidebar.is-closed > .brand {
+  justify-content: center;
+  padding: 0;
+}
+
+.admin-sidebar.is-closed > .brand .brand-name,
+.admin-sidebar.is-closed .admin-nav-label,
+.admin-sidebar.is-closed .admin-identity {
+  display: none;
+}
+
+/* The arrows show that the list scrolls. A scroll bar would cut the names. */
+.admin-sidebar.is-closed nav {
+  grid-template-columns: minmax(0, 1fr);
+  scrollbar-width: none;
+}
+
+.admin-sidebar.is-closed nav::-webkit-scrollbar {
+  display: none;
+}
+
+.admin-sidebar.is-closed .admin-nav-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.admin-sidebar.is-closed .admin-nav-group + .admin-nav-group {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--border-strong);
+}
+
+.admin-sidebar.is-closed .admin-nav-group + .admin-nav-group[data-cut] {
+  border-top-color: transparent;
+}
+
+.admin-sidebar.is-closed nav a {
+  min-height: 48px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  /* The bar of the current page is on the left. */
+  padding: var(--space-1) 0 var(--space-1) var(--space-1);
+  /* "Compensation" in bold fits. A wider name breaks, and is never cut. */
+  letter-spacing: -0.04em;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.admin-sidebar.is-closed .admin-sidebar-user {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-1) 0;
+}
+
+/* In a tall window the word shows here too, under its icon. */
+.admin-sidebar.is-closed .admin-appearance {
+  flex-direction: column;
+  justify-self: center;
+  gap: 2px;
+  margin-top: 0;
+  padding: 0;
+  letter-spacing: -0.04em;
+}
+
+.admin-sidebar.is-closed .sign-out-button {
+  min-height: 48px;
+}
+
+.admin-sidebar.is-closed .sign-out-button-content {
+  grid-template-columns: auto;
+  justify-items: center;
+  gap: 2px;
+  line-height: 1.2;
+}
+
+/* Beside the strip, over the page: the strip is too narrow for the words. */
+.admin-sidebar.is-closed .admin-sign-out-message {
+  position: absolute;
+  bottom: var(--space-3);
+  left: calc(100% + var(--space-2));
+  width: 320px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  background: var(--danger-surface);
+  font-size: 14px;
 }
 
 .session-notice {
@@ -850,6 +1034,7 @@ textarea {
   .admin-appearance {
     width: var(--touch-min);
     align-self: center;
+    margin-top: 0;
   }
 
   .admin-appearance > span {
@@ -860,7 +1045,7 @@ textarea {
     width: auto;
   }
 
-  .admin-sign-out > p {
+  .admin-sign-out-message {
     position: absolute;
     right: var(--space-3);
     bottom: calc(100% + var(--space-2));
@@ -903,6 +1088,10 @@ textarea {
 
   .admin-sidebar > .brand .brand-name {
     display: none;
+  }
+
+  .admin-menu-list {
+    display: contents;
   }
 
   .admin-sidebar nav {
@@ -957,6 +1146,7 @@ textarea {
     padding: 3px;
     font-size: 11px;
     white-space: nowrap;
+    scroll-margin-block: 0;
   }
 
   .admin-sidebar nav a.active {
@@ -2463,11 +2653,7 @@ textarea {
   border-top: 1px solid var(--border);
 }
 
-/*
- * Count sheets are grouped by category. One column by default so narrow
- * screens degrade cleanly; two side-by-side categories once there is room for
- * them, which is the common iPad-landscape service case.
- */
+/* One column by default. Two once there is room, as on an iPad held sideways. */
 .staff-count-groups {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -3117,26 +3303,11 @@ textarea {
 }
 
 /*
- * Dropdown normalisation for older iPad Safari.
+ * Older iPad Safari draws its own dropdown and clips the label, so the look is
+ * reset here. Keep this block free of color-mix, masks and logical shorthands.
  *
- * Left at its default appearance, an iOS <select> is drawn with the system
- * control chrome: the author background, border radius and padding above are
- * ignored or half-applied, and a fixed height clips the label. That is what
- * makes the Open Day dropdowns look broken next to the inputs beside them.
- *
- * This block is deliberately old-WebKit-safe: appearance reset, an inline SVG
- * arrow, and background positioning only. No color-mix, no mask, no logical
- * shorthands. `select:not([multiple])` matches the specificity of the
- * component rules above and wins on source order, so it also reclaims the
- * padding the arrow needs without !important.
- *
- * INVARIANT: because the arrow lives in `background-image`, no rule anywhere
- * may set the `background` SHORTHAND on a select — a shorthand resets
- * background-image to none and strips the only dropdown affordance the
- * control has left once appearance is reset. Source order does not save us
- * either: a more specific rule (`select:disabled`, `select[aria-invalid]`)
- * wins outright. Every select rule in this file therefore uses
- * `background-color`. Keep it that way when adding new ones.
+ * The arrow is a background-image: a rule for a select must set
+ * background-color, never the background shorthand, or the arrow goes.
  */
 select:not([multiple]) {
   -webkit-appearance: none;
@@ -3154,15 +3325,8 @@ select:not([multiple])::-ms-expand {
   display: none;
 }
 
-/*
- * A fixed height on a select clips its label once the system font is scaled
- * up, which old iPad Safari does readily. These two are the only dropdowns
- * that were sized with `height`; give them a floor instead of a ceiling.
- */
-/* Inventory session notes (#stock-count notes).
-   The textarea itself needs no rules: it sits inside `.staff-inventory-field`,
-   which already styles `textarea`. Only the character hint, the read-back on
-   the submitted count, and the back-office panel are new. */
+/* A fixed height clips the label when old iPad Safari scales the font up. */
+/* Inventory session notes. .staff-inventory-field styles the textarea. */
 .staff-count-notes {
   /* Keep the counter's own resizing, but never let a long note push the
      count sheet into horizontal overflow on a 390px POS screen. */
@@ -3219,9 +3383,7 @@ select:not([multiple])::-ms-expand {
   overflow-wrap: anywhere;
 }
 
-/* The session Notes field follows the count groups directly, and
-   .staff-inventory-field carries no margin of its own, so without this the
-   label sat flush against the last item row. */
+/* .staff-inventory-field has no margin of its own. */
 .staff-count-groups ~ .staff-inventory-field {
   margin-top: var(--space-6);
 }

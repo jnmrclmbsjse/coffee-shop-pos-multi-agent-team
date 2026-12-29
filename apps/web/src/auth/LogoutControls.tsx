@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { signOutQuestion } from '../saving/unconfirmed-mark';
@@ -19,17 +19,23 @@ function SignOutIcon() {
 function SignOutButton({
   busy,
   onClick,
+  describedBy,
+  buttonRef,
 }: {
   busy: boolean;
   onClick: () => void;
+  describedBy?: string;
+  buttonRef: RefObject<HTMLButtonElement | null>;
 }) {
   return (
     <button
+      ref={buttonRef}
       className="sign-out-button"
       type="button"
       disabled={busy}
       aria-busy={busy}
       aria-label={busy ? 'Signing out' : 'Sign out'}
+      aria-describedby={describedBy}
       onClick={onClick}
     >
       <span className="sign-out-button-content">
@@ -44,8 +50,16 @@ function SignOutButton({
   );
 }
 
-export function AdminLogoutControl() {
+export function AdminLogoutControl({
+  isMenuClosed = false,
+  describedBy,
+}: {
+  /** The message then lies over the page, so it can be closed. */
+  isMenuClosed?: boolean;
+  describedBy?: string;
+}) {
   const auth = useAuth();
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -64,8 +78,32 @@ export function AdminLogoutControl() {
 
   return (
     <div className="admin-sign-out">
-      <SignOutButton busy={busy} onClick={() => void signOut()} />
-      {error && <p role="alert">{error}</p>}
+      <SignOutButton
+        busy={busy}
+        describedBy={describedBy}
+        buttonRef={buttonRef}
+        onClick={() => void signOut()}
+      />
+      {error && (
+        <div className="admin-sign-out-message">
+          <p role="alert">{error}</p>
+          {isMenuClosed && (
+            <button
+              className="ui-dialog-close"
+              type="button"
+              aria-label="Close message"
+              onClick={() => {
+                setError('');
+                buttonRef.current?.focus();
+              }}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

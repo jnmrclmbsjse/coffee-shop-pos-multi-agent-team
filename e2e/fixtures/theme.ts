@@ -101,7 +101,9 @@ export async function faintParts(
         box.width > 1 &&
         box.height > 1 &&
         element.checkVisibility({ visibilityProperty: true }) &&
-        !element.closest('.staff-skip-link:not(:focus)')
+        !element.closest('.staff-skip-link:not(:focus)') &&
+        // A menu link that does not fit whole is hidden: owner-menu.spec.ts.
+        !element.closest('.admin-sidebar nav [data-cut]:not(.admin-nav-group)')
       );
     };
     const name = (element: Element) =>
