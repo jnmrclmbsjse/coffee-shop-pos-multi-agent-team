@@ -222,6 +222,8 @@ for (const phone of PHONES) {
         await expect(page.locator('.staff-workspace-day-context strong')).toHaveText(/^\w{3} \d+ \w{3}$/);
         expect(await readHeader(), path).toEqual({ title: true, date: true, notice: null, sideways: false });
 
+        // An answer still on its way would change the height or clear the notice.
+        await page.waitForLoadState('networkidle');
         // Not boundingBox: the page slides into place when it opens.
         const readMain = () =>
           page.locator('#staff-main').evaluate((main: HTMLElement) => [main.offsetTop, main.offsetHeight]);
