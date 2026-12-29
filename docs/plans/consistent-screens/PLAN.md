@@ -2,7 +2,7 @@
 
 > Authoring mode: `default`
 
-Created: 27 Dec 2026 · Updated: 28 Dec 2026 · Verified against: `origin/master` at `797955d`
+Created: 27 Dec 2026 · Updated: 29 Dec 2026 · Verified against: `origin/master` at `797955d`
 Status: in progress. The owner asked for the work to start on 27 Dec 2026.
 
 ## Overview
@@ -130,7 +130,7 @@ Only the phase "One Menu button on every POS screen" waits for this answer. Link
 - [ ] A whole week is visible on Schedule at 1180 pixels and wider.
 - [ ] Every admin page uses the shared parts.
 - [ ] A new one-off style fails the automatic check.
-- [ ] A stock count takes no more than two iPad screens for 16 items.
+- [x] A stock count takes no more than two iPad screens for 16 items.
 
 ### Non-goals
 
@@ -363,7 +363,7 @@ Existing tests that change: `e2e/owner-reporting.spec.ts` (the date helper and h
 
 ### Stock counts are quick to complete
 
-- [ ] Opening and Closing use compact rows, with the number still to count always visible.
+- [x] Opening and Closing use compact rows, with the number still to count always visible. The layout is in [UI-SPEC.md](UI-SPEC.md#opening-and-closing-counts).
 
 ### The other POS screens match
 
@@ -460,7 +460,7 @@ Added on 28 Dec 2026. 8 points, not yet reviewed. The owner said: "There is a wa
 - [ ] AC11: on those pages and the nine POS screens, dates and money use the formats in the design contract.
 - [ ] AC12: a new one-off text size, padding, button height or breakpoint fails `pnpm check`.
 - [ ] AC13: every total, report figure and payslip amount is unchanged. The payment, order, reporting, expenses, journal and payslip specs pass with no amount edited.
-- [ ] AC14: Opening and Closing show how many items remain. With 16 items and no note open, each page is at most two screens of 734 pixels.
+- [x] AC14: Opening and Closing show how many items remain. With 16 items and no note open, each page is at most two screens of 734 pixels.
 - [ ] AC15: a message never covers the header or Charge.
 - [ ] AC16: refresh and Back keep the selected tab on Compensation, Inventory and Journal.
 - [ ] AC17: sold-out editing cannot add an item, and always shows how to finish.
@@ -521,6 +521,8 @@ Browser tests do not run automatically today, and use Chrome only, while the sho
 | end-to-end | `PosScreens_AtIpadSize_MeetTextAndTargetSizes` | Given each POS screen, then no text is under 14 and no target under 44 (data-driven: nine screens) | `e2e/ui-consistency.spec.ts` |
 | end-to-end | `PosMenu_WhenDayIsClosed_BlocksDayLinks` | Given no open day, when Menu opens, then day links are visible, explained and unusable | `e2e/pos-menu.spec.ts` (new) |
 | end-to-end | `StockCount_WithSixteenItems_ShowsRemaining` | Given 16 items, when 3 are counted, then 13 is shown and the page is at most two screens (data-driven: Opening, Closing) | `e2e/staff-inventory-operations.spec.ts` |
+| end-to-end | `StockCount_ReadsDownTheColumns_WithTabAndNextKey` | Given 16 items in two columns, then Tab and Enter go down the left column and then the right one (data-driven: Opening, Closing) | the same |
+| end-to-end | `StockCount_AboveTheKeyboard_KeepsFieldAndSubmitInSight` | Given a window of 1180 × 350, when each item is counted, then its field, the number left and Submit are in sight (data-driven: Opening, Closing) | the same |
 | integration | `UpdateLine_WithNoteDiscountAndUpsize_SavesAllWithRightTotal` | Given an eligible line, when one update carries all three, then the stored amounts match the existing rules | `apps/api/src/orders/orders.integration.spec.ts` |
 | unit | `EditItem_WhenSaved_SendsAllChangesOnce` | Given a line, when choice, note and discount change, then one save holds all three | `apps/web/src/orders/TakeOrderPage.test.tsx` |
 | unit | `EditItem_WhenSaveFails_KeepsEdits` | Given edits, when the save fails, then the error is in the window and the edits remain | `apps/web/src/orders/TakeOrderPage.test.tsx` |
