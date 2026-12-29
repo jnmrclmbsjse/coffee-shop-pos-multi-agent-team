@@ -46,7 +46,11 @@ import { THEMES, expectTheme, rememberTheme } from './fixtures/theme';
 const STAFF_USERNAME = process.env.E2E_STAFF_USERNAME ?? 'staff';
 const STAFF_PASSWORD = process.env.E2E_STAFF_PASSWORD ?? 'replace-before-seeding';
 const ADMIN_USERNAME = process.env.E2E_ADMIN_USERNAME ?? 'admin';
-const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'replace-before-seeding';
+// The browser checks in ci.yml name only the seed's password for the owner.
+const ADMIN_PASSWORD =
+  process.env.E2E_ADMIN_PASSWORD ??
+  process.env.SEED_ADMIN_PASSWORD ??
+  'replace-before-seeding';
 
 const TAG = `qa174-${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
 
@@ -1021,6 +1025,52 @@ test.describe('mobile interaction resilience', () => {
     expect(focusStyle.inputShadow).toBe('none');
     expect(focusStyle.wrapperShadow).not.toBe('none');
   });
+});
+
+/** The edge and the ring of a field, as drawn. */
+async function fieldRing(field: Locator) {
+  await expect(field).toBeFocused();
+  return field.evaluate((element) => {
+    const { borderTopColor, outlineColor, outlineOffset, outlineStyle, outlineWidth } =
+      getComputedStyle(element);
+    return { borderTopColor, outlineColor, outlineOffset, outlineStyle, outlineWidth };
+  });
+}
+
+// Safari draws `:focus-visible` on most fields, but not on a date or a time.
+test.describe('the focus ring of a date or time field', { tag: '@browsers' }, () => {
+  for (const theme of THEMES) {
+    test(`DateAndTimeFields_WithTheKeyboard_HaveTheRingOfOtherFields, ${theme}`, async ({
+      page,
+    }) => {
+      await rememberTheme(page, theme);
+      await signInAsAdmin(page);
+      await gotoAdmin(page, '/compensation');
+      await expectTheme(page, theme);
+
+      const from = page.getByLabel('From', { exact: true });
+      const person = page.getByLabel('Staff member', { exact: true });
+      await from.focus();
+      await page.keyboard.press('Shift+Tab');
+      const ring = await fieldRing(person);
+      expect(ring).toMatchObject({ outlineStyle: 'solid', outlineWidth: '3px' });
+      await page.keyboard.press('Tab');
+      expect(await fieldRing(from), 'date').toEqual(ring);
+
+      await gotoAdmin(page, '/schedule');
+      await page.getByRole('button', { name: 'Next week' }).click();
+      await page
+        .getByRole('row')
+        .filter({ has: page.getByRole('rowheader', { name: staff.nav.displayName }) })
+        .getByRole('cell')
+        .nth(3)
+        .getByRole('button')
+        .click();
+      const start = page.getByRole('dialog').getByLabel('Start');
+      await start.focus();
+      expect(await fieldRing(start), 'time').toEqual(ring);
+    });
+  }
 });
 
 // ---- reduced motion ---------------------------------------------------------
