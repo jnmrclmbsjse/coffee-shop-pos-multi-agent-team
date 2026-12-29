@@ -370,7 +370,7 @@ Both screens share one form, and one page for a saved count. The count keeps its
 
 | Room | Layout |
 | --- | --- |
-| Wider than 900px (1180) | Two columns of items. "Submitted by", "Shift lead" and the fill from the last closing count stand in one band above. |
+| Wider than 900px (1180) | Two columns of items. "Submitted by", "Shift lead", the switch between words and pictures and the fill from the last closing count stand in one band above. |
 | 900px or less (820 and 734) | One column of items. The name, the field, its words and the buttons of an item are on one line. |
 | 760px or less (phone) | One column. The buttons of an item go under its field. |
 
@@ -382,11 +382,16 @@ Both screens share one form, and one page for a saved count. The count keeps its
 | Columns | A category starts the right column when both columns are then about equal. Otherwise the category is split, and its heading is repeated for the eye only. The place of an item depends on the sheet, not on what is typed, and is the same in both steps. |
 | Still to count | "13 left" stands in the bar with the steps, "Next" and "Submit". The bar stays under the header while the page scrolls. The number is for the step on screen. When that step is done, the bar says how many are left in the other. |
 | What is counted | A 0 is counted. An emptied field is not. An item with an open one needs both answers. In a correction, a saved answer is counted. |
-| Submit | In that bar, at the top, because the on-screen keyboard of the iPad covers the bottom of the page. What is missing for it is said under the bar. |
+| Next | It goes to the first question without an answer. When only the level of the open one is missing, it goes to that question. A second press goes on, and comes back later. |
+| Submit | In that bar, at the top, because the on-screen keyboard of the iPad covers the bottom of the page. What is missing for it is said under the bar. While "Go to 2. Storage" is the way on, Submit has the secondary look. It still works, and asks about the missing items. |
+| Words or pictures | The switch belongs to the counter step. It stands right of "Shift lead". On Opening at 1180 the fill box has that place, so the switch is under the two selects. |
+| Pictures | When an open one is asked with a number, the drawing stands beside its name above 900px. Everywhere else it stands above the name. |
+| Fill | The result, for example "Filled 11 items from the closing count of 26 Dec 2026.", takes the place of the rules in the green box, and a screen reader says it. The list below does not move. |
+| Last count | The words give the date, and the button beside them gives the amount: "Last count, 26 Dec" and "Use 100". |
 | Item note | The button "Note" opens the field. As before, only a counted item can have one. A kept note is open. |
-| Height | At 1180x734 with 16 items and no note open, each step is at most 1,468px. |
-| Text size and targets | Text in fields is 16px or more. Every target is 44px or more. |
-| No open day | As on Deliveries & wastage: "Check again", and a check when the person comes back after a minute or more. Not while typed numbers wait for a day. |
+| Height | At 1180x734 with 16 items and no note open, each step is at most 1,468px, also after the fill and with pictures. In words, 40px of that stay free while the notice about an earlier open day shows. |
+| Text size and targets | Text is 14px or more, and in fields 16px or more. Every target is 44px or more. |
+| No open day | As on Deliveries & wastage: "Check again", and a check when the person comes back after a minute or more. Not while typed numbers wait for a day. One check runs at a time, and a late answer never replaces an open count. |
 | States | Loading, failed, no open day, nothing to count, unfinished, a newer count, a correction, counting again, saving, refused and saved keep their words. |
 | Not changed | What is saved and its save ID, the storage fill at opening only, the reasons for gaps, the limits, the questions before saving, and the drafts on the device. |
 
