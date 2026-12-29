@@ -23,6 +23,7 @@ import {
   type SeededOrderStaff,
   type StoredOrderLine,
 } from './fixtures/take-order';
+import { tillViewport } from './fixtures/till-viewport';
 
 /**
  * End-to-end coverage for the Take Order workspace — story #197, QA task #206.
@@ -48,7 +49,7 @@ import {
 // Not `serial`: `beforeEach` resets the trading-day world and every test signs
 // in fresh, so each one stands alone. Serial mode would skip the rest of the
 // file after the first failure and hide the true state of the story.
-test.use({ viewport: { width: 1024, height: 768 } });
+test.use({ viewport: tillViewport });
 
 const STAFF_USERNAME = process.env.E2E_STAFF_USERNAME ?? 'staff';
 const STAFF_PASSWORD = process.env.E2E_STAFF_PASSWORD ?? 'replace-before-seeding';
@@ -413,7 +414,7 @@ test.describe('Touch layout at 1024×768', () => {
 
 // ---- catalog rendering and availability -------------------------------------
 
-test.describe('Charge button legibility', () => {
+test.describe('Charge button legibility', { tag: '@browsers' }, () => {
   for (const theme of THEMES) test(`ChargeButton_WhenHoveredOrPressed_KeepsReadableText, ${theme}`, async ({
     page,
   }) => {

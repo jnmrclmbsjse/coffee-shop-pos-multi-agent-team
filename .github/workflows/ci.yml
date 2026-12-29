@@ -49,3 +49,60 @@ jobs:
           --to-schema-datamodel prisma/schema.prisma
           --exit-code
       - run: pnpm check
+
+  browsers:
+    name: Browser checks (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: coffee_shop_browsers
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d coffee_shop_browsers"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    # Test values only. This database exists for one run.
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/coffee_shop_browsers?schema=public
+      JWT_SECRET: test-value-only-for-the-browser-checks
+      # WebKit refuses a Secure cookie on http://localhost.
+      AUTH_COOKIE_SECURE: "false"
+      SEED_ADMIN_USERNAME: admin
+      SEED_ADMIN_DISPLAY_NAME: Test Administrator
+      SEED_ADMIN_PASSWORD: test-admin-password
+      SEED_STAFF_USERNAME: staff
+      SEED_STAFF_DISPLAY_NAME: Test Staff
+      SEED_STAFF_PASSWORD: test-staff-password
+      SEED_STAFF_PIN: "1234"
+      E2E_STAFF_USERNAME: staff
+      E2E_STAFF_PASSWORD: test-staff-password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+      - run: pnpm --filter @coffee-shop/shared build
+      - name: Build the test database from the real migrations
+        run: pnpm --filter @coffee-shop/api exec prisma migrate deploy
+      - name: Add the sample accounts
+        run: pnpm db:seed
+      - name: Install the browser
+        run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      - run: pnpm e2e:browsers --project=${{ matrix.browser }}
