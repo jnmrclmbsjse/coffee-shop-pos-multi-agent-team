@@ -239,6 +239,11 @@
   flex: none;
 }
 
+/* So that the date of the last count stays on the line of its words. */
+.staff-count-amount:has(.staff-count-quarter) .staff-inventory-field {
+  width: 76px;
+}
+
 .staff-count-amount .staff-quantity-input {
   padding-inline: var(--space-2);
   font-size: 20px;
@@ -396,7 +401,7 @@
 }
 
 .staff-fill-source {
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-2);
 }
 
 .staff-count-start .staff-fill-source {

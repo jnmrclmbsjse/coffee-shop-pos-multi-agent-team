@@ -100,9 +100,11 @@ function shiftDate(isoDate: string, days: number): string {
 }
 
 function businessDateLabel(isoDate: string): string {
-  return new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium' }).format(
-    new Date(`${isoDate}T00:00:00`),
-  );
+  return new Date(`${isoDate}T00:00:00`).toLocaleDateString('en-AU', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
 }
 
 async function signInAsStaff(page: Page): Promise<void> {

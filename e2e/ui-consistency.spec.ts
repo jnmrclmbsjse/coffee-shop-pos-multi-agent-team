@@ -288,12 +288,14 @@ const IPAD_SIZES = [
   { width: 820, height: 1106 },
 ];
 
-/** Opening, Restock, Deliveries & Wastage and Closing join when they are redesigned. */
+/** Restock and Deliveries & Wastage join when they are redesigned. */
 const SIZED_POS_ROUTES = [
   '/pos/order',
   '/pos/orders',
   '/pos/cash',
   '/pos/open',
+  '/pos/opening',
+  '/pos/closing',
   '/pos/close',
 ];
 

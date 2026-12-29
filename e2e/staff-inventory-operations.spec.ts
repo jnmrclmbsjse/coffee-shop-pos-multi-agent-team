@@ -401,7 +401,7 @@ test.describe('opening count sheet (#108)', () => {
     }
 
     // Critical rows carry the badge; a compared lid that is not Critical has none.
-    const badge = '.staff-count-item-name span';
+    const badge = '.staff-count-item-meta span';
     for (const key of ['beans', 'cups', 'sanitizer', 'milk']) {
       await expect(countRow(page, items[key].name).locator(badge)).toHaveCount(1);
     }
@@ -1492,6 +1492,17 @@ test.describe('a count of 16 items on the shop iPad (#173)', () => {
   const pageHeight = (page: Page) =>
     page.evaluate(() => document.documentElement.scrollHeight);
   const bar = (page: Page) => page.getByRole('group', { name: 'Count steps' });
+  /** The page slides in, so a place is right only after that. */
+  const settled = (page: Page) =>
+    page.evaluate(() =>
+      Promise.all(document.getAnimations().map(({ finished }) => finished)),
+    );
+  // On the page, not on the screen: Chrome hides a move by scrolling, and
+  // Safari on the iPad does not.
+  const placeOnPage = (target: Locator) =>
+    target.evaluate(
+      (element) => element.getBoundingClientRect().top + window.scrollY,
+    );
 
   /** On screen, and with nothing on top of it. */
   async function expectInSight(target: Locator) {
@@ -1515,20 +1526,69 @@ test.describe('a count of 16 items on the shop iPad (#173)', () => {
       const hint = page.getByText('Count at least one item to enable submission.');
       await expect(hint).toBeVisible();
       const field = quantityInput(page, 'QA Cold cup large');
-      // On the page, not on the screen: Chrome hides a move by scrolling, and
-      // Safari on the iPad does not.
-      const placeOnPage = () =>
-        field.evaluate(
-          (element) => element.getBoundingClientRect().top + window.scrollY,
-        );
-      // The page slides in.
-      await page.evaluate(() =>
-        Promise.all(document.getAnimations().map(({ finished }) => finished)),
-      );
-      const before = await placeOnPage();
+      await settled(page);
+      const before = await placeOnPage(field);
       await field.fill('4');
       await expect(hint).toHaveCount(0);
-      expect(await placeOnPage()).toBeCloseTo(before, 0);
+      expect(await placeOnPage(field)).toBeCloseTo(before, 0);
+    });
+
+    test(`StockCount_WhenFilled_ShowsTheResultAndKeepsTheListStill: ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 734 });
+      await gotoScreen(page, '/pos/opening');
+      const list = page.locator('.staff-count-groups');
+      const box = page.locator('.staff-fill-source-banner');
+      await settled(page);
+      for (const [place, result] of [
+        ['counter', /^Filled \d+ items from the closing count of \d+ \w+ \d{4}\.$/],
+        ['storage', /^Filled \d+ items from their last count\.$/],
+      ] as const) {
+        if (place === 'storage') {
+          await page
+            .getByRole('button', { name: '2. Storage', exact: true })
+            .click();
+        }
+        await expect(box).toContainText('Fills only untouched empty fields.');
+        const before = await placeOnPage(list);
+        await box
+          .getByRole('button', { name: `Fill ${place} except cups and lids` })
+          .click();
+        await expect(box.getByRole('status')).toHaveText(result);
+        await expect(
+          box.getByText('Fills only untouched empty fields.'),
+        ).toBeHidden();
+        expect(await placeOnPage(list)).toBeCloseTo(before, 0);
+      }
+    });
+  }
+
+  for (const view of ['Words', 'Pictures'] as const) {
+    test(`StockCount_AfterFill_FitsTwoScreens: ${view}`, async ({ page }) => {
+      // The day after: the notice about the open day takes a line of the page.
+      await page.clock.setFixedTime(Date.now() + 24 * 60 * 60 * 1000);
+      await gotoScreen(page, '/pos/opening');
+      await expect(page.getByText(/^The open day is /)).toBeVisible();
+      await page
+        .locator('.level-view-switch')
+        .getByText(view, { exact: true })
+        .click();
+      // Spare room for one more line. Pictures have less of it.
+      const limit = 2 * 734 - (view === 'Words' ? 40 : 0);
+      expect(await pageHeight(page)).toBeLessThanOrEqual(limit);
+      for (const place of ['counter', 'storage']) {
+        if (place === 'storage') {
+          await page
+            .getByRole('button', { name: '2. Storage', exact: true })
+            .click();
+        }
+        await page
+          .getByRole('button', { name: `Fill ${place} except cups and lids` })
+          .click();
+        await expect(page.locator('.staff-fill-status')).toHaveText(/^Filled/);
+        expect(await pageHeight(page)).toBeLessThanOrEqual(limit);
+      }
     });
   }
 
