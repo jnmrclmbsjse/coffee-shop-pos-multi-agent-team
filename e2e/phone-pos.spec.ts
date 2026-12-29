@@ -222,12 +222,15 @@ for (const phone of PHONES) {
         await expect(page.locator('.staff-workspace-day-context strong')).toHaveText(/^\w{3} \d+ \w{3}$/);
         expect(await readHeader(), path).toEqual({ title: true, date: true, notice: null, sideways: false });
 
-        const main = await page.locator('#staff-main').boundingBox();
+        // Not boundingBox: the page slides into place when it opens.
+        const readMain = () =>
+          page.locator('#staff-main').evaluate((main: HTMLElement) => [main.offsetTop, main.offsetHeight]);
+        const main = await readMain();
         await page.route('**/trading-day/current', (route) => route.abort());
         await page.evaluate(() => window.dispatchEvent(new Event('focus')));
         await expect(page.getByText('No connection', { exact: true })).toBeVisible();
         expect(await readHeader(), `${path} offline`).toEqual({ title: true, date: true, notice: true, sideways: false });
-        expect(await page.locator('#staff-main').boundingBox(), path).toEqual(main);
+        expect(await readMain(), path).toEqual(main);
         await page.unroute('**/trading-day/current');
       }
     });
@@ -272,10 +275,10 @@ for (const phone of PHONES) {
 
     test('CashEntries_OnAPhone_AreReadWithoutASwipe @browsers', async ({ page }) => {
       await page.goto('/pos/cash');
-      await page.getByText('Add cash to drawer', { exact: false }).first().tap();
+      await page.getByRole('radio', { name: /^Add cash to drawer/ }).tap();
       await page.locator('#cash-amount').fill('1250');
       await page.locator('#cash-reason').fill('Change from the bank on the corner');
-      await page.getByRole('button', { name: /^(Record|Save)/ }).last().tap();
+      await page.getByRole('button', { name: 'Record entry' }).tap();
       const region = page.getByRole('region', { name: 'Current business day cash entries' });
       const amend = region.getByRole('button', { name: /^Amend/ });
       await expect(amend).toBeVisible();
