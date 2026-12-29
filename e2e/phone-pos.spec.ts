@@ -312,24 +312,219 @@ test('OrderBar_OnATap_IsReadOutOnce', async ({ page }) => {
   expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual(['₱228.00']);
 });
 
-test('Order_FromTakePaymentAndFromParked_IsInReachAtOnce @browsers', async ({ page }) => {
+/** Leaves one order behind, without the bar. */
+async function parkOne(page: Page): Promise<void> {
   await size(page, 0).tap();
-  await viewOrder(page).tap();
+  await expect(charge(page)).toHaveText('Charge ₱99.00');
   await order(page).getByRole('button', { name: 'Park', exact: true }).tap();
   await expect(order(page).getByRole('button', { name: 'Parked (1)' })).toBeEnabled();
+}
 
-  await order(page).getByRole('button', { name: 'Parked (1)' }).tap();
-  await page.getByRole('dialog').getByRole('button', { name: /^Resume/ }).tap();
+async function expectOrderInReach(page: Page): Promise<void> {
+  const heading = order(page).getByRole('heading', { name: /^Order #/ });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await expect(charge(page)).toHaveText('Charge ₱99.00');
   await expect(charge(page)).toBeInViewport({ ratio: 1 });
-  await expect(order(page).getByRole('heading', { name: /^Order #/ })).toBeInViewport();
-  await order(page).getByRole('button', { name: 'Park', exact: true }).tap();
+  expect(await canBeTapped(charge(page))).toBe(true);
+}
 
+async function expectStartOfProducts(page: Page): Promise<void> {
+  await expect(page.getByRole('region', { name: 'Take order' })).toBeFocused();
+  await expect.poll(() => scrollTop(page)).toBe(0);
+  expect(await canBeTapped(page.getByRole('searchbox', { name: 'Search products' }))).toBe(true);
+}
+
+/** Pays the order on screen in cash. */
+async function payInCash(page: Page): Promise<Locator> {
+  await charge(page).tap();
+  await page
+    .getByRole('dialog', { name: /^Amount due/ })
+    .getByRole('button', { name: 'Complete cash payment' })
+    .tap();
+  const paid = page.getByRole('dialog', { name: /^Order #\d+ (completed|is void)$/ });
+  await expect(paid).toBeVisible();
+  return paid;
+}
+
+test('Resume_FromTheStartOfTheProducts_BringsTheOrderIntoView @browsers', async ({ page }) => {
+  await parkOne(page);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await bar(page).getByRole('button', { name: 'Parked (1)' }).tap();
+  await page.getByRole('dialog').getByRole('button', { name: /^Resume/ }).tap();
+  await expectOrderInReach(page);
+});
+
+test('TakePayment_OnCloseDay_BringsTheOrderIntoView @browsers', async ({ page }) => {
+  await parkOne(page);
   await page.goto('/pos/close');
   await page.getByRole('link', { name: /^Take payment/ }).tap();
-  await expect(charge(page)).toBeInViewport({ ratio: 1 });
+  await expectOrderInReach(page);
+});
+
+test('Park_OnAPhone_GoesToTheStartOfTheProducts @browsers', async ({ page }) => {
+  await size(page, 5).tap();
+  // The place is saved here, and must be forgotten.
+  await viewOrder(page).tap();
+  await order(page).getByRole('button', { name: 'Park', exact: true }).tap();
+  await expectStartOfProducts(page);
+
+  await order(page).getByRole('button', { name: 'Back to products' }).tap();
+  await expectStartOfProducts(page);
+});
+
+test('ParkedBar_WithNoOrderOpen_OpensTheParkedOrders @browsers', async ({ page }) => {
+  await expect(bar(page)).toHaveCount(0);
+  await parkOne(page);
+  await page.evaluate(() => window.scrollTo(0, 300));
+  const parked = bar(page).getByRole('button', { name: 'Parked (1)' });
+  await expect(parked).toBeInViewport({ ratio: 1 });
+  expect((await parked.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+  const windowOfParked = page.getByRole('dialog', { name: 'Parked orders' });
+  await parked.tap();
+  await windowOfParked.getByRole('button', { name: 'Close' }).tap();
+  await expect(parked).toBeFocused();
+  expect(await scrollTop(page)).toBe(300);
+
+  // The last one is removed, so the button that opened the window is gone.
+  await parked.tap();
+  await windowOfParked.getByRole('button', { name: /^Remove order/ }).tap();
+  const removing = page.getByRole('dialog').last();
+  await removing.getByLabel(/reason/i).fill('Left without it');
+  await removing.getByRole('button', { name: /^Remove/ }).tap();
+  await expect(windowOfParked).toContainText('No parked orders.');
+  await windowOfParked.getByRole('button', { name: 'Close' }).tap();
+  await expect(bar(page)).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Take order' })).toBeFocused();
+  expect(await scrollTop(page)).toBe(300);
+});
+
+test('OrderBar_AfterPaymentAndVoid_SaysWhichItIs @browsers', async ({ page }) => {
+  await size(page, 0).tap();
   await expect(charge(page)).toHaveText('Charge ₱99.00');
-  expect(await canBeTapped(charge(page))).toBe(true);
-  await expect(order(page).getByRole('heading', { name: /^Order #/ })).toBeInViewport();
+  const paid = await payInCash(page);
+  await paid.getByRole('button', { name: 'Close' }).tap();
+  const backToProducts = order(page).getByRole('button', { name: 'Back to products' });
+  await backToProducts.tap();
+  await expect(bar(page)).toContainText(/Order #\d+ · Completed/);
+
+  await viewOrder(page).tap();
+  await order(page).getByRole('button', { name: 'Review completed order' }).tap();
+  await paid.getByRole('button', { name: 'Void order' }).tap();
+  const voiding = page.getByRole('dialog', { name: 'Void this order?' });
+  await voiding.getByLabel('Reason for void').fill('Wrong drink');
+  await voiding.getByRole('button', { name: 'Void completed order' }).tap();
+  await expect(paid).toContainText('is void');
+  await paid.getByRole('button', { name: 'Close' }).tap();
+  await backToProducts.tap();
+  await expect(bar(page)).toContainText(/Order #\d+ · Void/);
+  await expect(bar(page)).not.toContainText('Completed');
+
+  await viewOrder(page).tap();
+  await order(page).getByRole('button', { name: 'Start new order' }).tap();
+  await expectStartOfProducts(page);
+});
+
+test('StartNewOrder_InTheCompletedWindow_GoesToTheStartOfTheProducts @browsers', async ({ page }) => {
+  await size(page, 5).tap();
+  await viewOrder(page).tap();
+  const paid = await payInCash(page);
+  await paid.getByRole('button', { name: 'Start new order' }).tap();
+  await expectStartOfProducts(page);
+});
+
+test('OrderBar_WhileASaveIsSlow_SaysSo', async ({ page }) => {
+  let answer = () => {};
+  const hold = async (url: RegExp) => {
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(url, async (route) => {
+      await gate;
+      await route.continue();
+    }, { times: 1 });
+  };
+  await hold(/\/orders$/);
+  await size(page, 0).tap();
+  await expect(bar(page)).toContainText('Adding…');
+  await expect(viewOrder(page)).toHaveCount(0);
+  answer();
+  await expect(bar(page)).toContainText('1 item');
+  await expect(bar(page)).not.toContainText('Adding…');
+
+  await hold(/\/lines$/);
+  await size(page, 1).tap();
+  await expect(bar(page)).toContainText('1 item · Saving…');
+  answer();
+  await expect(bar(page)).toContainText('2 items');
+  await expect(bar(page)).not.toContainText('Saving…');
+});
+
+test('OrderBar_ThatGoesWithTheFocus_LeavesItOnTheOrder', async ({ page }) => {
+  await size(page, 0).tap();
+  await viewOrder(page).focus();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(bar(page)).toHaveCount(0);
+  await expect(order(page).getByRole('heading', { name: /^Order #/ })).toBeFocused();
+  await expect(charge(page)).toBeInViewport({ ratio: 1 });
+});
+
+test('Message_InTheOrder_LeavesTheAmountDueReadable @browsers', async ({ page }) => {
+  await parkOne(page);
+  await order(page).getByRole('button', { name: 'Parked (1)' }).tap();
+  await page.getByRole('dialog').getByRole('button', { name: /^Resume/ }).tap();
+  const message = page.locator('.take-order-message');
+  await expect(message).toHaveText(/resumed\.$/);
+  await expectApart(message, order(page).locator('.current-order-totals .is-due'));
+  await expectApart(message, charge(page));
+});
+
+test('NoReply_WithAShortOrder_CanBeScrolledClearOfIt @browsers', async ({ page }) => {
+  await size(page, 0).tap();
+  await expect(bar(page)).toBeVisible();
+  await page.route(/\/lines$/, (route) => route.abort());
+  await size(page, 1).tap();
+  const box = page.locator('.take-order-messages .take-order-error');
+  await expect(box).toBeVisible({ timeout: 20_000 });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(bar(page)).toHaveCount(0);
+  await expectApart(box, order(page).locator('.current-order-lines'));
+  await expectApart(box, order(page).locator('.current-order-totals'));
+  await expectApart(box, charge(page));
+});
+
+test('SoldOutDone_FarDownTheProducts_KeepsThePlace @browsers', async ({ page }) => {
+  await page.getByRole('button', { name: 'Edit sold out' }).tap();
+  const name = page.getByRole('heading', { name: shop.productNames[6]!, exact: true });
+  await name.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+  await page.getByRole('button', { name: 'Done' }).tap();
+  await expect(page.locator('.take-order-edit-bar')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit sold out' })).toBeFocused();
+  await expect(name).toBeInViewport({ ratio: 1 });
+});
+
+test('Header_WithNoDayOpen_SaysWhatToDo @browsers', async ({ page }) => {
+  resetOrderWorld();
+  await page.goto('/pos/restock');
+  const text = page.locator('.staff-workspace-day-context').getByText('Open a day to record sales');
+  await expect(text).toBeInViewport({ ratio: 1 });
+  const box = (await text.boundingBox())!;
+  expect(box.height).toBeGreaterThan(10);
+  expect(box.width).toBeGreaterThan(100);
+  expect(await canBeTapped(title(page))).toBe(true);
+  await expectNoSidewaysScroll(page);
+});
+
+test('KeyboardScroll_OnAPhoneWithASafeArea_StaysAboveTheBar', async ({ page, context }) => {
+  const devtools = await context.newCDPSession(page);
+  await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: 34 } });
+  await size(page, 0).tap();
+  await expect(bar(page)).toBeVisible();
+  const [room, height] = await page.evaluate(() => [
+    parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom),
+    document.querySelector('.order-bar')!.getBoundingClientRect().height,
+  ]);
+  expect(height).toBe(111);
+  expect(room).toBeGreaterThan(height!);
 });
 
 test('Category_OnATap_ShowsItsHeadingBelowTheHeader @browsers', async ({ page }) => {
