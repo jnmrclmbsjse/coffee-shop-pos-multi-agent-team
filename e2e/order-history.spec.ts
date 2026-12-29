@@ -975,7 +975,7 @@ test.describe('Order History list (story #93)', () => {
   });
 
   for (const menu of MENU_STATES) {
-    test(`OrderHistory_AtEveryWidth_ShowsTheWholeStatusWithoutASwipe, menu ${menu}`, async ({
+    test(`OrderHistory_OnATablet_ShowsTheWholeStatusWithoutASwipe, menu ${menu}`, async ({
       page,
     }) => {
       // Made-up orders, with the widest words the status can say.
@@ -1010,10 +1010,10 @@ test.describe('Order History list (story #93)', () => {
         }),
       );
       await rememberMenu(page, menu);
-      for (const width of [820, 1024, 1180, 390]) {
+      for (const width of [820, 1024, 1180]) {
         await page.setViewportSize({ width, height: 1106 });
         await gotoOrderHistory(page);
-        if (width > 760) await expectMenu(page, menu);
+        await expectMenu(page, menu);
         await expect(table(page).locator('.ui-badge')).toHaveCount(3);
         await expect
           .poll(() => cutStatuses(page), { message: `${width}px wide` })

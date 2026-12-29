@@ -70,7 +70,7 @@ Above 760px only. The phone keeps its menu as it is.
 | Columns that fold | Columns marked `foldable` move into Details while the table is too wide, and come back when it fits. Order History folds Tip and Change owed. |
 | Rows as cards | A stacked table turns each row into a card with the heading beside each value: at 760px and below, or at 900px and below when it is `stacked="tablet"` (Staff). The parts keep their table roles for a screen reader. |
 | Amount in a table | Close to the start of the row, before long text, so it is seen without a swipe. |
-| Status in Order History | Beside the order number, before the customer, so it is read without a swipe. On a phone each order is a card. |
+| Status in Order History | Beside the order number, before the customer, so it is read without a swipe at 820px and wider. A phone keeps the table that swipes, with its sorting. |
 | Saving in a window | Fields cannot change while a save runs, and Esc, ✕ and a second send do nothing. After a refusal, focus goes to the refused field, or back to where it was. |
 | Saving on a page | The fields of a product and of an inventory item cannot change while the save runs. After a save or a delete on its own page, the list opens and says it once: "Spanish Latte was saved." A reload does not repeat it. Leaving during the save asks first, and its answer does not move a person who left. |
 | Leaving with changes | Product, inventory item, Schedule and Journal Bulk add ask before typed work is lost. A good save asks nothing. While a save or a delete runs, the question names which of the two is not finished. Back between two Journal addresses asks too. |
