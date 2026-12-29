@@ -7,8 +7,6 @@
  */
 
 :root {
-  --on-accent: oklch(100% 0 0);
-  --scrim: oklch(18% 0.02 240 / 0.52);
   --ui-control-height: 44px;
   --ui-control-large: 44px;
   --ui-control-text: 14px;
@@ -46,7 +44,7 @@
   justify-content: center;
   gap: var(--space-2);
   padding: 0 var(--space-4);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--fg);
   background: var(--surface);
@@ -74,15 +72,15 @@
 }
 
 .ui-button.is-primary {
-  border-color: var(--accent-pressed);
+  border-color: var(--accent-border);
   color: var(--on-accent);
   background: var(--accent-hover);
 }
 
 .ui-button.is-danger {
-  border-color: var(--danger);
+  border-color: var(--danger-fill);
   color: var(--on-accent);
-  background: var(--danger);
+  background: var(--danger-fill);
 }
 
 /* A chosen option. The line under it keeps colour from being the only cue. */
@@ -101,13 +99,13 @@
   }
 
   .ui-button.is-primary:hover {
-    border-color: var(--accent-pressed);
+    border-color: var(--accent-border);
     background: var(--accent-pressed);
   }
 
   .ui-button.is-danger:hover {
-    border-color: var(--danger);
-    background: color-mix(in oklab, var(--danger) 86%, black);
+    border-color: var(--danger-fill);
+    background: var(--danger-fill-pressed);
   }
 }
 
@@ -120,7 +118,7 @@
 }
 
 .ui-button.is-danger:active {
-  background: color-mix(in oklab, var(--danger) 86%, black);
+  background: var(--danger-fill-pressed);
 }
 
 /* Last, and as specific as the kinds, so no kind keeps its colour. */
@@ -162,7 +160,7 @@
   min-width: 0;
   min-height: var(--ui-control-height);
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--fg);
   background-color: var(--surface);
@@ -201,7 +199,7 @@ textarea.ui-control {
   min-height: var(--ui-control-height);
   display: flex;
   align-items: center;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--fg);
   background: var(--surface);
@@ -266,7 +264,7 @@ textarea.ui-control {
   min-height: var(--ui-control-height);
   display: flex;
   align-items: center;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--fg);
   background: var(--surface);
@@ -359,8 +357,8 @@ textarea.ui-control {
   overscroll-behavior: contain;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: var(--surface);
-  box-shadow: 0 8px 24px color-mix(in oklab, var(--fg) 18%, transparent);
+  background: var(--surface-raised);
+  box-shadow: 0 8px 24px color-mix(in oklab, var(--shadow-strong) 18%, transparent);
 }
 
 .ui-search-popup.is-above {
@@ -394,7 +392,7 @@ textarea.ui-control {
 }
 
 .ui-search-popup li + li {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--raised-border);
 }
 
 .ui-search-popup li > span {
@@ -412,12 +410,16 @@ textarea.ui-control {
 }
 
 .ui-search-popup li[aria-selected='true'] {
-  background: var(--success-surface);
+  background: var(--raised-chosen);
 }
 
 @media (hover: hover) {
   .ui-search-popup li:hover {
-    background: var(--surface-subtle);
+    background: var(--raised-hover);
+  }
+
+  .ui-search-popup li[aria-selected='true']:hover {
+    background: var(--raised-chosen-hover);
   }
 }
 
@@ -436,8 +438,8 @@ textarea.ui-control {
 .ui-search-popup > .ui-search-hint {
   position: sticky;
   top: 0;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  border-bottom: 1px solid var(--raised-border);
+  background: var(--surface-raised);
 }
 
 /* The whole choice, when the field cuts it. */
@@ -514,7 +516,7 @@ textarea.ui-control {
   display: grid;
   align-content: center;
   padding: var(--space-2);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   background: var(--surface);
   font-size: var(--ui-button-text);
@@ -549,6 +551,26 @@ textarea.ui-control {
 .ui-choices input:disabled + span {
   color: var(--muted);
   background: var(--surface-subtle);
+}
+
+/* Tick boxes and radios. In dark mode the browser fills an empty one with grey,
+   which looks disabled. The page's own size and any own look win over this. */
+
+@media screen and (forced-colors: none) {
+  :where(
+    :root[data-theme='dark'] input:is([type='checkbox'], [type='radio'])
+  ):where(:not(:checked, :disabled, [type='checkbox']:indeterminate)) {
+    width: 13px;
+    height: 13px;
+    border: 1px solid var(--control-border);
+    border-radius: 3px;
+    background: var(--surface);
+    appearance: none;
+  }
+
+  :where(:root[data-theme='dark'] input[type='radio']) {
+    border-radius: 50%;
+  }
 }
 
 /* Badge */
@@ -600,7 +622,7 @@ textarea.ui-control {
   max-width: min(320px, calc(100vw - var(--space-2)));
   display: grid;
   padding: var(--space-1);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
   color: var(--fg);
   background: var(--surface);
@@ -700,7 +722,7 @@ textarea.ui-control {
   flex: none;
   place-items: center;
   padding: 0;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--fg);
   background: var(--surface);

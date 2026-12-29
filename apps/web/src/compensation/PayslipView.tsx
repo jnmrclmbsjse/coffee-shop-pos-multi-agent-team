@@ -544,6 +544,8 @@ export function PayslipView({
           />
           <article
             className="payslip-artifact"
+            // The picture goes to staff, so it is light in dark mode too.
+            data-theme="light"
             id="payslip-capture-node"
             ref={captureRef}
             aria-labelledby="payslip-result-title"

@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthContext';
 import { StaffLogoutControl } from '../auth/LogoutControls';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
+import { ThemeChoice } from '../ui/ThemeChoice';
 
 interface StaffDestination {
   label: string;
@@ -183,6 +184,7 @@ export function PosMenu({
           </div>
         ))}
       </nav>
+      <ThemeChoice />
     </Dialog>
   );
 }

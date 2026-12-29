@@ -228,6 +228,30 @@ describe('reporting pages', () => {
     expect(logged).not.toHaveBeenCalled();
   });
 
+  it('SalesTrend_WithCashAndOnline_HasAGapOnlyBetweenTwoParts', async () => {
+    const [day] = dashboard.salesTrend;
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        ...dashboard,
+        salesTrend: [
+          day,
+          { ...day, onlineSalesCents: 0 },
+          { ...day, cashSalesCents: 0 },
+        ],
+      }),
+    );
+    const { container } = renderDashboard();
+
+    await screen.findByRole('heading', { name: 'Sales trend' });
+    await waitFor(() =>
+      expect(
+        Array.from(container.querySelectorAll('.sales-bar-online'), (part) =>
+          part.classList.contains('has-gap'),
+        ),
+      ).toEqual([true, false, false]),
+    );
+  });
+
   it('shows the explicit dashboard state when no trading day exists', async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({ summary: null, salesTrend: [], topProducts: [] }),

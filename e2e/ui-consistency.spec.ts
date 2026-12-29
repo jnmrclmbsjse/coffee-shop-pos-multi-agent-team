@@ -7,6 +7,7 @@ import {
   type SeededStaff,
 } from './fixtures/business-day';
 import { headerDay, openPosMenu, posMenu, posMenuButton } from './fixtures/pos-menu';
+import { THEMES, expectTheme, rememberTheme } from './fixtures/theme';
 
 /**
  * End-to-end coverage for story #174 — "Related screens use a deliberate and
@@ -1091,8 +1092,10 @@ test.describe('reduced motion', () => {
 });
 
 test.describe('Brand tints', () => {
-  test('GreenTint_WhenRendered_IsGreen', async ({ page }) => {
+  for (const theme of THEMES) test(`GreenTint_WhenRendered_IsGreen, ${theme}`, async ({ page }) => {
+    await rememberTheme(page, theme);
     await page.goto('/pos');
+    await expectTheme(page, theme);
     // Every tint the stylesheet mixes from the brand green, as drawn.
     const drawn = await page.evaluate(() => {
       const context = document.createElement('canvas').getContext('2d')!;

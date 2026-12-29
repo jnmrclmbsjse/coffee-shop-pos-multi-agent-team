@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { contrast } from './fixtures/contrast';
+import { THEMES, showTheme } from './fixtures/theme';
 import {
   ensureStaffMemberId,
   isoShift,
@@ -1480,7 +1481,10 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
     // The pointer rests on the page just clicked; its number must stay readable.
     const current = pagination(page).getByRole('button', { name: 'Page 3' });
     await current.hover();
-    await expect.poll(() => contrast(current)).toBeGreaterThanOrEqual(4.5);
+    for (const theme of THEMES.toReversed()) {
+      await showTheme(page, theme);
+      await expect.poll(() => contrast(current)).toBeGreaterThanOrEqual(4.5);
+    }
 
     // Five per page: 5 + 5 + 5 + 5 + 3, via Next.
     await setPageSize(page, 5);
