@@ -30,6 +30,10 @@
   padding: var(--space-3) var(--space-5);
 }
 
+.take-order-catalog:focus {
+  outline: none;
+}
+
 .take-order-tools > .ui-control {
   width: auto;
   min-width: 180px;
@@ -745,9 +749,12 @@
   }
 }
 
-/* A phone keeps the stacked layout: products, then the order. */
+/* A phone keeps the stacked layout: products, then the order. The rows at the
+   bottom of the screen lie on one another, with the messages on top. */
 @media (max-width: 760px) {
   .take-order-page {
+    --order-row: calc(77px + env(safe-area-inset-bottom));
+
     height: auto;
     min-height: 0;
     display: block;
@@ -755,7 +762,10 @@
   }
 
   .take-order-catalog {
-    display: block;
+    --edit-bar: 0px;
+
+    display: flex;
+    flex-direction: column;
     border-right: 0;
     border-bottom: 1px solid var(--border-strong);
   }
@@ -766,6 +776,11 @@
     padding-left: var(--space-4);
   }
 
+  /* The line about the connection hangs below the header. */
+  .take-order-tools {
+    padding-top: var(--space-5);
+  }
+
   .take-order-product-scroll {
     overflow: visible;
   }
@@ -774,10 +789,14 @@
     content: none;
   }
 
-  /* Above the Charge row, which stays at the bottom of the screen. */
+  .take-order-catalog.is-editing {
+    --edit-bar: 96px;
+  }
+
+  /* Above the order bar or the Charge row. */
   .take-order-messages {
     position: fixed;
-    bottom: 104px;
+    bottom: calc(var(--order-row) + var(--edit-bar) + var(--space-3));
     z-index: 6;
   }
 
@@ -793,17 +812,82 @@
     position: sticky;
     bottom: 0;
     z-index: 5;
+    min-height: var(--order-row);
+    align-content: start;
     border-top: 1px solid var(--border);
+  }
+
+  /* As high as the row with Park and Charge, which it covers. */
+  .order-bar {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 6;
+    min-height: var(--order-row);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-4) var(--space-3);
+    border-top: 1px solid var(--border-strong);
+    background: var(--surface);
+  }
+
+  .order-bar p {
+    min-width: 0;
+    margin: 0;
+  }
+
+  .order-bar p > * {
+    display: block;
+    line-height: 1.3;
+  }
+
+  .order-bar span {
+    color: var(--ink-soft);
+    font-size: 14px;
+  }
+
+  .order-bar strong {
+    font-size: 20px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .order-bar .ui-button {
+    flex: none;
+    font-size: 16px;
+  }
+
+  /* So that the bar does not cover what the keyboard reaches. */
+  :root:has(.order-bar) {
+    scroll-padding-bottom: 96px;
+  }
+
+  .back-to-products {
+    margin: var(--space-3) var(--space-4) 0;
   }
 
   .edit-item {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* Last on the screen, so that it stays there while the products scroll. */
   .take-order-edit-status {
     position: sticky;
-    bottom: 104px;
+    bottom: 0;
     z-index: 5;
+    order: 1;
+    background: var(--bg);
+  }
+
+  .take-order-page:has(.order-bar) .take-order-edit-status {
+    bottom: var(--order-row);
+  }
+
+  .take-order-edit-bar {
+    margin: var(--space-2) var(--space-4);
+    padding-left: var(--space-3);
   }
 }
 

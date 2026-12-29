@@ -1,5 +1,8 @@
 import { useCallback, useSyncExternalStore } from 'react';
 
+/** Also in the stylesheets, which cannot read it from here. */
+export const PHONE = '(max-width: 760px)';
+
 /** False where the browser cannot tell, as in a unit test. */
 export function useMediaQuery(query: string): boolean {
   const subscribe = useCallback(

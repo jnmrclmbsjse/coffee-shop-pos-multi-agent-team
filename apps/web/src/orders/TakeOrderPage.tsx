@@ -52,6 +52,7 @@ import { ChargeSheet, CompletedOrderDialog } from './OrderSettlementDialogs';
 import { isVoidUnanswered, mayBeVoidText, VoidOrderDialog } from './VoidOrderDialog';
 import { EditItemDialog } from './EditItemDialog';
 import { useMaybePaidOrders } from './MaybePaidOrders';
+import { OrderBar } from './OrderBar';
 import { OrderPanel } from './OrderPanel';
 import { lineSummary } from './orderText';
 import { ParkedOrdersDialog } from './ParkedOrdersDialog';
@@ -69,6 +70,8 @@ import { Button, buttonClass } from '../ui/Button';
 import { useLeaveWarning } from '../ui/use-leave-warning';
 import { shopDate } from '../reporting/format';
 import { formatDay, formatTime } from '../ui/format';
+import { scrollUnderHeader } from '../ui/under-header';
+import { PHONE, useMediaQuery } from '../ui/useMediaQuery';
 import './take-order.css';
 
 /** Close Day sends staff here to take payment for one of its unpaid orders. */
@@ -324,6 +327,12 @@ export function TakeOrderPage() {
   const dayKey = dayKeyOf(businessDay);
   const deviceIdRef = useRef<string | null>(null);
   const orderHeadingRef = useRef<HTMLHeadingElement>(null);
+  const orderActionsRef = useRef<HTMLDivElement>(null);
+  const productsRef = useRef<HTMLElement>(null);
+  /** Where the products were when the bar opened the order. */
+  const productsPlaceRef = useRef(0);
+  const [resumedCount, setResumedCount] = useState(0);
+  const isPhone = useMediaQuery(PHONE);
   const completionInFlightRef = useRef(false);
   const completionIdRef = useRef<string | null>(null);
   const paymentIsUnknownRef = useRef(false);
@@ -1199,6 +1208,7 @@ export function TakeOrderPage() {
       setCustomerName(current.customerName ?? '');
       setServiceType(current.serviceType);
       setOpenWindow(null);
+      setResumedCount((count) => count + 1);
       setMessage(`${label} resumed.`);
     } catch (error) {
       if (isNotFound(error)) {
@@ -1222,6 +1232,26 @@ export function TakeOrderPage() {
       .then(setParkedOrders)
       .catch(() => undefined);
   };
+
+  /** A phone has the order below all products. */
+  const goToOrder = () => {
+    const heading = orderHeadingRef.current!;
+    heading.focus({ preventScroll: true });
+    scrollUnderHeader(heading.closest('aside')!);
+  };
+  const showOrderFromProducts = () => {
+    productsPlaceRef.current = window.scrollY;
+    goToOrder();
+  };
+  const backToProducts = () => {
+    productsRef.current!.focus({ preventScroll: true });
+    window.scrollTo({ top: productsPlaceRef.current });
+    productsPlaceRef.current = 0;
+  };
+  // After the window with the parked orders has closed and given back the focus.
+  useEffect(() => {
+    if (resumedCount > 0 && isPhone) goToOrder();
+  }, [resumedCount]);
 
   const { resumeOrderId, isFromCloseDay } =
     (location.state as TakeOrderNavigation | null) ?? {};
@@ -1518,6 +1548,8 @@ export function TakeOrderPage() {
   }
 
   const editedLine = order?.lines.find((line) => line.id === editedLineId);
+  const isAddingFirst =
+    unsavedLines > 0 && unanswered === null && !order?.lines.length;
   const otherParkedOrders = parkedOrders.filter(
     (parkedOrder) => parkedOrder.id !== order?.id,
   );
@@ -1525,6 +1557,7 @@ export function TakeOrderPage() {
   return (
     <main id="staff-main" className="take-order-page">
       <ProductList
+        sectionRef={productsRef}
         categories={categories}
         products={products}
         canAdd={
@@ -1597,6 +1630,16 @@ export function TakeOrderPage() {
         }
       />
 
+      {isPhone && (
+        <OrderBar
+          order={order}
+          actionsRef={orderActionsRef}
+          isAdding={isAddingFirst}
+          isSaving={unsavedLines > 0 && unanswered === null}
+          onShowOrder={showOrderFromProducts}
+        />
+      )}
+
       <OrderPanel
         order={order}
         isVoid={voidRecord !== null}
@@ -1606,11 +1649,10 @@ export function TakeOrderPage() {
           pendingAction === 'check-payment'
         }
         busy={isBusy}
-        isAdding={
-          unsavedLines > 0 && unanswered === null && !order?.lines.length
-        }
+        isAdding={isAddingFirst}
         isSaving={unsavedLines > 0 && unanswered === null}
         headingRef={orderHeadingRef}
+        actionsRef={orderActionsRef}
         customerName={customerName}
         serviceType={serviceType}
         parkedCount={otherParkedOrders.length}
@@ -1641,6 +1683,7 @@ export function TakeOrderPage() {
           setOpenWindow('completed');
         }}
         onStartNew={startNewOrder}
+        onBackToProducts={isPhone ? backToProducts : undefined}
       />
 
       {editedLine && (
