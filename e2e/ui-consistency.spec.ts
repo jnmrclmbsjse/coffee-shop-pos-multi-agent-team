@@ -912,6 +912,21 @@ for (const viewport of VIEWPORTS) {
         );
       }
 
+      if (viewport.width <= 760) {
+        const bar = page.getByRole('navigation', {
+          name: 'Administrator navigation',
+        });
+        // The longest name in the bar.
+        await gotoAdmin(page, '/compensation');
+        expect(
+          await bar.evaluate((part) => part.scrollWidth - part.clientWidth),
+        ).toBeLessThanOrEqual(0);
+        await bar.getByRole('button', { name: /^Menu/ }).click();
+        for (const group of ADMIN_GROUPS)
+          await expect(page.getByRole('heading', { name: group })).toBeVisible();
+        return;
+      }
+
       await gotoAdmin(page, '/dashboard');
       for (const group of ADMIN_GROUPS) {
         await expect(
