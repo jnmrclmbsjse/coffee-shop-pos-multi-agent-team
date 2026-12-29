@@ -34,6 +34,7 @@ import {
   countAgainNow,
   refuseCorrectionOfReplaced,
   refuseSecondCountAfterLaterDay,
+  refuseUnseenCount,
   requireCountAgain,
 } from './count-again';
 import { lockOpenDay, newCutOff, refuseOtherDay } from './counted-day';
@@ -422,6 +423,14 @@ export class StockCountsService {
 
     return this.prisma.$transaction(async (transaction) => {
       await this.lockDay(transaction, openDay, input.businessDate);
+      if (!input.reopeningId && input.seenStockCountId !== undefined) {
+        await refuseUnseenCount(
+          transaction,
+          openDay,
+          this.toPrismaPhase(input.phase),
+          input.seenStockCountId,
+        );
+      }
       const [submitter, shiftLead, items] = await Promise.all([
         transaction.staffMember.findFirst({
           where: {

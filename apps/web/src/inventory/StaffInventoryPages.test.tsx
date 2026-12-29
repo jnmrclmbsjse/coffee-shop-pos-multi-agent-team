@@ -583,6 +583,7 @@ describe('staff inventory screens', () => {
       shiftLeadStaffMemberId: null,
       notes: null,
       correctsStockCountId: null,
+      seenStockCountId: null,
       lines: [
         {
           inventoryItemId: quantityItem.id,

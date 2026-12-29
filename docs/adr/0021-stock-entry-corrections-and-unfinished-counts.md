@@ -38,13 +38,20 @@ another screen lost it.
   the submitter, not the one who started. A login without a staff member does
   not tell who it is, so staff choose the submitter again.
 - When staff come back and another count was saved in the meantime, they choose
-  between correcting that count and deleting the unfinished one. A page that
-  stays open does not notice another device's first count: its submit is then a
-  second count, as before this change.
-  - **Amended 2026-12-29.** One case does notice: two devices that count again on
-    a day that was opened again (ADR 0030). The second submit is refused, its
-    numbers stay on the device, and staff choose as above. A normal second count
-    is still saved without a warning.
+  between correcting that count and deleting the unfinished one.
+  - **Amended 2026-12-29.** A page that stays open hears of the other count when
+    staff submit. Before, its count replaced the other one without a warning. Now
+    each opening and closing count says which saved count its page showed, or that
+    it showed none (`seenStockCountId`). When there is a newer one, the server
+    answers 409 `NEWER_COUNT_SAVED` and saves nothing. The numbers stay on the
+    device, and staff choose as above.
+  - The server looks while it holds the lock of the day. So one of two counts that
+    arrive together is saved, and the other one hears of it. The same save sent
+    again still gets its first answer.
+  - A first count was made at another time than the saved one. So the page says for
+    which time the numbers must be right before staff use them.
+  - An older page does not say what it showed, and its count is saved as before.
+    "Count again" (ADR 0030) names its reopening instead and gets the same answer.
   - An unfinished new count from before the day was closed and opened once more also
     waits for staff. When they use it, it goes on as a new count and corrects nothing.
   - "Use unfinished count" only opens the numbers. The page says that nothing is saved

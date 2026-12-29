@@ -1296,6 +1296,10 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
           // back office can label it a correction rather than a second count.
           correctsStockCountId: corrected?.id ?? null,
           reopeningId: againAfter ?? undefined,
+          seenStockCountId:
+            againAfter === null
+              ? (sheet.submittedCount?.id ?? null)
+              : undefined,
           lines: sent,
         });
       const submitted = await send(lines).catch((error: unknown) => {
@@ -1551,7 +1555,8 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   <p>
                     If you use the unfinished count, its values replace the
                     saved ones.
-                    {isWaitingNewCount &&
+                    {/* A correction was already for that time. */}
+                    {waitingDraft.correctsStockCountId === null &&
                       ` Use it only if it is right for what was there at ${formatDateTime(submitted.cutOffAt)}.`}
                   </p>
                 )}

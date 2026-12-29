@@ -381,6 +381,11 @@ export class SubmitStockCountDto implements SubmitStockCountInput {
   @IsUUID()
   reopeningId?: string;
 
+  /** Null is an answer: the page showed no saved count. */
+  @IsOptional()
+  @IsUUID()
+  seenStockCountId?: string | null;
+
   // Trimmed to null first, so a whitespace-only note is stored as absent rather
   // than as a blank note. Applies to both phases — opening and closing counts
   // are the same record shape, distinguished only by `phase`.

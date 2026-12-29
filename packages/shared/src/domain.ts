@@ -919,6 +919,10 @@ export interface SubmitStockCountInput {
   // newer closing count since, nothing is saved: 409 NEWER_COUNT_SAVED. When the
   // day was closed and opened once more: 409 DAY_OPENED_AGAIN.
   reopeningId?: string;
+  // The saved count that the page showed, or null when it showed none. When
+  // someone saved another one since, nothing is saved: 409 NEWER_COUNT_SAVED. An
+  // older page leaves it out, and "Count again" goes by `reopeningId`.
+  seenStockCountId?: string | null;
   lines: SubmitStockCountLineInput[];
 }
 

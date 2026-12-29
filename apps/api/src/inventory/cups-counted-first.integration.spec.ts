@@ -1346,6 +1346,119 @@ describeWithDatabase('Cups are counted first, against Postgres', () => {
 
   // Shop time is UTC+8, so 12:00 is 8 in the evening, and 20:00 is 04:00 on the
   // next date.
+  describe('a count that was begun before another one was saved', () => {
+    const saved = (phase: 'open' | 'close') =>
+      prisma.stockCount.findMany({
+        where: { locationId, phase: phase === 'open' ? 'OPEN' : 'CLOSE' },
+        orderBy: { recordedAt: 'asc' },
+        select: { id: true, correctsStockCountId: true },
+      });
+    /** What a page sends that showed this count, or none. */
+    const seen = (
+      seenStockCountId: string | null,
+      ...input: Parameters<typeof countInput>
+    ) => ({ ...countInput(...input), seenStockCountId });
+    const refusalOf = async (attempt: Promise<unknown>) => {
+      const error = await attempt.then(
+        () => null,
+        (reason: unknown) => reason,
+      );
+      expect(error).toBeInstanceOf(ConflictException);
+      return (error as ConflictException).getResponse();
+    };
+    const newerCount = (phase: 'open' | 'close') => ({
+      code: 'NEWER_COUNT_SAVED',
+      message: `Someone saved a newer ${phase === 'open' ? 'opening' : 'closing'} count. This count was not saved.`,
+    });
+
+    beforeEach(() => startDay(0));
+
+    describe.each(['open', 'close'] as const)('phase %s', (phase) => {
+      it('is refused when its page showed no count, and can correct the newer one', async () => {
+        const first = await counts.submit(seen(null, phase, cups(40, 60)));
+        await expect(
+          refusalOf(counts.submit(seen(null, phase, cups(38, 60)))),
+        ).resolves.toEqual(newerCount(phase));
+        await expect(saved(phase)).resolves.toHaveLength(1);
+
+        const correction = await counts.submit(
+          seen(first.id, phase, cups(38, 60), first.id),
+        );
+        await expect(saved(phase)).resolves.toEqual([
+          { id: first.id, correctsStockCountId: null },
+          { id: correction.id, correctsStockCountId: first.id },
+        ]);
+      });
+
+      it('is refused when its page showed a count that was corrected since', async () => {
+        const first = await counts.submit(seen(null, phase, cups(40, 60)));
+        await counts.submit(seen(first.id, phase, cups(39, 60), first.id));
+        await expect(
+          refusalOf(
+            counts.submit(seen(first.id, phase, cups(38, 60), first.id)),
+          ),
+        ).resolves.toEqual(newerCount(phase));
+        await expect(saved(phase)).resolves.toHaveLength(2);
+      });
+
+      it('is saved as before when an older page does not say what it showed', async () => {
+        const first = await counts.submit(countInput(phase, cups(40, 60)));
+        await counts.submit(countInput(phase, cups(39, 60)));
+        await expect(saved(phase)).resolves.toHaveLength(2);
+        await counts.submit(countInput(phase, cups(38, 60), first.id));
+        await expect(
+          counts.submit(countInput(phase, cups(37, 60), first.id)),
+        ).rejects.toThrow('That count has already been corrected.');
+      });
+
+      it('gets its first answer again when it was saved before the newer one', async () => {
+        const input = seen(null, phase, cups(40, 60));
+        const [first, again] = await Promise.all([
+          counts.submit(input),
+          counts.submit(input),
+        ]);
+        expect(again.id).toBe(first.id);
+        await counts.submit(seen(first.id, phase, cups(39, 60), first.id));
+        await expect(counts.submit(input)).resolves.toMatchObject({
+          id: first.id,
+        });
+        await expect(saved(phase)).resolves.toHaveLength(2);
+      });
+    });
+
+    it('is the one that hears of the other when both arrive together', async () => {
+      for (let round = 0; round < 10; round += 1) {
+        const phase = round % 2 === 0 ? 'open' : 'close';
+        await startDay(round + 1);
+        const results = await Promise.allSettled([
+          counts.submit(seen(null, phase, cups(40, 60))),
+          counts.submit(seen(null, phase, cups(38, 60))),
+        ]);
+        const refused = results.filter(({ status }) => status === 'rejected');
+        expect(refused).toHaveLength(1);
+        expect(
+          (
+            (refused[0] as PromiseRejectedResult).reason as ConflictException
+          ).getResponse(),
+        ).toEqual(newerCount(phase));
+        await expect(
+          prisma.stockCount.count({
+            where: { locationId, businessDate: openDay!.businessDate },
+          }),
+        ).resolves.toBe(1);
+      }
+    });
+
+    it('does not take an opening count, or one of another day, for a newer one', async () => {
+      await counts.submit(seen(null, 'close', cups(40, 60)));
+      await startDay(1);
+      await counts.submit(seen(null, 'open', cups(40, 60)));
+      await expect(
+        counts.submit(seen(null, 'close', cups(38, 60))),
+      ).resolves.toMatchObject({ phase: 'close' });
+    });
+  });
+
   describe('counting again on a day that was opened again', () => {
     /** 100 cups in the morning, 2 sold and 98 counted, then opened again. */
     const reopenedDay = async (

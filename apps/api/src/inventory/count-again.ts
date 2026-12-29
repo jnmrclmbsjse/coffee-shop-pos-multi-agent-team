@@ -87,11 +87,29 @@ export async function countAgainNow(
   };
 }
 
-const newerCountSaved = () =>
+const newerCountSaved = (phase: StockCountPhase = StockCountPhase.CLOSE) =>
   new ConflictException({
     code: 'NEWER_COUNT_SAVED',
-    message: 'Someone saved a newer closing count. This count was not saved.',
+    message: `Someone saved a newer ${phase === StockCountPhase.OPEN ? 'opening' : 'closing'} count. This count was not saved.`,
   });
+
+/** Refuses a count that would replace one that its page did not show. */
+export async function refuseUnseenCount(
+  client: Client,
+  { locationId, businessDate }: Day,
+  phase: StockCountPhase,
+  seenStockCountId: string | null,
+): Promise<void> {
+  // The same one as on the count sheet.
+  const newest = await client.stockCount.findFirst({
+    where: { locationId, businessDate, phase },
+    orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
+    select: { id: true },
+  });
+  if (newest !== null && newest.id !== seenStockCountId) {
+    throw newerCountSaved(phase);
+  }
+}
 
 async function refuseAfterLaterDay(client: Client, day: Day): Promise<void> {
   const nextDay = await nextDayOf(client, day);

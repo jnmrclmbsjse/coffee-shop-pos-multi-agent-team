@@ -215,6 +215,8 @@ describe('counting again on a reopened day', () => {
       correctsStockCountId: null,
       lines: [{ inventoryItemId: CUP_ID, quantity: 37, storageQuarters: 240 }],
     });
+    // The reopening says enough, also when someone corrected the first count.
+    expect(posts[0]).not.toHaveProperty('seenStockCountId');
     expect(asked[0]).toMatchObject({ reopeningId: REOPENING_ID });
     // The new count is the last one now, so only a correction is left.
     expect(
@@ -443,6 +445,104 @@ describe('counting again on a reopened day', () => {
       expect(screen.queryByRole('button', { name: 'Use unfinished count' })).toBeNull();
     });
   });
+
+  describe.each(['opening', 'closing'] as const)(
+    'when another till saved an ordinary %s count first',
+    (name) => {
+      const phase = name === 'opening' ? 'open' : 'close';
+      const why = `Someone saved a newer ${name} count. This count was not saved.`;
+      const plain = (submittedCount: SubmittedStockCount | null) => ({
+        ...sheet(submittedCount, null),
+        phase,
+      }) satisfies CountSheet;
+      const theirs = { ...newer, phase } satisfies SubmittedStockCount;
+      const page = name === 'opening' ? <OpeningCountPage /> : <ClosingCountPage />;
+      const send = (user: User) => submit(user, `Submit ${name} count`);
+
+      beforeEach(() => {
+        shown = plain(null);
+        answers = [refuse('NEWER_COUNT_SAVED', why), () => json(201, theirs)];
+      });
+
+      it('keeps every number, says who saved when, and can use them', async () => {
+        const user = open(page);
+        await screen.findByLabelText(/^Quantity for Napkins/);
+        await user.type(screen.getByLabelText(/^Quantity for Napkins/), '12');
+        await countCups(user, '36');
+        shown = plain(theirs);
+        await send(user);
+
+        expect(await screen.findByText(why)).toBeInTheDocument();
+        expect(screen.getAllByRole('alert')).toHaveLength(1);
+        expect(
+          screen.getByText(new RegExp(`^Ben saved the ${name} count below on`)),
+        ).toHaveTextContent(
+          /8:50 PM\. This device also has an unfinished (opening|closing) count/,
+        );
+        // Those numbers were counted at another time than Ben's.
+        expect(screen.getByText(/its values replace the saved ones/)).toHaveTextContent(
+          /Use it only if it is right for what was there at .*8:50 PM/,
+        );
+
+        await tap(user, 'Use unfinished count');
+        expect(screen.queryByText(why)).not.toBeInTheDocument();
+        expect(screen.getByLabelText(/^Storage for Cup/)).toHaveValue(60);
+        await tap(user, '1. Counter');
+        expect(screen.getByLabelText(/^Quantity for Cup/)).toHaveValue(36);
+        expect(screen.getByLabelText(/^Quantity for Napkins/)).toHaveValue(12);
+        expect(posts).toHaveLength(1);
+        await send(user);
+        await screen.findByText('Count submitted');
+        const [first, second] = posts;
+        expect(first).toMatchObject({
+          correctsStockCountId: null,
+          seenStockCountId: null,
+        });
+        expect(second).toMatchObject({
+          correctsStockCountId: 'newer-id',
+          seenStockCountId: 'newer-id',
+        });
+        expect(second!.lines).toEqual(first!.lines);
+        expect(second!.clientGeneratedId).not.toBe(first!.clientGeneratedId);
+      });
+
+      it('can go to the newer count', async () => {
+        const user = open(page);
+        await screen.findByLabelText(/^Quantity for Cup/);
+        await countCups(user, '36');
+        shown = plain(theirs);
+        await send(user);
+        await tap(user, 'Delete unfinished count');
+        await user.click(
+          within(screen.getByRole('alertdialog')).getByRole('button', {
+            name: 'Delete unfinished count',
+          }),
+        );
+        expect(
+          await screen.findByRole('button', { name: `Record another ${name} count` }),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(why)).not.toBeInTheDocument();
+        expect(posts).toHaveLength(1);
+      });
+
+      it('hears it too when the count that it corrects was corrected', async () => {
+        shown = plain({ ...saved('first-id', 38), phase });
+        const user = open(page);
+        await tap(user, `Record another ${name} count`);
+        await user.type(screen.getByLabelText(/^Quantity for Cup/), '36');
+        shown = plain(theirs);
+        await send(user);
+        expect(await screen.findByText(why)).toBeInTheDocument();
+        expect(posts[0]).toMatchObject({
+          correctsStockCountId: 'first-id',
+          seenStockCountId: 'first-id',
+        });
+        expect(
+          screen.getByText(/its values replace the saved ones/),
+        ).not.toHaveTextContent('Use it only if');
+      });
+    },
+  );
 
   it('says why when a later day was opened in the meantime', async () => {
     const why =
