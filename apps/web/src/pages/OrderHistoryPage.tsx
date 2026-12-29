@@ -299,18 +299,7 @@ export function OrderHistoryPage() {
                     </Link>
                   ),
                 },
-                {
-                  key: 'customer',
-                  heading: 'Customer',
-                  cell: (order) => (
-                    <strong>{order.customerName ?? 'Walk-in'}</strong>
-                  ),
-                },
-                {
-                  key: 'service',
-                  heading: 'Service',
-                  cell: (order) => formatServiceType(order.serviceType),
-                },
+                // Before the long names, so a tablet shows it without a swipe.
                 {
                   key: 'status',
                   heading: 'Status',
@@ -328,6 +317,18 @@ export function OrderHistoryPage() {
                       )}
                     </>
                   ),
+                },
+                {
+                  key: 'customer',
+                  heading: 'Customer',
+                  cell: (order) => (
+                    <strong>{order.customerName ?? 'Walk-in'}</strong>
+                  ),
+                },
+                {
+                  key: 'service',
+                  heading: 'Service',
+                  cell: (order) => formatServiceType(order.serviceType),
                 },
                 {
                   key: 'payment',

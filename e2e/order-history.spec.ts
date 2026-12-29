@@ -18,6 +18,7 @@ import {
   seedTradingDayFixture,
   type TradingDayFixture,
 } from './fixtures/trading-day';
+import { MENU_STATES, expectMenu, rememberMenu } from './fixtures/owner-menu';
 import { expectCutEdgeShadow } from './fixtures/table-shadow';
 
 /**
@@ -465,9 +466,32 @@ async function tableRows(page: Page): Promise<string[][]> {
     );
 }
 
+/** Status words that Details covers, or that are past the edge of the card. */
+async function cutStatuses(page: Page): Promise<string[]> {
+  return table(page).evaluate((element) => {
+    const card = element.closest('.ui-table-region')!.getBoundingClientRect();
+    return Array.from(element.querySelectorAll('.ui-badge')).flatMap((badge) => {
+      const words = document.createRange();
+      words.selectNodeContents(badge.closest('td')!);
+      const box = badge.getBoundingClientRect();
+      const text = words.getBoundingClientRect();
+      const details = badge
+        .closest('tr')!
+        .querySelector('.is-fixed')!
+        .getBoundingClientRect();
+      const isBeside = details.top < text.bottom && text.top < details.bottom;
+      const edge = isBeside ? Math.min(card.right, details.left) : card.right;
+      const over = Math.max(box.right, text.right) - edge;
+      return over > 0 || box.left < card.left
+        ? [`${badge.textContent} is cut by ${Math.round(over)}px`]
+        : [];
+    });
+  });
+}
+
 /** The status alone: a void also says in that cell when, and by whom. */
 function statusOf(row: string[]): string {
-  return row[4]!.replace(/^VoidVoided on .*/, 'Void');
+  return row[2]!.replace(/^VoidVoided on .*/, 'Void');
 }
 
 async function rowKeys(page: Page): Promise<string[]> {
@@ -760,7 +784,7 @@ async function sortByColumn(
 
 /** The Service cell of every visible row, in display order. */
 async function serviceCells(page: Page): Promise<string[]> {
-  return (await tableRows(page)).map((row) => row[3]!);
+  return (await tableRows(page)).map((row) => row[4]!);
 }
 
 /** The value/label pairs one filter select offers, in markup order. */
@@ -904,9 +928,9 @@ test.describe('Order History list (story #93)', () => {
       .toEqual([
         'Business day',
         'Order no.',
+        'Status',
         'Customer',
         'Service',
-        'Status',
         'Payment method',
         'Order total',
         'Tip',
@@ -918,9 +942,9 @@ test.describe('Order History list (story #93)', () => {
     await expectCount(page, TOTAL_ORDERS);
 
     const walkIn = orderRow(page, DAY_A, 1);
-    await expect(walkIn.locator('td').nth(2)).toHaveText('Walk-in');
-    await expect(walkIn.locator('td').nth(3)).toHaveText('Take-out');
-    await expect(walkIn.locator('td').nth(4)).toHaveText('Completed');
+    await expect(walkIn.locator('td').nth(2)).toHaveText('Completed');
+    await expect(walkIn.locator('td').nth(3)).toHaveText('Walk-in');
+    await expect(walkIn.locator('td').nth(4)).toHaveText('Take-out');
     await expect(walkIn.locator('td').nth(5)).toHaveText('Cash');
     await expect(walkIn.locator('td').nth(6)).toHaveText('₱200.00');
     await expect(walkIn.locator('td').nth(7)).toHaveText('₱0.00');
@@ -955,6 +979,58 @@ test.describe('Order History list (story #93)', () => {
     await expect(facts).toHaveText(['Tip₱0.00', 'Change owed₱0.00']);
   });
 
+  for (const menu of MENU_STATES) {
+    test(`OrderHistory_OnATablet_ShowsTheWholeStatusWithoutASwipe, menu ${menu}`, async ({
+      page,
+    }) => {
+      // Made-up orders, with the widest words the status can say.
+      const orders = [
+        { status: 'Void', removedUnpaid: true },
+        { status: 'Void', removedUnpaid: false },
+        { status: 'Completed', removedUnpaid: false },
+      ].map((order, index) => ({
+        ...order,
+        id: `made-up-${index}`,
+        businessDay: '2026-12-28',
+        dayOrderNumber: index + 1,
+        customerName: 'Bartholomew Cruz',
+        serviceType: 'DINE_IN',
+        paymentMethod: order.removedUnpaid ? null : 'Cash',
+        totalCents: 22800,
+        tipCents: 0,
+        changeOwedCents: 0,
+        changeSettled: null,
+        completedAt:
+          order.status === 'Completed' ? '2026-12-28T03:49:00.000Z' : null,
+        voidedAt: order.status === 'Void' ? '2026-12-28T03:49:00.000Z' : null,
+        voidedByName: order.status === 'Void' ? 'Coffee Shop Staff' : null,
+      }));
+      await page.route('**/reporting/order-history*', (route) =>
+        route.fulfill({
+          json: { items: orders, page: 1, pageSize: 10, totalItems: 3, totalPages: 1 },
+          headers: {
+            'access-control-allow-origin': new URL(page.url()).origin,
+            'access-control-allow-credentials': 'true',
+          },
+        }),
+      );
+      await rememberMenu(page, menu);
+      for (const width of [820, 1024, 1180]) {
+        await page.setViewportSize({ width, height: 1106 });
+        await gotoOrderHistory(page);
+        await expectMenu(page, menu);
+        await expect(table(page).locator('td:has(> .ui-badge)')).toHaveText([
+          'Removed, not paidRemoved by Coffee Shop Staff on 28 Dec 2026 at 11:49 AM',
+          'VoidVoided by Coffee Shop Staff on 28 Dec 2026 at 11:49 AM',
+          'Completed',
+        ]);
+        await expect
+          .poll(() => cutStatuses(page), { message: `${width}px wide` })
+          .toEqual([]);
+      }
+    });
+  }
+
   test('OrderDetails_OnAPhone_PutTheFactsUnderEachOther', async ({ page }) => {
     await setPageSize(page, 50);
     const link = orderRow(page, DAY_A, 1).locator('a.order-number-link');
@@ -975,17 +1051,17 @@ test.describe('Order History list (story #93)', () => {
     await setPageSize(page, 50);
     await expectCount(page, TOTAL_ORDERS);
 
-    await expect(orderRow(page, DAY_A, 2).locator('td').nth(4)).toHaveText('Completed');
-    await expect(orderRow(page, DAY_A, 3).locator('td').nth(4)).toHaveText('Parked');
+    await expect(orderRow(page, DAY_A, 2).locator('td').nth(2)).toHaveText('Completed');
+    await expect(orderRow(page, DAY_A, 3).locator('td').nth(2)).toHaveText('Parked');
     // Void is derived from the existence of a correcting Sale (ADR 0005 §2),
     // not from a status column — the stored status of this row is COMPLETED.
     const voided = orderRow(page, DAY_A, 4).locator('td');
-    await expect(voided.nth(4).locator('.ui-badge')).toHaveText('Void');
+    await expect(voided.nth(2).locator('.ui-badge')).toHaveText('Void');
     // The seeded void names nobody.
-    await expect(voided.nth(4)).toHaveText(
+    await expect(voided.nth(2)).toHaveText(
       /^VoidVoided on .+ at .+\. No cashier was selected\.$/,
     );
-    await expect(voided.nth(3)).toHaveText('Take-out');
+    await expect(voided.nth(4)).toHaveText('Take-out');
     await expect(voided.nth(5)).toHaveText('Cash');
     await expect(voided.nth(6)).toHaveText('₱250.00');
     await expect(voided.nth(7)).toHaveText('₱5.00');
@@ -1734,7 +1810,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
       new Set([SERVICE_LABELS.DINE_IN]),
     );
     for (const row of await tableRows(page)) {
-      expect(row[2]!.toLowerCase()).toContain('guest');
+      expect(row[3]!.toLowerCase()).toContain('guest');
     }
     await applySearch(page, '');
   });
@@ -1898,7 +1974,7 @@ test.describe('Order History filtering, search, sorting and paging (story #93)',
     // accidental AND would drop the row.
     await setServiceFilter(page, voided.serviceType);
     await expectRows(page, [voidedKey]);
-    await expect(orderRow(page, DAY_A, 4).locator('td').nth(3)).toHaveText(
+    await expect(orderRow(page, DAY_A, 4).locator('td').nth(4)).toHaveText(
       SERVICE_LABELS[voided.serviceType],
     );
 

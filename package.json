@@ -14,9 +14,10 @@
     "db:seed": "pnpm --filter @coffee-shop/api db:seed",
     "dev": "pnpm --parallel --filter @coffee-shop/api --filter @coffee-shop/web run dev",
     "e2e": "playwright test",
+    "e2e:browsers": "playwright test --config e2e/browser-checks.config.ts",
     "lint": "eslint .",
     "test": "pnpm test:scripts && pnpm --recursive --if-present run test",
-    "test:scripts": "bash scripts/tests/dependency-parsing.test.sh && bash scripts/tests/po-intake-lock.test.sh && bash scripts/tests/spa-cache-config.test.sh && bash scripts/tests/db-backup.test.sh && bash scripts/tests/site-health.test.sh && bash scripts/tests/remote-deploy.test.sh && bash scripts/tests/nginx-config.test.sh && bash scripts/tests/release-workflow.test.sh && bash scripts/tests/path-restriction.test.sh && bash scripts/tests/infra-plan.test.sh && bash scripts/tests/playwright-config.test.sh && node scripts/tests/eslint-ignore.test.mjs && bash scripts/tests/charter-injection.test.sh && bash scripts/tests/auto-merge-gate.test.sh && bash scripts/tests/trusted-board.test.sh && node --test scripts/tests/style-check.test.mjs && node scripts/style-check.mjs",
+    "test:scripts": "bash scripts/tests/dependency-parsing.test.sh && bash scripts/tests/po-intake-lock.test.sh && bash scripts/tests/spa-cache-config.test.sh && bash scripts/tests/db-backup.test.sh && bash scripts/tests/site-health.test.sh && bash scripts/tests/remote-deploy.test.sh && bash scripts/tests/nginx-config.test.sh && bash scripts/tests/release-workflow.test.sh && bash scripts/tests/path-restriction.test.sh && bash scripts/tests/infra-plan.test.sh && bash scripts/tests/playwright-config.test.sh && bash scripts/tests/branch-protection.test.sh && node scripts/tests/eslint-ignore.test.mjs && bash scripts/tests/charter-injection.test.sh && bash scripts/tests/auto-merge-gate.test.sh && bash scripts/tests/trusted-board.test.sh && node --test scripts/tests/style-check.test.mjs && node scripts/style-check.mjs",
     "typecheck": "pnpm --recursive --if-present run typecheck"
   },
   "devDependencies": {

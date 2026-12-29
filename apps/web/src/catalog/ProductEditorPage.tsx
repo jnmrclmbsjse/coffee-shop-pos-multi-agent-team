@@ -343,6 +343,7 @@ export function ProductEditorPage() {
       }
       if (!mounted.current) return;
       // A new product may not match the search, so it shows in the whole list.
+      // The form stays locked: it is still on screen until the list shows.
       navigate(id ? listPath : '/catalog/products', {
         replace: true,
         state: withArrivalNotice(`${input.name} was saved.`),
@@ -371,9 +372,8 @@ export function ProductEditorPage() {
       } else {
         setPageError(message);
       }
-      requestAnimationFrame(() => validationRef.current?.focus());
-    } finally {
       setSaving(false);
+      requestAnimationFrame(() => validationRef.current?.focus());
     }
   }
 

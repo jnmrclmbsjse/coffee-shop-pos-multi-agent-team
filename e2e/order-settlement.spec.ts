@@ -19,6 +19,7 @@ import {
   type SeededOrderDay,
   type SeededOrderStaff,
 } from './fixtures/take-order';
+import { tillViewport } from './fixtures/till-viewport';
 
 /**
  * End-to-end coverage for charging, settling and voiding orders — story #197,
@@ -32,7 +33,7 @@ import {
 
 // Not `serial`: `beforeEach` resets the trading-day world and every test signs
 // in fresh, so each one stands alone and a failure never hides the rest.
-test.use({ viewport: { width: 1024, height: 768 } });
+test.use({ viewport: tillViewport });
 
 const STAFF_USERNAME = process.env.E2E_STAFF_USERNAME ?? 'staff';
 const STAFF_PASSWORD = process.env.E2E_STAFF_PASSWORD ?? 'replace-before-seeding';
@@ -188,7 +189,7 @@ async function deviceId(page: Page): Promise<string> {
 
 // ---- cash -------------------------------------------------------------------
 
-test.describe('Cash payment', () => {
+test.describe('Cash payment', { tag: '@browsers' }, () => {
   test('cash received shows change due and completes the order', async ({
     page,
   }) => {
@@ -253,7 +254,7 @@ test.describe('Cash payment', () => {
 
 // ---- online -----------------------------------------------------------------
 
-test.describe('Online payment', () => {
+test.describe('Online payment', { tag: '@browsers' }, () => {
   test('settles the full amount with no cash received or change fields', async ({
     page,
   }) => {
@@ -280,7 +281,7 @@ test.describe('Online payment', () => {
 
 // ---- split ------------------------------------------------------------------
 
-test.describe('Split payment', () => {
+test.describe('Split payment', { tag: '@browsers' }, () => {
   test('valid Cash and Online portions are recorded and shown separately', async ({
     page,
   }) => {
@@ -348,7 +349,7 @@ test.describe('Split payment', () => {
 
 // ---- tip --------------------------------------------------------------------
 
-test.describe('Cash tip', () => {
+test.describe('Cash tip', { tag: '@browsers' }, () => {
   test('is recorded separately and does not raise sales revenue', async ({
     page,
   }) => {
@@ -394,7 +395,7 @@ test.describe('Cash tip', () => {
 
 // ---- change -----------------------------------------------------------------
 
-test.describe('Change', () => {
+test.describe('Change', { tag: '@browsers' }, () => {
   test('change still owed is recorded, stays visible, and survives handover', async ({
     page,
   }) => {
@@ -494,7 +495,7 @@ test.describe('Change', () => {
 
 // ---- completion -------------------------------------------------------------
 
-test.describe('Completion', () => {
+test.describe('Completion', { tag: '@browsers' }, () => {
   test('records the order once and contributes to the day figures', async ({
     page,
   }) => {
@@ -581,7 +582,7 @@ test.describe('Completion', () => {
 
 // ---- parked orders that are already paid -------------------------------------
 
-test.describe('Parked orders that are already paid', () => {
+test.describe('Parked orders that are already paid', { tag: '@browsers' }, () => {
   test('an order charged after Resume leaves the parked list', async ({
     page,
   }) => {
