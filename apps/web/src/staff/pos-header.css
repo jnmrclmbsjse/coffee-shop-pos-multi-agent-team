@@ -329,7 +329,7 @@
 
   /* Still read out, but the name and the title need the room. */
   .cashier-label,
-  .staff-workspace-day-context:not(.is-unavailable) span {
+  .staff-workspace-day-context .is-day-type {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -348,6 +348,17 @@
     grid-row: 2;
     align-self: start;
     text-align: left;
+  }
+
+  /* No day is open: what to do takes a row of its own. */
+  .staff-workspace-header-inner:has(.is-no-day) .staff-workspace-title {
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+
+  .staff-workspace-day-context.is-no-day {
+    grid-column: 1 / -1;
+    grid-row: 3;
   }
 
   /* The date stays. The line hangs below the header, over the empty top of the
