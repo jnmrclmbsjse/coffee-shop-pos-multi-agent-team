@@ -8,14 +8,22 @@ import {
   type ReactNode,
 } from 'react';
 import type { Order } from '@coffee-shop/shared';
+import { useUnconfirmedMark } from '../saving/unconfirmed-mark';
 import { formatDay } from '../ui/format';
+import { useUnloadWarning } from '../ui/use-leave-warning';
 import { refreshBusinessDays } from './api';
 
 const DAY_RETRY_MS = 10_000;
 
 interface MaybePaidOrders {
   orders: Order[];
-  warn: (order: Order) => void;
+  /** `openedAt` is when the open day was opened. */
+  warn: (order: Order, openedAt: string | null) => void;
+  /** The open day while a payment is on its way, and null after its answer. */
+  setSendingOn: (openedAt: string | null) => void;
+  /** A payment without an answer from before the page was closed or reloaded. */
+  left: { openedAt: string | null } | null;
+  dismissLeft: () => void;
   /** Hides the warning. The payment is still unknown. */
   dismiss: (clientGeneratedId: string) => void;
   /** The payment is known now. */
@@ -25,6 +33,12 @@ interface MaybePaidOrders {
   isCurrent: (order: Order) => boolean;
   labelFor: (order: Order) => string;
   messageFor: (order: Order) => string;
+}
+
+interface Entry {
+  order: Order;
+  isDismissed: boolean;
+  openedAt: string | null;
 }
 
 const MaybePaidOrdersContext = createContext<MaybePaidOrders | null>(null);
@@ -39,10 +53,12 @@ export function useMaybePaidOrders(): MaybePaidOrders {
 
 /**
  * The orders whose payment got no reply. It sits above the pages, so a warning
- * outlives Take Order, and below the sign-in, so it ends at sign-out.
+ * outlives Take Order, and below the sign-in, so it ends at sign-out. A reload
+ * loses the orders, so it asks first and leaves a mark.
  */
 export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
-  const [entries, setEntries] = useState<{ order: Order; isDismissed: boolean }[]>([]);
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [sendingOn, setSendingOn] = useState<string | null>(null);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
   const [businessDates, setBusinessDates] = useState<Record<string, string>>({});
@@ -62,18 +78,32 @@ export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
       ),
     );
   }, []);
-  const warn = useCallback((order: Order) => {
-    setEntries((current) => [
-      ...current.filter(
-        (entry) => entry.order.clientGeneratedId !== order.clientGeneratedId,
-      ),
-      // A copy, so that each warning can be told from an earlier one.
-      { order: { ...order }, isDismissed: false },
-    ]);
+  const warn = useCallback((order: Order, openedAt: string | null) => {
+    setEntries((current) => {
+      const isSame = (entry: Entry) =>
+        entry.order.clientGeneratedId === order.clientGeneratedId;
+      const earlier = current.find(isSame);
+      return [
+        ...current.filter((entry) => !isSame(entry)),
+        {
+          // A copy, so that each warning can be told from an earlier one.
+          order: { ...order },
+          isDismissed: false,
+          // A new day can open before the payment is known.
+          openedAt: earlier ? earlier.openedAt : openedAt,
+        },
+      ];
+    });
   }, []);
-  const orders = entries
-    .filter(({ isDismissed }) => !isDismissed)
-    .map(({ order }) => order);
+  const shown = entries.filter(({ isDismissed }) => !isDismissed);
+  const orders = shown.map(({ order }) => order);
+  const isWaiting = sendingOn !== null || shown.length > 0;
+  useUnloadWarning(isWaiting);
+  const { left, dismissLeft } = useUnconfirmedMark(
+    'payment',
+    isWaiting ? 'payment' : null,
+    sendingOn ?? shown.at(-1)?.openedAt ?? null,
+  );
 
   // Numbers start again each day, so a warning names its day. The order has
   // only the ID of the day, and the connection is often down at this moment.
@@ -123,6 +153,9 @@ export function MaybePaidOrdersProvider({ children }: { children: ReactNode }) {
       value={{
         orders,
         warn,
+        setSendingOn,
+        left,
+        dismissLeft,
         dismiss,
         clear,
         isUnknown,

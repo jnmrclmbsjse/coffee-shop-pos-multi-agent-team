@@ -337,6 +337,10 @@ test('MaybePaid_AfterAnotherScreen_StaysUntilSignOut', async ({ page }) => {
 
   const menu = await openPosMenu(page);
   await menu.getByRole('button', { name: 'Sign out' }).tap();
+  page.once('dialog', (question) => {
+    expect(question.message()).toContain('A payment may already be saved.');
+    void question.accept();
+  });
   await page
     .getByRole('dialog', { name: 'Sign out of this session?' })
     .getByRole('button', { name: 'Sign out' })

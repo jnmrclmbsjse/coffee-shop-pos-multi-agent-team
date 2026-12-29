@@ -22,7 +22,13 @@ import { formatCentsAsPesosInput, parsePesosToCents } from '../catalog/money';
 import { LateButton } from '../gcash/LateButton';
 import { entryTypeName, movementName } from '../gcash/entry-types';
 import { useReady } from '../gcash/use-ready';
-import { useSaveId } from '../inventory/saving';
+import {
+  NOT_CONFIRMED_ID,
+  bringIntoView,
+  notConfirmedMessage,
+  useSaveId,
+  type EntryLookup,
+} from '../saving/save-id';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
 import { MoneyInput } from '../ui/MoneyInput';
@@ -35,9 +41,9 @@ type FieldName = 'category' | 'person' | 'amount' | 'description';
 type Errors = Partial<Record<FieldName, string>>;
 
 const CHOOSE_CATEGORY = 'Choose what the money was for.';
-export const UNCONFIRMED =
-  'We could not confirm that this was saved. What you typed is still here. Save again: it will not be saved twice.';
-
+/** The server refused a repeat before it looked for the first try. */
+export const UNCONFIRMED_REFUSED =
+  'We could not confirm that this was saved. Check the values and the name of who recorded it, then save again: it will not be saved twice.';
 export const UNCONFIRMED_SIGN_IN =
   'We could not confirm that this was saved. Sign in again, then check the list before you save.';
 
@@ -51,10 +57,37 @@ const FIELD_OF_REASON: Record<string, FieldName> = {
   EXPENSE_DESCRIPTION_REQUIRED: 'description',
 };
 
+/** Without a refusal, nobody knows whether the save is stored. */
+export function isRefusal(error: unknown): error is ExpensesApiError {
+  return error instanceof ExpensesApiError && error.status < 500;
+}
+
 export interface Outcome {
   tone: 'success' | 'error';
   title: string;
   text: string;
+}
+
+export const FIRST_TRY_SAVED: Outcome = {
+  tone: 'error',
+  title: 'Your first try was saved.',
+  text: 'It has the values you entered then. Your later changes were not saved. Find it in the list and correct it there if needed.',
+};
+
+export function hasSameValues(
+  stored: CashMovement,
+  sent: CreateCashMovementInput,
+): boolean {
+  return (
+    stored.kind === sent.kind &&
+    (sent.purpose === undefined || stored.purpose === sent.purpose) &&
+    stored.amountCents === sent.amountCents &&
+    stored.description === (sent.description ?? '') &&
+    (stored.expenseCategoryId ?? null) === (sent.expenseCategoryId ?? null) &&
+    (stored.salaryStaffMemberId ?? null) ===
+      (sent.salaryStaffMemberId ?? null) &&
+    stored.recordedByStaffMemberId === (sent.recordedByStaffMemberId ?? null)
+  );
 }
 
 /** Moves the focus, and brings `shown` out from under the header of the page. */
@@ -102,10 +135,17 @@ interface ExpenseEntryFormProps {
    * taking this form off the page: it still shows what happened.
    */
   onChanged: () => void;
+  /** Loads the list again and looks for an entry in it. */
+  findEntry: (id: string) => Promise<EntryLookup>;
+  /**
+   * An earlier try was saved, and its day closed since. True when the values
+   * were changed after it. The page takes this form away.
+   */
+  onSavedBeforeClose: (wasChanged: boolean) => void;
   /** The day was closed first. Nothing was saved. */
   onDayClosed: () => void;
-  /** Leaves a correction, saved or not. */
-  onClose?: () => void;
+  /** Leaves a correction. True when nobody knows whether it was saved. */
+  onClose?: (wasUnconfirmed: boolean) => void;
   /**
    * True while a save is under way or nobody knows whether it arrived. The page
    * must keep this form then: another form would save the same expense again.
@@ -162,7 +202,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
         </div>
         <div className="expense-actions">
           {correcting ? (
-            <LateButton kind="primary" onClick={onClose}>
+            <LateButton kind="primary" onClick={() => onClose?.(false)}>
               Done
             </LateButton>
           ) : (
@@ -190,7 +230,9 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
               The expense buttons could not be loaded.
             </p>
             <div className="expense-actions">
-              {onClose && <Button onClick={onClose}>Cancel</Button>}
+              {onClose && (
+                <Button onClick={() => onClose(false)}>Cancel</Button>
+              )}
               <Button kind="primary" onClick={() => void load()}>
                 Try again
               </Button>
@@ -211,7 +253,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
           There are no expense buttons. Ask the owner to show one.
         </p>
         <div className="expense-actions">
-          {onClose && <Button onClick={onClose}>Cancel</Button>}
+          {onClose && <Button onClick={() => onClose(false)}>Cancel</Button>}
           <Button onClick={() => void load()}>Check again</Button>
         </div>
       </div>
@@ -236,6 +278,8 @@ function EntryFields({
   categories,
   formRef,
   onChanged,
+  findEntry,
+  onSavedBeforeClose,
   onDayClosed,
   onClose,
   onBusyChange,
@@ -327,14 +371,11 @@ function EntryFields({
   }
 
   function leave() {
-    // The correction may be saved after all.
-    if (unconfirmed) onChanged();
-    onClose?.();
+    onClose?.(unconfirmed);
   }
 
   function clearFormError() {
-    // The page stays locked until the save is known, so the reason stays too.
-    if (!unconfirmed) setFormError('');
+    setFormError('');
   }
 
   function clearError(name: FieldName) {
@@ -385,6 +426,28 @@ function EntryFields({
     setReviewing(true);
   }
 
+  async function isFromClosedDay(entryId: string): Promise<boolean> {
+    const { isLoaded, entry } = await findEntry(entryId);
+    return isLoaded && !entry;
+  }
+
+  function showSaved(saved: CashMovement) {
+    onDone({
+      tone: 'success',
+      title: correcting ? 'Correction saved.' : 'Saved.',
+      text: [
+        `${formatMoney(saved.amountCents)} for ${saved.category}`,
+        saved.salaryStaffName && `, taken by ${saved.salaryStaffName}`,
+        saved.description && `: ${saved.description}`,
+        '.',
+        correcting &&
+          ' The old entry stays in the list, but only the new one counts.',
+      ]
+        .filter(Boolean)
+        .join(''),
+    });
+  }
+
   async function save() {
     if (saving || !category || amountCents === null) return;
     // An earlier try can still arrive, so its id must stay the id of this save.
@@ -402,46 +465,34 @@ function EntryFields({
     setFormError('');
     try {
       const saved = await saveExpense(input, correcting?.id);
-      onChanged();
-      onDone({
-        tone: 'success',
-        title: correcting ? 'Correction saved.' : 'Saved.',
-        text: [
-          `${formatMoney(saved.amountCents)} for ${saved.category}`,
-          saved.salaryStaffName && `, taken by ${saved.salaryStaffName}`,
-          saved.description && `: ${saved.description}`,
-          '.',
-          correcting &&
-            ' The old entry stays in the list, but only the new one counts.',
-        ]
-          .filter(Boolean)
-          .join(''),
-      });
+      if (!isRetry) onChanged();
+      // The first try can be older than the open day.
+      else if (await isFromClosedDay(saved.id)) return onSavedBeforeClose(false);
+      showSaved(saved);
     } catch (error) {
+      if (!isRefusal(error)) {
+        const { entry } = await findEntry(input.clientGeneratedId);
+        if (entry && hasSameValues(entry, input)) return showSaved(entry);
+        if (entry) return onDone(FIRST_TRY_SAVED);
+      } else if (
+        error.reason === 'ALREADY_SAVED_DIFFERENTLY' &&
+        error.savedId
+      ) {
+        if (await isFromClosedDay(error.savedId)) return onSavedBeforeClose(true);
+        return onDone(FIRST_TRY_SAVED);
+      }
       setSaving(false);
       showProblem(error, isRetry);
     }
   }
 
   function showProblem(error: unknown, isRetry: boolean) {
-    if (!(error instanceof ExpensesApiError) || error.status >= 500) {
+    if (!isRefusal(error)) {
       setUnconfirmed(true);
-      // The list can show whether the entry is there.
-      onChanged();
-      setFormError(UNCONFIRMED);
       return;
     }
     // Any other refusal can come before the server looks for an earlier try.
     if (error.reason || error.status === 409) setUnconfirmed(false);
-    if (error.reason === 'ALREADY_SAVED_DIFFERENTLY' && error.savedId) {
-      onChanged();
-      onDone({
-        tone: 'error',
-        title: 'Your first try was saved.',
-        text: 'It has the values you entered then. Your later changes were not saved. Find it in the list and correct it there if needed.',
-      });
-      return;
-    }
     if (error.correctedById) {
       onChanged();
       onDone({
@@ -469,7 +520,10 @@ function EntryFields({
       requestFocus();
     } else if (error.needsSignIn)
       setFormError(isRetry ? UNCONFIRMED_SIGN_IN : SIGN_IN_AGAIN);
-    else {
+    else if (isRetry && !error.reason) {
+      setUnconfirmed(true);
+      setFormError(UNCONFIRMED_REFUSED);
+    } else {
       // Without a reason, the server's text is not written for staff.
       setFormError(
         (error.reason && error.message) ||
@@ -478,11 +532,26 @@ function EntryFields({
     }
   }
 
-  const problem = formError && (
-    <p className="pos-note is-danger" role="alert">
-      {formError}
+  const saveLabel = `Save ${category?.name ?? 'expense'}`;
+  const nextStep = !correcting
+    ? saveLabel
+    : reviewing
+      ? 'Save correction'
+      : 'Check correction and then Save correction';
+  const problemText =
+    formError || (unconfirmed && !saving ? notConfirmedMessage(nextStep) : '');
+  const problem = problemText && (
+    <p
+      id={unconfirmed ? NOT_CONFIRMED_ID : undefined}
+      className="pos-note is-danger"
+      role="alert"
+      ref={bringIntoView}
+    >
+      {problemText}
     </p>
   );
+  // Back from the review the form starts at its top, far from its buttons.
+  const isProblemFirst = Boolean(correcting) && unconfirmed && !formError;
 
   if (reviewing && correcting && category && amountCents !== null) {
     const rows: Array<[label: string, before: string, after: string]> = [
@@ -570,6 +639,7 @@ function EntryFields({
       ref={formRef}
       onSubmit={submit}
     >
+      {isProblemFirst && problem}
       <fieldset
         className="expense-choices"
         role="radiogroup"
@@ -723,7 +793,7 @@ function EntryFields({
         )}
       </Field>
 
-      {problem}
+      {!isProblemFirst && problem}
       <div className="expense-actions" ref={actionsRef}>
         {correcting && (
           <Button disabled={saving} onClick={leave}>
@@ -735,7 +805,7 @@ function EntryFields({
             ? 'Check correction'
             : saving
               ? 'Saving…'
-              : `Save ${category?.name ?? 'expense'}`}
+              : saveLabel}
         </Button>
       </div>
     </form>
