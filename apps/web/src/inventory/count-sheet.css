@@ -46,7 +46,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin: var(--space-2) 0;
+  margin: var(--space-2) 0 var(--space-1);
   padding: var(--space-2) 0;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
@@ -80,10 +80,11 @@
   text-align: right;
 }
 
+/* The height of its button, which comes when expected numbers do not load. */
 .staff-count-list-head {
   display: flex;
   align-items: center;
-  min-height: var(--touch-min);
+  min-height: var(--field-h);
   margin-bottom: var(--space-1);
 }
 
