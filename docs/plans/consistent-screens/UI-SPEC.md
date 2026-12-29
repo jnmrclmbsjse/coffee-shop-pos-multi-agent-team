@@ -102,7 +102,7 @@ The owner pages at 760px and below. Above 760px nothing here applies.
 
 | Part | Rule |
 | --- | --- |
-| Bar at the bottom | Four parts that fit without a swipe from 360px: the pages of the first group (Dashboard, Order History, Reports) and "Menu". Names are 14px and never cut, and each part is 44px or more in both directions. The bar leaves room for the home line of an iPhone. |
+| Bar at the bottom | Four parts that fit without a swipe from 320px: the pages of the first group (Dashboard, Order History, Reports) and "Menu". Names are 14px and never cut, and each part is 44px or more in both directions. The bar leaves room for the home line of an iPhone. |
 | Where the owner is | A page with its own link marks that link. On every other page, Menu is marked and carries the name of the page, for example "Menu" with "Journal" under it. |
 | Menu window | Every page in its group, in two columns, with the current page marked. "Signed in as" is under the title, and the shop logo is beside it, because the bar needs its whole width for the names. All pages show at once at 360 by 640. A tap on a page, or the Back button, closes the window. After Close or Escape, the focus is on Menu again. |
 | Appearance and Sign out | At the foot of the menu window, at least 16px apart. Every question before leaving stays as it is: unsaved work, and a save without an answer. While the sign-out waits for its answer, the window stays open, and a failure is said there. |

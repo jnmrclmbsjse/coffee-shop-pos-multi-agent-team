@@ -1021,7 +1021,7 @@ textarea {
     min-width: 0;
     display: flex;
     flex: 1 1 auto;
-    gap: var(--space-1);
+    gap: 2px;
   }
 
   .admin-sidebar .admin-phone-item {
