@@ -11,6 +11,10 @@ The `browsers` job in `.github/workflows/ci.yml` runs the tests tagged
 shop's iPad Air held sideways: 1180 × 734, with touch. They cover taking a
 payment, reading the Charge button, and the brand green staying green.
 
+The job does not run after a merge, so a browser test can never stop a release.
+A failed run keeps its traces for 7 days, as `browser-checks-<engine>` on the
+page of the run.
+
 To run the same set here, with the root `.env` made from `.env.example` and the
 database migrated and seeded:
 

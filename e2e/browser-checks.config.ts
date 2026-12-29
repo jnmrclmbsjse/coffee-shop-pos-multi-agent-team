@@ -12,6 +12,7 @@ const onTheIpad = { viewport: IPAD_AIR, hasTouch: true };
 export default defineConfig({
   ...everyTest,
   grep: /@browsers/,
+  use: { ...everyTest.use, trace: 'retain-on-failure' },
   projects: [
     {
       name: 'chromium',
