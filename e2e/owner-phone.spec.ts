@@ -122,7 +122,11 @@ async function expectInSight(target: Locator, name: string): Promise<void> {
     .toBe(true);
 }
 
-const stamp = { locationId: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
+const stamp = {
+  locationId: null,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
 
 function payEntries() {
   return [60000, 9999900].map((salaryCents, index) => ({
@@ -189,6 +193,10 @@ for (const phone of PHONES) {
       for (const [route, item, name] of PAGES) {
         await page.goto(route);
         await expect(page.locator('main h1').first(), route).toBeVisible();
+        expect(
+          await bar(page).evaluate((part) => part.scrollWidth - part.clientWidth),
+          route,
+        ).toBeLessThanOrEqual(0);
         const controls = bar(page).locator('a, button');
         await expect(controls).toHaveCount(4);
         for (const control of await controls.all()) {
@@ -197,10 +205,6 @@ for (const phone of PHONES) {
           expect(Math.min(box.width, box.height), route).toBeGreaterThanOrEqual(44);
         }
         expect(await cutWords(bar(page)), route).toEqual([]);
-        expect(
-          await bar(page).evaluate((part) => part.scrollWidth - part.clientWidth),
-          route,
-        ).toBeLessThanOrEqual(0);
 
         const marked = bar(page).locator('[aria-current="page"], .is-here');
         await expect(marked, route).toHaveCount(1);
@@ -429,7 +433,7 @@ test('OrderItems_OnAPhone_ShowThePrice', async ({ page }) => {
 });
 
 test(
-  'TabsAndProductSales_At360_NeedNoSwipe',
+  'CompensationTabs_At360_NeedNoSwipe',
   { tag: '@browsers' },
   async ({ page }) => {
     await page.goto('/compensation');
@@ -438,7 +442,13 @@ test(
     expect(
       await tabs.evaluate((part) => part.scrollWidth - part.clientWidth),
     ).toBeLessThanOrEqual(0);
+  },
+);
 
+test(
+  'ProductSales_At360_NeedNoSwipe',
+  { tag: '@browsers' },
+  async ({ page }) => {
     await answer(page, /\/reporting\/report\?/, {
       from: shopToday(),
       to: shopToday(),

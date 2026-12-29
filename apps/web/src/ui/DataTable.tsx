@@ -342,7 +342,8 @@ export function DataTable<Row, Key extends string = string>({
           className={`ui-table${isCards ? ' is-stacked' : ''} ${className}`.trim()}
           style={
             minWidth && fit.foldedAt === null && !isCards
-              ? { minWidth } : undefined
+              ? { minWidth }
+              : undefined
           }
           aria-label={label}
         >

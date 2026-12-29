@@ -1,6 +1,6 @@
 # UI-SPEC: consistent admin screens and an iPad-first POS
 
-Created: 27 Dec 2026 · Updated: 28 Dec 2026 · Verified against: `origin/master` at `fa78531`; Admin behaviour and Admin pages against `feat/admin-pages`
+Created: 27 Dec 2026 · Updated: 30 Dec 2026 · Verified against: `origin/master` at `fa78531`; Admin behaviour and Admin pages against `feat/admin-pages`
 Status: draft, for review with [PLAN.md](PLAN.md)
 
 - **Design source:** the design audit of 27 Dec 2026 ([report](../../design/audit-2026-12-27/design-audit.html)) and the two previews in [preview/](preview/). The previews are pictures with sample data, not app code. Every size below was read from the rendered previews or the running app.
@@ -61,7 +61,7 @@ Link names do not change. Every link has its own icon.
 
 ### Closing the side menu
 
-Above 760px only. The phone keeps its menu as it is.
+Above 760px only. A phone has its own menu: see [Phone](#phone).
 
 | Part | Rule |
 | --- | --- |
@@ -86,7 +86,7 @@ Above 760px only. The phone keeps its menu as it is.
 | Columns that fold | Columns marked `foldable` move into Details while the table is too wide, and come back when it fits. Order History folds Tip and Change owed. |
 | Rows as cards | A stacked table turns each row into a card with the heading beside each value: at 760px and below, or at 900px and below when it is `stacked="tablet"` (Staff). The parts keep their table roles for a screen reader. |
 | Amount in a table | Close to the start of the row, before long text, so it is seen without a swipe. |
-| Status in Order History | Beside the order number, before the customer, so it is read without a swipe at 820px and wider. A phone keeps the table that swipes, with its sorting. |
+| Status in Order History | Beside the order number, before the customer, so it is read without a swipe at 820px and wider. On a phone each order is a card. |
 | Saving in a window | Fields cannot change while a save runs, and Esc, ✕ and a second send do nothing. After a refusal, focus goes to the refused field, or back to where it was. |
 | Saving on a page | The fields of a product and of an inventory item cannot change while the save runs. After a save or a delete on its own page, the list opens and says it once: "Spanish Latte was saved." A reload does not repeat it. Leaving during the save asks first, and its answer does not move a person who left. |
 | Leaving with changes | Product, inventory item, Schedule and Journal Bulk add ask before typed work is lost. A good save asks nothing. While a save or a delete runs, the question names which of the two is not finished. Back between two Journal addresses asks too. |
@@ -95,6 +95,20 @@ Above 760px only. The phone keeps its menu as it is.
 | No result | A filter that matches nothing says so and offers to clear it. An empty list says what will fill it. |
 | Required field | A star on the label and `aria-required` on the control. The error says what to enter: "Enter a product name." |
 | Amount field | 44px touch target, the ₱ inside the box, one focus ring around both. |
+
+### Phone
+
+The owner pages at 760px and below. Above 760px nothing here applies.
+
+| Part | Rule |
+| --- | --- |
+| Bar at the bottom | Four parts that fit without a swipe from 360px: the pages of the first group (Dashboard, Order History, Reports) and "Menu". Names are 14px and never cut, and each part is 44px or more in both directions. The bar leaves room for the home line of an iPhone. |
+| Where the owner is | A page with its own link marks that link. On every other page, Menu is marked and carries the name of the page, for example "Menu" with "Journal" under it. |
+| Menu window | Every page in its group, in two columns, with the current page marked. "Signed in as" is under the title, and the shop logo is beside it, because the bar needs its whole width for the names. All pages show at once at 360 by 640. A tap on a page, or the Back button, closes the window. After Close or Escape, the focus is on Menu again. |
+| Appearance and Sign out | At the foot of the menu window, at least 16px apart. Every question before leaving stays as it is: unsaved work, and a save without an answer. While the sign-out waits for its answer, the window stays open, and a failure is said there. |
+| Tables with money or more than four columns | One card for each row. Compensation records and adjustments, Order History and the items of an order show every figure without a swipe. An amount that is compared from card to card stands at the right edge, at the same place in each card. Edit, Delete and Details are in the card. |
+| Sorting cards | A card has no headings to tap, so "Sort by" and "Direction" stand above the cards. They change the same sorting as the headings. |
+| Buttons in the page header | They use the whole width. When they need two rows, each row is filled. |
 
 ### Admin pages
 
@@ -395,7 +409,7 @@ Least contrast in dark mode, measured on the page, on panels and on tints:
 
 ## Documented defaults
 
-- On a phone, POS keeps its current stacked layout. There is no phone redesign.
+- On a phone, POS keeps its current stacked layout. There is no phone redesign of the POS. The owner pages have their own phone rules: see [Phone](#phone).
 - Light is the first look on every device. See [Dark mode](#dark-mode).
 - Known limit: when no business day is open, the last closed day on Close Day shows cups and lids without their sizes, so two sizes of one cup have the same name. The server sends sizes to staff only while a day is open. The screen can show them when the closing record or a list for staff has the size.
 - No new animation. Existing reduced-motion rules stay.
