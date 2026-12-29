@@ -8,6 +8,7 @@
 #    build cannot merge in ANY lane — design/dev/qa, UI click, or
 #    merge-and-advance.sh's unconditional `gh pr merge`. It was missing before,
 #    which is how a lint-failing design PR (#88) merged and reddened master.
+#    The two browser checks, also from ci.yml, run only on pull requests.
 #    strict=false deliberately: with several PRs landing, `strict: true` makes
 #    every branch stale the moment another merges ("not up to date with base"),
 #    forcing a rebase round-trip per PR. Unworkable for an autonomous pipeline.
@@ -18,11 +19,13 @@
 #
 # Usage: ./02-branch-protection.sh <owner/repo> <branch> [check-names-csv] [review-count]
 #   check-names-csv: comma-separated required check contexts
-#                    (default: "path-restriction-check,check")
+#                    (default: "path-restriction-check,check,Browser checks (chromium),Browser checks (webkit)")
+#   A check must have reported once on this repository before you require it, or
+#   every merge waits for it. Merge the change that adds the check first.
 set -euo pipefail
 REPO="${1:?Usage: 02-branch-protection.sh <owner/repo> <branch> [check-names-csv] [review-count]}"
 BRANCH="${2:?Provide the default branch name, e.g. master}"
-CHECK_NAMES="${3:-path-restriction-check,check}"
+CHECK_NAMES="${3:-path-restriction-check,check,Browser checks (chromium),Browser checks (webkit)}"
 REVIEWS="${4:-0}"
 
 # Split the comma-separated check names into a JSON array of non-empty contexts.
