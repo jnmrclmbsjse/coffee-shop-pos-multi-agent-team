@@ -9,6 +9,7 @@ import {
   seedStaffMembers,
   type SeededStaff,
 } from './fixtures/business-day';
+import { expectMenu, menuButton, MENU_WIDTH } from './fixtures/owner-menu';
 import { posMenuButton } from './fixtures/pos-menu';
 import { shopToday } from './fixtures/reporting-seed';
 
@@ -273,6 +274,13 @@ test('the notice covers no button and no title, also over a tall window', async 
   await page.getByRole('switch', { name: new RegExp(staff.lead!.displayName) }).click();
   await expect(notice).toContainText('Still saving', AFTER_THE_LIMIT);
   await expectNothingCovered(page);
+
+  for (const state of ['closed', 'open'] as const) {
+    await menuButton(page).click();
+    await expectMenu(page, state);
+    expect((await notice.boundingBox())!.x, `the menu is ${state}`).toBe(MENU_WIDTH[state] + 8);
+    await expectNothingCovered(page);
+  }
 
   await page.goto('/staff');
   await page.getByRole('button', { name: `More actions for ${staff.lead!.displayName}` }).click();

@@ -23,6 +23,11 @@
   line-height: 1.35;
 }
 
+.has-closed-menu .connection-banner {
+  left: 96px;
+  max-width: calc(100vw - 96px - var(--space-2));
+}
+
 /* The menu is at the bottom here. */
 @media (max-width: 760px) {
   .connection-banner {
