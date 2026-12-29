@@ -231,6 +231,7 @@ export function OrderHistoryPage() {
             <DataTable<OrderHistoryListItem, OrderHistoryListSort>
               label="Order history across business days"
               className="order-history-table"
+              stacked
               minWidth="1080px"
               rows={orders.items}
               rowKey={(order) => order.id}
@@ -286,6 +287,13 @@ export function OrderHistoryPage() {
                     </Link>
                   ),
                 },
+                // Before the long names, so a narrow card shows it without a swipe.
+                {
+                  key: 'status',
+                  heading: 'Status',
+                  sortable: true,
+                  cell: (order) => <OrderStatusBadge status={order.status} />,
+                },
                 {
                   key: 'customer',
                   heading: 'Customer',
@@ -297,12 +305,6 @@ export function OrderHistoryPage() {
                   key: 'service',
                   heading: 'Service',
                   cell: (order) => formatServiceType(order.serviceType),
-                },
-                {
-                  key: 'status',
-                  heading: 'Status',
-                  sortable: true,
-                  cell: (order) => <OrderStatusBadge status={order.status} />,
                 },
                 {
                   key: 'payment',
