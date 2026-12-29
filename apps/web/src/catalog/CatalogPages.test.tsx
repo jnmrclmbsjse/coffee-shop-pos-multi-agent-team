@@ -372,7 +372,8 @@ describe('catalog management pages', () => {
       act(() => answer(response(500, {})));
       await waitFor(() => expect(name.closest('[inert]')).toBeNull());
       expect(name).toHaveValue(`${product.name}s`);
-      expect(screen.getByRole('alert')).toHaveFocus();
+      // The message takes the focus in an effect, after the fields unlock.
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus());
       expect(screen.getByRole('alert')).toHaveTextContent(
         'We could not confirm that the product was saved. It may already be saved. When the connection is back, reload the page and check the Products list before you save it again.',
       );
