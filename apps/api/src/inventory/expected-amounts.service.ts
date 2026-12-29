@@ -41,11 +41,14 @@ export async function firstShown(
   >,
   day: Pick<OpenTradingDay, 'id' | 'locationId' | 'businessDate'>,
   { phase, cutOffAt }: { phase: StockCountPhase; cutOffAt: Date },
-): Promise<Map<string, { total: number; shownAt: Date }>> {
+): Promise<
+  Map<string, { total: number; expectedQuantity: number; shownAt: Date }>
+> {
   const select = {
     inventoryItemId: true,
     quantity: true,
     storageQuarters: true,
+    expectedQuantity: true,
     shownAt: true,
   } as const;
   const reopening =
@@ -62,9 +65,9 @@ export async function firstShown(
         select,
       });
   return new Map(
-    shown.map(({ inventoryItemId, shownAt, ...answers }) => [
+    shown.map(({ inventoryItemId, expectedQuantity, shownAt, ...answers }) => [
       inventoryItemId,
-      { total: countedPieces(answers), shownAt },
+      { total: countedPieces(answers), expectedQuantity, shownAt },
     ]),
   );
 }

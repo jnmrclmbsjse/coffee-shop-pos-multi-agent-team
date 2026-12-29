@@ -1118,6 +1118,8 @@ export interface StockGapRow {
   firstQty: number | null;
   // Null when the first value is the total of a corrected count.
   firstSeenAt: string | null;
+  // Set when the number that staff saw first was another one than `expectedQty`.
+  firstExpectedQty?: number | null;
   // Set when a sale or a delivery of the day was corrected after the count.
   laterExpectedQty: number | null;
   // Set when only this explains `laterExpectedQty`.

@@ -85,6 +85,8 @@ count says nothing. So the number has to come after the count.
 - The saved count line copies that first total (`first_total_quantity`). The
   owner sees it, with its time, when it is different from the saved count. Staff
   can change a count at any time: a second look is often right.
+- **Amended 2026-12-29.** The owner's table also gives the first expected number
+  when the saved one is different: "Expected was 379 when staff first saw it."
 
 ### The count screen does not move
 
@@ -189,6 +191,10 @@ count says nothing. So the number has to come after the count.
 - The first value does not say who typed it, because the shop shares one login
   on the counter device. It also does not show intent: a typing mistake looks the same.
 - The number can still be worked out from the sales and the last count.
+- It does not prevent an entry that makes a gap go away before the count is saved.
+  Staff can type 378, see that 379 are expected, enter 1 as wastage and save without
+  a gap. That is right when a cup was really thrown away. The alert says nothing
+  about it. The owner's table does: it keeps the first expected number.
 - Staff see the figures of the closing count that they saved themselves, until the
   day is closed. A person who remembers them knows nearly the next opening number.
 

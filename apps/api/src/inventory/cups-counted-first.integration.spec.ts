@@ -1176,6 +1176,30 @@ describeWithDatabase('Cups are counted first, against Postgres', () => {
       });
     });
 
+    it('gives the expected number that staff saw first when it moved before saving', async () => {
+      const day = await dayWith129Expected();
+      await expect(show('close', 28, 100)).resolves.toBe(129);
+      await moveAt(at(0, '20:00'), 1, undefined, MovementType.WASTAGE);
+      await countAt(at(0, '21:00'), 'close', cups(28, 100));
+      expect(await gapRow(day)).toMatchObject({
+        countedQty: 128,
+        expectedQty: 128,
+        gapQty: 0,
+        firstExpectedQty: 129,
+      });
+    });
+
+    it('gives no first expected number when it is the saved one', async () => {
+      const day = await dayWith129Expected();
+      await show('close', 28, 100);
+      await countAt(at(0, '21:00'), 'close', cups(28, 100));
+      expect(await gapRow(day)).toMatchObject({
+        expectedQty: 129,
+        gapQty: -1,
+        firstExpectedQty: null,
+      });
+    });
+
     it('shows an opening number that was seen without an opening count', async () => {
       const first = await startDay(0);
       await countAt(at(0, '20:00'), 'close', cups(54, 100));

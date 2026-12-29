@@ -126,6 +126,20 @@ describe('StockGapsPanel', () => {
     expect(screen.getByText('1 item had no gap.')).toBeInTheDocument();
   });
 
+  it('keeps a gap in sight that staff saw and that was gone when they saved', async () => {
+    const noGap = { countedQty: 378, expectedQty: 378, gapQty: 0 };
+    await show(
+      report([
+        row('Cup', { ...noGap, firstExpectedQty: 379 }),
+        row('Lid', { ...noGap, firstExpectedQty: null }),
+      ]),
+    );
+    expect(rowOf('Cup')).toHaveTextContent(
+      'Expected was 379 when staff first saw it.',
+    );
+    expect(screen.getByText('1 item had no gap.')).toBeInTheDocument();
+  });
+
   it('does not call an ordinary count a new one', async () => {
     await show(report([row('Cup')]));
     expect(screen.queryByText(/Counted again/)).not.toBeInTheDocument();

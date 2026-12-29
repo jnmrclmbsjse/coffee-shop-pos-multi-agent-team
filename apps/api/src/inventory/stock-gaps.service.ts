@@ -357,6 +357,12 @@ export class StockGapsService {
             numberNotLoaded,
             firstQty,
             firstSeenAt: shown?.shownAt.toISOString() ?? null,
+            firstExpectedQty:
+              shown === undefined ||
+              savedExpected === null ||
+              shown.expectedQuantity === savedExpected
+                ? null
+                : shown.expectedQuantity,
             laterExpectedQty: moved.get(row.inventoryItemId)?.nowQty ?? null,
             laterChange: laterChanges.get(row.inventoryItemId) ?? null,
             earlierCountGapQty: earlierGaps.get(row.inventoryItemId) ?? null,

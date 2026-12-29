@@ -28,6 +28,9 @@ const wasChanged = ({ firstQty, countedQty }: StockGapRow) =>
 const hadEarlierGap = ({ earlierCountGapQty }: StockGapRow) =>
   (earlierCountGapQty ?? null) !== null;
 
+const sawAnotherNumber = ({ firstExpectedQty }: StockGapRow) =>
+  (firstExpectedQty ?? null) !== null;
+
 const LATER_CHANGE_WORDS: Record<LaterStockChange, string> = {
   SALE_ENTERED: 'With a sale that was entered later',
   SALE_VOIDED: 'With a sale that was voided later',
@@ -40,6 +43,7 @@ const needsALook = (row: StockGapRow) =>
   (row.gapQty !== null && row.gapQty !== 0) ||
   row.laterExpectedQty !== null ||
   hadEarlierGap(row) ||
+  sawAnotherNumber(row) ||
   wasChanged(row);
 
 /** What the owner should see first comes first. */
@@ -48,7 +52,8 @@ function rank(row: StockGapRow): number {
   if (
     wasChanged(row) ||
     row.laterExpectedQty !== null ||
-    hadEarlierGap(row)
+    hadEarlierGap(row) ||
+    sawAnotherNumber(row)
   ) {
     return 1;
   }
@@ -247,6 +252,12 @@ function GapRow({ row }: { row: StockGapRow }) {
         {itemName(row)}
         {wasChanged(row) && (
           <span className="stock-gaps-note">{firstCountWords(row)}</span>
+        )}
+        {row.firstExpectedQty != null && (
+          <span className="stock-gaps-note">
+            Expected was {countWords(row.firstExpectedQty)} when staff first saw
+            it.
+          </span>
         )}
         {row.laterExpectedQty !== null && (
           <span className="stock-gaps-note">
