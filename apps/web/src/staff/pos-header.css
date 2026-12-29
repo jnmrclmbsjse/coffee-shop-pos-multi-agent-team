@@ -264,19 +264,26 @@
   }
 }
 
-/* A phone puts the day under the title, and connection errors in rows below. */
+/* A phone puts the day under the title, which can take two lines. The type of
+   the day has no room there: the Menu window says it. Connection errors have
+   rows below. */
 @media (max-width: 760px) {
   .staff-workspace-header {
     height: auto;
   }
 
   .staff-workspace-header-inner {
-    height: 63px;
+    height: auto;
+    min-height: 63px;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto;
     align-content: center;
     gap: 0 var(--space-2);
-    padding: 0 var(--space-4);
+    padding: var(--space-1) var(--space-4);
+  }
+
+  .staff-inventory-shell .staff-inventory-page-heading {
+    align-items: flex-start;
   }
 
   .staff-workspace-brand {
@@ -295,7 +302,10 @@
   }
 
   .staff-workspace-title h1 {
+    overflow: visible;
     font-size: 16px;
+    line-height: 1.15;
+    white-space: normal;
   }
 
   .cashier-shell-control {
@@ -305,7 +315,7 @@
 
   .staff-workspace-header .cashier-indicator {
     min-width: 0;
-    padding: 0 var(--space-3);
+    padding: 0 var(--space-2);
   }
 
   .staff-workspace-header .cashier-indicator > span {
@@ -317,8 +327,9 @@
     white-space: normal;
   }
 
-  /* Still read out, but the name needs the room. */
-  .cashier-label {
+  /* Still read out, but the name and the title need the room. */
+  .cashier-label,
+  .staff-workspace-day-context:not(.is-unavailable) span {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -326,21 +337,33 @@
     clip-path: inset(50%);
   }
 
-  .pos-menu-button {
+  .staff-workspace-header .pos-menu-button {
     grid-column: 4;
+    padding: 0 var(--space-3);
   }
 
   .staff-workspace-day-context {
+    position: static;
     grid-column: 2;
     grid-row: 2;
     align-self: start;
     text-align: left;
   }
 
-  .staff-workspace-day-context > div {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  /* The date stays. The line hangs below the header, over the empty top of the
+     page, so nothing moves. */
+  .staff-workspace-day-context.is-connection > div {
+    visibility: visible;
+  }
+
+  .staff-workspace-day-context p {
+    top: 100%;
+    left: 0;
+    width: auto;
+    padding: 0 var(--space-4);
+    background: var(--danger-surface);
+    line-height: 20px;
+    transform: none;
   }
 
   .staff-workspace-day-context strong,
@@ -393,7 +416,6 @@
 
   .staff-workspace-day-context.is-unavailable > div {
     flex: 1;
-    white-space: normal;
   }
 
   .pos-menu {
