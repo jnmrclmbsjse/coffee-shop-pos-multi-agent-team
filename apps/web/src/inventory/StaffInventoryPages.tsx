@@ -541,6 +541,7 @@ function FillBanner({
   status,
   disabled,
   onFill,
+  advice,
   children,
 }: {
   title: string;
@@ -548,6 +549,8 @@ function FillBanner({
   status: string;
   disabled: boolean;
   onFill: () => void;
+  /** Stays under the result too. */
+  advice?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -558,10 +561,16 @@ function FillBanner({
           {/* The result takes the place of the rules, which keep their room, so
               that the list below does not move. */}
           <div className={status ? 'staff-fill-source-done' : undefined}>
-            <p className="staff-fill-status" role="status" aria-live="polite">
-              {status}
-            </p>
-            <div className="staff-fill-source-rules">{children}</div>
+            <div>
+              <p className="staff-fill-status" role="status" aria-live="polite">
+                {status}
+              </p>
+              {status && advice}
+            </div>
+            <div className="staff-fill-source-rules">
+              {children}
+              {advice}
+            </div>
           </div>
         </div>
         <button
@@ -1561,6 +1570,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     hasLevelItems || sheet.items.some(({ openOneMeasured }) => openOneMeasured);
 
   const goesOnToStorage = step === 'counter' && missing.storage.length > 0;
+  const noteHintId = `${phase}-note-hint`;
   const submitHintId = `${phase}-submit-hint`;
   const submitHints = [
     !submittedBy && 'Choose Submitted by to enable submission.',
@@ -1908,6 +1918,9 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   : `Submit ${phase === 'open' ? 'opening' : 'closing'} count`}
               </Button>
             </CountStepBar>
+            <p className="sr-only" id={noteHintId}>
+              Count the item first.
+            </p>
             <div className="staff-count-list-head">
               <div>
                 <CountListTop
@@ -1944,6 +1957,13 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   status={storageFillStatus}
                   disabled={isSubmitting}
                   onFill={fillStorageFromLastCount}
+                  advice={
+                    <span>
+                      Filled numbers are from{' '}
+                      {formatDayAndMonth(lastClosingCount!.businessDate)} or later.
+                      Change one if stock came in or went out since.
+                    </span>
+                  }
                 >
                   <FillRules countedByStaff={countedByStaff}>
                     {storageToCount.length > 0 && (
@@ -1955,11 +1975,6 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                       <span>Items with a saved storage count keep it.</span>
                     )}
                   </FillRules>
-                  <span>
-                    Filled numbers are from{' '}
-                    {formatDayAndMonth(lastClosingCount!.businessDate)} or later.
-                    Change one if stock came in or went out since.
-                  </span>
                 </FillBanner>
               ) : (
                 <p className="staff-inventory-message staff-fill-no-source">
@@ -2169,6 +2184,9 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                               aria-label={`Add a note for ${itemSelectLabel(item)}`}
                               // As the note itself: see below.
                               disabled={isSubmitting || !values[item.id]}
+                              aria-describedby={
+                                values[item.id] ? undefined : noteHintId
+                              }
                               onClick={() => {
                                 flushSync(() =>
                                   setOpenNotes((current) => [...current, item.id]),

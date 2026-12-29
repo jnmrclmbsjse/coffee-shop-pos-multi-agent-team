@@ -168,6 +168,16 @@ describe.each(['open', 'close'] as const)('Levels on the count sheet: %s', (phas
     expect(radio('Empty')).toHaveFocus();
   });
 
+  it('says why a note cannot be added yet', async () => {
+    await show([straws]);
+    const note = screen.getByRole('button', { name: 'Add a note for Straws' });
+    expect(note).toBeDisabled();
+    expect(note).toHaveAccessibleDescription('Count the item first.');
+    await user.type(screen.getByLabelText(/^Quantity for Straws/), '5');
+    expect(note).toBeEnabled();
+    expect(note).not.toHaveAccessibleDescription();
+  });
+
   it('has one strong button at a time', async () => {
     await show([straws]);
     const submit = screen.getByRole('button', { name: /^Submit/ });

@@ -340,8 +340,10 @@ describe('filling the storage of the opening count', () => {
     expect(beansBox()).toHaveValue(2.75);
     expect(milkBox()).toHaveValue(null);
     expect(strawsBox()).toHaveValue(null);
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Filled 2 items from their last count.',
+    const result = screen.getByRole('status');
+    expect(result).toHaveTextContent('Filled 2 items from their last count.');
+    expect(result.nextElementSibling).toHaveTextContent(
+      /Change one if stock came in or went out since\.$/,
     );
     expect(
       screen.getByText(

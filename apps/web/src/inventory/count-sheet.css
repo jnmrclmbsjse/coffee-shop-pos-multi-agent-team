@@ -241,6 +241,15 @@
 }
 
 /* So that the date of the last count stays on the line of its words. */
+.staff-count-row:has(.staff-count-use) {
+  --count-name: 196px;
+}
+
+.staff-count-row:has(.staff-count-quarter) {
+  --count-name: 128px;
+  column-gap: var(--space-2);
+}
+
 .staff-count-amount:has(.staff-count-quarter) .staff-inventory-field {
   width: 76px;
 }
@@ -263,6 +272,7 @@
 }
 
 .staff-count-amount .ui-button {
+  min-width: var(--touch-min);
   flex: none;
   padding: 0 var(--space-2);
 }
@@ -588,7 +598,7 @@
 
   /* The words beside the steps, then Next and Save over the whole width. */
   .staff-count-steps p {
-    flex: 1 1 80px;
+    flex: 1 1 56px;
   }
 
   .staff-count-start {
@@ -606,7 +616,7 @@
   }
 
   .staff-count-steps > .ui-button[type='submit'] {
-    flex: 1;
+    flex: 1 1 200px;
   }
 
   .staff-count-row {
@@ -618,6 +628,28 @@
   .staff-count-actions,
   .staff-readonly-count {
     grid-column: 1 / -1;
+  }
+
+  /* Three lines are kept, so that a filled row is as high as an empty one. */
+  .staff-count-amount:has(.staff-count-use) .staff-count-words {
+    min-height: calc(3 * 1.2em);
+    display: grid;
+    align-content: center;
+  }
+
+  /* Next to the two quarter buttons there is no room for words. */
+  .staff-count-amount:has(.staff-count-quarter) {
+    flex-wrap: wrap;
+  }
+
+  .staff-count-amount:has(.staff-count-quarter) .staff-count-words {
+    min-height: 0;
+    order: 1;
+    flex: 1 0 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+    margin-left: 0;
   }
 
   .staff-count-amount:not(:has(.ui-button)) .staff-count-words {
