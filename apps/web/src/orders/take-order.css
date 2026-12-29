@@ -752,8 +752,12 @@
 /* A phone keeps the stacked layout: products, then the order. The rows at the
    bottom of the screen lie on one another, with the messages on top. */
 @media (max-width: 760px) {
-  .take-order-page {
+  :root {
     --order-row: calc(77px + env(safe-area-inset-bottom));
+  }
+
+  .take-order-page {
+    --due-row: 0px;
 
     height: auto;
     min-height: 0;
@@ -793,10 +797,22 @@
     --edit-bar: 96px;
   }
 
+  /* The order is in view: a short message leaves the amount due readable. */
+  .take-order-page:not(:has(.order-bar, .take-order-messages .take-order-error)) {
+    --due-row: 40px;
+  }
+
+  /* A box that stays needs room instead, so the order can be scrolled clear. */
+  .take-order-page:has(.take-order-messages .take-order-error) .current-order-totals {
+    margin-bottom: calc(var(--messages-height) + var(--space-5));
+  }
+
   /* Above the order bar or the Charge row. */
   .take-order-messages {
     position: fixed;
-    bottom: calc(var(--order-row) + var(--edit-bar) + var(--space-3));
+    bottom: calc(
+      var(--order-row) + var(--edit-bar) + var(--due-row) + var(--space-3)
+    );
     z-index: 6;
   }
 
@@ -859,9 +875,13 @@
     font-size: 16px;
   }
 
+  .order-bar .ui-button.is-whole-row {
+    flex: 1;
+  }
+
   /* So that the bar does not cover what the keyboard reaches. */
   :root:has(.order-bar) {
-    scroll-padding-bottom: 96px;
+    scroll-padding-bottom: calc(var(--order-row) + var(--space-5));
   }
 
   .back-to-products {

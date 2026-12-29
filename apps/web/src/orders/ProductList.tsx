@@ -90,6 +90,7 @@ export function ProductList({
   onToggleAvailability,
   notices,
   messages,
+  onMessagesHeight,
 }: {
   sectionRef: RefObject<HTMLElement | null>;
   categories: CatalogCategorySummary[];
@@ -101,23 +102,23 @@ export function ProductList({
   notices: ReactNode;
   /** Sits over the bottom of the list, clear of the header and Charge. */
   messages: ReactNode;
+  /** Must not change between renders. */
+  onMessagesHeight: (height: number) => void;
 }) {
   const isPhone = useMediaQuery(PHONE);
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
-  const [messagesHeight, setMessagesHeight] = useState(0);
   const [search, setSearch] = useState('');
   const [chosenCategoryId, setChosenCategoryId] = useState<string | null>(null);
   const [editingSoldOut, setEditingSoldOut] = useState(false);
 
-  // The list ends with as much room, so the last product can clear them.
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) =>
-      setMessagesHeight(entry!.contentRect.height),
+      onMessagesHeight(entry!.contentRect.height),
     );
     observer.observe(messagesRef.current!);
     return () => observer.disconnect();
-  }, []);
+  }, [onMessagesHeight]);
 
   const activeCategoryId = chosenCategoryId ?? categories[0]?.id;
   const normalizedSearch = search.trim().toLocaleLowerCase('en-US');
@@ -187,7 +188,8 @@ export function ProductList({
               kind="primary"
               onClick={() => {
                 setEditingSoldOut(false);
-                editButtonRef.current?.focus();
+                // On a phone the button is at the top of the page.
+                editButtonRef.current?.focus({ preventScroll: true });
               }}
             >
               Done
@@ -198,10 +200,7 @@ export function ProductList({
 
       <div className="take-order-notices">{notices}</div>
 
-      <div
-        className="take-order-product-scroll"
-        style={{ '--messages-height': `${messagesHeight}px` } as CSSProperties}
-      >
+      <div className="take-order-product-scroll">
         {categories.map((category) => {
           const categoryProducts = visibleProducts.filter(
             (product) => product.categoryId === category.id,
