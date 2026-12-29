@@ -65,4 +65,8 @@ another screen lost it.
   correction. Before releasing an older version, check for corrected entries on
   the open day.
 - An unfinished count stays on its device. Another iPad does not show it.
+- Release while the shop is closed. The website is uploaded before the API, and an
+  older API refuses `seenStockCountId`. Until both are updated, no opening or closing
+  count can be saved: the page keeps it and says that the system is being updated. So
+  if the API goes back to an older version, the website must go back too.
 - An entry of a closed day still cannot be corrected, as for cash (ADR 0015 §4).
