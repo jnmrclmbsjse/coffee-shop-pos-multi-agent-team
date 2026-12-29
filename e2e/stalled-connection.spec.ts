@@ -4,6 +4,8 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import {
   openBusinessDayDirect,
   resetBusinessDayWorld,
+  seedDrinkVariant,
+  seedPackagingItems,
   seedStaffMembers,
   type SeededStaff,
 } from './fixtures/business-day';
@@ -29,6 +31,13 @@ let staff: Record<string, SeededStaff>;
 test.describe.configure({ mode: 'serial', timeout: 90_000 });
 
 test.beforeAll(() => {
+  // The order page needs something to sell, also on a new database.
+  const tag = `STALLED-${Date.now()}`;
+  const { cup, lid } = seedPackagingItems(tag, {
+    cup: { name: `QA Cup ${tag}`, unit: 'pcs' },
+    lid: { name: `QA Lid ${tag}`, unit: 'pcs' },
+  });
+  seedDrinkVariant(tag, cup!.id, lid!.id);
   staff = seedStaffMembers({
     lead: { displayName: `QA Stalled Lead ${Date.now()}`, isActive: true },
   });
