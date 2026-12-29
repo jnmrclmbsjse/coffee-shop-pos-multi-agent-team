@@ -2367,8 +2367,7 @@ textarea {
   margin: 0;
 }
 
-.staff-inventory-field > label,
-.staff-movement-type > legend {
+.staff-inventory-field > label {
   color: var(--ink-soft);
   font-size: 14px;
   font-weight: 700;
@@ -2567,8 +2566,7 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
-.staff-level-fieldset,
-.staff-movement-type {
+.staff-level-fieldset {
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -2931,68 +2929,14 @@ textarea {
   font-weight: 700;
 }
 
-.staff-movement-form {
-  display: grid;
-  grid-template-columns:
-    minmax(220px, 1.35fr) minmax(200px, 1fr) minmax(120px, 0.55fr);
-  gap: var(--space-4);
-}
-
-.staff-movement-form > .staff-inventory-field:last-child {
-  grid-column: span 2;
-}
-
-.staff-movement-type {
-  display: grid;
-  align-content: start;
-  gap: var(--space-2);
-}
-
-.staff-type-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-1);
-}
-
-.staff-movement-table-section {
-  margin-top: var(--space-8);
-}
-
-.staff-movement-table-section h2 {
-  margin: 0 0 var(--space-3);
-  font-size: 22px;
-  letter-spacing: -0.01em;
-}
-
 .staff-inventory-screen:focus {
   outline: none;
 }
 
-.staff-movement-table-section .staff-inventory-message,
 .staff-inventory-message:has(+ .staff-inventory-blocking) {
   margin-bottom: var(--space-4);
 }
 
-.staff-movement-corrected > td {
-  color: var(--ink-soft);
-}
-
-.staff-movement-corrected strong,
-.staff-movement-corrected .staff-number-cell {
-  font-weight: 400;
-}
-
-.staff-movement-corrected .staff-number-cell {
-  text-decoration: line-through;
-}
-
-.staff-movement-corrected .ui-badge {
-  display: block;
-  width: fit-content;
-  margin-top: var(--space-1);
-}
-
-.staff-movement-correction,
 .staff-count-draft {
   display: grid;
   justify-items: start;
@@ -3013,68 +2957,6 @@ textarea {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-}
-
-.staff-inventory-table-wrap {
-  max-width: 100%;
-  overflow-x: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-
-.staff-inventory-table-wrap table {
-  width: 100%;
-  min-width: 720px;
-  border-collapse: separate;
-  border-spacing: 0;
-  font-size: 14px;
-}
-
-.staff-inventory-table-wrap caption {
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border);
-  color: var(--ink-soft);
-  font-weight: 650;
-  text-align: left;
-}
-
-.staff-inventory-table-wrap th,
-.staff-inventory-table-wrap td {
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  vertical-align: middle;
-}
-
-.staff-inventory-table-wrap th {
-  position: sticky;
-  top: 0;
-  background: var(--surface-subtle);
-  color: var(--ink-soft);
-  font-size: 12px;
-  font-weight: 750;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.staff-inventory-table-wrap tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.staff-inventory-table-wrap td > small {
-  display: block;
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.staff-number-cell {
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
 }
 
 .staff-counted-level {
@@ -3125,30 +3007,12 @@ textarea {
   color: var(--restock-enough);
 }
 
-.staff-table-scroll-hint {
-  display: none;
-  margin: var(--space-2) 0 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-
 .staff-inventory-message p {
   margin: 0;
 }
 
 .staff-inventory-message p + p {
   margin-top: var(--space-1);
-}
-
-@media (max-width: 1000px) {
-
-  .staff-movement-form {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .staff-movement-form > .staff-inventory-field:last-child {
-    grid-column: auto;
-  }
 }
 
 @media (max-width: 767px) {
@@ -3168,8 +3032,7 @@ textarea {
   }
 
   .staff-count-selectors,
-  .staff-count-row,
-  .staff-movement-form {
+  .staff-count-row {
     grid-template-columns: 1fr;
   }
 
@@ -3180,14 +3043,6 @@ textarea {
 
   .staff-count-row .staff-inventory-field {
     width: 100%;
-  }
-
-  .staff-table-scroll-hint {
-    display: block;
-  }
-
-  .staff-inventory-table-wrap {
-    border-radius: var(--radius-sm);
   }
 }
 

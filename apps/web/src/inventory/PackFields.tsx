@@ -42,7 +42,7 @@ export function Choice<Value extends string>({
               disabled={disabled}
               onChange={() => onChange(key)}
             />
-            {label}
+            <span data-label={label}>{label}</span>
           </label>
         ))}
       </div>

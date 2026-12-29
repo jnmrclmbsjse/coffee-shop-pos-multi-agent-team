@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseItem } from '../test/choose-item';
 import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -165,6 +166,7 @@ async function openPage(address = '/deliveries') {
 
 const form = () =>
   within(screen.getByRole('button', { name: /^Save (delivery|wastage)$/ }).closest('form')!);
+const itemField = () => form().getByRole('combobox', { name: 'Item' });
 const todayList = () => within(screen.getByRole('list', { name: 'Entries of the open day' }));
 
 async function fillPacks(
@@ -172,7 +174,7 @@ async function fillPacks(
   packs = '4',
   size = '50',
 ) {
-  await user.selectOptions(form().getByLabelText(/^Item/), cupId);
+  await chooseItem(user, itemField(), 'PET cup');
   await user.type(form().getByLabelText(/^How many packs/), packs);
   await user.type(form().getByLabelText(/^In one pack/), size);
 }
@@ -202,7 +204,7 @@ describe('Deliveries and wastage', () => {
       expect(todayList().getByText('Added 200 pieces')).toBeInTheDocument();
       expect(todayList().getByText(/Recorded by Bruno/)).toBeInTheDocument();
       expect(form().getByText('Delivery saved')).toBeInTheDocument();
-      expect(form().getByLabelText(/^Item/)).toHaveValue('');
+      expect(itemField()).toHaveValue('');
     });
 
     it('scrolls to the answer, which can be under the fields', async () => {
@@ -227,7 +229,7 @@ describe('Deliveries and wastage', () => {
 
     it('names the unit of the item for one pack', async () => {
       const user = await openPage();
-      await user.selectOptions(form().getByLabelText(/^Item/), milkId);
+      await chooseItem(user, itemField(), 'Milk');
 
       expect(form().getByLabelText(/^In one pack \(cartons\)/)).toBeInTheDocument();
     });
@@ -247,7 +249,7 @@ describe('Deliveries and wastage', () => {
       const user = await openPage();
       await user.click(form().getByRole('radio', { name: 'Total amount' }));
       await user.click(form().getByRole('radio', { name: 'Wastage' }));
-      await user.selectOptions(form().getByLabelText(/^Item/), milkId);
+      await chooseItem(user, itemField(), 'Milk');
       await user.type(form().getByLabelText(/^Amount \(cartons\)/), '3');
       await user.click(form().getByRole('button', { name: 'Save wastage' }));
 
@@ -273,9 +275,11 @@ describe('Deliveries and wastage', () => {
     });
 
     it('offers only items in use', async () => {
-      await openPage();
+      const user = await openPage();
+      await user.click(itemField());
 
-      expect(form().queryByRole('option', { name: 'Old syrup' })).toBeNull();
+      expect(form().getByRole('option', { name: /^PET cup/ })).toBeInTheDocument();
+      expect(form().queryByRole('option', { name: /^Old syrup/ })).toBeNull();
     });
 
     it('keeps everything after a lost reply, and sends the same save again', async () => {
@@ -449,7 +453,7 @@ describe('Deliveries and wastage', () => {
           await save(user);
           shop.date = '2026-12-28';
           await user.click(await screen.findByRole('button', { name: 'Do not save' }));
-          await user.selectOptions(form().getByLabelText(/^Item/), '');
+          await user.click(form().getByRole('button', { name: 'Clear item' }));
           await user.clear(form().getByLabelText(/^How many packs/));
           await user.clear(form().getByLabelText(/^In one pack/));
         }],
@@ -807,7 +811,7 @@ describe('Deliveries and wastage', () => {
     it('sends the filters, keeps them in the address, and finds them again after Back', async () => {
       const user = await openPage('/deliveries?page=3');
       const filters = within(screen.getByRole('region', { name: 'History' }));
-      await user.selectOptions(filters.getByLabelText('Item'), milkId);
+      await chooseItem(user, filters.getByRole('combobox', { name: 'Item' }), 'Milk');
       await user.selectOptions(filters.getByLabelText('Type'), 'DELIVERY');
 
       const address = `?item=${milkId}&type=DELIVERY`;
@@ -822,7 +826,12 @@ describe('Deliveries and wastage', () => {
 
       await user.click(screen.getByRole('link', { name: 'Elsewhere' }));
       await user.click(screen.getByRole('button', { name: 'Browser back' }));
-      expect(await screen.findByLabelText('Item')).toHaveValue(milkId);
+      expect(
+        within(await screen.findByRole('region', { name: 'History' })).getByRole(
+          'combobox',
+          { name: 'Item' },
+        ),
+      ).toHaveValue('Milk');
       expect(shop.historyQueries.at(-1)).toBe(
         `?inventoryItemId=${milkId}&type=DELIVERY`,
       );
@@ -837,14 +846,16 @@ describe('Deliveries and wastage', () => {
         fireEvent.change(filters.getByLabelText(label), { target: { value } });
 
       choose('To', '2026-12-27');
-      choose('Item', milkId);
+      const item = filters.getByRole('combobox', { name: 'Item' });
+      fireEvent.change(item, { target: { value: 'milk' } });
+      fireEvent.click(filters.getByRole('option', { name: /^Milk/ }));
       showNext();
       choose('Type', MovementType.DELIVERY);
       expect(waiting().at(-1)).toBe(`?to=2026-12-27&item=${milkId}&type=DELIVERY`);
 
       showNext();
       showNext();
-      expect(filters.getByLabelText('Item')).toHaveValue(milkId);
+      expect(item).toHaveValue('Milk');
       expect(filters.getByLabelText('Type')).toHaveValue(MovementType.DELIVERY);
       await waitFor(() =>
         expect(shop.historyQueries.at(-1)).toContain(`inventoryItemId=${milkId}`),
@@ -923,11 +934,20 @@ describe('Deliveries and wastage', () => {
     });
 
     it('can filter by an item that is not in use any more', async () => {
-      await openPage();
+      const user = await openPage();
+      await chooseItem(
+        user,
+        within(screen.getByRole('region', { name: 'History' })).getByRole(
+          'combobox',
+          { name: 'Item' },
+        ),
+        'syrup',
+        'Old syrup (not in use)',
+      );
 
-      expect(
-        screen.getByRole('option', { name: 'Old syrup (not in use)' }),
-      ).toBeInTheDocument();
+      await waitFor(() =>
+        expect(shop.historyQueries.at(-1)).toBe(`?inventoryItemId=${syrupId}`),
+      );
     });
 
     it('offers Fix for an entry of a day that is open again', async () => {

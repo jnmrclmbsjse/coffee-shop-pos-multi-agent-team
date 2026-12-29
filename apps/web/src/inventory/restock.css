@@ -1,8 +1,9 @@
-/* Restock, for staff. Lists and not a table, so a phone needs no sideways
-   scroll. */
+/* Restock for staff, and the Buy list of the owner. Lists and not a table, so
+   a phone needs no sideways scroll. The parts follow the room of the page and
+   not the screen, because the owner has a menu beside it. */
 
 .restock-page {
-  max-width: 960px;
+  container-type: inline-size;
 }
 
 .restock-source {
@@ -11,8 +12,9 @@
   font-size: 14px;
 }
 
+/* On a wide page both lists are at the top, and one link alone says nothing. */
 .restock-links {
-  display: flex;
+  display: none;
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: var(--space-3);
@@ -33,8 +35,27 @@
   text-decoration: none;
 }
 
+.restock-parts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0 var(--space-5);
+}
+
+.restock-parts > :is(.is-empty, .is-wide) {
+  grid-column: 1 / -1;
+}
+
 .restock-section {
+  min-width: 0;
   margin-top: var(--space-5);
+}
+
+.restock-section.is-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
 }
 
 .restock-section > h2 {
@@ -59,16 +80,16 @@
   font-size: 14px;
 }
 
-.restock-empty,
 .restock-list {
   margin: 0;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
 }
 
 .restock-empty {
-  padding: var(--space-3) var(--space-4);
+  margin: 0;
   color: var(--ink-soft);
 }
 
@@ -87,8 +108,36 @@
   padding: var(--space-2) var(--space-4);
 }
 
-.restock-list > li + li {
-  border-top: 1px solid var(--border);
+/* A border would be double at the end of a column. */
+.restock-list > li {
+  break-inside: avoid;
+  box-shadow: 0 1px 0 var(--border);
+}
+
+.restock-list > li:last-child {
+  box-shadow: none;
+}
+
+/* The first items run down the left column. */
+:is(.restock-section.is-wide, .restock-enough) .restock-list:has(> li + li) {
+  columns: 2;
+  column-gap: 0;
+  column-rule: 1px solid var(--border);
+}
+
+/* Side by side. The last one of an odd number has the whole row. */
+.restock-other.is-wide .restock-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.restock-other.is-wide .restock-list > li:nth-child(odd) {
+  border-right: 1px solid var(--border);
+}
+
+.restock-other.is-wide .restock-list > li:nth-child(odd):last-child {
+  grid-column: 1 / -1;
+  border-right: 0;
 }
 
 .restock-item-head {
@@ -110,7 +159,7 @@
 }
 
 .restock-item-head > .restock-item-task {
-  margin-left: auto;
+  width: 100%;
   font-size: 15px;
   font-weight: 650;
 }
@@ -197,12 +246,29 @@
   cursor: pointer;
 }
 
-@media (max-width: 760px) {
-  .restock-item-head > .restock-item-task {
-    width: 100%;
-    margin-left: 0;
+@container (max-width: 760px) {
+  .restock-parts {
+    grid-template-columns: minmax(0, 1fr);
   }
 
+  :is(.restock-section.is-wide, .restock-enough) .restock-list:has(> li + li) {
+    columns: 1;
+  }
+
+  .restock-other.is-wide .restock-list {
+    display: block;
+  }
+
+  .restock-other.is-wide .restock-list > li:nth-child(odd) {
+    border-right: 0;
+  }
+
+  .restock-links {
+    display: flex;
+  }
+}
+
+@media (max-width: 760px) {
   .restock-reason > span {
     display: block;
   }
