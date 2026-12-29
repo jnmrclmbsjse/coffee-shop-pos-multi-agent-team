@@ -318,7 +318,41 @@
   margin-top: calc(var(--ui-label-text) * 1.5 + var(--space-1));
 }
 
+/* On a phone each row is a card, and the amounts end at the same place in
+   every card, so they can be compared down the page. */
+
 @media (max-width: 760px) {
+  /* The arrows, the dates and Clear filters share a row at 360. */
+  .ui-filters > .cutoff-field {
+    flex-basis: 190px;
+  }
+
+  .compensation-table.is-stacked tbody tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: var(--space-2);
+  }
+
+  .compensation-table.is-stacked td[data-label='Staff member'] {
+    grid-column: span 2;
+  }
+
+  .compensation-table.is-stacked td:is([data-label='Work date'], .num),
+  .adjustment-table.is-stacked td:is([data-label='Kind'], .num) {
+    text-align: right;
+  }
+
+  .adjustment-table.is-stacked td[data-label='Staff member'] {
+    order: -2;
+  }
+
+  .adjustment-table.is-stacked td[data-label='Amount'] {
+    order: -1;
+  }
+
+  .adjustment-table.is-stacked td[data-label='Description'] {
+    grid-column: 1 / -1;
+  }
+
   .compensation-fixed-context {
     grid-template-columns: 1fr;
   }

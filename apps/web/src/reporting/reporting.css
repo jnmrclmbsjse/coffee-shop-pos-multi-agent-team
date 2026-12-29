@@ -351,6 +351,27 @@
 }
 
 @media (max-width: 760px) {
+  /* In a card the badge goes under the date, clear of the amount. */
+  .is-stacked .expense-date {
+    display: grid;
+    justify-items: start;
+  }
+
+  /* Four columns, with a total of ₱100,000.00, fit at 360. */
+  .product-sales-table :is(th, td):not(:first-child, :last-child) {
+    padding-inline: var(--space-1);
+  }
+
+  .product-sales-table :is(th, td):first-child {
+    padding-right: var(--space-1);
+    padding-left: var(--space-4);
+  }
+
+  .product-sales-table :is(th, td):last-child {
+    padding-right: var(--space-4);
+    padding-left: var(--space-1);
+  }
+
   .sales-bars {
     height: 220px;
     padding-inline: var(--space-4);

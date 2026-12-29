@@ -11,6 +11,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
+import { Field } from './Field';
 import { useMediaQuery } from './useMediaQuery';
 
 export type SortDirection = 'asc' | 'desc';
@@ -34,7 +35,7 @@ export interface Column<Row> {
   /** The cell that names the row. */
   rowHeader?: boolean;
   width?: string;
-  /** Moves into Details while the table is wider than its card. */
+  /** Moves into Details while the table is wider than its card, and in cards. */
   foldable?: boolean;
 }
 
@@ -140,6 +141,64 @@ function SortHeading({
   );
 }
 
+/** Cards have no headings to press, so a phone sorts with two lists. */
+function SortFields<Row, Key extends string>({
+  columns,
+  sort,
+  onSort,
+}: {
+  columns: readonly Column<Row>[];
+  sort: SortState<Key> | undefined;
+  onSort: (sort: SortState<Key>) => void;
+}) {
+  return (
+    <div className="ui-table-sort">
+      <Field label="Sort by">
+        {(control) => (
+          <select
+            {...control}
+            value={sort?.key ?? ''}
+            onChange={(event) => {
+              const next = columns.find(({ key }) => key === event.target.value);
+              if (!next) return;
+              onSort({
+                key: next.key as Key,
+                direction: next.firstDirection ?? 'asc',
+              });
+            }}
+          >
+            {!sort && <option value="">Not sorted</option>}
+            {columns.map((column) => (
+              <option key={column.key} value={column.key}>
+                {column.label ?? column.heading}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label="Direction">
+        {(control) => (
+          <select
+            {...control}
+            value={sort?.direction ?? ''}
+            disabled={!sort}
+            onChange={(event) =>
+              sort &&
+              onSort({
+                key: sort.key,
+                direction: event.target.value as SortDirection,
+              })
+            }
+          >
+            <option value="asc">Ascending</option>
+            <option value="desc">Descending</option>
+          </select>
+        )}
+      </Field>
+    </div>
+  );
+}
+
 /**
  * The one table. The page keeps the rows and the sort; the table shows them,
  * announces the sort, or shows `empty` when there are none.
@@ -193,9 +252,11 @@ export function DataTable<Row, Key extends string = string>({
   const { fit, measure, regionRef } = useFit(
     allColumns.some((column) => column.foldable),
   );
+  const isPhone = useMediaQuery('(max-width: 760px)');
   if (rows.length === 0 && !loading) return <>{empty}</>;
+  const isCards = Boolean(stacked) && isNarrow;
   const folded =
-    fit.foldedAt === null
+    fit.foldedAt === null && !isCards
       ? []
       : allColumns.filter((column) => column.foldable);
   const columns = allColumns.filter((column) => !folded.includes(column));
@@ -214,7 +275,9 @@ export function DataTable<Row, Key extends string = string>({
       {pageDetails?.(row)}
     </>
   ));
-  const isCards = Boolean(stacked) && isNarrow;
+  const sortable = columns.filter((column) => column.sortable);
+  const hasSortFields =
+    isCards && isPhone && onSort !== undefined && sortable.length > 0;
   // Cards are not laid out as a table, and a browser then forgets that it is
   // one. The roles keep it a table for a screen reader.
   const role = (name: string) => (isCards ? name : undefined);
@@ -246,6 +309,9 @@ export function DataTable<Row, Key extends string = string>({
 
   return (
     <div className="ui-table-frame">
+      {hasSortFields && (
+        <SortFields columns={sortable} sort={sort} onSort={onSort} />
+      )}
       {fit.wide && (
         <p className="ui-table-hint">
           {fit.cut
@@ -275,7 +341,8 @@ export function DataTable<Row, Key extends string = string>({
           role={role('table')}
           className={`ui-table${isCards ? ' is-stacked' : ''} ${className}`.trim()}
           style={
-            minWidth && fit.foldedAt === null ? { minWidth } : undefined
+            minWidth && fit.foldedAt === null && !isCards
+              ? { minWidth } : undefined
           }
           aria-label={label}
         >
@@ -308,7 +375,7 @@ export function DataTable<Row, Key extends string = string>({
                         : undefined
                     }
                   >
-                    {column.sortable ? (
+                    {column.sortable && !hasSortFields ? (
                       <SortHeading
                         label={column.heading}
                         direction={direction}

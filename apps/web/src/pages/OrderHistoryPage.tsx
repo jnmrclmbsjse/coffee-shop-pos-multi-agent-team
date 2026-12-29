@@ -244,6 +244,7 @@ export function OrderHistoryPage() {
             <DataTable<OrderHistoryListItemWithVoid, OrderHistoryListSort>
               label="Order history across business days"
               className="order-history-table"
+              stacked
               minWidth="1080px"
               rows={orders.items}
               rowKey={(order) => order.id}

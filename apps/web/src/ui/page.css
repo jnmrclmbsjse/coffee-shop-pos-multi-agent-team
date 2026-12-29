@@ -803,6 +803,55 @@
     width: 100%;
   }
 
+  /* Each row of buttons ends at the right edge. */
+  .ui-page-head > .ui-actions {
+    width: 100%;
+  }
+
+  .ui-page-head > .ui-actions > .ui-button {
+    flex: 1 1 auto;
+  }
+
+  /* Three tabs fit beside each other at 360. */
+  .ui-tabs > * {
+    padding: 0 var(--space-3);
+  }
+
+  /* No gap above it when it has a row of its own. */
+  .ui-filters-actions {
+    min-height: 0;
+    align-self: flex-end;
+  }
+
+  .ui-table-sort {
+    display: grid;
+    grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* Its word starts where the values of the card start. */
+  .ui-table.is-stacked .ui-table-details {
+    margin: calc(var(--space-2) * -1);
+  }
+
+  /* An amount stays on one line. The name of its column may take two. */
+  .ui-table.is-stacked tbody [data-label]::before {
+    white-space: normal;
+  }
+
+  /* The opened details belong to the card above them. */
+  .ui-table.is-stacked tbody tr.ui-table-details-row {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .ui-table.is-stacked tbody tr.ui-table-details-row > td {
+    padding: var(--space-3);
+    border-radius: var(--radius-sm);
+  }
+
   .ui-filters > .ui-field {
     flex: 1 1 140px;
   }

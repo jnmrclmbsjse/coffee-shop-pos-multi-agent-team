@@ -282,6 +282,7 @@ export function AdjustmentsView({
             <DataTable
               label="Compensation adjustments table"
               className="adjustment-table"
+              stacked
               rows={rows}
               rowKey={(adjustment) => adjustment.id}
               loading={loading}
@@ -357,6 +358,7 @@ export function AdjustmentsView({
                 },
                 {
                   key: 'actions',
+                  label: 'Actions',
                   heading: <span className="sr-only">Actions</span>,
                   cell: (adjustment) => (
                     <div className="ui-row-actions">

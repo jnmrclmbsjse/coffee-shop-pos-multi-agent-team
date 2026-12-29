@@ -363,6 +363,7 @@ export function CompensationPage() {
                 <DataTable
                   label="Daily compensation records"
                   className="compensation-table"
+                  stacked
                   minWidth="700px"
                   rows={rows}
                   rowKey={(entry) => entry.id}
@@ -428,6 +429,7 @@ export function CompensationPage() {
                     },
                     {
                       key: 'actions',
+                      label: 'Actions',
                       heading: <span className="sr-only">Actions</span>,
                       cell: (entry) => (
                         <div className="ui-row-actions">
