@@ -191,6 +191,101 @@ describe('inventory management pages', () => {
     ).toHaveLength(2);
   });
 
+  describe('a new item whose par settings have no clear answer', () => {
+    let parAnswer: (dayType: string) => Response;
+    const stored = { ...item, name: 'Test Lid', parLevels: [] };
+    const PLACE = `/inventory/items/${item.id}`;
+    const TITLE = 'Edit Test Lid';
+
+    async function addItem() {
+      fetchMock.mockImplementation(async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (path === '/inventory/categories') return response(200, [category]);
+        if (path.includes('/par-levels/')) return parAnswer(path);
+        if (init?.method === 'POST' || init?.method === 'PATCH') {
+          return response(200, stored);
+        }
+        return response(200, path === PLACE ? stored : []);
+      });
+      const user = userEvent.setup();
+      renderEditor();
+      await screen.findByRole('heading', { name: 'Add stock item' });
+      await user.selectOptions(screen.getByLabelText(/Category/), category.id);
+      await user.type(screen.getByLabelText(/Item name/), 'Test Lid');
+      const normalPar = document.querySelector<HTMLInputElement>('#normal-par');
+      await user.clear(normalPar!);
+      await user.type(normalPar!, '7');
+      const save = () =>
+        user.click(screen.getByRole('button', { name: 'Save stock item' }));
+      await save();
+      return { save, normalPar: () => document.querySelector('#normal-par') };
+    }
+    const itemWrites = () =>
+      fetchMock.mock.calls
+        .filter(([url]) => !String(url).includes('/par-levels/'))
+        .map(([, init]) => init?.method)
+        .filter((method) => method && method !== 'GET');
+
+    it('NewItem_WhenAParSettingFails_IsNotAddedTwice', async () => {
+      parAnswer = () => response(504, {});
+      const { save } = await addItem();
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(
+        'The item is saved. We could not confirm its Normal day and Peak day par settings. Tap Save stock item again: the item will not be added twice.',
+      );
+      expect(screen.queryByText(/reload|marked fields/i)).toBeNull();
+      expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
+
+      parAnswer = () => response(200, {});
+      await save();
+      await screen.findByText('Inventory list');
+      expect(itemWrites()).toEqual(['POST', 'PATCH']);
+    });
+
+    it('NewItem_WhenAParSettingFails_HasItsOwnAddressAndKeepsWhatWasTyped', async () => {
+      parAnswer = (path) => response(path.endsWith('NORMAL') ? 504 : 200, {});
+      const { normalPar } = await addItem();
+      // The address of the stored item, so a reload cannot add it again.
+      expect(await screen.findByRole('heading', { name: TITLE })).toBeVisible();
+      expect(document.title).toBe('Edit Test Lid · UCM Coffee Studio');
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'We could not confirm its Normal day par setting.',
+      );
+      expect(normalPar()).toHaveValue('7');
+    });
+
+    it('NewItem_WhenAParSettingIsRefused_MarksItsField', async () => {
+      parAnswer = (path) =>
+        path.endsWith('NORMAL')
+          ? response(422, { message: 'Par is too high.', field: 'parQty' })
+          : response(200, {});
+      const { normalPar } = await addItem();
+      expect(
+        await screen.findByText('Normal day: Par is too high.'),
+      ).toBeVisible();
+      expect(normalPar()).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByText('Check the marked fields before saving.')).toBeVisible();
+      expect(screen.queryByText(/could not confirm/)).toBeNull();
+    });
+  });
+
+  it('NewItem_WithoutAnAnswer_SendsTheOwnerToTheInventoryList', async () => {
+    fetchMock.mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/inventory/categories') return response(200, [category]);
+      return response(init?.method === 'POST' ? 504 : 200, []);
+    });
+    const user = userEvent.setup();
+    renderEditor();
+    await screen.findByRole('heading', { name: 'Add stock item' });
+    await user.selectOptions(screen.getByLabelText(/Category/), category.id);
+    await user.type(screen.getByLabelText(/Item name/), 'Test Lid');
+    await user.click(screen.getByRole('button', { name: 'Save stock item' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'reload the page and check the Inventory list before you save it again.',
+    );
+  });
+
   it('shows a referenced-item delete explanation and keeps the editor open', async () => {
     fetchMock.mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname;
@@ -461,6 +556,69 @@ describe('inventory management pages', () => {
     expect(weight).toHaveValue(25);
   });
 
+  it('CategoryLimits_WhenOver_SaysSoBeforeSending', async () => {
+    fetchMock.mockImplementation(async (url) =>
+      response(
+        200,
+        String(url).endsWith('/inventory/categories') ? [category] : [item],
+      ),
+    );
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/inventory?tab=categories']}>
+        <InventoryPage />
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByText('Categories', { selector: 'button' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText(/Category name/), {
+      target: { value: 'x'.repeat(256) },
+    });
+    fireEvent.change(screen.getByLabelText(/Sort number/), {
+      target: { value: '2147483648' },
+    });
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
+
+    expect(screen.getByLabelText(/Category name/)).toHaveAccessibleDescription(
+      'The category name can have at most 255 characters.',
+    );
+    expect(screen.getByLabelText(/Sort number/)).toHaveAccessibleDescription(
+      'This sort number is too long. Enter a shorter one, such as 10.',
+    );
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH'),
+    ).toHaveLength(0);
+  });
+
+  it('ItemSave_WithWrongPar_MovesToTheFirstMarkedField', async () => {
+    fetchMock.mockImplementation(async (url) =>
+      response(
+        200,
+        String(url).endsWith('/inventory/categories') ? [category] : item,
+      ),
+    );
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={[`/inventory/items/${item.id}/edit`]}>
+        <Routes>
+          <Route
+            path="/inventory/items/:id/edit"
+            element={<InventoryItemEditorPage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const par = (await screen.findAllByRole('textbox', { name: /^Par quantity/ }))[0]!;
+    await user.clear(par);
+    await user.type(par, '1000001');
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
+
+    await waitFor(() => expect(par).toHaveFocus());
+    expect(par).toHaveAccessibleDescription(
+      'Normal day par can be at most 1,000,000.',
+    );
+  });
+
   it('CategoryDelete_WhenTapped_AsksFirst', async () => {
     fetchMock.mockImplementation(async (url, init) => {
       if (init?.method === 'DELETE') return response(204);
@@ -669,6 +827,17 @@ describe('par-level validation', () => {
       input: { parQty: 0, lowThreshold: 0, urgentThreshold: 0 },
       errors: {},
     });
+  });
+
+  it('takes a Par of 1,000,000 and not more', () => {
+    const par = (parQty: string) =>
+      validateParDraft(
+        { parQty, parLevel: '', lowThreshold: '', urgentThreshold: '' },
+        'Normal day',
+        CountMethod.QUANTITY,
+      ).errors.parQty;
+    expect(par('1000000')).toBeUndefined();
+    expect(par('1000001')).toBe('Normal day par can be at most 1,000,000.');
   });
 
   it('rejects an Urgent threshold without Low and ordering violations', () => {

@@ -16,19 +16,21 @@ import {
   MaxLength,
   Min,
   ValidateBy,
-  ValidateIf,
   ValidateNested,
   IsIn,
   type ValidationArguments,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import {
+  atMostPieces,
   CountMethod,
   largestMovementAmount,
+  MAX_STOCK_COUNT,
   MovementType,
   StockBaseUnit,
   StockGapReason,
   StockLevel,
+  STORAGE_QUARTERS_PER_UNIT,
 } from '@coffee-shop/shared';
 import type {
   CreateStockMovementInput,
@@ -38,6 +40,11 @@ import type {
   SubmitStockCountInput,
   SubmitStockCountLineInput,
 } from '@coffee-shop/shared';
+import {
+  IsDatabaseInteger,
+  OptionalNotNull,
+  ShortName,
+} from '../request-fields';
 
 const trimString = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
@@ -58,9 +65,10 @@ export class CreateStockCategoryDto {
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'name must not be blank' })
+  @ShortName()
   name!: string;
 
-  @IsInt()
+  @IsDatabaseInteger()
   sortWeight!: number;
 
   @IsBoolean()
@@ -68,17 +76,18 @@ export class CreateStockCategoryDto {
 }
 
 export class UpdateStockCategoryDto {
-  @IsOptional()
+  @OptionalNotNull()
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'name must not be blank' })
+  @ShortName()
   name?: string;
 
-  @IsOptional()
-  @IsInt()
+  @OptionalNotNull()
+  @IsDatabaseInteger()
   sortWeight?: number;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   active?: boolean;
 }
@@ -87,7 +96,7 @@ export class ReorderStockCategoryItemDto {
   @IsUUID()
   id!: string;
 
-  @IsInt()
+  @IsDatabaseInteger()
   sortWeight!: number;
 }
 
@@ -98,8 +107,6 @@ export class ReorderStockCategoriesDto {
   @Type(() => ReorderStockCategoryItemDto)
   items!: ReorderStockCategoryItemDto[];
 }
-
-const isSent = (_: object, value: unknown): boolean => value !== undefined;
 
 // The ranges and combinations are in itemSizeProblems, for the API and the form.
 class ItemSizesDto implements Partial<StockItemSizes> {
@@ -120,11 +127,11 @@ class ItemSizesDto implements Partial<StockItemSizes> {
   @IsInt({ message: 'The size of a pack must be a whole number.' })
   packSize?: number | null;
 
-  @ValidateIf(isSent)
+  @OptionalNotNull()
   @IsBoolean()
   storageByPack?: boolean;
 
-  @ValidateIf(isSent)
+  @OptionalNotNull()
   @IsBoolean()
   openOneMeasured?: boolean;
 
@@ -166,17 +173,17 @@ export class CreateInventoryItemDto extends ItemSizesDto {
 }
 
 export class UpdateInventoryItemDto extends ItemSizesDto {
-  @IsOptional()
+  @OptionalNotNull()
   @IsUUID()
   categoryId?: string;
 
-  @IsOptional()
+  @OptionalNotNull()
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'name must not be blank' })
   name?: string;
 
-  @IsOptional()
+  @OptionalNotNull()
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'unit must not be blank' })
@@ -187,19 +194,19 @@ export class UpdateInventoryItemDto extends ItemSizesDto {
   @IsString()
   size?: string | null;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsEnum(CountMethod)
   countMethod?: CountMethod;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   critical?: boolean;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   reconciled?: boolean;
 
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   active?: boolean;
 }
@@ -238,6 +245,7 @@ export class UpsertParLevelDto {
   @IsOptional()
   @IsInt()
   @Min(0, { message: 'parQty must be zero or greater' })
+  @Max(MAX_STOCK_COUNT, { message: atMostPieces('The par quantity') })
   parQty?: number;
 
   @IsOptional()
@@ -247,17 +255,18 @@ export class UpsertParLevelDto {
   @IsOptional()
   @IsInt()
   @Min(0, { message: 'lowThreshold must be zero or greater' })
+  @Max(MAX_STOCK_COUNT, { message: atMostPieces('The low threshold') })
   lowThreshold?: number | null;
 
   @IsOptional()
   @IsInt()
   @Min(0, { message: 'urgentThreshold must be zero or greater' })
+  @Max(MAX_STOCK_COUNT, { message: atMostPieces('The urgent threshold') })
   urgentThreshold?: number | null;
 }
 
 /** Far above any real count, so it is a typing mistake. */
-const COUNT_TOO_LARGE =
-  'This number is too large. The most for one item is 1,000,000.';
+const COUNT_TOO_LARGE = `This number is too large. The most for one item is ${MAX_STOCK_COUNT.toLocaleString('en-PH')}.`;
 
 export class SubmitStockCountLineDto
   implements SubmitStockCountLineInput
@@ -268,7 +277,7 @@ export class SubmitStockCountLineDto
   @IsOptional()
   @IsInt()
   @Min(0, { message: 'quantity must be zero or greater' })
-  @Max(1_000_000, { message: COUNT_TOO_LARGE })
+  @Max(MAX_STOCK_COUNT, { message: COUNT_TOO_LARGE })
   quantity?: number;
 
   @IsOptional()
@@ -283,7 +292,7 @@ export class SubmitStockCountLineDto
   @IsOptional()
   @IsInt({ message: 'storageQuarters must be a whole number of quarters' })
   @Min(0, { message: 'storageQuarters must be zero or greater' })
-  @Max(4_000_000, { message: COUNT_TOO_LARGE })
+  @Max(MAX_STOCK_COUNT * STORAGE_QUARTERS_PER_UNIT, { message: COUNT_TOO_LARGE })
   storageQuarters?: number | null;
 
   @IsOptional()
@@ -315,12 +324,12 @@ export class ExpectedAmountsLineDto {
 
   @IsInt()
   @Min(0, { message: 'quantity must be zero or greater' })
-  @Max(1_000_000, { message: 'quantity is too large' })
+  @Max(MAX_STOCK_COUNT, { message: 'quantity is too large' })
   quantity!: number;
 
   @IsInt({ message: 'storageQuarters must be a whole number of quarters' })
   @Min(0, { message: 'storageQuarters must be zero or greater' })
-  @Max(4_000_000, { message: 'storageQuarters is too large' })
+  @Max(MAX_STOCK_COUNT * STORAGE_QUARTERS_PER_UNIT, { message: 'storageQuarters is too large' })
   storageQuarters!: number;
 }
 
@@ -331,6 +340,10 @@ export class ExpectedAmountsDto implements ExpectedAmountsInput {
 
   @IsIn(['open', 'close'])
   phase!: 'open' | 'close';
+
+  @IsOptional()
+  @IsUUID()
+  reopeningId?: string;
 
   @IsArray()
   @ArrayMinSize(1, { message: 'at least one line is required' })
@@ -363,6 +376,15 @@ export class SubmitStockCountDto implements SubmitStockCountInput {
   @IsOptional()
   @IsUUID()
   correctsStockCountId?: string | null;
+
+  @IsOptional()
+  @IsUUID()
+  reopeningId?: string;
+
+  /** Null is an answer: the page showed no saved count. */
+  @IsOptional()
+  @IsUUID()
+  seenStockCountId?: string | null;
 
   // Trimmed to null first, so a whitespace-only note is stored as absent rather
   // than as a blank note. Applies to both phases — opening and closing counts

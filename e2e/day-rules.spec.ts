@@ -1,10 +1,4 @@
-import {
-  expect,
-  test,
-  type Browser,
-  type Locator,
-  type Page,
-} from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   openBusinessDayDirect,
   readCashMovements,
@@ -12,7 +6,15 @@ import {
   readTradingDays,
   resetBusinessDayWorld,
 } from './fixtures/business-day';
-import { clearReopenedDays } from './fixtures/reopened-days';
+import {
+  API,
+  clearReopenedDays,
+  dayOn,
+  goBackToYesterday,
+  moveOnToToday,
+  signInAsAdmin,
+  signInAsStaff,
+} from './fixtures/reopened-days';
 import { isoShift, shopToday } from './fixtures/reporting-seed';
 import {
   readOrders,
@@ -27,7 +29,6 @@ import {
  */
 const RUN = `${Date.now().toString(36)}${Math.floor(Math.random() * 10_000)}`;
 const YESTERDAY = isoShift(shopToday(), -1);
-const API = process.env.E2E_API_URL ?? 'http://localhost:3000';
 
 let shop: ReturnType<typeof seedShopCategory>;
 let openerId: string;
@@ -51,29 +52,6 @@ test.beforeAll(() => {
 test.beforeEach(() => startYesterday());
 
 test.afterAll(() => startYesterday());
-
-async function signInAsStaff(page: Page): Promise<void> {
-  await page.goto('/staff/sign-in');
-  await page.getByRole('button', { name: 'Use Username and Password' }).click();
-  const username = page.locator('#staff-username');
-  await expect(username).toBeFocused();
-  await username.fill(process.env.E2E_STAFF_USERNAME ?? 'staff');
-  await page
-    .locator('#staff-password')
-    .fill(process.env.E2E_STAFF_PASSWORD ?? 'replace-before-seeding');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/pos(\/order)?$/);
-}
-
-async function signInAsAdmin(page: Page): Promise<void> {
-  await page.goto('/sign-in');
-  await page.locator('#username').fill(process.env.E2E_ADMIN_USERNAME ?? 'admin');
-  await page
-    .locator('#password')
-    .fill(process.env.E2E_ADMIN_PASSWORD ?? 'replace-before-seeding');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
-}
 
 /** The first size of the first product, ₱99.00. */
 async function startOrder(page: Page): Promise<void> {
@@ -127,50 +105,12 @@ async function expectTouchable(buttons: Locator): Promise<void> {
   }
 }
 
-/** Yesterday is closed and today is open, as on an ordinary day. */
-async function moveOnToToday(page: Page): Promise<void> {
-  await closeOnAnotherTill(page);
-  const opened = await page.request.post(`${API}/trading-day/open`, {
-    data: {
-      dayType: 'NORMAL',
-      openingFloatCents: 50_000,
-      openedByStaffMemberId: openerId,
-    },
-  });
-  expect(opened.status()).toBe(201);
+/** `Mon 28 Dec` */
+function dayName(isoDate: string): string {
+  const part = (options: Intl.DateTimeFormatOptions) =>
+    new Date(`${isoDate}T00:00:00Z`).toLocaleDateString('en-AU', { ...options, timeZone: 'UTC' });
+  return `${part({ weekday: 'short' })} ${part({ day: 'numeric' })} ${part({ month: 'short' })}`;
 }
-
-async function closeOnAnotherTill(page: Page): Promise<void> {
-  const closed = await page.request.post(`${API}/trading-day/close`, {
-    data: {
-      clientGeneratedId: crypto.randomUUID(),
-      actualCashCents: 50_000,
-      closedByStaffMemberId: openerId,
-    },
-  });
-  expect(closed.status()).toBe(201);
-}
-
-/** Another till closes today, and an admin opens yesterday again. */
-async function goBackToYesterday(page: Page, browser: Browser): Promise<void> {
-  await closeOnAnotherTill(page);
-  const context = await browser.newContext();
-  try {
-    const admin = await context.newPage();
-    await signInAsAdmin(admin);
-    const yesterday = dayOn(YESTERDAY);
-    const reopened = await admin.request.post(
-      `${API}/trading-day/${yesterday.id}/reopen`,
-      { data: { clientGeneratedId: crypto.randomUUID(), reason: 'Late expense' } },
-    );
-    expect(reopened.status()).toBe(201);
-  } finally {
-    await context.close();
-  }
-}
-
-const dayOn = (date: string) =>
-  readTradingDays().find(({ businessDate }) => businessDate === date)!;
 
 async function typeCashEntry(page: Page): Promise<void> {
   await page.goto('/pos/cash');
@@ -261,6 +201,21 @@ for (const [held, viewport] of [
       expect(readDayClosings()).toHaveLength(1);
     });
 
+    test('checking again after a close brings Close day into view', async ({ page }) => {
+      await signInAsStaff(page);
+      await page.goto('/pos/close');
+      await expect(closeButton(page)).toBeEnabled();
+      await page.route('**/trading-day/**', (route) => route.abort('connectionreset'));
+      await countAndClose(page, '1000');
+      const check = page.getByRole('button', { name: 'Check again' });
+      await expect(check).toBeInViewport({ ratio: 1 });
+      await page.unroute('**/trading-day/**');
+      await check.tap();
+      await expect(page.getByText(/^We could not confirm that the day was closed\. Check the figures/)).toBeInViewport({ ratio: 1 });
+      await expect(closeButton(page)).toBeInViewport({ ratio: 1 });
+      await expect(closeButton(page)).toBeFocused();
+    });
+
     test('an admin reopens a day, every till says so, and it closes again', async ({
       page,
       browser,
@@ -330,9 +285,9 @@ for (const [held, viewport] of [
       browser,
     }) => {
       await signInAsStaff(page);
-      await moveOnToToday(page);
+      await moveOnToToday(page, openerId);
       await typeCashEntry(page);
-      await goBackToYesterday(page, browser);
+      await goBackToYesterday(page, browser, openerId);
 
       const record = page.getByRole('button', { name: 'Record entry' });
       await record.tap();
@@ -358,9 +313,9 @@ for (const [held, viewport] of [
       browser,
     }) => {
       await signInAsStaff(page);
-      await moveOnToToday(page);
+      await moveOnToToday(page, openerId);
       await typeCashEntry(page);
-      await goBackToYesterday(page, browser);
+      await goBackToYesterday(page, browser, openerId);
 
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       await expect(
@@ -388,7 +343,7 @@ for (const [held, viewport] of [
         isOffline ? route.abort('connectionreset') : route.continue(),
       );
       await signInAsStaff(page);
-      await moveOnToToday(page);
+      await moveOnToToday(page, openerId);
       await typeCashEntry(page);
       const record = page.getByRole('button', { name: 'Record entry' });
       isOffline = true;
@@ -398,7 +353,7 @@ for (const [held, viewport] of [
       ).toBeVisible();
 
       isOffline = false;
-      await goBackToYesterday(page, browser);
+      await goBackToYesterday(page, browser, openerId);
       await record.tap();
       await expect(
         page.getByText(
@@ -453,7 +408,7 @@ for (const [held, viewport] of [
       await page.goto('/pos/orders');
       await page.getByRole('main').getByRole('button', { name: 'Void order' }).tap();
       const dialog = page.getByRole('dialog', { name: 'Void this order?' });
-      await expect(dialog).toContainText(`Hand back ${total} in cash`);
+      await expect(dialog).toContainText(`This void will give back ${total} in cash`);
       await expect(dialog).toContainText('Cash tip₱20.00');
       await expectOnScreen(page, dialog);
       await dialog.getByRole('textbox').fill('Wrong order');
@@ -462,8 +417,131 @@ for (const [held, viewport] of [
         page.getByText(`Order #1 marked void. Hand back ${total} in cash.`),
       ).toBeVisible();
       await expect(
-        page.getByRole('article').getByText(`Hand back ${total} in cash.`),
+        page.getByRole('article').getByText(`Cash back for this void: ${total} (`),
       ).toBeInViewport();
+    });
+
+    test('the reminder of a void leaves the next order alone', async ({ page }) => {
+      await signInAsStaff(page);
+      await startOrder(page);
+      await page.getByRole('button', { name: /^Charge/ }).tap();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: /^Complete/ }).tap();
+      await dialog.getByRole('button', { name: 'Void order' }).tap();
+      await expect(dialog.getByText(/^This void will give back/)).toBeVisible();
+      await dialog.getByRole('textbox').fill('Wrong order');
+      await page.route('**/orders/*/void', (route) => route.abort());
+      await dialog.getByRole('button', { name: 'Void completed order' }).tap();
+      await expect(dialog.getByText(/could not confirm/)).toBeVisible();
+      await dialog.getByRole('button', { name: 'Cancel' }).tap();
+      await dialog.getByRole('button', { name: 'Start new order' }).tap();
+
+      const reminder = page.locator('.take-order-error', { hasText: `Order #1 of ${dayName(YESTERDAY)} may already be void.` });
+      await expect(reminder).toBeInViewport({ ratio: 1 });
+      const size = page
+        .locator('.take-order-product-scroll')
+        .getByRole('article')
+        .filter({ has: page.getByRole('heading', { name: shop.productNames[0]!, exact: true }) })
+        .getByRole('button', { name: /₱/ })
+        .first();
+      await page.getByRole('button', { name: shop.categoryName }).tap();
+      await expect(size).toBeInViewport({ ratio: 1 });
+      const charge = page.getByRole('button', { name: /^Charge/ });
+      const reminderBox = (await reminder.boundingBox())!;
+      const sizeBox = (await size.boundingBox())!;
+      expect(reminderBox.y + reminderBox.height).toBeLessThanOrEqual(sizeBox.y);
+      await size.tap();
+      await expect(page.getByRole('heading', { name: 'Order #2' })).toBeVisible();
+      await size.tap();
+      expect(await size.boundingBox()).toEqual(sizeBox);
+      expect(await reminder.boundingBox()).toEqual(reminderBox);
+      await expect(charge).toBeInViewport({ ratio: 1 });
+      await charge.tap();
+      await dialog.getByRole('button', { name: /^Complete/ }).tap();
+      await expect(page.getByRole('dialog', { name: 'Order #2 completed' })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Start new order' }).tap();
+      await reminder.getByRole('button', { name: 'Dismiss' }).tap();
+      await expect(reminder).toHaveCount(0);
+    });
+
+    test('the reminder of a void of yesterday does not point at the order of today', async ({ page }) => {
+      await signInAsStaff(page);
+      await startOrder(page);
+      await page.getByRole('button', { name: /^Charge/ }).tap();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: /^Complete/ }).tap();
+      await dialog.getByRole('button', { name: 'Void order' }).tap();
+      await expect(dialog.getByText(/^This void will give back/)).toBeVisible();
+      await dialog.getByRole('textbox').fill('Wrong order');
+      await page.route('**/orders/*/void', (route) => route.abort());
+      await dialog.getByRole('button', { name: 'Void completed order' }).tap();
+      await expect(dialog.getByText(/could not confirm/)).toBeVisible();
+      await dialog.getByRole('button', { name: 'Cancel' }).tap();
+      await dialog.getByRole('button', { name: 'Start new order' }).tap();
+      await expect(page.getByText(/tap Void order again\. Then tap Dismiss\.$/)).toBeVisible();
+
+      await moveOnToToday(page, openerId);
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      const yesterday = dayName(YESTERDAY);
+      const text = page.getByText(
+        `Order #1 of ${yesterday} may already be void. Do not void order #1 of today. Ask the owner to check order #1 of ${yesterday}.`,
+      );
+      await expect(text).toBeVisible();
+      await page.getByRole('button', { name: shop.categoryName }).tap();
+      await page
+        .locator('.take-order-product-scroll')
+        .getByRole('article')
+        .filter({ has: page.getByRole('heading', { name: shop.productNames[0]!, exact: true }) })
+        .getByRole('button', { name: /₱/ })
+        .first()
+        .tap();
+      await expect(page.getByRole('heading', { name: 'Order #1' })).toBeVisible();
+      await expect(text).toBeInViewport({ ratio: 1 });
+    });
+
+    test('change paid out on another till is not handed back again with the void', async ({
+      page,
+      browser,
+    }) => {
+      await signInAsStaff(page);
+      await startOrder(page);
+      await page.getByRole('button', { name: /^Charge/ }).tap();
+      const charge = page.getByRole('dialog');
+      await charge.getByLabel(/^Cash received/).fill('200');
+      await charge.getByRole('checkbox').check();
+      await charge.getByLabel('Amount still owed').fill('50');
+      await charge.getByLabel('Tip amount').fill('20');
+      await charge.getByRole('button', { name: /^Complete/ }).tap();
+      await expect(page.getByRole('dialog', { name: 'Order #1 completed' })).toBeVisible();
+      await page.goto('/pos/orders');
+      await page.getByRole('main').getByRole('button', { name: 'Void order' }).tap();
+      const dialog = page.getByRole('dialog', { name: 'Void this order?' });
+      await expect(dialog).toContainText('This void will give back ₱169.00 in cash');
+
+      const context = await browser.newContext({ viewport, hasTouch: true });
+      const otherTill = await context.newPage();
+      await signInAsStaff(otherTill);
+      await otherTill.goto('/pos/orders');
+      await otherTill.getByRole('button', { name: 'Confirm change handed over' }).tap();
+      await expect(otherTill.getByText(/^Change handover recorded/)).toBeVisible();
+      await context.close();
+
+      await dialog.getByRole('textbox').fill('Wrong order');
+      await dialog.getByRole('button', { name: 'Void completed order' }).tap();
+      await expect(page.getByText(/^Order #1 marked void/)).toContainText(
+        'Hand back ₱119.00 in cash',
+      );
+      await expect(page.getByText('₱169.00')).toHaveCount(0);
+      const cashBack =
+        'Cash back for this void: ₱119.00 (₱99.00 payment, ₱20.00 tip). Hand it back once, if this was not done yet.';
+      await expect(page.getByText(cashBack)).toBeInViewport();
+      await page.reload();
+      await expect(page.getByText(cashBack)).toBeVisible();
+      // The float of ₱1,000.00: all the cash of this order is out again.
+      const summary = await page.request.get(
+        `${API}/trading-day/current/closing-summary`,
+      );
+      expect((await summary.json()).expectedCashCents).toBe(100_000);
     });
   });
 }

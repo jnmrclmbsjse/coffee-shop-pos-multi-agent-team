@@ -1,0 +1,9 @@
+.session-check-title {
+  margin: 0;
+  font-size: 22px;
+}
+
+.session-check-text {
+  max-width: 44ch;
+  text-align: center;
+}

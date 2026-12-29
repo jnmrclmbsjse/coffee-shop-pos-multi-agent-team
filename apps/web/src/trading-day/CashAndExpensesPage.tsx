@@ -11,6 +11,8 @@ import {
   CashMovementKind,
   CashMovementPurpose,
   cents,
+  MAX_AMOUNT_CENTS,
+  pesosInText,
   type AmendCashMovementInput,
   type CashMovement,
   type CreateCashMovementInput,
@@ -19,12 +21,13 @@ import {
   type MoneyCents,
   type TradingDayClosingSummary,
 } from '@coffee-shop/shared';
+import { hasWaitedEnough } from '../connection/fetch-answer';
 import {
   defaultStaffSelection,
   useSignedInStaffMemberId,
 } from '../auth/signed-in-staff';
 import { ExpenseEntryForm } from '../expenses/ExpenseEntryForm';
-import { expenseDetail } from '../expenses/expense-text';
+import { amountProblem, expenseDetail } from '../expenses/expense-text';
 import { ChoiceCards } from '../gcash/ChoiceCards';
 import { GcashSwapForm } from '../gcash/GcashSwapForm';
 import { LateButton } from '../gcash/LateButton';
@@ -81,11 +84,12 @@ import {
   getClosingSummary,
   listActiveTradingDayStaff,
   recordCashMovement,
+  gotNoAnswer,
 } from './api';
 import '../staff/pos-page.css';
 import './cash.css';
 
-const MAX_AMOUNT_CENTS = 2_147_483_647;
+const AMOUNT_NOT_CLEAR = `Enter an amount from ₱0.01 to ${pesosInText(MAX_AMOUNT_CENTS)} with up to two decimal places.`;
 const LEAVE_WARNING =
   'This entry may not be saved yet. If you leave, check the list before you record it again. Leave this page?';
 /** After the page was closed or left, so only the list can tell. */
@@ -122,11 +126,6 @@ interface FieldErrors {
   amount?: string;
   reason?: string;
   recordedBy?: string;
-}
-
-/** The save may have reached the server, so it is not known if it is stored. */
-function isUnanswered(error: unknown): boolean {
-  return !(error instanceof TradingDayApiError) || error.status >= 500;
 }
 
 function hasSameValues(
@@ -167,13 +166,7 @@ export function parseCashAmount(value: string): MoneyCents | null {
   const wholeCents = Number(match[1]) * 100;
   const fractionalCents = Number((match[2] ?? '').padEnd(2, '0') || '0');
   const amountCents = wholeCents + fractionalCents;
-  if (
-    !Number.isSafeInteger(amountCents) ||
-    amountCents < 1 ||
-    amountCents > MAX_AMOUNT_CENTS
-  ) {
-    return null;
-  }
+  if (!Number.isSafeInteger(amountCents) || amountCents < 1) return null;
   return cents(amountCents);
 }
 
@@ -181,11 +174,17 @@ function dayTypeLabel(day: CurrentOpenBusinessDay): string {
   return day.dayType === 'PEAK' ? 'Peak day' : 'Normal day';
 }
 
-function serverFieldErrors(messages: string[]): FieldErrors {
+function serverFieldErrors({
+  messages,
+  reason,
+}: TradingDayApiError): FieldErrors {
+  if (reason === 'AMOUNT_TOO_LARGE') return { amount: messages.join(' ') };
   const errors: FieldErrors = {};
   for (const message of messages) {
-    if (message.includes('amountCents')) {
-      errors.amount = 'Enter an amount from ₱0.01 to ₱21,474,836.47 with up to two decimal places.';
+    if (message.startsWith('The amount')) {
+      errors.amount = message;
+    } else if (message.includes('amountCents')) {
+      errors.amount = AMOUNT_NOT_CLEAR;
     } else if (message.includes('description')) {
       errors.reason = 'Enter a reason.';
     } else if (message.toLowerCase().includes('staff')) {
@@ -211,14 +210,20 @@ function focusFirstError(form: HTMLFormElement, errors: FieldErrors) {
   if (field instanceof HTMLElement) field.focus();
 }
 
-function validateMovementFields(amount: string, reason: string): {
+function validateMovementFields(
+  amount: string,
+  reason: string,
+  replacedCents?: number,
+): {
   amountCents: MoneyCents | null;
   errors: FieldErrors;
 } {
   const amountCents = parseCashAmount(amount);
   const errors: FieldErrors = {};
-  if (amountCents === null) {
-    errors.amount = 'Enter an amount from ₱0.01 to ₱21,474,836.47 with up to two decimal places.';
+  if (amountCents === null) errors.amount = AMOUNT_NOT_CLEAR;
+  else {
+    const problem = amountProblem(amountCents, { replacedCents });
+    if (problem) errors.amount = problem;
   }
   if (!reason.trim()) {
     errors.reason = 'Enter a reason.';
@@ -999,6 +1004,7 @@ export function CashAndExpensesPage() {
     const { amountCents, errors } = validateMovementFields(
       amendDraft.amount,
       amendDraft.reason,
+      amendTarget?.amountCents,
     );
     setFieldErrors(errors);
     clearAmendMessage();
@@ -1045,8 +1051,10 @@ export function CashAndExpensesPage() {
       }
       showRecorded();
     } catch (error) {
-      if (isUnanswered(error)) {
-        const { entry } = await findEntry(payload.clientGeneratedId);
+      if (gotNoAnswer(error)) {
+        const entry = hasWaitedEnough(error)
+          ? undefined
+          : (await findEntry(payload.clientGeneratedId)).entry;
         if (entry && hasSameValues(entry, payload)) return showRecorded();
         if (entry) return showSavedDifferently();
         setIsUnconfirmed(true);
@@ -1064,7 +1072,7 @@ export function CashAndExpensesPage() {
         setIsUnconfirmed(false);
         correctionSaveId.renew();
       }
-      const mappedErrors = serverFieldErrors(error.messages);
+      const mappedErrors = serverFieldErrors(error);
       if (error.status === 400 && Object.keys(mappedErrors).length > 0) {
         amendmentErrorFocus.current = mappedErrors;
         setAmendmentReview(null);
@@ -1165,8 +1173,10 @@ export function CashAndExpensesPage() {
       setCashSummaryError(summaryResult.error);
       showRecorded(`It is now the first row in ${ledgerName}.`);
     } catch (error) {
-      if (isUnanswered(error)) {
-        const { entry } = await findEntry(payload.clientGeneratedId);
+      if (gotNoAnswer(error)) {
+        const entry = hasWaitedEnough(error)
+          ? undefined
+          : (await findEntry(payload.clientGeneratedId)).entry;
         if (entry && hasSameValues(entry, payload)) {
           return showRecorded(`It is in ${ledgerName}.`);
         }
@@ -1188,8 +1198,8 @@ export function CashAndExpensesPage() {
         entrySaveId.renew();
       }
       if (isOtherDayRefusal(error, entryDay)) return;
-      const mappedErrors = serverFieldErrors(error.messages);
-      if (error.reason) {
+      const mappedErrors = serverFieldErrors(error);
+      if (error.reason && !mappedErrors.amount) {
         setFormMessage(error.messages.join(' '));
       } else if (Object.keys(mappedErrors).length > 0) {
         setFieldErrors(mappedErrors);

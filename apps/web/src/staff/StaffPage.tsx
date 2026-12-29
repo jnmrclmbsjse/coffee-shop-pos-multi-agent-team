@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { StaffMember, StaffMemberListSort } from '@coffee-shop/shared';
+import { isRefusal, saveFailure } from '../saving/save-failure';
 import { Button } from '../ui/Button';
 import { DataTable, EmptyState, type SortState } from '../ui/DataTable';
 import { Field } from '../ui/Field';
@@ -11,7 +12,7 @@ import { Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Switch } from '../ui/Switch';
-import { listStaffMembers, staffErrorText, updateStaffMember } from './api';
+import { listStaffMembers, updateStaffMember } from './api';
 import { CustomFieldsDialog } from './CustomFieldsDialog';
 import { EmploymentDetailsDialog } from './EmploymentDetailsDialog';
 import { EMPLOYMENT_TYPE_LABELS, MILESTONE_LABELS } from './employmentLabels';
@@ -31,6 +32,11 @@ function activeValue(filter: ActiveFilter): boolean | undefined {
   return filter === 'all' ? undefined : filter === 'true';
 }
 
+function rateNotConfirmed(startDates: string[]): string {
+  if (startDates.length === 0) return '';
+  return `The rate from ${startDates.map(formatDate).join(' or ')} is not confirmed. Open Employment details to check it.`;
+}
+
 export function StaffPage() {
   const [members, setMembers] = useState<StaffMember[]>([]);
   const [search, setSearch] = useState('');
@@ -43,6 +49,7 @@ export function StaffPage() {
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
+  const [warning, setWarning] = useState('');
   const [openWindow, setOpenWindow] = useState<OpenWindow | null>(null);
   const [updatingId, setUpdatingId] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
@@ -91,6 +98,7 @@ export function StaffPage() {
 
   function open(next: OpenWindow) {
     setNotice('');
+    setWarning('');
     setOpenWindow(next);
   }
 
@@ -124,7 +132,9 @@ export function StaffPage() {
       setRefreshKey((key) => key + 1);
     } catch (error) {
       setPageError(
-        staffErrorText(error, 'The staff status could not be changed. Try again.'),
+        isRefusal(error)
+          ? saveFailure(error, 'staff status').text
+          : `We could not confirm the new status of ${member.displayName}. Reload the page to see it.`,
       );
     } finally {
       setUpdatingId('');
@@ -184,6 +194,8 @@ export function StaffPage() {
       />
 
       {notice && <Notice tone="success" title={notice} />}
+      {/* Focus, because the person can be far down the list. */}
+      {warning && <Notice tone="warning" title={warning} takeFocus />}
       {pageError && <Notice tone="danger" title={pageError} />}
 
       <FilterBar
@@ -377,12 +389,18 @@ export function StaffPage() {
       {openWindow?.kind === 'employment' && (
         <EmploymentDetailsDialog
           member={openWindow.member}
-          onClose={close}
-          onSaved={() =>
-            reportSaved(
-              `${openWindow.member.displayName}'s employment details were saved.`,
-            )
-          }
+          onClose={(ratesInDoubt) => {
+            close();
+            setWarning(rateNotConfirmed(ratesInDoubt));
+            // Part of it can be saved by now.
+            setRefreshKey((key) => key + 1);
+          }}
+          onSaved={(ratesInDoubt) => {
+            const saved = `${openWindow.member.displayName}'s employment details were saved.`;
+            const warning = rateNotConfirmed(ratesInDoubt);
+            reportSaved(warning ? '' : saved);
+            setWarning(warning && `${saved} ${warning}`);
+          }}
         />
       )}
       {openWindow?.kind === 'fields' && <CustomFieldsDialog onClose={close} />}

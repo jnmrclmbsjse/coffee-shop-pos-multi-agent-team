@@ -1,4 +1,8 @@
-import type { StockCountPhase, StockGapRow } from './domain.js';
+import type {
+  LaterStockChange,
+  StockCountPhase,
+  StockGapRow,
+} from './domain.js';
 import { addMoney, cents, type MoneyCents } from './money.js';
 
 /** How long before payday the owner is reminded. */
@@ -69,7 +73,36 @@ export interface CupsAlertDay {
   /** Below zero is short. Null when the item was not fully counted. */
   items: (Pick<StockGapRow, 'itemName' | 'size' | 'state' | 'gapQty'> & {
     phase: StockCountPhase;
+    /** Set when the gap was larger at the count, or the other way round. */
+    atCount?: GapAtCount;
+    /**
+     * Set when `atCount` is of an earlier count, and this one is not `gapQty`.
+     * Zero when only a later entry made the gap of now.
+     */
+    newCountGapQty?: number;
   })[];
+  /**
+   * Gaps at a count that are gone now. The owner still hears of them: a later
+   * entry can also hide a cup that is really missing.
+   */
+  explained?: (Pick<StockGapRow, 'itemName' | 'size'> & {
+    phase: StockCountPhase;
+    atCount: GapAtCount;
+    /**
+     * Set when `atCount` is of an earlier count, and the new count had a gap too
+     * that is gone now.
+     */
+    newCountGapQty?: number;
+    /** Null when more than one kind of entry changed, or when it is not certain. */
+    change: LaterStockChange | null;
+  })[];
+}
+
+export interface GapAtCount {
+  /** Never zero. */
+  gapQty: number;
+  /** Of a count that a new count of the same day replaced. */
+  isEarlierCount: boolean;
 }
 
 export function shiftIsoDate(isoDate: string, days: number): string {

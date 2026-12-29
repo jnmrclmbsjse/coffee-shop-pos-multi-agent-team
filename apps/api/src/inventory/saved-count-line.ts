@@ -6,6 +6,7 @@ import type {
 } from '@coffee-shop/shared';
 import {
   counterStockParts,
+  MAX_DATABASE_INTEGER,
   savedLineParts,
   savedLineSizes,
   StockBaseUnit as SharedBaseUnit,
@@ -61,6 +62,13 @@ export function toSavedLine(line: StoredCountLine): SavedCountLine {
 }
 
 /**
+ * Null, so "not known", for a number that no column can hold. The counts and
+ * the closing of the day must not fail because of it.
+ */
+export const storablePieces = (pieces: number | null): number | null =>
+  pieces !== null && Math.abs(pieces) > MAX_DATABASE_INTEGER ? null : pieces;
+
+/**
  * A saved line of a cup or lid in whole pieces. An item that was once counted in
  * another way can have an amount that is not whole pieces. The comparison and
  * the closing record have no place for that, so it is "not known".
@@ -75,7 +83,7 @@ export function linePieces(line: StoredCountLine): StockPlacesCount {
   }
   const whole = (parts: number | null) => {
     const pieces = stockPieces(parts);
-    return pieces !== null && Number.isInteger(pieces) ? pieces : null;
+    return Number.isInteger(pieces) ? storablePieces(pieces) : null;
   };
   return {
     counterQty: whole(counterStockParts(sizes, saved)),

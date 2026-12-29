@@ -8,6 +8,7 @@ import {
   type CashMovement,
 } from '@coffee-shop/shared';
 import { SignedInAs } from '../auth/session-test-utils';
+import { NoAnswerError } from '../connection/fetch-answer';
 import { GcashSwapForm } from './GcashSwapForm';
 
 const staff = [
@@ -202,6 +203,9 @@ describe('GcashSwapForm', () => {
       expect(amount()).toBeInvalid();
       expect(amount()).toHaveFocus();
     }
+    expect(amount()).toHaveAccessibleDescription(
+      'The amount can be at most ₱1,000,000.00.',
+    );
     await user.clear(amount());
     await user.type(amount(), '5');
     expect(amount()).toHaveFocus();
@@ -263,6 +267,16 @@ describe('GcashSwapForm', () => {
     expect(scrollIntoView.mock.contexts.at(-1)).toContainElement(
       screen.getByRole('button', { name: 'Save swap' }),
     );
+  });
+
+  it('Swap_ThatWaitedTheWholeLimit_IsReportedWithoutALookUp', async () => {
+    saves = [() => Promise.reject(new NoAnswerError(false, true))];
+    open();
+    await choose(cash);
+    await user.type(amount(), '500');
+    await save();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not confirm/);
+    expect(findEntry).not.toHaveBeenCalled();
   });
 
   it('does not blame the values while the server does not know the swap yet', async () => {
@@ -343,6 +357,21 @@ describe('GcashSwapForm', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Your later changes were not saved.',
     );
+    expect(isBusy()).toBe(false);
+  });
+
+  it('says only that the day is full when that is the answer to the second try', async () => {
+    const message =
+      'Not saved. The money out of the drawer on one day can be at most ₱10,000,000.00.';
+    saves = [lost, () => reply(409, { message, reason: 'DAY_TOTAL_TOO_LARGE' })];
+    open();
+    await choose(cash);
+    await user.type(amount(), '500');
+    await save();
+    expect(await screen.findByText(/could not confirm/)).toBeVisible();
+    await save();
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.queryByText(/could not confirm/)).not.toBeInTheDocument();
     expect(isBusy()).toBe(false);
   });
 

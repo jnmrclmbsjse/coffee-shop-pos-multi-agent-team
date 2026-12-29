@@ -349,7 +349,11 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
     return id;
   };
 
-  const reopen = async (day: OpenTradingDay, dayClosingId: string) => {
+  const reopen = async (
+    day: OpenTradingDay,
+    dayClosingId: string,
+    reopenedAt = new Date(),
+  ) => {
     await prisma.dayReopening.create({
       data: {
         tradingDayId: day.id,
@@ -357,7 +361,7 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
         reopenedByUserId: users[Role.ADMIN],
         reopenedByNameSnapshot: 'Bruno',
         reason: 'Late entry',
-        reopenedAt: new Date(),
+        reopenedAt,
       },
     });
     await prisma.tradingDay.update({
@@ -964,6 +968,62 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
         select: { dayClosingId: true },
       });
       expect(saved.map(({ dayClosingId }) => dayClosingId)).toEqual([first, second]);
+    });
+
+    it('compares the second closing with the new count, and starts the next day from it', async () => {
+      await fullNight();
+      const day = await startDay(1);
+      await countAt(at(1, '08:00'), 'open', [level(bottleId, 'FULL')]);
+      await saleAt(at(1, '10:00'));
+      await countAt(at(1, '12:00'), 'close', [
+        level(bottleId, 'FULL'),
+        level(bagId, 'FULL'),
+      ]);
+      const first = await closeDay(day, at(1, '12:30'));
+      // 360 - 35 ml and 1000 - 60 g.
+      expect(expectedOf(await rowOf(day))).toBe(325);
+      expect(expectedOf(await rowOf(day, bagId))).toBe(940);
+
+      await reopen(day, first, at(1, '12:40'));
+      await saleAt(at(1, '13:00'), 5);
+      const { countAgain } = await counts.closingSheet();
+      const again = await counts.submit({
+        clientGeneratedId: randomUUID(),
+        phase: 'close',
+        submittedByStaffMemberId: staffId,
+        reopeningId: countAgain!.reopeningId,
+        lines: [level(bottleId, 'HALF'), level(bagId, 'HALF')],
+      } as SubmitStockCountDto);
+      await prisma.stockCount.update({
+        where: { id: again.id },
+        data: { recordedAt: at(1, '13:30'), cutOffAt: at(1, '13:30') },
+      });
+      await closeDay(day, at(1, '13:40'));
+
+      // Six drinks since the morning and since last night: 360 - 210 ml and
+      // 1000 - 360 g. Not five drinks since the first closing count.
+      const bottle = await rowOf(day);
+      expect(expectedOf(bottle)).toBe(150);
+      expect(bottle).toMatchObject({
+        startedOn: '2024-06-02',
+        counted: { level: 'HALF' },
+      });
+      const bag = await rowOf(day, bagId);
+      expect(expectedOf(bag)).toBe(640);
+      expect(bag).toMatchObject({
+        startedOn: '2024-06-01',
+        counted: { level: 'HALF' },
+        isGap: false,
+      });
+
+      const next = await startDay(2);
+      await saleAt(at(2, '10:00'));
+      await countAt(at(2, '12:00'), 'close', [level(bagId, 'HALF')]);
+      await closeDay(next, at(2, '12:30'));
+      const nextBag = await rowOf(next, bagId);
+      // The new count agreed, so its exact 640 g go on: 640 - 60.
+      expect(expectedOf(nextBag)).toBe(580);
+      expect(nextBag).toMatchObject({ startedOn: '2024-06-02' });
     });
 
     it('saves nothing for a closing that was opened again', async () => {

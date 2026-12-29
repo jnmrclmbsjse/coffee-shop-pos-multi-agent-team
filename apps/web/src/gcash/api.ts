@@ -19,6 +19,7 @@ export async function updateJournalSuggestion(
       },
       body: JSON.stringify(input),
     },
+    { isRepeatSafe: true },
   );
   // Only the status is used: the server's words are not written for the owner.
   if (!response.ok) throw new JournalApiError(response.status, []);

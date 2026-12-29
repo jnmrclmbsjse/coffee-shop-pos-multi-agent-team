@@ -554,6 +554,8 @@ describe('TradingDayService', () => {
       packaging: packagingRows,
       hasClosingStockCount: true,
       closingCountCutOffAt: '2026-07-23T12:00:00.000Z',
+      countAgain: null,
+      isCountedAgain: false,
     });
     expect(packaging.getForTradingDay).toHaveBeenCalledWith(day);
   });
@@ -579,6 +581,7 @@ describe('TradingDayService', () => {
       packaging: [],
       hasClosingStockCount: false,
       closingCountCutOffAt: null,
+      countAgain: null,
     });
     expect(packaging.getForTradingDay).not.toHaveBeenCalled();
   });
@@ -838,6 +841,8 @@ describe('TradingDayService', () => {
         tradingDayId: day.id,
         tradingDay: { status: TradingDayStatus.OPEN },
         amendedBy: null,
+        kind: CashMovementKind.EXPENSE,
+        amountCents: 250,
       });
     prisma.staffMember.findFirst.mockResolvedValue(closer);
     prisma.cashMovement.create.mockImplementation(

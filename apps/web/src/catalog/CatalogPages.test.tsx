@@ -373,6 +373,9 @@ describe('catalog management pages', () => {
       await waitFor(() => expect(name.closest('[inert]')).toBeNull());
       expect(name).toHaveValue(`${product.name}s`);
       expect(screen.getByRole('alert')).toHaveFocus();
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'We could not confirm that the product was saved. It may already be saved. When the connection is back, reload the page and check the Products list before you save it again.',
+      );
     });
 
     it('ProductEditor_LeftDuringASave_AsksAndStaysAway', async () => {
@@ -747,5 +750,72 @@ describe('catalog management pages', () => {
 
     expect(await screen.findByText('2 drinks / sale')).toBeInTheDocument();
     expect(screen.queryByText('1 drinks / sale')).not.toBeInTheDocument();
+  });
+
+  describe('when a change of availability fails', () => {
+    const latte = {
+      id: 'product-1',
+      name: 'Latte',
+      categoryId: categories[0]!.id,
+      category: categories[0],
+      description: null,
+      productPromotion: 'NONE',
+      packagingServings: 1,
+      active: true,
+      available: true,
+      variants: [],
+    };
+    const NOT_CONFIRMED = 'We could not confirm that Latte was changed. Tap it again.';
+
+    async function markSoldOut(change: () => Promise<Response>, stored: () => Response) {
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (init?.method === 'PATCH') return change();
+        if (url.endsWith('/catalog/categories')) return response(200, categories);
+        if (url.endsWith('/catalog/products/product-1')) return stored();
+        return response(200, [latte]);
+      });
+      render(
+        <MemoryRouter>
+          <ProductsPage />
+        </MemoryRouter>,
+      );
+      const available = await screen.findByRole('switch', { name: 'Latte availability' });
+      await userEvent.click(available);
+      return available;
+    }
+    const lost = async () => {
+      throw new TypeError('offline');
+    };
+
+    it('Availability_ThatWasStored_StaysChanged', async () => {
+      const available = await markSoldOut(lost, () =>
+        response(200, { ...latte, available: false }),
+      );
+      expect(await screen.findByText('Latte marked sold out.')).toBeInTheDocument();
+      expect(available).not.toBeChecked();
+      expect(screen.queryByText(NOT_CONFIRMED)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['WasNotStored', lost, () => response(200, latte)],
+      ['IsUnknown', async () => response(504), () => response(504)],
+    ])('Availability_That%s_AsksForAnotherTap', async (_name, change, stored) => {
+      const available = await markSoldOut(change, stored);
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeInTheDocument();
+      await waitFor(() => expect(available).toBeChecked());
+      expect(available).toBeEnabled();
+    });
+
+    it('Availability_ThatIsRefused_SaysNotChanged', async () => {
+      const available = await markSoldOut(
+        async () => response(404),
+        () => response(500),
+      );
+      expect(
+        await screen.findByText('Latte availability could not be changed.'),
+      ).toBeInTheDocument();
+      expect(available).toBeChecked();
+    });
   });
 });

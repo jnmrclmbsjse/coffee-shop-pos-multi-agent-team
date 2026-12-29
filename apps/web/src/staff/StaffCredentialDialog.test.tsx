@@ -244,7 +244,7 @@ describe('StaffCredentialDialog', () => {
     ],
     [404, { message: 'Not found' }, 'Staff member not found', 'Refresh the staff list'],
     [403, { message: 'Forbidden' }, 'Access denied', 'Administrator access is required'],
-    [500, { message: 'Failure' }, 'Password or PIN could not be saved', 'The previous password and PIN still work'],
+    [422, { message: 'Failure' }, 'Password or PIN could not be saved', 'The previous password and PIN still work'],
   ])(
     'shows a distinct refusal for HTTP %s and keeps the draft available',
     async (status, body, title, expected) => {

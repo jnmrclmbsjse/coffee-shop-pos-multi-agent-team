@@ -14,6 +14,7 @@ import {
   type ExpenseCategory,
   type InventoryStaffOption,
 } from '@coffee-shop/shared';
+import { hasWaitedEnough } from '../connection/fetch-answer';
 import {
   defaultStaffSelection,
   useSignedInStaffMemberId,
@@ -40,7 +41,7 @@ import { Field } from '../ui/Field';
 import { MoneyInput } from '../ui/MoneyInput';
 import { formatMoney, formatPrice } from '../ui/format';
 import { ExpensesApiError, listExpenseCategories, saveExpense } from './api';
-import { AMOUNT_ERROR, SIGN_IN_AGAIN, isSavableAmount } from './expense-text';
+import { SIGN_IN_AGAIN, amountProblem } from './expense-text';
 import './expenses.css';
 
 type FieldName = 'category' | 'person' | 'amount' | 'description';
@@ -61,6 +62,7 @@ const FIELD_OF_REASON: Record<string, FieldName> = {
   EXPENSE_STAFF_NOT_ALLOWED: 'person',
   EXPENSE_STAFF_NOT_AVAILABLE: 'person',
   EXPENSE_DESCRIPTION_REQUIRED: 'description',
+  AMOUNT_TOO_LARGE: 'amount',
 };
 
 /** Without a refusal, nobody knows whether the save is stored. */
@@ -410,7 +412,10 @@ function EntryFields({
     if (saving) return;
     const found: Errors = {};
     if (!category) found.category = CHOOSE_CATEGORY;
-    if (!isSavableAmount(amountCents)) found.amount = AMOUNT_ERROR;
+    const wrongAmount = amountProblem(amountCents, {
+      replacedCents: correcting?.amountCents,
+    });
+    if (wrongAmount) found.amount = wrongAmount;
     if (category?.needsStaffName && !personName) {
       found.person = 'Choose who took the money.';
     }
@@ -484,7 +489,9 @@ function EntryFields({
       showSaved(saved);
     } catch (error) {
       if (!isRefusal(error)) {
-        const { entry } = await findEntry(input.clientGeneratedId);
+        const entry = hasWaitedEnough(error)
+          ? undefined
+          : (await findEntry(input.clientGeneratedId)).entry;
         if (entry && hasSameValues(entry, input)) return showSaved(entry);
         if (entry) return onDone(FIRST_TRY_SAVED);
       } else if (

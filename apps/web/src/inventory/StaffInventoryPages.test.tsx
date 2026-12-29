@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { chooseItem } from '../test/choose-item';
 import { MemoryRouter } from 'react-router-dom';
 import { SignedInAs } from '../auth/session-test-utils';
+import { shopDate } from '../reporting/format';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cents,
@@ -65,7 +66,7 @@ const nonCriticalItem = {
 };
 
 const todayEntries = () =>
-  within(screen.getByRole('list', { name: "Today's entries" }));
+  within(screen.getByRole('list', { name: 'Entries of 30 Jul 2026' }));
 
 const openDay = {
   isOpen: true,
@@ -582,6 +583,7 @@ describe('staff inventory screens', () => {
       shiftLeadStaffMemberId: null,
       notes: null,
       correctsStockCountId: null,
+      seenStockCountId: null,
       lines: [
         {
           inventoryItemId: quantityItem.id,
@@ -1179,7 +1181,7 @@ describe('staff inventory screens', () => {
 
       expect(
         screen.getByText(
-          'Enter what was there at the time of that count: sales after that time are not part of this count.',
+          'Enter what was there at the time of that count, not what is there now.',
         ),
       ).toBeInTheDocument();
       await user.click(step('2. Storage'));
@@ -2503,7 +2505,7 @@ describe('staff inventory screens', () => {
       await user.type(amount(), '200');
       await record();
       await doNotSave();
-      await waitFor(() => expect(screen.getByText('No movements recorded today.')).toBeVisible());
+      await waitFor(() => expect(screen.getByText('No movements recorded on this day.')).toBeVisible());
       await record();
       expect(await screen.findByText(/^This was not saved\. The open day is now/)).toBeVisible();
       await record();
@@ -2755,7 +2757,7 @@ describe('staff inventory screens', () => {
       expect(within(newest).getAllByRole('button')).toHaveLength(1);
       expect(within(newest).getByRole('button')).toBeEnabled();
       expect(
-        screen.getByRole('heading', { name: "Today's entries" }),
+        screen.getByRole('heading', { name: 'Entries of 30 Jul 2026' }),
       ).toHaveFocus();
     });
 
@@ -3102,7 +3104,7 @@ describe('staff inventory screens', () => {
         await screen.findByText(/Bruno Reyes saved the closing count below/),
       ).toBeInTheDocument();
       expect(screen.getByText('30 pcs')).toBeInTheDocument();
-      expect(screen.getByText(/its values replace the saved/)).toBeVisible();
+      expect(screen.getByText(/They then replace the saved ones/)).toBeVisible();
       expect(screen.queryByText(/could not confirm it/)).not.toBeInTheDocument();
       expect(
         screen.queryByRole('button', { name: /Record another/ }),
@@ -3357,9 +3359,17 @@ describe('staff inventory screens', () => {
     ).toBeInTheDocument();
   });
 
-  it('renders the movement empty state', async () => {
+  it.each([
+    ['today', shopDate(), "Today's entries", 'No movements recorded today.'],
+    [
+      'an earlier day',
+      '2026-07-30',
+      'Entries of 30 Jul 2026',
+      'No movements recorded on this day.',
+    ],
+  ])('names the open day over its movements: %s', async (_day, businessDate, title, empty) => {
     const movements: StockMovementList = {
-      businessDay: openDay,
+      businessDay: { ...openDay, businessDate },
       movements: [],
     };
     fetchMock.mockImplementation(async (url) => {
@@ -3372,9 +3382,8 @@ describe('staff inventory screens', () => {
       return response(500);
     });
     renderPage(<StockMovementsPage />);
-    expect(
-      await screen.findByText('No movements recorded today.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(empty)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
   });
 
   it('uses the shared no-open-day blocking state instead of a form', async () => {

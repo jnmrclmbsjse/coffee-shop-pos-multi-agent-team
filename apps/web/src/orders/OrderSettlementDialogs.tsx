@@ -11,12 +11,14 @@ import {
   PaymentMethod,
   type CompleteOrderInput,
   type Order,
+  type VoidedOrder,
 } from '@coffee-shop/shared';
 import { Button, buttonClass } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { MoneyInput } from '../ui/MoneyInput';
 import { formatMoney } from '../ui/format';
+import { voidedChangeLabel } from './VoidRecord';
 import './order-dialogs.css';
 
 type PaymentKind = 'cash' | 'online' | 'split';
@@ -415,8 +417,8 @@ export function ChargeSheet({
 
 export function CompletedOrderDialog({
   order,
-  voidReason,
-  handBackCents,
+  voidRecord,
+  voidNotice,
   isFromCloseDay,
   fallbackFocusRef,
   onClose,
@@ -424,15 +426,18 @@ export function CompletedOrderDialog({
   onVoid,
 }: {
   order: Order;
-  voidReason: string | null;
-  /** The cash to give back, known from the void window. */
-  handBackCents: number;
+  voidRecord: VoidedOrder | null;
+  /** Set when a void got no answer, so the order may be void already. */
+  voidNotice: string | null;
   isFromCloseDay: boolean;
   fallbackFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
   onStartNewOrder: () => void;
   onVoid: () => void;
 }) {
+  const voidReason = voidRecord?.voidReason ?? null;
+  const cashBack = voidRecord?.cashBack ?? null;
+  const handBackCents = cashBack?.totalCents ?? 0;
   const portions = paymentPortions(order);
   const isSplit = order.payments.some(
     (payment) => payment.method === PaymentMethod.CASH,
@@ -467,6 +472,11 @@ export function CompletedOrderDialog({
         </>
       }
     >
+      {voidNotice && (
+        <p className="order-window-error" role="alert">
+          {voidNotice}
+        </p>
+      )}
       <dl className="payment-summary">
         {voidReason
           ? handBackCents > 0 && <div className="is-change"><dt>Hand back in cash</dt><dd>{formatMoney(handBackCents)}</dd></div>
@@ -476,7 +486,7 @@ export function CompletedOrderDialog({
         {(portions.online > 0 || isSplit) && <div><dt>Online payment</dt><dd>{formatMoney(portions.online)}</dd></div>}
         <div><dt>Cash tip (separate)</dt><dd>{formatMoney(order.cashTipCents)}</dd></div>
         {order.changeOwedCents > 0 && (
-          <div className="is-owed"><dt>{voidReason ? CHANGE_RETURNED_LABEL : 'Change still owed'}</dt><dd>{formatMoney(order.changeOwedCents)}</dd></div>
+          <div className={voidReason ? undefined : 'is-owed'}><dt>{voidReason ? voidedChangeLabel(cashBack) : 'Change still owed'}</dt><dd>{formatMoney(order.changeOwedCents)}</dd></div>
         )}
         <div><dt>Cashier</dt><dd>{order.cashierNameSnapshot ?? 'No cashier attribution'}</dd></div>
       </dl>
@@ -490,5 +500,3 @@ export function CompletedOrderDialog({
     </Dialog>
   );
 }
-
-export const CHANGE_RETURNED_LABEL = 'Change returned';

@@ -13,6 +13,11 @@ import {
   type CurrentOpenBusinessDayWithReopening,
 } from '@coffee-shop/shared';
 import { CashierControl } from '../cashier/CashierControl';
+import type { ConnectionNotice } from '../connection/connection-state';
+import {
+  useConnectionReturn,
+  useConnectionWatch,
+} from '../connection/use-connection-watch';
 import { UcmLogo } from '../Logo';
 import { MaybePaidOrdersProvider } from '../orders/MaybePaidOrders';
 import {
@@ -20,6 +25,7 @@ import {
   refreshCurrentBusinessDay,
 } from '../trading-day/api';
 import { Button } from '../ui/Button';
+import { PageBoundary } from '../ui/ErrorBoundary';
 import { formatDay } from '../ui/format';
 import { OpenDayNotice } from './OpenDayNotice';
 import { isCurrentDestination, PosMenu } from './PosMenu';
@@ -49,6 +55,16 @@ const NO_OPEN_BUSINESS_DAY: CurrentOpenBusinessDay = {
 };
 
 const DAY_REFRESH_MS = 60_000;
+
+const WAYS_BACK = [
+  { to: '/pos/order', label: 'Take Order' },
+  { to: '/pos/orders', label: 'Order History' },
+];
+
+const CONNECTION_TEXT: Record<NonNullable<ConnectionNotice>, string> = {
+  noConnection: 'No connection',
+  saveIsWaiting: 'Still saving. Do not save again yet.',
+};
 
 interface StaffWorkspaceContextValue {
   businessDay: TillBusinessDay | null;
@@ -90,10 +106,12 @@ function dayStatus(
 function BusinessDayContext({
   businessDay,
   loadError,
+  connection,
   onRetry,
 }: {
   businessDay: CurrentOpenBusinessDay | null;
   loadError: boolean;
+  connection: ConnectionNotice;
   onRetry: () => void;
 }) {
   if (loadError) {
@@ -112,45 +130,28 @@ function BusinessDayContext({
     );
   }
 
-  if (businessDay === null) {
-    return (
-      <div
-        className="staff-workspace-day-context"
-        aria-label="Business day context"
-        aria-live="polite"
-      >
-        <div>
-          <strong>Checking business day…</strong>
-        </div>
-      </div>
-    );
-  }
-
-  if (!businessDay.isOpen || !businessDay.businessDate) {
-    return (
-      <div
-        className="staff-workspace-day-context is-closed"
-        aria-label="Business day context"
-        aria-live="polite"
-      >
-        <div>
-          <strong>No business day open</strong>
-          <span>Open a day to record sales</span>
-        </div>
-      </div>
-    );
+  let title = 'Checking business day…';
+  let text: string | null = null;
+  if (businessDay?.isOpen && businessDay.businessDate) {
+    title = formatDay(businessDay.businessDate);
+    text = dayTypeLabel(businessDay.dayType);
+  } else if (businessDay) {
+    title = 'No business day open';
+    text = 'Open a day to record sales';
   }
 
   return (
     <div
-      className="staff-workspace-day-context"
+      className={`staff-workspace-day-context${connection ? ' is-connection' : ''}`}
       aria-label="Business day context"
       aria-live="polite"
     >
+      {/* Hidden under the notice, but it keeps its room, so no button moves. */}
       <div>
-        <strong>{formatDay(businessDay.businessDate)}</strong>
-        <span>{dayTypeLabel(businessDay.dayType)}</span>
+        <strong>{title}</strong>
+        {text && <span>{text}</span>}
       </div>
+      {connection && <p>{CONNECTION_TEXT[connection]}</p>}
     </div>
   );
 }
@@ -169,6 +170,7 @@ export function useStaffWorkspaceBusinessDay() {
 
 export function StaffWorkspaceLayout() {
   const location = useLocation();
+  const connection = useConnectionWatch();
   const isFittedWorkspace = isCurrentDestination(
     location.pathname,
     '/pos/order',
@@ -258,6 +260,11 @@ export function StaffWorkspaceLayout() {
     };
   }, [refreshBusinessDay]);
 
+  // A day that could not load comes back with the connection.
+  useConnectionReturn(() => {
+    if (loadError) refreshBusinessDay();
+  });
+
   // Back and Forward change the screen behind the menu. A filter in the address
   // does not, and a redirect only finishes the move that came before it.
   useEffect(() => {
@@ -292,6 +299,7 @@ export function StaffWorkspaceLayout() {
             <BusinessDayContext
               businessDay={businessDay}
               loadError={loadError}
+              connection={connection}
               onRetry={retryBusinessDay}
             />
             <Button
@@ -312,7 +320,9 @@ export function StaffWorkspaceLayout() {
             {/* Waits for its place in the header, so a title never moves. */}
             {titleSlot && (
               <StaffTitleSlotContext.Provider value={titleSlot}>
-                <Outlet />
+                <PageBoundary id="staff-main" waysBack={WAYS_BACK}>
+                  <Outlet />
+                </PageBoundary>
               </StaffTitleSlotContext.Provider>
             )}
           </MaybePaidOrdersProvider>

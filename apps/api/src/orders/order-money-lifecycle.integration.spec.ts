@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import {
-  calculateCashRefund,
   cents,
   DayType as SharedDayType,
   Role,
@@ -363,19 +362,13 @@ describeWithDatabase('Order money from payment to closing', () => {
     await openDay('2098-03-04');
     const id = await paidOrder({ cashTipCents: 2_000, changeOwedCents: 5_000 });
     const { expectedCashCents } = await days.getClosingSummary();
-    const refund = calculateCashRefund({
-      cashPaymentCents: cents(PRICE),
-      cashTipCents: cents(2_000),
-      changeOwedCents: cents(5_000),
-      changeSettled: false,
-    });
-    expect(refund.totalCents).toBe(PRICE + 2_000 + 5_000);
+    const HAND_BACK = PRICE + 2_000 + 5_000;
 
-    await voidOrder(id);
+    expect((await voidOrder(id)).cashBack!.totalCents).toBe(HAND_BACK);
 
     // The drawer goes down by exactly what the cashier is told to hand back.
     expect((await days.getClosingSummary()).expectedCashCents).toBe(
-      expectedCashCents! - refund.totalCents,
+      expectedCashCents! - HAND_BACK,
     );
 
     // The same on a later day, where the owed change is recorded as cash out.
@@ -383,12 +376,149 @@ describeWithDatabase('Order money from payment to closing', () => {
       cashTipCents: 2_000,
       changeOwedCents: 5_000,
     });
-    await close(FLOAT + refund.totalCents);
+    await close(FLOAT + HAND_BACK);
     await openDay('2098-03-05');
-    await voidOrder(later, Role.ADMIN);
+    const correction = await voidOrder(later, Role.ADMIN);
+    expect(correction.cashBack!.totalCents).toBe(HAND_BACK);
     expect((await days.getClosingSummary()).expectedCashCents).toBe(
-      FLOAT - refund.totalCents,
+      FLOAT - HAND_BACK,
     );
+  });
+
+  describe('the cash to hand back with a void', () => {
+    const onlineOnly = {
+      payments: [{ method: PaymentMethod.ONLINE, amountCents: 15_000 }],
+      cashReceivedCents: null,
+    };
+    const split = {
+      payments: [
+        { method: PaymentMethod.CASH, amountCents: 10_000 },
+        { method: PaymentMethod.ONLINE, amountCents: 5_000 },
+      ],
+      cashReceivedCents: 10_000,
+    };
+
+    /** The same amount for the void, a repeat, the till and the owner. */
+    async function voidAndRead(id: string) {
+      const input = {
+        clientGeneratedId: randomUUID(),
+        deviceId,
+        voidReason: 'Mistake',
+      };
+      const { cashBack } = await orders.void(id, input, Role.STAFF);
+      expect((await orders.void(id, input, Role.STAFF)).cashBack).toEqual(cashBack);
+      expect(await cashBackInHistory(id)).toEqual([cashBack, cashBack]);
+      return cashBack!;
+    }
+
+    async function cashBackInHistory(clientGeneratedId: string) {
+      const { id, tradingDayId } = await prisma.sale.findUniqueOrThrow({
+        where: { clientGeneratedId },
+      });
+      const ledger = await reports.getStaffOrderLedger(tradingDayId, {});
+      return [
+        ledger.orders.find((order) => order.id === id)!.cashBack,
+        (await reports.getOrderHistoryDetail(id)).cashBack,
+      ];
+    }
+
+    // Worked out by hand. The float is 100_000 and the order costs 15_000.
+    it.each([
+      // name, payment, drawer before the void, payment + tip + change = back
+      ['Cash_WithoutChange', {}, 115_000, [15_000, 0, 0, 15_000]],
+      ['Cash_WithChangeOwed', { changeOwedCents: 5_000 }, 120_000, [15_000, 0, 5_000, 20_000]],
+      ['Cash_WithATip', { cashTipCents: 2_000 }, 117_000, [15_000, 2_000, 0, 17_000]],
+      ['Cash_WithATipAndChangeOwed', { cashTipCents: 2_000, changeOwedCents: 5_000 }, 122_000, [15_000, 2_000, 5_000, 22_000]],
+      ['Online_WithoutATip', onlineOnly, 100_000, [0, 0, 0, 0]],
+      ['Online_WithACashTip', { ...onlineOnly, cashTipCents: 2_000 }, 102_000, [0, 2_000, 0, 2_000]],
+      ['Split_WithACashTip', { ...split, cashTipCents: 2_000 }, 112_000, [10_000, 2_000, 0, 12_000]],
+    ] as const)('%s_LeavesTheFloatInTheDrawer', async (_name, paid, drawer, back) => {
+      await openDay('2098-04-01');
+      const id = await paidOrder(paid as Partial<CompleteOrderDto>);
+      expect((await days.getClosingSummary()).expectedCashCents).toBe(drawer);
+
+      const cashBack = await voidAndRead(id);
+
+      expect(cashBack).toEqual({
+        cashPaymentCents: back[0],
+        cashTipCents: back[1],
+        owedChangeCents: back[2],
+        totalCents: back[3],
+      });
+      expect(drawer - cashBack.totalCents!).toBe(100_000);
+      expect((await days.getClosingSummary()).expectedCashCents).toBe(100_000);
+      expect((await close(100_000)).varianceCents).toBe(0);
+    });
+
+    it('ChangePaidOutBefore_IsNotHandedBackAgain', async () => {
+      await openDay('2098-04-02');
+      const id = await paidOrder({ changeOwedCents: 5_000 });
+      expect((await days.getClosingSummary()).expectedCashCents).toBe(120_000);
+      await orders.settleChange(id);
+      // The customer has the 5_000, so 115_000 is left.
+      expect((await days.getClosingSummary()).expectedCashCents).toBe(115_000);
+
+      expect(await voidAndRead(id)).toEqual({
+        cashPaymentCents: 15_000,
+        cashTipCents: 0,
+        owedChangeCents: 0,
+        totalCents: 15_000,
+      });
+      expect((await days.getClosingSummary()).expectedCashCents).toBe(100_000);
+    });
+
+    it('ChangePaidOutAtTheSameMoment_LeavesTheDrawerOnce', async () => {
+      await openDay('2098-04-03');
+      for (let round = 0; round < 10; round += 1) {
+        const id = await paidOrder({ changeOwedCents: 5_000 });
+        const [settled, voided] = await Promise.allSettled([
+          orders.settleChange(id),
+          voidOrder(id),
+        ]);
+        if (voided.status === 'rejected') throw voided.reason;
+        const { cashBack } = voided.value;
+        const paidOut = settled.status === 'fulfilled' ? 5_000 : 0;
+        // 20_000 came in. All of it goes out again, the 5_000 only once.
+        expect(cashBack!.owedChangeCents).toBe(5_000 - paidOut);
+        expect(paidOut + cashBack!.totalCents!).toBe(20_000);
+        expect(await cashBackInHistory(id)).toEqual([cashBack, cashBack]);
+        expect((await days.getClosingSummary()).expectedCashCents).toBe(100_000);
+      }
+    }, MANY_ROUNDS_TIMEOUT_MS);
+
+    it('OldVoid_WithoutTheStoredFigure_HasNoTotalWhenChangeWasOwed', async () => {
+      await openDay('2098-04-04');
+      const forget = async (id: string) => {
+        const { id: correctionId } = await voidOrder(id);
+        await prisma.sale.update({
+          where: { id: correctionId },
+          data: { changeReturnedCents: null },
+        });
+      };
+      const owed = await paidOrder({ changeOwedCents: 5_000 });
+      await forget(owed);
+      const unknown = {
+        cashPaymentCents: 15_000,
+        cashTipCents: 0,
+        owedChangeCents: null,
+        totalCents: null,
+      };
+      expect(await cashBackInHistory(owed)).toEqual([unknown, unknown]);
+
+      const plain = await paidOrder();
+      await forget(plain);
+      const known = { ...unknown, owedChangeCents: 0, totalCents: 15_000 };
+      expect(await cashBackInHistory(plain)).toEqual([known, known]);
+    });
+
+    it('OrderThatIsNotVoidOrWasNeverPaid_HasNoCashBack', async () => {
+      await openDay('2098-04-05');
+      const paid = await paidOrder({ changeOwedCents: 5_000 });
+      const removed = await takeOrder();
+      await removeOrder(removed);
+      expect(await cashBackInHistory(paid)).toEqual([null, null]);
+      expect(await cashBackInHistory(removed)).toEqual([null, null]);
+    });
   });
 
   it('gives back the cash tip of an order that was paid online', async () => {

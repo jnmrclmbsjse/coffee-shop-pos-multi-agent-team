@@ -631,6 +631,7 @@ model InventoryItem {
   stockMovements     StockMovement[]
   dayClosingLines    DayClosingLine[]
   shownExpected      ShownExpectedAmount[]
+  shownCountAgain       ShownCountAgainAmount[]
   cupProductVariants ProductVariant[] @relation("VariantCupInventoryItem")
   lidProductVariants ProductVariant[] @relation("VariantLidInventoryItem")
   recipeLines        RecipeLine[]
@@ -803,6 +804,23 @@ model ShownExpectedAmount {
 
   @@unique([tradingDayId, phase, inventoryItemId])
   @@map("shown_expected_amounts")
+}
+
+// The same for a new closing count of a day that was opened again (ADR 0030).
+// The first closing count keeps its own answers in the table above.
+model ShownCountAgainAmount {
+  id               String        @id @default(uuid()) @db.Uuid
+  dayReopeningId   String        @map("day_reopening_id") @db.Uuid
+  inventoryItemId  String        @map("inventory_item_id") @db.Uuid
+  quantity         Int
+  storageQuarters  Int           @map("storage_quarters")
+  expectedQuantity Int           @map("expected_quantity")
+  shownAt          DateTime      @default(now()) @map("shown_at")
+  dayReopening     DayReopening  @relation(fields: [dayReopeningId], references: [id], onDelete: Cascade)
+  inventoryItem    InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
+
+  @@unique([dayReopeningId, inventoryItemId])
+  @@map("shown_count_again_amounts")
 }
 
 // Append-only: a correction is a new row that replaces the row it names, so
@@ -985,6 +1003,7 @@ model DayReopening {
   tradingDay             TradingDay @relation(fields: [tradingDayId], references: [id], onDelete: Restrict)
   dayClosing             DayClosing @relation(fields: [dayClosingId], references: [id], onDelete: Restrict)
   reopenedByUser         User       @relation(fields: [reopenedByUserId], references: [id], onDelete: Restrict)
+  shownCountAgain        ShownCountAgainAmount[]
 
   @@index([tradingDayId])
   @@map("day_reopenings")
@@ -1107,6 +1126,8 @@ model Sale {
   cashReceivedCents    Int?          @map("cash_received_cents")
   changeOwedCents      Int           @default(0) @map("change_owed_cents")
   changeSettledAt      DateTime?     @map("change_settled_at")
+  // Only on a void: the owed change that went back with it. Null on older voids.
+  changeReturnedCents  Int?          @map("change_returned_cents")
   completedAt          DateTime?     @map("completed_at")
   completionId         String?       @map("completion_id") @db.Uuid
   voidReason           String?       @map("void_reason")

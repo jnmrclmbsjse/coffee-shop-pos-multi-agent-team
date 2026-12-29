@@ -9,6 +9,7 @@ import {
 import {
   CountMethod,
   formatStorageQuarters,
+  MAX_STOCK_COUNT,
   STORAGE_QUARTERS_PER_UNIT,
   type CountSheetItem,
   type StockCountPhase,
@@ -24,7 +25,7 @@ import {
   openKey,
   type CountStep,
 } from './count-draft';
-import { amountWords, LARGEST_AMOUNT } from './delivery-words';
+import { amountWords } from './delivery-words';
 import { packAmount, packWord } from './stock-words';
 import { StaffLevelValue } from './StockLevelValue';
 
@@ -195,9 +196,9 @@ export function findWrongAnswer(
           `must be ${inQuarters ? 'in quarter steps, such as 2.25 or 2.5' : 'a whole number'}.`,
         );
       }
-      if (quarters > LARGEST_AMOUNT * STORAGE_QUARTERS_PER_UNIT) {
+      if (quarters > MAX_STOCK_COUNT * STORAGE_QUARTERS_PER_UNIT) {
         return wrong(
-          `must be ${LARGEST_AMOUNT.toLocaleString('en-PH')} or less.`,
+          `must be ${MAX_STOCK_COUNT.toLocaleString('en-PH')} or less.`,
         );
       }
     }

@@ -3171,6 +3171,11 @@ textarea {
   margin: 0;
 }
 
+/* What happened stands out from how to go on. */
+.staff-count-decision > p:not(:first-child) {
+  font-weight: 400;
+}
+
 .staff-count-draft-actions {
   display: flex;
   flex-wrap: wrap;

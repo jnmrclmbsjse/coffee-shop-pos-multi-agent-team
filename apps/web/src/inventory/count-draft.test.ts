@@ -1,5 +1,5 @@
 import { CountMethod, DayType, StockGapReason, StockLevel, cents } from '@coffee-shop/shared';
-import type { CountSheet } from '@coffee-shop/shared';
+import type { CountAgain, CountSheet } from '@coffee-shop/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   decideCountDraft,
@@ -74,6 +74,8 @@ const draft = (overrides: Partial<StoredCountDraft> = {}): StoredCountDraft => (
   businessDate: '2026-12-28',
   typedFor: null,
   correctsStockCountId: null,
+  correctsCutOffAt: null,
+  reopeningId: null,
   signedInStaffMemberId: 'staff',
   submittedBy: 'staff',
   shiftLead: '',
@@ -92,6 +94,12 @@ const draft = (overrides: Partial<StoredCountDraft> = {}): StoredCountDraft => (
   ...overrides,
 });
 
+const again = (changes: Partial<CountAgain> = {}): CountAgain => ({
+  reopeningId: 'reopening',
+  laterBusinessDate: null,
+  ...changes,
+});
+
 describe('unfinished count', () => {
   beforeEach(() => window.localStorage.clear());
 
@@ -108,6 +116,8 @@ describe('unfinished count', () => {
     delete older.filledStorage;
     delete older.step;
     delete older.typedFor;
+    delete older.reopeningId;
+    delete older.correctsCutOffAt;
     window.localStorage.setItem(
       'ucm.stock-count.close.v1',
       JSON.stringify(older),
@@ -164,6 +174,39 @@ describe('unfinished count', () => {
       'ask',
     ],
     ['its day is over', {}, { businessDate: '2026-12-27' }, 'remove'],
+    [
+      'it counts again and nobody else did',
+      { submittedCount: saved('b', 1), countAgain: again() },
+      { reopeningId: 'reopening' },
+      'resume',
+    ],
+    [
+      'it counts again and someone else already did',
+      { submittedCount: saved('b', 1), countAgain: null },
+      { reopeningId: 'reopening' },
+      'ask',
+    ],
+    [
+      'it counts again and the day was closed and opened once more',
+      { submittedCount: saved('b', 1), countAgain: again({ reopeningId: 'next' }) },
+      { reopeningId: 'reopening' },
+      'ask',
+    ],
+    [
+      'it has the saved numbers, but the day was opened once more',
+      { submittedCount: saved('b', 9), countAgain: again({ reopeningId: 'next' }) },
+      { reopeningId: 'reopening' },
+      'ask',
+    ],
+    [
+      'it counts again and a later day was opened',
+      {
+        submittedCount: saved('b', 1),
+        countAgain: again({ laterBusinessDate: '2026-12-29' }),
+      },
+      { reopeningId: 'reopening' },
+      'ask',
+    ],
   ])('when %s', (_label, sheetChange, draftChange, action) => {
     expect(decideCountDraft(draft(draftChange), sheet(sheetChange)).action).toBe(
       action,

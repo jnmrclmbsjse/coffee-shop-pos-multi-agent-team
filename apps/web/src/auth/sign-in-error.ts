@@ -1,5 +1,8 @@
 import { AuthenticationError } from './api';
 
+export const CANNOT_REACH_MESSAGE =
+  'Could not reach the shop system. Check the internet connection, then try again.';
+
 export function throttleMessage(seconds: number): string {
   const [amount, unit] =
     seconds > 60 ? [Math.ceil(seconds / 60), 'minute'] : [seconds, 'second'];
@@ -11,7 +14,7 @@ export function throttleMessage(seconds: number): string {
 /** Says what went wrong, and blames the details typed only when they were refused. */
 export function signInErrorMessage(error: unknown, refusedMessage: string): string {
   if (!(error instanceof AuthenticationError)) {
-    return 'Could not reach the shop system. Check the internet connection, then try again.';
+    return CANNOT_REACH_MESSAGE;
   }
   if (error.status === 400 || error.status === 401) return refusedMessage;
   if (error.status === 429) {

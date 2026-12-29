@@ -18,7 +18,7 @@ export class CashierApiError extends Error {
 async function request<T>(
   path: string,
   init?: RequestInit,
-  options?: { handleUnauthorized?: boolean },
+  options?: { handleUnauthorized?: boolean; isRepeatSafe?: boolean },
 ): Promise<T> {
   const response = await sessionFetch(
     path,
@@ -93,7 +93,7 @@ export function selectActiveCashier(
         ...(pin === undefined ? {} : { pin }),
       }),
     },
-    { handleUnauthorized: false },
+    { handleUnauthorized: false, isRepeatSafe: true },
   );
 }
 
@@ -106,6 +106,7 @@ export async function clearActiveCashier(
       method: 'DELETE',
       body: JSON.stringify({ deviceId }),
     },
+    { isRepeatSafe: true },
   );
   return response.cashier;
 }

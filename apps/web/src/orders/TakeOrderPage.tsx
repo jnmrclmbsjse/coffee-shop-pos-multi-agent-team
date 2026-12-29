@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  DAY_TOTAL_TOO_LARGE,
   OrderStatus,
   ServiceType,
   type CatalogCategorySummary,
@@ -15,6 +16,7 @@ import {
   type Order,
   type Product,
   type UpdateOrderLineInput,
+  type VoidedOrder,
 } from '@coffee-shop/shared';
 import { getDeviceId } from '../auth/device';
 import {
@@ -22,6 +24,8 @@ import {
   listProducts,
   updateProductAvailability,
 } from '../catalog/api';
+import { hasWaitedEnough } from '../connection/fetch-answer';
+import { isRefusal } from '../saving/save-failure';
 import { useUnconfirmedMark } from '../saving/unconfirmed-mark';
 import { StaffPageTitle } from '../staff/StaffPageTitle';
 import {
@@ -45,7 +49,7 @@ import {
 } from './api';
 import { plainMessage } from './plain-message';
 import { ChargeSheet, CompletedOrderDialog } from './OrderSettlementDialogs';
-import { VoidOrderDialog } from './VoidOrderDialog';
+import { isVoidUnanswered, mayBeVoidText, VoidOrderDialog } from './VoidOrderDialog';
 import { EditItemDialog } from './EditItemDialog';
 import { useMaybePaidOrders } from './MaybePaidOrders';
 import { OrderPanel } from './OrderPanel';
@@ -63,7 +67,8 @@ import {
 } from './stored-value';
 import { Button, buttonClass } from '../ui/Button';
 import { useLeaveWarning } from '../ui/use-leave-warning';
-import { formatTime } from '../ui/format';
+import { shopDate } from '../reporting/format';
+import { formatDay, formatTime } from '../ui/format';
 import './take-order.css';
 
 /** Close Day sends staff here to take payment for one of its unpaid orders. */
@@ -169,6 +174,43 @@ function closedSinceMessage(order: Order | null): string {
   return order
     ? `Your last change to Order #${order.dayOrderNumber} may not be saved, and its business day was closed after that. Check Order History before you enter it again.`
     : 'Your last item may be saved in an order, and its business day was closed after that. Check Order History before you add it again.';
+}
+
+/** An API older than this page gives no ID, so then the dates must be equal. */
+function isOfDay(
+  { tradingDayId }: Order,
+  orderDate: string | undefined,
+  day: TillBusinessDay,
+): boolean {
+  if (!day.isOpen) return false;
+  return day.id ? day.id === tradingDayId : day.businessDate === orderDate;
+}
+
+/** Staff can void only orders of the open day. The owner can void any order. */
+function mayBeVoidMessage(
+  order: Order,
+  orderDate: string | undefined,
+  openDay: TillBusinessDay,
+): string {
+  const { dayOrderNumber } = order;
+  if (isOfDay(order, orderDate, openDay)) {
+    return mayBeVoidText(
+      dayOrderNumber,
+      openDay.businessDate!,
+      'Open Order History and check it.',
+    );
+  }
+  const number = `#${dayOrderNumber}`;
+  const name = `${number} of ${orderDate ? formatDay(orderDate) : 'another day'}`;
+  const openDate = openDay.isOpen ? openDay.businessDate : null;
+  return [
+    `Order ${name} may already be void.`,
+    openDate &&
+      `Do not void order ${number} of ${openDate === shopDate() ? 'today' : formatDay(openDate)}.`,
+    `Ask the owner to check order ${name}.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 /** Differs after a reopening too: the day was closed, so its orders are settled. */
@@ -307,14 +349,15 @@ export function TakeOrderPage() {
   const [editedLineId, setEditedLineId] = useState<string | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [openWindow, setOpenWindow] = useState<OrderWindow>(null);
-  const [voidRecord, setVoidRecord] = useState<Order | null>(null);
-  const [handBackCents, setHandBackCents] = useState(0);
+  const [voidRecord, setVoidRecord] = useState<VoidedOrder | null>(null);
   /** The order that Close Day waits for. */
   const [closeDayOrderId, setCloseDayOrderId] = useState<string | null>(null);
-  /** Kept until the next order: the order may be void, nobody knows yet. */
-  const [voidNotice, setVoidNotice] = useState<string | null>(null);
   const [settlementError, setSettlementError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isRequesting, setIsRequesting] = useState(true);
+  const [requestedDayKey, setRequestedDayKey] = useState<string | null>(null);
+  /** True from the first drawing of a day, before its request starts. */
+  const isLoading =
+    isRequesting || (dayKey !== null && dayKey !== requestedDayKey);
   const [loadError, setLoadError] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
   const location = useLocation();
@@ -335,6 +378,10 @@ export function TakeOrderPage() {
     isCurrent: isCurrentWarning,
     labelFor: maybePaidLabel,
     messageFor: maybePaidMessage,
+    voidReminders,
+    remindOfVoid,
+    dismissVoidReminder,
+    dateOf,
   } = useMaybePaidOrders();
   const [checkResults, setCheckResults] = useState<
     { id: string; label: string; text: string }[]
@@ -407,11 +454,12 @@ export function TakeOrderPage() {
   }, [message]);
 
   const loadWorkspace = useCallback(async () => {
+    setRequestedDayKey(dayKey);
     if (!businessDay?.isOpen) {
-      setIsLoading(false);
+      setIsRequesting(false);
       return;
     }
-    setIsLoading(true);
+    setIsRequesting(true);
     setLoadError(false);
     setErrorMessage(null);
     try {
@@ -429,7 +477,7 @@ export function TakeOrderPage() {
     } catch {
       setLoadError(true);
     } finally {
-      setIsLoading(false);
+      setIsRequesting(false);
     }
   }, [dayKey]);
 
@@ -626,34 +674,36 @@ export function TakeOrderPage() {
     send: () => Promise<Order | null>,
     waitForAnswer: boolean,
   ): Promise<SendResult> => {
-    try {
-      return { order: await send(), isConfirmed: true };
-    } catch (error) {
-      if (!gotNoAnswer(error)) throw error;
-    }
-    try {
-      for (;;) {
+    /** Throws when it is not known what is stored. */
+    const findOut = async (sends: number): Promise<SendResult> => {
+      for (; sends > 0; sends -= 1) {
         try {
           return { order: await send(), isConfirmed: true };
         } catch (error) {
-          if (!gotNoAnswer(error)) throw error;
+          if (!gotNoAnswer(error) || hasWaitedEnough(error)) throw error;
         }
-        let stored: Order | null | undefined;
+      }
+      let stored: Order | null = null;
+      try {
+        stored = await getOrder(draft.clientId);
+      } catch (error) {
+        if (!isNotFound(error)) throw error;
+      }
+      // A request on its way can still arrive after this read, so only an
+      // answer to the change itself is certain.
+      try {
+        return { order: await send(), isConfirmed: true };
+      } catch (error) {
+        if (!gotNoAnswer(error)) throw error;
+      }
+      return { order: stored, isConfirmed: false };
+    };
+    try {
+      for (let sends = 2; ; sends = 1) {
         try {
-          stored = await getOrder(draft.clientId);
+          return await findOut(sends);
         } catch (error) {
-          if (isNotFound(error)) stored = null;
-          else if (!gotNoAnswer(error) || !waitForAnswer) throw error;
-        }
-        if (stored !== undefined) {
-          // A request on its way can still arrive after this read, so only an
-          // answer to the change itself is certain.
-          try {
-            return { order: await send(), isConfirmed: true };
-          } catch (error) {
-            if (!gotNoAnswer(error)) throw error;
-          }
-          return { order: stored, isConfirmed: false };
+          if (!gotNoAnswer(error) || !waitForAnswer) throw error;
         }
         await new Promise<void>((retry) =>
           setUnanswered({ retry, isRetrying: false }),
@@ -674,25 +724,31 @@ export function TakeOrderPage() {
     waitForAnswer: boolean,
     { compare, isRepeat }: Setting,
   ): Promise<SendResult> => {
+    // After one whole wait staff get the message before anything else is asked.
+    let mustAskStaff = false;
     const trySend = async () => {
       try {
         return { order: await send(), isConfirmed: true };
       } catch (error) {
-        if (!gotNoAnswer(error)) throw error;
+        mustAskStaff = hasWaitedEnough(error);
+        if (!gotNoAnswer(error) || (mustAskStaff && !waitForAnswer)) throw error;
         return null;
       }
     };
     const readOrder = async (): Promise<Order | null> => {
       for (;;) {
+        if (mustAskStaff) {
+          await new Promise<void>((retry) =>
+            setUnanswered({ retry, isRetrying: false }),
+          );
+        }
         try {
           return await getOrder(draft.clientId);
         } catch (error) {
           if (isNotFound(error)) return null;
           if (!gotNoAnswer(error) || !waitForAnswer) throw error;
+          mustAskStaff = true;
         }
-        await new Promise<void>((retry) =>
-          setUnanswered({ retry, isRetrying: false }),
-        );
       }
     };
     try {
@@ -951,8 +1007,12 @@ export function TakeOrderPage() {
       setMessage(
         `${product.name} marked ${updated.available ? 'available' : 'sold out'}.`,
       );
-    } catch {
-      setErrorMessage('Availability could not be changed. Try again.');
+    } catch (error) {
+      setErrorMessage(
+        isRefusal(error)
+          ? 'Availability could not be changed. Try again.'
+          : `We could not confirm that ${product.name} was changed. Tap it again.`,
+      );
     } finally {
       togglingRef.current.delete(product.id);
     }
@@ -1277,7 +1337,14 @@ export function TakeOrderPage() {
         setSettlementError(PAYMENT_NO_REPLY_MESSAGE);
         return;
       }
-      if (error instanceof OrderCaptureApiError && error.status === 409) {
+      if (
+        error instanceof OrderCaptureApiError &&
+        error.reason === DAY_TOTAL_TOO_LARGE
+      ) {
+        // The server looks at this last, so the order is not paid.
+        paymentIsUnknownRef.current = false;
+        clearMaybePaid(order.clientGeneratedId);
+      } else if (error instanceof OrderCaptureApiError && error.status === 409) {
         const stored = await showIfAlreadyPaid(order.clientGeneratedId);
         paymentIsUnknownRef.current = stored === 'unknown';
         if (stored === 'unknown') warnMaybePaid(order, dayOpenedAt);
@@ -1300,10 +1367,20 @@ export function TakeOrderPage() {
     if ((await checkPayment(order)) !== 'paid') setOpenWindow(null);
   };
 
+  /** Leaving from the void window, without Cancel. */
+  const orderToVoidRef = useRef<Order | null>(null);
+  orderToVoidRef.current = openWindow === 'void' ? order : null;
+  useEffect(
+    () => () => {
+      const left = orderToVoidRef.current;
+      if (left && isVoidUnanswered(left.clientGeneratedId)) remindOfVoid(left);
+    },
+    [],
+  );
+
   const startNewOrder = () => {
     clearDraft(false);
-    setErrorMessage(voidNotice);
-    setVoidNotice(null);
+    setErrorMessage(null);
     setMessage('New walk-in order ready.');
   };
 
@@ -1339,6 +1416,30 @@ export function TakeOrderPage() {
       </div>
     );
   });
+  // Order History can have got the answer by now. The windows say it themselves.
+  const openVoidReminders = businessDay
+    ? voidReminders
+        .filter((unsure) => isVoidUnanswered(unsure.clientGeneratedId))
+        .map((unsure) => ({
+          clientGeneratedId: unsure.clientGeneratedId,
+          isOfOpenDay: isOfDay(unsure, dateOf(unsure), businessDay),
+          text: mayBeVoidMessage(unsure, dateOf(unsure), businessDay),
+        }))
+    : [];
+  const voidNotices = openVoidReminders
+    .filter(
+      ({ clientGeneratedId }) =>
+        (openWindow !== 'completed' && openWindow !== 'void') ||
+        clientGeneratedId !== order?.clientGeneratedId,
+    )
+    .map(({ clientGeneratedId, isOfOpenDay, text }) => (
+      <div className="take-order-error" key={clientGeneratedId}>
+        <p role="alert">{isOfOpenDay ? `${text} Then tap Dismiss.` : text}</p>
+        <Button onClick={() => dismissVoidReminder(clientGeneratedId)}>
+          Dismiss
+        </Button>
+      </div>
+    ));
   const checkNotices = (
     <div className="take-order-results" aria-live="polite">
       {checkResults.map(({ id, label, text }) => (
@@ -1367,6 +1468,7 @@ export function TakeOrderPage() {
     <>
       {leftPaymentNotice}
       {paymentWarnings}
+      {voidNotices}
       {checkNotices}
       {message && (
         <p className="take-order-message" role="status">
@@ -1447,6 +1549,7 @@ export function TakeOrderPage() {
             )}
             {leftPaymentNotice}
             {paymentWarnings}
+            {voidNotices}
             {checkNotices}
           </>
         }
@@ -1506,6 +1609,7 @@ export function TakeOrderPage() {
         isAdding={
           unsavedLines > 0 && unanswered === null && !order?.lines.length
         }
+        isSaving={unsavedLines > 0 && unanswered === null}
         headingRef={orderHeadingRef}
         customerName={customerName}
         serviceType={serviceType}
@@ -1590,8 +1694,12 @@ export function TakeOrderPage() {
         <CompletedOrderDialog
           order={order}
           fallbackFocusRef={orderHeadingRef}
-          voidReason={voidRecord?.voidReason ?? null}
-          handBackCents={handBackCents}
+          voidRecord={voidRecord}
+          voidNotice={
+            openVoidReminders.find(
+              (one) => one.clientGeneratedId === order.clientGeneratedId,
+            )?.text ?? null
+          }
           isFromCloseDay={order.clientGeneratedId === closeDayOrderId}
           onClose={() => setOpenWindow(null)}
           onStartNewOrder={startNewOrder}
@@ -1604,13 +1712,13 @@ export function TakeOrderPage() {
           order={order}
           fallbackFocusRef={orderHeadingRef}
           onClose={(notice) => {
-            setVoidNotice(notice ?? null);
+            if (notice) remindOfVoid(order);
             setOpenWindow('completed');
           }}
-          onVoided={(correction, voidedMessage, cashCents) => {
+          orderDate={businessDay.businessDate ?? ''}
+          whereToCheck="Open Order History and check it."
+          onVoided={(correction, voidedMessage) => {
             setVoidRecord(correction);
-            setHandBackCents(cashCents);
-            setVoidNotice(null);
             setMessage(voidedMessage);
             setOpenWindow('completed');
           }}

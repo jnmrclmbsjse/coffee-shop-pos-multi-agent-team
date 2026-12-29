@@ -195,6 +195,9 @@ Sale.totalCents    = subtotalCents - discountCents + taxCents
 - `taxCents` stays `0` in v1 (ADR 0004 §3 unchanged). `subtotalCents` is
   redefined as pre-discount gross; where no discount exists, this is identical
   to today's meaning, so no migration of existing rows' values is required.
+- A line has at most 500 of an item, also after "+1" or when the same item is
+  added again. The items of an order come to at most ₱1,000,000.00 before
+  discounts. ADR 0024 has every limit.
 
 ### 5. Change owed is withheld change, and it amends ADR 0004's expected cash
 

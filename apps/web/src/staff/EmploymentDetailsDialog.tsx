@@ -9,6 +9,7 @@ import {
 } from '@coffee-shop/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { shopDate } from '../reporting/format';
+import { deleteFailure, isRefusal, saveFailure } from '../saving/save-failure';
 import { currencyToCents, formatCommissionRate } from '../compensation/money';
 import {
   deleteStaffCommissionRate,
@@ -23,6 +24,11 @@ import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { formatDate } from '../ui/format';
 import { Loading, Notice } from '../ui/Notice';
+import {
+  DELETING_WARNING,
+  SAVING_WARNING,
+  useLeaveWarning,
+} from '../ui/use-leave-warning';
 import { EMPLOYMENT_TYPE_LABELS } from './employmentLabels';
 import {
   getStaffEmployment,
@@ -132,14 +138,27 @@ function GovernmentIdField({
   );
 }
 
+/** The stored date of the last type change, when it is not the date sent. */
+function otherStoredTypeDate(
+  { employmentType, typeHistory }: StaffEmploymentDetails,
+  sentDate: string,
+): string | undefined {
+  const changes = typeHistory
+    .filter((entry) => entry.employmentType === employmentType)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const last = changes[0];
+  return last && last.effectiveDate !== sentDate ? last.effectiveDate : undefined;
+}
+
 export function EmploymentDetailsDialog({
   member,
   onClose,
   onSaved,
 }: {
   member: StaffMember;
-  onClose: () => void;
-  onSaved: () => void;
+  /** Both get the start dates of rates that may or may not be saved. */
+  onClose: (ratesInDoubt: string[]) => void;
+  onSaved: (ratesInDoubt: string[]) => void;
 }) {
   const [details, setDetails] = useState<StaffEmploymentDetails | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -152,6 +171,17 @@ export function EmploymentDetailsDialog({
     new Set(),
   );
   const [rates, setRates] = useState<StaffCommissionRate[]>([]);
+  /** Start dates of saves without a clear answer, until the list is read. */
+  const [ratesInDoubt, setRatesInDoubt] = useState<string[]>([]);
+  /** Why there is no list. Empty when `rates` is what the server has. */
+  const [ratesError, setRatesError] = useState('');
+  const [readingRates, setReadingRates] = useState(false);
+  /** A save of the type had no answer, so `details` can have an old type. */
+  const [typeInDoubt, setTypeInDoubt] = useState(false);
+  /** Set when the server had this type already, with an earlier typed date. */
+  const [keptTypeDate, setKeptTypeDate] = useState('');
+  /** All that the window shows is saved, until a field changes. */
+  const [savedHere, setSavedHere] = useState(false);
   const [rateDate, setRateDate] = useState(shopDate());
   const [rateAmount, setRateAmount] = useState('');
   const [error, setError] = useState('');
@@ -163,8 +193,13 @@ export function EmploymentDetailsDialog({
     useState<StaffCommissionRate | null>(null);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState('');
-  const [addingRate, setAddingRate] = useState(false);
+  /** The start date of the rate that is on its way. */
+  const [addingRate, setAddingRate] = useState('');
   const [saving, setSaving] = useState(false);
+  useLeaveWarning(
+    saving || addingRate !== '' || removing,
+    removing ? DELETING_WARNING : SAVING_WARNING,
+  );
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -224,6 +259,7 @@ export function EmploymentDetailsDialog({
   }
 
   function setIdRemoval(key: keyof StaffGovernmentIds, removed: boolean) {
+    setSavedHere(false);
     setRemovingIds((current) => {
       const next = new Set(current);
       if (removed) next.add(key);
@@ -236,17 +272,25 @@ export function EmploymentDetailsDialog({
   }
 
   function change(key: string, value: string) {
+    setSavedHere(false);
     setDraft((current) => ({ ...current, [key]: value }));
     setFieldErrors((current) => ({ ...current, [key]: '' }));
     setError('');
   }
+
+  const showsTypeDate =
+    details !== null &&
+    (typeInDoubt || draft.employmentType !== (details.employmentType ?? ''));
 
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!details || saving) return;
     setSaving(true);
     setError('');
+    setKeptTypeDate('');
+    setSavedHere(false);
     setFieldErrors({});
+    let isRepeatSafe = false;
     try {
       const input: Record<string, unknown> = {};
       for (const key of [
@@ -264,13 +308,37 @@ export function EmploymentDetailsDialog({
       ] as const)
         input[key] = draft[key] || null;
       input.employmentType = draft.employmentType || null;
-      if (draft.employmentType !== (details.employmentType ?? ''))
+      const setsType = draft.employmentType !== '' && showsTypeDate;
+      if (setsType)
         input.employmentTypeEffectiveDate =
           draft.employmentTypeEffectiveDate || shopDate();
       // The server erases a number that is sent empty, so only Remove does that.
       for (const key of changing) if (ids[key]?.trim()) input[key] = ids[key];
       for (const key of removingIds) input[key] = null;
-      await updateStaffEmployment(member.id, input);
+      isRepeatSafe = input.employmentTypeEffectiveDate === undefined;
+      let stored: StaffEmploymentDetails;
+      try {
+        stored = await updateStaffEmployment(member.id, input);
+      } catch (problem) {
+        if (setsType && !isRefusal(problem)) setTypeInDoubt(true);
+        throw problem;
+      }
+      // The type is stored now, so a repeat does not change it again.
+      isRepeatSafe = true;
+      setTypeInDoubt(false);
+      const keptDate = setsType
+        ? otherStoredTypeDate(stored, String(input.employmentTypeEffectiveDate))
+        : undefined;
+      if (keptDate)
+        setKeptTypeDate(
+          `The change to ${EMPLOYMENT_TYPE_LABELS[stored.employmentType!]} was already saved with the date ${formatDate(keptDate)}. That date stays.`,
+        );
+      // The next save compares with this. The fields are not saved yet.
+      setDetails({ ...stored, customFields: details.customFields });
+      setIds(EMPTY_IDS);
+      setRevealed(false);
+      setChanging(new Set());
+      setRemovingIds(new Set());
       await saveStaffCustomFieldValues(
         member.id,
         details.customFields.map((field) => ({
@@ -278,7 +346,8 @@ export function EmploymentDetailsDialog({
           value: draft[`custom:${field.id}`] ?? '',
         })),
       );
-      onSaved();
+      if (keptDate) setSavedHere(true);
+      else onSaved(openRates.current);
     } catch (caught) {
       if (caught instanceof StaffApiError && caught.field) {
         const key = details.customFields.some(
@@ -290,18 +359,34 @@ export function EmploymentDetailsDialog({
         focusField(key);
       } else
         setError(
-          caught instanceof Error
-            ? caught.message
-            : 'Employment details could not be saved.',
+          saveFailure(caught, 'employment details', {
+            isPlural: true,
+            isRepeatSafe,
+            place: `the employment details of ${member.displayName}`,
+          }).text,
         );
     } finally {
       setSaving(false);
     }
   }
 
+  /** Rates without a clear answer by now, for a save that ends later. */
+  const openRates = useRef<string[]>([]);
+  openRates.current = [
+    ...new Set([...ratesInDoubt, ...(addingRate ? [addingRate] : [])]),
+  ];
+  const close = () => (savedHere ? onSaved : onClose)(openRates.current);
+
+  // The message and the button that it names, both in view.
+  const rateFormRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (ratesInDoubt.length > 0 || ratesError)
+      rateFormRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [ratesInDoubt, ratesError, readingRates]);
+
   async function addRate(event: FormEvent) {
     event.preventDefault();
-    if (addingRate) return;
+    if (addingRate || readingRates) return;
     const parsed = currencyToCents(rateAmount, 'Rate');
     const refused = {
       date: rateDate ? undefined : 'Choose a start date.',
@@ -312,12 +397,20 @@ export function EmploymentDetailsDialog({
       focusField(refused.date ? 'rateDate' : 'rateAmount');
       return;
     }
-    setAddingRate(true);
+    setAddingRate(rateDate);
     try {
       const saved = await saveStaffCommissionRate(member.id, {
         effectiveFrom: rateDate,
         ratePerBandCents: parsed.cents!,
       });
+      setRateAmount('');
+      // The server has one rate for each date, so this one is clear now.
+      const inDoubt = ratesInDoubt.filter((date) => date !== rateDate);
+      setRatesInDoubt(inDoubt);
+      if (inDoubt.length > 0 || ratesError) {
+        await readRates(`The rate from ${formatDate(rateDate)} is saved. `);
+        return;
+      }
       setRates((current) =>
         [
           ...current.filter(
@@ -326,11 +419,29 @@ export function EmploymentDetailsDialog({
           saved,
         ].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom)),
       );
-      setRateAmount('');
-    } catch {
-      setRateErrors({ amount: 'The commission rate could not be saved.' });
+    } catch (caught) {
+      if (isRefusal(caught)) {
+        setRateErrors({ amount: 'The commission rate could not be saved.' });
+        if (ratesInDoubt.length > 0) await readRates();
+      } else {
+        setRatesInDoubt((dates) => [...new Set([...dates, rateDate])]);
+      }
     } finally {
-      setAddingRate(false);
+      setAddingRate('');
+    }
+  }
+
+  /** Only this list can show whether a save without an answer was stored. */
+  async function readRates(saved = '') {
+    setReadingRates(true);
+    try {
+      setRates(await listStaffCommissionRates(member.id));
+      setRatesError('');
+      setRatesInDoubt([]);
+    } catch {
+      setRatesError(`${saved}The rates could not be loaded.`);
+    } finally {
+      setReadingRates(false);
     }
   }
 
@@ -344,8 +455,14 @@ export function EmploymentDetailsDialog({
         current.filter((item) => item.id !== rateToRemove.id),
       );
       setRateToRemove(null);
-    } catch {
-      setRemoveError('The commission rate could not be removed.');
+    } catch (caught) {
+      setRemoveError(
+        deleteFailure(
+          caught,
+          'commission rate',
+          `the employment details of ${member.displayName}`,
+        ).text,
+      );
     } finally {
       setRemoving(false);
     }
@@ -354,7 +471,7 @@ export function EmploymentDetailsDialog({
   const title = `Employment · ${member.displayName}`;
   if (!details) {
     return (
-      <Dialog wide title={title} onClose={onClose}>
+      <Dialog wide title={title} onClose={() => onClose([])}>
         {error ? (
           <Notice tone="danger" title={error} />
         ) : (
@@ -424,23 +541,37 @@ export function EmploymentDetailsDialog({
       title={title}
       description="Employment, personal details, IDs, custom fields and personal commission."
       busy={saving}
-      onClose={onClose}
+      onClose={close}
       actions={
         <>
           <Button
             onClick={() => {
-              if (!saving) onClose();
+              if (!saving) close();
             }}
           >
-            Cancel
+            {savedHere ? 'Close' : 'Cancel'}
           </Button>
-          <Button kind="primary" type="submit" form={FORM_ID} busy={saving}>
+          <Button
+            kind="primary"
+            type="submit"
+            form={FORM_ID}
+            busy={saving}
+            busyText="Saving…"
+          >
             Save employment details
           </Button>
         </>
       }
     >
       {error && <Notice tone="danger" title={error} takeFocus />}
+      {keptTypeDate && (
+        <Notice
+          key={String(savedHere)}
+          tone="warning"
+          title={`${savedHere ? 'The employment details are saved. ' : ''}${keptTypeDate}`}
+          takeFocus={savedHere}
+        />
+      )}
       <form
         className="ui-page-stack"
         id={FORM_ID}
@@ -458,7 +589,7 @@ export function EmploymentDetailsDialog({
                 EMPLOYMENT_TYPE_LABELS[type],
               ]),
             )}
-            {draft.employmentType !== (details.employmentType ?? '') &&
+            {showsTypeDate &&
               textField('employmentTypeEffectiveDate', 'Type change date')}
             {textField('startDate', 'Start date')}
             {textField('trainingEndDate', 'End of training')}
@@ -502,6 +633,7 @@ export function EmploymentDetailsDialog({
                   onShow={() => void reveal(key)}
                   onChange={() => startChange(key)}
                   onType={(value) => {
+                    setSavedHere(false);
                     setIds((current) => ({ ...current, [key]: value }));
                     setChanging((current) => new Set(current).add(key));
                     setFieldErrors((current) => ({ ...current, [key]: '' }));
@@ -559,86 +691,108 @@ export function EmploymentDetailsDialog({
       <section className="employment-section">
         <h3>Personal commission</h3>
         <p>
-          Current rate:{' '}
-          {currentRate
-            ? `${formatCommissionRate(currentRate.ratePerBandCents)} per ₱1,000`
-            : 'No personal rate'}
-          . Rates are saved on their own.
+          {!ratesError &&
+            `${ratesInDoubt.length > 0 ? 'Last confirmed' : 'Current'} rate: ${
+              currentRate
+                ? `${formatCommissionRate(currentRate.ratePerBandCents)} per ₱1,000`
+                : 'No personal rate'
+            }. `}
+          Rates are saved on their own.
         </p>
-        <DataTable
-          label="Personal commission rates"
-          rows={rates}
-          rowKey={(rate) => rate.id}
-          columns={[
-            {
-              key: 'date',
-              heading: 'Start date',
-              cell: (rate) => formatDate(rate.effectiveFrom),
-            },
-            {
-              key: 'rate',
-              heading: 'Rate',
-              numeric: true,
-              cell: (rate) =>
-                `${formatCommissionRate(rate.ratePerBandCents)} per ₱1,000`,
-            },
-            {
-              key: 'actions',
-              heading: <span className="sr-only">Actions</span>,
-              cell: (rate) => (
-                <div className="ui-row-actions">
-                  <Button
-                    aria-label={`Remove the rate from ${formatDate(rate.effectiveFrom)}`}
-                    onClick={() => {
-                      setRemoveError('');
-                      setRateToRemove(rate);
-                    }}
-                  >
-                    Remove
-                  </Button>
-                </div>
-              ),
-            },
-          ]}
-        />
-        <form className="employment-rate-form" noValidate onSubmit={addRate}>
-          <Field
-            id="employment-rateDate"
-            label="Start date"
-            error={rateErrors.date}
-          >
-            {(control) => (
-              <input
-                {...control}
-                type="date"
-                value={rateDate}
-                onChange={(event) => {
-                  setRateDate(event.target.value);
-                  setRateErrors({});
-                }}
-              />
-            )}
-          </Field>
-          <Field
-            id="employment-rateAmount"
-            label="Rate (PHP per ₱1,000)"
-            error={rateErrors.amount}
-          >
-            {(control) => (
-              <AmountInput
-                {...control}
-                value={rateAmount}
-                onChange={(event) => {
-                  setRateAmount(event.target.value);
-                  setRateErrors({});
-                }}
-              />
-            )}
-          </Field>
-          <Button type="submit" busy={addingRate}>
-            Add rate
-          </Button>
-        </form>
+        {!ratesError && (
+          <DataTable
+            label="Personal commission rates"
+            rows={rates}
+            rowKey={(rate) => rate.id}
+            columns={[
+              {
+                key: 'date',
+                heading: 'Start date',
+                cell: (rate) => formatDate(rate.effectiveFrom),
+              },
+              {
+                key: 'rate',
+                heading: 'Rate',
+                numeric: true,
+                cell: (rate) =>
+                  `${formatCommissionRate(rate.ratePerBandCents)} per ₱1,000`,
+              },
+              {
+                key: 'actions',
+                heading: <span className="sr-only">Actions</span>,
+                cell: (rate) => (
+                  <div className="ui-row-actions">
+                    <Button
+                      aria-label={`Remove the rate from ${formatDate(rate.effectiveFrom)}`}
+                      busy={addingRate !== '' || readingRates}
+                      onClick={() => {
+                        setRemoveError('');
+                        setRateToRemove(rate);
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                ),
+              },
+            ]}
+          />
+        )}
+        <div className="employment-rate-area" ref={rateFormRef}>
+          {ratesError && (
+            <Notice tone="danger" title={ratesError}>
+              <div>
+                <Button busy={readingRates} onClick={() => void readRates()}>
+                  Try again
+                </Button>
+              </div>
+            </Notice>
+          )}
+          {ratesInDoubt.length > 0 && (
+            <Notice
+              tone="danger"
+              title={`We could not confirm that the rate from ${ratesInDoubt.map(formatDate).join(' or ')} was saved. Tap Add rate again with the same start date: nothing is saved twice.`}
+            />
+          )}
+          <form className="employment-rate-form" noValidate onSubmit={addRate}>
+            <Field
+              id="employment-rateDate"
+              label="Start date"
+              error={rateErrors.date}
+            >
+              {(control) => (
+                <input
+                  {...control}
+                  type="date"
+                  value={rateDate}
+                  onChange={(event) => {
+                    setRateDate(event.target.value);
+                    setRateErrors({});
+                  }}
+                />
+              )}
+            </Field>
+            <Field
+              id="employment-rateAmount"
+              label="Rate (PHP per ₱1,000)"
+              error={rateErrors.amount}
+            >
+              {(control) => (
+                <AmountInput
+                  {...control}
+                  value={rateAmount}
+                  onChange={(event) => {
+                    setRateAmount(event.target.value);
+                    setRateErrors({});
+                  }}
+                />
+              )}
+            </Field>
+            <Button type="submit" busy={addingRate !== ''} busyText="Saving…">
+              Add rate
+            </Button>
+          </form>
+        </div>
       </section>
 
       {rateToRemove && (
@@ -646,6 +800,7 @@ export function EmploymentDetailsDialog({
           title="Remove this rate?"
           action="Remove rate"
           busy={removing}
+          busyText="Removing…"
           error={removeError}
           onConfirm={() => void removeRate()}
           onClose={() => setRateToRemove(null)}

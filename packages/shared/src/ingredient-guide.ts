@@ -5,6 +5,7 @@ import {
   sizeOfOne,
   StockBaseUnit,
 } from './item-sizes.js';
+import { MAX_DATABASE_INTEGER } from './limits.js';
 import {
   ingredientsUsed,
   type RecipeItem,
@@ -228,6 +229,9 @@ function expectedAmount(
     });
     if (answer.status === 'NONE') return noNumber(answer.reason);
     const { quantity, level, storageQuarters, expectedParts } = answer;
+    if (Math.max(quantity ?? 0, storageQuarters) > MAX_DATABASE_INTEGER) {
+      return noNumber('AMOUNT_TOO_LARGE');
+    }
     const isCarriedOn =
       start.accepted !== null && start.accepted.fullSize === (item.fullSize ?? 1);
     return {

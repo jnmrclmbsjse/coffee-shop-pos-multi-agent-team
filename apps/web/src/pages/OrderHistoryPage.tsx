@@ -85,6 +85,7 @@ export function OrderHistoryPage() {
   const [orders, setOrders] = useState<OrderHistoryListWithVoids | null>(null);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     document.title = 'Order History · UCM Coffee Studio';
@@ -109,7 +110,7 @@ export function OrderHistoryPage() {
     return () => {
       active = false;
     };
-  }, [queryKey]);
+  }, [queryKey, attempt]);
 
   function updateQuery(
     changes: Record<string, string | number | undefined>,
@@ -223,7 +224,13 @@ export function OrderHistoryPage() {
         </Field>
       </FilterBar>
 
-      {pageError && <Notice tone="danger" title={pageError} />}
+      {pageError && (
+        <Notice tone="danger" title={pageError}>
+          <Button onClick={() => setAttempt((current) => current + 1)}>
+            Try again
+          </Button>
+        </Notice>
+      )}
       {loading && !orders && <Loading label="Loading order history…" />}
 
       {orders && (

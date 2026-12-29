@@ -226,6 +226,16 @@ describe('ExpenseButtonsDialog', () => {
     await press('Save');
     expect(editor().getByRole('textbox', { name: /^Amount/ })).toBeInvalid();
     expect(editor().getByRole('textbox', { name: /^Amount/ })).toHaveFocus();
+    await user.type(
+      editor().getByRole('textbox', { name: /^Amount/ }),
+      '{Backspace}1000000.01',
+    );
+    await press('Save');
+    expect(
+      editor().getByRole('textbox', { name: /^Amount/ }),
+    ).toHaveAccessibleDescription(
+      'A ready amount can be at most ₱1,000,000.00.',
+    );
     expect(sent).toHaveLength(0);
   });
 

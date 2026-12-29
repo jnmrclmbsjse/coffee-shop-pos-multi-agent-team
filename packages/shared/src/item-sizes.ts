@@ -1,4 +1,5 @@
 import { CountMethod } from './domain.js';
+import { MAX_STOCK_COUNT } from './limits.js';
 
 /** What the amounts of an item are measured in. */
 export enum StockBaseUnit {
@@ -20,7 +21,7 @@ export function largestMovementAmount(
 ): number {
   return baseUnit === StockBaseUnit.ML || baseUnit === StockBaseUnit.G
     ? 100_000_000
-    : 1_000_000;
+    : MAX_STOCK_COUNT;
 }
 
 export interface StockItemSizes {

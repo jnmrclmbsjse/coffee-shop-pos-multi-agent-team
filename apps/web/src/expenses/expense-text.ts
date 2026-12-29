@@ -1,16 +1,17 @@
-import type { CashMovement } from '@coffee-shop/shared';
-
-const MAX_AMOUNT_CENTS = 2_147_483_647;
+import { type CashMovement, largeAmountProblem } from '@coffee-shop/shared';
 
 export const SIGN_IN_AGAIN = 'Not saved. Sign in again, then save.';
 
 export const AMOUNT_ERROR =
   'Enter an amount above zero, without commas, such as 50 or 1500.25.';
 
-export function isSavableAmount(amountCents: number | null): boolean {
-  return (
-    amountCents !== null && amountCents >= 1 && amountCents <= MAX_AMOUNT_CENTS
-  );
+/** `replacedCents` is the amount of the entry that a correction replaces. */
+export function amountProblem(
+  amountCents: number | null,
+  { what = 'The amount', replacedCents = 0 } = {},
+): string | undefined {
+  if (amountCents === null || amountCents < 1) return AMOUNT_ERROR;
+  return largeAmountProblem(what, amountCents, replacedCents) ?? undefined;
 }
 
 /** One line for a list: "Salary / Maya / Advance for Friday". */

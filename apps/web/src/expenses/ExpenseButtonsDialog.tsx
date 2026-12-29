@@ -18,7 +18,7 @@ import {
   orderExpenseCategories,
   updateExpenseCategory,
 } from './api';
-import { AMOUNT_ERROR, SIGN_IN_AGAIN, isSavableAmount } from './expense-text';
+import { SIGN_IN_AGAIN, amountProblem } from './expense-text';
 import './expenses.css';
 
 const MAX_READY_AMOUNTS = 6;
@@ -312,10 +312,10 @@ function ExpenseButtonEditor({
 
   const nameError =
     nameProblem || (submitted && !name.trim() ? 'Enter a name.' : '');
+  const problemOf = (amountCents: number | null) =>
+    amountProblem(amountCents, { what: 'A ready amount' });
   const rowError = (row: AmountRow) =>
-    submitted && !isSavableAmount(parsePesosToCents(row.amount))
-      ? AMOUNT_ERROR
-      : '';
+    (submitted && problemOf(parsePesosToCents(row.amount))) || '';
 
   function changeRow(key: number, values: Partial<AmountRow>) {
     setRows((current) =>
@@ -331,7 +331,7 @@ function ExpenseButtonEditor({
     const readyAmounts: ExpenseReadyAmount[] = [];
     for (const [index, row] of rows.entries()) {
       const amountCents = parsePesosToCents(row.amount);
-      if (amountCents === null || !isSavableAmount(amountCents)) {
+      if (amountCents === null || problemOf(amountCents)) {
         rowsRef.current
           ?.querySelectorAll<HTMLElement>('[inputmode="decimal"]')
           .item(index)

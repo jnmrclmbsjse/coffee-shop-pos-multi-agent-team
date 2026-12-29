@@ -26,15 +26,23 @@ export class CompensationApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await sessionFetch(path, {
-    ...init,
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      ...init?.headers,
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+  options?: { isRepeatSafe?: boolean },
+): Promise<T> {
+  const response = await sessionFetch(
+    path,
+    {
+      ...init,
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...init?.headers,
+      },
     },
-  });
+    options,
+  );
   if (!response.ok) {
     let messages = ['The compensation request could not be completed. Try again.'];
     let field: string | undefined;
@@ -115,7 +123,17 @@ export function getDailyGrossSuggestion(
 }
 
 export function listStaffCommissionRates(staffMemberId: string): Promise<StaffCommissionRate[]> { return request(`/compensation/staff/${encodeURIComponent(staffMemberId)}/commission-rates`); }
-export function saveStaffCommissionRate(staffMemberId: string, input: CreateStaffCommissionRateInput): Promise<StaffCommissionRate> { return request(`/compensation/staff/${encodeURIComponent(staffMemberId)}/commission-rates`, { method: 'POST', body: JSON.stringify(input) }); }
+/** One rate per person and start date, so a repeat writes the same rate. */
+export function saveStaffCommissionRate(
+  staffMemberId: string,
+  input: CreateStaffCommissionRateInput,
+): Promise<StaffCommissionRate> {
+  return request(
+    `/compensation/staff/${encodeURIComponent(staffMemberId)}/commission-rates`,
+    { method: 'POST', body: JSON.stringify(input) },
+    { isRepeatSafe: true },
+  );
+}
 export function deleteStaffCommissionRate(id: string): Promise<void> { return request(`/compensation/commission-rates/${encodeURIComponent(id)}`, { method: 'DELETE' }); }
 
 export function createCompensationEntry(input: CreateStaffCompensationEntryInput): Promise<StaffCompensationEntry> {

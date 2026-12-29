@@ -7,7 +7,6 @@ import {
   IsOptional,
   IsString,
   IsUUID,
-  Max,
   Matches,
   Min,
   ValidateIf,
@@ -25,6 +24,7 @@ import {
   type OpenBusinessDayInput,
   type ReopenBusinessDayInput,
 } from '@coffee-shop/shared';
+import { MoneyAtMost, StorableMoney } from '../request-fields';
 import { isSwap } from './cash-movement-purpose';
 import { reopenReasonProblem } from './reopen-reason';
 
@@ -90,6 +90,7 @@ export class OpenBusinessDayDto implements OpenBusinessDayInput {
   @Min(0, {
     message: 'openingFloatCents must be zero or greater',
   })
+  @MoneyAtMost('The float')
   openingFloatCents!: OpenBusinessDayInput['openingFloatCents'];
 
   @IsUUID(undefined, {
@@ -106,6 +107,7 @@ export class CloseBusinessDayDto implements CloseBusinessDayInputWithScreen {
 
   @IsInt({ message: 'actualCashCents must be an integer' })
   @Min(0, { message: 'actualCashCents must be zero or greater' })
+  @StorableMoney('The cash counted')
   actualCashCents!: CloseBusinessDayInputWithScreen['actualCashCents'];
 
   /**
@@ -173,9 +175,7 @@ export class AmendCashMovementDto implements AmendCashMovementInput
 
   @IsInt({ message: 'amountCents must be an integer' })
   @Min(1, { message: 'amountCents must be a positive integer' })
-  @Max(2_147_483_647, {
-    message: 'amountCents must not exceed 2147483647',
-  })
+  @StorableMoney('The amount')
   amountCents!: CreateCashMovementInput['amountCents'];
 
   // A swap needs no words. Whether an expense needs them depends on its

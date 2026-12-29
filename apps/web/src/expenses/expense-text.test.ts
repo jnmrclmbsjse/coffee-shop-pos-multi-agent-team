@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expenseDetail, isSavableAmount } from './expense-text';
+import { AMOUNT_ERROR, amountProblem, expenseDetail } from './expense-text';
 
 describe('expenseDetail', () => {
   it.each([
@@ -11,14 +11,25 @@ describe('expenseDetail', () => {
   });
 });
 
-describe('isSavableAmount', () => {
+describe('amountProblem', () => {
+  const TOO_MUCH = 'The amount can be at most ₱1,000,000.00.';
+
   it.each([
-    [null, false],
-    [0, false],
-    [1, true],
-    [2_147_483_647, true],
-    [2_147_483_648, false],
-  ])('%s cents: %s', (amountCents, savable) => {
-    expect(isSavableAmount(amountCents)).toBe(savable);
+    [null, AMOUNT_ERROR],
+    [0, AMOUNT_ERROR],
+    [1, undefined],
+    [100_000_000, undefined],
+    [100_000_001, TOO_MUCH],
+  ])('%s cents: %s', (amountCents, problem) => {
+    expect(amountProblem(amountCents)).toBe(problem);
+  });
+
+  it('lets a correction keep a larger amount, and not raise it', () => {
+    const correcting = { replacedCents: 200_000_000 };
+    expect(amountProblem(200_000_000, correcting)).toBeUndefined();
+    expect(amountProblem(200_000_001, correcting)).toBe(
+      'Enter ₱1,000,000.00 or less, or keep the old amount.',
+    );
+    expect(amountProblem(100_000_001, { replacedCents: 5 })).toBe(TOO_MUCH);
   });
 });

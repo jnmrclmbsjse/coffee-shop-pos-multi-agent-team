@@ -212,6 +212,36 @@ test('nothing is left to do only when every alert is clear', async ({ page }) =>
   await expect(panel(page).getByRole('listitem')).toHaveCount(0);
 });
 
+test('a small space separates two cups', async ({ page }) => {
+  await signInAsAdmin(page);
+  const cup = (size: string) => ({
+    itemName: 'PET cup',
+    size,
+    phase: 'close',
+    state: 'COUNTED',
+    gapQty: -1,
+    atCount: { gapQty: -3, isEarlierCount: true },
+    newCountGapQty: -2,
+  });
+  await answerCups(page, [
+    {
+      businessDate: world.days[0],
+      uncounted: null,
+      withoutNumber: 0,
+      items: [cup('12oz'), cup('16oz')],
+    },
+  ]);
+  await page.reload();
+  const line = (size: string) =>
+    alert(page, 'Cups and lids').getByText(`PET cup ${size}: 1 short on`);
+  await expect(line('16oz')).toContainText(
+    'It was 3 short at an earlier count, then 2 short at the new count.',
+  );
+  const gap = (await boxOf(line('16oz'))).y - (await bottomOf(line('12oz')));
+  expect(gap).toBeGreaterThanOrEqual(3);
+  expect(gap).toBeLessThanOrEqual(8);
+});
+
 test('the cups row opens the day of the gap, not the day without a count', async ({
   page,
 }) => {

@@ -3,11 +3,13 @@ import {
   type StaffCustomFieldDefinition,
 } from '@coffee-shop/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { saveFailure } from '../saving/save-failure';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { Notice } from '../ui/Notice';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import {
   createStaffCustomField,
   listStaffCustomFields,
@@ -27,6 +29,9 @@ const emptyDraft = (): FieldDraft => ({
   choices: '',
 });
 
+/** The button that opens this window. A reload closes it. */
+const FIELDS = 'Employment fields';
+
 export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
   const [fields, setFields] = useState<StaffCustomFieldDefinition[]>([]);
   const [draft, setDraft] = useState<FieldDraft>(emptyDraft);
@@ -37,6 +42,7 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
     choices?: string;
   }>({});
   const [saving, setSaving] = useState(false);
+  useLeaveWarning(saving, SAVING_WARNING);
   const labelRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -103,9 +109,7 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
       );
       resetForm();
     } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : 'Field could not be saved.',
-      );
+      setError(saveFailure(caught, 'field', { place: FIELDS }).text);
     } finally {
       setSaving(false);
     }
@@ -119,9 +123,14 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
     setFields(next);
     try {
       await reorderStaffCustomFields(next.map((field) => field.id));
-    } catch {
+    } catch (caught) {
       setFields(fields);
-      setError('The field order could not be saved.');
+      setError(
+        saveFailure(caught, 'new field order', {
+          refused: 'The field order could not be saved.',
+          place: FIELDS,
+        }).text,
+      );
     }
   }
 
@@ -133,8 +142,13 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
       setFields((current) =>
         current.map((item) => (item.id === saved.id ? saved : item)),
       );
-    } catch {
-      setError('The field could not be updated.');
+    } catch (caught) {
+      setError(
+        saveFailure(caught, 'field', {
+          refused: 'The field could not be updated.',
+          place: FIELDS,
+        }).text,
+      );
     }
   }
 
@@ -155,7 +169,12 @@ export function CustomFieldsDialog({ onClose }: { onClose: () => void }) {
           ) : (
             <Button onClick={onClose}>Done</Button>
           )}
-          <Button kind="primary" type="submit" busy={saving}>
+          <Button
+            kind="primary"
+            type="submit"
+            busy={saving}
+            busyText="Saving…"
+          >
             {editingId ? 'Save field' : 'Add field'}
           </Button>
         </>

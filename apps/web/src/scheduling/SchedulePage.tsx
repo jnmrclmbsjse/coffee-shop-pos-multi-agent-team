@@ -9,12 +9,13 @@ import {
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { Notice } from '../catalog/components';
+import { isRefusal } from '../saving/save-failure';
 import { shopDate } from '../reporting/format';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { formatDate, formatDay } from '../ui/format';
-import { useLeaveWarning } from '../ui/use-leave-warning';
+import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
 import { getScheduleWeek, saveScheduleWeek, ScheduleApiError } from './api';
 import {
   changesBetween,
@@ -59,15 +60,6 @@ function peopleIn(week: ScheduleWeekView | null): SchedulePerson[] {
   return [...people.values()].sort((a, b) =>
     a.displayName.localeCompare(b.displayName),
   );
-}
-
-/** The server's own words only when it refused the week. */
-function saveFailure(error: unknown) {
-  if (!(error instanceof ScheduleApiError))
-    return 'Check the internet connection, then save again.';
-  if (error.status >= 500)
-    return 'The shop system has a problem. Wait a moment, then save again.';
-  return error.message;
 }
 
 /** `key` is a day's date, or WEEK_COPY_KEY for the whole week. */
@@ -127,6 +119,8 @@ export function SchedulePage() {
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  /** The last save got no clear answer, so it can be stored. */
+  const [isUnconfirmed, setIsUnconfirmed] = useState(false);
   // The week as it was opened or last saved, to see what changed since.
   const [opened, setOpened] = useState(week);
   // Saving again cannot help until the saved schedule is loaded.
@@ -202,7 +196,8 @@ export function SchedulePage() {
       alive = false;
     };
   }, [weekStart, attempt]);
-  useLeaveWarning(hasUnsaved, LEAVE_WARNING);
+  const leaveWarning = saving ? SAVING_WARNING : LEAVE_WARNING;
+  useLeaveWarning(hasUnsaved, leaveWarning);
   useEffect(() => {
     const target = focusNext.current?.current;
     if (!target) return;
@@ -213,7 +208,7 @@ export function SchedulePage() {
 
   function goToWeek(next: string) {
     if (next === weekStart) return;
-    if (hasUnsaved && !window.confirm(LEAVE_WARNING)) return;
+    if (hasUnsaved && !window.confirm(leaveWarning)) return;
     setWeekStart(next);
   }
   function updateDay(
@@ -307,6 +302,7 @@ export function SchedulePage() {
     setError('');
     setNotice('');
     setSavedElsewhere(false);
+    setIsUnconfirmed(false);
     const removed = removedShifts(changes);
     try {
       const saved = await saveScheduleWeek(week.weekStartDate, {
@@ -356,11 +352,22 @@ export function SchedulePage() {
         setSavedElsewhere(true);
         return null;
       }
-      setError(
-        loads.current === load
-          ? `Your changes are still here. ${saveFailure(caught)}`
-          : `The week of ${formatDate(week.weekStartDate)} was not saved. Open that week and make the changes again.`,
-      );
+      const date = formatDate(week.weekStartDate);
+      const isHere = loads.current === load;
+      if (isRefusal(caught))
+        setError(
+          isHere
+            ? `Your changes are still here. ${caught.message}`
+            : `The week of ${date} was not saved. Open that week and make the changes again.`,
+        );
+      else {
+        setIsUnconfirmed(true);
+        setError(
+          isHere
+            ? 'We could not confirm that this week was saved. Your changes are still here. Save again: nothing is saved twice.'
+            : `We could not confirm that the week of ${date} was saved. Open that week and check your changes.`,
+        );
+      }
       return null;
     } finally {
       setSaving(false);
@@ -591,7 +598,10 @@ export function SchedulePage() {
         </Notice>
       )}
       {(error || savedElsewhere) && !askToSaveFor && (
-        <Notice tone="danger" title="Schedule not saved">
+        <Notice
+          tone="danger"
+          title={isUnconfirmed ? 'Schedule not confirmed' : 'Schedule not saved'}
+        >
           {savedElsewhere && (
             <>
               <p>{savedElsewhereText}</p>
@@ -842,7 +852,8 @@ export function SchedulePage() {
           )}
           {error && (
             <p className="ui-field-error" role="alert">
-              {!savedElsewhere && 'Not saved or copied. '}
+              {!savedElsewhere &&
+                (isUnconfirmed ? 'Nothing was copied. ' : 'Not saved or copied. ')}
               {error}
             </p>
           )}

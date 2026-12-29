@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import type {
   LineDiscountKind,
-  Order,
   OrderHistoryDetailWithVoid,
+  VoidedOrder,
 } from '@coffee-shop/shared';
 import {
   getOrderHistoryDetail,
@@ -17,7 +17,10 @@ import {
   formatServiceType,
 } from '../reporting/orderHistoryFormat';
 import { VoidOrderDialog } from '../orders/VoidOrderDialog';
-import { VoidRecord, voidedTipText } from '../orders/VoidRecord';
+import {
+  CashBack,
+  VoidRecord,
+} from '../orders/VoidRecord';
 import { Button } from '../ui/Button';
 import { DataTable } from '../ui/DataTable';
 import { formatDate, formatDateTime, formatMoney } from '../ui/format';
@@ -47,6 +50,17 @@ function discountLabel(kind: LineDiscountKind): string {
   return 'None';
 }
 
+/** A void settles the change too, so its time alone does not say how. */
+function changeSettledText(order: OrderHistoryDetailWithVoid): string | null {
+  const returnedCents = order.cashBack?.owedChangeCents;
+  if (order.status === 'Void' && returnedCents !== 0) {
+    return returnedCents ? 'In the cash back' : 'Not recorded';
+  }
+  return order.changeSettledAt && formatDateTime(order.changeSettledAt);
+}
+
+const LOAD_FAILED = 'Order details could not be loaded.';
+
 export function OrderHistoryDetailPage() {
   const { id = '' } = useParams();
   const location = useLocation();
@@ -55,6 +69,10 @@ export function OrderHistoryDetailPage() {
   const [pageError, setPageError] = useState('');
   const [voidDialogOpen, setVoidDialogOpen] = useState(false);
   const [voidMessage, setVoidMessage] = useState('');
+  const [voidNotice, setVoidNotice] = useState('');
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => setVoidNotice(''), [id]);
 
   useEffect(() => {
     let active = true;
@@ -74,7 +92,7 @@ export function OrderHistoryDetailPage() {
           setPageError(
             error instanceof ReportingApiError && error.status === 404
               ? 'This sales order could not be found.'
-              : 'Order details could not be loaded. Try again.',
+              : LOAD_FAILED,
           );
         }
       })
@@ -84,13 +102,12 @@ export function OrderHistoryDetailPage() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, attempt]);
 
   const backTo = `/order-history${location.search}`;
-  const tipText = order && voidedTipText(order);
   const isUnpaid = order?.status === 'Parked' || order?.removedUnpaid;
 
-  function showVoided(correction: Order, message: string) {
+  function showVoided(correction: VoidedOrder, message: string) {
     setOrder(
       (current) =>
         current && {
@@ -99,7 +116,8 @@ export function OrderHistoryDetailPage() {
           voidReason: correction.voidReason,
           voidedAt: correction.recordedAt,
           voidedByName: correction.cashierNameSnapshot,
-          tipReturnedCents: current.tipCents,
+          cashBack: correction.cashBack,
+          tipReturnedCents: correction.cashBack?.cashTipCents ?? null,
           changeSettledAt:
             current.changeOwedCents > 0
               ? (current.changeSettledAt ?? correction.recordedAt)
@@ -107,6 +125,7 @@ export function OrderHistoryDetailPage() {
         },
     );
     setVoidDialogOpen(false);
+    setVoidNotice('');
     setVoidMessage(message);
   }
 
@@ -116,7 +135,18 @@ export function OrderHistoryDetailPage() {
         Back to Order History
       </Link>
 
-      {pageError && <Notice tone="danger" title={pageError} />}
+      {pageError && (
+        <Notice tone="danger" title={pageError}>
+          {pageError === LOAD_FAILED && (
+            <div>
+              <Button onClick={() => setAttempt((current) => current + 1)}>
+                Try again
+              </Button>
+            </div>
+          )}
+        </Notice>
+      )}
+      {voidNotice && <Notice tone="warning" title={voidNotice} />}
       {loading && !order && <Loading label="Loading order details…" />}
 
       {order && (
@@ -278,9 +308,7 @@ export function OrderHistoryDetailPage() {
                           !(order.status === 'Void' && order.changeOwedCents > 0))
                       }
                     >
-                      {order.changeSettledAt
-                        ? formatDateTime(order.changeSettledAt)
-                        : 'Returned with the void'}
+                      {changeSettledText(order)}
                     </DetailValue>
                   </dd>
                 </div>
@@ -308,7 +336,7 @@ export function OrderHistoryDetailPage() {
                   <p>
                     <VoidRecord order={order} />
                   </p>
-                  {tipText && <p>{tipText}</p>}
+                  <CashBack order={order} />
                   {order.voidReason && <p>{order.voidReason}</p>}
                 </div>
               )}
@@ -324,11 +352,18 @@ export function OrderHistoryDetailPage() {
           <VoidOrderDialog
             key={order.id}
             order={order}
+            orderDate={order.businessDay}
             businessDate={order.businessDay}
             note="The void is recorded on the business day that is open now."
-            onClose={(notice = '') => {
+            whereToCheck="Check its status on this page."
+            onClose={(notice) => {
               setVoidDialogOpen(false);
-              setVoidMessage(notice);
+              if (!notice && !voidNotice) return;
+              // Without a notice, the void in doubt was refused now.
+              setVoidNotice(notice ?? '');
+              // An older reading can still say Completed.
+              setOrder(null);
+              setAttempt((current) => current + 1);
             }}
             onVoided={showVoided}
           />,

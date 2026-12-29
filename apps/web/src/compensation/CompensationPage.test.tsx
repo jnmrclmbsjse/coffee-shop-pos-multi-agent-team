@@ -8,9 +8,9 @@ import {
   type StaffMember,
   type UnconfirmedDrawerSalary,
 } from '@coffee-shop/shared';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Link, MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CompensationPage,
@@ -752,6 +752,7 @@ describe('CompensationPage', () => {
 
     await waitFor(() =>
       expect(api.create).toHaveBeenCalledWith({
+        clientGeneratedId: expect.any(String),
         staffMemberId: 'staff-1',
         workDate: '2026-08-15',
         salaryCents: cents(50_000),
@@ -830,6 +831,7 @@ describe('CompensationPage', () => {
 
     await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
     expect(api.create).toHaveBeenCalledWith({
+      clientGeneratedId: expect.any(String),
       staffMemberId: 'staff-1',
       workDate: '2026-08-15',
       salaryCents: cents(7),
@@ -1694,6 +1696,7 @@ describe('CompensationPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Add adjustment' }));
 
     await waitFor(() => expect(api.adjustCreate).toHaveBeenCalledWith({
+      clientGeneratedId: expect.any(String),
       staffMemberId: 'staff-1',
       kind,
       effectiveDate: '2026-08-15',
@@ -1725,7 +1728,13 @@ describe('CompensationPage', () => {
     await user.click(within(secondDialog).getByRole('button', { name: 'Add adjustment' }));
     await waitFor(() => expect(api.adjustCreate).toHaveBeenCalledTimes(2));
 
-    expect(api.adjustCreate.mock.calls[0]![0]).toEqual(api.adjustCreate.mock.calls[1]![0]);
+    const [first, second] = api.adjustCreate.mock.calls.map(([input]) => input);
+    // Two entries with the same values are two saves.
+    expect(first.clientGeneratedId).not.toBe(second.clientGeneratedId);
+    expect({ ...first, clientGeneratedId: '' }).toEqual({
+      ...second,
+      clientGeneratedId: '',
+    });
     const table = screen.getByRole('table', { name: 'Compensation adjustments table' });
     expect(within(table).getAllByText('Transportation allowance')).toHaveLength(2);
     expect(screen.queryByText(/duplicate|already exists/i)).not.toBeInTheDocument();
@@ -1879,14 +1888,16 @@ describe('CompensationPage', () => {
 
   it('RecordDelete_WhenRefused_ExplainsInTheWindow', async () => {
     renderPage();
-    api.remove.mockRejectedValue(new Error('offline'));
+    api.remove.mockRejectedValue(
+      new CompensationApiError(422, ['This record is locked.']),
+    );
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: /Delete Mara Santos/ }));
     await user.click(screen.getByRole('button', { name: 'Delete record' }));
 
     const dialog = screen.getByRole('alertdialog', { name: 'Delete daily record?' });
     expect(
-      await within(dialog).findByText('The daily record could not be deleted. Try again.'),
+      await within(dialog).findByText('This record is locked.'),
     ).toBeInTheDocument();
   });
 
@@ -2224,11 +2235,49 @@ describe('CompensationPage', () => {
     it('DailyRecord_WhenRefused_SaysSoOnTheOtherTab', async () => {
       const { settle } = await editRecord();
       await act(async () =>
-        settle.no(new CompensationApiError(500, ['No answer.'])),
+        settle.no(new CompensationApiError(422, ['Not allowed.'])),
       );
       const alert = screen.getByRole('alert');
       expect(alert).toHaveTextContent('Daily record not saved');
-      expect(alert).toHaveTextContent('Mara Santos, 14 Aug 2026: No answer.');
+      expect(alert).toHaveTextContent('Mara Santos, 14 Aug 2026: Not allowed.');
+    });
+
+    it.each([
+      ['DailyRecord', editRecord, 'Daily record not confirmed'],
+      ['Adjustment', editAdjustment, 'Adjustment not confirmed'],
+    ])('%s_WithoutAnAnswer_IsNotConfirmedOnTheOtherTab', async (_name, edit, title) => {
+      const { settle } = await edit();
+      await act(async () => settle.no(new TypeError('Failed to fetch')));
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent(title);
+      expect(alert).not.toHaveTextContent(/not saved|try again/i);
+      expect(alert).toHaveTextContent('for 14 Aug 2026 before you save it again');
+    });
+
+    it('NewAdjustment_WithoutAnAnswer_DoesNotNameTheClosedWindow', async () => {
+      const go = renderHistory(RECORDS, ADJUSTMENTS);
+      let settle!: (error: Error) => void;
+      api.adjustCreate.mockReturnValue(
+        new Promise((_ok, no) => {
+          settle = no;
+        }),
+      );
+      const { user, dialog } = await openAdjustmentForm();
+      await within(dialog).findByRole('option', { name: 'Mara Santos' });
+      await user.selectOptions(
+        within(dialog).getByLabelText(/Staff member/),
+        'staff-1',
+      );
+      await user.type(within(dialog).getByLabelText(/^Description/), 'Meals');
+      await user.type(within(dialog).getByLabelText('Amount'), '450');
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Add adjustment' }),
+      );
+      go(-1);
+      await act(async () => settle(new TypeError('Failed to fetch')));
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'We could not confirm that this adjustment was saved. Check the adjustments for 15 Aug 2026 before you record it again.',
+      );
     });
 
     it('Adjustment_WhenSaved_SaysSoAndLoadsTheListAgain', async () => {
@@ -2254,12 +2303,12 @@ describe('CompensationPage', () => {
     it('Adjustment_WhenRefused_SaysSoOnTheOtherTab', async () => {
       const { settle } = await editAdjustment();
       await act(async () =>
-        settle.no(new CompensationApiError(500, ['No answer.'])),
+        settle.no(new CompensationApiError(422, ['Not allowed.'])),
       );
       const alert = screen.getByRole('alert');
       expect(alert).toHaveTextContent('Adjustment not saved');
       expect(alert).toHaveTextContent('Transportation allowance');
-      expect(alert).toHaveTextContent('No answer.');
+      expect(alert).toHaveTextContent('Not allowed.');
     });
 
     it.each([
@@ -2286,7 +2335,7 @@ describe('CompensationPage', () => {
             );
       await act(async () => {
         if (outcome === 'deleted') settle.ok();
-        else settle.no(new CompensationApiError(500, ['No answer.']));
+        else settle.no(new CompensationApiError(422, ['Not allowed.']));
       });
       if (outcome === 'deleted') {
         expect(
@@ -2294,8 +2343,279 @@ describe('CompensationPage', () => {
         ).toBeVisible();
       } else {
         expect(screen.getByRole('alert')).toHaveTextContent(/not deleted/);
-        expect(screen.getByRole('alert')).toHaveTextContent('No answer.');
+        expect(screen.getByRole('alert')).toHaveTextContent('Not allowed.');
       }
+    });
+  });
+
+  describe('Back to another page while a save runs', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      window.history.pushState({}, '', '/');
+    });
+
+    it.each([
+      ['a daily record', '', "Edit Mara Santos's 2026-08-14 record", 'Save changes', () => api.update, 'saved'],
+      ['an adjustment', '?tab=adjustments', 'Edit Transportation allowance for Mara Santos', 'Save changes', () => api.adjustUpdate, 'saved'],
+      ['a deleted record', '', "Delete Mara Santos's 2026-08-14 record", 'Delete record', () => api.remove, 'deleted'],
+      ['a deleted adjustment', '?tab=adjustments', 'Delete Transportation allowance for Mara Santos', 'Delete permanently', () => api.adjustRemove, 'deleted'],
+    ])('Leaving_During_%s_AsksAndStays', async (_what, tab, start, send, call, done) => {
+      const confirm = vi.fn().mockReturnValue(false);
+      vi.stubGlobal('confirm', confirm);
+      call().mockReturnValue(new Promise(() => undefined));
+      window.history.pushState({ idx: 0 }, '', '/dashboard');
+      window.history.pushState({ idx: 1 }, '', `/compensation${tab}`);
+      api.list.mockResolvedValue([entry]);
+      api.adjustList.mockResolvedValue([adjustment]);
+      api.listStaff.mockResolvedValue(staff);
+      render(
+        <BrowserRouter>
+          <CompensationPage />
+        </BrowserRouter>,
+      );
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: start }));
+      await user.click(screen.getByRole('button', { name: send }));
+      expect(call()).toHaveBeenCalledTimes(1);
+
+      act(() => window.history.back());
+      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      expect(confirm.mock.calls[0]![0]).toContain(`still being ${done}`);
+      await waitFor(() => expect(window.location.pathname).toBe('/compensation'));
+      expect(document.querySelector('.ui-dialog')).toBeInTheDocument();
+    });
+  });
+
+  describe('a new entry whose answer is lost', () => {
+    const lost = new TypeError('Failed to fetch');
+    const refused = (reason: string, words: string) =>
+      new CompensationApiError(409, [words], undefined, reason);
+    const FORMS = [
+      {
+        what: 'adjustment',
+        create: () => api.adjustCreate,
+        list: () => api.adjustList,
+        saved: adjustment,
+        button: 'Add adjustment',
+        day: 'Effective date',
+        amount: 'Amount',
+        place: 'the adjustments for',
+        open: async () => {
+          const form = await openAdjustmentForm();
+          await form.user.type(
+            within(form.dialog).getByLabelText(/^Description/),
+            'Meals',
+          );
+          return form;
+        },
+      },
+      {
+        what: 'daily record',
+        create: () => api.create,
+        list: () => api.list,
+        saved: entry,
+        button: 'Add record',
+        day: /Work date/,
+        amount: /Salary amount/,
+        place: 'the daily records for',
+        open: openAddForm,
+      },
+    ];
+    const startOf = (what: string) =>
+      `We could not confirm that this ${what} was saved.`;
+    const AGAIN =
+      'You can save it again in this window: it will not be recorded twice. If you close the window, check';
+
+    async function fillAndSave(form: (typeof FORMS)[number]) {
+      renderPage();
+      const { user, dialog } = await form.open();
+      await within(dialog).findByRole('option', { name: 'Mara Santos' });
+      await user.selectOptions(
+        within(dialog).getByLabelText(/Staff member/),
+        'staff-1',
+      );
+      await setDay(dialog, form, '2026-08-05');
+      await user.type(within(dialog).getByLabelText(form.amount), '450');
+      const save = () =>
+        user.click(within(dialog).getByRole('button', { name: form.button }));
+      await save();
+      return { user, dialog, save };
+    }
+    async function setDay(
+      dialog: HTMLElement,
+      form: (typeof FORMS)[number],
+      day: string,
+    ) {
+      fireEvent.change(within(dialog).getByLabelText(form.day), {
+        target: { value: day },
+      });
+      if (form.what === 'daily record') {
+        await waitFor(() =>
+          expect(within(dialog).getByLabelText(/^Commission amount/)).toHaveValue(
+            '0.00',
+          ),
+        );
+      }
+    }
+    const idsOf = (form: (typeof FORMS)[number]) =>
+      form
+        .create()
+        .mock.calls.map(([input]) => input.clientGeneratedId as string);
+
+    it.each(FORMS)('Repeat_Of_IsTheSameSave ($what)', async (form) => {
+      form.create().mockRejectedValueOnce(lost).mockResolvedValue(form.saved);
+      const { dialog, save } = await fillAndSave(form);
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        `${startOf(form.what)} ${AGAIN} ${form.place} 5 Aug 2026 before you record it again.`,
+      );
+      expect(within(dialog).getByRole('alert')).not.toHaveTextContent(
+        /not saved|try again/i,
+      );
+
+      await save();
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      const [first, second] = idsOf(form);
+      expect(first).toMatch(/^[0-9a-f-]{36}$/);
+      expect(second).toBe(first);
+      expect(form.create().mock.calls[1]).toEqual(form.create().mock.calls[0]);
+    });
+
+    it.each(FORMS)('Repeat_Of_OnAnotherDay_NamesBothDays ($what)', async (form) => {
+      form.create().mockRejectedValue(lost);
+      const { dialog, save } = await fillAndSave(form);
+      await within(dialog).findByRole('alert');
+      await setDay(dialog, form, '2026-08-06');
+      // The first try can still be saved, so that stays said.
+      expect(within(dialog).getByRole('alert')).toHaveTextContent('5 Aug 2026');
+      await save();
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        `${form.place} 5 Aug 2026 or 6 Aug 2026 before`,
+      );
+      expect(new Set(idsOf(form)).size).toBe(1);
+    });
+
+    it.each(FORMS)('Repeat_Of_WithOtherValues_SaysTheFirstWasSaved ($what)', async (form) => {
+      form
+        .create()
+        .mockRejectedValueOnce(lost)
+        .mockRejectedValue(
+          refused('ALREADY_SAVED_DIFFERENTLY', 'Saved with different values.'),
+        );
+      const { user, dialog, save } = await fillAndSave(form);
+      await within(dialog).findByRole('alert');
+      await user.type(within(dialog).getByLabelText(form.amount), '0');
+      const listed = form.list().mock.calls.length;
+      await save();
+      const alert = await within(dialog).findByRole('alert');
+      expect(alert).toHaveTextContent('Your first try was saved');
+      expect(alert).toHaveTextContent(
+        `Close this window and edit it in ${form.place} 5 Aug 2026.`,
+      );
+      expect(alert).not.toHaveTextContent('already has a record');
+      expect(form.list().mock.calls.length).toBeGreaterThan(listed);
+    });
+
+    it.each(FORMS)('Repeat_Of_RemovedSince_SaysTheWordsOfTheServer ($what)', async (form) => {
+      const words = 'This entry was already saved, and it was removed since.';
+      form
+        .create()
+        .mockRejectedValueOnce(lost)
+        .mockRejectedValue(refused('SAVED_ENTRY_REMOVED', words));
+      const { dialog, save } = await fillAndSave(form);
+      await within(dialog).findByRole('alert');
+      await save();
+      expect(await within(dialog).findByText(words)).toBeVisible();
+      expect(within(dialog).getByRole('alert')).not.toHaveTextContent(
+        'already has a record',
+      );
+    });
+
+    const reminderOf = (what: string, days = '5 Aug 2026') =>
+      `We could not confirm a${what === 'adjustment' ? 'n' : ''} ${what} for ${days}.`;
+
+    it.each(FORMS)('Doubt_StaysAfterTheWindowAndAReload ($what)', async (form) => {
+      form.create().mockRejectedValue(lost);
+      const { user, dialog } = await fillAndSave(form);
+      await within(dialog).findByRole('alert');
+      // The window says it itself.
+      expect(screen.queryByText(new RegExp(reminderOf(form.what)))).toBeNull();
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        `${reminderOf(form.what)} Check the ${form.what}s for 5 Aug 2026 before you add it again.`,
+      );
+
+      cleanup();
+      renderPage();
+      expect(await screen.findByRole('alert')).toHaveTextContent(reminderOf(form.what));
+      await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByText(new RegExp(reminderOf(form.what)))).toBeNull();
+      cleanup();
+      renderPage();
+      expect(screen.queryByText(new RegExp(reminderOf(form.what)))).toBeNull();
+    });
+
+    it.each([
+      [['2026-08-05'], '?from=2026-08-05&to=2026-08-05', ''],
+      [['2026-08-05'], '?dates=all', ''],
+      [['2026-08-05'], '?from=2026-08-06&to=2026-08-20', ' Set From and To to 5 Aug 2026 to see it.'],
+      [['2026-08-05'], '?to=2026-08-04', ' Set From and To to 5 Aug 2026 to see it.'],
+      [
+        ['2026-08-12', '2026-08-05'],
+        '?from=2026-08-06&to=2026-08-20',
+        ' Set From to 5 Aug 2026 and To to 12 Aug 2026 to see it.',
+      ],
+    ])('Doubt_On%j_Showing%s_NamesTheDatesToSet', async (days, address, words) => {
+      window.sessionStorage.setItem(
+        'ucm.unconfirmed-pay.v1',
+        JSON.stringify([{ id: 'one', what: 'adjustment', days, isInDoubt: true }]),
+      );
+      renderPage([], [], staff, undefined, `/compensation${address}`);
+      const text = (await screen.findByText(/before you add it again\./)).textContent;
+      expect(text!.split('before you add it again.')[1]!.trimEnd()).toBe(words);
+    });
+
+    it.each(FORMS)('Doubt_EndsWhenItIsSaved ($what)', async (form) => {
+      form.create().mockRejectedValueOnce(lost).mockResolvedValue(form.saved);
+      const { dialog, save } = await fillAndSave(form);
+      await within(dialog).findByRole('alert');
+      await save();
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      expect(screen.queryByText(/We could not confirm/)).toBeNull();
+    });
+
+    it.each(FORMS)('Refusal_AfterADoubt_KeepsBothDays ($what)', async (form) => {
+      form
+        .create()
+        .mockRejectedValueOnce(lost)
+        .mockRejectedValue(new CompensationApiError(422, ['Not allowed.']));
+      const { user, dialog, save } = await fillAndSave(form);
+      await within(dialog).findByRole('alert');
+      await setDay(dialog, form, '2026-08-06');
+      await save();
+      await within(dialog).findByText(/Not allowed/);
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        `${reminderOf(form.what, '5 Aug 2026 or 6 Aug 2026')} Check the ${form.what}s for 5 Aug 2026 and 6 Aug 2026 before you add it again.`,
+      );
+    });
+
+    it.each(FORMS)('Refused_LeavesNoReminder ($what)', async (form) => {
+      form.create().mockRejectedValue(new CompensationApiError(422, ['Not allowed.']));
+      const { user, dialog } = await fillAndSave(form);
+      await within(dialog).findByText(/Not allowed/);
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByText(/We could not confirm/)).toBeNull();
+    });
+
+    it.each(FORMS)('Refused_IsAnotherSaveNextTime ($what)', async (form) => {
+      form
+        .create()
+        .mockRejectedValue(new CompensationApiError(422, ['Not allowed.']));
+      const { dialog, save } = await fillAndSave(form);
+      expect(await within(dialog).findByText('Not allowed.')).toBeVisible();
+      await save();
+      await waitFor(() => expect(idsOf(form)).toHaveLength(2));
+      expect(new Set(idsOf(form)).size).toBe(2);
     });
   });
 

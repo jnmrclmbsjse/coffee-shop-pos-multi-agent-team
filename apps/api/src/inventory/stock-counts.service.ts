@@ -30,6 +30,13 @@ import {
   OpenTradingDay,
   TradingDayService,
 } from '../trading-day/trading-day.service';
+import {
+  countAgainNow,
+  refuseCorrectionOfReplaced,
+  refuseSecondCountAfterLaterDay,
+  refuseUnseenCount,
+  requireCountAgain,
+} from './count-again';
 import { lockOpenDay, newCutOff, refuseOtherDay } from './counted-day';
 import {
   type ExpectedForCount,
@@ -416,6 +423,14 @@ export class StockCountsService {
 
     return this.prisma.$transaction(async (transaction) => {
       await this.lockDay(transaction, openDay, input.businessDate);
+      if (!input.reopeningId && input.seenStockCountId !== undefined) {
+        await refuseUnseenCount(
+          transaction,
+          openDay,
+          this.toPrismaPhase(input.phase),
+          input.seenStockCountId,
+        );
+      }
       const [submitter, shiftLead, items] = await Promise.all([
         transaction.staffMember.findFirst({
           where: {
@@ -533,6 +548,13 @@ export class StockCountsService {
             `correctsStockCountId must reference a ${input.phase} count for the current business day`,
           );
         }
+        if (input.phase === 'close') {
+          await refuseCorrectionOfReplaced(
+            transaction,
+            openDay,
+            target.cutOffAt,
+          );
+        }
         if (existingCorrection !== null) {
           throw new BadRequestException(
             'That count has already been corrected. Correct the latest count instead.',
@@ -542,6 +564,11 @@ export class StockCountsService {
         correctedLines = target.lines;
         cutOffAt = target.cutOffAt;
       } else {
+        if (input.reopeningId) {
+          await requireCountAgain(transaction, openDay, input.reopeningId);
+        } else if (input.phase === 'close') {
+          await refuseSecondCountAfterLaterDay(transaction, openDay);
+        }
         cutOffAt = await newCutOff(transaction, openDay);
       }
       const shown = withExpected
@@ -628,6 +655,7 @@ export class StockCountsService {
         items: [],
         submittedCount: null,
         lastClosingCount: null,
+        countAgain: null,
       };
     }
 
@@ -722,12 +750,22 @@ export class StockCountsService {
                 (line) => !line.inventoryItem.reconciled,
               ),
             }),
+      countAgain:
+        phase === 'close' ? await countAgainNow(this.prisma, openDay) : null,
     };
   }
 
   private validateLineValues(input: SubmitStockCountDto): void {
     if (input.lines.length === 0) {
       throw new BadRequestException('At least one count line is required');
+    }
+    if (
+      input.reopeningId &&
+      (input.phase === 'open' || input.correctsStockCountId)
+    ) {
+      throw new BadRequestException(
+        'reopeningId is only for a new closing count, not for an opening count or a correction',
+      );
     }
 
     const itemIds = new Set<string>();

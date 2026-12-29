@@ -30,13 +30,27 @@ export function isOtherDayOpen(error: unknown): error is InventoryApiError {
   );
 }
 
-/** This page is newer than the server, which does not know what it sent. */
-export function isServerOlder(error: unknown): boolean {
+/** Another device was first, or a new count is not possible any more. */
+export function isNewCountRefused(error: unknown): error is InventoryApiError {
   return (
     error instanceof InventoryApiError &&
-    error.status === 400 &&
-    error.messages.some((message) => /property \S+ should not exist/.test(message))
+    ['NEWER_COUNT_SAVED', 'LATER_DAY_OPENED', 'DAY_OPENED_AGAIN'].includes(
+      error.reason ?? '',
+    )
   );
+}
+
+/** The fields that an older server does not know. Empty for another error. */
+export function unknownFields(error: unknown): string[] {
+  if (!(error instanceof InventoryApiError) || error.status !== 400) return [];
+  return error.messages.flatMap(
+    (message) => /property (\S+) should not exist/.exec(message)?.[1] ?? [],
+  );
+}
+
+/** This page is newer than the server, which does not know what it sent. */
+export function isServerOlder(error: unknown): boolean {
+  return unknownFields(error).length > 0;
 }
 
 /** Why the size of an item, or this page, is out of date. Null for others. */

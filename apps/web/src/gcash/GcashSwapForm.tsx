@@ -22,11 +22,11 @@ import {
   isRefusal,
   type Outcome,
 } from '../expenses/ExpenseEntryForm';
+import { hasWaitedEnough } from '../connection/fetch-answer';
 import { saveExpense as saveCashMovement } from '../expenses/api';
 import {
-  AMOUNT_ERROR,
   SIGN_IN_AGAIN,
-  isSavableAmount,
+  amountProblem,
 } from '../expenses/expense-text';
 import {
   DayChangeNote,
@@ -251,8 +251,11 @@ function SwapFields({
   const busy = saving || unconfirmed;
 
   const amountCents = parsePesosToCents(amount);
+  const wrongAmount = amountProblem(amountCents, {
+    replacedCents: correcting?.amountCents,
+  });
   const swap =
-    direction && amountCents !== null && isSavableAmount(amountCents)
+    direction && amountCents !== null && !wrongAmount
       ? {
           kind: KIND[direction],
           purpose: direction,
@@ -308,7 +311,7 @@ function SwapFields({
     if (!swap) {
       setErrors({
         direction: direction ? undefined : 'Choose what the customer gave us.',
-        amount: isSavableAmount(amountCents) ? undefined : AMOUNT_ERROR,
+        amount: wrongAmount,
       });
       setFocusRequest((count) => count + 1);
       return;
@@ -364,7 +367,9 @@ function SwapFields({
       showSaved(saved);
     } catch (error) {
       if (!isRefusal(error)) {
-        const { entry } = await findEntry(input.clientGeneratedId);
+        const entry = hasWaitedEnough(error)
+          ? undefined
+          : (await findEntry(input.clientGeneratedId)).entry;
         if (entry && hasSameValues(entry, input)) return showSaved(entry);
         if (entry) return onDone(FIRST_TRY_SAVED);
       } else if (
