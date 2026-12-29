@@ -179,7 +179,9 @@ textarea.ui-control {
   line-height: 1.4;
 }
 
-.ui-control:focus-visible {
+/* Safari does not match :focus-visible on a date or a time field. */
+.ui-control:focus-visible,
+.ui-control:where([type='date'], [type='time']):focus {
   border-color: var(--focus);
   outline: 3px solid color-mix(in oklab, var(--focus) 30%, transparent);
   outline-offset: 0;
