@@ -1,4 +1,4 @@
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -85,6 +85,7 @@ const levelItem = {
 function renderEditor(path = '/inventory/items/new') {
   return render(
     <MemoryRouter initialEntries={[path]}>
+      <Link to="/inventory/items/new">Add another item</Link>
       <Routes>
         <Route path="/inventory/items/new" element={<InventoryItemEditorPage />} />
         <Route path="/inventory/items/:id/edit" element={<InventoryItemEditorPage />} />
@@ -193,7 +194,7 @@ describe('inventory management pages', () => {
   });
 
   describe('a new item whose par settings have no clear answer', () => {
-    let parAnswer: (dayType: string) => Response;
+    let parAnswer: (dayType: string) => Response | Promise<Response>;
     const stored = { ...item, name: 'Test Lid', parLevels: [] };
     const PLACE = `/inventory/items/${item.id}`;
     const TITLE = 'Edit Test Lid';
@@ -219,7 +220,7 @@ describe('inventory management pages', () => {
       const save = () =>
         user.click(screen.getByRole('button', { name: 'Save stock item' }));
       await save();
-      return { save, normalPar: () => document.querySelector('#normal-par') };
+      return { user, save, normalPar: () => document.querySelector('#normal-par') };
     }
     const itemWrites = () =>
       fetchMock.mock.calls
@@ -253,6 +254,34 @@ describe('inventory management pages', () => {
       again.stop();
       expect(again.hasTapped()).toBe(true);
       expect(itemWrites()).toEqual(['POST', 'PATCH']);
+    });
+
+    it('NewItem_AfterAnItemThatFailedTwice_IsAddedAsItsOwnItem', async () => {
+      vi.stubGlobal('confirm', () => true);
+      parAnswer = () => response(504, {});
+      const again = tapAgainAsSoonAsPossible('Save stock item', () => {
+        // Slow, so the address of the first item is there before it fails.
+        parAnswer = () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve(response(504, {})), 100),
+          );
+      });
+      const { user, save } = await addItem();
+      const parWrites = () =>
+        fetchMock.mock.calls.filter(([url]) => String(url).includes('/par-levels/'));
+      await waitFor(() => expect(parWrites()).toHaveLength(4));
+      again.stop();
+      await waitFor(() => expect(document.querySelector('form[inert]')).toBeNull());
+
+      await user.click(screen.getByRole('link', { name: 'Add another item' }));
+      await screen.findByRole('heading', { name: 'Add stock item' });
+      expect(await screen.findByLabelText(/Item name/)).toHaveValue('');
+      await user.selectOptions(screen.getByLabelText(/Category/), category.id);
+      await user.type(screen.getByLabelText(/Item name/), 'Test Straw');
+      parAnswer = () => response(200, {});
+      await save();
+      await screen.findByText('Inventory list');
+      expect(itemWrites()).toEqual(['POST', 'PATCH', 'POST']);
     });
 
     it('NewItem_WhenSaved_StaysLockedUntilTheListShows', async () => {
