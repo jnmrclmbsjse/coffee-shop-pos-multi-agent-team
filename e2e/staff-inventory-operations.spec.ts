@@ -1512,18 +1512,19 @@ test.describe('a count of 16 items on the shop iPad (#173)', () => {
     }) => {
       await page.setViewportSize({ width, height: 734 });
       await gotoScreen(page, '/pos/closing');
-      // Safari on the iPad does not hold the page still by itself.
-      await page.addStyleTag({
-        content: '* { overflow-anchor: none !important; }',
-      });
       const hint = page.getByText('Count at least one item to enable submission.');
       await expect(hint).toBeVisible();
       const field = quantityInput(page, 'QA Cold cup large');
-      await field.focus();
-      const before = await field.boundingBox();
+      // On the page, not on the screen: Chrome hides a move by scrolling, and
+      // Safari on the iPad does not.
+      const placeOnPage = () =>
+        field.evaluate(
+          (element) => element.getBoundingClientRect().top + window.scrollY,
+        );
+      const before = await placeOnPage();
       await field.fill('4');
       await expect(hint).toHaveCount(0);
-      expect(await field.boundingBox()).toEqual(before);
+      expect(await placeOnPage()).toBeCloseTo(before, 0);
     });
   }
 
