@@ -186,7 +186,7 @@ The work is three parts. Each part is worth having if the next never starts.
 
 The three Take Order phases share one value score, 7. Journal and stock counts share one, 4.
 
-One phase was added on 28 Dec 2026, after the owner used the pages: "Restock and Deliveries use the whole page", 8 points, value not scored. **This size is not yet reviewed.** It is not in the totals above.
+One phase was added on 28 Dec 2026, after the owner used the pages: "Restock and Deliveries use the whole page", 8 points, value not scored. **This size is not yet reviewed.** It is not in the totals above. "The staff screens work on a phone", 5 points, was added on 29 Dec 2026 and is not in the totals either.
 
 **Do the parts in this order.** The last part is mostly tidiness. It is reasonable to stop after "Sales, menu and stock pages match".
 
@@ -423,6 +423,20 @@ Added on 28 Dec 2026. 8 points, not yet reviewed. The owner said: "There is a wa
 - [ ] SP7: two items with the same name can be told apart in the list and after the choice.
 - [ ] SP8: for the same input, a saved delivery and a saved wastage are the same as before.
 - [ ] SP9: recording, wastage, Fix and a likely repeat work from start to end for staff and the owner.
+
+### The staff screens work on a phone
+
+Added on 29 Dec 2026. 5 points. The owner said: "Some mobile screens are still broken". It ends the non-goal "a phone redesign" for the staff screens. The contract is in [UI-SPEC.md](UI-SPEC.md#staff-screens-on-a-phone).
+
+- [x] PH1: at 390 and 360 wide, a tap on a size changes a bar at the bottom of the screen and does not move the page. One tap leads to the order, and one leads back to the same place.
+- [x] PH2: Resume and "Take payment" bring the order into view.
+- [x] PH3: the order bar never covers the last product, a message or "Editing sold out", and never shows together with Park and Charge.
+- [x] PH4: every staff title and the date are whole, also with a long cashier name and without a connection.
+- [x] PH5: the cup and lid table of Close Day and the entries of Cash & Expenses need no sideways swipe.
+- [x] PH6: the first line of Restock starts where the rest starts.
+- [x] PH7: above 760px nothing changes.
+
+**Not in scope:** the Opening and Closing counts, and the owner pages. **Tests:** `e2e/phone-pos.spec.ts`, in Chrome and in WebKit, the engine of Safari. Not yet checked on a real phone.
 
 ### Old styles and records are cleared away
 
