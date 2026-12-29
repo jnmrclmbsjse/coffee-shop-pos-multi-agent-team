@@ -256,8 +256,15 @@ test('uses the latest older correction and fills only eligible untouched fields'
   // A filled value enables its existing note control. Clearing the value
   // clears that note, removes only this indicator, and marks the field as an
   // intentional blank that neither fill action can refill.
-  const clearedNote = page.getByLabel(`Note for ${items.cleared.name}`);
-  await expect(clearedNote).toBeEnabled();
+  const addNote = page.getByRole('button', {
+    name: `Add a note for ${items.cleared.name}`,
+  });
+  await expect(addNote).toBeEnabled();
+  await addNote.click();
+  const clearedNote = page.getByLabel(`Note for ${items.cleared.name}`, {
+    exact: true,
+  });
+  await expect(clearedNote).toBeFocused();
   await clearedNote.fill('temporary note');
   await quantity(page, items.cleared).fill('');
   await expect(clearedNote).toHaveValue('');

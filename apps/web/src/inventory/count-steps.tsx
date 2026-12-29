@@ -356,13 +356,19 @@ function useStickyBelowHeader() {
     const header = document.querySelector('.staff-workspace-header');
     const form = barRef.current?.closest('form');
     if (!header || !form || typeof ResizeObserver === 'undefined') return;
+    const bar = barRef.current!;
     const observer = new ResizeObserver(() => {
       form.style.setProperty(
         '--staff-count-steps-top',
         `${header.getBoundingClientRect().height}px`,
       );
+      form.style.setProperty(
+        '--staff-count-steps-height',
+        `${bar.getBoundingClientRect().height}px`,
+      );
     });
     observer.observe(header);
+    observer.observe(bar);
     return () => observer.disconnect();
   }, []);
   return barRef;
@@ -375,6 +381,7 @@ export function CountStepBar({
   disabled,
   onStep,
   onNext,
+  children,
 }: {
   step: CountStep;
   missing: MissingAnswers;
@@ -382,6 +389,8 @@ export function CountStepBar({
   disabled: boolean;
   onStep: (step: CountStep) => void;
   onNext: () => void;
+  /** The button that saves. Here it stays above the on-screen keyboard. */
+  children: ReactNode;
 }) {
   const barRef = useStickyBelowHeader();
   const other = step === 'counter' ? 'storage' : 'counter';
@@ -418,6 +427,7 @@ export function CountStepBar({
       <Button disabled={disabled || left === 'All counted'} onClick={onNext}>
         Next
       </Button>
+      {children}
     </div>
   );
 }
@@ -463,6 +473,7 @@ export function StorageControl({
     onChange(String(next / STORAGE_QUARTERS_PER_UNIT));
   // Another day has another last count.
   const isFromLastCount = isFilled && quarters === lastStorageQuarters;
+  const hasSaved = (savedLine?.storageQuarters ?? null) !== null;
   const filledId = `${inputId}-filled`;
   const filledMark = isFromLastCount && (
     <span className="staff-fill-indicator" id={filledId}>
@@ -474,7 +485,7 @@ export function StorageControl({
   const quarterButton = (change: 1 | -1, label: string, action: string) => (
     <button
       type="button"
-      className={buttonClass()}
+      className={buttonClass('secondary', { className: 'staff-count-quarter' })}
       aria-label={`${action} for ${name}`}
       disabled={disabled || isTypedWrong}
       // At zero, `disabled` would lose the keyboard focus. Button sets this for
@@ -509,6 +520,7 @@ export function StorageControl({
             id={inputId}
             type="number"
             inputMode={isLevel || byPack ? 'decimal' : 'numeric'}
+            enterKeyHint="next"
             min="0"
             step={isLevel || byPack ? '0.25' : '1'}
             value={value}
@@ -534,37 +546,42 @@ export function StorageControl({
             {quarterButton(1, '+¼', `A quarter ${pack} more`)}
           </>
         )}
-        <span>
-          {isLevel
-            ? `unopened ${packs.toLowerCase()}`
-            : byPack
-              ? `${packs} in storage`
-              : 'in storage'}
-        </span>
+        <div className="staff-count-words">
+          <span>
+            {isLevel
+              ? `unopened ${packs.toLowerCase()}`
+              : byPack
+                ? `${packs} in storage`
+                : 'in storage'}
+          </span>
+          {hasSaved ? (
+            <p className="staff-storage-last">
+              Saved: {storageAmount(savedLine!, item)}
+            </p>
+          ) : (
+            lastStorageQuarters !== null && (
+              <p className="staff-storage-last">
+                Last count
+                {item.lastStorageDate &&
+                  `, ${formatDayAndMonth(item.lastStorageDate)}`}
+                : {lastAmount}
+              </p>
+            )
+          )}
+          {filledMark}
+        </div>
+        {!hasSaved && lastStorageQuarters !== null && (
+          <Button
+            className="staff-count-use"
+            aria-label={`Use ${lastAmount}, the last count, for ${name}`}
+            aria-pressed={quarters === lastStorageQuarters}
+            disabled={disabled}
+            onClick={() => setQuarters(lastStorageQuarters)}
+          >
+            Use {lastAmount}
+          </Button>
+        )}
       </div>
-      {savedLine && (savedLine.storageQuarters ?? null) !== null ? (
-        <p className="staff-storage-last">
-          Saved: {storageAmount(savedLine, item)} {filledMark}
-        </p>
-      ) : (
-        lastStorageQuarters !== null && (
-          <p className="staff-storage-last">
-            Last count
-            {item.lastStorageDate &&
-              `, ${formatDayAndMonth(item.lastStorageDate)}`}
-            : {lastAmount}
-            <Button
-              aria-label={`Use ${lastAmount}, the last count, for ${name}`}
-              aria-pressed={quarters === lastStorageQuarters}
-              disabled={disabled}
-              onClick={() => setQuarters(lastStorageQuarters)}
-            >
-              Use {lastAmount}
-            </Button>
-            {filledMark}
-          </p>
-        )
-      )}
     </CountAnswer>
   );
 }

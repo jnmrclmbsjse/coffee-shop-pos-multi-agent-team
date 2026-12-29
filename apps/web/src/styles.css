@@ -2569,13 +2569,6 @@ textarea {
   background: var(--surface);
 }
 
-.staff-count-selectors {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 280px));
-  gap: var(--space-4);
-  margin-bottom: var(--space-6);
-}
-
 .staff-inventory-field {
   display: grid;
   align-content: start;
@@ -2649,135 +2642,6 @@ textarea {
   font-weight: 650;
 }
 
-.staff-count-list {
-  border-top: 1px solid var(--border);
-}
-
-/* One column by default. Two once there is room, as on an iPad held sideways. */
-.staff-count-groups {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  gap: var(--space-6);
-}
-
-.staff-count-group {
-  min-width: 0;
-}
-
-.staff-count-group-title {
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: 13px;
-  font-weight: 750;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-}
-
-@media (min-width: 1024px) {
-  .staff-count-groups {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: var(--space-8);
-  }
-
-  /* Half the width means the item and its control stack. */
-  .staff-count-groups .staff-count-row {
-    align-items: start;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
-  }
-}
-
-.staff-count-row {
-  min-height: 88px;
-  display: grid;
-  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-6);
-  padding: var(--space-4) 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.staff-count-item-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.staff-count-item-name span {
-  min-height: 24px;
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--ink-soft);
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-}
-
-.staff-count-item-meta {
-  margin-top: var(--space-1);
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.staff-count-row .staff-inventory-field {
-  width: min(100%, 180px);
-}
-
-.staff-count-row .staff-inventory-field > label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.staff-count-control {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.staff-count-fill-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-
-.staff-fill-indicator {
-  min-height: 28px;
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 9px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--ink-soft);
-  background: var(--surface-subtle);
-  font-size: 12px;
-  font-weight: 750;
-  white-space: nowrap;
-}
-
-.staff-quantity-input {
-  font-size: 20px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
 .staff-level-fieldset {
   min-width: 0;
   margin: 0;
@@ -2827,108 +2691,7 @@ textarea {
   background: var(--accent-pressed);
 }
 
-.staff-readonly-count {
-  min-height: var(--field-h);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-6);
-  margin: 0;
-}
-
-.staff-readonly-count > div {
-  min-width: 88px;
-}
-
-.staff-readonly-count dt {
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.staff-readonly-count dd {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.staff-readonly-count dd.not-counted {
-  color: var(--muted);
-  font-weight: 550;
-}
-
-/* The two steps of a count stay in view below the POS header. */
-.staff-count-steps {
-  position: sticky;
-  top: var(--staff-count-steps-top, 0);
-  z-index: 5;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-  margin: var(--space-4) 0;
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.staff-count-step-buttons {
-  display: flex;
-  gap: var(--space-2);
-}
-
-.staff-count-steps p {
-  margin: 0 0 0 auto;
-  font-size: 16px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.staff-count-hint {
-  margin: 0 0 var(--space-4);
-  color: var(--ink-soft);
-  font-size: 15px;
-  /* Clear of the POS header and the steps above it. */
-  scroll-margin-top: calc(var(--staff-count-steps-top, 0px) + 90px);
-}
-
-/* Keeps the item that Next jumps to clear of the header and the steps. */
-.staff-count-control input {
-  scroll-margin-block: calc(var(--staff-count-steps-top, 0px) + 160px) 80px;
-}
-
-.staff-count-next-step {
-  width: 100%;
-  margin-top: var(--space-4);
-}
-
-.staff-count-amount {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.staff-count-amount .ui-button[aria-disabled='true'] {
-  border-color: var(--border);
-  color: var(--muted);
-  background: var(--surface-subtle);
-  cursor: not-allowed;
-}
-
-.staff-storage-last {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-}
-
-.staff-submitted-banner,
-.staff-fill-source-banner {
+.staff-submitted-banner {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2941,46 +2704,14 @@ textarea {
   background: color-mix(in oklab, var(--accent) 7%, var(--surface));
 }
 
-.staff-submitted-banner strong,
-.staff-fill-source-banner strong {
+.staff-submitted-banner strong {
   display: block;
   font-size: 15px;
 }
 
-.staff-submitted-banner span,
-.staff-fill-source-banner span {
+.staff-submitted-banner span {
   color: var(--ink-soft);
   font-size: 13px;
-}
-
-.staff-fill-source {
-  margin-bottom: var(--space-4);
-}
-
-.staff-fill-source-banner {
-  margin-bottom: 0;
-}
-
-.staff-fill-source-copy span {
-  display: block;
-}
-
-.staff-fill-source-copy span + span {
-  margin-top: var(--space-1);
-}
-
-.staff-fill-rule {
-  font-weight: 700;
-}
-
-.staff-fill-status {
-  margin: 0;
-}
-
-.staff-fill-no-source {
-  margin: 0 0 var(--space-4);
-  color: var(--muted);
-  font-weight: 600;
 }
 
 .staff-inventory-actions {
@@ -3042,12 +2773,6 @@ textarea {
   .staff-inventory-button.secondary:hover:not(:disabled) {
     background: var(--surface-subtle);
   }
-}
-
-.staff-count-fill {
-  min-height: var(--touch-min);
-  padding: 0 var(--space-3);
-  font-size: 13px;
 }
 
 .staff-inventory-button:disabled {
@@ -3155,33 +2880,6 @@ textarea {
   margin-bottom: var(--space-4);
 }
 
-.staff-count-draft {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-2);
-}
-
-.staff-count-draft {
-  margin-bottom: var(--space-4);
-  border: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.staff-count-draft p {
-  margin: 0;
-}
-
-/* What happened stands out from how to go on. */
-.staff-count-decision > p:not(:first-child) {
-  font-weight: 400;
-}
-
-.staff-count-draft-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
 .staff-counted-level {
   display: grid;
   gap: 2px;
@@ -3253,20 +2951,6 @@ textarea {
   .staff-inventory-panel {
     padding: var(--space-4);
   }
-
-  .staff-count-selectors,
-  .staff-count-row {
-    grid-template-columns: 1fr;
-  }
-
-  .staff-count-row {
-    align-items: start;
-    gap: var(--space-3);
-  }
-
-  .staff-count-row .staff-inventory-field {
-    width: 100%;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3285,18 +2969,13 @@ textarea {
 }
 
 @media (max-width: 480px) {
-  .staff-submitted-banner,
-  .staff-fill-source-banner {
+  .staff-submitted-banner {
     align-items: flex-start;
   }
 
   .staff-inventory-button,
   .staff-inventory-actions .staff-inventory-button {
     width: 100%;
-  }
-
-  .staff-count-fill {
-    width: auto;
   }
 }
 
@@ -3330,22 +3009,6 @@ select:not([multiple])::-ms-expand {
   display: none;
 }
 
-/* A fixed height clips the label when old iPad Safari scales the font up. */
-/* Inventory session notes. .staff-inventory-field styles the textarea. */
-.staff-count-notes {
-  /* Keep the counter's own resizing, but never let a long note push the
-     count sheet into horizontal overflow on a 390px POS screen. */
-  width: 100%;
-  min-height: calc(var(--field-h) * 1.5);
-  resize: vertical;
-}
-
-.staff-count-notes-hint {
-  margin: var(--space-1) 0 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-
 .staff-submitted-notes {
   margin-bottom: var(--space-4);
   padding: var(--space-4);
@@ -3369,26 +3032,4 @@ select:not([multiple])::-ms-expand {
      an unbroken string rather than overflowing the panel. */
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-/* Per-item notes: one line per annotated item, on the POS read-back and in the
-   back-office session-notes panel. */
-.staff-item-note-input {
-  width: 100%;
-}
-
-.staff-readonly-item-note {
-  grid-column: 1 / -1;
-  margin: var(--space-2) 0 0;
-  padding-left: var(--space-3);
-  border-left: 2px solid var(--border-strong);
-  color: var(--ink-soft);
-  font-size: 13px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* .staff-inventory-field has no margin of its own. */
-.staff-count-groups ~ .staff-inventory-field {
-  margin-top: var(--space-6);
 }

@@ -5,9 +5,15 @@
   display: grid;
   gap: var(--space-2);
   margin: 0;
-  padding: var(--space-2) var(--space-3);
+  padding: 0 var(--space-3);
   border-radius: var(--radius-sm);
   background: var(--surface-subtle);
+}
+
+/* In a saved count the words have no line of their own. */
+.cup-gap:has(> p) {
+  gap: 0;
+  padding-block: var(--space-1);
 }
 
 .cup-gap p {
@@ -27,7 +33,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  height: 52px;
+  height: 48px;
 }
 
 .cup-gap-line .ui-button {
@@ -43,15 +49,14 @@
   font-size: 14px;
 }
 
-/* The list starts below this, so its room is there before there is a note. */
 .cup-list-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  min-height: 48px;
-  margin: calc(-1 * var(--space-3)) 0 var(--space-1);
-  scroll-margin-top: calc(var(--staff-count-steps-top, 0px) + 90px);
+  scroll-margin-top: calc(
+    var(--staff-count-steps-top, 0px) + var(--staff-count-steps-height, 65px)
+  );
 }
 
 .cup-list-top .staff-count-hint,
@@ -68,11 +73,6 @@
   flex: none;
 }
 
-/* "Go back" and "Next" bring the row here, with its name below the steps. */
-.staff-count-row {
-  scroll-margin-top: calc(var(--staff-count-steps-top, 0px) + 90px);
-}
-
 .cup-gap-amount {
   color: var(--danger);
 }
@@ -80,7 +80,7 @@
 .cup-gap-reasons {
   min-width: 0;
   margin: 0;
-  padding: 0;
+  padding: 0 0 var(--space-3);
   border: 0;
 }
 
@@ -109,11 +109,6 @@
   margin-top: var(--space-3);
 }
 
-.cup-gap-words input {
-  /* As for the count boxes: clear of the header, the steps and the keyboard. */
-  scroll-margin-block: calc(var(--staff-count-steps-top, 0px) + 160px) 80px;
-}
-
 /* Two columns fit where the four of the open day need to scroll. */
 .staff-packaging-table.closed-day-gaps table {
   min-width: 0;
@@ -126,10 +121,6 @@
     flex-direction: column;
     justify-content: center;
     gap: var(--space-1);
-    height: 132px;
-  }
-
-  .cup-list-top {
-    min-height: 100px;
+    height: 100px;
   }
 }

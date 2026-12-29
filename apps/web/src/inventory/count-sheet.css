@@ -1,0 +1,574 @@
+/* The Opening and Closing counts. The contract is in UI-SPEC.md. */
+
+.staff-inventory-panel:has(.staff-count-groups) {
+  padding: var(--space-4);
+}
+
+.staff-count-start {
+  display: grid;
+  grid-template-columns: minmax(0, 384px) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.staff-count-selectors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+/* The steps, what is left and Save stay in view below the POS header, so the
+   on-screen keyboard never covers them. */
+.staff-count-steps {
+  position: sticky;
+  top: var(--staff-count-steps-top, 0);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.staff-count-steps .ui-button {
+  flex: none;
+}
+
+.staff-count-step-buttons {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* The step on screen looks chosen. Save is the one main button. */
+.staff-count-step-buttons .ui-button[aria-current='step'] {
+  border-color: var(--accent-ink);
+  color: var(--fg);
+  background: var(--success-surface);
+  box-shadow: inset 0 0 0 1px var(--accent-ink);
+}
+
+.staff-count-steps p {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  text-align: right;
+}
+
+.staff-count-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+  margin-bottom: var(--space-2);
+}
+
+/* This room is there before there is a note, so the list does not move. */
+.staff-count-list-head > div {
+  min-height: 48px;
+  flex: 1 1 320px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.staff-count-list-head .level-view-switch {
+  margin: 0;
+}
+
+.staff-count-hint {
+  color: var(--ink-soft);
+}
+
+.staff-count-submit-hint {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+/* Two columns, each read from top to bottom. */
+.staff-count-groups:not(.staff-count-list-head + *) {
+  margin-top: var(--space-2);
+}
+
+.staff-count-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-6);
+}
+
+.staff-count-column {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-4);
+}
+
+.staff-count-group {
+  min-width: 0;
+}
+
+.staff-count-group-title {
+  margin: 0;
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--border);
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 750;
+  letter-spacing: 0.07em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.staff-count-row {
+  --count-name: 204px;
+  display: grid;
+  grid-template-columns: var(--count-name) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+  scroll-margin-top: calc(
+    var(--staff-count-steps-top, 0px) + var(--staff-count-steps-height, 65px) +
+      var(--space-2)
+  );
+}
+
+.staff-count-row:has(
+  .staff-count-quarter,
+  .staff-level-fieldset:not(.staff-open-one)
+) {
+  --count-name: 148px;
+}
+
+.staff-count-row:has(.staff-open-one) {
+  --count-name: 176px;
+}
+
+.staff-count-item-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: break-word;
+}
+
+.staff-count-item-name span {
+  min-height: 20px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.staff-count-item-meta {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.staff-count-row .staff-inventory-field > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The parts of an answer are cells of the row. */
+.staff-count-control {
+  display: contents;
+}
+
+.staff-count-control > .staff-inventory-field-error,
+.staff-count-row > .staff-inventory-field,
+.staff-count-row > .cup-gap,
+.staff-open-one {
+  grid-column: 1 / -1;
+}
+
+.staff-count-amount {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* In storage there is no note, so the answer has the rest of the row. */
+.staff-count-amount:last-child,
+.staff-count-amount:has(+ .staff-inventory-field-error),
+.staff-readonly-count {
+  grid-column: 2 / -1;
+}
+
+.staff-count-amount .staff-inventory-field {
+  width: 84px;
+  flex: none;
+}
+
+.staff-count-amount .staff-quantity-input {
+  padding-inline: var(--space-2);
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keeps the item that Next jumps to clear of the header, the steps and the
+   on-screen keyboard. */
+.staff-count-row input {
+  scroll-margin-block: calc(
+      var(--staff-count-steps-top, 0px) + var(--staff-count-steps-height, 65px) +
+        var(--space-6)
+    )
+    80px;
+}
+
+.staff-count-amount .ui-button {
+  flex: none;
+  padding: 0 var(--space-2);
+}
+
+.staff-count-amount .staff-count-use {
+  max-width: 88px;
+  margin-left: auto;
+  padding: 0 var(--space-2);
+}
+
+.staff-count-amount .ui-button[aria-disabled='true'] {
+  border-color: var(--border);
+  color: var(--muted);
+  background: var(--surface-subtle);
+  cursor: not-allowed;
+}
+
+.staff-count-words {
+  min-width: 0;
+  flex: 1;
+  margin-left: var(--space-1);
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+.staff-storage-last {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.staff-count-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.staff-level-fieldset + .staff-count-actions {
+  align-items: stretch;
+  flex-direction: column;
+}
+
+.staff-count-row .level-option label {
+  padding-inline: 0;
+}
+
+.staff-count-fill,
+.staff-count-actions .staff-fill-indicator {
+  width: 92px;
+  min-height: var(--touch-min);
+  padding: 0 var(--space-1);
+  font-size: 13px;
+  white-space: normal;
+}
+
+.staff-fill-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  background: var(--surface-subtle);
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.2;
+  text-align: center;
+}
+
+/* One more short line beside the box, so the row keeps its height. */
+.staff-count-words .staff-fill-indicator {
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.staff-readonly-count {
+  min-height: var(--field-h);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.staff-readonly-count dt {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.staff-readonly-count dd {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.staff-readonly-count dd.not-counted {
+  color: var(--muted);
+  font-weight: 550;
+}
+
+.staff-readonly-item-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--border-strong);
+  color: var(--ink-soft);
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.staff-count-next-step {
+  width: 100%;
+  margin-top: var(--space-4);
+}
+
+.staff-fill-source {
+  margin-bottom: var(--space-2);
+}
+
+.staff-count-start .staff-fill-source {
+  margin: 0;
+}
+
+.staff-fill-source-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid color-mix(in oklab, var(--accent) 30%, var(--border));
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--accent) 7%, var(--surface));
+}
+
+.staff-fill-source-banner strong {
+  display: block;
+  font-size: 15px;
+}
+
+.staff-fill-source-copy {
+  line-height: 1.35;
+}
+
+.staff-fill-source-banner span {
+  margin-right: var(--space-1);
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.staff-fill-source-banner .staff-inventory-button {
+  max-width: 212px;
+  flex: none;
+  white-space: normal;
+}
+
+.staff-fill-rule {
+  font-weight: 700;
+}
+
+.staff-fill-status {
+  margin: 0;
+}
+
+.staff-fill-status.success {
+  margin-top: var(--space-2);
+  padding-block: var(--space-1);
+}
+
+.staff-fill-no-source {
+  margin: 0 0 var(--space-2);
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.staff-count-draft {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.staff-count-draft p {
+  margin: 0;
+}
+
+/* What happened stands out from how to go on. */
+.staff-count-decision > p:not(:first-child) {
+  font-weight: 400;
+}
+
+.staff-count-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* A message about the whole count scrolls into view, clear of the steps. */
+.staff-count-groups ~ .staff-inventory-message,
+.staff-inventory-panel .staff-inventory-field-error {
+  scroll-margin-block: calc(
+      var(--staff-count-steps-top, 0px) + var(--staff-count-steps-height, 65px) +
+        var(--space-4)
+    )
+    var(--space-6);
+}
+
+/* The label and the help beside the box. */
+.staff-count-groups ~ .staff-inventory-field {
+  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.staff-inventory-field .staff-count-notes {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  height: calc(var(--field-h) * 1.5);
+  min-height: calc(var(--field-h) * 1.5);
+  resize: vertical;
+}
+
+.staff-count-notes-hint {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+@media (max-width: 900px) {
+  .staff-count-start,
+  .staff-count-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .staff-count-groups {
+    gap: var(--space-4);
+  }
+
+  /* One column goes on without a second heading. */
+  .staff-count-group.is-rest {
+    margin-top: calc(-1 * var(--space-4));
+  }
+
+  .staff-count-group.is-rest .staff-count-group-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .staff-count-row {
+    grid-template-columns: 220px minmax(0, 1fr) auto;
+  }
+
+  .staff-count-steps p {
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 760px) {
+  .staff-count-steps {
+    flex-wrap: wrap;
+  }
+
+  /* The words beside the steps, then Next and Save over the whole width. */
+  .staff-count-steps p {
+    flex: 1 1 80px;
+  }
+
+  .staff-count-list-head > div {
+    min-height: 88px;
+    flex-basis: 100%;
+  }
+
+  .staff-count-steps > .ui-button[type='submit'] {
+    flex: 1;
+  }
+
+  .staff-count-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .staff-count-row > .staff-count-control > .staff-level-fieldset,
+  .staff-count-amount:has(.ui-button),
+  .staff-count-actions,
+  .staff-readonly-count {
+    grid-column: 1 / -1;
+  }
+
+  .staff-count-amount:not(:has(.ui-button)) .staff-count-words {
+    width: 76px;
+    flex: none;
+  }
+
+  .staff-level-fieldset + .staff-count-actions {
+    flex-direction: row;
+  }
+
+  .staff-fill-source-banner {
+    align-items: stretch;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .staff-fill-source-banner .staff-inventory-button {
+    max-width: none;
+  }
+
+  .staff-count-groups ~ .staff-inventory-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .staff-inventory-field .staff-count-notes {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}

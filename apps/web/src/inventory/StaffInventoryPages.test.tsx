@@ -161,6 +161,10 @@ function renderPage(
 }
 
 /** Submits, also when the page first asks about items that are still empty. */
+async function openNote(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: /^Add a note for Cup/ }));
+}
+
 async function submitCount(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
     screen.getByRole('button', { name: /^Submit (opening|closing) count$/ }),
@@ -352,7 +356,7 @@ describe('staff inventory screens', () => {
     const level = screen.getByRole('radio', { name: 'Empty' });
     expect(quantity).toHaveValue(0);
     expect(level).toBeChecked();
-    expect(screen.getByLabelText(/Note for Cup/)).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^Add a note for Cup/ })).toBeEnabled();
     expect(screen.getByText('Filled 2 items from the closing count of Jul 29, 2026.'))
       .toBeInTheDocument();
     expect(screen.getAllByText('From last closing')).toHaveLength(2);
@@ -732,6 +736,7 @@ describe('staff inventory screens', () => {
       screen.getByLabelText(/Submitted by/),
       activeStaff[0]!.id,
     );
+    await openNote(user);
     await user.type(screen.getByLabelText(/Note for Cup/), '3 lids cracked');
     await submitCount(user);
 
@@ -753,7 +758,7 @@ describe('staff inventory screens', () => {
 
     const user = userEvent.setup();
     await screen.findByRole('button', { name: 'Submit opening count' });
-    const note = screen.getByLabelText(/Note for Cup/);
+    const note = screen.getByRole('button', { name: /^Add a note for Cup/ });
     // An uncounted item produces no line, so a note would have nothing to
     // attach to. Disabling says that rather than dropping it silently.
     expect(note).toBeDisabled();
@@ -769,9 +774,11 @@ describe('staff inventory screens', () => {
     const user = userEvent.setup();
     await screen.findByRole('button', { name: 'Submit opening count' });
     const quantity = screen.getByLabelText(/Quantity for Cup/);
-    const note = screen.getByLabelText(/Note for Cup/);
 
     await user.type(quantity, '4');
+    await openNote(user);
+    const note = screen.getByLabelText(/Note for Cup/);
+    expect(note).toHaveFocus();
     await user.type(note, '3 lids cracked');
     expect(note).toHaveValue('3 lids cracked');
 
@@ -1317,6 +1324,48 @@ describe('staff inventory screens', () => {
       await user.click(next);
       expect(screen.getByLabelText('Storage for Cup · 16 oz')).toHaveFocus();
       expect(screen.getByText('3 left')).toBeInTheDocument();
+    });
+
+    it('counts a zero as counted, and an emptied box as left', async () => {
+      installSaves(sheet('close', [cup, beans, nonCriticalItem]));
+      await openPage();
+      const user = userEvent.setup();
+      const left = () => document.querySelector('.staff-count-steps p');
+      const box = screen.getByLabelText(/Quantity for Cup/);
+      expect(left()).toHaveTextContent('3 left');
+
+      await user.type(box, '0');
+      expect(left()).toHaveTextContent('2 left');
+      await user.clear(box);
+      expect(left()).toHaveTextContent('3 left');
+    });
+
+    it('is not done before both places are counted', async () => {
+      installSaves(sheet('close', [cup]));
+      await openPage();
+      const user = userEvent.setup();
+      const left = () => document.querySelector('.staff-count-steps p');
+
+      await user.type(screen.getByLabelText(/Quantity for Cup/), '4');
+      expect(left()).toHaveTextContent('Counter done. 1 left in storage');
+      await user.click(step('2. Storage'));
+      await user.type(screen.getByLabelText(/^Storage for Cup/), '0');
+      expect(left()).toHaveTextContent('All counted');
+      await user.clear(screen.getByLabelText(/^Storage for Cup/));
+      expect(left()).toHaveTextContent('1 left');
+    });
+
+    it('keeps what is left and Save together in the bar that stays in view', async () => {
+      installSaves(sheet('close', [cup]));
+      await openPage();
+      const bar = screen.getByRole('group', { name: 'Count steps' });
+
+      expect(within(bar).getByText('1 left')).toBeInTheDocument();
+      expect(
+        within(bar).getByRole('button', { name: 'Submit closing count' }),
+      ).toHaveAccessibleDescription(
+        'Count at least one item to enable submission.',
+      );
     });
 
     it('lists what is missing, and still lets staff submit', async () => {
@@ -2972,6 +3021,7 @@ describe('staff inventory screens', () => {
       installCountFetch(sheet('close'));
       const page = renderPage(<ClosingCountPage />, activeStaff[0]!.id);
       await user.type(await screen.findByLabelText(/Quantity for Cup/), '9');
+      await openNote(user);
       await user.type(screen.getByLabelText(/Note for Cup/), '2 cracked');
       await user.click(
         within(screen.getByRole('group', { name: /Coffee beans/ })).getByLabelText(
@@ -3300,7 +3350,7 @@ describe('staff inventory screens', () => {
         screen.getByText(/This device cannot keep an unfinished count/),
       ).toBeInTheDocument();
       expect(
-        screen.getByText('Submit this count before you leave this page.'),
+        screen.getByText(/Submit this count before you leave this page\./),
       ).toBeInTheDocument();
       expect(screen.getByLabelText(/Quantity for Cup/)).toHaveValue(9);
     });
