@@ -22,6 +22,7 @@ import {
   useSearchParams,
 } from 'react-router-dom';
 import { Role } from '@coffee-shop/shared';
+import { AdminPhoneMenu } from './AdminPhoneMenu';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AdminLogoutControl } from './auth/LogoutControls';
 import { SessionCheck } from './auth/SessionCheck';
@@ -479,18 +480,16 @@ function bringIntoView(list: HTMLElement, link: Element) {
   list.scrollTop = places.find((place) => place >= wanted - 1) ?? own;
 }
 
-function showCurrentPage(list: HTMLElement | null, isPhone: boolean) {
+function showCurrentPage(list: HTMLElement | null) {
   const current = list?.querySelector('a.active');
-  if (!list || !current) return;
-  if (isPhone)
-    current.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  else bringIntoView(list, current);
+  if (list && current) bringIntoView(list, current);
 }
 
 /**
  * The list of the owner menu beside the page: whether it has more links above
  * or below. It marks each part that is not whole between the arrows with
  * `data-cut`, which hides it, so nothing jumps when an arrow comes or goes.
+ * A phone has no such list.
  */
 function useMenuList(
   listRef: RefObject<HTMLElement | null>,
@@ -512,7 +511,7 @@ function useMenuList(
       .slice(1)
       .map((link, index) => link.bottom - links[index]!.top);
     const hasRoom = edge.height - 2 * ARROW_ROW >= Math.max(...pairs);
-    const scrolls = !isPhone && end > 1 && hasRoom;
+    const scrolls = end > 1 && hasRoom;
 
     // Room after the last link: the last pages too get a whole link at the top.
     const lastPlace = scrolls
@@ -550,7 +549,7 @@ function useMenuList(
         ? current
         : { above, below },
     );
-  }, [listRef, isPhone]);
+  }, [listRef]);
 
   useLayoutEffect(measure);
 
@@ -563,7 +562,7 @@ function useMenuList(
       if (list.clientHeight === height) return;
       // The height changed, for example the iPad turned. A scroll never does it.
       height = list.clientHeight;
-      showCurrentPage(list, isPhone);
+      showCurrentPage(list);
     });
     // The border box: `measure` changes the padding.
     observer.observe(list, { box: 'border-box' });
@@ -602,7 +601,7 @@ function AdminLayout() {
   }
 
   useEffect(() => {
-    showCurrentPage(navigationRef.current, isPhone);
+    showCurrentPage(navigationRef.current);
   }, [location.pathname, menu, isPhone]);
 
   const appearance = <AppearanceButton key="appearance" />;
@@ -632,52 +631,58 @@ function AdminLayout() {
           </Button>
         )}
         <Brand logoSize="sidebar" />
-        <div className="admin-menu-list">
-          <nav
-            ref={navigationRef}
-            aria-label="Administrator navigation"
-            onScroll={measure}
-            onFocus={(event) => {
-              // Not for a tap: the link would move away from the finger.
-              if (!isPhone && event.target.matches(':focus-visible'))
-                bringIntoView(event.currentTarget, event.target);
-            }}
-          >
-            {ADMIN_NAV_GROUPS.map((group, index) => {
-              const labelId = `admin-nav-${index}`;
+        {isPhone ? (
+          <AdminPhoneMenu groups={ADMIN_NAV_GROUPS} />
+        ) : (
+          <>
+            <div className="admin-menu-list">
+              <nav
+                ref={navigationRef}
+                aria-label="Administrator navigation"
+                onScroll={measure}
+                onFocus={(event) => {
+                  // Not for a tap: the link would move away from the finger.
+                  if (event.target.matches(':focus-visible'))
+                    bringIntoView(event.currentTarget, event.target);
+                }}
+              >
+                {ADMIN_NAV_GROUPS.map((group, index) => {
+                  const labelId = `admin-nav-${index}`;
 
-              return (
-                <div
-                  className="admin-nav-group"
-                  role="group"
-                  aria-labelledby={labelId}
-                  key={group.label}
-                >
-                  <span className="admin-nav-label" id={labelId}>
-                    {group.label}
-                  </span>
-                  <div className="admin-nav-group-links">
-                    {group.destinations.map((destination) => (
-                      <NavLink to={destination.to} key={destination.to}>
-                        <Icon name={destination.icon} />
-                        {destination.label}
-                      </NavLink>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </nav>
-          {above && <MoreLinks side="above" />}
-          {below && <MoreLinks side="below" />}
-        </div>
-        <div className="admin-sidebar-user">
-          <p className="admin-identity" id={identityId}>
-            Signed in as {auth.user?.username}
-          </p>
-          {/* Closed, Sign out is last: it acts at once, so no link is near it. */}
-          {isClosed ? [appearance, signOut] : [signOut, appearance]}
-        </div>
+                  return (
+                    <div
+                      className="admin-nav-group"
+                      role="group"
+                      aria-labelledby={labelId}
+                      key={group.label}
+                    >
+                      <span className="admin-nav-label" id={labelId}>
+                        {group.label}
+                      </span>
+                      <div className="admin-nav-group-links">
+                        {group.destinations.map((destination) => (
+                          <NavLink to={destination.to} key={destination.to}>
+                            <Icon name={destination.icon} />
+                            {destination.label}
+                          </NavLink>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </nav>
+              {above && <MoreLinks side="above" />}
+              {below && <MoreLinks side="below" />}
+            </div>
+            <div className="admin-sidebar-user">
+              <p className="admin-identity" id={identityId}>
+                Signed in as {auth.user?.username}
+              </p>
+              {/* Closed, Sign out is last: it acts at once, so no link is near it. */}
+              {isClosed ? [appearance, signOut] : [signOut, appearance]}
+            </div>
+          </>
+        )}
       </aside>
       <div className="admin-workspace">
         <PageBoundary waysBack={WAYS_BACK}>

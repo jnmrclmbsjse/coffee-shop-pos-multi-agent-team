@@ -53,15 +53,23 @@ function SignOutButton({
 export function AdminLogoutControl({
   isMenuClosed = false,
   describedBy,
+  onBusyChange,
 }: {
   /** The message then lies over the page, so it can be closed. */
   isMenuClosed?: boolean;
   describedBy?: string;
+  /** For a window around it, which must stay open for the answer. */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const auth = useAuth();
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setIsBusy] = useState(false);
   const [error, setError] = useState('');
+
+  const setBusy = (next: boolean) => {
+    setIsBusy(next);
+    onBusyChange?.(next);
+  };
 
   const signOut = async () => {
     if (busy || !confirmLeave(signOutQuestion())) return;

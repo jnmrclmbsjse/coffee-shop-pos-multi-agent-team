@@ -234,24 +234,61 @@ describe('a failed sign-out', () => {
 });
 
 describe('the phone menu', () => {
-  it('PhoneMenu_WithAClosedChoice_StaysTheSame', async () => {
-    window.localStorage.setItem(KEY, 'closed');
+  beforeEach(() => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(max-width: 760px)',
       addEventListener: () => {},
       removeEventListener: () => {},
     }));
+  });
+
+  it('PhoneMenu_WithAClosedChoice_StaysTheSame', async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(KEY, 'closed');
     openPage('/catalog/categories');
 
-    const menu = await screen.findByRole('navigation', {
+    const bar = await screen.findByRole('navigation', {
       name: 'Administrator navigation',
     });
-    expect(within(menu).getAllByRole('link')).toHaveLength(12);
+    expect(
+      within(bar).getAllByRole('link').map((link) => link.textContent),
+    ).toEqual(['Dashboard', 'Order History', 'Reports']);
     expect(
       screen.queryByRole('button', { name: 'Full menu' }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Sign out' }),
-    ).not.toHaveAccessibleDescription();
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+
+    const opener = within(bar).getByRole('button', { name: /^Menu/ });
+    expect(opener).toHaveTextContent('Categories');
+    await user.click(opener);
+    const menu = screen.getByRole('dialog', { name: 'Menu' });
+    expect(within(menu).getAllByRole('link')).toHaveLength(12);
+    expect(within(menu).getByRole('link', { current: 'page' })).toHaveTextContent(
+      'Categories',
+    );
+    expect(menu).toHaveAccessibleDescription('Signed in as studio.admin');
+
+    await user.click(within(menu).getByRole('button', { name: 'Close' }));
+    expect(opener).toHaveFocus();
+  });
+
+  it('PhoneMenu_WhileSigningOut_StaysOpenForTheAnswer', async () => {
+    const user = userEvent.setup();
+    openPage('/catalog/categories');
+    await user.click(await screen.findByRole('button', { name: /^Menu/ }));
+    const menu = screen.getByRole('dialog', { name: 'Menu' });
+    let refuse = () => {};
+    fetchMock.mockImplementationOnce(
+      () => new Promise((_, reject) => (refuse = () => reject(new TypeError('Failed')))),
+    );
+    await user.click(within(menu).getByRole('button', { name: 'Sign out' }));
+    await user.keyboard('{Escape}');
+    await user.click(within(menu).getByRole('button', { name: 'Close' }));
+    expect(menu).toBeInTheDocument();
+
+    refuse();
+    expect(await within(menu).findByRole('alert')).toHaveTextContent('Sign out failed');
+    await user.keyboard('{Escape}');
+    expect(menu).not.toBeInTheDocument();
   });
 });
