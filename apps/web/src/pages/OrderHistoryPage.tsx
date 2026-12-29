@@ -2,11 +2,12 @@ import { useEffect, useState, type ChangeEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   ServiceType,
-  type OrderHistoryList,
-  type OrderHistoryListItem,
+  type OrderHistoryListItemWithVoid,
   type OrderHistoryListQuery,
   type OrderHistoryListSort,
+  type OrderHistoryListWithVoids,
 } from '@coffee-shop/shared';
+import { VoidRecord } from '../orders/VoidRecord';
 import { getOrderHistory } from '../reporting/api';
 import {
   DEFAULT_ORDER_HISTORY_QUERY,
@@ -29,6 +30,11 @@ import './order-history.css';
 
 const PAGE_SIZES = [5, 10, 25, 50] as const;
 
+/** Nobody paid these, so they have no payment figures. */
+function isUnpaid(order: OrderHistoryListItemWithVoid): boolean {
+  return order.status === 'Parked' || order.removedUnpaid;
+}
+
 function Unavailable({ label }: { label: string }) {
   return <span aria-label={label} className="order-unavailable">—</span>;
 }
@@ -47,8 +53,8 @@ function Money({
   );
 }
 
-function ChangeOwed({ order }: { order: OrderHistoryListItem }) {
-  if (order.status === 'Parked') {
+function ChangeOwed({ order }: { order: OrderHistoryListItemWithVoid }) {
+  if (isUnpaid(order)) {
     return <Unavailable label="Change owed not available" />;
   }
 
@@ -76,7 +82,7 @@ export function OrderHistoryPage() {
   const [searchParams, update] = useAddress();
   const query = parseOrderHistoryQuery(searchParams);
   const queryKey = searchParams.toString();
-  const [orders, setOrders] = useState<OrderHistoryList | null>(null);
+  const [orders, setOrders] = useState<OrderHistoryListWithVoids | null>(null);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
 
@@ -228,7 +234,7 @@ export function OrderHistoryPage() {
               : `Showing ${firstItem}-${lastItem} of ${orders.totalItems} orders`}
           </ResultCount>
           <Panel>
-            <DataTable<OrderHistoryListItem, OrderHistoryListSort>
+            <DataTable<OrderHistoryListItemWithVoid, OrderHistoryListSort>
               label="Order history across business days"
               className="order-history-table"
               minWidth="1080px"
@@ -302,7 +308,19 @@ export function OrderHistoryPage() {
                   key: 'status',
                   heading: 'Status',
                   sortable: true,
-                  cell: (order) => <OrderStatusBadge status={order.status} />,
+                  cell: (order) => (
+                    <>
+                      <OrderStatusBadge
+                        status={order.status}
+                        removedUnpaid={order.removedUnpaid}
+                      />
+                      {order.voidedAt && (
+                        <small>
+                          <VoidRecord order={order} />
+                        </small>
+                      )}
+                    </>
+                  ),
                 },
                 {
                   key: 'payment',
@@ -327,7 +345,7 @@ export function OrderHistoryPage() {
                   numeric: true,
                   foldable: true,
                   cell: (order) =>
-                    order.status === 'Parked' ? (
+                    isUnpaid(order) ? (
                       <Unavailable label="Tip not available" />
                     ) : (
                       <Money

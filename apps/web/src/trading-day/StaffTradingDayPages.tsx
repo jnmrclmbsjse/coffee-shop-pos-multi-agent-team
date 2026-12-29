@@ -8,14 +8,18 @@ import {
 } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  BUSINESS_DATE_OUT_OF_RANGE,
   cents,
+  CloseRefusal,
   DayType,
+  type CloseBusinessDayInputWithScreen,
   type DayClosing,
   type CurrentOpenBusinessDay,
   type InventoryStaffOption,
   type MoneyCents,
   type PackagingReconciliationRow,
   type TradingDayClosingSummary,
+  type TradingDayClosingSummaryWithReopening,
 } from '@coffee-shop/shared';
 import {
   defaultStaffSelection,
@@ -23,8 +27,14 @@ import {
 } from '../auth/signed-in-staff';
 import { getClosingCountSheet } from '../inventory/api';
 import { ClosedDayGaps } from '../inventory/ClosedDayGaps';
+import { readCountDraft } from '../inventory/count-draft';
+import { listParkedOrders } from '../orders/api';
+import type { RemoveOrderOutcome } from '../orders/RemoveOrderDialog';
 import { StaffPageHeading } from '../staff/StaffPageHeading';
-import { useStaffWorkspaceBusinessDay } from '../staff/StaffWorkspace';
+import {
+  dayKeyOf,
+  useStaffWorkspaceBusinessDay,
+} from '../staff/StaffWorkspace';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ChoiceGroup } from '../ui/ChoiceGroup';
@@ -32,16 +42,25 @@ import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { shopDate } from '../reporting/format';
 import { MoneyInput } from '../ui/MoneyInput';
-import { formatDate, formatDateTime, formatMoney, formatTime } from '../ui/format';
+import {
+  formatDate,
+  formatDateTime,
+  formatFullDate,
+  formatMoney,
+  formatTime,
+} from '../ui/format';
+import { useLeaveWarning } from '../ui/use-leave-warning';
 import {
   TradingDayApiError,
   closeBusinessDay,
   getClosingSummary,
   getCurrentBusinessDay,
   getLatestClosing,
+  gotNoAnswer,
   listActiveTradingDayStaff,
   openBusinessDay,
 } from './api';
+import { UnpaidOrders, type UnpaidOrder } from './UnpaidOrders';
 import '../staff/pos-page.css';
 import './trading-day.css';
 
@@ -62,7 +81,7 @@ interface CloseFieldErrors {
   closedBy?: string;
 }
 
-const EMPTY_CLOSING_SUMMARY: TradingDayClosingSummary = {
+const EMPTY_CLOSING_SUMMARY: TradingDayClosingSummaryWithReopening = {
   isOpen: false,
   businessDate: null,
   openingFloatCents: null,
@@ -77,6 +96,8 @@ const EMPTY_CLOSING_SUMMARY: TradingDayClosingSummary = {
   expectedCashCents: null,
   packaging: [],
   hasClosingStockCount: false,
+  reopeningId: null,
+  closingCountCutOffAt: null,
 };
 
 function useDocumentTitle(title: string) {
@@ -90,6 +111,15 @@ function apiMessages(error: unknown, fallback: string): string[] {
     return error.messages;
   }
   return [fallback];
+}
+
+/** How many days back a missed day can be opened. The server decides. */
+const MISSED_DAY_LIMIT = 7;
+
+function missedDayLimits(today: string) {
+  const earliest = new Date(`${today}T00:00:00Z`);
+  earliest.setUTCDate(earliest.getUTCDate() - MISSED_DAY_LIMIT);
+  return { earliest: earliest.toISOString().slice(0, 10), latest: today };
 }
 
 function isValidBusinessDate(value: string): boolean {
@@ -225,7 +255,8 @@ function OpenDaySummary({ day }: { day: CurrentOpenBusinessDay }) {
 
 export function OpenBusinessDayPage() {
   useDocumentTitle('Open business day');
-  const { setBusinessDay } = useStaffWorkspaceBusinessDay();
+  const { businessDay: tillDay, setBusinessDay } =
+    useStaffWorkspaceBusinessDay();
   const [day, setDay] = useState<CurrentOpenBusinessDay | null>(null);
   const [staff, setStaff] = useState<InventoryStaffOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -233,13 +264,24 @@ export function OpenBusinessDayPage() {
   const [loadMessages, setLoadMessages] = useState<string[]>([]);
   const [chosenDate, setChosenDate] = useState<string | null>(null);
   // Read on every render, so filling in the form updates a date left from yesterday.
-  const businessDate = chosenDate ?? shopDate();
+  const today = shopDate();
+  const businessDate = chosenDate ?? today;
+  /** From a refusal, when the clock of this device was wrong. */
+  const [serverLimits, setServerLimits] =
+    useState<ReturnType<typeof missedDayLimits> | null>(null);
+  const dateLimits = serverLimits ?? missedDayLimits(today);
+  const isMissedDay =
+    isValidBusinessDate(businessDate) &&
+    businessDate >= dateLimits.earliest &&
+    businessDate < dateLimits.latest;
   const [dayType, setDayType] = useState<DayType | ''>('');
   const [openingFloat, setOpeningFloat] = useState('');
   const [openedBy, setOpenedBy] = useState('');
   const [fieldErrors, setFieldErrors] = useState<OpenFieldErrors>({});
   const [formMessages, setFormMessages] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const dateRef = useRef<HTMLInputElement>(null);
+  const dateWasRefusedRef = useRef(false);
   const signedInStaffMemberId = useSignedInStaffMemberId();
 
   useEffect(() => {
@@ -277,6 +319,26 @@ export function OpenBusinessDayPage() {
       cancelled = true;
     };
   }, [loadVersion, setBusinessDay, signedInStaffMemberId]);
+
+  // Another till opened, closed or reopened a day while this page was open.
+  const tillDayKey = dayKeyOf(tillDay);
+  useEffect(() => {
+    if (loading || isSubmitting || tillDay === null || day === null) return;
+    if (tillDay.isOpen) {
+      if (tillDayKey === dayKeyOf(day)) return;
+      setDay(tillDay);
+      setFormMessages([]);
+    } else if (day.isOpen) {
+      setLoadVersion((version) => version + 1);
+    }
+  }, [tillDayKey, loading, isSubmitting]);
+
+  // The field takes focus only after the save has ended.
+  useEffect(() => {
+    if (isSubmitting || !dateWasRefusedRef.current) return;
+    dateWasRefusedRef.current = false;
+    dateRef.current?.focus();
+  }, [isSubmitting]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -316,7 +378,10 @@ export function OpenBusinessDayPage() {
     setIsSubmitting(true);
     try {
       const openedDay = await openBusinessDay({
-        businessDate,
+        // Left out, the server uses its own date, which is always right.
+        ...(chosenDate === null || chosenDate === today
+          ? {}
+          : { businessDate: chosenDate }),
         dayType,
         openingFloatCents: parsedFloat,
         openedByStaffMemberId: openedBy,
@@ -324,12 +389,43 @@ export function OpenBusinessDayPage() {
       setDay(openedDay);
       setBusinessDay(openedDay);
     } catch (error) {
-      setFormMessages(
-        apiMessages(error, 'The business day could not be opened. Try again.'),
-      );
+      await showWhyNotOpened(error);
     } finally {
       setIsSubmitting(false);
     }
+  }
+
+  async function showWhyNotOpened(error: unknown) {
+    const { code, details, messages, status } =
+      error instanceof TradingDayApiError
+        ? error
+        : new TradingDayApiError(0, []);
+    if (code === BUSINESS_DATE_OUT_OF_RANGE) {
+      setServerLimits({
+        earliest: String(details.earliestDate),
+        latest: String(details.latestDate),
+      });
+      setFieldErrors({ businessDate: messages[0] });
+      dateWasRefusedRef.current = true;
+      return;
+    }
+    const isUnsure = gotNoAnswer(error);
+    if (isUnsure || status === 409) {
+      // This try, or another till, may have opened the day.
+      const current = await getCurrentBusinessDay().catch(() => null);
+      if (current?.isOpen) {
+        setDay(current);
+        setBusinessDay(current);
+        return;
+      }
+    }
+    setFormMessages(
+      isUnsure
+        ? [
+            'We could not confirm that the day was opened. Tap Open day again: it will not be opened twice.',
+          ]
+        : apiMessages(error, 'The business day could not be opened. Try again.'),
+    );
   }
 
   return (
@@ -360,17 +456,30 @@ export function OpenBusinessDayPage() {
               label="Business date"
               required
               error={fieldErrors.businessDate}
+              help={
+                isMissedDay && (
+                  <span className="open-day-missed" role="status">
+                    This is not today. Orders and cash go into{' '}
+                    {formatFullDate(businessDate)}. Use an earlier date only for
+                    a day you missed.
+                  </span>
+                )
+              }
             >
               {(control) => (
                 <input
                   {...control}
+                  ref={dateRef}
                   name="businessDate"
                   type="date"
+                  min={dateLimits.earliest}
+                  max={dateLimits.latest}
                   required
                   value={businessDate}
                   disabled={isSubmitting}
                   onChange={(event) => {
                     setChosenDate(event.target.value);
+                    setFormMessages([]);
                     setFieldErrors((errors) => ({
                       ...errors,
                       businessDate: undefined,
@@ -544,7 +653,8 @@ function moneyTerm(
   direction?: 'plus' | 'minus',
 ): string {
   if (value === null) return '— unavailable';
-  const sign = direction === 'plus' ? '+' : direction === 'minus' ? '−' : '';
+  // Tips go below zero when a tip of an earlier day was given back.
+  const sign = direction === 'plus' && value >= 0 ? '+' : direction === 'minus' ? '−' : '';
   return `${sign}${formatMoney(value)}`;
 }
 
@@ -564,9 +674,14 @@ type CashSummaryValues = Pick<
 function CashSummary({
   summary,
   openingLabel = 'Cash float',
+  notice,
+  noticeRef,
 }: {
   summary: CashSummaryValues;
   openingLabel?: string;
+  /** Why the expected cash is not what it was. */
+  notice?: string | null;
+  noticeRef?: RefObject<HTMLParagraphElement | null>;
 }) {
   const rows: Array<{
     label: string;
@@ -621,6 +736,16 @@ function CashSummary({
           <dd>{moneyTerm(summary.expectedCashCents)}</dd>
         </div>
       </dl>
+      {notice && (
+        <p
+          className="pos-note is-warning"
+          ref={noticeRef}
+          role="alert"
+          tabIndex={-1}
+        >
+          {notice}
+        </p>
+      )}
     </section>
   );
 }
@@ -708,7 +833,7 @@ function LatestClosingPanel({
     <section className="pos-stack" aria-labelledby="last-closing-title">
       <div className="pos-panel-head">
         <h2 id="last-closing-title">Last closed day</h2>
-        <p className="pos-help">This is the stored closing record and cannot be changed.</p>
+        <p className="pos-help">These are the saved figures. Staff cannot change them.</p>
       </div>
       <dl className="pos-facts staff-day-summary-list">
         <div>
@@ -728,11 +853,13 @@ function LatestClosingPanel({
         <ClosedDayGaps
           lines={closing.lines.map((line) => ({
             ...line,
-            itemNameSnapshot: nameWithSize(
-              line.inventoryItemId,
-              line.itemNameSnapshot,
-              sizes,
-            ),
+            itemNameSnapshot: line.size
+              ? `${line.itemNameSnapshot} · ${line.size}`
+              : nameWithSize(
+                  line.inventoryItemId,
+                  line.itemNameSnapshot,
+                  sizes,
+                ),
           }))}
         />
         <CashSummary summary={closing} openingLabel="Opening float" />
@@ -778,29 +905,46 @@ function discrepancyClass(value: MoneyCents | null): string {
   return 'balanced';
 }
 
-function CloseDiscrepancyDialog({
+/** Always asks, because staff cannot take a closing back. */
+function CloseDayDialog({
+  businessDate,
   cashDiscrepancy,
   actualCash,
   packaging,
   hasClosingStockCount,
+  hasUnfinishedCount,
   busy,
   returnFocusRef,
   onDismiss,
   onConfirm,
 }: {
+  businessDate: string | null;
   cashDiscrepancy: MoneyCents | null;
   actualCash: string;
   packaging: PackagingFigure[];
   hasClosingStockCount: boolean;
+  /** The server cannot see a count that was not submitted. */
+  hasUnfinishedCount: boolean;
   busy: boolean;
   returnFocusRef: RefObject<HTMLButtonElement | null>;
   onDismiss: () => void;
   onConfirm: () => void;
 }) {
+  const hasDiscrepancy =
+    (cashDiscrepancy !== null && cashDiscrepancy !== 0) || packaging.length > 0;
+  const date = businessDate ? formatFullDate(businessDate) : 'the business day';
   return (
     <Dialog
-      title="Close the day with these discrepancies?"
-      description="These discrepancies will be recorded with the close and visible to administrators in the daily reconciliation and cup / lid reports."
+      title={
+        hasDiscrepancy
+          ? `Close ${date} with these discrepancies?`
+          : `Close ${date}?`
+      }
+      description={
+        hasDiscrepancy
+          ? 'These discrepancies will be recorded with the close and visible to administrators in the daily reconciliation and cup / lid reports.'
+          : undefined
+      }
       busy={busy}
       returnFocusRef={returnFocusRef}
       onClose={onDismiss}
@@ -810,11 +954,26 @@ function CloseDiscrepancyDialog({
             Go back
           </Button>
           <Button kind="primary" busy={busy} onClick={onConfirm}>
-            {busy ? 'Closing day…' : 'Close day anyway'}
+            {busy
+              ? 'Closing day…'
+              : hasDiscrepancy
+                ? 'Close day anyway'
+                : 'Close day'}
           </Button>
         </>
       }
     >
+      {hasUnfinishedCount && (
+        <p className="close-confirm-warning">
+          You have an unfinished closing count on this device. Submit it first,
+          or its numbers are not used.
+        </p>
+      )}
+      <p className="close-confirm-note">
+        After you close, staff cannot change this day. Only an admin can reopen
+        it.
+      </p>
+      {hasDiscrepancy && (
         <ul className="close-confirm-list">
           {cashDiscrepancy !== null && cashDiscrepancy !== 0 && (
             <li>
@@ -863,14 +1022,31 @@ function CloseDiscrepancyDialog({
             </li>
           ))}
         </ul>
+      )}
     </Dialog>
   );
 }
 
 export function CloseBusinessDayPage() {
   useDocumentTitle('Close business day');
-  const { clearBusinessDay } = useStaffWorkspaceBusinessDay();
-  const [summary, setSummary] = useState<TradingDayClosingSummary | null>(null);
+  const { businessDay, clearBusinessDay, retryBusinessDay } =
+    useStaffWorkspaceBusinessDay();
+  const dayKey = dayKeyOf(businessDay);
+  const [summary, setSummary] =
+    useState<TradingDayClosingSummaryWithReopening | null>(null);
+  const [unpaidOrders, setUnpaidOrders] = useState<UnpaidOrder[]>([]);
+  /** The figures on the screen are out of date until new ones have loaded. */
+  const [figures, setFigures] = useState<'current' | 'loading' | 'failed'>(
+    'current',
+  );
+  const [cashNotice, setCashNotice] = useState<string | null>(null);
+  const [pageNotice, setPageNotice] = useState<{
+    text: string;
+    tone: 'warning' | 'success';
+  } | null>(null);
+  /** The close that got no answer: the day can be closed already. */
+  const [unconfirmed, setUnconfirmed] =
+    useState<CloseBusinessDayInputWithScreen | null>(null);
   const [staff, setStaff] = useState<InventoryStaffOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadVersion, setLoadVersion] = useState(0);
@@ -883,7 +1059,10 @@ export function CloseBusinessDayPage() {
   const [formMessages, setFormMessages] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [didClose, setDidClose] = useState(false);
+  const [focusTargets, setFocusTargets] = useState<
+    Array<RefObject<HTMLElement | null>>
+  >([]);
+  const [closedMessage, setClosedMessage] = useState<string | null>(null);
   const [latestClosing, setLatestClosing] = useState<
     (DayClosing & { businessDate: string }) | null
   >(null);
@@ -891,9 +1070,20 @@ export function CloseBusinessDayPage() {
   const [latestMessages, setLatestMessages] = useState<string[]>([]);
   const [latestVersion, setLatestVersion] = useState(0);
   const clientGeneratedId = useRef<string | null>(null);
+  /** Every close this page sent, to know its own closing from another till's. */
+  const sentIdsRef = useRef(new Set<string>());
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const closeSuccessRef = useRef<HTMLElement>(null);
+  const unpaidHeadingRef = useRef<HTMLHeadingElement>(null);
+  const cashNoticeRef = useRef<HTMLParagraphElement>(null);
+  const pageNoticeRef = useRef<HTMLParagraphElement>(null);
+  const figuresFailedRef = useRef<HTMLDivElement>(null);
+  const mainHeadingRef = useRef<HTMLHeadingElement>(null);
+  /** The closing on the screen is the answer to a close, not a later read. */
+  const latestIsAnswerRef = useRef(false);
   const signedInStaffMemberId = useSignedInStaffMemberId();
+
+  const canClose = figures === 'current' && unpaidOrders.length === 0;
 
   const actualCashCents = useMemo(
     () => parsePesosToCents(actualCash),
@@ -930,11 +1120,16 @@ export function CloseBusinessDayPage() {
     async function load() {
       try {
         const closingSummary = await getClosingSummary();
-        const activeStaff = closingSummary.isOpen
-          ? await listActiveTradingDayStaff()
-          : [];
+        const [activeStaff, parked] = closingSummary.isOpen
+          ? await Promise.all([
+              listActiveTradingDayStaff(),
+              // The server checks again, so a list that fails blocks nothing.
+              listParkedOrders().catch(() => []),
+            ])
+          : [[], []];
         if (!cancelled) {
           setSummary(closingSummary);
+          setUnpaidOrders(parked);
           setStaff(activeStaff);
           setClosedBy(
             defaultStaffSelection(activeStaff, signedInStaffMemberId),
@@ -969,7 +1164,7 @@ export function CloseBusinessDayPage() {
   }, [loadVersion, signedInStaffMemberId]);
 
   useEffect(() => {
-    if (summary === null || summary.isOpen) return;
+    if (summary === null || summary.isOpen || latestIsAnswerRef.current) return;
     let cancelled = false;
     setLatestLoading(true);
     setLatestMessages([]);
@@ -992,6 +1187,49 @@ export function CloseBusinessDayPage() {
     };
   }, [latestVersion, summary]);
 
+  // Another till can close this day, or open another one.
+  useEffect(() => {
+    if (summary === null) return;
+    if (summary.isOpen) {
+      if (!businessDay || isSubmitting || figures === 'loading') return;
+      const { businessDate, reopening } = businessDay;
+      const isOnScreen =
+        businessDate === summary.businessDate &&
+        // Some answers do not say whether the day was reopened.
+        (reopening === undefined ||
+          (reopening?.id ?? null) === (summary.reopeningId ?? null));
+      if (isOnScreen) return;
+      setConfirmOpen(false);
+      void loadFigures(unconfirmed);
+      return;
+    }
+    if (dayKey === null) return;
+    latestIsAnswerRef.current = false;
+    setClosedMessage(null);
+    setLatestClosing(null);
+    // The cash was counted for the close before.
+    setActualCash('');
+    setVarianceReason('');
+    setLoadVersion((version) => version + 1);
+  }, [dayKey]);
+
+  useLeaveWarning(
+    unconfirmed !== null,
+    'The day may not be closed yet. If you leave, open this page again to check. Leave this page?',
+  );
+
+  // An effect, so it runs after a window has closed and given its focus back.
+  useEffect(() => {
+    const target = focusTargets.find(({ current }) => current)?.current;
+    target?.focus();
+    target?.scrollIntoView?.({ block: 'center' });
+  }, [focusTargets]);
+
+  /** Moves the focus to the first of these that is there after the render. */
+  function focusSoon(...targets: Array<RefObject<HTMLElement | null>>) {
+    setFocusTargets(targets);
+  }
+
   function resetAttemptId() {
     clientGeneratedId.current = null;
   }
@@ -1001,37 +1239,212 @@ export function CloseBusinessDayPage() {
     setConfirmOpen(false);
   }
 
-  async function performClose(validActualCashCents: MoneyCents) {
-    if (isSubmitting) return;
-    const attemptId =
-      clientGeneratedId.current ?? globalThis.crypto.randomUUID();
-    clientGeneratedId.current = attemptId;
-    setIsSubmitting(true);
+  function showClosed(
+    closing: DayClosing & { businessDate: string },
+    till: 'this' | 'another',
+  ) {
+    latestIsAnswerRef.current = true;
+    setLatestClosing(closing);
+    setClosedMessage(
+      till === 'this'
+        ? 'Business day closed.'
+        : 'This day was already closed on another till. These are the figures it saved.',
+    );
+    setUnconfirmed(null);
+    setPageNotice(null);
+    setSummary(EMPTY_CLOSING_SUMMARY);
+    clearBusinessDay();
+    focusSoon(closeSuccessRef);
+  }
+
+  /** A closing with an ID this page did not send came from another till. */
+  function showAnswer(
+    closing: DayClosing,
+    sent: CloseBusinessDayInputWithScreen,
+  ) {
+    showClosed(
+      { ...closing, businessDate: sent.businessDate! },
+      sentIdsRef.current.has(closing.id) ? 'this' : 'another',
+    );
+  }
+
+  /** The day `sent` was for is not the open day any more. */
+  async function showClosedElsewhere(
+    sent: CloseBusinessDayInputWithScreen,
+  ): Promise<boolean> {
+    const latest = (await getLatestClosing().catch(() => null))?.closing;
+    if (!latest || latest.businessDate !== sent.businessDate) return false;
+    showClosed(latest, sentIdsRef.current.has(latest.id) ? 'this' : 'another');
+    return true;
+  }
+
+  function showFigures(
+    next: TradingDayClosingSummaryWithReopening,
+    parked: UnpaidOrder[] | null,
+  ) {
+    const isSameDay =
+      next.isOpen &&
+      next.businessDate === summary?.businessDate &&
+      (next.reopeningId ?? null) === (summary?.reopeningId ?? null);
+    if (parked) setUnpaidOrders(parked);
+    setSummary(next);
+    setFigures('current');
+    if (isSameDay) return;
+    // The cash was counted for another day.
+    setActualCash('');
+    setVarianceReason('');
+    setFieldErrors({});
+    setFormMessages([]);
+    setCashNotice(null);
+    setUnconfirmed(null);
+    resetAttemptId();
+    retryBusinessDay();
+    if (!next.isOpen) {
+      // The last closed day can be a later one, so the text names this day.
+      if (summary?.businessDate) {
+        setClosedMessage(
+          `${formatFullDate(summary.businessDate)} was closed on another till.`,
+        );
+      }
+      focusSoon(closeSuccessRef);
+      return;
+    }
+    const date = formatDate(next.businessDate ?? '');
+    setPageNotice({
+      tone: 'warning',
+      text: `${
+        next.businessDate === summary?.businessDate
+          ? `${date} was closed and opened again.`
+          : `The open day is now ${date}.`
+      } These are its figures. Count the cash for this day.`,
+    });
+    focusSoon(pageNoticeRef);
+  }
+
+  /**
+   * Loads the figures again. Close day stays off until they are on the screen.
+   * `sent` is a close without an answer: when its day is no longer
+   * open, a repeat with the same ID only reads what was saved.
+   */
+  async function loadFigures(
+    sent: CloseBusinessDayInputWithScreen | null,
+  ): Promise<TradingDayClosingSummaryWithReopening | null> {
+    setFigures('loading');
     try {
-      await closeBusinessDay({
-        clientGeneratedId: attemptId,
-        actualCashCents: validActualCashCents,
-        varianceReason: varianceReason.trim() || null,
-        closedByStaffMemberId: closedBy,
-      });
-      setDidClose(true);
-      setSummary(EMPTY_CLOSING_SUMMARY);
-      clearBusinessDay();
-      queueMicrotask(() => closeSuccessRef.current?.focus());
-    } catch (error) {
-      setFormMessages(
-        apiMessages(error, 'The business day could not be closed. Try again.'),
-      );
-      queueMicrotask(() => closeButtonRef.current?.focus());
-    } finally {
-      setConfirmOpen(false);
-      setIsSubmitting(false);
+      const [next, parked] = await Promise.all([
+        getClosingSummary(),
+        listParkedOrders().catch(() => null),
+      ]);
+      const dayIsOver =
+        !next.isOpen ||
+        (sent !== null &&
+          (next.businessDate !== sent.businessDate ||
+            (next.reopeningId ?? null) !== sent.reopeningId));
+      if (sent && dayIsOver) {
+        try {
+          showAnswer(await closeBusinessDay(sent), sent);
+          setFigures('current');
+          return next;
+        } catch (error) {
+          if (gotNoAnswer(error)) throw error;
+        }
+        if (await showClosedElsewhere(sent)) {
+          setFigures('current');
+          return next;
+        }
+      }
+      showFigures(next, parked);
+      return next;
+    } catch {
+      setFigures('failed');
+      focusSoon(figuresFailedRef);
+      return null;
     }
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function showWhyNotClosed(
+    error: unknown,
+    sent: CloseBusinessDayInputWithScreen,
+  ) {
+    if (gotNoAnswer(error)) {
+      setUnconfirmed(sent);
+      const next = await loadFigures(sent);
+      if (next?.isOpen && next.businessDate === sent.businessDate) {
+        focusSoon(closeButtonRef);
+      }
+      return;
+    }
+    setUnconfirmed(null);
+    const { code, details, messages, status } = error as TradingDayApiError;
+    if (code === CloseRefusal.PARKED_ORDERS) {
+      setUnpaidOrders((details.parkedOrders as UnpaidOrder[]) ?? []);
+      if (await loadFigures(null)) focusSoon(unpaidHeadingRef, closeButtonRef);
+      return;
+    }
+    if (code === CloseRefusal.EXPECTED_CASH_CHANGED) {
+      setCashNotice(messages[0]!);
+      if (await loadFigures(null)) focusSoon(pageNoticeRef, cashNoticeRef);
+      return;
+    }
+    if (code === CloseRefusal.OTHER_DAY_OPEN) {
+      await loadFigures(null);
+      return;
+    }
+    if (status === 409 && (await showClosedElsewhere(sent))) return;
+    setFormMessages(
+      messages.length > 0
+        ? messages
+        : ['The business day could not be closed. Try again.'],
+    );
+    if (await loadFigures(null)) focusSoon(pageNoticeRef, closeButtonRef);
+  }
+
+  async function performClose(validActualCashCents: MoneyCents) {
+    if (isSubmitting || !summary) return;
+    clientGeneratedId.current ??= globalThis.crypto.randomUUID();
+    sentIdsRef.current.add(clientGeneratedId.current);
+    const input: CloseBusinessDayInputWithScreen = {
+      clientGeneratedId: clientGeneratedId.current,
+      actualCashCents: validActualCashCents,
+      varianceReason: varianceReason.trim() || null,
+      closedByStaffMemberId: closedBy,
+      businessDate: summary.businessDate,
+      reopeningId: summary.reopeningId ?? null,
+      ...(summary.expectedCashCents === null
+        ? {}
+        : { expectedCashCents: summary.expectedCashCents }),
+    };
+    setIsSubmitting(true);
+    let failure: unknown = null;
+    try {
+      showAnswer(await closeBusinessDay(input), input);
+    } catch (error) {
+      failure = error;
+    }
+    setConfirmOpen(false);
+    setIsSubmitting(false);
+    if (failure !== null) await showWhyNotClosed(failure, input);
+  }
+
+  function finishRemoval(
+    order: UnpaidOrder,
+    outcome: RemoveOrderOutcome,
+    text: string,
+  ) {
+    if (outcome !== 'unknown') {
+      setUnpaidOrders((current) =>
+        current.filter(
+          ({ clientGeneratedId: id }) => id !== order.clientGeneratedId,
+        ),
+      );
+    }
+    setPageNotice({ text, tone: outcome === 'removed' ? 'success' : 'warning' });
+    void loadFigures(unconfirmed);
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmitting || !canClose) return;
 
     const nextErrors: CloseFieldErrors = {};
     if (!actualCash.trim()) {
@@ -1046,6 +1459,8 @@ export function CloseBusinessDayPage() {
 
     setFieldErrors(nextErrors);
     setFormMessages([]);
+    setPageNotice(null);
+    setCashNotice(null);
     const firstError = (['actualCash', 'closedBy'] as const).find(
       (name) => nextErrors[name],
     );
@@ -1054,14 +1469,7 @@ export function CloseBusinessDayPage() {
       return;
     }
     if (actualCashCents === null) return;
-
-    const hasCashDiscrepancy =
-      discrepancyCents !== null && discrepancyCents !== 0;
-    if (hasCashDiscrepancy || packagingDiscrepancies.length > 0) {
-      setConfirmOpen(true);
-      return;
-    }
-    await performClose(actualCashCents);
+    setConfirmOpen(true);
   }
 
   return (
@@ -1080,13 +1488,13 @@ export function CloseBusinessDayPage() {
         />
       ) : !summary?.isOpen ? (
         <div className="pos-stack">
-          {didClose && (
+          {closedMessage && (
             <strong
               ref={closeSuccessRef}
               className="staff-close-success"
               tabIndex={-1}
             >
-              Business day closed.
+              {closedMessage}
             </strong>
           )}
           {latestLoading ? (
@@ -1106,6 +1514,23 @@ export function CloseBusinessDayPage() {
         </div>
       ) : (
         <div className="pos-stack">
+          <div aria-live="polite" aria-atomic="true">
+            {pageNotice && (
+              <p
+                className={`pos-note is-${pageNotice.tone}`}
+                ref={pageNoticeRef}
+                tabIndex={-1}
+              >
+                {pageNotice.text}
+              </p>
+            )}
+          </div>
+          <UnpaidOrders
+            orders={unpaidOrders}
+            headingRef={unpaidHeadingRef}
+            fallbackFocusRef={mainHeadingRef}
+            onRemoveFinish={finishRemoval}
+          />
           {!summary.hasClosingStockCount && (
             <aside className="pos-note is-warning staff-closing-advisory" aria-label="Closing count advisory">
               <strong>No closing count submitted yet.</strong>{' '}
@@ -1116,12 +1541,36 @@ export function CloseBusinessDayPage() {
             </aside>
           )}
 
+          {summary.reopeningId && summary.hasClosingStockCount && (
+            <aside
+              className="pos-note is-warning"
+              aria-label="Closing count of a reopened day"
+            >
+              <strong>Check the closing count of cups and lids.</strong>{' '}
+              <span>
+                The count from the first closing is used again unless you correct
+                it. Correct it only if that count was wrong. Enter what was there
+                at{' '}
+                {/* An older server does not send the time. */}
+                {summary.closingCountCutOffAt
+                  ? formatDateTime(summary.closingCountCutOffAt)
+                  : 'the time of that count'}
+                , not what is left after later sales.{' '}
+                <Link to="/pos/closing">Check the closing count.</Link>
+              </span>
+            </aside>
+          )}
+
           <div className="staff-close-layout">
             <PackagingSummary
               rows={packaging}
               hasClosingStockCount={summary.hasClosingStockCount}
             />
-            <CashSummary summary={summary} />
+            <CashSummary
+              summary={summary}
+              notice={cashNotice}
+              noticeRef={cashNoticeRef}
+            />
           </div>
 
           <form
@@ -1130,7 +1579,9 @@ export function CloseBusinessDayPage() {
             onSubmit={handleSubmit}
           >
             <div className="pos-panel-head">
-              <h2>Count and close</h2>
+              <h2 ref={mainHeadingRef} tabIndex={-1}>
+                Count and close
+              </h2>
               <p className="pos-help">Count the physical cash in the drawer before closing the day.</p>
             </div>
             <div className="pos-form-grid">
@@ -1226,22 +1677,64 @@ export function CloseBusinessDayPage() {
               </Field>
             </div>
 
-            <FormMessages messages={formMessages} />
+            <FormMessages
+              messages={
+                unconfirmed && !isSubmitting && figures === 'current'
+                  ? [
+                      'We could not confirm that the day was closed. Check the figures, then tap Close day again. It will not be closed twice.',
+                    ]
+                  : formMessages
+              }
+            />
+            {figures === 'failed' && (
+              <div
+                className="pos-note is-danger close-figures-failed"
+                ref={figuresFailedRef}
+                role="alert"
+                tabIndex={-1}
+              >
+                <p>
+                  {unconfirmed
+                    ? 'We could not confirm that the day was closed. Check again before you do anything else.'
+                    : 'The new figures could not be loaded. Load them before you close the day.'}
+                </p>
+                <Button onClick={() => void loadFigures(unconfirmed)}>
+                  {unconfirmed ? 'Check again' : 'Load the figures again'}
+                </Button>
+              </div>
+            )}
+            {unpaidOrders.length > 0 && (
+              <p className="pos-help" id="close-day-blocked">
+                Pay or remove the unpaid orders at the top of this page first.
+              </p>
+            )}
             <div className="pos-actions">
               <Button
                 ref={closeButtonRef}
+                disabled={!canClose}
+                aria-describedby={
+                  unpaidOrders.length > 0 ? 'close-day-blocked' : undefined
+                }
                 kind="primary"
                 type="submit"
                 busy={isSubmitting}
                 aria-haspopup="dialog"
                 aria-expanded={confirmOpen}
               >
-                {isSubmitting ? 'Closing day…' : 'Close day'}
+                {isSubmitting
+                  ? 'Closing day…'
+                  : figures === 'loading'
+                    ? 'Loading figures…'
+                    : 'Close day'}
               </Button>
             </div>
           </form>
           {confirmOpen && (
-            <CloseDiscrepancyDialog
+            <CloseDayDialog
+              businessDate={summary.businessDate}
+              hasUnfinishedCount={
+                readCountDraft('close')?.businessDate === summary.businessDate
+              }
               cashDiscrepancy={discrepancyCents}
               actualCash={actualCash}
               packaging={packagingDiscrepancies}

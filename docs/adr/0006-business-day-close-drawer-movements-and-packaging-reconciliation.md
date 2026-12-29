@@ -19,7 +19,8 @@ ADR 0004 §6 said had to exist before reporting could be tested against real
 records. Opening is already served by the merged schema: `TradingDay` carries
 `businessDate`, `dayType` (`NORMAL` | `PEAK`), `openingFloatCents`,
 `openedByStaffMemberId`, and the partial unique index that permits at most one
-`OPEN` day per location. Nothing about opening needs a new decision.
+`OPEN` day per location. Nothing about opening needs a new decision. (ADR 0024
+later limits the date.)
 
 Closing does. The story's own Scope Notes name the gap, and discovery
 (2026-07-31, `/pos/close`) shows what v1 actually puts on that screen:
@@ -159,7 +160,8 @@ closed. It follows that:
   closed holding it, and is recorded as a `CASH_OUT` movement on the day whose
   drawer paid it. With no day open, the handover is refused.
 - The refund for a voided order includes its unsettled change, which is settled
-  by the same rule in the same transaction. Cash tips are not refunded.
+  by the same rule in the same transaction. It also includes the cash tip since
+  ADR 0025; before that, the tip stayed in the drawer.
 - Reports apply this to past days too. A day closed before this rule, with a
   same-day void of an order that was owed change, now shows an expected cash and variance
   that differ from its closing record by that change. The record is not altered.
@@ -237,6 +239,10 @@ model DayClosingLine {
 - `closedByStaffMemberId` is **required** and must reference an active staff
   member, resolved at write time; `closedByNameSnapshot` follows ADR 0003's
   attribution-snapshot pattern so a later roster change cannot rewrite history.
+- Since ADR 0024 a close is refused while the day has unpaid orders, or when
+  the expected cash differs from the figure the person saw.
+- Since ADR 0026 an administrator can reopen a closed day, and closing it again
+  stores another closing. Before that:
 - Nothing re-opens a closed day (ADR 0004 §4, unchanged). A corrected count is
   a new `CashCount` on the closed day; it does not alter the `DayClosing`.
 

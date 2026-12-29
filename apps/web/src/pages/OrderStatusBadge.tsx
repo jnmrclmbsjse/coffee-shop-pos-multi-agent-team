@@ -7,6 +7,16 @@ const TONES = {
   Void: 'neutral',
 } as const;
 
-export function OrderStatusBadge({ status }: { status: OrderHistoryStatus }) {
-  return <Badge tone={TONES[status]}>{status}</Badge>;
+export const REMOVED_LABEL = 'Removed, not paid';
+
+export function OrderStatusBadge({
+  status,
+  removedUnpaid = false,
+}: {
+  status: OrderHistoryStatus;
+  removedUnpaid?: boolean;
+}) {
+  return (
+    <Badge tone={TONES[status]}>{removedUnpaid ? REMOVED_LABEL : status}</Badge>
+  );
 }

@@ -114,9 +114,18 @@ gap      = actual - expected, empty when either one is unknown
   a day has one closing.
 - The close screen always works the figures out from the records as they are now.
 - An entry added after its day was over happened before that day's closing count.
-  A day is over for deliveries and wastage once it was first closed, and for
-  sales once the next day began. So the entry changes its own day, and the next
-  day does not count it again.
+  A day is over for deliveries and wastage once it was first closed. For sales
+  it is over at the later of its first closing and 04:00 shop time on the next
+  date, or when the next day began, if that was earlier. So the entry changes its
+  own day, and the next day does not count it again.
+  - **Amended 2026-12-28.** Before, only the next day ended a day for sales. A
+    drink added to a reopened day the next morning, before the shop opened, then
+    left a false gap in that day's cups. Until 04:00 a day that is opened again
+    can still really sell a drink after its closing count.
+  - **Known limit:** a day that is opened again in the morning can still sell. A
+    drink that is really sold after 04:00 goes into that day as if it came before
+    its closing count. The cups and lids of that day then show one too many. The
+    next count of both places starts right again.
 - A first count that is added after the next day began gets the start of that day
   as its cut-off. It still comes before every count and sale of the next day.
 

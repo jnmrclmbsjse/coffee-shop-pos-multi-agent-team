@@ -1,0 +1,29 @@
+/* One day in Reports: its closings, and reopening it. */
+
+.day-status,
+.day-record-figure {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.day-record-history {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0 0 0 var(--space-6);
+}
+
+.day-record-history .is-reopening {
+  color: var(--warn-ink);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-reopened {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  font-weight: 650;
+}

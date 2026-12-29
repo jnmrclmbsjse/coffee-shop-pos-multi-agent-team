@@ -72,21 +72,26 @@ export class IngredientGuideReportService {
         locationId: day.locationId,
         businessDate: { lte: day.businessDate },
         status: TradingDayStatus.CLOSED,
-        dayClosing: { isNot: null },
+        dayClosings: { some: {} },
       },
       orderBy: { businessDate: 'desc' },
       take: DAYS_SHOWN,
       select: {
         id: true,
         businessDate: true,
-        dayClosing: { select: closingSelect },
+        // The latest closing of a day that was opened again is the valid one.
+        dayClosings: {
+          orderBy: { closingNumber: 'desc' },
+          take: 1,
+          select: closingSelect,
+        },
       },
     });
-    const days = newestFirst.reverse().map(({ id, businessDate, dayClosing }) => ({
+    const days = newestFirst.reverse().map(({ id, businessDate, dayClosings: [closing] }) => ({
       id,
       businessDate: isoDate(businessDate),
-      state: stateOf(dayClosing!),
-      lines: dayClosing!.ingredientGuide?.lines ?? [],
+      state: stateOf(closing!),
+      lines: closing!.ingredientGuide?.lines ?? [],
     }));
     const shown = days.find(({ id }) => id === day.id);
 

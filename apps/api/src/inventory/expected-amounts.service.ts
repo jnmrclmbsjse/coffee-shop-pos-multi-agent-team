@@ -14,7 +14,7 @@ import {
   type OpenTradingDay,
   TradingDayService,
 } from '../trading-day/trading-day.service';
-import { newCutOff, refuseOtherDay } from './counted-day';
+import { lockOpenDay, newCutOff, refuseOtherDay } from './counted-day';
 import { PackagingReconciliationService } from './packaging-reconciliation.service';
 
 /** Well under Prisma's 5 seconds for a transaction: tills wait for the day. */
@@ -115,24 +115,31 @@ export class ExpectedAmountsService {
     );
 
     // Before the answer: a number is never shown without its first answers.
-    await this.prisma.shownExpectedAmount.createMany({
-      data: input.lines.flatMap((line) => {
-        const expectedQuantity = expected.get(line.inventoryItemId) ?? null;
-        return expectedQuantity === null ||
-          alreadyShown.has(line.inventoryItemId)
-          ? []
-          : [
-              {
-                tradingDayId: openDay.id,
-                phase,
-                inventoryItemId: line.inventoryItemId,
-                quantity: line.quantity,
-                storageQuarters: line.storageQuarters,
-                expectedQuantity,
-              },
-            ];
-      }),
-      skipDuplicates: true,
+    await this.prisma.$transaction(async (transaction) => {
+      await lockOpenDay(
+        transaction,
+        openDay,
+        'The business day was just closed.',
+      );
+      await transaction.shownExpectedAmount.createMany({
+        data: input.lines.flatMap((line) => {
+          const expectedQuantity = expected.get(line.inventoryItemId) ?? null;
+          return expectedQuantity === null ||
+            alreadyShown.has(line.inventoryItemId)
+            ? []
+            : [
+                {
+                  tradingDayId: openDay.id,
+                  phase,
+                  inventoryItemId: line.inventoryItemId,
+                  quantity: line.quantity,
+                  storageQuarters: line.storageQuarters,
+                  expectedQuantity,
+                },
+              ];
+        }),
+        skipDuplicates: true,
+      });
     });
 
     return {

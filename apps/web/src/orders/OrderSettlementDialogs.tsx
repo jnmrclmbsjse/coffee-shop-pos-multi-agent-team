@@ -5,13 +5,14 @@ import {
   type FormEvent,
   type RefObject,
 } from 'react';
+import { Link } from 'react-router-dom';
 import {
   cents,
   PaymentMethod,
   type CompleteOrderInput,
   type Order,
 } from '@coffee-shop/shared';
-import { Button } from '../ui/Button';
+import { Button, buttonClass } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { MoneyInput } from '../ui/MoneyInput';
@@ -415,6 +416,8 @@ export function ChargeSheet({
 export function CompletedOrderDialog({
   order,
   voidReason,
+  handBackCents,
+  isFromCloseDay,
   fallbackFocusRef,
   onClose,
   onStartNewOrder,
@@ -422,6 +425,9 @@ export function CompletedOrderDialog({
 }: {
   order: Order;
   voidReason: string | null;
+  /** The cash to give back, known from the void window. */
+  handBackCents: number;
+  isFromCloseDay: boolean;
   fallbackFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
   onStartNewOrder: () => void;
@@ -449,13 +455,22 @@ export function CompletedOrderDialog({
         )
       }
       actions={
-        <Button kind="primary" onClick={onStartNewOrder}>
-          Start new order
-        </Button>
+        <>
+          {isFromCloseDay && (
+            <Link className={buttonClass()} to="/pos/close">
+              Back to Close Day
+            </Link>
+          )}
+          <Button kind="primary" onClick={onStartNewOrder}>
+            Start new order
+          </Button>
+        </>
       }
     >
       <dl className="payment-summary">
-        {portions.cash > 0 && <div className="is-change"><dt>Change due</dt><dd>{formatMoney(changeDue)}</dd></div>}
+        {voidReason
+          ? handBackCents > 0 && <div className="is-change"><dt>Hand back in cash</dt><dd>{formatMoney(handBackCents)}</dd></div>
+          : portions.cash > 0 && <div className="is-change"><dt>Change due</dt><dd>{formatMoney(changeDue)}</dd></div>}
         <div><dt>Amount due</dt><dd>{formatMoney(order.totalCents)}</dd></div>
         {(portions.cash > 0 || isSplit) && <div><dt>Cash payment</dt><dd>{formatMoney(portions.cash)}</dd></div>}
         {(portions.online > 0 || isSplit) && <div><dt>Online payment</dt><dd>{formatMoney(portions.online)}</dd></div>}
@@ -477,85 +492,3 @@ export function CompletedOrderDialog({
 }
 
 export const CHANGE_RETURNED_LABEL = 'Change returned';
-
-export function VoidOrderDialog({
-  order,
-  isSaving,
-  serverError,
-  fallbackFocusRef,
-  onClose,
-  onConfirm,
-  note,
-}: {
-  order: Pick<
-    Order,
-    'dayOrderNumber' | 'changeOwedCents' | 'changeSettledAt'
-  >;
-  isSaving: boolean;
-  serverError: string | null;
-  fallbackFocusRef?: RefObject<HTMLElement | null>;
-  onClose: () => void;
-  onConfirm: (reason: string) => Promise<void>;
-  /** Extra context shown under the warning, e.g. which day records the void. */
-  note?: string;
-}) {
-  const [reason, setReason] = useState('');
-  const [showError, setShowError] = useState(false);
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const trimmed = reason.trim();
-    setShowError(trimmed.length === 0);
-    if (trimmed.length > 0) void onConfirm(trimmed);
-  };
-
-  return (
-    <Dialog
-      title="Void this order?"
-      description={`Completed order #${order.dayOrderNumber}`}
-      busy={isSaving}
-      fallbackFocusRef={fallbackFocusRef}
-      onClose={onClose}
-      onSubmit={submit}
-      actions={
-        <>
-          <Button busy={isSaving} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button kind="danger" type="submit" busy={isSaving}>
-            {isSaving ? 'Voiding…' : 'Void completed order'}
-          </Button>
-        </>
-      }
-    >
-      <p className="order-window-error">
-        The original order stays visible as void and will not count as revenue. A corrected purchase must be entered as a new order.
-      </p>
-      {order.changeOwedCents > 0 && order.changeSettledAt === null && (
-        <p className="void-order-note">
-          This customer is still owed {formatMoney(order.changeOwedCents)} change. Hand it back together with the refund.
-        </p>
-      )}
-      {note && <p className="void-order-note">{note}</p>}
-      <Field
-        label="Reason for void"
-        error={showError && 'Enter a reason before voiding the order.'}
-      >
-        {(control) => (
-          <textarea
-            {...control}
-            rows={4}
-            maxLength={255}
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-          />
-        )}
-      </Field>
-      {serverError && (
-        <p className="order-window-error" role="alert">
-          {serverError}
-        </p>
-      )}
-    </Dialog>
-  );
-}

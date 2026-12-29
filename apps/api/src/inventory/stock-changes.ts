@@ -4,6 +4,7 @@ import {
   SaleKind,
   StockCountPhase,
 } from '@prisma/client';
+import { lateClosingEnds } from '../trading-day/shop-date';
 
 /**
  * What changed the stock between two counts (ADR 0030). The same rules of time
@@ -136,6 +137,24 @@ function happenedAt(
 ): Date {
   if (dayOverAt === null || recordedAt <= dayOverAt) return recordedAt;
   return day?.closingCutOffAt ?? dayOverAt;
+}
+
+/**
+ * A day that is opened again the same evening can still sell a drink after its
+ * closing count. The next morning a sale for it is one that was forgotten.
+ */
+function salesEndAt(
+  { businessDate }: { businessDate: Date },
+  day: DayEnd | undefined,
+): Date | null {
+  const firstClosedAt = day?.firstClosedAt ?? null;
+  const eveningEndsAt = lateClosingEnds(businessDate);
+  return earliest(
+    day?.nextDayOpenedAt ?? null,
+    firstClosedAt && firstClosedAt > eveningEndsAt
+      ? firstClosedAt
+      : firstClosedAt && eveningEndsAt,
+  );
 }
 
 /**
@@ -272,9 +291,7 @@ export async function readStockChanges(
   });
   const soldAt = saleLines.map((line) => {
     const day = ends.get(line.sale.tradingDay.businessDate.getTime());
-    // A day that is opened again the same evening can still sell a drink
-    // after its closing count, so only the next day ends it for sales.
-    const dayOverAt = day?.nextDayOpenedAt ?? null;
+    const dayOverAt = salesEndAt(line.sale.tradingDay, day);
     return { line, time: happenedAt(line.sale.completedAt!, dayOverAt, day) };
   });
 

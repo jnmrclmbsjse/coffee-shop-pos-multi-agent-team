@@ -23,6 +23,12 @@ import { LateButton } from '../gcash/LateButton';
 import { entryTypeName, movementName } from '../gcash/entry-types';
 import { useReady } from '../gcash/use-ready';
 import {
+  DayChangeNote,
+  inOtherDay,
+  isOtherDayRefusal,
+  type EntryDay,
+} from '../saving/entry-day';
+import {
   NOT_CONFIRMED_ID,
   bringIntoView,
   notConfirmedMessage,
@@ -130,6 +136,8 @@ interface ExpenseEntryFormProps {
   staff: InventoryStaffOption[];
   /** The entry to correct. Without it, the form records a new expense. */
   correcting?: CashMovement;
+  /** Where a new entry goes. A correction stays in the day of its entry. */
+  day?: EntryDay;
   /**
    * The entries and totals on the page are out of date. Load them again without
    * taking this form off the page: it still shows what happened.
@@ -138,10 +146,10 @@ interface ExpenseEntryFormProps {
   /** Loads the list again and looks for an entry in it. */
   findEntry: (id: string) => Promise<EntryLookup>;
   /**
-   * An earlier try was saved, and its day closed since. True when the values
+   * An earlier try was saved, and its day closed since. Null when the values
    * were changed after it. The page takes this form away.
    */
-  onSavedBeforeClose: (wasChanged: boolean) => void;
+  onSavedBeforeClose: (amountCents: number | null) => void;
   /** The day was closed first. Nothing was saved. */
   onDayClosed: () => void;
   /** Leaves a correction. True when nobody knows whether it was saved. */
@@ -275,6 +283,7 @@ export function ExpenseEntryForm(props: ExpenseEntryFormProps) {
 function EntryFields({
   staff,
   correcting,
+  day,
   categories,
   formRef,
   onChanged,
@@ -434,7 +443,9 @@ function EntryFields({
   function showSaved(saved: CashMovement) {
     onDone({
       tone: 'success',
-      title: correcting ? 'Correction saved.' : 'Saved.',
+      title: correcting
+        ? 'Correction saved.'
+        : `Saved${inOtherDay(day?.businessDate)}.`,
       text: [
         `${formatMoney(saved.amountCents)} for ${saved.category}`,
         saved.salaryStaffName && `, taken by ${saved.salaryStaffName}`,
@@ -460,6 +471,7 @@ function EntryFields({
       expenseCategoryId: category.id,
       salaryStaffMemberId: personName ? personId : null,
       recordedByStaffMemberId: recordedBy || null,
+      ...(day && { businessDate: day.businessDate }),
     };
     setSaving(true);
     setFormError('');
@@ -467,7 +479,8 @@ function EntryFields({
       const saved = await saveExpense(input, correcting?.id);
       if (!isRetry) onChanged();
       // The first try can be older than the open day.
-      else if (await isFromClosedDay(saved.id)) return onSavedBeforeClose(false);
+      else if (await isFromClosedDay(saved.id))
+        return onSavedBeforeClose(saved.amountCents);
       showSaved(saved);
     } catch (error) {
       if (!isRefusal(error)) {
@@ -478,7 +491,7 @@ function EntryFields({
         error.reason === 'ALREADY_SAVED_DIFFERENTLY' &&
         error.savedId
       ) {
-        if (await isFromClosedDay(error.savedId)) return onSavedBeforeClose(true);
+        if (await isFromClosedDay(error.savedId)) return onSavedBeforeClose(null);
         return onDone(FIRST_TRY_SAVED);
       }
       setSaving(false);
@@ -489,6 +502,11 @@ function EntryFields({
   function showProblem(error: unknown, isRetry: boolean) {
     if (!isRefusal(error)) {
       setUnconfirmed(true);
+      return;
+    }
+    if (isOtherDayRefusal(error, day)) {
+      setUnconfirmed(false);
+      saveId.renew();
       return;
     }
     // Any other refusal can come before the server looks for an earlier try.
@@ -794,6 +812,10 @@ function EntryFields({
       </Field>
 
       {!isProblemFirst && problem}
+      <DayChangeNote
+        day={day}
+        isEmpty={!categoryId && !amount.trim() && !description.trim()}
+      />
       <div className="expense-actions" ref={actionsRef}>
         {correcting && (
           <Button disabled={saving} onClick={leave}>

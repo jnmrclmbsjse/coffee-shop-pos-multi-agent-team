@@ -443,12 +443,8 @@ test('no answer for staff has the expected number before the count, Close Day in
     page.getByRole('heading', { name: 'Last closed day' }),
   ).toBeVisible();
   await expect(row.locator('td')).toHaveText(['Short 1']);
-  await post(page, `${api}/trading-day/open`, {
-    businessDate: '2027-07-02',
-    dayType: 'NORMAL',
-    openingFloatCents: 100_000,
-    openedByStaffMemberId: staff.id,
-  });
+  // Straight into the database, because the shop can open only recent days.
+  openPackagingDay({ businessDate: '2027-07-02', openedByStaffMemberId: staff.id });
   const next = (await (
     await page.request.get(`${api}/trading-day`)
   ).json()) as {

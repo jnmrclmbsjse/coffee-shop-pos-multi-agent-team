@@ -15,6 +15,7 @@ import {
   type ExpenseCategory,
 } from '@coffee-shop/shared';
 import { SignedInAs } from '../auth/session-test-utils';
+import { tapChoice } from '../gcash/ready-test-utils';
 import { ExpenseEntryForm } from './ExpenseEntryForm';
 
 const staff = [
@@ -125,13 +126,7 @@ describe('ExpenseEntryForm', () => {
     return view;
   }
 
-  /** A form that just opened takes no choice for a moment. */
-  const choose = (name: string) =>
-    waitFor(async () => {
-      const choice = screen.getByRole('radio', { name });
-      await user.click(choice);
-      expect(choice).toBeChecked();
-    });
+  const choose = (name: string) => tapChoice(user, name);
   async function press(name: string) {
     const button = screen.getByRole('button', { name });
     await waitFor(() =>

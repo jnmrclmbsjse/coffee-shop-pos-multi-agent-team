@@ -398,12 +398,10 @@ describeWithDatabase('Money actions at the same moment', () => {
       await Promise.allSettled([open(), open(), open()]),
     );
 
-    expect(refusals).toHaveLength(2);
-    // It depends on how far the first one was when the others looked.
-    expect([
+    expect(refusals).toEqual([
       'A business day is already open',
-      'A business day already exists for this business date',
-    ]).toEqual(expect.arrayContaining(refusals));
+      'A business day is already open',
+    ]);
     expect(
       await prisma.tradingDay.count({
         where: { openedByStaffMemberId: staffId },
