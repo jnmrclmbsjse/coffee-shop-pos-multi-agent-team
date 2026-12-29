@@ -102,6 +102,41 @@ describe('the cups and lids of one day', () => {
     ]);
   });
 
+  it.each([
+    ['no gap', 0, { newCountGapQty: 0 }],
+    ['another gap', -2, { newCountGapQty: -2 }],
+    ['the gap of now', -1, {}],
+  ])('gives the gap of three moments when the new count had %s', (_, gapQty, given) => {
+    const expectedQty = 10 - gapQty;
+    expect(
+      cupsDay(
+        report(
+          count(
+            'close',
+            row('Cup', {
+              expectedQty,
+              gapQty,
+              laterExpectedQty: 11,
+              earlierCountGapQty: -3,
+            }),
+          ),
+        ),
+        COMPARED,
+        true,
+      )?.items,
+    ).toEqual([
+      {
+        itemName: 'Cup',
+        size: null,
+        phase: 'close',
+        state: 'COUNTED',
+        gapQty: -1,
+        atCount: { gapQty: -3, isEarlierCount: true },
+        ...given,
+      },
+    ]);
+  });
+
   it('has nothing to say about a day without a gap', () => {
     expect(
       cupsDay(

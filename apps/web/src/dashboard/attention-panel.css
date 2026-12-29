@@ -72,6 +72,11 @@ section.attention-panel h2 {
   margin: 0;
 }
 
+/* A long line wraps, so a space shows where the next one starts. */
+.attention-words p + p {
+  margin-top: var(--space-1);
+}
+
 .attention-mark {
   width: 18px;
   height: 18px;

@@ -1147,13 +1147,19 @@ describe('the words of each alert', () => {
                 atCount: { ...atCount, isEarlierCount: true },
                 newCountGapQty: -2,
               }),
+              gap('Hot cup', -1, {
+                size: '16oz',
+                atCount: { ...atCount, isEarlierCount: true },
+                newCountGapQty: 0,
+              }),
             ],
           }),
         ],
       })?.lines,
     ).toEqual([
       'Cup: 1 short on 26\u00a0Dec, 3 short at the count',
-      'Hot cup: 1 short on 26\u00a0Dec, 3 short at an earlier count, 2 short at the new count',
+      'Hot cup: 1 short on 26\u00a0Dec. It was 3 short at an earlier count, then 2 short at the new count.',
+      'Hot cup 16oz: 1 short on 26\u00a0Dec. It was 3 short at an earlier count, then no gap at the new count.',
       'Lid: not counted on 26\u00a0Dec, 3 short at an earlier count',
     ]);
   });

@@ -96,7 +96,7 @@ export function cupsDay(
     gapQty,
     ...(atCount && { atCount }),
     ...(atCount?.isEarlierCount &&
-      savedGapQty &&
+      savedGapQty !== null &&
       savedGapQty !== gapQty && { newCountGapQty: savedGapQty }),
   }));
   const explained = [
