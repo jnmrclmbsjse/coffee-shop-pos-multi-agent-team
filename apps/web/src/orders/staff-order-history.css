@@ -4,6 +4,10 @@
   position: absolute;
 }
 
+.staff-order-settlement-feedback > p + p {
+  margin-top: var(--space-2);
+}
+
 .staff-order-filter-row {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr)) auto;

@@ -425,13 +425,10 @@ export function StaffOrderHistoryPage() {
   const [settlingOrderId, setSettlingOrderId] = useState<string | null>(null);
   const [settlementMessage, setSettlementMessage] = useState<string | null>(null);
   const [settlementError, setSettlementError] = useState<string | null>(null);
-  /** After a void without an answer. The person can look at another day then. */
-  const [voidInDoubt, setVoidInDoubt] = useState<{
-    dayId: string;
-    orderId: string;
-    order: string;
-    text: string;
-  } | null>(null);
+  /** Voids without an answer. The person can look at another day then. */
+  const [voidsInDoubt, setVoidsInDoubt] = useState<
+    { dayId: string; orderId: string; order: string; text: string }[]
+  >([]);
   const [voidTarget, setVoidTarget] = useState<StaffOrderLedgerOrderWithVoid | null>(
     null,
   );
@@ -546,7 +543,6 @@ export function StaffOrderHistoryPage() {
     setSettlingOrderId(order.id);
     setSettlementMessage(null);
     setSettlementError(null);
-    setVoidInDoubt(null);
     try {
       const settled = await settleOrderChange(order.clientGeneratedId);
       setLedger((current) =>
@@ -579,6 +575,12 @@ export function StaffOrderHistoryPage() {
     }
   }
 
+  function endDoubt(orderId: string) {
+    setVoidsInDoubt((current) =>
+      current.filter((inDoubt) => inDoubt.orderId !== orderId),
+    );
+  }
+
   function showVoided(correction: VoidedOrder, message: string) {
     if (voidTarget === null) return;
     const original = voidTarget;
@@ -607,7 +609,7 @@ export function StaffOrderHistoryPage() {
     );
     setVoidTarget(null);
     setSettlementError(null);
-    setVoidInDoubt(null);
+    endDoubt(original.id);
     setSettlementMessage(message);
   }
 
@@ -615,21 +617,24 @@ export function StaffOrderHistoryPage() {
     setVoidTarget(null);
     if (voidTarget === null || !selectedDay) return;
     if (!notice) {
-      // A void in doubt that was refused now is known.
-      setVoidInDoubt((current) =>
-        current?.orderId === voidTarget.id ? null : current,
-      );
+      if (!voidsInDoubt.some(({ orderId }) => orderId === voidTarget.id)) return;
+      // The void was refused now. Another till can be the reason, so read again.
+      endDoubt(voidTarget.id);
+      setLedgerAttempt((current) => current + 1);
       return;
     }
     setVoidedHere((current) => [...current, voidTarget.id]);
     setSettlementMessage(null);
     setSettlementError(null);
-    setVoidInDoubt({
-      dayId: selectedDay.id,
-      orderId: voidTarget.id,
-      order: `Order #${voidTarget.dayOrderNumber} of ${formatDay(selectedDay.businessDate)}`,
-      text: notice,
-    });
+    setVoidsInDoubt((current) => [
+      ...current.filter(({ orderId }) => orderId !== voidTarget.id),
+      {
+        dayId: selectedDay.id,
+        orderId: voidTarget.id,
+        order: `Order #${voidTarget.dayOrderNumber} of ${formatDay(selectedDay.businessDate)}`,
+        text: notice,
+      },
+    ]);
     setLedgerAttempt((current) => current + 1);
   }
 
@@ -658,13 +663,13 @@ export function StaffOrderHistoryPage() {
             {settlementError}
           </p>
         )}
-        {voidInDoubt && (
-          <p className="pos-note is-danger" role="alert">
-            {voidInDoubt.dayId === selectedDayId
-              ? voidInDoubt.text
-              : `${voidInDoubt.order} may already be void. Choose that business day to check it.`}
+        {voidsInDoubt.map(({ dayId, orderId, order, text }) => (
+          <p className="pos-note is-danger" role="alert" key={orderId}>
+            {dayId === selectedDayId
+              ? text
+              : `${order} may already be void. Choose that business day to check it.`}
           </p>
-        )}
+        ))}
       </div>
 
       <section className="staff-order-filters" aria-labelledby="staff-order-filters-title">

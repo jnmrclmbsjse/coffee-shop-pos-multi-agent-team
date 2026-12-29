@@ -1170,6 +1170,115 @@ describe('staff order history page', () => {
       expect(screen.queryByText(/may already be void/)).not.toBeInTheDocument();
     });
 
+    describe('with a void in doubt', () => {
+      const lost = { ...completed, id: 'lost', customerName: 'Lost' };
+      const owed = {
+        ...completed,
+        id: 'owed',
+        clientGeneratedId: 'owed',
+        dayOrderNumber: 10,
+        customerName: 'Owed',
+        changeOwedCents: cents(5_000),
+        changeSettled: false,
+      };
+      let orders: StaffOrderLedgerOrder[];
+      let answerLost: () => Response;
+
+      const cardOf = async (name: string) =>
+        (await screen.findByRole('heading', { name })).closest('article')!;
+      const openWindow = async (name: string) => {
+        await userEvent.click(
+          within(await cardOf(name)).getByRole('button', { name: /^Void order/ }),
+        );
+        return screen.findByRole('dialog', { name: 'Void this order?' });
+      };
+      const send = async (dialog: HTMLElement) => {
+        const button = within(dialog).getByRole('button', { name: 'Void completed order' });
+        await waitFor(() => expect(button).toBeEnabled());
+        await userEvent.click(button);
+      };
+      const cancel = (dialog: HTMLElement) =>
+        userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+      /** The page remembers a void in doubt, so each test has its own order. */
+      async function leaveInDoubt(clientGeneratedId: string) {
+        orders = [{ ...lost, clientGeneratedId }, owed];
+        answerLost = () => {
+          throw new TypeError('Failed to fetch');
+        };
+        fetchMock.mockImplementation(async (url) => {
+          const path = new URL(String(url)).pathname;
+          if (path === '/trading-day') return response(200, businessDays);
+          if (path === `/orders/${clientGeneratedId}/void`) return answerLost();
+          if (path === '/orders/owed/void') {
+            return response(201, {
+              voidReason: 'Twice',
+              recordedAt: '2026-07-31T12:30:00.000Z',
+              cashierNameSnapshot: 'Ana',
+              payments: [{ method: 'CASH', amountCents: -15_000 }],
+              cashBack: cashBack(15_000),
+            });
+          }
+          if (path.endsWith('/change-settlement')) {
+            return response(200, { changeSettledAt: '2026-07-31T12:20:00.000Z' });
+          }
+          if (path.startsWith('/orders/')) {
+            return response(200, {
+              cashTipCents: 0,
+              changeOwedCents: 0,
+              changeSettledAt: null,
+              payments: [{ method: 'CASH', amountCents: 15_000 }],
+            });
+          }
+          return response(200, ledger(orders));
+        });
+        renderPage();
+        const dialog = await openWindow('Order #9 · Lost');
+        await userEvent.type(within(dialog).getByLabelText('Reason for void'), 'Late');
+        await send(dialog);
+        await within(dialog).findByText(/could not confirm/);
+        await cancel(dialog);
+        await screen.findByText(/^Order #9 .* may already be void/);
+      }
+
+      it('keeps the reminder when the window is only opened and closed', async () => {
+        await leaveInDoubt('lost-cancel');
+        await cancel(await openWindow('Order #9 · Lost'));
+        await cancel(await openWindow('Order #10 · Owed'));
+        expect(screen.getByText(/^Order #9 .* may already be void/)).toBeInTheDocument();
+      });
+
+      it('keeps the reminder when another order changes', async () => {
+        await leaveInDoubt('lost-other');
+        await userEvent.click(
+          await screen.findByRole('button', { name: 'Confirm change handed over' }),
+        );
+        await screen.findByText(/^Change handover recorded for order #10/);
+        expect(screen.getByText(/^Order #9 .* may already be void/)).toBeInTheDocument();
+
+        const dialog = await openWindow('Order #10 · Owed');
+        await userEvent.type(within(dialog).getByLabelText('Reason for void'), 'Twice');
+        await send(dialog);
+        await screen.findByText(/^Order #10 marked void/);
+        expect(screen.getByText(/^Order #9 .* may already be void/)).toBeInTheDocument();
+      });
+
+      it('shows the order as void when another till voided it', async () => {
+        await leaveInDoubt('lost-elsewhere');
+        answerLost = () => response(409, { message: 'Order has already been voided' });
+        const dialog = await openWindow('Order #9 · Lost');
+        await send(dialog);
+        await within(dialog).findByText('Order has already been voided');
+        orders = [{ ...orders[0]!, status: 'Void', cashBack: cashBack(15_000) }, owed];
+        await cancel(dialog);
+        expect(await screen.findByText(/^Cash back for this void: ₱150\.00/)).toBeInTheDocument();
+        expect(
+          within(await cardOf('Order #9 · Lost')).queryByRole('button', { name: /^Void order/ }),
+        ).not.toBeInTheDocument();
+        expect(screen.queryByText(/may already be void/)).not.toBeInTheDocument();
+      });
+    });
+
     it('shows the amount at the top of the card when that void was stored', async () => {
       const lostVoid = { ...completed, id: 'lost-void', clientGeneratedId: 'lost-void' };
       let isStored = false;

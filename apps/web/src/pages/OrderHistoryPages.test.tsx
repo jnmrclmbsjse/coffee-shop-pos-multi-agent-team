@@ -501,6 +501,7 @@ describe('Order History pages', () => {
     const refusal =
       'Not saved. The money out of the drawer on one day can be at most ₱10,000,000.00.';
     let isRefused = false;
+    let elsewhere = {};
     fetchMock.mockImplementation(async (url, init) => {
       if (init?.method === 'POST') {
         if (!isRefused) throw new TypeError('offline');
@@ -508,7 +509,11 @@ describe('Order History pages', () => {
       }
       return (
         whatVoidLoads(url) ??
-        jsonResponse({ ...splitDetail, clientGeneratedId: 'void-on-a-full-day' })
+        jsonResponse({
+          ...splitDetail,
+          ...elsewhere,
+          clientGeneratedId: 'void-on-a-full-day',
+        })
       );
     });
     renderList(`/order-history/${completedId}`);
@@ -523,11 +528,20 @@ describe('Order History pages', () => {
     await userEvent.type(await screen.findByLabelText('Reason for void'), 'Twice');
     await sendVoid(/could not confirm/);
     expect(await screen.findByText(/may already be void/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText(/may already be void/)).toBeInTheDocument();
 
     isRefused = true;
     await userEvent.click(await screen.findByRole('button', { name: 'Void order' }));
+    elsewhere = { status: 'Void', voidReason: 'Voided at the other till' };
     await sendVoid(refusal);
     expect(screen.queryByText(/may already be void/)).not.toBeInTheDocument();
+    // Another till can be the reason, so the page reads the order again.
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Void order' })).not.toBeInTheDocument(),
+    );
+    expect(await screen.findByText('Voided at the other till')).toBeInTheDocument();
   });
 
   it('offers no other try for an order that is not there', async () => {
