@@ -98,7 +98,7 @@ beforeEach(() => {
       : pathname.endsWith('/movements')
         ? { businessDay, movements: isOpen ? movements : [] }
         : /(opening|closing)-sheet$/.test(pathname)
-          ? { businessDay, phase: pathname.includes('opening') ? 'open' : 'close', items: isOpen ? [straws] : [] }
+          ? { businessDay, phase: pathname.includes('opening') ? 'open' : 'close', items: isOpen ? [straws] : [], submittedCount: null }
           : pathname.endsWith('/items')
             ? [straws]
             : /restock|buy-list/.test(pathname)
@@ -422,6 +422,66 @@ describe.each([
     expect(
       await screen.findByText('The count sheet could not be loaded. Try again.'),
     ).toBeInTheDocument();
+  });
+
+  describe.each(['succeeds', 'fails'])('when a slow check %s late', (end) => {
+    const quantity = () => screen.findByLabelText(/^Quantity for Straws/);
+    beforeEach(() => {
+      // Without a stored draft, a reload would lose the typed number.
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('Full', 'QuotaExceededError');
+      });
+    });
+
+    /** Starts a check. The result lets it end. */
+    async function startSlowCheck() {
+      let release = () => {};
+      gate = new Promise((resolve) => (release = resolve));
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Check again' }),
+      );
+      gate = null;
+      return async () => {
+        isOffline = end === 'fails';
+        await act(async () => {
+          release();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        isOffline = false;
+      };
+    }
+
+    it('starts no second check meanwhile', async () => {
+      show(page);
+      const endCheck = await startSlowCheck();
+      isOpen = true;
+      const before = reads;
+      await comeBack();
+      expect(reads).toBe(before);
+
+      await endCheck();
+      if (end === 'fails') {
+        await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      }
+      await userEvent.type(await quantity(), '4');
+      expect(await quantity()).toHaveValue(4);
+    });
+
+    it('keeps the count that another load opened meanwhile', async () => {
+      const { rerender } = show(page);
+      const endCheck = await startSlowCheck();
+      isOpen = true;
+      rerender(
+        <SignedInAs staffMemberId="maya">
+          <MemoryRouter>{page}</MemoryRouter>
+        </SignedInAs>,
+      );
+      await userEvent.type(await quantity(), '4');
+
+      await endCheck();
+      expect(await quantity()).toHaveValue(4);
+      expect(screen.queryByText(/could not be loaded/)).toBeNull();
+    });
   });
 
   it('does not read again while a day is open', async () => {

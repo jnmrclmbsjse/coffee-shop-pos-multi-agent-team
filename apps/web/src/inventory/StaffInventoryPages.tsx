@@ -1025,12 +1025,17 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     !fieldErrors.lines &&
     !hasEntries();
   const focusAfterLoad = useRef(false);
+  const isCheckRunning = useRef(false);
   const checkDay = useRef<(() => Promise<void>) | null>(null);
   checkDay.current = canCheckDay
     ? async () => {
+        if (isCheckRunning.current) return;
+        isCheckRunning.current = true;
         setChecking(true);
         try {
           const current = await loadCountSheet(phase);
+          // The page went on meanwhile, and may hold a count by now.
+          if (checkDay.current === null) return;
           if (current.businessDay.isOpen) {
             focusAfterLoad.current = true;
             setLoadVersion((version) => version + 1);
@@ -1038,8 +1043,10 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
             setCheckedAt(Date.now());
           }
         } catch {
+          if (checkDay.current === null) return;
           setLoadError('The count sheet could not be loaded. Try again.');
         } finally {
+          isCheckRunning.current = false;
           setChecking(false);
         }
       }
