@@ -359,7 +359,10 @@ for (const [width, height] of [
       const full = openOne.getByText('Full', { exact: true });
       await full.evaluate((label) => label.scrollIntoView({ block: 'end' }));
       const beforeLow = (await afterOpenOne.boundingBox())!;
-      await full.click();
+      // A tap at the place. Safari scrolls by whole pixels, so a part of a pixel
+      // can be cut off here, and click() would first scroll by one pixel.
+      const box = (await full.boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       await expect(openOne.getByLabel('Full', { exact: true })).toBeChecked();
       expect(await afterOpenOne.boundingBox()).toEqual(beforeLow);
       // Storage is not answered, so there is no line that says so.
