@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CountMethod, DayType, StockLevel } from '@coffee-shop/shared';
 import { InventoryItemEditorPage, validateParDraft } from './InventoryItemEditorPage';
 import { InventoryPage } from './InventoryPage';
+import { tapAgainAsSoonAsPossible } from '../test/tap-again';
 
 function response(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -240,6 +241,28 @@ describe('inventory management pages', () => {
       await save();
       await screen.findByText('Inventory list');
       expect(itemWrites()).toEqual(['POST', 'PATCH']);
+    });
+
+    it('NewItem_WhenAParSettingFailsAndSaveIsTappedAtOnce_IsNotAddedTwice', async () => {
+      parAnswer = () => response(504, {});
+      const again = tapAgainAsSoonAsPossible('Save stock item', () => {
+        parAnswer = () => response(200, {});
+      });
+      await addItem();
+      await screen.findByText('Inventory list');
+      again.stop();
+      expect(again.hasTapped()).toBe(true);
+      expect(itemWrites()).toEqual(['POST', 'PATCH']);
+    });
+
+    it('NewItem_WhenSaved_StaysLockedUntilTheListShows', async () => {
+      parAnswer = () => response(200, {});
+      const again = tapAgainAsSoonAsPossible('Save stock item');
+      await addItem();
+      await screen.findByText('Inventory list');
+      again.stop();
+      expect(again.hasTapped()).toBe(false);
+      expect(itemWrites()).toEqual(['POST']);
     });
 
     it('NewItem_WhenAParSettingFails_HasItsOwnAddressAndKeepsWhatWasTyped', async () => {
