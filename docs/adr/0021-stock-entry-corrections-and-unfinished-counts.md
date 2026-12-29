@@ -48,8 +48,9 @@ another screen lost it.
   - The server looks while it holds the lock of the day. So one of two counts that
     arrive together is saved, and the other one hears of it. The same save sent
     again still gets its first answer.
-  - A first count was made at another time than the saved one. So the page says for
-    which time the numbers must be right before staff use them.
+  - The numbers can be for another time than the saved count: a first count, or a
+    correction when somebody used "Count again" since. Then the page says for which
+    time they must be right before staff use them.
   - An older page does not say what it showed, and its count is saved as before.
     "Count again" (ADR 0030) names its reopening instead and gets the same answer.
   - An unfinished new count from before the day was closed and opened once more also
@@ -65,8 +66,6 @@ another screen lost it.
   correction. Before releasing an older version, check for corrected entries on
   the open day.
 - An unfinished count stays on its device. Another iPad does not show it.
-- Release while the shop is closed. The website is uploaded before the API, and an
-  older API refuses `seenStockCountId`. Until both are updated, no opening or closing
-  count can be saved: the page keeps it and says that the system is being updated. So
-  if the API goes back to an older version, the website must go back too.
+- An older API refuses `seenStockCountId`. The page then sends the count again
+  without it, so that it is saved, but nobody hears of a newer count.
 - An entry of a closed day still cannot be corrected, as for cash (ADR 0015 §4).

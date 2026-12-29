@@ -40,13 +40,17 @@ export function isNewCountRefused(error: unknown): error is InventoryApiError {
   );
 }
 
+/** The fields that an older server does not know. Empty for another error. */
+export function unknownFields(error: unknown): string[] {
+  if (!(error instanceof InventoryApiError) || error.status !== 400) return [];
+  return error.messages.flatMap(
+    (message) => /property (\S+) should not exist/.exec(message)?.[1] ?? [],
+  );
+}
+
 /** This page is newer than the server, which does not know what it sent. */
 export function isServerOlder(error: unknown): boolean {
-  return (
-    error instanceof InventoryApiError &&
-    error.status === 400 &&
-    error.messages.some((message) => /property \S+ should not exist/.test(message))
-  );
+  return unknownFields(error).length > 0;
 }
 
 /** Why the size of an item, or this page, is out of date. Null for others. */

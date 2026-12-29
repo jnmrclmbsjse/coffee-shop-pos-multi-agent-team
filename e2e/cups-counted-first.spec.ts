@@ -241,9 +241,17 @@ test('the slower of two devices hears of the newer count and decides', async ({
       'Someone saved a newer closing count. This count was not saved.',
     ),
   ).toBeInViewport();
-  await expect(page.getByText(/saved the closing count below on/)).toContainText(
-    staff.name,
+  const savedBy = page.getByText(/saved the closing count below on/);
+  await expect(savedBy).toContainText(staff.name);
+  await expect(savedBy).toContainText(
+    'Your numbers are still on this device as an unfinished count',
   );
+  // Only what happened is bold.
+  const weights = await savedBy
+    .locator('xpath=..')
+    .locator('p')
+    .evaluateAll((lines) => lines.map((line) => getComputedStyle(line).fontWeight));
+  expect(weights).toEqual(['650', '400', '400', '400']);
   expect(await closingCups()).toBe(28);
 
   await page.getByRole('button', { name: 'Use unfinished count' }).click();

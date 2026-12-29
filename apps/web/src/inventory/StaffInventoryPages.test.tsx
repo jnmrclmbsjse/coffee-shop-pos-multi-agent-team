@@ -3104,7 +3104,7 @@ describe('staff inventory screens', () => {
         await screen.findByText(/Bruno Reyes saved the closing count below/),
       ).toBeInTheDocument();
       expect(screen.getByText('30 pcs')).toBeInTheDocument();
-      expect(screen.getByText(/its values replace the saved/)).toBeVisible();
+      expect(screen.getByText(/They then replace the saved ones/)).toBeVisible();
       expect(screen.queryByText(/could not confirm it/)).not.toBeInTheDocument();
       expect(
         screen.queryByRole('button', { name: /Record another/ }),

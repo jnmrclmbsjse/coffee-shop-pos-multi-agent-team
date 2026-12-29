@@ -61,6 +61,8 @@ export interface StoredCountDraft {
   typedFor: string | null;
   /** The count that was on screen, when this one corrects it. */
   correctsStockCountId: string | null;
+  /** The time that it was counted for. Null when it is not known. */
+  correctsCutOffAt: string | null;
   /** Set for "Count again": the reopening after which everything is counted. */
   reopeningId: string | null;
   signedInStaffMemberId: string | null;
@@ -127,6 +129,10 @@ export function readCountDraft(
     return {
       ...stored,
       typedFor: typeof stored.typedFor === 'string' ? stored.typedFor : null,
+      correctsCutOffAt:
+        typeof stored.correctsCutOffAt === 'string'
+          ? stored.correctsCutOffAt
+          : null,
       reopeningId:
         typeof stored.reopeningId === 'string' ? stored.reopeningId : null,
       storage: isByItem(stored.storage) ? stored.storage : {},
@@ -153,23 +159,26 @@ const countedPart = ({
 }: StoredCountDraft) =>
   JSON.stringify([values, storage, itemNotes, notes, cups.answers]);
 
-/**
- * False when the device refuses to store it: full, or private browsing.
- * Opening the page also stores, so `changedAt` moves only with the count.
- */
+/** Storing or sending a count is no change, so `changedAt` moves only with it. */
+export function withLastChange(
+  phase: StockCountPhase,
+  draft: StoredCountDraft,
+): StoredCountDraft {
+  const stored = readCountDraft(phase);
+  return stored !== null && countedPart(stored) === countedPart(draft)
+    ? { ...draft, changedAt: stored.changedAt }
+    : draft;
+}
+
+/** False when the device refuses to store it: full, or private browsing. */
 export function writeCountDraft(
   phase: StockCountPhase,
   draft: StoredCountDraft,
 ): boolean {
-  const stored = readCountDraft(phase);
-  const changedAt =
-    stored !== null && countedPart(stored) === countedPart(draft)
-      ? stored.changedAt
-      : draft.changedAt;
   try {
     window.localStorage.setItem(
       storageKey(phase),
-      JSON.stringify({ ...draft, changedAt }),
+      JSON.stringify(withLastChange(phase, draft)),
     );
     return true;
   } catch {

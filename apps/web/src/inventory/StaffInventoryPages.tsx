@@ -65,6 +65,7 @@ import {
   mayCountAgain,
   openKey,
   readCountDraft,
+  withLastChange,
   withoutFilledCups,
   writeCountDraft,
   type CountStep,
@@ -116,6 +117,7 @@ import {
   isRefused,
   isServerOlder,
   outOfDateMessage,
+  unknownFields,
   useSaveId,
   useTypedForDay,
 } from './saving';
@@ -913,6 +915,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     businessDate,
     typedFor,
     correctsStockCountId: corrected?.id ?? null,
+    correctsCutOffAt: corrected?.cutOffAt ?? null,
     reopeningId: againAfter,
     signedInStaffMemberId,
     submittedBy,
@@ -1091,7 +1094,10 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       });
       return;
     }
-    const decision = decideCountDraft(toDraft(countedDate), current);
+    const decision = decideCountDraft(
+      withLastChange(phase, toDraft(countedDate)),
+      current,
+    );
     const isOtherDay =
       decision.action === 'remove' && decision.expiredDate !== null;
     if (isOtherDay) {
@@ -1284,7 +1290,12 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       const clientGeneratedId = saveId.current();
       // Before it is sent: a page that reloads now can still retry it safely.
       storeDraft();
-      const send = (sent: SubmitStockCountLineInput[]) =>
+      const seenStockCountId =
+        againAfter === null ? (sheet.submittedCount?.id ?? null) : undefined;
+      const send = (
+        sent: SubmitStockCountLineInput[],
+        seen: string | null | undefined,
+      ) =>
         submitStockCount({
           clientGeneratedId,
           businessDate: sheet.businessDay.businessDate ?? undefined,
@@ -1296,20 +1307,26 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
           // back office can label it a correction rather than a second count.
           correctsStockCountId: corrected?.id ?? null,
           reopeningId: againAfter ?? undefined,
-          seenStockCountId:
-            againAfter === null
-              ? (sheet.submittedCount?.id ?? null)
-              : undefined,
+          seenStockCountId: seen,
           lines: sent,
         });
-      const submitted = await send(lines).catch((error: unknown) => {
-        const hasReasons = lines.some((line) => line.gapReason !== undefined);
-        if (!isServerOlder(error) || !hasReasons || countLines.length === 0) {
-          throw error;
-        }
-        // It does not know the reasons yet. The count matters more.
-        return send(countLines);
-      });
+      const submitted = await send(lines, seenStockCountId).catch(
+        (error: unknown) => {
+          // An older server gets the count without what it does not know yet.
+          // The count matters more.
+          const unknown = unknownFields(error);
+          const dropsSeen = unknown.includes('seenStockCountId');
+          const dropsReasons =
+            unknown.some((field) => field !== 'seenStockCountId') &&
+            lines.some((line) => line.gapReason !== undefined) &&
+            countLines.length > 0;
+          if (!dropsSeen && !dropsReasons) throw error;
+          return send(
+            dropsReasons ? countLines : lines,
+            dropsSeen ? undefined : seenStockCountId,
+          );
+        },
+      );
       setSavedMessage(cups.savedMessage(submitted, lines));
       setSheet({
         ...sheet,
@@ -1433,6 +1450,14 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
   const isForClosedReopening =
     waitingDraft !== null &&
     isFromEarlierReopening(sheet, waitingDraft.reopeningId);
+  const isAfterLaterDay = isWaitingNewCount && laterDay !== null;
+  const waitsForNewerCount = !isForClosedReopening && !isAfterLaterDay;
+  // A correction is already for the time below, unless a new count came since.
+  const isForOtherTime =
+    waitingDraft !== null &&
+    (waitingDraft.correctsStockCountId === null ||
+      waitingDraft.correctsCutOffAt !==
+        (sheet.submittedCount?.cutOffAt ?? null));
   const useWaitingDraft = (
     <Button onClick={() => continueWaitingDraft(waitingDraft!, sheet)}>
       Use unfinished count
@@ -1501,8 +1526,8 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
         ) : submitted ? (
           <>
             {waitingDraft && (
-              <div className="staff-inventory-message staff-count-draft">
-                {isWaitingNewCount && laterDay !== null ? (
+              <div className="staff-inventory-message staff-count-draft staff-count-decision">
+                {isAfterLaterDay ? (
                   // Also after a reload, when the refusal is gone.
                   <p role="alert">
                     <strong>
@@ -1526,9 +1551,11 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                 )}
                 <p>
                   {submitted.submittedByNameSnapshot} saved the {countName}{' '}
-                  count below on {formatDateTime(submitted.recordedAt)}. This
-                  device also has an unfinished {countName} count, last changed{' '}
-                  {formatDateTime(waitingDraft.changedAt)}.
+                  count below on {formatDateTime(submitted.recordedAt)}.{' '}
+                  {refusal && waitsForNewerCount
+                    ? 'Your numbers are still on this device as an unfinished count'
+                    : `This device also has an unfinished ${countName} count`}
+                  , last changed {formatDateTime(waitingDraft.changedAt)}.
                 </p>
                 {waitingDraft.saveId !== null && (
                   <p>
@@ -1543,7 +1570,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                     If you use the unfinished count, it is a new count. The
                     saved count stays as it is.
                   </p>
-                ) : isWaitingNewCount && laterDay !== null ? (
+                ) : isAfterLaterDay ? (
                   <p>
                     You counted later, so your numbers are probably not right
                     for {formatDateTime(submitted.cutOffAt)}. Delete the
@@ -1552,20 +1579,28 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                     values then replace the saved ones.
                   </p>
                 ) : (
+                  <>
+                    <p>
+                      To use your numbers, tap Use unfinished count, check them
+                      and submit. They then replace the saved ones.
+                      {isForOtherTime &&
+                        ` Do this only if they are right for ${formatDateTime(submitted.cutOffAt)}, the time of the count below.`}{' '}
+                      Nothing is saved until you submit.
+                    </p>
+                    <p>
+                      To keep the count below, tap Delete unfinished count. This
+                      removes only your numbers from this device.
+                    </p>
+                  </>
+                )}
+                {!waitsForNewerCount && (
                   <p>
-                    If you use the unfinished count, its values replace the
-                    saved ones.
-                    {/* A correction was already for that time. */}
-                    {waitingDraft.correctsStockCountId === null &&
-                      ` Use it only if it is right for what was there at ${formatDateTime(submitted.cutOffAt)}.`}
+                    Use unfinished count opens your numbers first. Nothing is
+                    saved until you submit.
                   </p>
                 )}
-                <p>
-                  Use unfinished count opens your numbers first. Nothing is
-                  saved until you submit.
-                </p>
                 <div className="staff-count-draft-actions">
-                  {isWaitingNewCount && laterDay !== null ? (
+                  {isAfterLaterDay ? (
                     <>
                       {deleteWaitingDraft}
                       {useWaitingDraft}

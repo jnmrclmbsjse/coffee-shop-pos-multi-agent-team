@@ -74,6 +74,7 @@ const draft = (overrides: Partial<StoredCountDraft> = {}): StoredCountDraft => (
   businessDate: '2026-12-28',
   typedFor: null,
   correctsStockCountId: null,
+  correctsCutOffAt: null,
   reopeningId: null,
   signedInStaffMemberId: 'staff',
   submittedBy: 'staff',
@@ -116,6 +117,7 @@ describe('unfinished count', () => {
     delete older.step;
     delete older.typedFor;
     delete older.reopeningId;
+    delete older.correctsCutOffAt;
     window.localStorage.setItem(
       'ucm.stock-count.close.v1',
       JSON.stringify(older),

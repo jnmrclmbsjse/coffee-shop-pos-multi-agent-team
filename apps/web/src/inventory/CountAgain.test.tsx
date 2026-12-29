@@ -363,6 +363,30 @@ describe('counting again on a reopened day', () => {
     expect(screen.queryByText(/opened again/)).not.toBeInTheDocument();
   });
 
+  /** The paragraphs of the message about the count that waits. */
+  const decision = async () => {
+    const use = await screen.findByRole('button', { name: 'Use unfinished count' });
+    const message = use.closest('.staff-inventory-message')!;
+    return [...message.querySelectorAll('p')].map(({ textContent }) =>
+      textContent!.replace(/\s+/g, ' '),
+    );
+  };
+  const useNumbers = (time?: string) =>
+    `To use your numbers, tap Use unfinished count, check them and submit. They then replace the saved ones.${time ? ` Do this only if they are right for 27 Dec 2026, ${time}, the time of the count below.` : ''} Nothing is saved until you submit.`;
+  const KEEP_SAVED =
+    'To keep the count below, tap Delete unfinished count. This removes only your numbers from this device.';
+  const OPENS_FIRST =
+    'Use unfinished count opens your numbers first. Nothing is saved until you submit.';
+  /** As if staff typed the last number at 8:34 PM. */
+  const typedAt834 = (phase: 'open' | 'close') => {
+    const key = `ucm.stock-count.${phase}.v1`;
+    const draft = JSON.parse(window.localStorage.getItem(key)!);
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({ ...draft, changedAt: '2026-12-27T12:34:00.000Z' }),
+    );
+  };
+
   describe('when another till counted again first', () => {
     const second = refuse(
       'NEWER_COUNT_SAVED',
@@ -380,17 +404,7 @@ describe('counting again on a reopened day', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'Someone saved a newer closing count. This count was not saved.',
       );
-      expect(screen.getByText(/Ben saved the closing count below on/)).toHaveTextContent(
-        'This device also has an unfinished closing count',
-      );
-      expect(screen.getByText(/its values replace the saved ones/)).toHaveTextContent(
-        /Use it only if it is right for what was there at .*8:50 PM/,
-      );
-      expect(
-        screen.getByText(
-          'Use unfinished count opens your numbers first. Nothing is saved until you submit.',
-        ),
-      ).toBeInTheDocument();
+      expect((await decision()).slice(2)).toEqual([useNumbers('8:50 PM'), KEEP_SAVED]);
 
       await tap(user, 'Use unfinished count');
       expect(screen.getByText(/This corrects the latest closing count/)).toBeInTheDocument();
@@ -456,6 +470,7 @@ describe('counting again on a reopened day', () => {
         phase,
       }) satisfies CountSheet;
       const theirs = { ...newer, phase } satisfies SubmittedStockCount;
+      const first = { ...saved('first-id', 38), phase } satisfies SubmittedStockCount;
       const page = name === 'opening' ? <OpeningCountPage /> : <ClosingCountPage />;
       const send = (user: User) => submit(user, `Submit ${name} count`);
 
@@ -469,20 +484,19 @@ describe('counting again on a reopened day', () => {
         await screen.findByLabelText(/^Quantity for Napkins/);
         await user.type(screen.getByLabelText(/^Quantity for Napkins/), '12');
         await countCups(user, '36');
+        typedAt834(phase);
         shown = plain(theirs);
         await send(user);
 
-        expect(await screen.findByText(why)).toBeInTheDocument();
-        expect(screen.getAllByRole('alert')).toHaveLength(1);
-        expect(
-          screen.getByText(new RegExp(`^Ben saved the ${name} count below on`)),
-        ).toHaveTextContent(
-          /8:50 PM\. This device also has an unfinished (opening|closing) count/,
-        );
-        // Those numbers were counted at another time than Ben's.
-        expect(screen.getByText(/its values replace the saved ones/)).toHaveTextContent(
-          /Use it only if it is right for what was there at .*8:50 PM/,
-        );
+        // Those numbers were counted at another time than Ben's. The time of the
+        // last change is not the time of the tap on Submit.
+        expect(await decision()).toEqual([
+          why,
+          `Ben saved the ${name} count below on 27 Dec 2026, 8:50 PM. Your numbers are still on this device as an unfinished count, last changed 27 Dec 2026, 8:34 PM.`,
+          useNumbers('8:50 PM'),
+          KEEP_SAVED,
+        ]);
+        expect(screen.getByRole('alert')).toHaveTextContent(why);
 
         await tap(user, 'Use unfinished count');
         expect(screen.queryByText(why)).not.toBeInTheDocument();
@@ -526,23 +540,56 @@ describe('counting again on a reopened day', () => {
       });
 
       it('hears it too when the count that it corrects was corrected', async () => {
-        shown = plain({ ...saved('first-id', 38), phase });
+        shown = plain(first);
         const user = open(page);
         await tap(user, `Record another ${name} count`);
         await user.type(screen.getByLabelText(/^Quantity for Cup/), '36');
-        shown = plain(theirs);
+        typedAt834(phase);
+        // A correction keeps the time of the count that it corrects.
+        shown = plain({ ...theirs, cutOffAt: first.cutOffAt });
         await send(user);
         expect(await screen.findByText(why)).toBeInTheDocument();
         expect(posts[0]).toMatchObject({
           correctsStockCountId: 'first-id',
           seenStockCountId: 'first-id',
         });
-        expect(
-          screen.getByText(/its values replace the saved ones/),
-        ).not.toHaveTextContent('Use it only if');
+        expect(await decision()).toEqual([
+          why,
+          `Ben saved the ${name} count below on 27 Dec 2026, 8:50 PM. Your numbers are still on this device as an unfinished count, last changed 27 Dec 2026, 8:34 PM.`,
+          useNumbers(),
+          KEEP_SAVED,
+        ]);
+
+        cleanup();
+        open(page);
+        expect(await decision()).toEqual([
+          `Ben saved the ${name} count below on 27 Dec 2026, 8:50 PM. This device also has an unfinished ${name} count, last changed 27 Dec 2026, 8:34 PM.`,
+          useNumbers(),
+          KEEP_SAVED,
+        ]);
       });
     },
   );
+
+  it('names the time when somebody counted again during a correction', async () => {
+    answers = [
+      refuse(
+        'NEWER_COUNT_SAVED',
+        'Someone saved a newer closing count. This count was not saved.',
+      ),
+    ];
+    const user = open();
+    await tap(user, 'Correct this count');
+    await user.type(screen.getByLabelText(/^Quantity for Cup/), '39');
+    // The correction is for 8:00 PM, and the new count for 8:50 PM.
+    shown = sheet(newer, null);
+    await submit(user);
+    expect((await decision()).slice(2)).toEqual([useNumbers('8:50 PM'), KEEP_SAVED]);
+
+    cleanup();
+    open();
+    expect((await decision()).slice(1)).toEqual([useNumbers('8:50 PM'), KEEP_SAVED]);
+  });
 
   it('says why when a later day was opened in the meantime', async () => {
     const why =
@@ -563,6 +610,10 @@ describe('counting again on a reopened day', () => {
       expect(screen.getByText(/You counted later/)).toHaveTextContent(
         /your numbers are probably not right for .*8:00 PM\. Delete the unfinished count\. Use it only if you know that it shows what was there at .*8:00 PM/,
       );
+      expect((await decision()).at(1)).toMatch(
+        /^Maya saved the closing count below on .*8:00 PM\. This device also has an unfinished closing count, last changed /,
+      );
+      expect((await decision()).slice(3)).toEqual([OPENS_FIRST]);
       // The safe way out comes first.
       expect(
         screen
@@ -602,6 +653,10 @@ describe('counting again on a reopened day', () => {
       expect(screen.getByText(/was closed and opened again since/)).toHaveTextContent(
         'The day was closed and opened again since. Count the items again if something was sold, delivered or thrown away since.',
       );
+      expect((await decision()).at(1)).toMatch(
+        /This device also has an unfinished closing count, last changed /,
+      );
+      expect((await decision()).slice(3)).toEqual([OPENS_FIRST]);
       const askedBefore = asked.length;
       await tap(user, 'Use unfinished count');
       expect(screen.getByText(/This is a new count/)).toBeInTheDocument();
