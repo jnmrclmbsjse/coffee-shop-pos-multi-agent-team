@@ -212,7 +212,7 @@ export function InventoryItemEditorPage() {
     Awaited<ReturnType<typeof listStockCategories>>
   >([]);
   const [original, setOriginal] = useState<InventoryItem | null>(null);
-  /** The address changes to this new item. The form is up to date already. */
+  /** The form is about this new item already. Its address follows a moment later. */
   const justCreatedId = useRef<string | null>(null);
   const [draft, setDraft] = useState<ItemDraft>(EMPTY_ITEM);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -228,8 +228,9 @@ export function InventoryItemEditorPage() {
   const mounted = useMounted();
 
   useEffect(() => {
-    if (id && id === justCreatedId.current) {
-      justCreatedId.current = null;
+    const createdId = justCreatedId.current;
+    justCreatedId.current = null;
+    if (id && id === createdId) {
       document.title = `Edit ${original?.name} · UCM Coffee Studio`;
       return;
     }
@@ -374,11 +375,12 @@ export function InventoryItemEditorPage() {
     const input = validate(event.currentTarget);
     if (!input) return;
 
+    const itemId = id ?? justCreatedId.current;
     setSaving(true);
     setPageError('');
     try {
-      const saved = id
-        ? await updateInventoryItem(id, input.item)
+      const saved = itemId
+        ? await updateInventoryItem(itemId, input.item)
         : await createInventoryItem(input.item);
       const parResults = await Promise.allSettled([
         saveParLevel(saved.id, DayType.NORMAL, input.normal),
@@ -418,7 +420,7 @@ export function InventoryItemEditorPage() {
         if (unconfirmed.length > 0) {
           setPageError(
             `The item is saved. We could not confirm its ${unconfirmed.join(' and ')} par ${unconfirmed.length > 1 ? 'settings' : 'setting'}. ` +
-              `Tap Save stock item again: ${id ? 'nothing is saved twice' : 'the item will not be added twice'}.`,
+              `Tap Save stock item again: ${itemId ? 'nothing is saved twice' : 'the item will not be added twice'}.`,
           );
         }
         if (isRefused) {
@@ -427,10 +429,12 @@ export function InventoryItemEditorPage() {
             summary: 'Check the marked fields before saving.',
           });
         }
+        setSaving(false);
         requestAnimationFrame(() => validationRef.current?.focus());
         return;
       }
       if (!mounted.current) return;
+      // The form stays locked: it is still on screen until the list shows.
       navigate('/inventory', {
         replace: true,
         state: withArrivalNotice(`${saved.name} was saved.`),
@@ -439,9 +443,8 @@ export function InventoryItemEditorPage() {
       setPageError(
         saveFailure(error, 'stock item', { place: 'the Inventory list' }).text,
       );
-      requestAnimationFrame(() => validationRef.current?.focus());
-    } finally {
       setSaving(false);
+      requestAnimationFrame(() => validationRef.current?.focus());
     }
   }
 
