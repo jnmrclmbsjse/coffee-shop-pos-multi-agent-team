@@ -261,8 +261,8 @@ test('uses the latest older correction and fills only eligible untouched fields'
   });
   await expect(addNote).toBeEnabled();
   await addNote.click();
-  const clearedNote = page.getByLabel(`Note for ${items.cleared.name}`, {
-    exact: true,
+  const clearedNote = page.getByRole('textbox', {
+    name: `Note for ${items.cleared.name}`,
   });
   await expect(clearedNote).toBeFocused();
   await clearedNote.fill('temporary note');

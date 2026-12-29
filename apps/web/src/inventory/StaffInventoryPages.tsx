@@ -1969,54 +1969,163 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                 phase={phase}
                 items={sheet.items}
                 renderItem={(item) => {
-                      const filled = fillState[item.id] === 'filled';
-                      const fillable = isFillable(item.id);
-                      const indicatorId = `${phase}-${item.id}-filled`;
-                      const savedLine = correctedLines.get(item.id);
-                      // At the counter, storage cannot change. So the line is
-                      // either there from the start of the step or not at all.
-                      const hasLine =
-                        cups.isCompared(item) &&
-                        (step === 'storage' || !missing.storage.includes(item));
-                      const cupGap = hasLine && (
-                        <CupGap
+                  const filled = fillState[item.id] === 'filled';
+                  const fillable = isFillable(item.id);
+                  const indicatorId = `${phase}-${item.id}-filled`;
+                  const savedLine = correctedLines.get(item.id);
+                  // At the counter, storage cannot change. So the line is
+                  // either there from the start of the step or not at all.
+                  const hasLine =
+                    cups.isCompared(item) &&
+                    (step === 'storage' || !missing.storage.includes(item));
+                  const cupGap = hasLine && (
+                    <CupGap
+                      phase={phase}
+                      item={item}
+                      check={cups.checkOf(item)}
+                      listNote={cups.listNote}
+                      disabled={isSubmitting}
+                      onAnswer={(answer) => cups.answer(item, answer)}
+                      onShowReasons={(shows) => cups.showReasons(item, shows)}
+                      onChosen={() => cups.closeAfterChoice(item)}
+                    />
+                  );
+                  if (step === 'storage') {
+                    return (
+                      <div
+                        className="staff-count-row"
+                        key={item.id}
+                        onKeyDown={(event) =>
+                          goOnWithReturn(event, missing, item.id)
+                        }
+                        {...cups.rowEvents(item)}
+                      >
+                        <CountItemIdentity item={item} />
+                        <StorageControl
                           phase={phase}
                           item={item}
-                          check={cups.checkOf(item)}
-                          listNote={cups.listNote}
+                          value={storage[item.id] ?? ''}
+                          isFilled={filledStorage.includes(item.id)}
+                          savedLine={savedLine}
+                          error={answerError('storage', item.id)}
                           disabled={isSubmitting}
-                          onAnswer={(answer) => cups.answer(item, answer)}
-                          onShowReasons={(shows) => cups.showReasons(item, shows)}
-                          onChosen={() => cups.closeAfterChoice(item)}
+                          onChange={(value) => {
+                            setFilledStorage((current) =>
+                              current.filter((id) => id !== item.id),
+                            );
+                            setStorage((current) => ({
+                              ...current,
+                              [item.id]: value,
+                            }));
+                            setFieldErrors((current) => ({
+                              ...current,
+                              lines: undefined,
+                              answer: undefined,
+                            }));
+                          }}
                         />
-                      );
-                      if (step === 'storage') {
-                        return (
-                          <div
-                            className="staff-count-row"
-                            key={item.id}
-                            onKeyDown={(event) =>
-                              goOnWithReturn(event, missing, item.id)
-                            }
-                            {...cups.rowEvents(item)}
+                        {cupGap}
+                      </div>
+                    );
+                  }
+                  const wrongCounter = answerError('counter', item.id);
+                  const hasNote = openNotes.includes(item.id);
+                  const saved = savedLine &&
+                    counterLabel(savedLine, item) !== '' && (
+                      <p className="staff-storage-last">
+                        Saved: <SavedCounter line={savedLine} item={item} />
+                      </p>
+                    );
+                  return (
+                    <div
+                      className="staff-count-row"
+                      key={item.id}
+                      onKeyDown={(event) =>
+                        goOnWithReturn(event, missing, item.id)
+                      }
+                      {...cups.rowEvents(item)}
+                    >
+                      <CountItemIdentity item={item} />
+                      <CountAnswer
+                        phase={phase}
+                        step="counter"
+                        itemId={item.id}
+                        error={wrongCounter}
+                      >
+                        {item.countMethod === CountMethod.QUANTITY ? (
+                          <div className="staff-count-amount">
+                            <Field
+                              label={`Quantity for ${itemSelectLabel(item)}`}
+                              htmlFor={`${phase}-${item.id}`}
+                            >
+                              <input
+                                className="staff-quantity-input"
+                                id={`${phase}-${item.id}`}
+                                type="number"
+                                inputMode="numeric"
+                                enterKeyHint="next"
+                                min="0"
+                                step="1"
+                                value={values[item.id] ?? ''}
+                                disabled={isSubmitting}
+                                aria-invalid={wrongCounter !== null}
+                                aria-describedby={
+                                  wrongCounter !== null
+                                    ? answerErrorId(phase, 'counter', item.id)
+                                    : filled
+                                      ? indicatorId
+                                      : undefined
+                                }
+                                onChange={(event) => {
+                                  const next =
+                                    Number(event.target.value) < 0
+                                      ? '0'
+                                      : event.target.value;
+                                  changeCountValue(item.id, next);
+                                  // Clearing the count clears its note too. Otherwise
+                                  // the note field disables while still showing text
+                                  // that the submit would silently drop, because an
+                                  // uncounted item produces no line to carry it.
+                                  if (next === '') {
+                                    setItemNotes((current) => {
+                                      if (!(item.id in current)) return current;
+                                      const rest = { ...current };
+                                      delete rest[item.id];
+                                      return rest;
+                                    });
+                                  }
+                                  setFieldErrors((current) => ({
+                                    ...current,
+                                    lines: undefined,
+                                    answer: undefined,
+                                  }));
+                                }}
+                              />
+                            </Field>
+                            <div className="staff-count-words">
+                              <span>
+                                {item.openOneMeasured
+                                  ? `full ${unitWord(item.unit)} at the counter`
+                                  : 'at the counter'}
+                              </span>
+                              {saved}
+                            </div>
+                          </div>
+                        ) : (
+                          <fieldset
+                            className="staff-level-fieldset"
+                            aria-describedby={filled ? indicatorId : undefined}
                           >
-                            <CountItemIdentity item={item} />
-                            <StorageControl
-                              phase={phase}
-                              item={item}
-                              value={storage[item.id] ?? ''}
-                              isFilled={filledStorage.includes(item.id)}
-                              savedLine={savedLine}
-                              error={answerError('storage', item.id)}
+                            <legend className="sr-only">
+                              Level for {itemSelectLabel(item)}
+                            </legend>
+                            <LevelChoice
+                              idPrefix={`${phase}-${item.id}`}
+                              view={levelView}
+                              value={values[item.id]}
                               disabled={isSubmitting}
-                              onChange={(value) => {
-                                setFilledStorage((current) =>
-                                  current.filter((id) => id !== item.id),
-                                );
-                                setStorage((current) => ({
-                                  ...current,
-                                  [item.id]: value,
-                                }));
+                              onChange={(level) => {
+                                changeCountValue(item.id, level);
                                 setFieldErrors((current) => ({
                                   ...current,
                                   lines: undefined,
@@ -2024,76 +2133,94 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                                 }));
                               }}
                             />
-                            {cupGap}
-                          </div>
-                        );
-                      }
-                      const wrongCounter = answerError('counter', item.id);
-                      const hasNote = openNotes.includes(item.id);
-                      const saved = savedLine &&
-                        counterLabel(savedLine, item) !== '' && (
-                          <p className="staff-storage-last">
-                            Saved: <SavedCounter line={savedLine} item={item} />
-                          </p>
-                        );
-                      return (
-                <div
-                  className="staff-count-row"
-                  key={item.id}
-                  onKeyDown={(event) =>
-                    goOnWithReturn(event, missing, item.id)
-                  }
-                  {...cups.rowEvents(item)}
-                >
-                  <CountItemIdentity item={item} />
-                  <CountAnswer
-                    phase={phase}
-                    step="counter"
-                    itemId={item.id}
-                    error={wrongCounter}
-                  >
-                    {item.countMethod === CountMethod.QUANTITY ? (
-                      <div className="staff-count-amount">
+                            {saved}
+                          </fieldset>
+                        )}
+                        <div className="staff-count-actions">
+                          {filled && (
+                            <span className="staff-fill-indicator" id={indicatorId}>
+                              From last closing
+                              <span className="sr-only">
+                                {' '}— from the closing count of{' '}
+                                {formatBusinessDate(lastClosingCount!.businessDate)}
+                              </span>
+                            </span>
+                          )}
+                          {fillable && (
+                            <button
+                              type="button"
+                              className="staff-inventory-button secondary staff-count-fill"
+                              aria-label={`Fill ${itemSelectLabel(item)} from last closing count`}
+                              disabled={isSubmitting}
+                              onClick={() => fillItemFromLastClosing(item)}
+                            >
+                              Fill from last closing
+                            </button>
+                          )}
+                          {!hasNote && (
+                            <Button
+                              aria-label={`Add a note for ${itemSelectLabel(item)}`}
+                              // As the note itself: see below.
+                              disabled={isSubmitting || !values[item.id]}
+                              onClick={() => {
+                                flushSync(() =>
+                                  setOpenNotes((current) => [...current, item.id]),
+                                );
+                                document
+                                  .getElementById(`${phase}-${item.id}-note`)
+                                  ?.focus();
+                              }}
+                            >
+                              Note
+                            </Button>
+                          )}
+                        </div>
+                        {item.countMethod === CountMethod.QUANTITY &&
+                          item.openOneMeasured && (
+                            <OpenOneControl
+                              phase={phase}
+                              itemId={item.id}
+                              name={itemSelectLabel(item)}
+                              unit={item.unit}
+                              value={values[openKey(item.id)]}
+                              disabled={isSubmitting}
+                              onChange={(level) => {
+                                changeOpenLevel(item.id, level);
+                                setFieldErrors((current) => ({
+                                  ...current,
+                                  lines: undefined,
+                                  answer: undefined,
+                                }));
+                              }}
+                            />
+                          )}
+                      </CountAnswer>
+                      {hasNote && (
                         <Field
-                          label={`Quantity for ${itemSelectLabel(item)}`}
-                          htmlFor={`${phase}-${item.id}`}
+                          label={`Note for ${itemSelectLabel(item)}`}
+                          htmlFor={`${phase}-${item.id}-note`}
+                          optional
                         >
                           <input
-                            className="staff-quantity-input"
-                            id={`${phase}-${item.id}`}
-                            type="number"
-                            inputMode="numeric"
-                            enterKeyHint="next"
-                            min="0"
-                            step="1"
-                            value={values[item.id] ?? ''}
-                            disabled={isSubmitting}
-                            aria-invalid={wrongCounter !== null}
-                            aria-describedby={
-                              wrongCounter !== null
-                                ? answerErrorId(phase, 'counter', item.id)
-                                : filled
-                                  ? indicatorId
-                                  : undefined
+                            className="staff-item-note-input"
+                            id={`${phase}-${item.id}-note`}
+                            type="text"
+                            value={itemNotes[item.id] ?? ''}
+                            maxLength={NOTES_MAX_LENGTH}
+                            placeholder="e.g. 3 lids cracked"
+                            // A note needs a line to attach to, and an uncounted item
+                            // produces no line. Disabling until the item is counted
+                            // makes that visible instead of silently dropping it.
+                            disabled={
+                              isSubmitting ||
+                              values[item.id] === undefined ||
+                              values[item.id] === ''
                             }
                             onChange={(event) => {
-                              const next =
-                                Number(event.target.value) < 0
-                                  ? '0'
-                                  : event.target.value;
-                              changeCountValue(item.id, next);
-                              // Clearing the count clears its note too. Otherwise
-                              // the note field disables while still showing text
-                              // that the submit would silently drop, because an
-                              // uncounted item produces no line to carry it.
-                              if (next === '') {
-                                setItemNotes((current) => {
-                                  if (!(item.id in current)) return current;
-                                  const rest = { ...current };
-                                  delete rest[item.id];
-                                  return rest;
-                                });
-                              }
+                              setItemNotes((current) => ({
+                                ...current,
+                                [item.id]: event.target.value,
+                              }));
                               setFieldErrors((current) => ({
                                 ...current,
                                 lines: undefined,
@@ -2102,137 +2229,10 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                             }}
                           />
                         </Field>
-                        <div className="staff-count-words">
-                          <span>
-                            {item.openOneMeasured
-                              ? `full ${unitWord(item.unit)} at the counter`
-                              : 'at the counter'}
-                          </span>
-                          {saved}
-                        </div>
-                      </div>
-                    ) : (
-                      <fieldset
-                        className="staff-level-fieldset"
-                        aria-describedby={filled ? indicatorId : undefined}
-                      >
-                        <legend className="sr-only">
-                          Level for {itemSelectLabel(item)}
-                        </legend>
-                        <LevelChoice
-                          idPrefix={`${phase}-${item.id}`}
-                          view={levelView}
-                          value={values[item.id]}
-                          disabled={isSubmitting}
-                          onChange={(level) => {
-                            changeCountValue(item.id, level);
-                            setFieldErrors((current) => ({
-                              ...current,
-                              lines: undefined,
-                              answer: undefined,
-                            }));
-                          }}
-                        />
-                        {saved}
-                      </fieldset>
-                    )}
-                    <div className="staff-count-actions">
-                      {filled && (
-                        <span className="staff-fill-indicator" id={indicatorId}>
-                          From last closing
-                          <span className="sr-only">
-                            {' '}— from the closing count of{' '}
-                            {formatBusinessDate(lastClosingCount!.businessDate)}
-                          </span>
-                        </span>
                       )}
-                      {fillable && (
-                        <button
-                          type="button"
-                          className="staff-inventory-button secondary staff-count-fill"
-                          aria-label={`Fill ${itemSelectLabel(item)} from last closing count`}
-                          disabled={isSubmitting}
-                          onClick={() => fillItemFromLastClosing(item)}
-                        >
-                          Fill from last closing
-                        </button>
-                      )}
-                      {!hasNote && (
-                        <Button
-                          aria-label={`Add a note for ${itemSelectLabel(item)}`}
-                          // As the note itself: see below.
-                          disabled={isSubmitting || !values[item.id]}
-                          onClick={() => {
-                            flushSync(() =>
-                              setOpenNotes((current) => [...current, item.id]),
-                            );
-                            document
-                              .getElementById(`${phase}-${item.id}-note`)
-                              ?.focus();
-                          }}
-                        >
-                          Note
-                        </Button>
-                      )}
+                      {cupGap}
                     </div>
-                    {item.countMethod === CountMethod.QUANTITY &&
-                      item.openOneMeasured && (
-                        <OpenOneControl
-                          phase={phase}
-                          itemId={item.id}
-                          name={itemSelectLabel(item)}
-                          unit={item.unit}
-                          value={values[openKey(item.id)]}
-                          disabled={isSubmitting}
-                          onChange={(level) => {
-                            changeOpenLevel(item.id, level);
-                            setFieldErrors((current) => ({
-                              ...current,
-                              lines: undefined,
-                              answer: undefined,
-                            }));
-                          }}
-                        />
-                      )}
-                  </CountAnswer>
-                  {hasNote && (
-                  <Field
-                    label={`Note for ${itemSelectLabel(item)}`}
-                    htmlFor={`${phase}-${item.id}-note`}
-                    optional
-                  >
-                    <input
-                      className="staff-item-note-input"
-                      id={`${phase}-${item.id}-note`}
-                      type="text"
-                      value={itemNotes[item.id] ?? ''}
-                      maxLength={NOTES_MAX_LENGTH}
-                      placeholder="e.g. 3 lids cracked"
-                      // A note needs a line to attach to, and an uncounted item
-                      // produces no line. Disabling until the item is counted
-                      // makes that visible instead of silently dropping it.
-                      disabled={
-                        isSubmitting ||
-                        values[item.id] === undefined ||
-                        values[item.id] === ''
-                      }
-                      onChange={(event) => {
-                        setItemNotes((current) => ({
-                          ...current,
-                          [item.id]: event.target.value,
-                        }));
-                        setFieldErrors((current) => ({
-                          ...current,
-                          lines: undefined,
-                          answer: undefined,
-                        }));
-                      }}
-                    />
-                  </Field>
-                  )}
-                  {cupGap}
-                </div>
-                      );
+                  );
                 }}
               />
             </div>
