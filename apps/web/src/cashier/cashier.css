@@ -99,7 +99,7 @@
 .cashier-pin-slots span {
   width: 20px;
   height: 20px;
-  border: 2px solid var(--border-strong);
+  border: 2px solid var(--control-border);
   border-radius: 50%;
 }
 

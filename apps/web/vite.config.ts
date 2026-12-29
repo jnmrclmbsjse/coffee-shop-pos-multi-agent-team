@@ -12,7 +12,7 @@ export default defineConfig({
   },
   test: {
     // Off by default, which would hand styles.test.ts empty stylesheets.
-    css: { include: [/(styles|page|reporting|journal)\.css/] },
+    css: { include: [/(styles|tokens|page|reporting|journal)\.css/] },
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
   },

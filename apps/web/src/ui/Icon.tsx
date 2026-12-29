@@ -14,6 +14,7 @@ export function Icon({
     | 'check'
     | 'chevron'
     | 'clipboard'
+    | 'contrast'
     | 'document'
     | 'edit'
     | 'folder'
@@ -62,6 +63,12 @@ export function Icon({
       <>
         <path d="M9 4h6v3H9Z" />
         <path d="M7 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M8 12h8M8 16h5" />
+      </>
+    ),
+    contrast: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" />
       </>
     ),
     document: (
