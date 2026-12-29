@@ -1,4 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type MouseEvent,
+  type RefObject,
+} from 'react';
 import {
   BrowserRouter,
   Link,
@@ -52,8 +62,12 @@ import { CashAndExpensesPage } from './trading-day/CashAndExpensesPage';
 import { StaffOrderHistoryPage } from './orders/StaffOrderHistoryPage';
 import { TakeOrderPage } from './orders/TakeOrderPage';
 import { SchedulePage } from './scheduling/SchedulePage';
+import { Button } from './ui/Button';
+import { deviceChoice } from './ui/device-choice';
 import { AppBoundary, PageBoundary } from './ui/ErrorBoundary';
 import { Icon } from './ui/Icon';
+import { AppearanceButton } from './ui/ThemeChoice';
+import { useMediaQuery } from './ui/useMediaQuery';
 
 const DEFAULT_ADMIN_PATH = '/dashboard';
 const WAYS_BACK = [
@@ -438,53 +452,231 @@ function SignInPage() {
   );
 }
 
+const adminMenu = deviceChoice('ucm.admin-menu.v1', ['open', 'closed']);
+
+/** As high as `.admin-menu-more` in styles.css. */
+const ARROW_ROW = 20;
+
+/** The scroll places that put each link at the top of the list, under the arrow. */
+function linkPlaces(list: HTMLElement): number[] {
+  const zero = list.getBoundingClientRect().top - list.scrollTop;
+  return Array.from(list.querySelectorAll('a'), (link, index) =>
+    index === 0 ? 0 : link.getBoundingClientRect().top - zero - ARROW_ROW,
+  );
+}
+
+/** Shows a link whole, with a whole link at the top of the list. */
+function bringIntoView(list: HTMLElement, link: Element) {
+  const lowest =
+    link.getBoundingClientRect().bottom -
+    list.getBoundingClientRect().bottom +
+    list.scrollTop +
+    ARROW_ROW;
+  const places = linkPlaces(list);
+  const own = places[Array.from<Element>(list.querySelectorAll('a')).indexOf(link)];
+  if (own === undefined) return;
+  const wanted = Math.min(own, Math.max(list.scrollTop, lowest));
+  list.scrollTop = places.find((place) => place >= wanted - 1) ?? own;
+}
+
+function showCurrentPage(list: HTMLElement | null, isPhone: boolean) {
+  const current = list?.querySelector('a.active');
+  if (!list || !current) return;
+  if (isPhone)
+    current.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  else bringIntoView(list, current);
+}
+
+/**
+ * The list of the owner menu beside the page: whether it has more links above
+ * or below. It marks each part that is not whole between the arrows with
+ * `data-cut`, which hides it, so nothing jumps when an arrow comes or goes.
+ */
+function useMenuList(
+  listRef: RefObject<HTMLElement | null>,
+  isPhone: boolean,
+) {
+  const [outOfSight, setOutOfSight] = useState({ above: false, below: false });
+
+  const measure = useCallback(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const links = Array.from(list.querySelectorAll('a'), (link) =>
+      link.getBoundingClientRect(),
+    );
+    const edge = list.getBoundingClientRect();
+    const end = (links.at(-1)?.bottom ?? 0) - edge.bottom + list.scrollTop;
+    // Two links and what is between them must fit between the arrows, or a
+    // scroll could hide them all. If not, links show cut and without arrows.
+    const pairs = links
+      .slice(1)
+      .map((link, index) => link.bottom - links[index]!.top);
+    const hasRoom = edge.height - 2 * ARROW_ROW >= Math.max(...pairs);
+    const scrolls = !isPhone && end > 1 && hasRoom;
+
+    // Room after the last link: the last pages too get a whole link at the top.
+    const lastPlace = scrolls
+      ? linkPlaces(list).find((place) => place >= end)
+      : undefined;
+    list.style.paddingBottom =
+      lastPlace === undefined ? '' : `${lastPlace - end}px`;
+
+    const above = scrolls && list.scrollTop > 1;
+    const below =
+      scrolls && list.scrollTop + list.clientHeight < list.scrollHeight - 1;
+    const top = edge.top + (above ? ARROW_ROW : 0) - 1;
+    const bottom = edge.bottom - (below ? ARROW_ROW : 0) + 1;
+    const isWhole = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      return !scrolls || (box.top >= top && box.bottom <= bottom);
+    };
+    let hasLinkBefore = false;
+    for (const group of list.children) {
+      let hasLink = false;
+      for (const link of group.querySelectorAll('a')) {
+        const isShown = isWhole(link);
+        link.toggleAttribute('data-cut', !isShown);
+        hasLink ||= isShown;
+      }
+      const label = group.querySelector('.admin-nav-label');
+      label?.toggleAttribute('data-cut', !hasLink || !isWhole(label));
+      // Its line stands between two groups that both show a link.
+      group.toggleAttribute('data-cut', !hasLink || !hasLinkBefore);
+      hasLinkBefore = hasLink;
+    }
+
+    setOutOfSight((current) =>
+      current.above === above && current.below === below
+        ? current
+        : { above, below },
+    );
+  }, [listRef, isPhone]);
+
+  useLayoutEffect(measure);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || typeof ResizeObserver === 'undefined') return;
+    let height = list.clientHeight;
+    const observer = new ResizeObserver(() => {
+      measure();
+      if (list.clientHeight === height) return;
+      // The height changed, for example the iPad turned. A scroll never does it.
+      height = list.clientHeight;
+      showCurrentPage(list, isPhone);
+    });
+    // The border box: `measure` changes the padding.
+    observer.observe(list, { box: 'border-box' });
+    // Not the groups: with the menu open they have no box.
+    for (const link of list.querySelectorAll('a')) observer.observe(link);
+    return () => observer.disconnect();
+  }, [listRef, isPhone, measure]);
+
+  return { ...outOfSight, measure };
+}
+
+function MoreLinks({ side }: { side: 'above' | 'below' }) {
+  return (
+    <span className={`admin-menu-more is-${side}`} aria-hidden="true">
+      <Icon name="chevron" />
+    </span>
+  );
+}
+
 function AdminLayout() {
   const auth = useAuth();
   const location = useLocation();
   const navigationRef = useRef<HTMLElement>(null);
+  const identityId = useId();
+  const [menu, setMenu] = useState(adminMenu.read);
+  const isPhone = useMediaQuery('(max-width: 760px)');
+  const isClosed = menu === 'closed' && !isPhone;
+  const { above, below, measure } = useMenuList(navigationRef, isPhone);
+
+  function toggleMenu(event: MouseEvent<HTMLButtonElement>) {
+    // Safari does not focus a tapped button.
+    event.currentTarget.focus();
+    const next = menu === 'open' ? 'closed' : 'open';
+    adminMenu.remember(next);
+    setMenu(next);
+  }
 
   useEffect(() => {
-    navigationRef.current
-      ?.querySelector<HTMLAnchorElement>('a.active')
-      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [location.pathname]);
+    showCurrentPage(navigationRef.current, isPhone);
+  }, [location.pathname, menu, isPhone]);
+
+  const appearance = <AppearanceButton key="appearance" />;
+  const signOut = (
+    <AdminLogoutControl
+      key="sign-out"
+      isMenuClosed={isClosed}
+      describedBy={isClosed ? identityId : undefined}
+    />
+  );
 
   return (
-    <div className="admin-shell catalog-admin-shell">
+    <div
+      className={`admin-shell catalog-admin-shell${isClosed ? ' has-closed-menu' : ''}`}
+    >
       <ConnectionBanner />
-      <aside className="admin-sidebar">
+      <aside className={`admin-sidebar${isClosed ? ' is-closed' : ''}`}>
+        {!isPhone && (
+          <Button
+            className="admin-menu-button"
+            aria-label="Full menu"
+            aria-expanded={!isClosed}
+            onClick={toggleMenu}
+          >
+            <Icon name="menu" />
+            Menu
+          </Button>
+        )}
         <Brand logoSize="sidebar" />
-        <nav ref={navigationRef} aria-label="Administrator navigation">
-          {ADMIN_NAV_GROUPS.map((group, index) => {
-            const labelId = `admin-nav-${index}`;
+        <div className="admin-menu-list">
+          <nav
+            ref={navigationRef}
+            aria-label="Administrator navigation"
+            onScroll={measure}
+            onFocus={(event) => {
+              // Not for a tap: the link would move away from the finger.
+              if (!isPhone && event.target.matches(':focus-visible'))
+                bringIntoView(event.currentTarget, event.target);
+            }}
+          >
+            {ADMIN_NAV_GROUPS.map((group, index) => {
+              const labelId = `admin-nav-${index}`;
 
-            return (
-              <div
-                className="admin-nav-group"
-                role="group"
-                aria-labelledby={labelId}
-                key={group.label}
-              >
-                <span className="admin-nav-label" id={labelId}>
-                  {group.label}
-                </span>
-                <div className="admin-nav-group-links">
-                  {group.destinations.map((destination) => (
-                    <NavLink to={destination.to} key={destination.to}>
-                      <Icon name={destination.icon} />
-                      {destination.label}
-                    </NavLink>
-                  ))}
+              return (
+                <div
+                  className="admin-nav-group"
+                  role="group"
+                  aria-labelledby={labelId}
+                  key={group.label}
+                >
+                  <span className="admin-nav-label" id={labelId}>
+                    {group.label}
+                  </span>
+                  <div className="admin-nav-group-links">
+                    {group.destinations.map((destination) => (
+                      <NavLink to={destination.to} key={destination.to}>
+                        <Icon name={destination.icon} />
+                        {destination.label}
+                      </NavLink>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </nav>
+              );
+            })}
+          </nav>
+          {above && <MoreLinks side="above" />}
+          {below && <MoreLinks side="below" />}
+        </div>
         <div className="admin-sidebar-user">
-          <p className="admin-identity">
+          <p className="admin-identity" id={identityId}>
             Signed in as {auth.user?.username}
           </p>
-          <AdminLogoutControl />
+          {/* Closed, Sign out is last: it acts at once, so no link is near it. */}
+          {isClosed ? [appearance, signOut] : [signOut, appearance]}
         </div>
       </aside>
       <div className="admin-workspace">

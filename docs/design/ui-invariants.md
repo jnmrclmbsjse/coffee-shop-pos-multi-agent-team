@@ -51,6 +51,18 @@ footer. The navigation list owns vertical overflow and must use `min-height: 0`.
 On the mobile bottom rail, switch that same region to horizontal overflow and
 hide vertical overflow so the sign-out target remains fully visible.
 
+The owner menu can also be closed to a strip of 88px. A new link needs a name
+that fits there at 12px in bold, on one or two lines, and its own icon. Its
+closed styles sit under `.admin-sidebar.is-closed`, before the phone rules, and
+`App.tsx` never sets that class at 760px and below.
+
+When that list can scroll, an arrow at its edge shows that there are more links.
+`App.tsx` marks each link that is not whole between the arrows with `data-cut`,
+and the styles hide it with `opacity`, so the keyboard still reaches it. Never
+lay a shadow or an arrow over a link that shows.
+
+A choice that a device remembers uses `deviceChoice` from `ui/device-choice.ts`.
+
 ## Shared parts
 
 Buttons, fields, badges and windows come from `apps/web/src/ui/`. A page does not
@@ -95,7 +107,13 @@ outside `ui.css`.
 ## Colour
 
 - White text sits on `--accent-hover` or darker, never on `--accent`. Use
-  `--on-accent` for that text, not `--surface`.
+  `--on-accent` for that text, not `--surface`. On a message, use `--on-inverse`.
+- Every colour is in `ui/tokens.css`, with a light and a dark value. Look at a
+  new screen in both modes.
+- The edge of a button, field or choice uses `--control-border`. A line between
+  parts uses `--border`.
+- What goes to staff on paper or as a picture stays light: put
+  `data-theme="light"` on it.
 - Mix tints in `oklab`. Mixing in `oklch` turns pale green pink.
 - Put every hover rule inside `@media (hover: hover)`. An iPad keeps the hover
   look on the last thing tapped.
@@ -107,3 +125,8 @@ button heights and breakpoints with `scripts/style-check.json`. A new one-off
 value fails. An old value may be used less, never more: after a clean-up, run
 `node scripts/style-check.mjs --lower`. Adding a value to `allowed` changes the
 standard for every page, so the pull request must say why.
+
+It also refuses a fixed colour outside `ui/tokens.css`, a token without both a
+light and a dark value, a colour token that no stylesheet sets, text in the
+colour of a surface, and white text on `--accent` or `--danger`. For white text
+use `--accent-hover` or `--danger-fill`.

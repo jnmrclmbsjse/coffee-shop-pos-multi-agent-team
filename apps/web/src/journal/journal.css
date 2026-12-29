@@ -36,7 +36,7 @@
 }
 
 .journal-ledger-row[aria-current='true'] {
-  border-color: var(--border-strong);
+  border-color: var(--control-border);
   background: var(--surface-subtle);
 }
 

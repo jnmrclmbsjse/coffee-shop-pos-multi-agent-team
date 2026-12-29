@@ -106,7 +106,7 @@ function SalesTrend({ trend }: { trend: DashboardSalesTrend[] }) {
             <div className="sales-bar-day" key={index}>
               <div className="sales-bar-column">
                 <span
-                  className="sales-bar-online"
+                  className={`sales-bar-online${cashHeight && onlineHeight ? ' has-gap' : ''}`}
                   style={{ height: `${onlineHeight}%` }}
                 />
                 <span

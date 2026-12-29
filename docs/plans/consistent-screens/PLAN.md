@@ -2,7 +2,7 @@
 
 > Authoring mode: `default`
 
-Created: 27 Dec 2026 · Updated: 27 Dec 2026 · Verified against: `origin/master` at `797955d`
+Created: 27 Dec 2026 · Updated: 28 Dec 2026 · Verified against: `origin/master` at `797955d`
 Status: in progress. The owner asked for the work to start on 27 Dec 2026.
 
 ## Overview
@@ -203,16 +203,78 @@ One phase was added on 28 Dec 2026, after the owner used the pages: "Restock and
 | The owner pages match: page parts, grouped menu, sales, menu and stock, Journal and team | none yet | none yet | no | Built. The code and UX reviews are done. It comes after the change that signs tills out when a password or PIN changes. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/6-admin-pages.html). |
 | The Dashboard is a page of widgets | none yet | none yet | no | Built on `feat/dashboard-widgets`. Design, test strategy and code reviewed on 28 Dec 2026, and every point is fixed. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/8-dashboard.html). |
 | Restock and Deliveries use the whole page | none yet | none yet | no | Built on `feat/stock-pages`, on top of the Menu and the owner pages. The code and UX reviews are done. The results of the full check and the browser run are in the pull request. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/9-restock-deliveries.html). |
+| Dark mode for the POS and the owner pages | none yet | none yet | no | Built on top of the rows above. The browser tests check every POS and owner screen in both modes. The code and UX reviews are done. Not yet checked in Safari or on a real iPad. [Light and dark pictures](before-after/7-dark-mode.html). |
+| The owner can close the side menu | none yet | none yet | no | Built on top of the dark mode. `e2e/owner-menu.spec.ts` passes in Chrome and in WebKit, the engine of Safari. On 28 Dec 2026 the code review approved version `4b32110` and the UX review approved version `bba4327`. The owner saw the pictures that day, kept the names under the icons, and asked for a small arrow in place of the shadow at the edge of the list. The UX review approved the arrow in version `fdd56294`. The code review asked for changes to it, and those are made. The results of the full check are in the pull request. Not yet checked on a real iPad. [Open and closed pictures](before-after/10-side-menu.html). |
 
-### Proposed: a dark mode
+### Dark mode
 
-The owner raised this on 27 Dec 2026. The owner said "do everything" on 27 Dec 2026, so it is built last. The size is a first estimate of 8 points, and no reviewer has checked it.
+The owner raised this on 27 Dec 2026 and then said "do everything", so it was built last. The size was a first estimate of 8 points.
 
-- **What:** a Light, Dark or Automatic switch for the POS and the admin. Automatic follows the device. Each device remembers its own choice.
-- **When:** after the POS screens match, because it then needs one set of parts to change instead of many.
-- **Why it is realistic:** almost every colour comes from one list. Only 17 places outside that list use a fixed colour, and most are shadows. In 19 places, white text uses the page colour, so it would turn dark. Those need their own colour first.
-- **Must be true:** text contrast is 4.5:1 or more on every screen in both modes. The mode is set before the page shows, so there is no white flash. Payslip pictures stay white, because they are sent to staff.
-- **Tests:** the contrast and tint tests run in both modes on every screen. A unit test covers the remembered choice.
+- **What:** a choice of Light, Dark or Automatic for the POS and the owner pages. Automatic follows the device, also while the app is open. Each device remembers its own choice.
+- **Where:** on the POS in the Menu, above Sign out. On the owner pages beside Sign out, on the button with the half-dark circle. The sign-in pages follow the choice.
+- **At first:** Light, so that no screen changes by itself.
+- **Open:** set how long a browser keeps `theme.js`. It is a change to the release setup, so it is its own pull request.
+- **Always white:** payslip pictures and anything printed.
+- **Rules:** [UI-SPEC.md, Dark mode](UI-SPEC.md#dark-mode).
+- **Tests:** `e2e/dark-mode.spec.ts` measures every screen in both modes. `ui/theme.test.tsx` covers the remembered choice.
+
+### The owner can close the side menu
+
+The owner asked for this on 28 Dec 2026: "make the sidebar of admin app toggleable". Authoring mode: default. Size: 5 points, a first estimate that no reviewer has checked. It waits for the owner pages and the dark mode, because both change this menu. UX and QA reviewed the first draft on 28 Dec 2026, and this text holds their corrections.
+
+- **Why:** the menu takes 228px. On an iPad held upright (820px) that is more than a quarter of the screen.
+- **What:** one button at the top of the menu makes it narrow, with a short name under each icon, and makes it wide again. Every page stays one tap away. The contract is in [UI-SPEC](UI-SPEC.md), "Closing the side menu".
+- **Decided by the owner, 28 Dec 2026:** names stay under the icons (88px). An arrow, not a shadow, shows that the list has more links.
+- **Non-goals:** the POS Menu, the menu at the top on a phone (760px and below), a menu that closes by itself, an order of links that the owner can change, and new width rules for pages that follow the width of the browser today.
+- **Technology:** No new technology. Uses the existing coffee-shop-pos stack.
+- **Rollback:** revert the pull request. The remembered choice is then ignored.
+
+Must be true:
+
+- [x] M1. One tap closes the menu and one tap in the same place opens it, on every owner page. Nothing typed on the page is lost, and the page does not load again.
+- [x] M2. The device remembers the choice after a reload and a new sign-in. With no choice, a damaged choice or blocked storage, the menu is open.
+- [x] M3. A reload with a closed menu never shows the open menu first.
+- [x] M4. Closed, every link and Sign out show their name under the icon, and a screen reader finds the same names as before. Every target is 44px or more in both directions.
+- [x] M5. No sideways scroll at 1440, 1180 and 820, with the menu open and closed. Wide tables unfold columns in the free space.
+- [x] M6. At 760px and below nothing changes, and there is no such button. The automatic test compares the open and the closed choice on the new version only. Against the version before (`ab26e56`), 12 pictures were compared by script on 28 Dec 2026, at 760, 390 and 375px, in light and dark, also with a failed sign-out. All were identical.
+- [x] M7. On a short screen the menu button, Sign out and Appearance stay in sight, and every link can be reached.
+- [x] M8. When sign-out fails with the menu closed, the whole message is readable.
+
+| Case | Level | Asserts |
+| --- | --- | --- |
+| `MenuButton_WhenPressed_KeepsTheTypedAmount` | unit | A typed value and the address stay, the page makes no new request, and focus stays on the button. |
+| `MenuButton_InBothStates_SaysWhatItDoes` | unit | One button with one fixed name, and `aria-expanded` true or false. |
+| `MenuChoice_AfterAReload_IsRemembered` | unit | Closed stays closed after a new mount, and after sign-out and sign-in. Open stays open. |
+| `MenuChoice_WithBadOrBlockedStorage_IsOpen` | unit, data-driven | Unknown text, empty, and storage that throws on read or write. The button still works, and the choice holds on the next page of that visit. |
+| `ClosedMenu_ForAScreenReader_KeepsEveryName` | browser | The same links, groups and buttons by role and name as when open. The unit tests load no styles, so they cannot prove this. |
+| `ClosedMenu_OnEveryOwnerPage_LeavesNoSidewaysScroll` | browser: 1440, 1180, 820, both states | Page width on every page. On one page also: 44px in both directions, and the bar of the current page, in light and dark. |
+| `ClosedMenu_WithMoreRoom_UnfoldsTheColumns` | browser, Order History | At a width where Tip and Change owed fold with the menu open: they are columns when it is closed, and fold again when it opens. |
+| `ClosedMenu_AfterAReload_NeverShowsTheOpenOne` | browser | Every width of the menu, recorded by an observer from before the page loads. None is the open width. |
+| `ClosedMenu_WhenALinkIsTapped_OpensThePageAtOnce` | browser, touch | One tap changes the page. |
+| `MenuList_WithMoreLinks_ShowsItAtTheEdge` | browser: 1180 by 600, both states, light and dark | An arrow shows on each side that has more links, and is gone at that end. Its contrast is 3:1 or more, it lies over no link, a tap on it opens nothing, and the list keeps its place. |
+| `MenuList_AtEveryScrollPlace_ShowsNoPartOfALink` | browser: 1180 by 600, both states | From the start to the end in steps of 7px: no link or group name is cut or lies under an arrow, and the links move by the scroll only. |
+| `MenuList_OnEachPage_HasAWholeLinkAtTheTop` | browser: 1180 by 600 and by 734, both states | On five pages: the current page shows, no link is cut, and no hole stands at the top of the list. |
+| `MenuList_WhenTheIpadTurns_KeepsTheCurrentPageInSight` | browser: 820 by 1106, then 1180 by 734, both states | Compensation is whole and in sight after the turn. |
+| `MenuList_InAVeryLowWindow_LetsEveryLinkBeTapped` | browser: 844 by 320, both states | Every link shows and can be tapped at some place of the scroll. |
+| `MenuList_InALowWindow_AlwaysShowsALink` | browser: 844 by 345 and by 390, both states | At every place of the scroll a whole link shows. Closed at 345 the list is too low for that, so there at least 80% of one shows. |
+| `MenuList_WhenLinksGetHigher_ShowsNoPartOfALink` | browser: 1180 by 600, both states | When the links get higher, the list is measured again. |
+| `MenuList_WithTheKeyboard_ShowsEveryLinkItReaches` | browser: 1180 by 600, both states | Every link takes focus in order, down and up, and shows when it has it, with a whole link at the top. |
+| `MenuList_WhenItFits_HasNoArrowsAndEveryLink` | browser: 1180 by 1500, both states | No arrow, and every link shows. |
+| `ClosedMenu_OnAShortScreen_KeepsSignOutLastAndApart` | browser: 1180 by 600 | Closed, Appearance is first and Sign out last, 16px apart, also for the keyboard. |
+| `ClosedMenu_WhenANameIsTooWide_BreaksItAndCutsNothing` | browser | With wider letters, the bold name takes two lines and nothing is cut. |
+| `MenuButton_OnAShortScreen_BringsTheCurrentPageIntoView` | browser: Journal at 1180 by 600, Compensation at 1180 by 734, both states | After a change of state the current page is fully in sight, and no part of it is cut off. |
+| `ClosedMenu_OnAShortScreen_KeepsItsButtons` | browser: 1180 by 600, both states | The menu button, Sign out and Appearance are fully in view, and the last link is reached by a scroll in the menu. |
+| `SignOut_FailsWithClosedMenu_ShowsTheWholeMessage` | browser: 820 | The message is inside the screen and not cut off, the owner is still signed in, and Sign out works again. |
+| `SignOut_WithAnUnconfirmedSave_AsksFirst` | browser: both states, light and dark | With a save that has no answer, Sign out asks first. No keeps the owner signed in, yes signs out. |
+| `PhoneMenu_WithAClosedChoice_StaysTheSame` | browser: 760, 390 | The phone menu is as today with no menu button. Wide again, the menu is closed again. |
+
+Existing tests:
+
+- Run a second time with the menu closed: the owner menu part of `ui-consistency`, and the part of `brand-logo` above 760px. One successful sign-out is added to `logout`.
+- `ui-consistency`, "every administrator route fits the viewport": closed, it finds each group by role and name, because a line stands in place of the visible name.
+- `ui-consistency`, "distinct icons": takes Journal in too, because Journal has its own icon now.
+- `ui-consistency`, "44px touch targets": measures the width too when closed.
+- `ui-consistency`, "identifiable without colour": when closed, the bar at the left edge must prove it.
 
 ### The Dashboard is a page of widgets
 

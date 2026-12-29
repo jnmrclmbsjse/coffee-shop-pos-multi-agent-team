@@ -7,6 +7,9 @@
  *   legacy   old values, with the number of places that use each one. A number
  *            may only go down.
  *
+ * A fixed colour is allowed only in ui/tokens.css, which gives every token a
+ * light and a dark value.
+ *
  *   node scripts/style-check.mjs            check
  *   node scripts/style-check.mjs --lower    record lower numbers after a clean-up
  */
@@ -101,6 +104,78 @@ export function collectValues(source) {
   return found;
 }
 
+const TOKEN_LIST = 'apps/web/src/ui/tokens.css';
+const COLOUR_NAMES =
+  'aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|dark[a-z]+|deeppink|deepskyblue|dimgr[ae]y|dodgerblue|firebrick|floralwhite|forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gr[ae]y|green|greenyellow|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|lavenderblush|lawngreen|lemonchiffon|light[a-z]+|lime|limegreen|linen|magenta|maroon|medium[a-z]+|midnightblue|mintcream|mistyrose|moccasin|navajowhite|navy|oldlace|olive|olivedrab|orange|orangered|orchid|pale[a-z]+|papayawhip|peachpuff|peru|pink|plum|powderblue|purple|rebeccapurple|red|rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|sienna|silver|skyblue|slateblue|slategr[ae]y|snow|springgreen|steelblue|tan|teal|thistle|tomato|turquoise|violet|wheat|white|whitesmoke|yellow|yellowgreen';
+const FIXED_COLOUR = new RegExp(
+  `#[0-9a-f]{3,8}(?![\\w-])|\\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\\(|(?<![\\w-])(?:${COLOUR_NAMES})(?![\\w-])`,
+  'i',
+);
+const COLOUR_PROPERTY =
+  /^(?:--[\w-]+|(?:[a-z-]*-)?color|background(?:-image)?|border(?:-[a-z-]+)?|outline|-webkit-text-stroke|(?:box|text)-shadow|fill|stroke|filter|text-decoration|column-rule)$/;
+
+/** Colours written outside the token list, and text in a page colour. */
+function colourProblems(file, source, tokens) {
+  const problems = [];
+  // Only comments are blanked here: a drawing in url("…") can hold a colour.
+  const text = source.replace(/\/\*[\s\S]*?\*\//g, (found) =>
+    found.replace(/[^\n]/g, ' '),
+  );
+  for (const match of text.matchAll(
+    /(?<=[{;]\s*)([\w-]+)\s*:\s*((?:"[^"]*"|'[^']*'|[^;{}"'])+)/g,
+  )) {
+    const property = match[1].toLowerCase();
+    const value = match[2].trim();
+    const at = `${file}:${text.slice(0, match.index).split('\n').length}`;
+    if (
+      COLOUR_PROPERTY.test(property) &&
+      FIXED_COLOUR.test(value.replaceAll('%23', '#'))
+    ) {
+      problems.push(
+        `${at}: "${property}: ${value.slice(0, 60)}" is a fixed colour. Use a token from ui/tokens.css.`,
+      );
+    }
+    if (COLOUR_PROPERTY.test(property)) {
+      for (const [, name] of value.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)) {
+        if (tokens.has(name)) continue;
+        problems.push(
+          `${at}: ${name} is in no stylesheet, so "${property}" does nothing. Use a token from ui/tokens.css.`,
+        );
+      }
+    }
+    if (
+      property === 'color' &&
+      /^var\(\s*--(?:surface|surface-subtle|bg)\s*\)/.test(value)
+    ) {
+      problems.push(
+        `${at}: text in ${value} turns dark in dark mode. Use --on-accent or --on-inverse.`,
+      );
+    }
+  }
+  return problems;
+}
+
+/** Each custom property that a stylesheet sets. */
+function definedTokens(sources) {
+  return new Set(
+    sources.flatMap(({ css }) =>
+      parseRules(css).rules.flatMap(({ body }) => body.match(/--[\w-]+(?=\s*:)/g) ?? []),
+    ),
+  );
+}
+
+/** Every colour token needs a light and a dark value. */
+function tokenListProblems(file, source) {
+  const [light, dark] = source
+    .split("[data-theme='dark']")
+    .map((part) => new Set(part.match(/--[\w-]+(?=\s*:)/g)));
+  if (!dark) return [`${file}: there is no dark list.`];
+  return [
+    ...[...light].filter((name) => !dark.has(name)).map((name) => `${file}: ${name} has no dark value.`),
+    ...[...dark].filter((name) => !light.has(name)).map((name) => `${file}: ${name} has no light value.`),
+  ];
+}
+
 /** Split on spaces that are not inside brackets. */
 function splitValue(value) {
   return value.match(/(?:[^\s(]|\((?:[^()]|\([^()]*\))*\))+/g) ?? [];
@@ -157,8 +232,14 @@ export function checkStyles(sources, { allowed, legacy }) {
       }
     }
   }
+  const tokens = definedTokens(sources);
   for (const { file, css } of sources) {
     const { rules } = parseRules(css);
+    problems.push(
+      ...(file === TOKEN_LIST
+        ? tokenListProblems(file, css)
+        : colourProblems(file, css, tokens)),
+    );
     for (const { selector, body, line, parents } of rules) {
       if (
         selector.replace(/:not\([^)]*\)/g, '').includes(':hover') &&
@@ -177,6 +258,15 @@ export function checkStyles(sources, { allowed, legacy }) {
       if (/--ui-[\w-]+\s*:/.test(body) && path.basename(file) !== 'ui.css') {
         problems.push(
           `${file}:${line}: "${selector}" changes the size of a shared part. Only ui.css sets --ui-* values.`,
+        );
+      }
+      // One rule at a time. The e2e contrast tests cover the cascade.
+      if (
+        /(?<![\w-])color:\s*var\(\s*--on-accent\s*\)/.test(body) &&
+        /background(?:-color)?:\s*var\(\s*--(?:accent|danger)\s*\)/.test(body)
+      ) {
+        problems.push(
+          `${file}:${line}: "${selector}" has white text on a colour that is too light. Use --accent-hover or --danger-fill.`,
         );
       }
       if (/color-mix\(\s*in oklch/.test(body)) {

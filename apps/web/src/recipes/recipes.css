@@ -190,7 +190,7 @@
 }
 
 .recipe-start {
-  color: var(--ink);
+  color: var(--fg);
   font-size: 15px;
 }
 
@@ -258,7 +258,7 @@
 }
 
 .recipe-filter[aria-pressed='true'] {
-  border-color: var(--accent-pressed);
+  border-color: var(--accent-ink);
   color: var(--focus);
   background: var(--success-surface);
 }

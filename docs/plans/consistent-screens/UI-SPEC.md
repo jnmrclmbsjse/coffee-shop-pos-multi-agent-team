@@ -15,7 +15,7 @@ Status: draft, for review with [PLAN.md](PLAN.md)
 | Button | 44px high, 15px text | 48px; 56px for sizes, Park and Charge | Three kinds only: primary, secondary, danger. Danger is solid. |
 | Primary colour | `--accent-hover` background, white text (5.16:1) | same | Hover and press use `--accent-pressed`. `--accent` (3.99:1) never sits behind white text. |
 | Disabled button | `--surface-subtle` background, `--muted` text, `--border` | same | Never the primary colour. **While saving, block repeat taps but keep the normal look**, so the screen does not flash on every tap. |
-| Field | 44px, 14px text; 16px text on touch devices, so Safari does not zoom | 48px (`--field-h`), 16px text | 1px `--border-strong`, `--radius-sm`. Textareas use the page font. |
+| Field | 44px, 14px text; 16px text on touch devices, so Safari does not zoom | 48px (`--field-h`), 16px text | 1px `--control-border`, `--radius-sm`. Textareas use the page font. |
 | Label | 13px semi-bold, always visible, above the field | 14px semi-bold | Never a placeholder alone, except the POS search and customer name, which keep an accessible name. |
 | Page header | 26px title at 32px from the top, one line of help, actions on the right | 20px title in the 64px header row | No "Read-only" label. |
 | Tabs | `.workspace-tabs` pills directly under the header | same | The selected tab is in the address, so refresh and Back keep it. |
@@ -58,6 +58,25 @@ Short records (one screen or less) open in a window. Long ones (product, invento
 | Money | Journal |
 
 Link names do not change. Every link has its own icon.
+
+### Closing the side menu
+
+Above 760px only. The phone keeps its menu as it is.
+
+| Part | Rule |
+| --- | --- |
+| Button | Its own row at the top left of the menu, in the same place in both states, with the logo under it. At least 44px. Open, it shows an icon and the word "Menu". Closed, the icon with "Menu" under it. The accessible name is always "Full menu", with `aria-expanded`. |
+| Open | 228px, as today. This is the state on a new device. |
+| Closed | A strip of 88px: the logo without its name, then each link with its icon above and its name below at 12px or more. A name that is too wide breaks onto a second line and is never cut. A thin line stands between the groups, and each group keeps its accessible name. |
+| Sign out | Always with its words, and with clear space between it and Appearance, because it acts at once. Closed, Appearance comes first and Sign out last, so no link is next to it. The keyboard follows the same order. |
+| Signed in as | Shown when the menu is open. Closed, it is part of the accessible description of Sign out. |
+| Failed sign-out | Closed, the message lies beside the strip, over the page. It is whole, and it stays until the next try or until the owner closes it. |
+| Current page | The same green surface, bold name and bar at the left edge, in both states and in light and dark mode. The bar and the lines use tokens that show on dark. |
+| Short screen | The links scroll inside the menu. The button, Sign out and Appearance stay in sight. A change of state brings the current page fully into view. |
+| More links | A small arrow of 20px in `--ink-soft`, 3:1 or more: under the list when links lie below, above it when links lie above. Each arrow stands in a row of 20px at that edge of the list, on the plain menu surface. A link or a group name that is not whole in the room between the arrows is not drawn, so none is cut and none lies under an arrow. The keyboard still reaches it and brings it into view. The list keeps its size, so nothing jumps when an arrow comes or goes. After a change of page, a press of the menu button, a step with the keyboard or a turn of the iPad, a whole link stands at its top. A scroll with a finger stops where the finger leaves it. In a low window, with no room for two links between the arrows, there are no arrows and links can show cut. A list that fits has no arrow. The arrows are decoration: hidden from a screen reader, with no focus and no action. No shadow, band or gradient. |
+| Change of state | At once, with no movement. Focus stays on the button. The page keeps its scroll place, its typed values and its open window. |
+| Memory | On this device only, for every owner account that uses it. `localStorage`, `ucm.admin-menu.v1`, "open" or "closed". It holds when the iPad turns, and comes back after a narrow split view. Another open tab follows at its next load. |
+| Width of the page | Wide tables follow the room they have, as today, and the Dashboard widgets do the same. The other pages keep their rules, which follow the width of the browser. |
 
 ### Admin behaviour
 
@@ -344,9 +363,38 @@ A shared part, `ui/SearchSelect.tsx`. It follows the ARIA combobox pattern with 
 
 Not checked, on a real iPad: whether the list fits above the on-screen keyboard, and whether the keyboard covers the amount, Save or the message.
 
+## Dark mode
+
+| Part | Rule |
+| --- | --- |
+| Choice | Light, Dark or Automatic, kept on the device as `ucm.theme.v1`. A missing, unknown or blocked value means Light. An open tab follows a change made in another tab. |
+| Control | The shared choice buttons. POS: in the Menu, above Sign out. Owner pages: the Appearance button beside Sign out opens a small window. It shows its word in a window of 1000px or taller. Anywhere else there is no room, so it shows only its icon. |
+| First paint | `public/theme.js` sets the mode before anything shows. It is a file and not inline, so a stricter script policy also allows it. |
+| Browser parts | `color-scheme` and the `theme-color` tag follow the mode, so date fields, lists, scroll bars and the browser bar match. |
+| Surfaces | Page, then panel, then the chosen tab or an open item list: each step is lighter. Lines inside an open list use `--raised-border`; the item under the mouse and the chosen item (green) are a step lighter than the list, `--raised-hover` and `--raised-chosen`. Shadows are dark in both modes. No pure black. |
+| White text | `--on-accent` on green or red buttons, `--on-inverse` on messages. Never `--surface` or `--bg`. |
+| Chosen tab | It has the green line under it that every chosen button has, in both modes. |
+| Empty tick boxes and radios | The colour of the panel with the edge of a control, so they do not look disabled. A ticked one is drawn by the browser. |
+| Paper | The payslip carries `data-theme="light"`, and print uses the light list. |
+
+Least contrast in dark mode, measured on the page, on panels and on tints:
+
+| What | Colour | Least contrast | Needed |
+| --- | --- | --- | --- |
+| Text | `#ebece6` | 12.6:1 | 4.5:1 |
+| Small text | `#a8aba0` | 5.9:1 | 4.5:1 |
+| Links and chosen items | `#83d890` | 8.7:1 | 4.5:1 |
+| Errors | `#f89a92` | 6.6:1 | 4.5:1 |
+| Warnings | `#edc885` | 9.5:1 | 4.5:1 |
+| White on the main button | `#1b8134` | 4.95:1 | 4.5:1 |
+| White on the danger button | `#bd3933` | 5.5:1 | 4.5:1 |
+| Edge of a control | `#7d8279` | 3.5:1 | 3:1 |
+
+**Known gap in light mode.** The edge of buttons and fields is 2.14:1 on a panel, 2.03:1 on the page and 1.94:1 on a tint. The standard is 3:1. Light mode keeps the look it had, so this was left. One token, `--control-border` in `ui/tokens.css`, changes them all.
+
 ## Documented defaults
 
 - On a phone, POS keeps its current stacked layout. There is no phone redesign.
-- Light theme only, until the owner says yes to the proposed dark mode in the plan. Until then, new styles use colour tokens only, so dark mode stays cheap.
+- Light is the first look on every device. See [Dark mode](#dark-mode).
 - Known limit: when no business day is open, the last closed day on Close Day shows cups and lids without their sizes, so two sizes of one cup have the same name. The server sends sizes to staff only while a day is open. The screen can show them when the closing record or a list for staff has the size.
 - No new animation. Existing reduced-motion rules stay.

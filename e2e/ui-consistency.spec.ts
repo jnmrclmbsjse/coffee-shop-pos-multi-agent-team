@@ -6,7 +6,9 @@ import {
   type SeededOpenDay,
   type SeededStaff,
 } from './fixtures/business-day';
+import { MENU_STATES, expectMenu, rememberMenu } from './fixtures/owner-menu';
 import { headerDay, openPosMenu, posMenu, posMenuButton } from './fixtures/pos-menu';
+import { THEMES, expectTheme, rememberTheme } from './fixtures/theme';
 
 /**
  * End-to-end coverage for story #174 — "Related screens use a deliberate and
@@ -672,9 +674,11 @@ test.describe('staff POS shell — keyboard and assistive-technology access', ()
 
 // ---- administrator shell ----------------------------------------------------
 
-test.describe('administrator shell — distinct from the staff POS, internally consistent', () => {
+for (const menu of MENU_STATES) test.describe(`administrator shell, menu ${menu} — distinct from the staff POS, internally consistent`, () => {
   test.beforeEach(async ({ page }) => {
+    await rememberMenu(page, menu);
     await signInAsAdmin(page);
+    await expectMenu(page, menu);
   });
 
   test('AC: administrator routes render the sidebar and never the staff menu', async ({
@@ -729,7 +733,8 @@ test.describe('administrator shell — distinct from the staff POS, internally c
         return { boxShadow: style.boxShadow, fontWeight: style.fontWeight };
       });
 
-      expect(currentStyle.boxShadow).not.toBe('none');
+      // The bar at the left edge. With the menu closed, it has to prove this.
+      expect(currentStyle.boxShadow).toMatch(/ 3px 0px 0px 0px inset$/);
       expect(currentStyle.boxShadow).not.toBe(restingStyle.boxShadow);
       expect(Number(currentStyle.fontWeight)).toBeGreaterThan(
         Number(restingStyle.fontWeight),
@@ -742,14 +747,13 @@ test.describe('administrator shell — distinct from the staff POS, internally c
   }) => {
     await gotoAdmin(page, '/dashboard');
 
-    // Journal has the wallet of Compensation on purpose.
     const glyphs = await page
-      .locator('.admin-sidebar nav a:not([href="/journal"]) svg')
+      .locator('.admin-sidebar nav a svg')
       .evaluateAll((elements) =>
         elements.map((element) => element.innerHTML.trim()),
       );
 
-    expect(glyphs.length).toBe(ADMIN_ROUTES.length - 1);
+    expect(glyphs.length).toBe(ADMIN_ROUTES.length);
     expect(new Set(glyphs).size, 'distinct icon shapes').toBe(glyphs.length);
   });
 
@@ -766,6 +770,7 @@ test.describe('administrator shell — distinct from the staff POS, internally c
       const box = await links.nth(index).boundingBox();
       expect(box).not.toBeNull();
       expect(box!.height).toBeGreaterThanOrEqual(44);
+      if (menu === 'closed') expect(box!.width).toBeGreaterThanOrEqual(44);
     }
 
     const outlineStyle = await links.first().evaluate((element) => {
@@ -909,6 +914,25 @@ for (const viewport of VIEWPORTS) {
           page.locator('.admin-sidebar .admin-nav-label', { hasText: group }),
           `${group} label at ${viewport.name}`,
         ).toBeVisible();
+      }
+    });
+
+    // A phone has no closed menu: e2e/owner-menu.spec.ts.
+    if (viewport.width > 760) test('AC: with the menu closed, every administrator route fits the viewport width and keeps its groups', async ({
+      page,
+    }) => {
+      await rememberMenu(page, 'closed');
+      await signInAsAdmin(page);
+
+      for (const route of ADMIN_ROUTES) {
+        await gotoAdmin(page, route);
+        await expectMenu(page, 'closed');
+        expect(await hasPageOverflow(page), `page overflow on ${route}`).toBe(
+          false,
+        );
+        // A line stands in place of the visible name.
+        for (const group of ADMIN_GROUPS)
+          await expect(page.getByRole('group', { name: group })).toBeVisible();
       }
     });
   });
@@ -1091,8 +1115,10 @@ test.describe('reduced motion', () => {
 });
 
 test.describe('Brand tints', () => {
-  test('GreenTint_WhenRendered_IsGreen', async ({ page }) => {
+  for (const theme of THEMES) test(`GreenTint_WhenRendered_IsGreen, ${theme}`, async ({ page }) => {
+    await rememberTheme(page, theme);
     await page.goto('/pos');
+    await expectTheme(page, theme);
     // Every tint the stylesheet mixes from the brand green, as drawn.
     const drawn = await page.evaluate(() => {
       const context = document.createElement('canvas').getContext('2d')!;
