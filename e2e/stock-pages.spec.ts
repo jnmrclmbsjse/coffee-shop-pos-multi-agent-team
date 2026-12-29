@@ -26,7 +26,8 @@ const IPAD = { width: 1180, height: 820 };
 const IPAD_UPRIGHT = { width: 820, height: 1180 };
 const PHONE = { width: 375, height: 812 };
 const CUP = `QA Cup ${TAG}`;
-const PACKED = `QA Oat milk ${TAG}`;
+/** Short, so that it fits in the field on a phone with every tag. */
+const PACKED = `QA Oat ${TAG}`;
 const LONG = `QA Coffee beans espresso blend dark roast one kilogram ${TAG}`;
 
 let items: Record<string, SeededItem>;
