@@ -1453,6 +1453,10 @@ test.describe('a count of 16 items on the shop iPad (#173)', () => {
         where: { id: ${JSON.stringify(sixteen['Fresh milk']!.id)} },
         data: { baseUnit: 'ML', fullSize: 1000, openOneMeasured: true },
       });
+      await prisma.inventoryItem.update({
+        where: { id: ${JSON.stringify(sixteen['Oat milk']!.id)} },
+        data: { baseUnit: 'ML', fullSize: 1000, packName: 'case', packSize: 12000, storageByPack: true },
+      });
     `);
   });
 
@@ -1486,6 +1490,10 @@ test.describe('a count of 16 items on the shop iPad (#173)', () => {
         storageQuarters: 8,
       })),
     });
+    runPrisma(`await prisma.stockCountLine.updateMany({
+      where: { inventoryItemId: ${JSON.stringify(sixteen['Oat milk']!.id)} },
+      data: { baseUnit: 'ML', fullSize: 1000, packName: 'case', packSize: 12000, storageByPack: true, openOneMeasured: false },
+    });`);
     await signInAsStaff(page);
   });
 
@@ -1561,6 +1569,75 @@ test.describe('a count of 16 items on the shop iPad (#173)', () => {
         ).toBeHidden();
         expect(await placeOnPage(list)).toBeCloseTo(before, 0);
       }
+    });
+  }
+
+  for (const width of [360, 390]) {
+    test(`StockCount_OnAPhone_CutsNoWordsInStorage: ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 734 });
+      await gotoScreen(page, '/pos/opening');
+      await settled(page);
+      await page.getByRole('button', { name: '2. Storage', exact: true }).click();
+      const rows = page.locator('.staff-count-row');
+      await expect(
+        page.getByRole('button', { name: /^Use 2 cases, the last count, for QA Oat/ }),
+      ).toBeVisible();
+      /** Two parts of a row on each other, or words outside their row. */
+      const wrong = () =>
+        rows.evaluateAll((elements) =>
+          elements.flatMap((row) => {
+            const name = row.querySelector('.staff-count-item-name')!.textContent;
+            const words = document.createRange();
+            words.selectNodeContents(row.querySelector('.staff-count-words')!);
+            const parts = [
+              ...[...row.querySelectorAll('input, button')].map((part) => ({
+                part: part.textContent || 'field',
+                box: part.getBoundingClientRect(),
+              })),
+              ...[...words.getClientRects()].map((box) => ({ part: 'words', box })),
+            ];
+            const edge = row.getBoundingClientRect();
+            return parts.flatMap(({ part, box }, index) => [
+              ...(box.left < edge.left - 0.5 || box.right > edge.right + 0.5
+                ? [`${name}: ${part} leaves the row`]
+                : []),
+              ...parts
+                .slice(index + 1)
+                .filter(
+                  (other) =>
+                    !(part === 'words' && other.part === 'words') &&
+                    box.left < other.box.right - 0.5 &&
+                    other.box.left < box.right - 0.5 &&
+                    box.top < other.box.bottom - 0.5 &&
+                    other.box.top < box.bottom - 0.5,
+                )
+                .map((other) => `${name}: ${part} on ${other.part}`),
+            ]);
+          }),
+        );
+      expect(await wrong()).toEqual([]);
+      expect(
+        await submitCountButton(page, 'opening').evaluate((button) => {
+          const words = document.createRange();
+          words.selectNodeContents(button);
+          return words.getBoundingClientRect().height;
+        }),
+      ).toBeLessThan(30);
+
+      const last = rows.last();
+      const before = await placeOnPage(last);
+      await page
+        .getByRole('button', { name: 'Fill storage except cups and lids' })
+        .click();
+      await expect(page.locator('.staff-fill-status')).toHaveText(/^Filled/);
+      await expect(
+        page
+          .locator('.staff-fill-source-done')
+          .getByText(/Change one if stock came in or went out since\.$/)
+          .first(),
+      ).toBeVisible();
+      expect(await wrong()).toEqual([]);
+      expect(await placeOnPage(last)).toBeCloseTo(before, 0);
     });
   }
 
