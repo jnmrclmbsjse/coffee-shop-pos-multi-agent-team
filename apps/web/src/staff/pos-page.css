@@ -242,7 +242,60 @@
   white-space: nowrap;
 }
 
+/* On a phone each row is a card, with the heading above each value. The parts
+   have their table roles written out, because `display` takes them away. */
 @media (max-width: 760px) {
+  .pos-table.is-cards,
+  .pos-table.is-cards tbody {
+    display: block;
+  }
+
+  .pos-table.is-cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .pos-table.is-cards tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .pos-table.is-cards tbody tr + tr {
+    border-top: 1px solid var(--border);
+  }
+
+  .pos-table.is-cards tbody :is(th, td) {
+    height: auto;
+    display: block;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .pos-table.is-cards tbody :is(th, .is-whole-row) {
+    grid-column: 1 / -1;
+  }
+
+  .pos-table.is-cards tbody th {
+    font-size: 16px;
+  }
+
+  /* Not a block: the line through an old amount would go through it too. */
+  .pos-table.is-cards tbody [data-label]::before {
+    width: 100%;
+    display: inline-block;
+    color: var(--muted);
+    content: attr(data-label);
+    font-weight: 500;
+  }
+
   .pos-panel {
     padding: var(--space-4);
   }

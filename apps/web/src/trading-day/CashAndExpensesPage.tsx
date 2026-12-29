@@ -354,19 +354,19 @@ function CashMovementLedger({
           aria-label="Current business day cash entries"
           tabIndex={0}
         >
-          <table className="pos-table">
-            <thead>
-              <tr>
-                <th scope="col">Type</th>
-                <th className="num" scope="col">Amount</th>
-                <th scope="col">Detail</th>
-                <th scope="col">By</th>
-                <th scope="col">Time</th>
-                <th scope="col">Record status</th>
-                <th scope="col">Action</th>
+          <table className="pos-table is-cards" role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">Type</th>
+                <th className="num" scope="col" role="columnheader">Amount</th>
+                <th scope="col" role="columnheader">Detail</th>
+                <th scope="col" role="columnheader">By</th>
+                <th scope="col" role="columnheader">Time</th>
+                <th scope="col" role="columnheader">Record status</th>
+                <th scope="col" role="columnheader">Action</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {movements.map((movement) => {
                 const isSuperseded = movement.supersededByCashMovementId !== null;
                 const linkCopy = movementLinkCopy(movement, movementsById);
@@ -380,10 +380,11 @@ function CashMovementLedger({
                 const rowLabel = `${movementName(movement)} ${formatMoney(movement.amountCents)}. ${isSuperseded ? 'Superseded' : 'Effective'}. ${linkCopy}`;
                 return (
                 <tr
+                  role="row"
                   key={movement.id}
                   className={isSuperseded ? 'staff-cash-row-superseded' : movement.amendsCashMovementId ? 'staff-cash-row-correction' : undefined}
                 >
-                  <th scope="row" aria-label={rowLabel}>
+                  <th scope="row" role="rowheader" aria-label={rowLabel}>
                     <span className="staff-cash-kind" data-kind={movement.kind}>
                       <span aria-hidden="true">
                         {movement.kind === CashMovementKind.CASH_IN ? '+' : '−'}
@@ -392,19 +393,19 @@ function CashMovementLedger({
                     </span>
                     {position && <span className="staff-cash-chain-position">{position}</span>}
                   </th>
-                  <td className="num staff-cash-amount">{formatMoney(movement.amountCents)}</td>
-                  <td className="staff-cash-detail">
+                  <td role="cell" data-label="Amount" className="num staff-cash-amount">{formatMoney(movement.amountCents)}</td>
+                  <td role="cell" data-label="Detail" className="staff-cash-detail">
                     <CashMovementDetail movement={movement} />
                   </td>
-                  <td>{movement.recordedByNameSnapshot ?? 'Unattributed'}</td>
-                  <td className="staff-cash-time">{formatTime(movement.recordedAt)}</td>
-                  <td>
+                  <td role="cell" data-label="By">{movement.recordedByNameSnapshot ?? 'Unattributed'}</td>
+                  <td role="cell" data-label="Time" className="staff-cash-time">{formatTime(movement.recordedAt)}</td>
+                  <td role="cell" data-label="Record status" className="is-whole-row">
                     <Badge tone={isSuperseded ? 'neutral' : 'success'}>
                       {isSuperseded ? 'Superseded' : 'Effective'}
                     </Badge>
                     {linkCopy && <span className="staff-cash-link-copy">{linkCopy}</span>}
                   </td>
-                  <td>
+                  <td role="cell" className="is-whole-row">
                     <Button
                       className="staff-cash-row-action"
                       disabled={Boolean(actionNote) || amendDisabled}
