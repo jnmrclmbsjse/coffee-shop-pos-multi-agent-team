@@ -170,6 +170,11 @@ Added 2026-12-29.
   A delivery or wastage after it, or a sale after 04:00, counts as before the new
   count. Count last, then close: the closing count page and the Close Day page say so.
   To count once more, the day is closed and opened again.
+  - "Count again" is not offered a second time after the same reopening. The first
+    answers are kept once for each reopening (`shown_count_again_amounts`), and a
+    reopening between two counts is what makes the second one a new count. One more
+    without a reopening needs a new place for its first answers and a new rule to
+    tell it from a correction.
 
 ## Consequences
 
