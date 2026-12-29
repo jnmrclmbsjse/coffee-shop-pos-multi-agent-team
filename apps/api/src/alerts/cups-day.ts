@@ -88,13 +88,16 @@ export function cupsDay(
             (comparesNow || isCounted(row))),
       )
       .map((row) => ({ ...row, phase: 'close' as const })),
-  ].map(({ itemName, size, phase, state, gapQty, atCount }) => ({
+  ].map(({ itemName, size, phase, state, gapQty, savedGapQty, atCount }) => ({
     itemName,
     size,
     phase,
     state,
     gapQty,
     ...(atCount && { atCount }),
+    ...(atCount?.isEarlierCount &&
+      savedGapQty &&
+      savedGapQty !== gapQty && { newCountGapQty: savedGapQty }),
   }));
   const explained = [
     ...opening.map((row) => ({ ...row, phase: 'open' as const })),

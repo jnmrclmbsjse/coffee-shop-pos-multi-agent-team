@@ -165,7 +165,8 @@ count says nothing. So the number has to come after the count.
   - The gap is the same or larger with the new number: the alert is as strong as
     before.
   - The gap is smaller, or the other way round: the alert is as strong, with the gap
-    at the count beside it.
+    at the count beside it. After a new count of the same day, that can be the gap of
+    an earlier count. Then the alert also gives the gap at the new count.
   - The gap is gone: a quiet line says what the gap was and what was changed later,
     and asks the owner to check that change. It does not say that the change is
     right. A quiet line alone puts no warning mark on the panel.

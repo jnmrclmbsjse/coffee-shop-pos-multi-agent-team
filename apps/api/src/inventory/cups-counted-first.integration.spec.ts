@@ -2135,6 +2135,19 @@ describeWithDatabase('Cups are counted first, against Postgres', () => {
         ]);
       });
 
+      it('gives the gap of the new count too when a part of it is left', async () => {
+        // 3 short, then 2 short at the new count, then a sale explains 1.
+        const { day } = await reopenedDay(at(0, '23:00'), cups(35, 60));
+        await countAgainAt(at(0, '23:02'), cups(36, 60));
+        const atCount = { gapQty: -3, isEarlierCount: true };
+        await expect(alertOf(day)).resolves.toEqual(open(-2, atCount));
+        await saleAt(at(0, '23:05'), 1);
+        const { open: left } = await alertOf(day);
+        expect(left).toEqual([
+          { ...open(-1, atCount).open[0], newCountGapQty: -2 },
+        ]);
+      });
+
       it('names no change when the opening count was corrected too', async () => {
         // 98 were expected. Now 101 - 2 = 99 before the new sale, and 97 with it.
         const { day } = await reopenedDay(at(0, '23:00'), cups(37, 60));

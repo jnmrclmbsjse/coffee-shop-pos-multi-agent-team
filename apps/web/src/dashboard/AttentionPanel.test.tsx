@@ -1143,12 +1143,17 @@ describe('the words of each alert', () => {
                 state: 'NOT_COUNTED',
                 atCount: { ...atCount, isEarlierCount: true },
               }),
+              gap('Hot cup', -1, {
+                atCount: { ...atCount, isEarlierCount: true },
+                newCountGapQty: -2,
+              }),
             ],
           }),
         ],
       })?.lines,
     ).toEqual([
       'Cup: 1 short on 26\u00a0Dec, 3 short at the count',
+      'Hot cup: 1 short on 26\u00a0Dec, 3 short at an earlier count, 2 short at the new count',
       'Lid: not counted on 26\u00a0Dec, 3 short at an earlier count',
     ]);
   });

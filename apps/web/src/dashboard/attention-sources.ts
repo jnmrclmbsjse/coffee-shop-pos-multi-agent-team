@@ -140,11 +140,15 @@ function cupLines(day: CupsAlertDay) {
     words,
   });
   const lines = day.items.map((item) => {
-    const { phase, state, gapQty, atCount } = item;
+    const { phase, state, gapQty, atCount, newCountGapQty } = item;
     const when = phase === 'open' ? `at opening on ${date}` : `on ${date}`;
-    const before = atCount
-      ? `, ${direction(atCount.gapQty)} at ${atCount.isEarlierCount ? 'an earlier' : 'the'} count`
-      : '';
+    const before = [
+      atCount &&
+        `, ${direction(atCount.gapQty)} at ${atCount.isEarlierCount ? 'an earlier' : 'the'} count`,
+      newCountGapQty && `, ${direction(newCountGapQty)} at the new count`,
+    ]
+      .filter(Boolean)
+      .join('');
     if (gapQty === null) {
       const counted =
         state === 'HALF_COUNTED'

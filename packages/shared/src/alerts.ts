@@ -75,6 +75,8 @@ export interface CupsAlertDay {
     phase: StockCountPhase;
     /** Set when the gap was larger at the count, or the other way round. */
     atCount?: GapAtCount;
+    /** Set when `atCount` is of an earlier count, and this one is not `gapQty`. */
+    newCountGapQty?: number;
   })[];
   /**
    * Gaps at a count that are gone now. The owner still hears of them: a later
