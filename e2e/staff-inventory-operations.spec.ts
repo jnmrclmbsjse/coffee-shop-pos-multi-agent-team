@@ -1506,6 +1506,27 @@ test.describe('a count of 16 items on the shop iPad (#173)', () => {
     ).toBe(true);
   }
 
+  for (const width of [1180, 820, 390]) {
+    test(`StockCount_WhenTheFirstItemIsCounted_KeepsTheListStill: ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 734 });
+      await gotoScreen(page, '/pos/closing');
+      // Safari on the iPad does not hold the page still by itself.
+      await page.addStyleTag({
+        content: '* { overflow-anchor: none !important; }',
+      });
+      const hint = page.getByText('Count at least one item to enable submission.');
+      await expect(hint).toBeVisible();
+      const field = quantityInput(page, 'QA Cold cup large');
+      await field.focus();
+      const before = await field.boundingBox();
+      await field.fill('4');
+      await expect(hint).toHaveCount(0);
+      expect(await field.boundingBox()).toEqual(before);
+    });
+  }
+
   for (const phase of ['opening', 'closing'] as const) {
     test(`StockCount_WithSixteenItems_ShowsRemaining: ${phase}`, async ({
       page,
