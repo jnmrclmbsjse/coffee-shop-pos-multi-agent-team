@@ -44,7 +44,7 @@ for engine in chromium webkit; do
   done <<'SPECS'
 17 order-settlement.spec.ts
 4 take-order.spec.ts
-2 ui-consistency.spec.ts
+4 ui-consistency.spec.ts
 SPECS
 done
 

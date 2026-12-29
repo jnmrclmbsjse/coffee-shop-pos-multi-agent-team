@@ -46,7 +46,11 @@ import { THEMES, expectTheme, rememberTheme } from './fixtures/theme';
 const STAFF_USERNAME = process.env.E2E_STAFF_USERNAME ?? 'staff';
 const STAFF_PASSWORD = process.env.E2E_STAFF_PASSWORD ?? 'replace-before-seeding';
 const ADMIN_USERNAME = process.env.E2E_ADMIN_USERNAME ?? 'admin';
-const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'replace-before-seeding';
+// The browser checks in ci.yml name only the seed's password for the owner.
+const ADMIN_PASSWORD =
+  process.env.E2E_ADMIN_PASSWORD ??
+  process.env.SEED_ADMIN_PASSWORD ??
+  'replace-before-seeding';
 
 const TAG = `qa174-${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
 
@@ -1034,7 +1038,7 @@ async function fieldRing(field: Locator) {
 }
 
 // Safari draws `:focus-visible` on most fields, but not on a date or a time.
-test.describe('the focus ring of a date or time field', () => {
+test.describe('the focus ring of a date or time field', { tag: '@browsers' }, () => {
   for (const theme of THEMES) {
     test(`DateAndTimeFields_WithTheKeyboard_HaveTheRingOfOtherFields, ${theme}`, async ({
       page,
