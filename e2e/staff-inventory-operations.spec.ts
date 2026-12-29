@@ -1521,6 +1521,10 @@ test.describe('a count of 16 items on the shop iPad (#173)', () => {
         field.evaluate(
           (element) => element.getBoundingClientRect().top + window.scrollY,
         );
+      // The page slides in.
+      await page.evaluate(() =>
+        Promise.all(document.getAnimations().map(({ finished }) => finished)),
+      );
       const before = await placeOnPage();
       await field.fill('4');
       await expect(hint).toHaveCount(0);
