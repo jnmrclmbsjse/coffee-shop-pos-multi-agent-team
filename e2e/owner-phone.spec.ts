@@ -62,6 +62,54 @@ async function answer(page: Page, url: RegExp, json: unknown): Promise<void> {
   );
 }
 
+type PageTest = (args: { page: Page }) => Promise<void>;
+
+/**
+ * Arial made larger is about as wide as Verdana and DejaVu Sans, as on GitHub's
+ * computers and some Android phones. Liberation Sans is as wide as Arial.
+ */
+const WIDE_LETTERS = `
+  @font-face {
+    font-family: 'Wide letters';
+    font-weight: 400;
+    src: local('Arial'), local('Liberation Sans');
+    size-adjust: 115%;
+  }
+  @font-face {
+    font-family: 'Wide letters';
+    font-weight: 700;
+    src: local('Arial Bold'), local('Liberation Sans Bold'), local('Liberation Sans');
+    size-adjust: 118%;
+  }
+  * { font-family: 'Wide letters' !important; }
+`;
+
+/** Two tests: in the font of this computer, and in wide letters. */
+function testWithWideLetters(
+  name: string,
+  details: { tag?: string },
+  body: PageTest,
+): void {
+  test(name, details, ({ page }) => body({ page }));
+  test(`${name}, wide letters`, details, async ({ page }) => {
+    // For each page that the test opens from here on.
+    await page.addInitScript((css) => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(css);
+      document.adoptedStyleSheets = [sheet];
+    }, WIDE_LETTERS);
+    await body({ page });
+    // Without either font the test would pass in normal letters.
+    for (const weight of [400, 700])
+      expect(
+        await page.evaluate(
+          (font) => document.fonts.load(font).then((faces) => faces.length),
+          `${weight} 14px 'Wide letters'`,
+        ),
+      ).toBe(1);
+  });
+}
+
 /** Words that are cut, or that leave the screen or their own control. */
 async function cutWords(area: Locator): Promise<string[]> {
   return area.evaluate((root) => {
@@ -82,6 +130,10 @@ async function cutWords(area: Locator): Promise<string[]> {
       )
         cut.push(text.textContent!);
     }
+    // The heading of a card is not a text node, so look at the whole cell.
+    for (const cell of root.querySelectorAll<HTMLElement>('.is-stacked [data-label]'))
+      if (cell.scrollWidth > cell.clientWidth)
+        cut.push(`${cell.dataset.label}: wider than its cell`);
     return cut;
   });
 }
@@ -156,6 +208,60 @@ function orders() {
     changeOwedCents: 0,
     changeSettled: null,
     completedAt: '2026-12-27T11:10:00.000Z',
+  }));
+}
+
+function scheduleWeek(weekStartDate: string) {
+  const ana = { staffMemberId: 'person-0', displayName: 'Ana' };
+  return {
+    weekStartDate,
+    source: 'SAVED',
+    copiedFromWeekStartDate: null,
+    editable: true,
+    days: [0, 1, 2, 3, 4, 5, 6].map((index) => {
+      const date = new Date(`${weekStartDate}T00:00:00Z`);
+      date.setUTCDate(date.getUTCDate() + index);
+      return {
+        date: date.toISOString().slice(0, 10),
+        eventNote: null,
+        shifts: [{ ...ana, startMinute: 480, endMinute: 960 }],
+        dayOff: [],
+      };
+    }),
+  };
+}
+
+function products() {
+  return ['Americano', 'Mocha'].map((name, index) => ({
+    id: `made-up-${index}`,
+    sku: `made-up-${index}`,
+    name,
+    categoryId: 'coffee',
+    category: {
+      id: 'coffee',
+      name: 'Coffee',
+      sortWeight: 1,
+      active: true,
+      freeUpsizeEligible: false,
+    },
+    packagingServings: 1,
+    active: true,
+    available: true,
+    variants: [],
+  }));
+}
+
+function staffMembers() {
+  return ['Ana', LONG_NAME].map((displayName, index) => ({
+    ...stamp,
+    id: `person-${index}`,
+    displayName,
+    isActive: true,
+    baseSalaryCents: null,
+    hasAccount: false,
+    accountUsername: null,
+    employmentType: null,
+    nextMilestone: null,
   }));
 }
 
@@ -261,7 +367,7 @@ for (const phone of PHONES) {
     },
   );
 
-  test(
+  testWithWideLetters(
     `PhoneMenu_WhenOpened_ShowsEveryPageAtOnce, ${phone.width}`,
     { tag: '@browsers' },
     async ({ page }) => {
@@ -349,7 +455,7 @@ test('PhoneMenu_WhenSignOutFails_SaysSoAndTriesAgain', async ({ page }) => {
   await expect(page).toHaveURL(/\/sign-in$/);
 });
 
-test(
+testWithWideLetters(
   'PayRecords_OnAPhone_ShowEveryAmountWithItsButtons',
   { tag: '@browsers' },
   async ({ page }) => {
@@ -375,7 +481,7 @@ test(
   },
 );
 
-test('Adjustments_OnAPhone_ShowTheAmountWithItsButtons', async ({ page }) => {
+testWithWideLetters('Adjustments_OnAPhone_ShowTheAmountWithItsButtons', {}, async ({ page }) => {
   await answer(page, /\/compensation\/adjustments/, adjustments());
   await page.goto('/compensation?tab=adjustments');
   const table = page.getByRole('table', { name: 'Compensation adjustments table' });
@@ -388,7 +494,7 @@ test('Adjustments_OnAPhone_ShowTheAmountWithItsButtons', async ({ page }) => {
   expect(await rightEdges(table.locator('td[data-label="Amount"]'))).toHaveLength(1);
 });
 
-test(
+testWithWideLetters(
   'OrderHistory_OnAPhone_ShowsWhoPaidWhatAndSorts',
   { tag: '@browsers' },
   async ({ page }) => {
@@ -417,6 +523,9 @@ test(
     await sortBy.selectOption({ label: 'Order total' });
     await asked;
     await expect(page).toHaveURL(/sort=total/);
+    await expect(direction).toHaveValue('desc');
+    await direction.selectOption({ label: 'Smallest first' });
+    await expect(page).toHaveURL(/direction=asc/);
     await direction.selectOption({ label: 'Largest first' });
     await expect(page).toHaveURL(/sort=total&direction=desc|direction=desc&sort=total/);
     await expect(
@@ -436,7 +545,7 @@ test('OrderItems_OnAPhone_ShowThePrice', async ({ page }) => {
   expect(await swipes(page)).toEqual([]);
 });
 
-test(
+testWithWideLetters(
   'CompensationTabs_At360_NeedNoSwipe',
   { tag: '@browsers' },
   async ({ page }) => {
@@ -449,7 +558,7 @@ test(
   },
 );
 
-test(
+testWithWideLetters(
   'ProductSales_At360_NeedNoSwipe',
   { tag: '@browsers' },
   async ({ page }) => {
@@ -568,6 +677,10 @@ for (const [from, to] of [
       await expectInSight(message, 'the message');
       await expect(page.getByRole('button', { name: 'Sign out' })).toBeEnabled();
       expect(sent).toBe(1);
+      if (to === 'wide') return;
+      await page.keyboard.press('Escape');
+      await expect(menu(page)).toHaveCount(0);
+      await expect(menuButton(page)).toBeFocused();
     },
   );
 }
@@ -640,8 +753,41 @@ for (const [name, url, tab, body] of [
   });
 }
 
-test('SortWords_OnAPhone_ShowWhole', async ({ page }) => {
+testWithWideLetters(
+  'EditShift_OnAPhone_KeepsCancelBesideUpdate',
+  { tag: '@browsers' },
+  async ({ page }) => {
+    await page.route(/\/scheduling\/weeks\/[\d-]+$/, (route) =>
+      route.fulfill({
+        json: scheduleWeek(route.request().url().slice(-10)),
+        headers: {
+          'access-control-allow-origin': new URL(page.url()).origin,
+          'access-control-allow-credentials': 'true',
+        },
+      }),
+    );
+    for (const width of [360, 390]) {
+      await page.setViewportSize({ width, height: 780 });
+      await page.goto('/schedule');
+      await page.getByRole('button', { name: /^Ana, / }).click();
+      const shift = page.getByRole('dialog');
+      const box = async (name: string) =>
+        (await shift.getByRole('button', { name, exact: true }).boundingBox())!;
+      const dayOff = await box('Set day off');
+      const cancel = await box('Cancel');
+      const update = await box('Update shift');
+      expect(cancel.y).toBeGreaterThanOrEqual(dayOff.y + dayOff.height);
+      expect(Math.abs(cancel.y - update.y)).toBeLessThan(1);
+      expect(update.x).toBeGreaterThanOrEqual(cancel.x + cancel.width);
+      expect(update.x + update.width).toBeLessThanOrEqual(width);
+    }
+  },
+);
+
+testWithWideLetters('SortWords_OnAPhone_ShowWhole', {}, async ({ page }) => {
   await answer(page, /\/reporting\/order-history/, orderList());
+  await answer(page, /\/catalog\/products\?/, products());
+  await answer(page, /\/staff\?/, staffMembers());
   for (const [route, column, words] of [
     ['/order-history', 'Business day', ['Oldest first', 'Newest first']],
     ['/order-history', 'Order no.', ['Oldest first', 'Newest first']],
@@ -664,13 +810,17 @@ test('SortWords_OnAPhone_ShowWhole', async ({ page }) => {
         expect(
           await list.evaluate((part: HTMLSelectElement) => {
             const style = getComputedStyle(part);
-            const pen = document.createElement('canvas').getContext('2d')!;
-            pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            const text = document.createElement('span');
+            text.textContent = part.selectedOptions[0]!.text;
+            text.style.cssText = `position: fixed; white-space: pre; font: ${style.font}`;
+            document.body.append(text);
+            const { width } = text.getBoundingClientRect();
+            text.remove();
             return (
               part.clientWidth -
               Number.parseFloat(style.paddingLeft) -
               Number.parseFloat(style.paddingRight) -
-              pen.measureText(part.selectedOptions[0]!.text).width
+              width
             );
           }),
           `${column}, ${label}`,
