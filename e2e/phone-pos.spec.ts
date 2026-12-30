@@ -103,7 +103,8 @@ for (const phone of PHONES) {
       // In the middle, so it is clear of the bar with any font and any products above it.
       await size(page, 3).evaluate((button) => button.scrollIntoView({ block: 'center' }));
       const place = await scrollTop(page);
-      await expect(bar(page)).toHaveCount(0);
+      await expect(bar(page)).toHaveText('No items yet');
+      const empty = await bar(page).boundingBox();
 
       await tapInPlace(page, size(page, 3));
       await expect(bar(page)).toContainText('1 item');
@@ -119,6 +120,7 @@ for (const phone of PHONES) {
       expect((await viewOrder(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
       const box = (await bar(page).boundingBox())!;
       expect(Math.round(box.y + box.height)).toBe(phone.height);
+      expect(box).toEqual(empty);
       await expectNoSidewaysScroll(page);
     });
 
@@ -308,6 +310,62 @@ for (const phone of PHONES) {
   });
 }
 
+/** Scrolls until this size is the lowest one that a finger can reach, and gives its middle. */
+async function putLowest(target: Locator): Promise<{ x: number; y: number }> {
+  return target.evaluate(async (button) => {
+    // The bar comes one frame after the page.
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const end = document.querySelector('.order-bar')?.getBoundingClientRect().top ?? innerHeight;
+    window.scrollBy(0, button.getBoundingClientRect().bottom - end + 4);
+    const box = button.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  });
+}
+
+for (const width of TEXT_WIDTHS) {
+  for (const [side, name, total] of [['left', '12oz', '₱198.00'], ['right', '22oz', '₱298.00']] as const) {
+    for (const gap of [300, 1_000]) {
+      test(`SecondTap_AtTheBottomOnThe${side === 'left' ? 'Left' : 'Right'}After${gap}Ms_AddsASecondItem, ${width} @browsers`, async ({ page }) => {
+        await setTextWidth(page, width);
+        const target = size(page, 8, name);
+        const { x, y } = await putLowest(target);
+        const [place, before] = [await scrollTop(page), await target.boundingBox()];
+
+        await page.touchscreen.tap(x, y);
+        await page.waitForTimeout(gap);
+        await page.touchscreen.tap(x, y);
+
+        await expect(order(page).locator('.current-order-totals .is-due')).toContainText(total);
+        await expect(bar(page)).toContainText('2 items');
+        expect(await scrollTop(page)).toBe(place);
+        expect(await target.boundingBox()).toEqual(before);
+      });
+    }
+  }
+}
+
+test('SecondTap_WithOrdersParked_AddsASecondItem @browsers', async ({ page }) => {
+  await parkOne(page);
+  await expect(page.getByRole('region', { name: 'Take order' })).toBeFocused();
+  await expect(bar(page)).toHaveText('Parked (1)');
+  const { x, y } = await putLowest(size(page, 8, '22oz'));
+  await page.touchscreen.tap(x, y);
+  await page.waitForTimeout(1_000);
+  await page.touchscreen.tap(x, y);
+  await expect(bar(page)).toContainText('2 items');
+});
+
+test('SoldOutBar_BeforeTheFirstItem_StandsAboveTheOrderBar @browsers', async ({ page }) => {
+  const empty = await bar(page).boundingBox();
+  await page.getByRole('button', { name: 'Edit sold out' }).tap();
+  const editing = page.locator('.take-order-edit-bar');
+  await expect(editing).toBeInViewport({ ratio: 1 });
+  await expectApart(editing, bar(page));
+  await page.getByRole('button', { name: 'Done' }).tap();
+  await expect(bar(page)).toHaveText('No items yet');
+  expect(await bar(page).boundingBox()).toEqual(empty);
+});
+
 test('OrderBar_OnATap_IsReadOutOnce', async ({ page }) => {
   await size(page, 0).tap();
   await expect(bar(page)).toContainText('₱99.00');
@@ -390,7 +448,7 @@ test('Park_OnAPhone_GoesToTheStartOfTheProducts @browsers', async ({ page }) => 
 });
 
 test('ParkedBar_WithNoOrderOpen_OpensTheParkedOrders @browsers', async ({ page }) => {
-  await expect(bar(page)).toHaveCount(0);
+  await expect(bar(page)).toHaveText('No items yet');
   await parkOne(page);
   await page.evaluate(() => window.scrollTo(0, 300));
   const parked = bar(page).getByRole('button', { name: 'Parked (1)' });
@@ -411,7 +469,7 @@ test('ParkedBar_WithNoOrderOpen_OpensTheParkedOrders @browsers', async ({ page }
   await removing.getByRole('button', { name: /^Remove/ }).tap();
   await expect(windowOfParked).toContainText('No parked orders.');
   await windowOfParked.getByRole('button', { name: 'Close' }).tap();
-  await expect(bar(page)).toHaveCount(0);
+  await expect(bar(page)).toHaveText('No items yet');
   await expect(page.getByRole('region', { name: 'Take order' })).toBeFocused();
   expect(await scrollTop(page)).toBe(300);
 });

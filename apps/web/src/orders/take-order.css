@@ -865,6 +865,10 @@
     font-size: 14px;
   }
 
+  .order-bar p > :only-child {
+    line-height: 44px;
+  }
+
   .order-bar strong {
     font-size: 20px;
     font-variant-numeric: tabular-nums;

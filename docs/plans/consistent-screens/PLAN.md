@@ -435,6 +435,7 @@ Added on 29 Dec 2026. 5 points. The owner said: "Some mobile screens are still b
 - [x] PH5: the cup and lid table of Close Day and the entries of Cash & Expenses need no sideways swipe.
 - [x] PH6: the first line of Restock starts where the rest starts.
 - [x] PH7: above 760px nothing changes.
+- [x] PH8: the order bar is there before the first item, so a second tap on a size at the bottom of the screen adds a second item.
 
 **Not in scope:** the Opening and Closing counts, and the owner pages. **Tests:** `e2e/phone-pos.spec.ts`, in Chrome and in WebKit, the engine of Safari. Not yet checked on a real phone.
 
