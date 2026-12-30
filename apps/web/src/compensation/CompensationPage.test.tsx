@@ -2168,8 +2168,8 @@ describe('CompensationPage', () => {
 
   it.each([
     ['Add daily record', ADJUSTMENTS, RECORDS],
-    ["Edit Mara Santos's 2026-08-14 record", ADJUSTMENTS, RECORDS],
-    ["Delete Mara Santos's 2026-08-14 record", ADJUSTMENTS, RECORDS],
+    ["Edit Mara Santos's 14 Aug 2026 record", ADJUSTMENTS, RECORDS],
+    ["Delete Mara Santos's 14 Aug 2026 record", ADJUSTMENTS, RECORDS],
     ['Add adjustment', RECORDS, ADJUSTMENTS],
   ])(
     'CompensationWindow_WhenBackChangesTheTab_ClosesForGood (%s)',
@@ -2182,6 +2182,31 @@ describe('CompensationPage', () => {
       go(1);
       await screen.findByRole('button', { name });
       expect(document.querySelector('.ui-dialog')).toBeNull();
+    },
+  );
+
+  it.each([
+    ['Daily records', RECORDS, ADJUSTMENTS, /^Delete Mara/, 'Delete record', api.remove],
+    ['Adjustments', ADJUSTMENTS, RECORDS, /^Delete Transport/, 'Delete permanently', api.adjustRemove],
+  ])(
+    'DeletedMessage_AfterAnotherTab_DoesNotTakeTheFocusAgain (%s)',
+    async (tab, own, other, start, send, call) => {
+      call.mockResolvedValue(undefined);
+      const go = renderHistory(own, other, own);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: start }));
+      await user.click(screen.getByRole('button', { name: send }));
+      const message = () => screen.queryByText(/deleted\.$/)?.closest('.ui-notice');
+      await waitFor(() => expect(message()).toHaveFocus());
+
+      go(-1);
+      await screen.findByRole('button', { name: /^Delete/ });
+      go(-1);
+      expect(screen.getByRole('button', { name: tab })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      expect(document.body).toHaveFocus();
     },
   );
 
@@ -2212,7 +2237,7 @@ describe('CompensationPage', () => {
         api.update,
         RECORDS,
         ADJUSTMENTS,
-        "Edit Mara Santos's 2026-08-14 record",
+        "Edit Mara Santos's 14 Aug 2026 record",
         'Save changes',
       );
     const editAdjustment = () =>
@@ -2323,7 +2348,7 @@ describe('CompensationPage', () => {
               api.remove,
               RECORDS,
               ADJUSTMENTS,
-              "Delete Mara Santos's 2026-08-14 record",
+              "Delete Mara Santos's 14 Aug 2026 record",
               'Delete record',
             )
           : await leaveDuring(
@@ -2355,9 +2380,9 @@ describe('CompensationPage', () => {
     });
 
     it.each([
-      ['a daily record', '', "Edit Mara Santos's 2026-08-14 record", 'Save changes', () => api.update, 'saved'],
+      ['a daily record', '', "Edit Mara Santos's 14 Aug 2026 record", 'Save changes', () => api.update, 'saved'],
       ['an adjustment', '?tab=adjustments', 'Edit Transportation allowance for Mara Santos', 'Save changes', () => api.adjustUpdate, 'saved'],
-      ['a deleted record', '', "Delete Mara Santos's 2026-08-14 record", 'Delete record', () => api.remove, 'deleted'],
+      ['a deleted record', '', "Delete Mara Santos's 14 Aug 2026 record", 'Delete record', () => api.remove, 'deleted'],
       ['a deleted adjustment', '?tab=adjustments', 'Delete Transportation allowance for Mara Santos', 'Delete permanently', () => api.adjustRemove, 'deleted'],
     ])('Leaving_During_%s_AsksAndStays', async (_what, tab, start, send, call, done) => {
       const confirm = vi.fn().mockReturnValue(false);

@@ -194,6 +194,7 @@ export function OrderHistoryDetailPage() {
               <DataTable
                 label="Order items"
                 className="order-items-table"
+                stacked
                 minWidth="520px"
                 rows={order.lines}
                 rowKey={(line) => line.id}

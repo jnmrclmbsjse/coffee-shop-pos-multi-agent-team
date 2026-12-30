@@ -102,7 +102,7 @@ form + .employment-section,
 .staff-field-list small {
   display: block;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 /* The button lines up with the controls, which sit under a label. */

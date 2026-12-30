@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { shopDate } from '../reporting/format';
-import { AdminLogoutControl } from '../auth/LogoutControls';
+import { AdminLogoutControl, useAdminSignOut } from '../auth/LogoutControls';
 import { ScheduleApiError } from './api';
 import { SAVING_WARNING } from '../ui/use-leave-warning';
 import { SchedulePage } from './SchedulePage';
@@ -1388,10 +1388,14 @@ describe('SchedulePage', () => {
       window.history.replaceState(null, '', '/');
     });
 
+    function SignOut() {
+      return <AdminLogoutControl state={useAdminSignOut()} />;
+    }
+
     async function openSchedule() {
       render(
         <BrowserRouter>
-          <AdminLogoutControl />
+          <SignOut />
           <Link to="/schedule">Schedule</Link>
           <Link to="/staff">Staff</Link>
           <Routes>

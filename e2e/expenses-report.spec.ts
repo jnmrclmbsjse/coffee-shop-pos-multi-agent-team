@@ -62,6 +62,7 @@ test.describe('admin expenses report', () => {
     await expensesTab.click();
     await expect(page).toHaveURL(/\/reports\/expenses$/);
 
+    await expect(page.getByRole('button', { name: 'Expense buttons' })).toBeVisible();
     await page.getByRole('textbox', { name: 'From' }).fill(fixture.from);
     await page.getByRole('textbox', { name: 'To' }).fill(fixture.to);
     await expect(page.getByRole('heading', { name: 'Expense entries' })).toBeVisible();

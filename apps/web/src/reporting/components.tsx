@@ -338,6 +338,7 @@ export function ProductSalesTable({
       ) : (
         <DataTable<ProductSales, ProductSalesSort>
           label="Product sales"
+          className="product-sales-table"
           rows={sortedProducts}
           rowKey={(product) => product.productId}
           sort={sort}

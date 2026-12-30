@@ -49,7 +49,7 @@
   margin-bottom: var(--space-1);
   padding: 0;
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
 }
 
@@ -94,14 +94,14 @@
 
 .inventory-count-method small {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .inventory-count-method > p {
   grid-column: 1 / -1;
   margin: 0;
   color: var(--focus);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
 }
 
@@ -147,5 +147,5 @@
 .level-scale-hint {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }

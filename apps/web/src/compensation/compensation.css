@@ -70,7 +70,7 @@
   display: grid;
   place-items: center;
   padding: var(--space-1) var(--space-2);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
   line-height: 1.2;
   text-align: center;
@@ -114,7 +114,7 @@
 .compensation-fixed-context dt,
 .adjustment-delete-details dt {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
 }
 
@@ -137,7 +137,7 @@
 .compensation-gross p {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .compensation-total > strong,
@@ -202,7 +202,7 @@
 .compensation-load-allowance small {
   display: block;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .compensation-duplicate-warning {
@@ -318,7 +318,42 @@
   margin-top: calc(var(--ui-label-text) * 1.5 + var(--space-1));
 }
 
+/* On a phone each row is a card, and the amounts end at the same place in
+   every card, so they can be compared down the page. */
+
 @media (max-width: 760px) {
+  /* The arrows, the dates and Clear filters share a row at 360. */
+  .ui-filters > .cutoff-field {
+    flex-basis: 190px;
+  }
+
+  .compensation-table.is-stacked tbody tr {
+    /* Salary, Commission, Daily total: a total of ₱100,000.00 is the widest. */
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) minmax(0, 6.3fr);
+    column-gap: var(--space-1);
+  }
+
+  .compensation-table.is-stacked td[data-label='Staff member'] {
+    grid-column: span 2;
+  }
+
+  .compensation-table.is-stacked td:is([data-label='Work date'], .num),
+  .adjustment-table.is-stacked td:is([data-label='Kind'], .num) {
+    text-align: right;
+  }
+
+  .adjustment-table.is-stacked td[data-label='Staff member'] {
+    order: -2;
+  }
+
+  .adjustment-table.is-stacked td[data-label='Amount'] {
+    order: -1;
+  }
+
+  .adjustment-table.is-stacked td[data-label='Description'] {
+    grid-column: 1 / -1;
+  }
+
   .compensation-fixed-context {
     grid-template-columns: 1fr;
   }

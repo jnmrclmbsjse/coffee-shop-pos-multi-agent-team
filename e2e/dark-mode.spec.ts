@@ -718,19 +718,16 @@ test('AppearanceButton_BesideSignOut_LeavesRoomForBoth', async ({ page }) => {
   for (const [width, height, hasWord] of [
     [1180, 820, false],
     [820, 1180, true],
-    [375, 812, false],
-    [430, 1010, false],
   ] as const) {
     await page.setViewportSize({ width, height });
     const size = `${width}x${height}`;
     await expect(button.getByText('Appearance'), size).toBeVisible({
       visible: hasWord,
     });
-    if (width > 760)
-      expect(
-        await words.evaluate((part) => part.scrollWidth - part.clientWidth),
-        size,
-      ).toBeLessThanOrEqual(0);
+    expect(
+      await words.evaluate((part) => part.scrollWidth - part.clientWidth),
+      size,
+    ).toBeLessThanOrEqual(0);
     const [one, two] = [
       await button.boundingBox(),
       await signOut.boundingBox(),

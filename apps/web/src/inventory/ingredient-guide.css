@@ -35,7 +35,7 @@
 
 .ingredient-guide thead th {
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .ingredient-guide a {
@@ -51,7 +51,7 @@
 .ingredient-guide-answer small,
 .ingredient-guide-notes {
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .ingredient-guide-gap {
@@ -96,7 +96,7 @@
   gap: var(--space-1);
   margin: 0 0 var(--space-2);
   padding: 0;
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   list-style: none;
 }
 
@@ -152,7 +152,7 @@
     content: attr(data-label);
     display: block;
     color: var(--ink-soft);
-    font-size: 13px;
+    font-size: var(--ui-small-text);
   }
 
   .ingredient-guide tbody .ingredient-guide-notes:has(> div:empty) {

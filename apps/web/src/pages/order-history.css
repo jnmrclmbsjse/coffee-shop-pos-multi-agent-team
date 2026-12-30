@@ -78,7 +78,7 @@
 
 .order-detail-meta dt {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .order-detail-meta dd {
@@ -141,7 +141,7 @@
   border-radius: var(--radius-sm);
   color: var(--ink-soft);
   background: var(--surface-subtle);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .order-void-reason p {
@@ -162,5 +162,33 @@
   .order-detail-meta > div + div {
     border-top: 1px solid var(--border);
     border-left: 0;
+  }
+
+  /* A card starts with what names the order and what it came to. The amounts
+     end at the same place in every card, so they can be compared. */
+  .order-history-table.is-stacked td[data-label='Order no.'],
+  .order-items-table.is-stacked td[data-label='Product'] {
+    order: -2;
+  }
+
+  .order-history-table.is-stacked td[data-label='Order total'],
+  .order-items-table.is-stacked td[data-label='Line total'] {
+    order: -1;
+    font-weight: 650;
+    text-align: right;
+  }
+
+  /* The table has a least width of its own in styles.css. */
+  .order-items-table.is-stacked {
+    min-width: 0;
+  }
+
+  .order-history-table.is-stacked .ui-table-actions {
+    text-align: left;
+  }
+
+  /* The link keeps its 44px, and the row its height. */
+  .order-history-table.is-stacked .order-number-link {
+    margin-block: calc(var(--space-3) * -1);
   }
 }

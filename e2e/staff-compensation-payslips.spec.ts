@@ -183,7 +183,7 @@ async function applyFilters(
 function recordRow(page: Page, staffName: string, workDate: string) {
   return page.locator('.compensation-table tbody tr').filter({
     has: page.getByRole('button', {
-      name: `Edit ${staffName}'s ${workDate} record`,
+      name: `Edit ${staffName}'s ${adminDate(workDate)} record`,
     }),
   });
 }
@@ -532,7 +532,7 @@ test.describe('Daily compensation records (story #309)', () => {
     await gotoCompensation(page);
     await applyFilters(page, { staffName: name, from: workDate, to: workDate });
     await page
-      .getByRole('button', { name: `Edit ${name}'s ${workDate} record` })
+      .getByRole('button', { name: `Edit ${name}'s ${adminDate(workDate)} record` })
       .click();
 
     // Only the amounts are editable — the member and the work date are shown
@@ -1026,7 +1026,7 @@ test.describe('Deleting a daily record (story #309)', () => {
     await gotoCompensation(page);
     await applyFilters(page, { staffName: name, from: workDate, to: workDate });
     await page
-      .getByRole('button', { name: `Delete ${name}'s ${workDate} record` })
+      .getByRole('button', { name: `Delete ${name}'s ${adminDate(workDate)} record` })
       .click();
     const confirm = page.getByRole('alertdialog', {
       name: 'Delete daily record?',
@@ -1059,7 +1059,7 @@ test.describe('Deleting a daily record (story #309)', () => {
     await gotoCompensation(page);
     await applyFilters(page, { staffName: name, from: workDate, to: workDate });
     await page
-      .getByRole('button', { name: `Delete ${name}'s ${workDate} record` })
+      .getByRole('button', { name: `Delete ${name}'s ${adminDate(workDate)} record` })
       .click();
     await page
       .getByRole('alertdialog', { name: 'Delete daily record?' })
@@ -1116,7 +1116,7 @@ test.describe('Deleting a daily record (story #309)', () => {
       to: deletedDay,
     });
     await page
-      .getByRole('button', { name: `Delete ${name}'s ${deletedDay} record` })
+      .getByRole('button', { name: `Delete ${name}'s ${adminDate(deletedDay)} record` })
       .click();
     await page
       .getByRole('alertdialog', { name: 'Delete daily record?' })
@@ -1460,7 +1460,7 @@ test.describe('Payslip generation (story #309)', () => {
     await recordsTab(page).click();
     await applyFilters(page, { staffName: name, from: first, to: added });
     await page
-      .getByRole('button', { name: `Edit ${name}'s ${added} record` })
+      .getByRole('button', { name: `Edit ${name}'s ${adminDate(added)} record` })
       .click();
     await fillDraft(page, { salary: '10.00', commission: '0.00' });
     await editorDialog(page)

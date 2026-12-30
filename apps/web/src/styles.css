@@ -8,7 +8,6 @@
   --logo-staff-sign-in: 40px;
   --logo-hero: 72px;
   --logo-mobile-nav: 40px;
-  --logo-mobile-nav-rail: 56px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -1025,6 +1024,14 @@ textarea {
     padding-bottom: calc(80px + env(safe-area-inset-bottom));
   }
 
+  /* The keyboard focus stops above the bar, with room for its ring.
+     Safari brings the text of a field into view, not its box: 14px less. */
+  html:has(.admin-phone-bar) {
+    scroll-padding-bottom: calc(
+      80px + env(safe-area-inset-bottom) + var(--space-5)
+    );
+  }
+
   .admin-sidebar {
     position: fixed;
     inset: auto 0 0;
@@ -1033,154 +1040,151 @@ textarea {
     display: flex;
     flex-direction: row;
     gap: 0;
-    padding: 6px 8px max(6px, env(safe-area-inset-bottom));
+    padding: 6px 0 max(6px, env(safe-area-inset-bottom));
     border-top: 1px solid var(--border);
     border-right: 0;
   }
 
-  .admin-sidebar-user {
-    min-width: 53px;
+  /* The logo is in the window of the menu: the names need this room. */
+  .admin-sidebar > .brand {
+    display: none;
+  }
+
+  .admin-sidebar .admin-phone-bar {
+    min-width: 0;
     display: flex;
-    flex-direction: row;
-    flex: 0 0 auto;
+    flex: 1 1 auto;
+  }
+
+  /* No least width: a name then takes a second line before it is cut. */
+  .admin-sidebar .admin-phone-item {
+    min-height: var(--touch-min);
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: var(--space-2);
-    margin: 0;
-    padding: 0 0 0 var(--space-2);
-    border-top: 0;
-    border-left: 1px solid var(--border);
-  }
-
-  .admin-sidebar-user .admin-identity {
-    display: none;
-  }
-
-  .admin-appearance {
-    width: var(--touch-min);
-    align-self: center;
-    margin-top: 0;
-  }
-
-  .admin-appearance > span {
-    display: none;
-  }
-
-  .admin-sign-out {
-    width: auto;
-  }
-
-  .admin-sign-out-message {
-    position: absolute;
-    right: var(--space-3);
-    bottom: calc(100% + var(--space-2));
-    width: min(320px, calc(100vw - (var(--space-4) * 2)));
-    padding: var(--space-3);
-    border: 1px solid var(--danger);
+    gap: 2px;
+    padding: 0 var(--space-1);
+    border: 0;
     border-radius: var(--radius-sm);
-    background: var(--danger-surface);
+    color: var(--fg);
+    background: transparent;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.2;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
   }
 
-  .admin-sidebar-user .sign-out-button {
-    width: var(--touch-min);
-    min-width: var(--touch-min);
-    padding: 0;
+  .admin-sidebar .admin-phone-item svg {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
   }
 
-  .admin-sidebar-user .sign-out-button-content {
-    min-width: 0;
-    grid-template-columns: 18px;
+  .admin-sidebar .admin-phone-item:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: -3px;
   }
 
-  .admin-sidebar-user .sign-out-button-content > span:last-child {
-    display: none;
+  /* Menu carries the name of a page that has no link of its own in the bar. */
+  .admin-sidebar .admin-phone-item:is([aria-current='page'], .is-here) {
+    color: var(--focus);
+    background: var(--success-surface);
+    box-shadow: inset 0 -3px 0 currentColor;
+    font-weight: 700;
   }
 
-  .admin-sidebar > .brand {
-    width: var(--logo-mobile-nav-rail);
-    min-height: 100%;
+  /* "Compensation" is the longest name: at 360, wide letters need this room. */
+  .admin-sidebar .admin-phone-item.is-menu {
+    padding-left: 0;
+  }
+
+  .admin-phone-here {
+    white-space: nowrap;
+  }
+
+  .admin-phone-menu-title {
     display: flex;
-    flex: 0 0 var(--logo-mobile-nav-rail);
-    justify-content: center;
-    padding: 0;
-    border-bottom: 0;
+    align-items: center;
+    gap: var(--space-3);
   }
 
-  .admin-sidebar > .brand .ucm-logo {
-    width: var(--logo-mobile-nav);
-    height: var(--logo-mobile-nav);
+  .admin-phone-menu-title .ucm-logo {
+    display: block;
   }
 
-  .admin-sidebar > .brand .brand-name {
-    display: none;
+  /* Two columns of six pages, so all of them show at once at 360 by 640. */
+  .admin-phone-pages {
+    gap: var(--space-3);
   }
 
-  .admin-menu-list {
+  /* Room for the longest name, and for both buttons on one row, also where the
+     phone has a font with wide letters. */
+  .ui-dialog:has(.admin-phone-pages)
+    > :is(.ui-dialog-head, .ui-dialog-body, .ui-dialog-actions) {
+    padding-inline: var(--space-4);
+  }
+
+  .admin-phone-pages > :nth-child(2),
+  .admin-phone-pages > :nth-child(4) {
+    grid-column: 2;
+  }
+
+  .admin-phone-pages > :nth-child(2) {
+    grid-row: 1 / span 2;
+  }
+
+  .admin-phone-pages > :nth-child(3) {
+    grid-row: 2 / span 2;
+  }
+
+  .admin-phone-pages > :nth-child(4) {
+    grid-row: 3;
+  }
+
+  .admin-phone-pages h3 {
+    margin-bottom: var(--space-1);
+  }
+
+  .admin-phone-pages .staff-nav-item {
+    min-height: 48px;
+    padding-inline: var(--space-2);
+  }
+
+  /* Appearance at the left edge of the window, Sign out at the right one. */
+  .ui-dialog-actions .admin-appearance {
+    width: auto;
+    margin-top: 0;
+    padding: 0 var(--space-3);
+  }
+
+  .ui-dialog-actions .admin-appearance > span {
+    display: inline;
+  }
+
+  .ui-dialog-actions > .admin-sign-out {
     display: contents;
   }
 
-  .admin-sidebar nav {
-    min-width: 0;
-    height: 100%;
-    display: flex;
-    flex: 1 1 auto;
-    gap: 2px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    overscroll-behavior-inline: contain;
-    scrollbar-width: none;
+  .ui-dialog-actions .sign-out-button {
+    width: auto;
+    padding: 0 var(--space-3);
+    font-size: 15px;
   }
 
-  .admin-nav-group {
-    display: flex;
-    flex: 0 0 auto;
-    flex-direction: column;
-    justify-content: center;
-    min-width: 0;
-  }
-
-  .admin-nav-group + .admin-nav-group {
-    margin-left: var(--space-1);
-    padding-left: var(--space-1);
-    border-left: 1px solid var(--border-strong);
-  }
-
-  .admin-nav-group-links {
-    display: flex;
-    gap: 2px;
-  }
-
-  .admin-nav-label {
-    margin: 0 4px;
-    font-size: 10px;
-    line-height: 12px;
-    white-space: nowrap;
-  }
-
-  .admin-sidebar nav::-webkit-scrollbar {
-    display: none;
-  }
-
-  .admin-sidebar nav a {
-    min-width: 68px;
-    min-height: calc(var(--touch-min) + var(--space-3));
-    flex: 0 0 68px;
-    flex-direction: column;
-    justify-content: center;
-    gap: 2px;
-    padding: 3px;
-    font-size: 11px;
-    white-space: nowrap;
-    scroll-margin-block: 0;
-  }
-
-  .admin-sidebar nav a.active {
-    box-shadow: inset 0 -3px 0 currentColor;
-  }
-
-  .admin-sidebar nav svg {
-    width: 19px;
-    height: 19px;
+  .ui-dialog-actions .admin-sign-out-message {
+    flex: 1 0 100%;
+    order: -1;
+    font-size: 14px;
   }
 
   .catalog-page {
