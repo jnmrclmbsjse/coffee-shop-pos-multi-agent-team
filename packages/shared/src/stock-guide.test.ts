@@ -8,6 +8,7 @@ import {
 import {
   ANY_DIFFERENCE_PARTS,
   counterStockParts,
+  estimatedNeed,
   expectedStockParts,
   gapNeedsReason,
   guideSizes,
@@ -1180,6 +1181,68 @@ describe('target and restock', () => {
 
     expect(answer(false)).toMatchObject({ reason: 'OPEN_ONE_NOT_ASKED' });
     expect(answer(true)).toMatchObject({ reason: 'HALF_COUNTED' });
+  });
+});
+
+describe('what to buy of an item that nobody counted', () => {
+  const carton: SizedItem = {
+    ...NO_ITEM_SIZES,
+    countMethod: CountMethod.QUANTITY,
+    baseUnit: StockBaseUnit.ML,
+    fullSize: 1000,
+    packName: 'case',
+    packSize: 12_000,
+  };
+  const target = (parQty: number | null) => ({ parQty, parLevel: null });
+
+  it('compares the expected total with the target', () => {
+    expect(estimatedNeed(carton, toStockParts(2_000), target(10))).toEqual({
+      belowTarget: true,
+      buy: { quantity: 1, unit: 'PACK' },
+      storageLimitNotChecked: false,
+    });
+    expect(estimatedNeed(carton, toStockParts(10_000), target(10))).toEqual({
+      belowTarget: false,
+      buy: null,
+      storageLimitNotChecked: false,
+    });
+  });
+
+  it('counts an amount below zero as none left', () => {
+    const cup = { ...NO_ITEM_SIZES, countMethod: CountMethod.QUANTITY };
+    expect(estimatedNeed(cup, toStockParts(-20), target(50))?.buy).toEqual({
+      quantity: 50,
+      unit: 'ITEM',
+    });
+  });
+
+  it('uses the storage limit only when the whole total is under it', () => {
+    const limited = { ...carton, storageByPack: true, buyWhenStorageBelow: 2 };
+
+    // Even with everything in storage, that is less than two cases.
+    expect(estimatedNeed(limited, toStockParts(11_000), target(5))).toEqual({
+      belowTarget: false,
+      buy: { quantity: 2, unit: 'PACK' },
+      storageLimitNotChecked: false,
+    });
+    expect(estimatedNeed(limited, toStockParts(30_000), target(5))).toEqual({
+      belowTarget: false,
+      buy: null,
+      storageLimitNotChecked: true,
+    });
+    // Without a target, the limit alone cannot say "enough".
+    expect(estimatedNeed(limited, toStockParts(30_000), null)).toBeNull();
+    expect(estimatedNeed(limited, toStockParts(11_000), null)?.buy).not.toBeNull();
+  });
+
+  it('says nothing without a target, a size or an exact amount', () => {
+    expect(estimatedNeed(carton, toStockParts(1_000), null)).toBeNull();
+    expect(
+      estimatedNeed({ ...carton, fullSize: null }, toStockParts(1_000), target(5)),
+    ).toBeNull();
+    expect(
+      estimatedNeed(carton, 0, target(Number.MAX_SAFE_INTEGER)),
+    ).toBeNull();
   });
 });
 

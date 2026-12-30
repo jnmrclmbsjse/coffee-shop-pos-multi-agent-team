@@ -20,7 +20,12 @@ import type {
   SoldDrink,
   StockBaseUnit,
 } from '@coffee-shop/shared';
-import { MovementType, Prisma, StockCountPhase } from '@prisma/client';
+import {
+  MovementType,
+  Prisma,
+  StockCountPhase,
+  SuggestionResponse,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ingredientSelect,
@@ -34,6 +39,8 @@ import {
 import {
   savedLineSelect,
   type StoredCountLine,
+  type StoredSuggestion,
+  suggestionSelect,
   toSavedLine,
 } from './saved-count-line';
 import {
@@ -60,7 +67,14 @@ const guideCountSelect = {
   recordedAt: true,
   cutOffAt: true,
   correctsStockCountId: true,
-  lines: { select: { id: true, inventoryItemId: true, ...savedLineSelect } },
+  lines: {
+    select: {
+      id: true,
+      inventoryItemId: true,
+      ...savedLineSelect,
+      ...suggestionSelect,
+    },
+  },
 } satisfies Prisma.StockCountSelect;
 
 type GuideCount = Prisma.StockCountGetPayload<{
@@ -92,11 +106,12 @@ interface Catalogue {
   markedNames: Set<string>;
 }
 
-/** The exact amount that the next start goes on with, by count line. */
+/** What a saved guide says about a count line that is a start now. */
 type CarriedOn = Map<
   string,
   {
-    counterParts: number;
+    /** The exact amount to go on with. Null after a gap. */
+    counterParts: number | null;
     fullSize: number;
     baseUnit: string | null;
     packSize: number | null;
@@ -121,13 +136,27 @@ interface ChangesSinceCount {
   withoutList: string[];
 }
 
+/** A count, or only a moment: then it has no lines. */
+type ComparedMoment = Pick<GuideCount, 'phase' | 'cutOffAt' | 'lines'>;
+
 /** One count, with the starting points of its items. */
 interface Comparison {
   /** Null for a day without a closing count. */
-  count: GuideCount | null;
+  count: ComparedMoment | null;
   ingredients: Ingredient[];
   startLines: NewestCountedLine[];
   carriedOn: CarriedOn;
+}
+
+/** What should be left of one item, and what that was worked out from. */
+export interface ComparedIngredient {
+  phase: StockCountPhase;
+  id: string;
+  name: string;
+  item: GuideItem;
+  countLineId: string | null;
+  startedOn: Date | null;
+  line: IngredientLine;
 }
 
 type ChangesOf = (
@@ -202,28 +231,73 @@ export class IngredientGuideService {
       data: {
         dayClosingId,
         locationId: tradingDay.locationId,
-        lines: { createMany: { data: lines } },
+        lines: { createMany: { data: lines.map(toData) } },
       },
     });
+  }
+
+  /**
+   * What should be left of these ingredients at one moment of the day, without a
+   * count of that moment. Null is the end of the day. Packaging is left out, and
+   * so is an item that is not active.
+   */
+  async expectedAt(
+    client: Prisma.TransactionClient,
+    day: GuideDay,
+    cutOffAt: Date | null,
+    itemIds: string[],
+  ): Promise<Map<string, ComparedIngredient>> {
+    if (itemIds.length === 0) return new Map();
+    const { locationId, businessDate } = day;
+    const openings = await client.stockCount.findMany({
+      where: { locationId, businessDate, phase: StockCountPhase.OPEN },
+      select: guideCountSelect,
+    });
+    const { evening } = await this.compareDay(client, day, {
+      opening: latestStockCountCorrection(openings, StockCountPhase.OPEN),
+      closing: cutOffAt && { phase: StockCountPhase.CLOSE, cutOffAt, lines: [] },
+      itemIds: new Set(itemIds),
+    });
+    return new Map(evening.map((compared) => [compared.id, compared]));
   }
 
   private async workOut(
     client: Prisma.TransactionClient,
     day: GuideDay,
-  ): Promise<GuideLineData[]> {
+  ): Promise<ComparedIngredient[]> {
     const { locationId, businessDate } = day;
     const counts = await client.stockCount.findMany({
       where: { locationId, businessDate },
       select: guideCountSelect,
     });
-    const closing = latestStockCountCorrection(counts, StockCountPhase.CLOSE);
-    const opening = latestStockCountCorrection(counts, StockCountPhase.OPEN);
-    const catalogue = await this.loadCatalogue(client, businessDate);
+    const { morning, evening } = await this.compareDay(client, day, {
+      opening: latestStockCountCorrection(counts, StockCountPhase.OPEN),
+      closing: latestStockCountCorrection(counts, StockCountPhase.CLOSE),
+    });
+    return [...morning, ...evening];
+  }
+
+  private async compareDay(
+    client: Prisma.TransactionClient,
+    day: GuideDay,
+    {
+      opening,
+      closing,
+      itemIds,
+    }: {
+      opening: ComparedMoment | null;
+      closing: ComparedMoment | null;
+      /** Left out: every item. */
+      itemIds?: Set<string>;
+    },
+  ): Promise<{ morning: ComparedIngredient[]; evening: ComparedIngredient[] }> {
+    const catalogue = await this.loadCatalogue(client, day.businessDate);
     const counted = new Set(
       closing?.lines.map(({ inventoryItemId }) => inventoryItemId),
     );
     const ingredients = catalogue.ingredients.filter(
-      ({ id, active }) => active || counted.has(id),
+      ({ id, active }) =>
+        (active || counted.has(id)) && (!itemIds || itemIds.has(id)),
     );
 
     // The morning has its own gap, and the day starts from there.
@@ -245,12 +319,17 @@ export class IngredientGuideService {
       morning === null
         ? []
         : this.compare(catalogue, changesOf, morning, new Map()).filter(
-            ({ isGap }) => isGap !== null,
+            ({ line }) => line.isGap !== null,
           );
-    return [
-      ...openingLines,
-      ...this.compare(catalogue, changesOf, evening, toCarriedOn(openingLines)),
-    ];
+    return {
+      morning: openingLines,
+      evening: this.compare(
+        catalogue,
+        changesOf,
+        evening,
+        toCarriedOn(openingLines.map(toData)),
+      ),
+    };
   }
 
   private async loadCatalogue(
@@ -357,7 +436,7 @@ export class IngredientGuideService {
   private async findStarts(
     client: Prisma.TransactionClient,
     day: GuideDay,
-    count: GuideCount | null,
+    count: ComparedMoment | null,
     ingredients: Ingredient[],
   ): Promise<Comparison> {
     const startLines = await newestCountedLines(client, {
@@ -384,7 +463,7 @@ export class IngredientGuideService {
     changesOf: ChangesOf,
     { count, ingredients, startLines, carriedOn }: Comparison,
     carriedToday: CarriedOn,
-  ): GuideLineData[] {
+  ): ComparedIngredient[] {
     const phase = count?.phase ?? StockCountPhase.CLOSE;
     const countLines = new Map(
       count?.lines.map((line) => [line.inventoryItemId, line]),
@@ -405,16 +484,22 @@ export class IngredientGuideService {
         movements: changes?.movementsOf.get(id) ?? [],
         uses: changes?.usesOf.get(id) ?? [],
         withoutList: changes?.withoutList ?? [],
-        counted: countLine ? toAnswers(countLine) : null,
+        counted: countLine
+          ? {
+              ...toAnswers(countLine),
+              accepted: acceptedAmount(item, countLine),
+            }
+          : null,
       });
-      return toData(line, {
+      return {
         phase,
         id,
         name,
         item,
         countLineId: countLine?.id ?? null,
         startedOn: startLine?.businessDate ?? null,
-      });
+        line,
+      };
     });
   }
 
@@ -544,8 +629,29 @@ function toAnswers(line: StoredCountLine): SavedCount {
 }
 
 /**
- * The newest full count. When the count agreed with the guide, the exact amount
- * goes on: a bag that lost 60 g still looks full.
+ * The exact amount behind an accepted suggestion. Null when staff did not accept
+ * one, or when the amount says nothing about the item as it is now: 940 g are not
+ * 940 ml, and the exact amount belongs to storage in that pack.
+ */
+function acceptedAmount(
+  item: GuideItem,
+  line: StoredCountLine & StoredSuggestion,
+): GuideStart['accepted'] {
+  return line.acceptedCounterParts === null ||
+    line.baseUnit !== item.baseUnit ||
+    line.packSize !== item.packSize
+    ? null
+    : {
+        counterParts: Number(line.acceptedCounterParts),
+        fullSize: line.acceptedFullSize!,
+      };
+}
+
+/**
+ * The newest full count. An accepted suggestion goes on with its exact amount: a
+ * bag that lost 60 g still looks full. Without a suggestion, that is the amount
+ * of the guide when the count agreed with it. After another answer than the
+ * suggestion, only that answer counts (ADR 0041).
  */
 function toStart(
   item: GuideItem,
@@ -554,12 +660,18 @@ function toStart(
   { markedNames }: Catalogue,
 ): GuideStart {
   const carried = carriedOn.get(line.id);
-  // 940 g are not 940 ml, and the exact amount belongs to storage in that pack.
-  const isSameSize =
-    carried?.baseUnit === recipeUnit(item) && carried.packSize === item.packSize;
+  const goesOn =
+    line.suggestionResponse !== SuggestionResponse.CHANGED &&
+    carried?.baseUnit === recipeUnit(item) &&
+    carried.packSize === item.packSize &&
+    carried.counterParts !== null;
   return {
     ...toAnswers(line),
-    accepted: carried && isSameSize ? carried : null,
+    accepted:
+      acceptedAmount(item, line) ??
+      (goesOn
+        ? { counterParts: carried.counterParts!, fullSize: carried.fullSize }
+        : null),
     // Nothing was missing for a product that uses no ingredients.
     drinks: (carried?.drinks ?? []).filter((name) => !markedNames.has(name)),
   };
@@ -572,43 +684,31 @@ function toCarriedOn(
   > & { carriedCounterParts: number | bigint | null })[],
 ): CarriedOn {
   return new Map(
-    lines.flatMap((line) =>
-      line.carriedCounterParts === null
-        ? []
-        : [
-            [
-              line.stockCountLineId!,
-              {
-                counterParts: Number(line.carriedCounterParts),
-                fullSize: line.fullSize!,
-                baseUnit: line.baseUnit,
-                packSize: line.packSize,
-                drinks: line.drinks,
-              },
-            ] as const,
-          ],
-    ),
+    lines.map((line) => [
+      line.stockCountLineId!,
+      {
+        counterParts:
+          line.carriedCounterParts === null
+            ? null
+            : Number(line.carriedCounterParts),
+        fullSize: line.fullSize ?? 1,
+        baseUnit: line.baseUnit,
+        packSize: line.packSize,
+        drinks: line.drinks,
+      },
+    ]),
   );
 }
 
-function toData(
-  line: IngredientLine,
-  {
-    phase,
-    id,
-    name,
-    item,
-    countLineId,
-    startedOn,
-  }: {
-    phase: StockCountPhase;
-    id: string;
-    name: string;
-    item: GuideItem;
-    countLineId: string | null;
-    startedOn: Date | null;
-  },
-): GuideLineData {
+function toData({
+  phase,
+  id,
+  name,
+  item,
+  countLineId,
+  startedOn,
+  line,
+}: ComparedIngredient): GuideLineData {
   const sizes = guideSizes(item);
   return {
     phase,

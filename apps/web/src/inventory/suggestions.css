@@ -1,0 +1,130 @@
+/* What the app suggests at closing. A dashed line always means: not an answer. */
+
+.suggestion-help {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.suggestion-help[data-shown='false'] {
+  visibility: hidden;
+}
+
+/* It has its height before anything loads, so that the list does not move. */
+.suggestion-row {
+  min-height: 48px;
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.suggestion-row > p {
+  min-width: 0;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.suggestion-row > p:focus {
+  outline: none;
+}
+
+.suggestion-row > p > strong {
+  display: block;
+}
+
+/* A long product name must not make the row higher. */
+.suggestion-row > p > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.suggestion-row .ui-button {
+  min-width: 108px;
+  flex: none;
+  padding: 0 var(--space-2);
+}
+
+.suggestion-row > p > .suggestion-accepted {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--accent-ink);
+}
+
+.suggestion-accepted .level-tick {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: var(--accent-ink);
+  stroke-width: 2.5;
+}
+
+/* The words for milk are two lines. */
+.staff-count-row:has(.staff-open-one) .suggestion-row {
+  min-height: 64px;
+}
+
+.staff-count-row:has(.suggestion-row) .staff-open-one > .level-choice {
+  padding-top: var(--space-2);
+}
+
+/* The name beside both, and the answer under the suggestion. */
+.staff-count-row:has(.suggestion-row) > :first-child {
+  grid-row: 1 / span 2;
+}
+
+.staff-count-row:has(.suggestion-row)
+  :is(.staff-count-amount, .staff-level-fieldset:not(.staff-open-one)) {
+  grid-column: 2;
+}
+
+/* Room for the word on the edge of a choice, also before it is there. */
+.staff-count-row:has(.suggestion-row) .level-choice,
+.staff-count-row:has(.suggestion-row) .level-choice-half {
+  row-gap: var(--space-3);
+}
+
+.staff-count-row:has(.suggestion-row) .level-option label {
+  min-height: 48px;
+}
+
+.level-option.is-suggested label {
+  border-color: transparent;
+  outline: 2px dashed var(--ink-soft);
+  outline-offset: -2px;
+}
+
+.level-option-suggested {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  background: var(--surface);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 16px;
+  transform: translateX(-50%);
+}
+
+@media (max-width: 760px) {
+  .suggestion-row,
+  .staff-count-row:has(.suggestion-row)
+    :is(.staff-count-amount, .staff-level-fieldset:not(.staff-open-one)) {
+    grid-column: 1 / -1;
+  }
+
+  .staff-count-row:has(.suggestion-row) > :first-child {
+    grid-row: auto;
+    grid-column: 1 / -1;
+  }
+}

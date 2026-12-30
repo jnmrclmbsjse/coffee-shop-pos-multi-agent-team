@@ -1,4 +1,5 @@
 import type {
+  ClosingSuggestions,
   CountSheet,
   CountMethod,
   CorrectStockMovementInput,
@@ -40,6 +41,7 @@ export interface InventoryItemInput extends Partial<StockItemSizes> {
   critical: boolean;
   reconciled: boolean;
   active: boolean;
+  suggestAtClosing?: boolean;
 }
 
 export type ParLevelInput =
@@ -241,6 +243,10 @@ export function getOpeningCountSheet(): Promise<CountSheet> {
 
 export function getClosingCountSheet(): Promise<CountSheet> {
   return request('/inventory/counts/closing-sheet');
+}
+
+export function getClosingSuggestions(): Promise<ClosingSuggestions> {
+  return request('/inventory/counts/closing-suggestions');
 }
 
 export function listActiveInventoryStaff(): Promise<InventoryStaffOption[]> {

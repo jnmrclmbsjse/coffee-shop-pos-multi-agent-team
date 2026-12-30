@@ -87,6 +87,7 @@ const draft = (overrides: Partial<StoredCountDraft> = {}): StoredCountDraft => (
   step: 'counter',
   fillState: { cup: 'touched' },
   itemNotes: {},
+  suggestions: {},
   cups: { expected: {}, answers: {} },
   saveId: null,
   sentItemIds: [],
@@ -227,6 +228,7 @@ describe('unfinished count', () => {
         values: { cup: '9', milk: StockLevel.HALF, gone: '3' },
         storage: { cup: '50', milk: '2.75', gone: '1' },
         itemNotes: { cup: 'cracked', milk: 'open', gone: 'old' },
+        suggestions: { cup: '9|', milk: '|HALF', gone: '3|' },
       }),
       sheet({
         items: [
@@ -242,6 +244,7 @@ describe('unfinished count', () => {
         values: { cup: '9' },
         storage: { cup: '50' },
         itemNotes: { cup: 'cracked' },
+        suggestions: { cup: '9|' },
       },
     });
   });
@@ -249,6 +252,7 @@ describe('unfinished count', () => {
   it('opens a draft from before the cup check', () => {
     const older: Partial<StoredCountDraft> = draft();
     delete older.cups;
+    delete older.suggestions;
     window.localStorage.setItem(
       'ucm.stock-count.close.v1',
       JSON.stringify(older),
@@ -257,6 +261,7 @@ describe('unfinished count', () => {
       expected: {},
       answers: {},
     });
+    expect(readCountDraft('close')?.suggestions).toEqual({});
   });
 
   it('continues a draft of each version before the two were joined', () => {

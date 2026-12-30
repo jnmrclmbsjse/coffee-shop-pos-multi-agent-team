@@ -41,6 +41,19 @@ export type StoredCountLine = Prisma.StockCountLineGetPayload<{
   select: typeof savedLineSelect;
 }>;
 
+/** What staff did with a suggestion, and the exact amount behind it (ADR 0041). */
+export const suggestionSelect = {
+  acceptedCounterParts: true,
+  acceptedFullSize: true,
+  suggestionResponse: true,
+  suggestedQuantity: true,
+  suggestedLevel: true,
+} satisfies Prisma.StockCountLineSelect;
+
+export type StoredSuggestion = Prisma.StockCountLineGetPayload<{
+  select: typeof suggestionSelect;
+}>;
+
 /** A stored line for the calculation, with the sizes that it was counted with. */
 export function toSavedLine(line: StoredCountLine): SavedCountLine {
   return {

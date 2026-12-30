@@ -85,6 +85,7 @@ const STAFF = [
   'GET /catalog/products',
   'GET /expense-categories',
   'GET /inventory/counts/closing-sheet',
+  'GET /inventory/counts/closing-suggestions',
   'GET /inventory/counts/opening-sheet',
   'GET /inventory/counts/staff',
   'GET /inventory/movements',

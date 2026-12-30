@@ -674,22 +674,7 @@ function knownRestockNeed(
     belowTarget ? targetParts - totalParts : 0,
     limitParts - storageParts,
   );
-  const buy: StockAmount | null =
-    missingParts === 0
-      ? null
-      : item.packSize !== null
-        ? {
-            quantity: Math.ceil(
-              missingParts / (item.packSize * PARTS_PER_BASE_UNIT),
-            ),
-            unit: 'PACK',
-          }
-        : {
-            quantity: Math.ceil(
-              missingParts / (sizes.fullSize * PARTS_PER_BASE_UNIT),
-            ),
-            unit: 'ITEM',
-          };
+  const buy = amountToBuy(item, sizes, missingParts);
 
   return {
     status: 'KNOWN',
@@ -702,6 +687,68 @@ function knownRestockNeed(
     refill,
     buy,
   };
+}
+
+/** Whole packs, or whole items when it is not bought in packs. */
+function amountToBuy(
+  item: SizedItem,
+  { fullSize }: GuideSizes,
+  missingParts: number,
+): StockAmount | null {
+  if (missingParts <= 0) return null;
+  const size = item.packSize ?? fullSize;
+  return {
+    quantity: Math.ceil(missingParts / (size * PARTS_PER_BASE_UNIT)),
+    unit: item.packSize === null ? 'ITEM' : 'PACK',
+  };
+}
+
+export interface EstimatedNeed {
+  belowTarget: boolean;
+  buy: StockAmount | null;
+  /** The storage limit of the owner can still ask for more. */
+  storageLimitNotChecked: boolean;
+}
+
+/**
+ * What to buy when only the expected total is known (ADR 0041). How it is split
+ * is not known, so the storage limit counts only when the whole total is under
+ * it: storage then surely is. Null when it says nothing about buying.
+ */
+export function estimatedNeed(
+  item: SizedItem,
+  expectedParts: number,
+  target: StockTarget | null,
+): EstimatedNeed | null {
+  const answer = forOneItem(() => {
+    const sizes = guideSizes(item);
+    if (sizes === null) return null;
+    const totalParts = Math.max(0, expectedParts);
+    const targetParts = target && targetStockParts(sizes, target);
+    const limitParts =
+      item.buyWhenStorageBelow === null
+        ? null
+        : exact(
+            item.buyWhenStorageBelow *
+              sizes.storageUnitSize *
+              PARTS_PER_BASE_UNIT,
+          );
+    const isUnderLimit = limitParts !== null && totalParts < limitParts;
+    if (targetParts === null && !isUnderLimit) return null;
+    return {
+      status: 'ESTIMATED' as const,
+      belowTarget: targetParts !== null && totalParts < targetParts,
+      buy: amountToBuy(
+        item,
+        sizes,
+        Math.max(targetParts ?? 0, limitParts ?? 0) - totalParts,
+      ),
+      storageLimitNotChecked: limitParts !== null && !isUnderLimit,
+    };
+  });
+  if (answer === null || answer.status === 'NONE') return null;
+  const { belowTarget, buy, storageLimitNotChecked } = answer;
+  return { belowTarget, buy, storageLimitNotChecked };
 }
 
 /**

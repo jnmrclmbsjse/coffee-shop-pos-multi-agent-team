@@ -15,6 +15,7 @@ import { Panel } from '../ui/Panel';
 import { getIngredientGuide } from './api';
 import { amountWords } from './delivery-words';
 import {
+  acceptedAdvice,
   adviceWords,
   dayMark,
   dayWords,
@@ -22,6 +23,7 @@ import {
   exactWords,
   noteWords,
   sharedWithoutRecipe,
+  suggestedWords,
   weekWords,
 } from './ingredient-words';
 import { StockLevelValue } from './StockLevelValue';
@@ -64,7 +66,7 @@ function rank(row: IngredientGuideRow, days: Days): number {
     const oneFull = row.fullSize! * PARTS_PER_BASE_UNIT;
     return -Math.abs(row.gapParts!) / Math.max(row.expected!.parts, oneFull);
   }
-  if (adviceOf(row, days) !== null) return 1;
+  if (adviceOf(row, days) !== null || acceptedAdvice(row) !== null) return 1;
   return row.isGap === null ? 2 : 3;
 }
 
@@ -217,7 +219,11 @@ function IngredientRow({
   days: Days;
   shared: string[];
 }) {
-  const notes = noteWords(row, shared, adviceOf(row, days));
+  const notes = noteWords(row, shared, [
+    adviceOf(row, days),
+    acceptedAdvice(row),
+  ]);
+  const suggested = suggestedWords(row);
   return (
     <tr role="row">
       <th role="rowheader" scope="row">
@@ -235,6 +241,7 @@ function IngredientRow({
         ) : (
           'Not counted'
         )}
+        {suggested && <p className="ingredient-guide-suggested">{suggested}</p>}
       </td>
       <td role="cell" data-label="Expected">
         {row.expected === null ? (

@@ -96,6 +96,7 @@ describe('what should be left of an ingredient, beside the count', () => {
       quantity: null,
       level: StockLevel.THREE_QUARTERS,
       storageQuarters: 0,
+      counterParts: toStockParts(290),
     });
     expect(units(result.countedParts)).toBe(180);
     expect(result.isGap).toBe(true);
@@ -302,6 +303,70 @@ describe('a difference that the count can show', () => {
     expect(cartons(12).isGap).toBe(false);
     expect(cartons(11).isGap).toBe(false);
     expect(cartons(10).isGap).toBe(true);
+  });
+});
+
+describe('a suggestion that staff accepted', () => {
+  const accepted = (amount: number, fullSize = 360) => ({
+    accepted: { counterParts: toStockParts(amount), fullSize },
+  });
+
+  it('has no gap, and keeps the exact amount for the next day', () => {
+    const result = line(bottle, {
+      uses: [used(35, 2)],
+      counted: { ...counted({ level: StockLevel.THREE_QUARTERS }), ...accepted(290) },
+    });
+
+    expect(units(result.countedParts)).toBe(290);
+    expect(result.isGap).toBe(false);
+    expect(units(result.carriedCounterParts)).toBe(290);
+  });
+
+  it('has no gap when sales during the count moved it to another level', () => {
+    const result = line(bottle, {
+      uses: [used(35, 8)],
+      // Staff tapped at three-quarters. Six more drinks were sold by the save.
+      counted: { ...counted({ level: StockLevel.THREE_QUARTERS }), ...accepted(80) },
+    });
+
+    expect(result.isGap).toBe(false);
+    expect(units(result.carriedCounterParts)).toBe(80);
+  });
+
+  it('still shows a gap in the storage that staff counted', () => {
+    const result = line(bottle, {
+      start: start({ level: StockLevel.FULL, storageQuarters: 12 }),
+      uses: [used(35, 2)],
+      counted: {
+        ...counted({ level: StockLevel.THREE_QUARTERS, storageQuarters: 8 }),
+        ...accepted(290),
+      },
+    });
+
+    expect(result.isGap).toBe(true);
+    expect(units(result.countedParts)! - units(result.expectedParts)!).toBe(-360);
+  });
+
+  it('counts as the level that staff saw after the size of a full one changed', () => {
+    const result = line(
+      { ...bottle, fullSize: 400, packSize: 400 },
+      {
+        uses: [used(35, 2)],
+        counted: { ...counted({ level: StockLevel.THREE_QUARTERS }), ...accepted(290) },
+      },
+    );
+    expect(units(result.countedParts)).toBe(300);
+  });
+
+  it('is not a full count without storage', () => {
+    const result = line(bottle, {
+      counted: {
+        ...counted({ level: StockLevel.FULL, storageQuarters: null }),
+        ...accepted(360),
+      },
+    });
+    expect(result.countedParts).toBeNull();
+    expect(result.isGap).toBeNull();
   });
 });
 

@@ -13,6 +13,7 @@ import type {
   OpenTradingDay,
   TradingDayService,
 } from '../trading-day/trading-day.service';
+import type { ClosingSuggestionsService } from './closing-suggestions.service';
 import type { ExpectedAmountsService } from './expected-amounts.service';
 import { StockCountsService } from './stock-counts.service';
 
@@ -35,6 +36,7 @@ describe('StockCountsService', () => {
       .fn()
       .mockResolvedValue({ expected: new Map(), firstTotals: new Map() }),
   };
+  const suggestions = { forCount: jest.fn().mockResolvedValue(new Map()) };
 
   function createPrisma() {
     const prisma = {
@@ -126,6 +128,7 @@ describe('StockCountsService', () => {
         prisma as unknown as PrismaService,
         tradingDay as unknown as TradingDayService,
         expectedAmounts as unknown as ExpectedAmountsService,
+        suggestions as unknown as ClosingSuggestionsService,
       ),
     };
   }

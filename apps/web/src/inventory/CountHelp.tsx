@@ -55,16 +55,28 @@ const HELP: Record<
   },
 };
 
+const SUGGESTION_HELP: [heading: string, text: string] = [
+  'The row says "Suggestion"',
+  'The app works this out from the sales. It is not counted yet. Look at the item first. Is it the same? Tap "Looks right". Is it not? Choose what you see. "May be too high" means that a product was sold without a recipe.',
+];
+
 /** A window, so that the list never moves and no answer is lost. */
 export function CountHelp({
   step,
+  hasSuggestions,
   disabled,
 }: {
   step: CountStep;
+  /** At the counter, the closing count can suggest an answer. */
+  hasSuggestions: boolean;
   disabled: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const { title, rows } = HELP[step];
+  const { title, rows: allRows } = HELP[step];
+  const rows =
+    step === 'counter' && hasSuggestions
+      ? [SUGGESTION_HELP, ...allRows]
+      : allRows;
   const close = () => setIsOpen(false);
   return (
     <>

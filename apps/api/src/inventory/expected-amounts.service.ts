@@ -8,7 +8,7 @@ import type {
   ExpectedAmounts,
   ExpectedAmountsInput,
 } from '@coffee-shop/shared';
-import { CountMethod, Prisma, StockCountPhase } from '@prisma/client';
+import { CountMethod, StockCountPhase, type Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   type OpenTradingDay,
@@ -17,6 +17,7 @@ import {
 import { requireCountAgain, reopeningCountedAfter } from './count-again';
 import { lockOpenDay, newCutOff, refuseOtherDay } from './counted-day';
 import { PackagingReconciliationService } from './packaging-reconciliation.service';
+import { withinTime } from './query-time-limit';
 
 /** Well under Prisma's 5 seconds for a transaction: tills wait for the day. */
 const LONGEST_CALCULATION_MS = 1500;
@@ -201,35 +202,24 @@ export class ExpectedAmountsService {
     count: { phase: StockCountPhase; cutOffAt: Date },
     itemIds: string[],
   ): Promise<ExpectedForCount> {
-    let timer: NodeJS.Timeout | undefined;
     try {
-      // The timer alone would leave a slow query running, and the day locked.
-      await client.$executeRaw(
-        Prisma.sql`SELECT set_config('statement_timeout', ${String(LONGEST_CALCULATION_MS)}, true)`,
-      );
-      const expected = await Promise.race([
-        this.reconciliation.getExpectedAt(openDay, count, itemIds, client),
-        new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(
-            () => reject(new Error('It took too long')),
-            LONGEST_CALCULATION_MS,
-          );
-        }),
-      ]);
-      const first = await firstShown(client, openDay, count);
-      await client.$executeRaw(
-        Prisma.sql`SET LOCAL statement_timeout TO DEFAULT`,
-      );
-      return {
-        expected,
-        firstTotals: new Map([...first].map(([id, { total }]) => [id, total])),
-      };
+      return await withinTime(client, LONGEST_CALCULATION_MS, async () => {
+        const expected = await this.reconciliation.getExpectedAt(
+          openDay,
+          count,
+          itemIds,
+          client,
+        );
+        const first = await firstShown(client, openDay, count);
+        return {
+          expected,
+          firstTotals: new Map([...first].map(([id, { total }]) => [id, total])),
+        };
+      });
     } catch (error) {
       throw new ExpectedNotWorkedOut('No expected numbers for this count', {
         cause: error,
       });
-    } finally {
-      clearTimeout(timer);
     }
   }
 

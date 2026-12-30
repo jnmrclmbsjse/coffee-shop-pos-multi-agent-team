@@ -31,6 +31,7 @@ export function LevelChoice({
   idPrefix,
   view,
   value,
+  suggested = null,
   disabled = false,
   onChange,
 }: {
@@ -38,6 +39,8 @@ export function LevelChoice({
   idPrefix: string;
   view: LevelView | 'both';
   value: string | undefined;
+  /** Marked, and not chosen (ADR 0041). */
+  suggested?: StockLevel | null;
   disabled?: boolean;
   onChange: (level: StockLevel) => void;
 }) {
@@ -47,8 +50,12 @@ export function LevelChoice({
         <div className="level-choice-half" key={levels[0]}>
           {levels.map((level) => {
             const id = `${idPrefix}-${level}`;
+            const isSuggested = level === suggested && level !== value;
             return (
-              <div className="level-option" key={level}>
+              <div
+                className={`level-option${isSuggested ? ' is-suggested' : ''}`}
+                key={level}
+              >
                 <input
                   id={id}
                   type="radio"
@@ -61,6 +68,11 @@ export function LevelChoice({
                 <label htmlFor={id}>
                   {view !== 'words' && <LevelDrawing level={level} />}
                   <LevelName level={level} short={view === 'pictures'} />
+                  {isSuggested && (
+                    <span className="level-option-suggested">
+                      <span className="sr-only">, </span>Suggested
+                    </span>
+                  )}
                   <LevelTick />
                 </label>
               </div>

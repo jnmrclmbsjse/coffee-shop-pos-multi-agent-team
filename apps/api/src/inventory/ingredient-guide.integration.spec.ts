@@ -36,6 +36,7 @@ import {
   type OpenTradingDay,
   TradingDayService,
 } from '../trading-day/trading-day.service';
+import { ClosingSuggestionsService } from './closing-suggestions.service';
 import { ExpectedAmountsService } from './expected-amounts.service';
 import { IngredientGuideReportService } from './ingredient-guide-report.service';
 import { IngredientGuideService } from './ingredient-guide.service';
@@ -69,6 +70,7 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
   let counts: StockCountsService;
   let movements: StockMovementsService;
   let guide: IngredientGuideService;
+  let suggestions: ClosingSuggestionsService;
   let reports: IngredientGuideReportService;
   let locationId: string;
   let openDay: OpenTradingDay | null;
@@ -428,9 +430,10 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
       tradingDay,
       new PackagingReconciliationService(prisma),
     );
-    counts = new StockCountsService(prisma, tradingDay, expected);
     movements = new StockMovementsService(prisma, tradingDay);
     guide = new IngredientGuideService(prisma, new RecipesService(prisma));
+    suggestions = new ClosingSuggestionsService(prisma, tradingDay, guide);
+    counts = new StockCountsService(prisma, tradingDay, expected, suggestions);
     reports = new IngredientGuideReportService(prisma, tradingDay);
 
     await prisma.staffMember.create({

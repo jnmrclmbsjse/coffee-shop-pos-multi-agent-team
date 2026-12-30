@@ -14,6 +14,7 @@ export function OpenOneControl({
   name,
   unit,
   value,
+  suggested,
   disabled,
   onChange,
 }: {
@@ -22,6 +23,7 @@ export function OpenOneControl({
   name: string;
   unit: string;
   value: string | undefined;
+  suggested: StockLevel | null;
   disabled: boolean;
   onChange: (level: StockLevel) => void;
 }) {
@@ -42,6 +44,7 @@ export function OpenOneControl({
         idPrefix={openOneId(phase, itemId)}
         view={view}
         value={value}
+        suggested={suggested}
         disabled={disabled}
         onChange={onChange}
       />

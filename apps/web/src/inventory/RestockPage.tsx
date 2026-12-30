@@ -14,6 +14,7 @@ import {
   type RestockStatusResult,
   type RestockStatusRow,
   type StockAmount,
+  type StockEstimate,
 } from '@coffee-shop/shared';
 import { useCheckOnReturn } from '../dashboard/use-check-on-return';
 import { shopDate } from '../reporting/format';
@@ -27,7 +28,10 @@ import { Panel } from '../ui/Panel';
 import { scrollUnderHeader } from '../ui/under-header';
 import { getBuyList, getRestockStatus } from './api';
 import { amountWords, packOf, packWords, type ItemPack } from './delivery-words';
+import { firstName } from './closing-suggestions';
+import { leftWords } from './ingredient-words';
 import {
+  buyOf,
   hasLists,
   isUnknown,
   itemName,
@@ -166,6 +170,28 @@ function takesAll({ refill, countedByPack, storageQuarters }: RestockStatusRow) 
   );
 }
 
+/** Not counted, so only what should be left (ADR 0041). */
+function estimateFacts(row: RestockStatusRow, estimate: StockEstimate) {
+  const { missingPlace, notCountedOn, mayBeTooHighFor } = estimate;
+  const place = missingPlace && (missingPlace === 'COUNTER' ? 'Counter' : 'Storage');
+  return [
+    `${place ? `${place} not` : 'Not'} counted on ${formatDayAndMonth(notCountedOn)}`,
+    `Expected: ${leftWords(estimate.parts, {
+      unit: row.unit ?? 'pcs',
+      baseUnit: row.baseUnit ?? null,
+      fullSize: row.fullSize ?? null,
+      packName: row.packName ?? null,
+      packSize: row.packSize ?? null,
+    })}`,
+    mayBeTooHighFor.length > 0 &&
+      `There can be less. No recipe: ${firstName(mayBeTooHighFor)}`,
+    estimate.storageLimitNotChecked &&
+      (row.buyReason === 'STORAGE_LOW'
+        ? `Storage was below your limit on ${formatDayAndMonth(row.countedOn!)}`
+        : 'Your storage limit is not checked'),
+  ];
+}
+
 function refillWords(row: RestockStatusRow): string {
   const take = `Take ${taskAmount(row.refill!, row)} from storage`;
   if (!row.buy) {
@@ -183,7 +209,7 @@ function refillWords(row: RestockStatusRow): string {
 }
 
 function buyWords(row: RestockStatusRow): string {
-  const { quantity, unit } = row.buy!;
+  const { quantity, unit } = buyOf(row)!;
   if (quantity === null) return 'Buy more. There is none left.';
   const pack = unit === 'PACK' ? packOf(row) : null;
   let size = '';
@@ -200,7 +226,7 @@ function buyWords(row: RestockStatusRow): string {
 
 /** Without its size, the app cannot say how much, or if it is enough. */
 const needsSize = (row: RestockStatusRow) =>
-  row.reason === 'SIZE_MISSING' || row.buy?.quantity === null;
+  row.reason === 'SIZE_MISSING' || buyOf(row)?.quantity === null;
 
 function ItemLink({
   row,
@@ -222,7 +248,7 @@ function buyReasonWords(
   row: RestockStatusRow,
   forOwner: boolean,
 ): string | null {
-  if (row.buyReason !== 'STORAGE_LOW') return null;
+  if (row.estimate || row.buyReason !== 'STORAGE_LOW') return null;
   if (forOwner) return 'Storage is below your limit';
   return row.reason === 'SIZE_MISSING'
     ? "Storage is below the owner's limit. Ask the owner to enter its size in Inventory"
@@ -248,8 +274,12 @@ function RestockItem({
 }) {
   const Level = forOwner ? StockLevelValue : StaffLevelValue;
   const facts = [
-    <>Counter {counterWords(row, Level)}</>,
-    `Storage ${storageWords(row)}`,
+    ...(row.estimate
+      ? estimateFacts(row, row.estimate)
+      : [
+          <>Counter {counterWords(row, Level)}</>,
+          `Storage ${storageWords(row)}`,
+        ]),
     <>Target {targetWords(row, Level)}</>,
     row.countedOn !== undefined &&
       row.countedOn !== today &&
@@ -260,6 +290,7 @@ function RestockItem({
       <div className="restock-item-head">
         <h3>{itemName(row)}</h3>
         <StatusBadge status={status} />
+        {row.estimate && <Badge tone="information">Estimate</Badge>}
         {task && <p className="restock-item-task">{task}</p>}
       </div>
       <p className="restock-item-facts">
@@ -378,16 +409,20 @@ function RestockLists({
 }) {
   const today = result.businessDay.businessDate ?? shopDate();
   const { rows } = result;
-  const { refill, buy, unknown, enough } = restockLists(rows);
+  const { refill, buy, unknown, probablyEnough, enough } = restockLists(rows);
   const old = forOwner ? oldCount(result, shopDate()) : null;
-  const canCheckAll = !rows.some(isUnknown) && !old;
+  const canCheckAll =
+    !rows.some((row) => isUnknown(row) && !row.estimate) &&
+    probablyEnough.length === 0 &&
+    !old;
   const nothing = (what: string) =>
     canCheckAll
       ? `Nothing to ${what}.`
       : `Nothing to ${what} among the items we can check.`;
   const nothingToBuy = old?.all ? old.words : nothing('buy');
   const oldRows = old && !old.all ? old.rows : [];
-  const hasOther = oldRows.length > 0 || unknown.length > 0;
+  const hasOther =
+    oldRows.length > 0 || unknown.length > 0 || probablyEnough.length > 0;
   const link = (
     id: string,
     words: string,
@@ -406,6 +441,8 @@ function RestockLists({
         {forOwner
           ? 'Sales, deliveries and refills change an item only when it is counted again.'
           : 'This list is only to read. Record deliveries in Deliveries & Wastage. An item changes here when it is counted again.'}
+        {rows.some((row) => row.estimate) &&
+          ' Estimate: staff did not count it, so the app works it out from the last count, the sales and the deliveries.'}
       </p>
       {old?.all && buy.length > 0 && (
         <p className="restock-old-count">{old.words}</p>
@@ -418,6 +455,8 @@ function RestockLists({
           {!forOwner && link('restock-refill', 'Refill', refill)}
           {link('restock-buy', 'Buy', buy)}
           {oldRows.length > 0 && link('restock-old', 'Count again', oldRows)}
+          {probablyEnough.length > 0 &&
+            link('restock-estimate', 'Probably enough', probablyEnough)}
           {unknown.length > 0 &&
             link('restock-unknown', 'Cannot tell', unknown)}
         </nav>
@@ -459,7 +498,7 @@ function RestockLists({
                 key={row.inventoryItemId}
                 row={row}
                 today={today}
-                status={row.buy!.status}
+                status={buyOf(row)!.status}
                 task={buyWords(row)}
                 why={buyReasonWords(row, forOwner)}
                 forOwner={forOwner}
@@ -497,6 +536,25 @@ function RestockLists({
                       </span>
                     ))}
                   </li>
+                </ul>
+              </RestockSection>
+            )}
+            {probablyEnough.length > 0 && (
+              <RestockSection
+                id="restock-estimate"
+                title="Probably enough"
+                description="Not counted, so this is an estimate. Include these in the next count."
+                rows={probablyEnough}
+              >
+                <ul className="restock-list">
+                  {probablyEnough.map((row) => (
+                    <RestockItem
+                      key={row.inventoryItemId}
+                      row={row}
+                      today={today}
+                      forOwner
+                    />
+                  ))}
                 </ul>
               </RestockSection>
             )}

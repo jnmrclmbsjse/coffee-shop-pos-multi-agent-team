@@ -1,13 +1,17 @@
 import {
+  type CounterStock,
   type GuideDayResult,
   type GuideDayState,
   type GuideLineSizes,
   type IngredientGuideRow,
+  isSameCounterStock,
   type NoGuideReason,
   PARTS_PER_BASE_UNIT,
   StockBaseUnit,
+  SuggestionResponse,
 } from '@coffee-shop/shared';
 import { formatDay } from '../ui/format';
+import { suggestionWords } from './closing-suggestions';
 import { unitWord } from './delivery-words';
 import { baseUnitWord } from './stock-words';
 
@@ -48,6 +52,13 @@ function pictureWords(parts: number, sizes: GuideLineSizes): string | null {
   const isExact = ones === whole;
   const amount = `${count === 0 ? '' : NUMBER.format(count)}${sign}`;
   return `${isExact ? '' : 'About '}${amount} ${unitWord(sizes.unit, shown)}`;
+}
+
+/** `about 2 cartons left`. Always "about": nobody counted it. */
+export function leftWords(parts: number, sizes: GuideLineSizes): string {
+  if (parts <= 0) return 'nothing left';
+  const amount = pictureWords(parts, sizes) ?? exactWords(parts, sizes);
+  return `about ${amount.replace(/^About /, '')} left`;
 }
 
 /** `About ⅓ bottle short (110 ml)`, or `No clear difference (60 g more)`. */
@@ -105,7 +116,7 @@ export function sharedWithoutRecipe(rows: IngredientGuideRow[]): string[] {
 export function noteWords(
   row: IngredientGuideRow,
   shared: string[],
-  advice: string | null,
+  advice: (string | null)[],
 ): string[] {
   const { expected, openingGapParts } = row;
   const extra = row.drinks.filter((name) => !shared.includes(name));
@@ -123,7 +134,39 @@ export function noteWords(
           row.openingIsGap &&
             `At opening: ${differenceWords(openingGapParts!, true, row).replace(/^About/, 'about')}.`,
         ];
-  return [...notes, advice].filter((note) => typeof note === 'string');
+  return [...notes, ...advice].filter((note) => typeof note === 'string');
+}
+
+const stockWords = ({ unit }: GuideLineSizes, stock: CounterStock) =>
+  suggestionWords({ unit }, stock).replace(/^about /, '');
+
+/** What was suggested when the count was saved, and what staff did with it. */
+export function suggestedWords(row: IngredientGuideRow): string | null {
+  if (!row.suggested) return null;
+  const { response, suggestion, saved } = row.suggested;
+  const isSame = suggestion === null || isSameCounterStock(suggestion, saved);
+  if (response === SuggestionResponse.ACCEPTED) {
+    return isSame
+      ? 'Suggestion accepted'
+      : `Suggestion accepted: ${stockWords(row, saved)}. After the last sales it was ${stockWords(row, suggestion)}.`;
+  }
+  return isSame
+    ? 'Chosen by staff'
+    : `Suggested: ${stockWords(row, suggestion)}. Staff chose ${stockWords(row, saved)}.`;
+}
+
+const ACCEPTED_IN_A_ROW = 7;
+
+/** An accepted suggestion shows no difference, so it can hide a wrong recipe. */
+export function acceptedAdvice({ recent }: IngredientGuideRow): string | null {
+  const last = recent.slice(-ACCEPTED_IN_A_ROW);
+  return last.length === ACCEPTED_IN_A_ROW &&
+    last.every(
+      ({ suggestionResponse }) =>
+        suggestionResponse === SuggestionResponse.ACCEPTED,
+    )
+    ? `Suggestion accepted unchanged for ${ACCEPTED_IN_A_ROW} closings. Look at this item yourself: a wrong recipe would not show here.`
+    : null;
 }
 
 export type DayMark = 'short' | 'over' | 'same' | 'none';

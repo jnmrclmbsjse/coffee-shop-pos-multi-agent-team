@@ -909,6 +909,25 @@ describe('the words of each alert', () => {
     ]);
   });
 
+  it('marks an item to buy that nobody counted', () => {
+    const estimate = {
+      parts: 0,
+      notCountedOn: '2026-12-24',
+      missingPlace: null,
+      mayBeTooHighFor: [],
+      buy: { quantity: 1, unit: 'PACK' as const, status: 'URGENT' as const },
+      storageLimitNotChecked: false,
+    };
+    const lines = buyItem(
+      stock([
+        { ...item('Hazelnut syrup'), estimate },
+        { ...toBuy('Oats'), estimate: { ...estimate, buy: null } },
+      ]),
+    )?.lines;
+    // For the oats, the last count asked for more, and the estimate does not.
+    expect(lines).toEqual(['Urgent: Hazelnut syrup (estimate)']);
+  });
+
   it('keeps five names in all when much is urgent', () => {
     const urgent = (count: number) =>
       ['A', 'B', 'C', 'D', 'E', 'F', 'G']

@@ -15,6 +15,7 @@ import {
   StockLevel,
   STORAGE_QUARTERS_PER_UNIT,
   type CountSheet,
+  type CounterStock,
   type CountSheetItem,
   type InventoryStaffOption,
   type StockCountPhase,
@@ -109,6 +110,9 @@ import {
   type WrongAnswer,
 } from './count-steps';
 import { cupGapReasonsId, cupGapWordsId } from './gap-words';
+import { SuggestionHelp, suggestionId, SuggestionRow } from './SuggestionRow';
+import { suggestedValues } from './closing-suggestions';
+import { useClosingSuggestions } from './use-closing-suggestions';
 import { useCupChecks } from './use-cup-checks';
 import { OpenOneControl } from './OpenOneControl';
 import {
@@ -755,7 +759,27 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     reopeningId: againAfter,
     enabled: isEditing,
   });
-  const lines = cups.addReasons(countLines);
+  const suggestions = useClosingSuggestions({
+    isOn: phase === 'close' && isEditing && corrected === null,
+    round: `${sheet?.businessDay.businessDate} ${againAfter}`,
+    items: sheet?.items ?? [],
+    values,
+    onAskAgain: (itemIds) =>
+      setCountDraft((current) => ({
+        ...current,
+        values: {
+          ...current.values,
+          ...Object.fromEntries(
+            itemIds.flatMap((id) => [
+              [id, ''],
+              [openKey(id), ''],
+            ]),
+          ),
+        },
+      })),
+  });
+  const answeredLines = suggestions.addResponses(countLines);
+  const lines = cups.addReasons(answeredLines);
   const missing = useMemo(
     () => findMissing({ items: sheet?.items ?? [], values, storage, corrected }),
     [sheet, values, storage, corrected],
@@ -892,7 +916,24 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     );
   }
 
-  function changeCountValue(itemId: string, value: string) {
+  function acceptSuggestion(item: CountSheetItem, stock: CounterStock) {
+    const answer = suggestedValues(item, stock);
+    suggestions.answered(item, { ...values, ...answer });
+    setCountDraft((current) => ({
+      ...current,
+      values: { ...current.values, ...answer },
+      fillState: { ...current.fillState, [item.id]: 'touched' },
+    }));
+    setFieldErrors((current) => ({
+      ...current,
+      lines: undefined,
+      answer: undefined,
+    }));
+  }
+
+  function changeCountValue(item: CountSheetItem, value: string) {
+    const itemId = item.id;
+    suggestions.answered(item, { ...values, [itemId]: value });
     setCountDraft((current) => ({
       ...current,
       values: { ...current.values, [itemId]: value },
@@ -900,7 +941,9 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     }));
   }
 
-  function changeOpenLevel(itemId: string, level: StockLevel) {
+  function changeOpenLevel(item: CountSheetItem, level: StockLevel) {
+    const itemId = item.id;
+    suggestions.answered(item, { ...values, [openKey(itemId)]: level });
     setCountDraft((current) => ({
       ...current,
       values: { ...current.values, [openKey(itemId)]: level },
@@ -942,6 +985,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
       Object.keys(draft.itemNotes).filter((id) => draft.itemNotes[id] !== ''),
     );
     cups.restore(draft.cups);
+    suggestions.restore(draft.suggestions);
     setTypedFor(draft.typedFor);
     setAgainAfter(draft.reopeningId);
     saveId.restore(draft.saveId);
@@ -970,6 +1014,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     step,
     fillState,
     itemNotes,
+    suggestions: suggestions.seen,
     cups: cups.checks,
     saveId: saveId.pending(),
     sentItemIds: [...sentItemIds.current],
@@ -1014,6 +1059,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     step,
     fillState,
     itemNotes,
+    suggestions.seen,
     cups.checks,
   ]);
 
@@ -1121,6 +1167,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
     setItemNotes({});
     setOpenNotes([]);
     cups.clear();
+    suggestions.restore({});
     setFieldErrors({});
   }
 
@@ -1400,13 +1447,20 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
           // The count matters more.
           const unknown = unknownFields(error);
           const dropsSeen = unknown.includes('seenStockCountId');
+          const dropsResponses = unknown.includes('suggestionResponse');
           const dropsReasons =
-            unknown.some((field) => field !== 'seenStockCountId') &&
+            unknown.some(
+              (field) =>
+                field !== 'seenStockCountId' && field !== 'suggestionResponse',
+            ) &&
             lines.some((line) => line.gapReason !== undefined) &&
             countLines.length > 0;
-          if (!dropsSeen && !dropsReasons) throw error;
+          if (!dropsSeen && !dropsReasons && !dropsResponses) throw error;
+          const kept = dropsReasons ? answeredLines : lines;
           return send(
-            dropsReasons ? countLines : lines,
+            dropsResponses
+              ? kept.map((line) => ({ ...line, suggestionResponse: undefined }))
+              : kept,
             dropsSeen ? undefined : seenStockCountId,
           );
         },
@@ -1938,6 +1992,9 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                       ? ' If an item has levels, choose how full the open one is.'
                       : ' If a row says "sealed", add sealed ones at the counter.')}
                 </CountListTop>
+                {step === 'counter' && suggestions.canHaveOne && (
+                  <SuggestionHelp isShown={suggestions.hasAny} />
+                )}
                 {/* Empty, it keeps its room, so that the list does not move. */}
                 <p
                   className="staff-count-submit-hint"
@@ -1947,7 +2004,11 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   {submitHints.join(' ')}
                 </p>
               </div>
-              <CountHelp step={step} disabled={isSubmitting} />
+              <CountHelp
+                step={step}
+                hasSuggestions={suggestions.canHaveOne}
+                disabled={isSubmitting}
+              />
             </div>
             {step === 'storage' &&
               phase === 'open' &&
@@ -2054,6 +2115,11 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   }
                   const wrongCounter = answerError('counter', item.id);
                   const hasNote = openNotes.includes(item.id);
+                  const suggested = suggestions.onRow(item);
+                  const suggestedLevel =
+                    suggested && 'suggestion' in suggested
+                      ? suggested.suggestion.level
+                      : null;
                   const saved = savedLine &&
                     counterLabel(savedLine, item) !== '' && (
                       <p className="staff-storage-last">
@@ -2076,6 +2142,18 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                         itemId={item.id}
                         error={wrongCounter}
                       >
+                        {suggested && (
+                          <SuggestionRow
+                            item={item}
+                            row={suggested}
+                            disabled={isSubmitting}
+                            onAccept={() => {
+                              if (suggested.state === 'OPEN') {
+                                acceptSuggestion(item, suggested.suggestion);
+                              }
+                            }}
+                          />
+                        )}
                         {item.countMethod === CountMethod.QUANTITY ? (
                           <div className="staff-count-amount">
                             <Field
@@ -2098,14 +2176,16 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                                     ? answerErrorId(phase, 'counter', item.id)
                                     : filled
                                       ? indicatorId
-                                      : undefined
+                                      : suggested
+                                        ? suggestionId(item.id)
+                                        : undefined
                                 }
                                 onChange={(event) => {
                                   const next =
                                     Number(event.target.value) < 0
                                       ? '0'
                                       : event.target.value;
-                                  changeCountValue(item.id, next);
+                                  changeCountValue(item, next);
                                   // Clearing the count clears its note too. Otherwise
                                   // the note field disables while still showing text
                                   // that the submit would silently drop, because an
@@ -2138,7 +2218,13 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                         ) : (
                           <fieldset
                             className="staff-level-fieldset"
-                            aria-describedby={filled ? indicatorId : undefined}
+                            aria-describedby={
+                              filled
+                                ? indicatorId
+                                : suggested
+                                  ? suggestionId(item.id)
+                                  : undefined
+                            }
                           >
                             <legend className="sr-only">
                               Level for {itemSelectLabel(item)}
@@ -2147,9 +2233,10 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                               idPrefix={`${phase}-${item.id}`}
                               view={levelView}
                               value={values[item.id]}
+                              suggested={suggestedLevel}
                               disabled={isSubmitting}
                               onChange={(level) => {
-                                changeCountValue(item.id, level);
+                                changeCountValue(item, level);
                                 setFieldErrors((current) => ({
                                   ...current,
                                   lines: undefined,
@@ -2210,9 +2297,10 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                               name={itemSelectLabel(item)}
                               unit={item.unit}
                               value={values[openKey(item.id)]}
+                              suggested={suggestedLevel}
                               disabled={isSubmitting}
                               onChange={(level) => {
-                                changeOpenLevel(item.id, level);
+                                changeOpenLevel(item, level);
                                 setFieldErrors((current) => ({
                                   ...current,
                                   lines: undefined,

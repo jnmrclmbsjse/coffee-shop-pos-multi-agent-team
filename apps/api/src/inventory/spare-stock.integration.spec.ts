@@ -14,6 +14,9 @@ import type {
   OpenTradingDay,
   TradingDayService,
 } from '../trading-day/trading-day.service';
+import { ClosingSuggestionsService } from './closing-suggestions.service';
+import { IngredientGuideService } from './ingredient-guide.service';
+import { RecipesService } from '../recipes/recipes.service';
 import { ExpectedAmountsService } from './expected-amounts.service';
 import type {
   CreateStockMovementDto,
@@ -177,7 +180,16 @@ describeWithDatabase('Spare stock against Postgres', () => {
       tradingDay,
       new PackagingReconciliationService(prisma),
     );
-    counts = new StockCountsService(prisma, tradingDay, expected);
+    counts = new StockCountsService(
+      prisma,
+      tradingDay,
+      expected,
+      new ClosingSuggestionsService(
+        prisma,
+        tradingDay,
+        new IngredientGuideService(prisma, new RecipesService(prisma)),
+      ),
+    );
     movements = new StockMovementsService(prisma, tradingDay);
     restock = new RestockService(prisma, tradingDay);
     await prisma.staffMember.create({

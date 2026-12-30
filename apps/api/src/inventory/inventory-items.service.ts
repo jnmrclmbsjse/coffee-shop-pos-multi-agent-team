@@ -132,6 +132,7 @@ export class InventoryItemsService {
           critical: input.critical,
           reconciled: input.reconciled,
           active: input.active,
+          suggestAtClosing: input.suggestAtClosing,
           ...sizes,
         },
         include: inventoryItemInclude,
@@ -501,6 +502,7 @@ export class InventoryItemsService {
       critical: record.critical,
       reconciled: record.reconciled,
       active: record.active,
+      suggestAtClosing: record.suggestAtClosing,
       ...this.sizesOf(record),
       parLevels: record.parLevels.map((parLevel) =>
         this.toParLevel(parLevel),

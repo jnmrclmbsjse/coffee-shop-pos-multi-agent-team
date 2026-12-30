@@ -7,6 +7,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ROLES_KEY } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { TradingDayController } from '../trading-day/trading-day.controller';
+import type { BuyListService } from './buy-list.service';
 import { BuyListController } from './buy-list.controller';
 import { RestockController } from './restock.controller';
 import type { RestockService } from './restock.service';
@@ -80,12 +81,12 @@ describe('staff inventory operation controllers', () => {
 
   it('asks for the hidden numbers of cups on the Buy list only', () => {
     const service = { getStatus: jest.fn(), getBuyList: jest.fn() };
-    const restock = service as unknown as RestockService;
+    const buyList = { getBuyList: jest.fn() };
 
-    void new RestockController(restock).getStatus();
+    void new RestockController(service as unknown as RestockService).getStatus();
     expect(service.getBuyList).not.toHaveBeenCalled();
-    void new BuyListController(restock).getBuyList();
-    expect(service.getBuyList).toHaveBeenCalledTimes(1);
+    void new BuyListController(buyList as unknown as BuyListService).getBuyList();
+    expect(buyList.getBuyList).toHaveBeenCalledTimes(1);
     expect(service.getStatus).toHaveBeenCalledTimes(1);
   });
 });

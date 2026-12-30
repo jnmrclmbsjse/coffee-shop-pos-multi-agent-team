@@ -88,6 +88,11 @@ enum StockLevel {
   FULL
 }
 
+enum SuggestionResponse {
+  ACCEPTED
+  CHANGED
+}
+
 enum MovementType {
   DELIVERY
   WASTAGE
@@ -625,6 +630,8 @@ model InventoryItem {
   buyWhenStorageBelow Int?           @map("buy_when_storage_below")
   // What one coffee shot uses, 240 to a gram or ml (ADR 0039).
   shotParts           Int?           @map("shot_parts")
+  // The owner switches this off for an item whose recipe is wrong (ADR 0041).
+  suggestAtClosing    Boolean        @default(true) @map("suggest_at_closing")
   createdAt          DateTime         @default(now()) @map("created_at")
   updatedAt          DateTime         @updatedAt @map("updated_at")
   category           StockCategory    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
@@ -770,6 +777,11 @@ model StockCountLine {
   // unit, and the size of a full one at that time.
   acceptedCounterParts BigInt?   @map("accepted_counter_parts")
   acceptedFullSize     Int?      @map("accepted_full_size")
+  // What staff did with the suggestion at closing, and what it was at the cut-off
+  // of this count (ADR 0041). Null when they saw none.
+  suggestionResponse SuggestionResponse? @map("suggestion_response")
+  suggestedQuantity  Int?        @map("suggested_quantity")
+  suggestedLevel     StockLevel? @map("suggested_level")
   // Note about THIS item during the count — "lid cracked, 3 unusable". Distinct
   // from StockCount.notes, which is about the session as a whole. Immutable for
   // the same reason: a correction is a new count, carrying its own notes.

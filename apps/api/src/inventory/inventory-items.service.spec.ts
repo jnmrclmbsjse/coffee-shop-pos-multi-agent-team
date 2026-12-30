@@ -128,6 +128,7 @@ describe('InventoryItemsService', () => {
         critical: false,
         reconciled: true,
         active: true,
+        suggestAtClosing: true,
       }),
     ).rejects.toEqual(
       new BadRequestException({

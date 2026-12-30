@@ -5,8 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CountMethod,
   NO_ITEM_SIZES,
+  StockBaseUnit,
   StockLevel,
+  toStockParts,
   type RestockStatusRow,
+  type StockEstimate,
 } from '@coffee-shop/shared';
 import { BuyListPage } from './BuyListPage';
 
@@ -295,5 +298,82 @@ describe('Buy list', () => {
     await waitFor(async () =>
       expect(await section(/^Buy/)).toHaveTextContent('Nothing to buy.'),
     );
+  });
+
+  describe('an item that nobody counted', () => {
+    const estimate = (changes: Partial<StockEstimate> = {}): StockEstimate => ({
+      parts: toStockParts(720),
+      notCountedOn: '2026-07-30',
+      missingPlace: null,
+      mayBeTooHighFor: [],
+      buy: { quantity: 2, unit: 'PACK', status: 'LOW' },
+      storageLimitNotChecked: false,
+      ...changes,
+    });
+    const forgotten = (id: string, changes: Partial<StockEstimate> = {}) =>
+      row(id, {
+        baseUnit: StockBaseUnit.ML,
+        fullSize: 360,
+        packName: 'can',
+        packSize: 360,
+        countedOn: '2026-07-29',
+        status: 'ENOUGH',
+        estimate: estimate(changes),
+      });
+
+    it('is in Buy with the mark Estimate, and without the old numbers', async () => {
+      reply(answer([forgotten('Syrup', { mayBeTooHighFor: ['Mystery latte'] })]));
+      open();
+
+      const item = within(await section(/^Buy/)).getByRole('listitem');
+      expect(within(item).getByText('Estimate')).toBeInTheDocument();
+      expect(item).toHaveTextContent('Buy 2 cans');
+      expect(item).toHaveTextContent('Not counted on 30 Jul');
+      expect(item).toHaveTextContent('Expected: about 2 bottles left');
+      expect(item).toHaveTextContent('There can be less. No recipe: Mystery latte');
+      expect(item).not.toHaveTextContent('Counter');
+      expect(document.querySelector('.restock-source')).toHaveTextContent(
+        'Estimate: staff did not count it',
+      );
+    });
+
+    it('says that there is probably enough, and not that nothing is needed', async () => {
+      reply(
+        answer([
+          forgotten('Syrup', { buy: null, missingPlace: 'STORAGE' }),
+          row('Tea', { status: 'ENOUGH' }),
+        ]),
+      );
+      open();
+
+      const enough = await section(/^Probably enough/);
+      expect(within(enough).getAllByRole('listitem')).toHaveLength(1);
+      expect(enough).toHaveTextContent('Storage not counted on 30 Jul');
+      expect(within(enough).getByText('Estimate')).toBeInTheDocument();
+      expect(await section(/^Buy/)).toHaveTextContent(
+        'Nothing to buy among the items we can check.',
+      );
+      expect(screen.queryByRole('region', { name: /^Cannot tell/ })).toBeNull();
+    });
+
+    it('says what the estimate cannot tell about storage', async () => {
+      reply(
+        answer([
+          forgotten('Syrup', { buy: null, storageLimitNotChecked: true }),
+          {
+            ...forgotten('Honey', { storageLimitNotChecked: true, parts: 0 }),
+            buyReason: 'STORAGE_LOW' as const,
+          },
+        ]),
+      );
+      open();
+
+      expect(await section(/^Probably enough/)).toHaveTextContent(
+        'Your storage limit is not checked',
+      );
+      const buy = await section(/^Buy/);
+      expect(buy).toHaveTextContent('Storage was below your limit on 29 Jul');
+      expect(buy).toHaveTextContent('Expected: nothing left');
+    });
   });
 });

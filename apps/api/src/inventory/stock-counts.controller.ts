@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { Role } from '@coffee-shop/shared';
 import type {
+  ClosingSuggestions,
   CountSheet,
   ExpectedAmounts,
   InventoryStaffOption,
@@ -17,6 +18,7 @@ import type {
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
+import { ClosingSuggestionsService } from './closing-suggestions.service';
 import { ExpectedAmountsService } from './expected-amounts.service';
 import { ExpectedAmountsDto, SubmitStockCountDto } from './inventory.dto';
 import { StockCountsService } from './stock-counts.service';
@@ -28,6 +30,7 @@ export class StockCountsController {
   constructor(
     private readonly stockCountsService: StockCountsService,
     private readonly expectedAmounts: ExpectedAmountsService,
+    private readonly suggestions: ClosingSuggestionsService,
   ) {}
 
   @Get('opening-sheet')
@@ -38,6 +41,12 @@ export class StockCountsController {
   @Get('closing-sheet')
   closingSheet(): Promise<CountSheet> {
     return this.stockCountsService.closingSheet();
+  }
+
+  /** Beside the sheet, so a slow answer never holds up the count. */
+  @Get('closing-suggestions')
+  closingSuggestions(): Promise<ClosingSuggestions> {
+    return this.suggestions.list();
   }
 
   @Get('staff')

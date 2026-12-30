@@ -1,7 +1,7 @@
 import { Prisma, StockCountPhase } from '@prisma/client';
-import type { StoredCountLine } from './saved-count-line';
+import type { StoredCountLine, StoredSuggestion } from './saved-count-line';
 
-export interface NewestCountedLine extends StoredCountLine {
+export interface NewestCountedLine extends StoredCountLine, StoredSuggestion {
   id: string;
   inventoryItemId: string;
   phase: StockCountPhase;
@@ -78,6 +78,11 @@ export function newestCountedLines(
       line.full_size AS "fullSize",
       line.pack_name AS "packName",
       line.pack_size AS "packSize",
+      line.accepted_counter_parts AS "acceptedCounterParts",
+      line.accepted_full_size AS "acceptedFullSize",
+      line.suggestion_response::text AS "suggestionResponse",
+      line.suggested_quantity AS "suggestedQuantity",
+      line.suggested_level::text AS "suggestedLevel",
       stock_count.phase::text AS "phase",
       stock_count.business_date AS "businessDate",
       stock_count.cut_off_at AS "cutOffAt"
