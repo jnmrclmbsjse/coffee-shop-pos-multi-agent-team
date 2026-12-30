@@ -596,10 +596,10 @@ describeWithDatabase('Owner alerts against Postgres', () => {
 
   describe('payday', () => {
     it.each([
-      ['2031-03-21T15:59:59.000Z', null],
-      ['2031-03-21T16:00:00.000Z', { date: '2031-03-25', daysAway: 3 }],
-      ['2031-03-25T15:59:59.000Z', { date: '2031-03-25', daysAway: 0 }],
-      ['2031-03-25T16:00:00.000Z', null],
+      ['2031-03-16T15:59:59.000Z', null],
+      ['2031-03-16T16:00:00.000Z', { date: '2031-03-20', daysAway: 3 }],
+      ['2031-03-20T15:59:59.000Z', { date: '2031-03-20', daysAway: 0 }],
+      ['2031-03-20T16:00:00.000Z', null],
     ])('follows the shop clock around midnight, at %s', (now, payday) => {
       expect(alerts.getPayday(new Date(now))).toEqual({ payday });
     });

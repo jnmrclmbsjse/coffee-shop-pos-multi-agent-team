@@ -123,7 +123,8 @@ export function sumShortAndOver(variances: readonly MoneyCents[]): {
   };
 }
 
-const PAYDAYS = [5, 25] as const;
+/** The 5th pays the 16th to the month end. The 20th pays the 1st to the 15th. */
+const PAYDAYS = [5, 20] as const;
 
 /** The next payday, once it is close enough for a reminder. */
 export function upcomingPayday(today: string): UpcomingPayday | null {

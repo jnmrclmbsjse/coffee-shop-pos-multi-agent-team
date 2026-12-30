@@ -364,7 +364,7 @@ const answerSales = (page: Page) =>
 async function openWithSixAlerts(page: Page): Promise<void> {
   await signInAsAdmin(page);
   await answerSales(page);
-  await answerPayday(page, { date: '2026-12-25', daysAway: 3 });
+  await answerPayday(page, { date: '2026-12-20', daysAway: 3 });
   await answerCups(page, LONG_CUPS(world.days[0]));
   await answerStock(page, [
     'Chocolate powder',
@@ -533,7 +533,7 @@ for (const [width, count, rows] of [
     await answer(page, '/alerts/cash', { lastClosedDay: null, recentDays: null });
     await answerCups(page, LONG_CUPS(world.days[0]));
     await answerStock(page, has('buy') ? ['Straws'] : []);
-    await answerPayday(page, has('payday') ? { date: '2026-12-25', daysAway: 3 } : null);
+    await answerPayday(page, has('payday') ? { date: '2026-12-20', daysAway: 3 } : null);
     await answer(page, '/alerts/salary', {
       days: has('salary') ? [{ businessDate: world.days[0], staff: [] }] : [],
     });

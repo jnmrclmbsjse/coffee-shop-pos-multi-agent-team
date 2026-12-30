@@ -240,7 +240,7 @@ The owner has not seen these yet. They are proposals.
 - "Low" counts as one eighth, and is drawn that way.
 - Levels start on words. Every item uses the same container drawing.
 - An item not counted for 3 closed days is marked "Needs a count".
-- Payday reminder: from 3 days before the 5th and the 25th.
+- Payday reminder: from 3 days before the 5th and the 20th. The link opens the half month that is paid.
 - Journal alert: 2 or more closed days not recorded.
 - Closing time: measure one real closing first, then agree a limit with the owner.
 
