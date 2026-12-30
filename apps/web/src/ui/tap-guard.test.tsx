@@ -110,7 +110,7 @@ describe('Tap guard', () => {
     }
     expect(onPress).not.toHaveBeenCalled();
     fireEvent.keyUp(button(), { key: 'Enter' });
-    pass(50);
+    pass(500);
     fireEvent.keyDown(button(), { key: 'Enter' });
     fireEvent.click(button());
     expect(onPress).toHaveBeenCalledTimes(1);
@@ -130,6 +130,59 @@ describe('Tap guard', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
+  it.each([[400, 3], [250, 6], [200, 8]])(
+    'RunOfPresses_%iMsApart_IsLostUntilAPauseOfHalfASecond',
+    (gap, presses) => {
+      render(<Late about="one" />);
+      show();
+      for (let count = 0; count < presses; count += 1) {
+        pass(gap);
+        tap();
+      }
+      expect(onPress).not.toHaveBeenCalled();
+      pass(500);
+      tap();
+      expect(onPress).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('Pause_AfterALongLostPress_CountsFromItsEnd', () => {
+    render(<Late about="one" />);
+    show();
+    fireEvent.pointerDown(button());
+    pass(1_000);
+    fireEvent.pointerUp(button());
+    fireEvent.click(button());
+    pass(300);
+    tap();
+    expect(onPress).not.toHaveBeenCalled();
+    pass(500);
+    tap();
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('PressWithoutAnEnd_DoesNotHoldBackALaterClickWithoutAPress', () => {
+    fireEvent.pointerDown(document.body);
+    render(<Late about="one" />);
+    show();
+    pass(700);
+    fireEvent.click(button());
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('ClickWithoutAPress_SoonAfterAnotherClick_IsAPressOfItsOwn', () => {
+    render(<Late about="one" />);
+    show();
+    pass(600);
+    // Somewhere else, so the guard ignored nothing.
+    fireEvent.pointerDown(document.body);
+    fireEvent.pointerUp(document.body);
+    fireEvent.click(document.body);
+    pass(200);
+    fireEvent.click(button());
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
   it('NewText_InTheSamePlace_StartsTheTimeAgain', () => {
     const { rerender } = render(<Late about="one" />);
     show();
@@ -140,7 +193,7 @@ describe('Tap guard', () => {
     pass(600);
     tap();
     expect(onPress).not.toHaveBeenCalled();
-    pass(200);
+    pass(500);
     tap();
     expect(onPress).toHaveBeenCalledExactlyOnceWith('two');
   });

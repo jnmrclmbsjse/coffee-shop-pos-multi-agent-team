@@ -128,6 +128,41 @@ for (const gap of [200, 400]) {
   });
 }
 
+for (const [taps, gap] of [
+  [3, 400],
+  [4, 250],
+  [5, 200],
+] as const) {
+  test(`${taps}Taps_OnCharge${gap}MsApart_PayNothing_AndOneAfterAPausePaysOnce @browsers`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await size(page, 0).tap();
+    await expect(charge(page)).toHaveText('Charge ₱99.00');
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const place = await sharedPlace(charge(page), async () => {
+      await charge(page).tap();
+      return complete(page);
+    });
+    await payment(page).getByRole('button', { name: 'Cancel' }).tap();
+    await expect(payment(page)).toHaveCount(0);
+    const payments = countRequests(page, /\/complete$/);
+
+    // From start to start: a slow machine must not turn a run into pauses.
+    const from = Date.now();
+    for (let tap = 0; tap < taps; tap += 1) {
+      await page.waitForTimeout(Math.max(0, from + tap * gap - Date.now()));
+      await tapAt(page, place);
+    }
+    await page.waitForTimeout(1_000);
+    expect(payments()).toBe(0);
+    await expect(complete(page)).toBeEnabled();
+
+    await tapAt(page, place);
+    await expect(page.getByRole('dialog', { name: 'Order #1 completed' })).toBeVisible();
+    expect(payments()).toBe(1);
+    expect(readOrders()[0].payments).toHaveLength(1);
+  });
+}
+
 test('HeldEnter_OnCharge_PaysNothing @browsers', async ({ page }) => {
   await size(page, 0).tap();
   await expect(charge(page)).toHaveText('Charge ₱99.00');
@@ -142,6 +177,7 @@ test('HeldEnter_OnCharge_PaysNothing @browsers', async ({ page }) => {
   }
   expect(payments()).toBe(0);
   await page.keyboard.up('Enter');
+  await lookFirst(page);
 
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog', { name: 'Order #1 completed' })).toBeVisible();
