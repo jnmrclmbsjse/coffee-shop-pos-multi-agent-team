@@ -238,7 +238,7 @@ Names, addresses and open-day rules do not change. A link that needs an open day
 
 ## Staff screens on a phone
 
-At 760px and below. Above that nothing here applies. Known: from 761 to 767px wide some older rules for small screens still apply, so the first line of Restock is centred there. It stays as it is.
+At 760px and below. Above that nothing here applies. Known: from 761 to 767px wide some older rules for small screens still apply, so the first line of Restock is centred there. On Take Order there is no order bar at these widths, and Charge is at the bottom of a long page. Both are older than these rules and will be repaired later.
 
 | Part | Contract |
 | --- | --- |

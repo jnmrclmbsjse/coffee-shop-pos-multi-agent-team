@@ -572,6 +572,18 @@ test('Header_WithNoDayOpen_SaysWhatToDo @browsers', async ({ page }) => {
   expect(box.width).toBeGreaterThan(100);
   expect(await canBeTapped(title(page))).toBe(true);
   await expectNoSidewaysScroll(page);
+
+  await page.setViewportSize(PHONES[1]!);
+  const state = (await page
+    .locator('.staff-workspace-day-context')
+    .getByText('No business day open')
+    .boundingBox())!;
+  const narrow = (await text.boundingBox())!;
+  expect(narrow.y).toBe(state.y);
+  expect(narrow.x - (state.x + state.width)).toBeGreaterThanOrEqual(7.5);
+  expect(narrow.x - (state.x + state.width)).toBeLessThanOrEqual(12);
+  expect(narrow.x + narrow.width).toBeLessThanOrEqual(PHONES[1]!.width);
+  await expectNoSidewaysScroll(page);
 });
 
 test('KeyboardScroll_OnAPhoneWithASafeArea_StaysAboveTheBar', async ({ page, context }) => {
