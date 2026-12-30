@@ -6,7 +6,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import type {
   CatalogCategorySummary,
   InventoryItemOption,
@@ -41,6 +41,7 @@ import {
   useLeaveWarning,
 } from '../ui/use-leave-warning';
 import { useMounted } from '../ui/use-mounted';
+import { useWayBack } from '../ui/use-list-place';
 import { PromotionBadge, StateBadge } from './components';
 import { formatCentsAsPesosInput, parsePesosToCents } from './money';
 import { RecipeSection } from '../recipes/RecipeSection';
@@ -155,8 +156,7 @@ export function ProductEditorPage() {
   const { id } = useParams<{ id: string }>();
   const isEditing = Boolean(id);
   const navigate = useNavigate();
-  // The address carries the list's search, so the list opens as it was.
-  const listPath = `/catalog/products${useLocation().search}`;
+  const list = useWayBack('/catalog/products');
   const [draft, setDraft] = useState<ProductDraft>(emptyDraft);
   // What the server holds, to tell when there is something to lose.
   const [saved, setSaved] = useState(draft);
@@ -344,9 +344,10 @@ export function ProductEditorPage() {
       if (!mounted.current) return;
       // A new product may not match the search, so it shows in the whole list.
       // The form stays locked: it is still on screen until the list shows.
-      navigate(id ? listPath : '/catalog/products', {
+      const notice = withArrivalNotice(`${input.name} was saved.`);
+      navigate(id ? list.to : '/catalog/products', {
         replace: true,
-        state: withArrivalNotice(`${input.name} was saved.`),
+        state: id ? { ...list.state, ...notice } : notice,
       });
     } catch (error) {
       const message = saveFailure(error, 'product', {
@@ -517,7 +518,7 @@ export function ProductEditorPage() {
         help="“On the menu” decides if the POS lists a product. Availability decides if it can be ordered today."
         actions={
           <div className="ui-actions">
-            <Link className={buttonClass()} to={listPath}>
+            <Link className={buttonClass()} {...list}>
               Cancel
             </Link>
             <Button
@@ -786,7 +787,7 @@ export function ProductEditorPage() {
                 ),
             )}
             productChanged={productChanged}
-            listPath={listPath}
+            list={list}
             onChanged={setRecipeChanged}
           />
         </div>

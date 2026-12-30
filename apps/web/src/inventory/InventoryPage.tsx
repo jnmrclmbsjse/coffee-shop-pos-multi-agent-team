@@ -15,6 +15,7 @@ import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { FilterBar, ResultCount } from '../ui/FilterBar';
 import { Icon } from '../ui/Icon';
+import { choiceOf } from '../ui/list-address';
 import { Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
@@ -22,6 +23,8 @@ import { Switch } from '../ui/Switch';
 import { Tabs, useTab } from '../ui/Tabs';
 import { useArrivalNotice } from '../ui/use-arrival-notice';
 import { SAVING_WARNING, useLeaveWarning } from '../ui/use-leave-warning';
+import { useListPlace } from '../ui/use-list-place';
+import { useListSearch } from '../ui/use-list-search';
 import {
   createStockCategory,
   deleteStockCategory,
@@ -34,6 +37,8 @@ import { LevelTargets } from './StockLevelValue';
 import './inventory.css';
 
 type BooleanFilter = 'all' | 'true' | 'false';
+
+const COUNT_METHODS = [CountMethod.QUANTITY, CountMethod.LEVEL];
 
 interface CategoryDraft {
   id?: string;
@@ -50,6 +55,10 @@ const EMPTY_CATEGORY: CategoryDraft = {
   itemCount: 0,
 };
 
+function booleanFilterOf(params: URLSearchParams, name: string): BooleanFilter {
+  return choiceOf(params, name, ['true', 'false']) ?? 'all';
+}
+
 function booleanValue(value: BooleanFilter): boolean | undefined {
   return value === 'all' ? undefined : value === 'true';
 }
@@ -62,19 +71,25 @@ function moveItem<T>(items: T[], from: number, to: number): T[] {
 }
 
 export function InventoryPage() {
-  const [tab, setTab] = useTab(['items', 'categories']);
+  // The filters of the items stay in the address while the categories show.
+  const [tab, setTab, address] = useTab(['items', 'categories']);
+  const [params, updateAddress] = address;
   const [categories, setCategories] = useState<StockCategorySummary[]>([]);
   const [items, setItems] = useState<Awaited<ReturnType<typeof listInventoryItems>>>([]);
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [categoryId, setCategoryId] = useState('');
-  const [countMethod, setCountMethod] = useState('');
-  const [reconciled, setReconciled] = useState<BooleanFilter>('all');
-  const [critical, setCritical] = useState<BooleanFilter>('all');
-  const [active, setActive] = useState<BooleanFilter>('all');
+  const search = useListSearch(address);
+  const countMethod = choiceOf(params, 'countMethod', COUNT_METHODS);
+  const reconciled = booleanFilterOf(params, 'reconciled');
+  const critical = booleanFilterOf(params, 'critical');
+  const active = booleanFilterOf(params, 'active');
   const [loadingItems, setLoadingItems] = useState(true);
   const [loadingCategories, setLoadingCategories] = useState(true);
+  const askedCategory = params.get('category');
+  const categoryId = categories.find(({ id }) => id === askedCategory)?.id ?? '';
+  // An unknown category is no filter, and only the categories can tell.
+  const waitsForCategories =
+    Boolean(askedCategory) && loadingCategories && categories.length === 0;
   const [pageError, setPageError] = useState('');
+  const [categoryError, setCategoryError] = useState('');
   const [notice, setNotice] = useState(useArrivalNotice());
   const [categoryDraft, setCategoryDraft] = useState<CategoryDraft | null>(null);
   const [categoryErrors, setCategoryErrors] = useState<Record<string, string>>({});
@@ -94,18 +109,14 @@ export function InventoryPage() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
-    return () => window.clearTimeout(timer);
-  }, [search]);
-
-  useEffect(() => {
+    if (waitsForCategories) return;
     let activeRequest = true;
     setLoadingItems(true);
     setPageError('');
     void listInventoryItems({
-      search: debouncedSearch || undefined,
+      search: search.sought || undefined,
       categoryId: categoryId || undefined,
-      countMethod: (countMethod || undefined) as CountMethod | undefined,
+      countMethod,
       reconciled: booleanValue(reconciled),
       critical: booleanValue(critical),
       active: booleanValue(active),
@@ -124,14 +135,23 @@ export function InventoryPage() {
     return () => {
       activeRequest = false;
     };
-  }, [active, categoryId, countMethod, critical, debouncedSearch, reconciled]);
+  }, [
+    active,
+    categoryId,
+    countMethod,
+    critical,
+    search.sought,
+    reconciled,
+    waitsForCategories,
+  ]);
 
   async function loadCategories() {
     setLoadingCategories(true);
+    setCategoryError('');
     try {
       setCategories(await listStockCategories());
     } catch {
-      setPageError('Stock categories could not be loaded. Refresh the page to try again.');
+      setCategoryError('Stock categories could not be loaded. Refresh the page to try again.');
     } finally {
       setLoadingCategories(false);
     }
@@ -273,16 +293,31 @@ export function InventoryPage() {
   }
 
   const hasFilters = Boolean(
-    search || categoryId || countMethod || reconciled !== 'all' || critical !== 'all' || active !== 'all',
+    search.text.trim() ||
+      categoryId ||
+      waitsForCategories ||
+      countMethod ||
+      reconciled !== 'all' ||
+      critical !== 'all' ||
+      active !== 'all',
   );
+  const visit = useListPlace(
+    tab === 'items'
+      ? !loadingItems && search.isSettled
+      : !loadingCategories,
+  );
+  const query = params.toString() && `?${params}`;
 
   function clearFilters() {
-    setSearch('');
-    setCategoryId('');
-    setCountMethod('');
-    setReconciled('all');
-    setCritical('all');
-    setActive('all');
+    search.clear();
+    updateAddress({
+      search: undefined,
+      category: undefined,
+      countMethod: undefined,
+      reconciled: undefined,
+      critical: undefined,
+      active: undefined,
+    });
   }
 
   return (
@@ -294,7 +329,8 @@ export function InventoryPage() {
           tab === 'items' ? (
             <Link
               className={buttonClass('primary')}
-              to="/inventory/items/new"
+              to={`/inventory/items/new${query}`}
+              state={visit}
             >
               <Icon name="plus" />
               Add stock item
@@ -317,6 +353,7 @@ export function InventoryPage() {
         onChange={setTab}
       />
 
+      {categoryError && <Notice tone="danger" title={categoryError} />}
       {pageError && <Notice tone="danger" title={pageError} />}
       {notice && !pageError && <Notice tone="success" title={notice} />}
 
@@ -324,9 +361,7 @@ export function InventoryPage() {
         <>
           <FilterBar
             label="Filter stock items"
-            actions={
-              hasFilters && <Button onClick={clearFilters}>Clear filters</Button>
-            }
+            onClear={hasFilters ? clearFilters : undefined}
           >
             <Field id="inventory-search" label="Item name" className="is-search">
               {(control) => (
@@ -335,8 +370,7 @@ export function InventoryPage() {
                   type="search"
                   autoComplete="off"
                   placeholder="Search by item name"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  {...search.field}
                 />
               )}
             </Field>
@@ -345,7 +379,9 @@ export function InventoryPage() {
                 <select
                   {...control}
                   value={categoryId}
-                  onChange={(event) => setCategoryId(event.target.value)}
+                  onChange={(event) =>
+                    updateAddress({ category: event.target.value })
+                  }
                 >
                   <option value="">All</option>
                   {categories.map((category) => (
@@ -360,8 +396,10 @@ export function InventoryPage() {
               {(control) => (
                 <select
                   {...control}
-                  value={countMethod}
-                  onChange={(event) => setCountMethod(event.target.value)}
+                  value={countMethod ?? ''}
+                  onChange={(event) =>
+                    updateAddress({ countMethod: event.target.value })
+                  }
                 >
                   <option value="">All</option>
                   <option value={CountMethod.QUANTITY}>Quantity</option>
@@ -372,19 +410,19 @@ export function InventoryPage() {
             <FilterSelect
               label="Reconciled"
               value={reconciled}
-              onChange={setReconciled}
+              onChange={(reconciled) => updateAddress({ reconciled })}
             />
             <FilterSelect
               label="Critical"
               value={critical}
-              onChange={setCritical}
+              onChange={(critical) => updateAddress({ critical })}
             />
             <FilterSelect
               label="Status"
               value={active}
               trueLabel="Active"
               falseLabel="Inactive"
-              onChange={setActive}
+              onChange={(active) => updateAddress({ active })}
             />
           </FilterBar>
           <ResultCount busy={loadingItems && items.length > 0}>
@@ -408,7 +446,11 @@ export function InventoryPage() {
                 ) : (
                   <EmptyState title="No stock items yet">
                     <p>Add the first item to configure inventory counting.</p>
-                    <Link className={buttonClass()} to="/inventory/items/new">
+                    <Link
+                      className={buttonClass()}
+                      to={`/inventory/items/new${query}`}
+                      state={visit}
+                    >
                       Add stock item
                     </Link>
                   </EmptyState>
@@ -485,7 +527,8 @@ export function InventoryPage() {
                     <div className="ui-row-actions">
                       <Link
                         className={buttonClass()}
-                        to={`/inventory/items/${item.id}/edit`}
+                        to={`/inventory/items/${item.id}/edit${query}`}
+                        state={visit}
                       >
                         Edit
                       </Link>
@@ -741,7 +784,8 @@ function FilterSelect({
   value: BooleanFilter;
   trueLabel?: string;
   falseLabel?: string;
-  onChange: (value: BooleanFilter) => void;
+  /** Gives nothing for "All", which is not in the address. */
+  onChange: (value: string | undefined) => void;
 }) {
   return (
     <Field label={label} className="is-short">
@@ -749,7 +793,9 @@ function FilterSelect({
         <select
           {...control}
           value={value}
-          onChange={(event) => onChange(event.target.value as BooleanFilter)}
+          onChange={(event) =>
+            onChange(event.target.value === 'all' ? undefined : event.target.value)
+          }
         >
           <option value="all">All</option>
           <option value="true">{trueLabel}</option>

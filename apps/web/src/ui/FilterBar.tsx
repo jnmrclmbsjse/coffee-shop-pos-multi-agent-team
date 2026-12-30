@@ -1,22 +1,42 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
+import { Button } from './Button';
 
 /**
  * One row above the table, outside its card. Filters apply on change, so there
- * is no button to apply them. `actions` sit at the end of the row.
+ * is no button to apply them. `actions` sit at the end of the row, and so does
+ * "Clear filters": pass `onClear` only while a filter is active.
  */
 export function FilterBar({
   label,
   actions,
+  onClear,
   children,
 }: {
   label: string;
   actions?: ReactNode;
+  onClear?: () => void;
   children: ReactNode;
 }) {
+  const barRef = useRef<HTMLElement>(null);
   return (
-    <section className="ui-filters" aria-label={label}>
+    <section ref={barRef} tabIndex={-1} className="ui-filters" aria-label={label}>
       {children}
-      {actions && <div className="ui-filters-actions">{actions}</div>}
+      {(actions || onClear) && (
+        <div className="ui-filters-actions">
+          {actions}
+          {onClear && (
+            <Button
+              onClick={() => {
+                onClear();
+                // The button goes away, and the focus would go with it.
+                barRef.current?.focus({ preventScroll: true });
+              }}
+            >
+              Clear filters
+            </Button>
+          )}
+        </div>
+      )}
     </section>
   );
 }
