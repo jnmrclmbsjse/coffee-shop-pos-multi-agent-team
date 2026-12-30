@@ -637,6 +637,8 @@ test(
   'OwnerPages_OnAPhone_HaveNoTextUnder14',
   { tag: '@browsers' },
   async ({ page }) => {
+    // Twenty pages: see PhoneBar_OnEveryOwnerPage.
+    test.slow();
     await answer(page, /\/compensation\/entries/, payEntries());
     await answer(page, /\/reporting\/order-history\?/, orderList());
     for (const route of [
