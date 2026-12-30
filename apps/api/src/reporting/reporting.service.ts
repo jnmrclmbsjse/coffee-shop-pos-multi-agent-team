@@ -48,6 +48,7 @@ import {
   StockCountPhase as PrismaStockCountPhase,
   TradingDayStatus,
 } from '@prisma/client';
+import { WITHOUT_CATEGORY } from '../expenses/old-expenses.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PackagingReconciliationService } from '../inventory/packaging-reconciliation.service';
 import { RestockService } from '../inventory/restock.service';
@@ -597,6 +598,9 @@ export class ReportingService {
       totalCents: addMoney(...items.map((item) => item.amountCents)),
       byCategory,
       items,
+      withoutCategoryCount: await this.prisma.cashMovement.count({
+        where: WITHOUT_CATEGORY,
+      }),
     };
   }
 

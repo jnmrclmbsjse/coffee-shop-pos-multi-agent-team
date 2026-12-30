@@ -413,7 +413,11 @@ export class TradingDayService {
       // Typed words are never stored beside a button.
       stored.category ===
         (input.expenseCategoryId ? null : input.category?.trim() || null) &&
-      sameId(stored.expenseCategoryId, input.expenseCategoryId) &&
+      // The owner can add a category later (ADR 0040). The request had none.
+      sameId(
+        stored.categoryAddedAt ? null : stored.expenseCategoryId,
+        input.expenseCategoryId,
+      ) &&
       sameId(stored.salaryStaffMemberId, input.salaryStaffMemberId) &&
       sameId(stored.recordedByStaffMemberId, input.recordedByStaffMemberId)
     );

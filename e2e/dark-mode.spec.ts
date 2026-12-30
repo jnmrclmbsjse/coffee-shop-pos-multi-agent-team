@@ -43,6 +43,7 @@ const OWNER_SCREENS = [
   'order-history',
   'reports',
   'reports/expenses',
+  'reports/expenses/sort',
   'reports/daily-inventory',
   'catalog/categories',
   'catalog/products',

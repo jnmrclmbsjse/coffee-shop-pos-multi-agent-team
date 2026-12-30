@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ExpenseButtonsDialog } from '../expenses/ExpenseButtonsDialog';
-import { Button } from '../ui/Button';
+import { Button, buttonClass } from '../ui/Button';
 import { DataTable, EmptyState } from '../ui/DataTable';
 import { ResultCount } from '../ui/FilterBar';
 import { formatDate, formatDateTime, formatMoney } from '../ui/format';
-import { Loading } from '../ui/Notice';
+import { Loading, Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { getExpenseReport } from './api';
@@ -15,6 +16,25 @@ import { useReportRange } from './useReportRange';
 
 function categoryLabel(category: string | null): string {
   return category ?? 'Uncategorised';
+}
+
+/** About all dates, because the page that it opens has them all. */
+function OldExpensesNotice({ count = 0 }: { count?: number }) {
+  if (count === 0) return null;
+  return (
+    <Notice
+      tone="warning"
+      title={
+        count === 1
+          ? '1 old expense still needs sorting.'
+          : `${count} old expenses from all dates still need sorting.`
+      }
+    >
+      <Link className={buttonClass()} to="/reports/expenses/sort">
+        Sort old expenses
+      </Link>
+    </Notice>
+  );
 }
 
 export function ExpensesReportPage() {
@@ -52,6 +72,7 @@ export function ExpensesReportPage() {
 
       {report && (
         <div aria-busy={loading}>
+          <OldExpensesNotice count={report.withoutCategoryCount} />
           <ResultCount busy={loading}>
             Showing <DateRangeLabel from={report.from} to={report.to} />
           </ResultCount>

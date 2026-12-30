@@ -117,6 +117,41 @@ describe('ExpensesReportPage', () => {
     expect(screen.queryByText('₱0.00')).not.toBeInTheDocument();
   });
 
+  it.each([
+    [1, '1 old expense still needs sorting.'],
+    [347, '347 old expenses from all dates still need sorting.'],
+  ])('offers to sort %i old expenses, also in a range without any', async (count, text) => {
+    fetchMock.mockResolvedValue(
+      response({
+        ...report,
+        totalCents: 0,
+        byCategory: [],
+        items: [],
+        withoutCategoryCount: count,
+      }),
+    );
+    renderPage();
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Sort old expenses' }),
+    ).toHaveAttribute('href', '/reports/expenses/sort');
+  });
+
+  it.each([0, undefined])(
+    'does not offer it when the count is %s',
+    async (withoutCategoryCount) => {
+      fetchMock.mockResolvedValue(response({ ...report, withoutCategoryCount }));
+      renderPage();
+
+      await screen.findByText('Expense entries');
+      expect(screen.queryByText(/old expense/)).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('link', { name: 'Sort old expenses' }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
   it('keeps the last report and makes no request for an invalid range', async () => {
     fetchMock.mockResolvedValue(response(report));
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
