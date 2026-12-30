@@ -248,3 +248,10 @@ button.schedule-cell {
     width: 40%;
   }
 }
+
+@media (max-width: 760px) {
+  /* "Set day off" alone, then Cancel and the main action together. */
+  .ui-dialog:has(.schedule-shift-times) .ui-dialog-start-action {
+    flex: 1 0 100%;
+  }
+}
