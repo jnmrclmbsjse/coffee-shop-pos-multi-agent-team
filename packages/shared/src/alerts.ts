@@ -123,15 +123,18 @@ export function sumShortAndOver(variances: readonly MoneyCents[]): {
   };
 }
 
-/** Paydays are the 15th and the last day of the month. */
+const PAYDAYS = [5, 25] as const;
+
+/** The next payday, once it is close enough for a reminder. */
 export function upcomingPayday(today: string): UpcomingPayday | null {
   const [year, month, day] = today.split('-').map(Number) as [
     number,
     number,
     number,
   ];
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const daysAway = (day <= 15 ? 15 : lastDay) - day;
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const daysAway =
+    (PAYDAYS.find((payday) => payday >= day) ?? daysInMonth + PAYDAYS[0]) - day;
   return daysAway <= PAYDAY_REMINDER_DAYS
     ? { date: shiftIsoDate(today, daysAway), daysAway }
     : null;
