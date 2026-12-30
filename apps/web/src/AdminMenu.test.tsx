@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Role } from '@coffee-shop/shared';
 import { AppRoutes } from './App';
@@ -234,12 +234,102 @@ describe('a failed sign-out', () => {
 });
 
 describe('the phone menu', () => {
+  let isPhone = true;
+  let listeners = new Set<() => void>();
+
   beforeEach(() => {
+    isPhone = true;
+    listeners = new Set();
     vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: query === '(max-width: 760px)',
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      get matches() {
+        return isPhone && query === '(max-width: 760px)';
+      },
+      addEventListener: (_: string, listener: () => void) =>
+        listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) =>
+        listeners.delete(listener),
     }));
+  });
+
+  function turnTo(shape: 'phone' | 'wide') {
+    isPhone = shape === 'phone';
+    act(() => listeners.forEach((listener) => listener()));
+  }
+
+  /** Holds the sign-out, and counts how often it was sent. */
+  function holdSignOut() {
+    let refuse = () => {};
+    const answers = fetchMock.getMockImplementation()!;
+    const sent = vi.fn();
+    fetchMock.mockImplementation((input, init) => {
+      if (!String(input).endsWith('/auth/logout')) return answers(input, init);
+      sent();
+      return new Promise((_, reject) => {
+        refuse = () => reject(new TypeError('Failed to fetch'));
+      });
+    });
+    return { sent, refuse: () => act(async () => refuse()) };
+  }
+
+  it.each(['wide', 'phone'] as const)(
+    'SignOut_WhenTheScreenTurnsTo_%s_KeepsTheRequestAndItsMessage',
+    async (shape) => {
+      const user = userEvent.setup();
+      const signOut = holdSignOut();
+      isPhone = shape === 'wide';
+      openPage('/catalog/categories');
+      if (isPhone)
+        await user.click(await screen.findByRole('button', { name: /^Menu/ }));
+      await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+
+      turnTo(shape);
+      const button = screen.getByRole('button', { name: 'Signing out' });
+      expect(button).toBeDisabled();
+      await user.click(button);
+      await signOut.refuse();
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Sign out failed');
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeEnabled();
+      expect(signOut.sent).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('dialog', { name: 'Menu' }) !== null).toBe(
+        shape === 'phone',
+      );
+    },
+  );
+
+  it('PhoneMenu_WhenTheScreenTurns_GivesTheFocusToTheCurrentPage', async () => {
+    const user = userEvent.setup();
+    openPage('/catalog/products');
+    await user.click(await screen.findByRole('button', { name: /^Menu/ }));
+
+    turnTo('wide');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Products' })).toHaveFocus();
+  });
+
+  it('PhoneMenu_WhenBackChangesOnlyTheQuery_Closes', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', '/inventory');
+    // The router gives each entry that it makes its own key.
+    window.history.pushState(
+      { key: 'second', idx: 1 },
+      '',
+      '/inventory?tab=categories',
+    );
+    render(
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>,
+    );
+    await user.click(await screen.findByRole('button', { name: /^Menu/ }));
+    expect(screen.getByRole('dialog', { name: 'Menu' })).toBeInTheDocument();
+
+    window.history.back();
+    await waitFor(() => expect(window.location.search).toBe(''));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    window.history.replaceState(null, '', '/');
   });
 
   it('PhoneMenu_WithAClosedChoice_StaysTheSame', async () => {

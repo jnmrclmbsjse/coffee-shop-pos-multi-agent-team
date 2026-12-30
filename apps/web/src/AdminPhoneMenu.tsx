@@ -1,8 +1,15 @@
-import { useEffect, useId, useState, type ComponentProps } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ComponentProps,
+  type RefObject,
+} from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { UcmLogo } from './Logo';
 import { useAuth } from './auth/AuthContext';
-import { AdminLogoutControl } from './auth/LogoutControls';
+import { AdminLogoutControl, type AdminSignOut } from './auth/LogoutControls';
 import { isCurrentDestination } from './staff/PosMenu';
 import { Dialog } from './ui/Dialog';
 import { Icon } from './ui/Icon';
@@ -20,18 +27,35 @@ interface DestinationGroup {
 /** The bar at the bottom of a phone: the first group, and Menu for every page. */
 export function AdminPhoneMenu({
   groups,
+  signOut,
+  sidebarLinkRef,
 }: {
   groups: readonly DestinationGroup[];
+  signOut: AdminSignOut;
+  /** The focus goes here when the phone turns and the bar is gone. */
+  sidebarLinkRef: RefObject<HTMLElement | null>;
 }) {
-  const { pathname } = useLocation();
-  const [open, setOpen] = useState(false);
+  const { key, pathname } = useLocation();
+  const shownKeyRef = useRef(key);
+  const [isOpened, setOpened] = useState(false);
+  // A sign-out can start beside the page, before the phone turns.
+  const open = isOpened || signOut.busy || signOut.error !== '';
   const elsewhere = groups
     .slice(1)
     .flatMap((group) => group.destinations)
     .find((destination) => isCurrentDestination(pathname, destination.to));
 
+  function close() {
+    setOpened(false);
+    signOut.dismiss();
+  }
+
   // Also for the Back button of the phone.
-  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (shownKeyRef.current === key) return;
+    shownKeyRef.current = key;
+    close();
+  }, [key]);
 
   return (
     <>
@@ -51,7 +75,7 @@ export function AdminPhoneMenu({
           type="button"
           aria-haspopup="dialog"
           aria-expanded={open}
-          onClick={() => setOpen(true)}
+          onClick={() => setOpened(true)}
         >
           <Icon name="menu" />
           <span>Menu</span>
@@ -63,21 +87,31 @@ export function AdminPhoneMenu({
           )}
         </button>
       </nav>
-      {open && <AdminMenuWindow groups={groups} onClose={() => setOpen(false)} />}
+      {open && (
+        <AdminMenuWindow
+          groups={groups}
+          signOut={signOut}
+          fallbackFocusRef={sidebarLinkRef}
+          onClose={close}
+        />
+      )}
     </>
   );
 }
 
 function AdminMenuWindow({
   groups,
+  signOut,
+  fallbackFocusRef,
   onClose,
 }: {
   groups: readonly DestinationGroup[];
+  signOut: AdminSignOut;
+  fallbackFocusRef: RefObject<HTMLElement | null>;
   onClose: () => void;
 }) {
   const auth = useAuth();
   const id = useId();
-  const [signingOut, setSigningOut] = useState(false);
 
   return (
     <Dialog
@@ -91,10 +125,11 @@ function AdminMenuWindow({
       }
       description={`Signed in as ${auth.user?.username}`}
       wide
-      busy={signingOut}
+      busy={signOut.busy}
+      fallbackFocusRef={fallbackFocusRef}
       onClose={onClose}
       startAction={<AppearanceButton />}
-      actions={<AdminLogoutControl onBusyChange={setSigningOut} />}
+      actions={<AdminLogoutControl state={signOut} />}
     >
       <nav className="pos-menu admin-phone-pages" aria-label="All pages">
         {groups.map((group, index) => (

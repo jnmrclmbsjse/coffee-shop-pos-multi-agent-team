@@ -24,7 +24,7 @@ import {
 import { Role } from '@coffee-shop/shared';
 import { AdminPhoneMenu } from './AdminPhoneMenu';
 import { AuthProvider, useAuth } from './auth/AuthContext';
-import { AdminLogoutControl } from './auth/LogoutControls';
+import { AdminLogoutControl, useAdminSignOut } from './auth/LogoutControls';
 import { SessionCheck } from './auth/SessionCheck';
 import { SessionNotice } from './auth/SessionNotice';
 import { login } from './auth/api';
@@ -604,10 +604,24 @@ function AdminLayout() {
     showCurrentPage(navigationRef.current);
   }, [location.pathname, menu, isPhone]);
 
+  const signOutState = useAdminSignOut();
+  /** Takes the focus when the window of the phone menu goes with its bar. */
+  const currentLinkRef = {
+    get current() {
+      const links = navigationRef.current;
+      return (
+        links?.querySelector<HTMLElement>('a.active') ??
+        links?.querySelector<HTMLElement>('a') ??
+        null
+      );
+    },
+  };
+
   const appearance = <AppearanceButton key="appearance" />;
   const signOut = (
     <AdminLogoutControl
       key="sign-out"
+      state={signOutState}
       isMenuClosed={isClosed}
       describedBy={isClosed ? identityId : undefined}
     />
@@ -632,7 +646,11 @@ function AdminLayout() {
         )}
         <Brand logoSize="sidebar" />
         {isPhone ? (
-          <AdminPhoneMenu groups={ADMIN_NAV_GROUPS} />
+          <AdminPhoneMenu
+            groups={ADMIN_NAV_GROUPS}
+            signOut={signOutState}
+            sidebarLinkRef={currentLinkRef}
+          />
         ) : (
           <>
             <div className="admin-menu-list">

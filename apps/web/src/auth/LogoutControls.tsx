@@ -50,26 +50,14 @@ function SignOutButton({
   );
 }
 
-export function AdminLogoutControl({
-  isMenuClosed = false,
-  describedBy,
-  onBusyChange,
-}: {
-  /** The message then lies over the page, so it can be closed. */
-  isMenuClosed?: boolean;
-  describedBy?: string;
-  /** For a window around it, which must stay open for the answer. */
-  onBusyChange?: (busy: boolean) => void;
-}) {
+/**
+ * The sign-out of the owner pages. The page holds it, because the menu beside
+ * the page and the one of a phone each show their own button for it.
+ */
+export function useAdminSignOut() {
   const auth = useAuth();
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const [busy, setIsBusy] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-
-  const setBusy = (next: boolean) => {
-    setIsBusy(next);
-    onBusyChange?.(next);
-  };
 
   const signOut = async () => {
     if (busy || !confirmLeave(signOutQuestion())) return;
@@ -83,6 +71,23 @@ export function AdminLogoutControl({
       setBusy(false);
     }
   };
+
+  return { busy, error, signOut, dismiss: () => setError('') };
+}
+
+export type AdminSignOut = ReturnType<typeof useAdminSignOut>;
+
+export function AdminLogoutControl({
+  state: { busy, error, signOut, dismiss },
+  isMenuClosed = false,
+  describedBy,
+}: {
+  state: AdminSignOut;
+  /** The message then lies over the page, so it can be closed. */
+  isMenuClosed?: boolean;
+  describedBy?: string;
+}) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   return (
     <div className="admin-sign-out">
@@ -101,7 +106,7 @@ export function AdminLogoutControl({
               type="button"
               aria-label="Close message"
               onClick={() => {
-                setError('');
+                dismiss();
                 buttonRef.current?.focus();
               }}
             >
