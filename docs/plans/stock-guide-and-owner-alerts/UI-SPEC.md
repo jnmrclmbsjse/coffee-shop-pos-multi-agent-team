@@ -25,8 +25,8 @@ Condensed milk      How full is the open one?
                     ○Empty ○Low ○¼ ○⅓ ○½ ○⅔ ●¾ ○Full   [ Looks right ]
 
 ---------------------------- step 2, storage ------------------------------
-PET cup 16oz        In storage [      ] pieces   Last count: 100 [ Still 100 ]
-Condensed milk      Unopened   [      ] cans     Last count: 3   [ Still 3 ]
+PET cup 16oz        [      ] pieces in storage   Last count      [ Use 100 ]
+Condensed milk      [      ] sealed cans         Last count      [ Use 3 ]
 
 ---------------------------- after both answers ---------------------------
 PET cup 16oz        127 counted · 129 expected · 2 pieces short
@@ -38,7 +38,8 @@ PET cup 16oz        127 counted · 129 expected · 2 pieces short
 | Two steps | Staff finish the counter, then walk to storage once. Both steps show the same items in the same order. They can switch at any time. |
 | "12 left" | Always on screen. Next jumps to the first unfinished item. |
 | Counter | Counted items: whole number. "How full" items: today's eight levels. Milk shows both: full cartons, then the open carton. |
-| Storage | Counted items: pieces, with help such as "1 box = 12". Items counted by pack: steps of a quarter, so a part-used bag fits. For "how full" items it is called "Unopened" and covers sealed packs kept anywhere. |
+| Storage | Counted items: pieces, with their unit, such as "pieces in storage". Items stored by the pack: buttons for a quarter, and "1 case = 12 cartons, ¼ = 3" when it is known. For "how full" items the row says "sealed bottles" and covers sealed ones kept anywhere. Those have no quarter buttons, but a part such as 2.5 can be typed. |
+| How to count | A button beside the text above the list, in both steps. It opens a window, so the list never moves and no answer is lost. Each heading in it is what staff see on the row. |
 | Empty is not zero | An empty box means "not counted". The box starts empty beside "Last count: 3". "Still 3" fills it with one tap. |
 | Suggested level | Filled in with "suggested, please check". Done only after **Looks right** or a change. It confirms the level only, never the storage. No "accept all". |
 | Count-first item | No suggestion. The expected number appears only after both answers. |
@@ -92,14 +93,17 @@ Route `/inventory/items/:id/edit`. Extends `app:inventory/InventoryItemEditorPag
 
 | Field | Shown for | Help text |
 | --- | --- | --- |
-| Measured in | every item | ml, g or pieces |
+| Unit | every item | A list of words, with "Another word…" for a word that is not in it. A measure such as ml gets a warning. |
+| Measured in | every item | What to use for liquids, powders and cups |
 | A full one holds | how-full items, milk | "How much does a full bottle hold? Example: 360 ml" |
-| Unopened pack: name, and how much one holds | every item | "Can. How much does one can hold, in ml?" |
-| Count storage by | every item | Pieces, or packs in quarter steps |
+| Sealed pack: name, and how much one holds | every item | The name is a list like Unit, with "No pack name". "The number on its label." |
+| Count storage by | counted items, not cups and lids | What staff enter for 2 cases of 12: 24 cartons, or 2 cases |
 | Ask how full the open one is | counted items | Off for cups, lids and straws. On for milk. |
 | Show the suggestion before counting | every item | On for ingredients. Off for cups and lids. |
 | Ask for a reason above | every item | Cups and lids: any difference. Others: a quarter of a full one. |
-| Buy more when storage is below | every item | Optional |
+| Buy more when storage is below | every item | May be empty. With 2, it is on the Buy list when storage has less than 2. |
+
+Number boxes show their unit and take whole numbers only. A typed letter does not go in. Any other wrong text stays, with a message at once or on leaving the box, until it is right. Under the fields is one worked example with the owner's own sizes.
 
 When a size is missing, the page shows "No suggestion yet. Enter how much a full bottle holds and how much one can holds.".
 

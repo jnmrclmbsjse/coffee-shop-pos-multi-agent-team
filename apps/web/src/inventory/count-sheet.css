@@ -84,8 +84,28 @@
 .staff-count-list-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
   min-height: var(--field-h);
   margin-bottom: var(--space-1);
+}
+
+.staff-count-help {
+  flex: none;
+}
+
+.staff-count-help-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.staff-count-help-list dt {
+  font-weight: 700;
+}
+
+.staff-count-help-list dd {
+  margin: 0;
 }
 
 .staff-count-hint {
@@ -602,6 +622,15 @@
 @media (max-width: 760px) {
   .staff-count-steps {
     flex-wrap: wrap;
+  }
+
+  /* The text over the whole width, then the help button under it. */
+  .staff-count-list-head {
+    flex-wrap: wrap;
+  }
+
+  .staff-count-list-head > div {
+    flex-basis: 100%;
   }
 
   /* The words beside the steps, then Next and Save over the whole width. */

@@ -277,7 +277,7 @@ async function fillIdentity(page: Page, name: string): Promise<void> {
     .locator('#inventory-item-category')
     .selectOption({ label: category.name });
   await page.locator('#inventory-item-name').fill(name);
-  await page.locator('#inventory-item-unit').fill('pcs');
+  await page.locator('#inventory-item-unit').selectOption('pcs');
 }
 
 /**
@@ -658,7 +658,7 @@ test.describe('invalid level par settings (#286)', () => {
 
     await expect(page.getByRole('alert').first()).toBeVisible();
     await expect(
-      dayGroup(page, 'Normal day').getByText(/Normal day par must be a non-negative whole number/i),
+      dayGroup(page, 'Normal day').getByText(/Normal day par must be a whole number, 0 or more/i),
     ).toBeVisible();
     await expect(page).toHaveURL(/\/inventory\/items\/.+\/edit$/);
 
@@ -741,7 +741,7 @@ test.describe('Restock status follows the saved level target for the day type (#
       await expect(countRow.getByLabel('One-third', { exact: true })).toBeChecked();
       await staffPage.getByRole('button', { name: '2. Storage', exact: true }).click();
       await staffPage
-        .getByLabel(new RegExp(`^Unopened (packs|bags) for ${name}`))
+        .getByLabel(new RegExp(`^Sealed (packs|bags) for ${name}`))
         .fill('0');
       await staffPage.getByRole('button', { name: 'Submit closing count' }).click();
       await staffPage.getByRole('button', { name: 'Submit anyway' }).click();

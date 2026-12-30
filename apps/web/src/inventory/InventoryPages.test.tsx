@@ -407,7 +407,10 @@ describe('inventory management pages', () => {
     );
     const user = userEvent.setup();
     renderEditor(`/inventory/items/${item.id}/edit`);
-    await user.type(await screen.findByLabelText('Pack name'), 'sleeve');
+    await user.selectOptions(
+      await screen.findByLabelText('Pack name'),
+      'sleeve',
+    );
     await user.click(screen.getByRole('link', { name: 'Cancel' }));
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText('Pack name')).toHaveValue('sleeve');
@@ -668,6 +671,153 @@ describe('inventory management pages', () => {
     await waitFor(() => expect(par).toHaveFocus());
     expect(par).toHaveAccessibleDescription(
       'Normal day par can be at most 1,000,000.',
+    );
+  });
+
+  async function openItem(unit: string) {
+    const saves: { unit: string }[] = [];
+    fetchMock.mockImplementation(async (url, init) => {
+      const { pathname } = new URL(String(url));
+      if (init?.method === 'PATCH') saves.push(JSON.parse(String(init.body)));
+      return response(
+        200,
+        pathname === '/inventory/categories' ? [category] : { ...item, unit },
+      );
+    });
+    renderEditor(`/inventory/items/${item.id}/edit`);
+    const list = await screen.findByLabelText(/^Unit/);
+    const user = userEvent.setup();
+    const save = async () => {
+      await user.click(screen.getByRole('button', { name: 'Save stock item' }));
+      await waitFor(() => expect(saves.length).toBeGreaterThan(0));
+      return saves.at(-1)!.unit;
+    };
+    return { user, list, save, saves };
+  }
+  const ownUnit = () => screen.queryByLabelText(/^Your word for the unit/);
+
+  it.each([
+    ['pcs', 'pieces'],
+    ['pc', 'pieces'],
+    ['container', 'container'],
+    ['bundle', 'bundle'],
+    ['carton', 'carton'],
+    ['cooler', 'cooler'],
+    ['Cartons', 'carton'],
+    ['boxes', 'box'],
+    ['g', 'Another word…'],
+    ['btl', 'Another word…'],
+  ])(
+    'ItemUnit_Saved%s_ShowsAs%sAndStaysAsItWas',
+    async (unit, shown) => {
+      const { user, list, save } = await openItem(unit);
+      expect(list).toHaveDisplayValue(shown);
+      expect(ownUnit()?.getAttribute('value') ?? unit).toBe(unit);
+      expect(ownUnit() ?? list).not.toHaveFocus();
+      await user.type(screen.getByDisplayValue(item.name), 's');
+      expect(await save()).toBe(unit);
+    },
+  );
+
+  it('ItemUnit_WithAnotherWord_SavesThatWord', async () => {
+    const { user, list, save, saves } = await openItem('pcs');
+    await user.selectOptions(list, 'Another word…');
+    expect(ownUnit()).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Save stock item' }));
+    expect(ownUnit()).toBeInvalid();
+    expect(list).not.toBeInvalid();
+    expect(saves).toHaveLength(0);
+
+    // "can" is in the list, and the box stays open on the way.
+    await user.type(ownUnit()!, 'canister');
+    expect(await screen.findByText(/^Old deliveries and wastage/)).toBeVisible();
+    expect(await save()).toBe('canister');
+  });
+
+  it('ItemUnit_BackToTheList_SavesTheChoice', async () => {
+    const { user, list, save } = await openItem('btl');
+    await user.selectOptions(list, 'bottle');
+    expect(ownUnit()).not.toBeInTheDocument();
+    expect(await save()).toBe('bottle');
+  });
+
+  it.each(['ml', 'g', 'oz', 'Litre'])(
+    'ItemUnit_WithMeasure%s_WarnsAndStillSaves',
+    async (unit) => {
+      const { user, list, save } = await openItem('pcs');
+      await user.selectOptions(list, 'Another word…');
+      expect(screen.queryByText(/^This is a measure/)).not.toBeInTheDocument();
+      await user.type(ownUnit()!, unit);
+      expect(await screen.findByText(/^This is a measure/)).toBeVisible();
+      expect(await save()).toBe(unit);
+    },
+  );
+
+  it('ItemUnit_FromMeasureToWord_SaysHowOldAmountsAreRead', async () => {
+    const { user, list } = await openItem('g');
+    await user.selectOptions(list, 'container');
+    expect(screen.getByText(/^Old deliveries/)).toHaveTextContent(
+      'Old deliveries and wastage can then be read as containers, not g: 500 g become 500 containers. Check them on the Deliveries page before you save.',
+    );
+    expect(screen.queryByText(/do not change/)).not.toBeInTheDocument();
+  });
+
+  it('ItemUnit_FromWordToWord_SaysTheNumbersStay', async () => {
+    const { user, list } = await openItem('carton');
+    await user.selectOptions(list, 'box');
+    expect(screen.getByText(/^Old deliveries/)).toHaveTextContent(
+      /Their numbers do not change\.$/,
+    );
+  });
+
+  it('ItemUnit_StartsLikeAMeasure_DoesNotWarnOnTheWay', async () => {
+    const { user, list } = await openItem('pcs');
+    await user.selectOptions(list, 'Another word…');
+    for (const letter of 'galon') {
+      await user.keyboard(letter);
+      expect(screen.queryByText(/^This is a measure/)).not.toBeInTheDocument();
+    }
+    expect(await screen.findByText(/^Old deliveries/)).toBeVisible();
+    expect(screen.queryByText(/^This is a measure/)).not.toBeInTheDocument();
+  });
+
+  it('ItemUnit_ForAHowFullItem_SaysWhereStaffSeeIt', async () => {
+    const { user, list } = await openItem('bottle');
+    expect(list).toHaveAccessibleDescription(
+      'The word staff see beside the number.',
+    );
+    await user.click(screen.getByRole('switch', { name: /^Reconciled/ }));
+    await user.click(screen.getByRole('radio', { name: /^Level/ }));
+    expect(list).toHaveAccessibleDescription(
+      'Staff see this word under the item name. Beside the storage number they see the pack name.',
+    );
+  });
+
+  it('ItemUnit_AnotherSpelling_SaysNothingAboutOldDeliveries', async () => {
+    const { user, list } = await openItem('Cartons');
+    await user.selectOptions(list, 'Another word…');
+    await user.type(ownUnit()!, 'carton');
+    expect(screen.queryByText(/^Old deliveries/)).not.toBeInTheDocument();
+  });
+
+  it('ItemPar_WithCommaOrPoint_ReadsItLikeTheSizes', async () => {
+    const { user } = await openItem('carton');
+    const par = within(
+      screen.getByRole('group', { name: 'Normal day (cartons)' }),
+    ).getByRole('textbox', { name: /^Par quantity/ });
+    await user.clear(par);
+    await user.type(par, '1.5');
+    expect(par).toHaveAccessibleDescription(
+      'Normal day par must be a whole number, 0 or more.',
+    );
+    await user.clear(par);
+    await user.type(par, '1,000');
+    expect(par).not.toBeInvalid();
+    await user.click(screen.getByRole('button', { name: 'Save stock item' }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.map(([, init]) => String(init?.body)),
+      ).toContainEqual(expect.stringContaining('"parQty":1000')),
     );
   });
 

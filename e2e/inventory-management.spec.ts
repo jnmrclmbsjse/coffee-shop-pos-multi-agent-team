@@ -227,7 +227,11 @@ async function fillItemForm(page: Page, input: ItemInput): Promise<void> {
     .locator('#inventory-item-category')
     .selectOption({ label: input.category });
   await page.locator('#inventory-item-name').fill(input.name);
-  if (input.unit !== undefined) await page.locator('#inventory-item-unit').fill(input.unit);
+  if (input.unit !== undefined) {
+    // "ml" is not in the list, so every unit goes the way that takes any word.
+    await page.locator('#inventory-item-unit').selectOption('Another word…');
+    await page.getByLabel('Your word for the unit').fill(input.unit);
+  }
   if (input.size !== undefined) await page.locator('#inventory-item-size').fill(input.size);
   // Reconciled forces Quantity, so set Reconciled before the count method.
   if (input.reconciled) {
@@ -790,14 +794,14 @@ test.describe('Inventory management (story #55)', () => {
     await save.click();
     await expect(page).toHaveURL(/\/inventory\/items\/.+\/edit$/);
     await expect(
-      page.getByText(/Normal day par must be a non-negative whole number/i),
+      page.getByText(/Normal day par must be a whole number, 0 or more/i),
     ).toBeVisible();
 
     // Non-whole par.
     await page.locator('#normal-par').fill('1.5');
     await save.click();
     await expect(
-      page.getByText(/Normal day par must be a non-negative whole number/i),
+      page.getByText(/Normal day par must be a whole number, 0 or more/i),
     ).toBeVisible();
 
     // Urgent without Low.

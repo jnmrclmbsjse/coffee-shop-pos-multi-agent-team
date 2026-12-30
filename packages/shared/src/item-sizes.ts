@@ -31,7 +31,7 @@ export interface StockItemSizes {
   fullSize: number | null;
   packName: string | null;
   packSize: number | null;
-  // For counted items. How-full items always count unopened packs in storage.
+  // For counted items. How-full items always count sealed packs in storage.
   storageByPack: boolean;
   // For counted items. How-full items always say how full the open one is.
   openOneMeasured: boolean;
@@ -109,7 +109,7 @@ export function itemSizeProblems(
     add(
       'packName',
       'PACK_NAME_REQUIRED',
-      'Enter a name for the pack, for example can.',
+      'Choose a pack name, for example can.',
     );
   }
   if (
@@ -192,6 +192,8 @@ export type MeasuredItem = Partial<StockItemSizes> & {
 export const MEASURE_WORD =
   '(?:mls?|cl|l|g|kgs?|kilos?|oz|lbs?|(?:milli)?lit(?:er|re)s?|(?:kilo)?grams?)';
 const MEASURE = new RegExp(`^${MEASURE_WORD}$`, 'i');
+
+export const isMeasure = (unit: string) => MEASURE.test(unit.trim());
 
 /**
  * What one carton, bag or cup holds. Null when it is not known, and for an item
