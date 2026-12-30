@@ -4,6 +4,9 @@ import { LevelChoice } from './LevelChoice';
 import { useLevelView } from './LevelViewSwitch';
 import './open-one.css';
 
+export const openOneId = (phase: StockCountPhase, itemId: string) =>
+  `${phase}-${itemId}-open`;
+
 /** How full the open one is, for an item that is counted in full ones. */
 export function OpenOneControl({
   phase,
@@ -26,6 +29,7 @@ export function OpenOneControl({
   const helpId = `${phase}-${itemId}-open-help`;
   return (
     <fieldset
+      id={openOneId(phase, itemId)}
       className="staff-level-fieldset staff-open-one"
       aria-describedby={helpId}
     >
@@ -35,7 +39,7 @@ export function OpenOneControl({
       </legend>
       <p id={helpId}>Choose Empty if none is open.</p>
       <LevelChoice
-        idPrefix={`${phase}-${itemId}-open`}
+        idPrefix={openOneId(phase, itemId)}
         view={view}
         value={value}
         disabled={disabled}

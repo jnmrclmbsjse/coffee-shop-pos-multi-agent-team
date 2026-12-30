@@ -320,6 +320,7 @@ describe('counting again on a reopened day', () => {
     ];
     const user = open(<OpeningCountPage />);
     await tap(user, 'Fill Napkins from last closing count');
+    await tap(user, 'Add a note for Napkins');
     await user.type(screen.getByLabelText(/^Note for Napkins/), 'Wet box');
     // The owner has them compared from now on, so the page takes 5 out.
     shown = {

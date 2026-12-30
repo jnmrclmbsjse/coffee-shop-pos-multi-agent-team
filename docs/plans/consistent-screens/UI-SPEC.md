@@ -1,6 +1,6 @@
 # UI-SPEC: consistent admin screens and an iPad-first POS
 
-Created: 27 Dec 2026 · Updated: 28 Dec 2026 · Verified against: `origin/master` at `fa78531`; Admin behaviour and Admin pages against `feat/admin-pages`
+Created: 27 Dec 2026 · Updated: 29 Dec 2026 · Verified against: `origin/master` at `fa78531`; Admin behaviour and Admin pages against `feat/admin-pages`; Opening and Closing counts against `feat/count-screens`
 Status: draft, for review with [PLAN.md](PLAN.md)
 
 - **Design source:** the design audit of 27 Dec 2026 ([report](../../design/audit-2026-12-27/design-audit.html)) and the two previews in [preview/](preview/). The previews are pictures with sample data, not app code. Every size below was read from the rendered previews or the running app.
@@ -363,6 +363,37 @@ A shared part, `ui/SearchSelect.tsx`. It follows the ARIA combobox pattern with 
 | Filter in the History | "All items" when empty. Text that is no item goes back to the filter in use when the person leaves the field. |
 
 Not checked, on a real iPad: whether the list fits above the on-screen keyboard, and whether the keyboard covers the amount, Save or the message.
+
+## Opening and Closing counts
+
+Both screens share one form, and one page for a saved count. The count keeps its two steps, "1. Counter" and "2. Storage".
+
+| Room | Layout |
+| --- | --- |
+| Wider than 900px (1180) | Two columns of items. "Submitted by", "Shift lead", the switch between words and pictures and the fill from the last closing count stand in one band above. |
+| 900px or less (820 and 734) | One column of items. The name, the field, its words and the buttons of an item are on one line. |
+| 760px or less (phone) | One column. The buttons of an item go under its field. In storage, the words of an item with the buttons −¼ and +¼ have their own line under them. Nothing is cut at 360px. |
+
+**Why two columns, and not rows from left to right.** The list has five short categories. In rows across the page, each category needs its own heading line and leaves a hole when it has an odd number of items. In a trial with 16 items that made the list about 1,030px high. Two columns need about 735px, and only that fits two screens. Two columns also let a reason or a note open without moving the items of the other column.
+
+| Part | Contract |
+| --- | --- |
+| Order | The left column from top to bottom, then the right one. Tab, "Next" and the next key of the iPad keyboard follow it. |
+| Columns | A category starts the right column when both columns are then about equal. Otherwise the category is split, and its heading is repeated for the eye only. The place of an item depends on the sheet, not on what is typed, and is the same in both steps. |
+| Still to count | "13 left" stands in the bar with the steps, "Next" and "Submit". The bar stays under the header while the page scrolls. The number is for the step on screen. When that step is done, the bar says how many are left in the other. |
+| What is counted | A 0 is counted. An emptied field is not. An item with an open one needs both answers. In a correction, a saved answer is counted. |
+| Next | It goes to the first question without an answer. When only the level of the open one is missing, it goes to that question. A second press goes on, and comes back later. |
+| Submit | In that bar, at the top, because the on-screen keyboard of the iPad covers the bottom of the page. What is missing for it is said under the bar. While "Go to 2. Storage" is the way on, Submit has the secondary look. It still works, and asks about the missing items. |
+| Words or pictures | The switch belongs to the counter step. It stands right of "Shift lead". On Opening at 1180 the fill box has that place, so the switch is under the two selects. |
+| Pictures | When an open one is asked with a number, the drawing stands beside its name above 900px. Everywhere else it stands above the name. |
+| Fill | The result, for example "Filled 11 items from the closing count of 26 Dec 2026.", takes the place of the rules in the green box, and a screen reader says it. In storage, the advice to change a number if stock came in or went out stays under it. The list below does not move, and on a phone its rows keep their height. At 1180, the row of an item stored by pack can grow by 2px. |
+| Last count | The words give the date, and the button beside them gives the amount: "Last count, 26 Dec" and "Use 100". |
+| Item note | The button "Note" opens the field. As before, only a counted item can have one, and a screen reader says so on the grey button. A kept note is open. |
+| Height | At 1180x734 with 16 items and no note open, each step is at most 1,468px, also after the fill and with pictures. In words, 40px of that stay free while the notice about an earlier open day shows. |
+| Text size and targets | Text is 14px or more, and in fields 16px or more. Every target is 44px or more. |
+| No open day | As on Deliveries & wastage: "Check again", and a check when the person comes back after a minute or more. Not while typed numbers wait for a day. One check runs at a time, and a late answer never replaces an open count. |
+| States | Loading, failed, no open day, nothing to count, unfinished, a newer count, a correction, counting again, saving, refused and saved keep their words. |
+| Not changed | What is saved and its save ID, the storage fill at opening only, the reasons for gaps, the limits, the questions before saving, and the drafts on the device. |
 
 ## Dark mode
 

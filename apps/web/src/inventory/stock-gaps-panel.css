@@ -60,6 +60,7 @@
 }
 
 .stock-gaps thead th {
+  overflow-wrap: normal;
   color: var(--ink-soft);
   font-size: 13px;
 }
