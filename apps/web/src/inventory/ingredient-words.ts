@@ -42,7 +42,9 @@ function pictureWords(parts: number, sizes: GuideLineSizes): string | null {
   const ones = parts / PARTS_PER_BASE_UNIT / sizes.fullSize;
   const whole = Math.floor(ones);
   const [share, sign] = FRACTIONS.reduce((best, next) =>
-    Math.abs(next[0] - (ones - whole)) < Math.abs(best[0] - (ones - whole))
+    // The lower one when it is as near, as in `nearestStockLevel`.
+    Math.abs(next[0] - (ones - whole)) + 1e-9 <
+    Math.abs(best[0] - (ones - whole))
       ? next
       : best,
   );

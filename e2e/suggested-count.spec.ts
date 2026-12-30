@@ -170,6 +170,12 @@ for (const [device, viewport] of [
       );
       expect(await places(page)).toEqual(before);
       await expectFits(page);
+      // A tap a little under a choice must not pick the suggested one below it.
+      const suggested = (await cocoa
+        .locator('.level-option.is-suggested label')
+        .boundingBox())!;
+      await page.mouse.click(suggested.x + suggested.width / 2, suggested.y - 10);
+      await expect(cocoa.locator('input:checked')).toHaveCount(0);
       const button = looksRight(syrup);
       const size = (await button.boundingBox())!;
       expect(size.height).toBeGreaterThanOrEqual(44);

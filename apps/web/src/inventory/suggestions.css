@@ -63,6 +63,8 @@
 .staff-count-row:has(.suggestion-text) {
   row-gap: var(--space-1);
   padding: var(--space-1) 0;
+  /* The words stand above the name, so they must not look like the last item's. */
+  border-bottom-color: var(--border-strong);
 }
 
 .staff-count-row:has(.suggestion-text):has(.staff-open-one) {
@@ -115,6 +117,8 @@
   font-size: 14px;
   font-weight: 700;
   line-height: 14px;
+  /* It stands close under another choice, and a tap there is not for this one. */
+  pointer-events: none;
   transform: translateX(-50%);
 }
 

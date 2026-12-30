@@ -333,7 +333,7 @@ describe('Buy list', () => {
       expect(item).toHaveTextContent('May be too high. No recipe: Mystery latte');
       expect(item).not.toHaveTextContent('Counter');
       expect(document.querySelector('.restock-source')).toHaveTextContent(
-        'Sales, deliveries and refills change a counted item only at the next count. Estimate: staff did not count it, so the app works it out from the last full count, the sales and the deliveries.',
+        'Sales, deliveries and refills change a counted item only at the next count. Estimate: staff did not count all of it, so the app works out the rest from the last full count, the sales and the deliveries.',
       );
     });
 
@@ -406,7 +406,11 @@ describe('Buy list', () => {
         answer([
           forgotten('Syrup', { buy: null, storageLimitNotChecked: true }),
           {
-            ...forgotten('Honey', { storageLimitNotChecked: true, parts: 0 }),
+            ...forgotten('Honey', {
+              storageLimitNotChecked: true,
+              parts: 0,
+              mayBeTooHighFor: ['Mystery latte'],
+            }),
             buyReason: 'STORAGE_LOW' as const,
           },
         ]),
@@ -419,6 +423,8 @@ describe('Buy list', () => {
       const buy = await section(/^Buy/);
       expect(buy).toHaveTextContent('Storage was below your limit on 29 Jul');
       expect(buy).toHaveTextContent('Expected: nothing left');
+      // There cannot be less than nothing.
+      expect(buy).not.toHaveTextContent('May be too high');
     });
   });
 });

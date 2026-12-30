@@ -209,6 +209,7 @@ function estimateFacts(
       packSize: row.packSize ?? null,
     })}`,
     mayBeTooHighFor.length > 0 &&
+      estimate.parts > 0 &&
       `May be too high. No recipe: ${firstName(mayBeTooHighFor)}`,
     estimate.storageLimitNotChecked &&
       (row.buyReason === 'STORAGE_LOW'
@@ -467,7 +468,7 @@ function RestockLists({
           ? 'Sales, deliveries and refills change a counted item only at the next count.'
           : 'This list is only to read. Record deliveries in Deliveries & Wastage. An item changes here when it is counted again.'}
         {rows.some((row) => row.estimate) &&
-          ' Estimate: staff did not count it, so the app works it out from the last full count, the sales and the deliveries.'}
+          ' Estimate: staff did not count all of it, so the app works out the rest from the last full count, the sales and the deliveries.'}
       </p>
       {old?.all && buy.length > 0 && (
         <p className="restock-old-count">{old.words}</p>
@@ -568,7 +569,7 @@ function RestockLists({
               <RestockSection
                 id="restock-estimate"
                 title="Probably enough"
-                description="Not counted, so this is an estimate. Include these in the next count."
+                description="Not fully counted, so this is an estimate. Include these in the next count."
                 rows={probablyEnough}
               >
                 <ul className="restock-list">
