@@ -230,6 +230,7 @@ test('Message_WhenShown_LeavesChargeAndHeaderClear', async ({ page }) => {
 
   await product(page, 1).getByRole('switch').tap();
   await page.getByRole('button', { name: 'Done' }).tap();
+  await lookFirst(page);
   await page.route('**/orders', (route) => route.abort());
   await add(page, 0, '12oz');
   const failed = page.locator('.take-order-error');
