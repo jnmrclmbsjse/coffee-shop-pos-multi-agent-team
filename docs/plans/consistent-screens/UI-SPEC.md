@@ -16,7 +16,7 @@ Status: draft, for review with [PLAN.md](PLAN.md)
 | Primary colour | `--accent-hover` background, white text (5.16:1) | same | Hover and press use `--accent-pressed`. `--accent` (3.99:1) never sits behind white text. |
 | Disabled button | `--surface-subtle` background, `--muted` text, `--border` | same | Never the primary colour. **While saving, block repeat taps but keep the normal look**, so the screen does not flash on every tap. |
 | Field | 44px, 14px text; 16px text on touch devices, so Safari does not zoom | 48px (`--field-h`), 16px text | 1px `--control-border`, `--radius-sm`. Textareas use the page font. |
-| Label | 13px semi-bold, always visible, above the field | 14px semi-bold | Never a placeholder alone, except the POS search and customer name, which keep an accessible name. |
+| Label | 13px semi-bold, always visible, above the field | 14px semi-bold | Never a placeholder alone, except the POS search and customer name, which keep an accessible name. On a phone the owner pages use 14px too. |
 | Page header | 26px title at 32px from the top, one line of help, actions on the right | 20px title in the 64px header row | No "Read-only" label. |
 | Tabs | `.workspace-tabs` pills directly under the header | same | The selected tab is in the address, so refresh and Back keep it. |
 | Filter bar | One row above the table, outside its card | same | Applies on change. A date range applies when both dates are valid. |
@@ -28,7 +28,7 @@ Status: draft, for review with [PLAN.md](PLAN.md)
 | Tints | `--success-surface`, or `color-mix(in oklab, …)` | same | Never mix in `oklch` with a neutral: it turns green into pink. |
 | Hover | Inside `@media (hover: hover)` only | same | A tapped button must not stay tinted on an iPad. |
 
-Shared parts use their POS size on every POS screen, including the cashier, Charge and void windows. The 13px sizes are admin only.
+Shared parts use their POS size on every POS screen, including the cashier, Charge and void windows. The 13px sizes are admin only, and only above 760px: see [Phone](#phone).
 
 Short records (one screen or less) open in a window. Long ones (product, inventory item) keep their own page.
 
@@ -106,9 +106,13 @@ The owner pages at 760px and below. Above 760px nothing here applies.
 | Where the owner is | A page with its own link marks that link. On every other page, Menu is marked and carries the name of the page, for example "Menu" with "Journal" under it. |
 | Menu window | Every page in its group, in two columns, with the current page marked. "Signed in as" is under the title, and the shop logo is beside it, because the bar needs its whole width for the names. All pages show at once at 360 by 640. A tap on a page, or the Back button, closes the window. After Close or Escape, the focus is on Menu again. |
 | Appearance and Sign out | At the foot of the menu window, at least 16px apart. Every question before leaving stays as it is: unsaved work, and a save without an answer. While the sign-out waits for its answer, the window stays open, and a failure is said there. |
+| The phone turns past 760px | A sign-out that waits goes on: one request, and its answer is said on the side that then shows. Turned to a phone, the menu window opens for it. An open menu window closes when the phone turns wide, and the focus goes to the link of the current page in the side menu. |
+| Text | 14px or more for labels, badges, card headings, help, counts and notes (`--ui-label-text`, `--ui-badge-text`, `--ui-small-text`). Above 760px these stay 13px. Staff screens do not change. |
+| Keyboard focus | It stops above the bar, never behind it. |
 | Tables with money or more than four columns | One card for each row. Compensation records and adjustments, Order History and the items of an order show every figure without a swipe. An amount that is compared from card to card stands at the right edge, at the same place in each card. Edit, Delete and Details are in the card. |
-| Sorting cards | A card has no headings to tap, so "Sort by" and "Direction" stand above the cards. They change the same sorting as the headings. |
-| Buttons in the page header | They use the whole width. When they need two rows, each row is filled. |
+| Sorting cards | A card has no headings to tap, so "Sort by" and "Direction" stand above the cards. They change the same sorting as the headings. "Direction" uses shop words: "Newest first" for dates and order numbers, "Largest first" for amounts, "A to Z" for names, and their opposites. Others name what comes first, for example "Parked first" or "Active first". Categories say "Menu order" and "Reversed". |
+| Buttons in the page header | They use the whole width. When they need two rows, each row is filled. A red button, such as "Void order", keeps its own width. |
+| After a pay record or adjustment is deleted | The focus goes to the message that says so. |
 
 ### Admin pages
 

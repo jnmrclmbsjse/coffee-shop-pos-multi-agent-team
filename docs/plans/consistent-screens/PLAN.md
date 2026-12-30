@@ -207,7 +207,7 @@ One more was added on 30 Dec 2026: "The owner pages work on a phone", 8 points, 
 | Restock and Deliveries use the whole page | none yet | none yet | no | Built on `feat/stock-pages`, on top of the Menu and the owner pages. The code and UX reviews are done. The results of the full check and the browser run are in the pull request. Not yet checked in Safari or on a real iPad. [Before and after pictures](before-after/9-restock-deliveries.html). |
 | Dark mode for the POS and the owner pages | none yet | none yet | no | Built on top of the rows above. The browser tests check every POS and owner screen in both modes. The code and UX reviews are done. Not yet checked in Safari or on a real iPad. [Light and dark pictures](before-after/7-dark-mode.html). |
 | The owner can close the side menu | none yet | none yet | no | Built on top of the dark mode. `e2e/owner-menu.spec.ts` passes in Chrome and in WebKit, the engine of Safari. On 28 Dec 2026 the code review approved version `4b32110` and the UX review approved version `bba4327`. The owner saw the pictures that day, kept the names under the icons, and asked for a small arrow in place of the shadow at the edge of the list. The UX review approved the arrow in version `fdd56294`. The code review asked for changes to it, and those are made. The results of the full check are in the pull request. Not yet checked on a real iPad. [Open and closed pictures](before-after/10-side-menu.html). |
-| The owner pages work on a phone | none yet | none yet | no | Built on `fix/phone-owner-pages`. `e2e/owner-phone.spec.ts` fails on the old pages and passes on the new ones. Not yet reviewed. Not yet checked on a real iPhone. |
+| The owner pages work on a phone | none yet | none yet | no | Built on `fix/phone-owner-pages`. `e2e/owner-phone.spec.ts` fails on the old pages and passes on the new ones. The first two reviews asked for changes, and those are made. Not yet reviewed again. Not yet checked on a real iPhone. |
 
 ### Dark mode
 
@@ -438,7 +438,18 @@ Added on 30 Dec 2026. 8 points. The contract is in [UI-SPEC](UI-SPEC.md#phone).
 - [x] PH3: Compensation records and adjustments, Order History and the items of an order show every figure without a swipe, with their buttons and sorting.
 - [x] PH4: the Compensation tabs and the Product sales table fit at 360 wide.
 - [x] PH5: above 760px every owner page has the same layout as before, with the side menu open and closed.
+- [x] PH7: no text on the owner pages is under 14px on a phone.
+- [x] PH8: a sign-out that waits while the phone turns past 760px sends one request and still says its answer.
 - [ ] PH6: the owner uses the pages on a real iPhone.
+
+**Known, for later:**
+
+- Amounts above ₱999,999.99 do not fit well at 360 wide.
+- The message about a lost connection lies over the page title.
+- Amounts stand at the left on the cards of Reports, Expenses and the Journal.
+- The name is not first on the cards of Products and Categories.
+- A stock item that is refused says so far from its field.
+- Some targets on Schedule are 43px at 360 wide.
 
 ### Old styles and records are cleared away
 
@@ -592,6 +603,10 @@ Browser tests do not run automatically today, and use Chrome only, while the sho
 | end-to-end | `OwnerPages_JustAboveAPhone_KeepTheMenuAndTheTables` | Given 761 wide, then the side menu and the sorted headings are as before | the same |
 | unit | `PhoneMenu_WhileSigningOut_StaysOpenForTheAnswer` | Given a sign-out without an answer yet, then Escape and Close do nothing, and a failure is said in the window | `apps/web/src/AdminMenu.test.tsx` |
 | unit | `DataTable_AsCards_SortsWithTwoLists` | Given cards, when "Sort by" or "Direction" changes, then the order and `aria-sort` change | `apps/web/src/ui/DataTable.test.tsx` |
+| end-to-end, unit | `SignOut_WhenTheScreenTurns…` | Given a sign-out that waits, when the screen turns past 760px in either direction and the request then fails, then the message shows and one request was sent | `e2e/owner-phone.spec.ts`, `apps/web/src/AdminMenu.test.tsx` |
+| end-to-end | `OwnerPages_OnAPhone_HaveNoTextUnder14` | Given 20 owner views and a window at 360, then no text is under 14px and nothing is wider than the screen | `e2e/owner-phone.spec.ts` |
+| end-to-end | `KeyboardFocus_OnAPhone_NeverGoesBehindTheBar`, `VoidOrder_OnAPhone_KeepsItsOwnWidth`, `DeletedPay_OnAPhone_GivesTheFocusToTheMessage`, `SortWords_OnAPhone_ShowWhole` | As the names say | the same |
+| unit | `PhoneMenu_WhenTheScreenTurns_GivesTheFocusToTheCurrentPage`, `PhoneMenu_WhenBackChangesOnlyTheQuery_Closes` | As the names say | `apps/web/src/AdminMenu.test.tsx` |
 | manual | The owner pages on a real iPhone | Given Safari with its own bar, then the bar of the app is clear of the home line | checklist in this file |
 
 ### Restock and Deliveries: cases
