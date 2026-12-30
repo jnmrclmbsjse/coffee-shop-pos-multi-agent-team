@@ -21,6 +21,7 @@ import {
   seedOrderStaff,
   seedShopCategory,
 } from './fixtures/take-order';
+import { lookFirst } from './fixtures/tap-guard';
 
 /**
  * Closing a day, reopening it and voiding an order, on the shop's iPad Air held
@@ -374,7 +375,10 @@ for (const [held, viewport] of [
 
       await page.goto('/pos/close');
       await page.getByRole('link', { name: 'Take payment for order #1' }).tap();
+      await expect(page.getByRole('heading', { name: 'Order #1' })).toBeVisible();
+      await lookFirst(page);
       await page.getByRole('button', { name: /^Charge/ }).tap();
+      await lookFirst(page);
       await page.getByRole('dialog').getByRole('button', { name: /^Complete/ }).tap();
       const completed = page.getByRole('dialog', { name: 'Order #1 completed' });
       await expectOnScreen(page, completed);
@@ -400,6 +404,7 @@ for (const [held, viewport] of [
       await page.getByRole('button', { name: /^Charge/ }).tap();
       const charge = page.getByRole('dialog');
       await charge.getByLabel('Tip amount').fill('20');
+      await lookFirst(page);
       await charge.getByRole('button', { name: /^Complete/ }).tap();
       await expect(page.getByRole('dialog', { name: 'Order #1 completed' })).toBeVisible();
 
@@ -426,6 +431,7 @@ for (const [held, viewport] of [
       await startOrder(page);
       await page.getByRole('button', { name: /^Charge/ }).tap();
       const dialog = page.getByRole('dialog');
+      await lookFirst(page);
       await dialog.getByRole('button', { name: /^Complete/ }).tap();
       await dialog.getByRole('button', { name: 'Void order' }).tap();
       await expect(dialog.getByText(/^This void will give back/)).toBeVisible();
@@ -457,6 +463,7 @@ for (const [held, viewport] of [
       expect(await reminder.boundingBox()).toEqual(reminderBox);
       await expect(charge).toBeInViewport({ ratio: 1 });
       await charge.tap();
+      await lookFirst(page);
       await dialog.getByRole('button', { name: /^Complete/ }).tap();
       await expect(page.getByRole('dialog', { name: 'Order #2 completed' })).toBeVisible();
       await dialog.getByRole('button', { name: 'Start new order' }).tap();
@@ -469,6 +476,7 @@ for (const [held, viewport] of [
       await startOrder(page);
       await page.getByRole('button', { name: /^Charge/ }).tap();
       const dialog = page.getByRole('dialog');
+      await lookFirst(page);
       await dialog.getByRole('button', { name: /^Complete/ }).tap();
       await dialog.getByRole('button', { name: 'Void order' }).tap();
       await expect(dialog.getByText(/^This void will give back/)).toBeVisible();
@@ -511,6 +519,7 @@ for (const [held, viewport] of [
       await charge.getByRole('checkbox').check();
       await charge.getByLabel('Amount still owed').fill('50');
       await charge.getByLabel('Tip amount').fill('20');
+      await lookFirst(page);
       await charge.getByRole('button', { name: /^Complete/ }).tap();
       await expect(page.getByRole('dialog', { name: 'Order #1 completed' })).toBeVisible();
       await page.goto('/pos/orders');

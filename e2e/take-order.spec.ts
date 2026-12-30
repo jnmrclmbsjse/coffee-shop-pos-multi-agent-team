@@ -5,6 +5,7 @@ import {
   type Page,
 } from '@playwright/test';
 import { contrast } from './fixtures/contrast';
+import { lookFirst } from './fixtures/tap-guard';
 import { THEMES, expectTheme, rememberTheme } from './fixtures/theme';
 import { shopToday } from './fixtures/reporting-seed';
 import {
@@ -205,6 +206,7 @@ async function setSoldOut(
   await toggle.click();
   await expect(toggle).toBeChecked({ checked: soldOut });
   await page.getByRole('button', { name: 'Done' }).click();
+  await lookFirst(page);
 }
 
 async function openLineEditor(page: Page, line: Locator): Promise<Locator> {

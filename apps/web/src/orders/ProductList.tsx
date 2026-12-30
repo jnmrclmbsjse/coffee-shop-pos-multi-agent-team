@@ -3,6 +3,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -10,8 +11,12 @@ import type { CatalogCategorySummary, Product } from '@coffee-shop/shared';
 import { StaffPageTitle } from '../staff/StaffPageTitle';
 import { Button } from '../ui/Button';
 import { formatPrice } from '../ui/format';
+import { useTapGuard } from '../ui/tap-guard';
 import { scrollUnderHeader } from '../ui/under-header';
 import { PHONE, useMediaQuery } from '../ui/useMediaQuery';
+
+/** After Done, a size can be where Done was. */
+const AFTER_DONE_MS = 500;
 
 /** Four or more sizes wrap to a second row. */
 const SIZES_PER_ROW = 3;
@@ -26,7 +31,7 @@ function ProductCard({
   product: Product;
   editingSoldOut: boolean;
   canAdd: boolean;
-  onAdd: (productVariantId: string) => void;
+  onAdd: (productVariantId: string, event: MouseEvent) => void;
   onToggleAvailability: (product: Product) => void;
 }) {
   const sizes = product.variants.filter((variant) => variant.active);
@@ -70,7 +75,7 @@ function ProductCard({
             large
             className="take-order-size"
             disabled={!product.available || editingSoldOut || !canAdd}
-            onClick={() => onAdd(variant.id)}
+            onClick={(event) => onAdd(variant.id, event)}
           >
             <span>{variant.name}</span>
             <strong>{formatPrice(variant.priceCents)}</strong>
@@ -111,6 +116,10 @@ export function ProductList({
   const [search, setSearch] = useState('');
   const [chosenCategoryId, setChosenCategoryId] = useState<string | null>(null);
   const [editingSoldOut, setEditingSoldOut] = useState(false);
+  const { start: startSizesGuard, isTooSoon } = useTapGuard(AFTER_DONE_MS);
+  const addUnlessTooSoon = (productVariantId: string, event: MouseEvent) => {
+    if (!isTooSoon(event.nativeEvent)) onAdd(productVariantId);
+  };
 
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) =>
@@ -188,6 +197,7 @@ export function ProductList({
               kind="primary"
               onClick={() => {
                 setEditingSoldOut(false);
+                startSizesGuard();
                 // On a phone the button is at the top of the page.
                 editButtonRef.current?.focus({ preventScroll: true });
               }}
@@ -228,7 +238,7 @@ export function ProductList({
                     product={product}
                     editingSoldOut={editingSoldOut}
                     canAdd={canAdd}
-                    onAdd={onAdd}
+                    onAdd={addUnlessTooSoon}
                     onToggleAvailability={onToggleAvailability}
                   />
                 ))}

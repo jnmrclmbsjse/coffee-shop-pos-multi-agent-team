@@ -14,6 +14,7 @@ import {
   seedOrderStaff,
   seedShopCategory,
 } from './fixtures/take-order';
+import { lookFirst } from './fixtures/tap-guard';
 import {
   THEMES,
   expectTheme,
@@ -151,6 +152,7 @@ for (const theme of THEMES) {
     await expectReadable(page, theme, 'payment, too little cash');
     await page.getByLabel('Cash received (optional)').fill('2000');
     await page.route('**/complete', (route) => route.abort(), { times: 1 });
+    await lookFirst(page);
     await page.getByRole('button', { name: 'Complete cash payment' }).click();
     await expect(page.getByRole('alert')).toContainText(
       'It will not charge twice.',

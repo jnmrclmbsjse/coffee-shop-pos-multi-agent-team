@@ -53,6 +53,12 @@ const mocks = vi.hoisted(() => ({
   refreshBusinessDays: vi.fn(),
 }));
 
+// These tests press at once. tap-guard.test.tsx has the time before a press counts.
+vi.mock('../ui/tap-guard', () => {
+  const guard = { start: () => undefined, isTooSoon: () => false };
+  return { useTapGuard: () => guard };
+});
+
 vi.mock('../auth/api', () => ({ logout: mocks.logout }));
 
 vi.mock('../staff/StaffWorkspace', async () => ({
