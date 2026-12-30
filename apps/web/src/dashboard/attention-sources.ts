@@ -10,6 +10,7 @@ import {
   SALARY_ALERT_DAYS,
   type SalaryAlert,
 } from '@coffee-shop/shared';
+import { cutoffContaining, previousCutoff } from '../compensation/domain';
 import { getBuyList } from '../inventory/api';
 import {
   itemName,
@@ -277,9 +278,11 @@ export function paydayItem({ payday }: PaydayAlert): AttentionItem | null {
       : payday.daysAway === 1
         ? 'tomorrow'
         : `in ${payday.daysAway} days`;
+  // A payday pays the half month before the one that it is in.
+  const paid = previousCutoff(cutoffContaining(payday.date));
   return {
     lines: [`${formatDayAndMonth(payday.date)}, ${when}`],
-    to: `/compensation?day=${payday.date}`,
+    to: `/compensation?day=${paid.to}`,
     action: 'Open Compensation',
   };
 }
