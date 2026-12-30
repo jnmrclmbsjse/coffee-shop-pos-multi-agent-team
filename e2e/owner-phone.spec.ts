@@ -159,6 +159,51 @@ function orders() {
   }));
 }
 
+function adjustments() {
+  return [500000, 20000].map((amountCents, index) => ({
+    ...stamp,
+    id: `made-up-${index}`,
+    staffMemberId: `person-${index}`,
+    staffMemberDisplayName: index ? 'Ana' : LONG_NAME,
+    kind: index ? 'BONUS' : 'ADVANCE',
+    effectiveDate: shopToday(),
+    amountCents,
+    description: 'Paid before the holiday, as agreed with the owner',
+  }));
+}
+
+function orderDetail() {
+  return {
+    ...orders()[1],
+    clientGeneratedId: 'made-up',
+    lines: [
+      {
+        id: 'line',
+        productName: 'Caramel Macchiato with Extra Espresso Shot',
+        size: '22oz',
+        quantity: 2,
+        preferences: ['LESS_SWEET'],
+        preferenceNote: 'No straw, please',
+        discountKind: 'SENIOR',
+        discountCents: 1000,
+        lineTotalCents: 123456700,
+      },
+    ],
+    subtotalCents: 123457700,
+    totalDiscountCents: 1000,
+    cashPortionCents: 123456700,
+    onlinePortionCents: 0,
+    cashReceivedCents: 123456700,
+    changeSettledAt: null,
+    voidReason: null,
+    removedUnpaid: false,
+    voidedAt: null,
+    voidedByName: null,
+    cashBack: null,
+    tipReturnedCents: null,
+  };
+}
+
 const orderList = () => ({
   items: orders(),
   page: 1,
@@ -331,20 +376,7 @@ test(
 );
 
 test('Adjustments_OnAPhone_ShowTheAmountWithItsButtons', async ({ page }) => {
-  await answer(
-    page,
-    /\/compensation\/adjustments/,
-    [500000, 20000].map((amountCents, index) => ({
-      ...stamp,
-      id: `made-up-${index}`,
-      staffMemberId: `person-${index}`,
-      staffMemberDisplayName: index ? 'Ana' : LONG_NAME,
-      kind: index ? 'BONUS' : 'ADVANCE',
-      effectiveDate: shopToday(),
-      amountCents,
-      description: 'Paid before the holiday, as agreed with the owner',
-    })),
-  );
+  await answer(page, /\/compensation\/adjustments/, adjustments());
   await page.goto('/compensation?tab=adjustments');
   const table = page.getByRole('table', { name: 'Compensation adjustments table' });
   const card = table.getByRole('row').filter({ hasText: LONG_NAME });
@@ -385,7 +417,7 @@ test(
     await sortBy.selectOption({ label: 'Order total' });
     await asked;
     await expect(page).toHaveURL(/sort=total/);
-    await direction.selectOption({ label: 'Descending' });
+    await direction.selectOption({ label: 'Largest first' });
     await expect(page).toHaveURL(/sort=total&direction=desc|direction=desc&sort=total/);
     await expect(
       page.getByRole('columnheader', { name: 'Order total' }),
@@ -396,35 +428,7 @@ test(
 );
 
 test('OrderItems_OnAPhone_ShowThePrice', async ({ page }) => {
-  await answer(page, /\/reporting\/order-history\/made-up-2/, {
-    ...orders()[1],
-    clientGeneratedId: 'made-up',
-    lines: [
-      {
-        id: 'line',
-        productName: 'Caramel Macchiato with Extra Espresso Shot',
-        size: '22oz',
-        quantity: 2,
-        preferences: ['LESS_SWEET'],
-        preferenceNote: 'No straw, please',
-        discountKind: 'SENIOR',
-        discountCents: 1000,
-        lineTotalCents: 123456700,
-      },
-    ],
-    subtotalCents: 123457700,
-    totalDiscountCents: 1000,
-    cashPortionCents: 123456700,
-    onlinePortionCents: 0,
-    cashReceivedCents: 123456700,
-    changeSettledAt: null,
-    voidReason: null,
-    removedUnpaid: false,
-    voidedAt: null,
-    voidedByName: null,
-    cashBack: null,
-    tipReturnedCents: null,
-  });
+  await answer(page, /\/reporting\/order-history\/made-up-2/, orderDetail());
   await page.goto('/order-history/made-up-2');
   const table = page.getByRole('table', { name: 'Order items' });
   await expect(table.getByText('₱1,234,567.00')).toBeVisible();
@@ -476,6 +480,198 @@ test(
     expect(await swipes(page)).toEqual([]);
   },
 );
+
+/** Text under 14px on the screen, with the headings that the cards draw. */
+async function smallText(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const small = new Set<string>();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const text = walker.currentNode;
+      const parent = text.parentElement!;
+      if (!text.textContent!.trim()) continue;
+      if (parent.closest('.sr-only, thead, script, style, option')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      if (!range.getBoundingClientRect().width) continue;
+      if (Number.parseFloat(getComputedStyle(parent).fontSize) < 14)
+        small.add(text.textContent!.trim());
+    }
+    for (const cell of document.querySelectorAll<HTMLElement>(
+      '.is-stacked [data-label]',
+    )) {
+      const heading = getComputedStyle(cell, '::before');
+      if (heading.content !== 'none' && Number.parseFloat(heading.fontSize) < 14)
+        small.add(cell.dataset.label!);
+    }
+    return [...small];
+  });
+}
+
+test(
+  'OwnerPages_OnAPhone_HaveNoTextUnder14',
+  { tag: '@browsers' },
+  async ({ page }) => {
+    await answer(page, /\/compensation\/entries/, payEntries());
+    await answer(page, /\/reporting\/order-history\?/, orderList());
+    for (const route of [
+      ...PAGES.map(([address]) => address),
+      '/inventory?tab=categories',
+      '/inventory/items/new',
+      '/compensation?tab=adjustments',
+      '/compensation?tab=payslips',
+      '/journal?tab=bulk',
+    ]) {
+      await page.goto(route);
+      await expect(page.locator('main h1').first(), route).toBeVisible();
+      await expect(page.locator('main .spinner'), route).toHaveCount(0);
+      expect(await smallText(page), route).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+        PHONES[0].width,
+      );
+    }
+    await page.goto('/compensation');
+    await page.getByRole('button', { name: 'Add daily record' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    expect(await smallText(page), 'a window').toEqual([]);
+  },
+);
+
+for (const [from, to] of [
+  ['phone', 'wide'],
+  ['wide', 'phone'],
+] as const) {
+  test(
+    `SignOut_WhenTheScreenTurns_KeepsTheRequestAndItsMessage, ${from} to ${to}`,
+    { tag: '@browsers' },
+    async ({ page }) => {
+      const sizes = { phone: PHONES[1], wide: { width: 844, height: 600 } };
+      let sent = 0;
+      let refuse = () => {};
+      await page.route('**/auth/logout', async (route) => {
+        sent += 1;
+        await new Promise<void>((resolve) => (refuse = resolve));
+        await route.abort();
+      });
+      await page.setViewportSize(sizes[from]);
+      if (from === 'phone') await menuButton(page).click();
+      await page.getByRole('button', { name: 'Sign out' }).click();
+      const waiting = page.getByRole('button', { name: 'Signing out' });
+      await expect(waiting).toBeVisible();
+
+      await page.setViewportSize(sizes[to]);
+      await expect(bar(page).getByRole('link')).toHaveCount(to === 'phone' ? 3 : 12);
+      await expect(waiting).toBeDisabled();
+      refuse();
+      const message = page.getByRole('alert').filter({ hasText: 'Sign out failed' });
+      await expect(message).toBeVisible();
+      await expectInSight(message, 'the message');
+      await expect(page.getByRole('button', { name: 'Sign out' })).toBeEnabled();
+      expect(sent).toBe(1);
+    },
+  );
+}
+
+test(
+  'KeyboardFocus_OnAPhone_NeverGoesBehindTheBar',
+  { tag: '@browsers' },
+  async ({ page, browserName }) => {
+    await page.goto('/catalog/products/new');
+    await page.getByLabel(/^Product name/).focus();
+    const top = (await page.locator('.admin-sidebar').boundingBox())!.y;
+    // Safari's Tab leaves out links and buttons without Option.
+    const next = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+    let checked = 0;
+    for (; checked < 40; checked += 1) {
+      await page.keyboard.press(next);
+      const box = await page.evaluate(() => {
+        const part = document.activeElement;
+        if (!part?.closest('main')) return null;
+        const { y, bottom, height } = part.getBoundingClientRect();
+        return { y, bottom, height, name: part.outerHTML.slice(0, 80) };
+      });
+      if (!box) break;
+      expect(box.bottom, box.name).toBeLessThanOrEqual(top + 1);
+    }
+    expect(checked).toBeGreaterThan(5);
+  },
+);
+
+test('VoidOrder_OnAPhone_KeepsItsOwnWidth', async ({ page }) => {
+  await answer(page, /\/reporting\/order-history\/made-up-2/, orderDetail());
+  await page.goto('/order-history/made-up-2');
+  const button = page.getByRole('button', { name: 'Void order' });
+  await expect(button).toBeVisible();
+  expect((await button.boundingBox())!.width).toBeLessThan(140);
+});
+
+for (const [name, url, tab, body] of [
+  ['record', /\/compensation\/entries/, '', payEntries()],
+  ['adjustment', /\/compensation\/adjustments/, '?tab=adjustments', adjustments()],
+] as const) {
+  test(`DeletedPay_OnAPhone_GivesTheFocusToTheMessage, ${name}`, async ({ page }) => {
+    await answer(page, url, body);
+    await page.route(url, (route) =>
+      route.request().method() === 'DELETE'
+        ? route.fulfill({
+            status: 204,
+            headers: {
+              'access-control-allow-origin': new URL(page.url()).origin,
+              'access-control-allow-credentials': 'true',
+            },
+          })
+        : route.fallback(),
+    );
+    await page.goto(`/compensation${tab}`);
+    await page.getByRole('button', { name: /^Delete/ }).first().click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: /^Delete/ })
+      .click();
+    const message = page.locator('main .ui-notice').filter({ hasText: 'deleted' });
+    await expect(message).toBeFocused();
+  });
+}
+
+test('SortWords_OnAPhone_ShowWhole', async ({ page }) => {
+  await answer(page, /\/reporting\/order-history/, orderList());
+  for (const [route, column, words] of [
+    ['/order-history', 'Business day', ['Oldest first', 'Newest first']],
+    ['/order-history', 'Order no.', ['Oldest first', 'Newest first']],
+    ['/order-history', 'Status', ['Parked first', 'Void first']],
+    ['/order-history', 'Order total', ['Smallest first', 'Largest first']],
+    ['/order-history', 'Completed', ['Oldest first', 'Newest first']],
+    ['/catalog/products', 'Category', ['Menu order', 'Reversed']],
+    ['/catalog/products', 'Product name', ['A to Z', 'Z to A']],
+    ['/catalog/products', 'On the menu', ['Active first', 'Inactive first']],
+    ['/staff', 'Name', ['A to Z', 'Z to A']],
+    ['/staff', 'Status', ['Inactive first', 'Active first']],
+  ] as const) {
+    if (!page.url().endsWith(route)) await page.goto(route);
+    const order = page.getByLabel('Direction');
+    await page.getByLabel('Sort by').selectOption({ label: column });
+    await expect(order.locator('option')).toHaveText([...words]);
+    for (const label of words) {
+      await order.selectOption({ label });
+      for (const list of [order, page.getByLabel('Sort by')])
+        expect(
+          await list.evaluate((part: HTMLSelectElement) => {
+            const style = getComputedStyle(part);
+            const pen = document.createElement('canvas').getContext('2d')!;
+            pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            return (
+              part.clientWidth -
+              Number.parseFloat(style.paddingLeft) -
+              Number.parseFloat(style.paddingRight) -
+              pen.measureText(part.selectedOptions[0]!.text).width
+            );
+          }),
+          `${column}, ${label}`,
+        ).toBeGreaterThanOrEqual(0);
+    }
+    if (route === '/order-history') await page.goto('/order-history');
+  }
+});
 
 test('OwnerPages_JustAboveAPhone_KeepTheMenuAndTheTables', async ({ page }) => {
   await answer(page, /\/reporting\/order-history/, orderList());
