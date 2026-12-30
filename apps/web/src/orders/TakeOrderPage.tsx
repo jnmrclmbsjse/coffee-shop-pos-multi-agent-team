@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -52,6 +53,7 @@ import { ChargeSheet, CompletedOrderDialog } from './OrderSettlementDialogs';
 import { isVoidUnanswered, mayBeVoidText, VoidOrderDialog } from './VoidOrderDialog';
 import { EditItemDialog } from './EditItemDialog';
 import { useMaybePaidOrders } from './MaybePaidOrders';
+import { OrderBar } from './OrderBar';
 import { OrderPanel } from './OrderPanel';
 import { lineSummary } from './orderText';
 import { ParkedOrdersDialog } from './ParkedOrdersDialog';
@@ -69,6 +71,8 @@ import { Button, buttonClass } from '../ui/Button';
 import { useLeaveWarning } from '../ui/use-leave-warning';
 import { shopDate } from '../reporting/format';
 import { formatDay, formatTime } from '../ui/format';
+import { scrollUnderHeader } from '../ui/under-header';
+import { PHONE, useMediaQuery } from '../ui/useMediaQuery';
 import './take-order.css';
 
 /** Close Day sends staff here to take payment for one of its unpaid orders. */
@@ -324,6 +328,17 @@ export function TakeOrderPage() {
   const dayKey = dayKeyOf(businessDay);
   const deviceIdRef = useRef<string | null>(null);
   const orderHeadingRef = useRef<HTMLHeadingElement>(null);
+  const orderActionsRef = useRef<HTMLDivElement>(null);
+  const productsRef = useRef<HTMLElement>(null);
+  /** Where the products were when the bar opened the order. */
+  const productsPlaceRef = useRef(0);
+  /** Where a phone goes next. A new object each time, so the same place counts again. */
+  const [destination, setDestination] = useState<{
+    part: 'order' | 'products';
+  } | null>(null);
+  const [parkedOpenedFromBar, setParkedOpenedFromBar] = useState(false);
+  const [messagesHeight, setMessagesHeight] = useState(0);
+  const isPhone = useMediaQuery(PHONE);
   const completionInFlightRef = useRef(false);
   const completionIdRef = useRef<string | null>(null);
   const paymentIsUnknownRef = useRef(false);
@@ -1122,6 +1137,7 @@ export function TakeOrderPage() {
     ]);
 
   const parkCurrentOrder = async () => {
+    setDestination({ part: 'products' });
     if (!order) {
       const { clientId } = draftRef.current!;
       clearDraft(false);
@@ -1199,6 +1215,7 @@ export function TakeOrderPage() {
       setCustomerName(current.customerName ?? '');
       setServiceType(current.serviceType);
       setOpenWindow(null);
+      setDestination({ part: 'order' });
       setMessage(`${label} resumed.`);
     } catch (error) {
       if (isNotFound(error)) {
@@ -1222,6 +1239,34 @@ export function TakeOrderPage() {
       .then(setParkedOrders)
       .catch(() => undefined);
   };
+
+  // Both do nothing without their target: once another device has closed the
+  // day, the end of an order takes the products and the order off the screen.
+  /** A phone has the order below all products. */
+  const goToOrder = () => {
+    const heading = orderHeadingRef.current;
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    scrollUnderHeader(heading.closest('aside') ?? heading);
+  };
+  const showOrderFromProducts = () => {
+    productsPlaceRef.current = window.scrollY;
+    goToOrder();
+  };
+  const backToProducts = () => {
+    const products = productsRef.current;
+    if (!products) return;
+    products.focus({ preventScroll: true });
+    window.scrollTo({ top: productsPlaceRef.current });
+    productsPlaceRef.current = 0;
+  };
+  // After a window has closed and given back the focus.
+  useEffect(() => {
+    if (!destination || !isPhone) return;
+    productsPlaceRef.current = 0;
+    if (destination.part === 'order') goToOrder();
+    else backToProducts();
+  }, [destination]);
 
   const { resumeOrderId, isFromCloseDay } =
     (location.state as TakeOrderNavigation | null) ?? {};
@@ -1378,8 +1423,15 @@ export function TakeOrderPage() {
     [],
   );
 
+  const showParked = (isFromBar: boolean) => {
+    setErrorMessage(null);
+    setParkedOpenedFromBar(isFromBar);
+    setOpenWindow('parked');
+  };
+
   const startNewOrder = () => {
     clearDraft(false);
+    setDestination({ part: 'products' });
     setErrorMessage(null);
     setMessage('New walk-in order ready.');
   };
@@ -1518,13 +1570,22 @@ export function TakeOrderPage() {
   }
 
   const editedLine = order?.lines.find((line) => line.id === editedLineId);
+  const isAddingFirst =
+    unsavedLines > 0 && unanswered === null && !order?.lines.length;
   const otherParkedOrders = parkedOrders.filter(
     (parkedOrder) => parkedOrder.id !== order?.id,
   );
 
   return (
-    <main id="staff-main" className="take-order-page">
+    <main
+      id="staff-main"
+      className="take-order-page"
+      // As much room at the end of the list, so the last product can clear them.
+      style={{ '--messages-height': `${messagesHeight}px` } as CSSProperties}
+    >
       <ProductList
+        sectionRef={productsRef}
+        onMessagesHeight={setMessagesHeight}
         categories={categories}
         products={products}
         canAdd={
@@ -1597,6 +1658,22 @@ export function TakeOrderPage() {
         }
       />
 
+      {isPhone && (
+        <OrderBar
+          order={order}
+          isVoid={voidRecord !== null}
+          parkedCount={otherParkedOrders.length}
+          actionsRef={orderActionsRef}
+          isAdding={isAddingFirst}
+          isSaving={unsavedLines > 0 && unanswered === null}
+          onShowOrder={showOrderFromProducts}
+          onShowParked={() => showParked(true)}
+          onFocusLost={() =>
+            orderHeadingRef.current?.focus({ preventScroll: true })
+          }
+        />
+      )}
+
       <OrderPanel
         order={order}
         isVoid={voidRecord !== null}
@@ -1606,11 +1683,10 @@ export function TakeOrderPage() {
           pendingAction === 'check-payment'
         }
         busy={isBusy}
-        isAdding={
-          unsavedLines > 0 && unanswered === null && !order?.lines.length
-        }
+        isAdding={isAddingFirst}
         isSaving={unsavedLines > 0 && unanswered === null}
         headingRef={orderHeadingRef}
+        actionsRef={orderActionsRef}
         customerName={customerName}
         serviceType={serviceType}
         parkedCount={otherParkedOrders.length}
@@ -1624,10 +1700,7 @@ export function TakeOrderPage() {
           lineEditRef.current = { opened: choicesOf(line), tries: [] };
           setEditedLineId(line.id);
         }}
-        onShowParked={() => {
-          setErrorMessage(null);
-          setOpenWindow('parked');
-        }}
+        onShowParked={() => showParked(false)}
         onPark={() => void parkCurrentOrder()}
         onCharge={() => {
           // This window hides the warning on the page, so it must say it too.
@@ -1641,6 +1714,7 @@ export function TakeOrderPage() {
           setOpenWindow('completed');
         }}
         onStartNew={startNewOrder}
+        onBackToProducts={isPhone ? backToProducts : undefined}
       />
 
       {editedLine && (
@@ -1664,7 +1738,7 @@ export function TakeOrderPage() {
           orderIsOpen={order !== null}
           busy={isBusy}
           error={errorMessage}
-          fallbackFocusRef={orderHeadingRef}
+          fallbackFocusRef={parkedOpenedFromBar ? productsRef : orderHeadingRef}
           onClose={() => {
             setErrorMessage(null);
             setOpenWindow(null);

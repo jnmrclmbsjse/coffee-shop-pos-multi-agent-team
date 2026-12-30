@@ -155,6 +155,14 @@
 }
 
 @media (max-width: 760px) {
+  .staff-cash-detail {
+    min-width: 0;
+  }
+
+  .staff-cash-row-superseded {
+    background: var(--surface-subtle);
+  }
+
   .staff-cash-compare-grid {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -368,7 +368,7 @@ Tests: the amount per pack, the warning, one entry after a retry, refused when n
 ### The Dashboard shows money and missed days
 
 - [ ] Cash short and over: the last closed day and the last 7 days.
-- [ ] Payday from 3 days before the 15th and the last day of the month.
+- [ ] Payday from 3 days before the 5th and the 25th.
 - [ ] Closed days in the past 15 days with no salary recorded. Where a schedule exists, the names of scheduled people without a record.
 - [ ] Journal ledgers with 2 or more closed days not recorded.
 

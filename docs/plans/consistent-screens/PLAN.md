@@ -130,7 +130,7 @@ Only the phase "One Menu button on every POS screen" waits for this answer. Link
 - [ ] A whole week is visible on Schedule at 1180 pixels and wider.
 - [ ] Every admin page uses the shared parts.
 - [ ] A new one-off style fails the automatic check.
-- [ ] A stock count takes no more than two iPad screens for 16 items.
+- [x] A stock count takes no more than two iPad screens for 16 items.
 
 ### Non-goals
 
@@ -186,7 +186,7 @@ The work is three parts. Each part is worth having if the next never starts.
 
 The three Take Order phases share one value score, 7. Journal and stock counts share one, 4.
 
-One phase was added on 28 Dec 2026, after the owner used the pages: "Restock and Deliveries use the whole page", 8 points, value not scored. **This size is not yet reviewed.** It is not in the totals above.
+One phase was added on 28 Dec 2026, after the owner used the pages: "Restock and Deliveries use the whole page", 8 points, value not scored. **This size is not yet reviewed.** It is not in the totals above. "The staff screens work on a phone", 5 points, was added on 29 Dec 2026 and is not in the totals either.
 
 One more was added on 30 Dec 2026: "The owner pages work on a phone", 8 points, value not scored. It is not in the totals above.
 
@@ -366,7 +366,7 @@ Existing tests that change: `e2e/owner-reporting.spec.ts` (the date helper and h
 
 ### Stock counts are quick to complete
 
-- [ ] Opening and Closing use compact rows, with the number still to count always visible.
+- [x] Opening and Closing use compact rows, with the number still to count always visible. The layout is in [UI-SPEC.md](UI-SPEC.md#opening-and-closing-counts).
 
 ### The other POS screens match
 
@@ -427,23 +427,37 @@ Added on 28 Dec 2026. 8 points, not yet reviewed. The owner said: "There is a wa
 - [ ] SP8: for the same input, a saved delivery and a saved wastage are the same as before.
 - [ ] SP9: recording, wastage, Fix and a likely repeat work from start to end for staff and the owner.
 
+### The staff screens work on a phone
+
+Added on 29 Dec 2026. 5 points. The owner said: "Some mobile screens are still broken". It ends the non-goal "a phone redesign" for the staff screens. The contract is in [UI-SPEC.md](UI-SPEC.md#staff-screens-on-a-phone).
+
+- [x] PH1: at 390 and 360 wide, a tap on a size changes a bar at the bottom of the screen and does not move the page. One tap leads to the order, and one leads back to the same place.
+- [x] PH2: Resume and "Take payment" bring the order into view.
+- [x] PH3: the order bar never covers the last product, a message or "Editing sold out", and never shows together with Park and Charge.
+- [x] PH4: every staff title and the date are whole, also with a long cashier name and without a connection.
+- [x] PH5: the cup and lid table of Close Day and the entries of Cash & Expenses need no sideways swipe.
+- [x] PH6: the first line of Restock starts where the rest starts.
+- [x] PH7: above 760px nothing changes.
+
+**Not in scope:** the Opening and Closing counts, and the owner pages. **Tests:** `e2e/phone-pos.spec.ts`, in Chrome and in WebKit, the engine of Safari. Not yet checked on a real phone.
+
 ### The owner pages work on a phone
 
 Added on 30 Dec 2026. 8 points. The contract is in [UI-SPEC](UI-SPEC.md#phone).
 
 **The problem:** on a phone, the bar at the bottom showed 183px of its 865px, so most pages were found only by a swipe. Four tables with money hid their figures behind the fixed column.
 
-- [x] PH1: the bar fits at 360 and 390 wide without a swipe, and always shows where the owner is.
-- [x] PH2: Menu opens a window with all 12 pages, Appearance and Sign out. The rules for unsaved work and sign-out are as before.
-- [x] PH3: Compensation records and adjustments, Order History and the items of an order show every figure without a swipe, with their buttons and sorting.
-- [x] PH4: the Compensation tabs and the Product sales table fit at 360 wide.
-- [x] PH5: above 760px every owner page has the same layout as before, with the side menu open and closed.
-- [x] PH7: no text on the owner pages is under 14px on a phone.
-- [x] PH8: a sign-out that waits while the phone turns past 760px sends one request and still says its answer.
-- [x] PH9: with wide letters, as on GitHub's computers and some Android phones, the menu window, the pay records, the tabs, Product sales and the sorting lists still show everything at 360.
-- [x] PH10: in the Edit shift window Cancel and Update shift stand together, with "Set day off" on its own row.
-- [x] PH11: on a phone, sorting orders by "Order total" starts at the largest. Above 760px the first click still starts at the smallest.
-- [ ] PH6: the owner uses the pages on a real iPhone.
+- [x] OP1: the bar fits at 360 and 390 wide without a swipe, and always shows where the owner is.
+- [x] OP2: Menu opens a window with all 12 pages, Appearance and Sign out. The rules for unsaved work and sign-out are as before.
+- [x] OP3: Compensation records and adjustments, Order History and the items of an order show every figure without a swipe, with their buttons and sorting.
+- [x] OP4: the Compensation tabs and the Product sales table fit at 360 wide.
+- [x] OP5: above 760px every owner page has the same layout as before, with the side menu open and closed.
+- [x] OP7: no text on the owner pages is under 14px on a phone.
+- [x] OP8: a sign-out that waits while the phone turns past 760px sends one request and still says its answer.
+- [x] OP9: with wide letters, as on GitHub's computers and some Android phones, the menu window, the pay records, the tabs, Product sales and the sorting lists still show everything at 360.
+- [x] OP10: in the Edit shift window Cancel and Update shift stand together, with "Set day off" on its own row.
+- [x] OP11: on a phone, sorting orders by "Order total" starts at the largest. Above 760px the first click still starts at the smallest.
+- [ ] OP6: the owner uses the pages on a real iPhone.
 
 **Known, for later:**
 
@@ -493,7 +507,7 @@ Added on 30 Dec 2026. 8 points. The contract is in [UI-SPEC](UI-SPEC.md#phone).
 - [ ] AC11: on those pages and the nine POS screens, dates and money use the formats in the design contract.
 - [ ] AC12: a new one-off text size, padding, button height or breakpoint fails `pnpm check`.
 - [ ] AC13: every total, report figure and payslip amount is unchanged. The payment, order, reporting, expenses, journal and payslip specs pass with no amount edited.
-- [ ] AC14: Opening and Closing show how many items remain. With 16 items and no note open, each page is at most two screens of 734 pixels.
+- [x] AC14: Opening and Closing show how many items remain. With 16 items and no note open, each page is at most two screens of 734 pixels.
 - [ ] AC15: a message never covers the header or Charge.
 - [ ] AC16: refresh and Back keep the selected tab on Compensation, Inventory and Journal.
 - [ ] AC17: sold-out editing cannot add an item, and always shows how to finish.
@@ -554,6 +568,11 @@ Browser tests do not run automatically today, and use Chrome only, while the sho
 | end-to-end | `PosScreens_AtIpadSize_MeetTextAndTargetSizes` | Given each POS screen, then no text is under 14 and no target under 44 (data-driven: nine screens) | `e2e/ui-consistency.spec.ts` |
 | end-to-end | `PosMenu_WhenDayIsClosed_BlocksDayLinks` | Given no open day, when Menu opens, then day links are visible, explained and unusable | `e2e/pos-menu.spec.ts` (new) |
 | end-to-end | `StockCount_WithSixteenItems_ShowsRemaining` | Given 16 items, when 3 are counted, then 13 is shown and the page is at most two screens (data-driven: Opening, Closing) | `e2e/staff-inventory-operations.spec.ts` |
+| end-to-end | `StockCount_AfterFill_FitsTwoScreens` | Given 16 items and the notice about an earlier open day, when the counter and the storage are filled, then each step is at most two screens (data-driven: Words, Pictures) | the same |
+| end-to-end | `StockCount_WhenFilled_ShowsTheResultAndKeepsTheListStill` | Given an opening count, when it is filled, then the result takes the place of the rules and the list does not move (data-driven: 1180, 820, 390) | the same |
+| end-to-end | `StockCount_OnAPhone_CutsNoWordsInStorage` | Given items stored by pack, when the storage is open and filled, then no words are cut or covered and no row moves (data-driven: 360, 390) | the same |
+| end-to-end | `StockCount_ReadsDownTheColumns_WithTabAndNextKey` | Given 16 items in two columns, then Tab and Enter go down the left column and then the right one (data-driven: Opening, Closing) | the same |
+| end-to-end | `StockCount_AboveTheKeyboard_KeepsFieldAndSubmitInSight` | Given a window of 1180 × 350, when each item is counted, then its field, the number left and Submit are in sight (data-driven: Opening, Closing) | the same |
 | integration | `UpdateLine_WithNoteDiscountAndUpsize_SavesAllWithRightTotal` | Given an eligible line, when one update carries all three, then the stored amounts match the existing rules | `apps/api/src/orders/orders.integration.spec.ts` |
 | unit | `EditItem_WhenSaved_SendsAllChangesOnce` | Given a line, when choice, note and discount change, then one save holds all three | `apps/web/src/orders/TakeOrderPage.test.tsx` |
 | unit | `EditItem_WhenSaveFails_KeepsEdits` | Given edits, when the save fails, then the error is in the window and the edits remain | `apps/web/src/orders/TakeOrderPage.test.tsx` |

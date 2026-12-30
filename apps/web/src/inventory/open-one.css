@@ -1,4 +1,6 @@
 .staff-open-one > legend {
+  float: left;
+  margin-right: var(--space-2);
   padding: 0;
   color: var(--ink-soft);
   font-size: 14px;
@@ -6,7 +8,11 @@
 }
 
 .staff-open-one > p {
-  margin: 0 0 var(--space-2);
-  color: var(--muted);
+  margin: 0 0 var(--space-1);
+  color: var(--ink-soft);
   font-size: 14px;
+}
+
+.staff-open-one > .level-choice {
+  clear: left;
 }

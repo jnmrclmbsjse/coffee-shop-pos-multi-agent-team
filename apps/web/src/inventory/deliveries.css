@@ -329,3 +329,9 @@
     width: 100%;
   }
 }
+
+@media (max-width: 760px) {
+  .delivery-form .staff-permanence-warning {
+    font-size: 14px;
+  }
+}

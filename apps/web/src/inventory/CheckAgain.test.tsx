@@ -14,7 +14,11 @@ import { SignedInAs } from '../auth/session-test-utils';
 import { BuyListPage } from './BuyListPage';
 import { DeliveriesPage } from './DeliveriesPage';
 import { RestockStatusPage } from './RestockPage';
-import { StockMovementsPage } from './StaffInventoryPages';
+import {
+  ClosingCountPage,
+  OpeningCountPage,
+  StockMovementsPage,
+} from './StaffInventoryPages';
 
 const straws = {
   ...NO_ITEM_SIZES,
@@ -93,8 +97,8 @@ beforeEach(() => {
       ? { entries: [], page: 1, pageSize: 25, totalEntries: 0, totalPages: 1 }
       : pathname.endsWith('/movements')
         ? { businessDay, movements: isOpen ? movements : [] }
-        : pathname.endsWith('/closing-sheet')
-          ? { businessDay, phase: 'close', items: isOpen ? [straws] : [] }
+        : /(opening|closing)-sheet$/.test(pathname)
+          ? { businessDay, phase: pathname.includes('opening') ? 'open' : 'close', items: isOpen ? [straws] : [], submittedCount: null }
           : pathname.endsWith('/items')
             ? [straws]
             : /restock|buy-list/.test(pathname)
@@ -380,5 +384,112 @@ describe.each([
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(async () => expect(await buy()).toHaveTextContent('Napkins'));
     expect(screen.queryByText(/may be out of date/)).toBeNull();
+  });
+});
+
+describe.each([
+  ['Opening', <OpeningCountPage key="open" />, 'Submit opening count'],
+  ['Closing', <ClosingCountPage key="close" />, 'Submit closing count'],
+] as const)('%s count with no open day', (_, page, submit) => {
+  it('shows the count when the day was opened meanwhile, by button', async () => {
+    const user = userEvent.setup();
+    show(page);
+    const button = await screen.findByRole('button', { name: 'Check again' });
+    await user.click(button);
+    expect(screen.getByText('No business day is open.')).toBeInTheDocument();
+
+    isOpen = true;
+    await user.click(button);
+    expect(await screen.findByRole('button', { name: submit })).toBeInTheDocument();
+    expect(screen.queryByText('No business day is open.')).toBeNull();
+    await waitFor(() => expect(document.body).not.toHaveFocus());
+  });
+
+  it('shows the count when staff come back to the page', async () => {
+    show(page);
+    await screen.findByText('No business day is open.');
+    isOpen = true;
+    await comeBack();
+    expect(await screen.findByRole('button', { name: submit })).toBeInTheDocument();
+  });
+
+  it('says when the check failed', async () => {
+    const user = userEvent.setup();
+    show(page);
+    const button = await screen.findByRole('button', { name: 'Check again' });
+    isOffline = true;
+    await user.click(button);
+    expect(
+      await screen.findByText('The count sheet could not be loaded. Try again.'),
+    ).toBeInTheDocument();
+  });
+
+  describe.each(['succeeds', 'fails'])('when a slow check %s late', (end) => {
+    const quantity = () => screen.findByLabelText(/^Quantity for Straws/);
+    beforeEach(() => {
+      // Without a stored draft, a reload would lose the typed number.
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('Full', 'QuotaExceededError');
+      });
+    });
+
+    /** Starts a check. The result lets it end. */
+    async function startSlowCheck() {
+      let release = () => {};
+      gate = new Promise((resolve) => (release = resolve));
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Check again' }),
+      );
+      gate = null;
+      return async () => {
+        isOffline = end === 'fails';
+        await act(async () => {
+          release();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        isOffline = false;
+      };
+    }
+
+    it('starts no second check meanwhile', async () => {
+      show(page);
+      const endCheck = await startSlowCheck();
+      isOpen = true;
+      const before = reads;
+      await comeBack();
+      expect(reads).toBe(before);
+
+      await endCheck();
+      if (end === 'fails') {
+        await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      }
+      await userEvent.type(await quantity(), '4');
+      expect(await quantity()).toHaveValue(4);
+    });
+
+    it('keeps the count that another load opened meanwhile', async () => {
+      const { rerender } = show(page);
+      const endCheck = await startSlowCheck();
+      isOpen = true;
+      rerender(
+        <SignedInAs staffMemberId="maya">
+          <MemoryRouter>{page}</MemoryRouter>
+        </SignedInAs>,
+      );
+      await userEvent.type(await quantity(), '4');
+
+      await endCheck();
+      expect(await quantity()).toHaveValue(4);
+      expect(screen.queryByText(/could not be loaded/)).toBeNull();
+    });
+  });
+
+  it('does not read again while a day is open', async () => {
+    isOpen = true;
+    show(page);
+    await screen.findByRole('button', { name: submit });
+    const before = reads;
+    await comeBack();
+    expect(reads).toBe(before);
   });
 });

@@ -132,7 +132,9 @@ function BusinessDayContext({
 
   let title = 'Checking business day…';
   let text: string | null = null;
+  let isOpen = false;
   if (businessDay?.isOpen && businessDay.businessDate) {
+    isOpen = true;
     title = formatDay(businessDay.businessDate);
     text = dayTypeLabel(businessDay.dayType);
   } else if (businessDay) {
@@ -142,14 +144,14 @@ function BusinessDayContext({
 
   return (
     <div
-      className={`staff-workspace-day-context${connection ? ' is-connection' : ''}`}
+      className={`staff-workspace-day-context${connection ? ' is-connection' : ''}${businessDay && !isOpen ? ' is-no-day' : ''}`}
       aria-label="Business day context"
       aria-live="polite"
     >
       {/* Hidden under the notice, but it keeps its room, so no button moves. */}
       <div>
         <strong>{title}</strong>
-        {text && <span>{text}</span>}
+        {text && <span className={isOpen ? 'is-day-type' : undefined}>{text}</span>}
       </div>
       {connection && <p>{CONNECTION_TEXT[connection]}</p>}
     </div>

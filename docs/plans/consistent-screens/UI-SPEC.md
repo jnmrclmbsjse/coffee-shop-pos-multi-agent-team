@@ -1,6 +1,6 @@
 # UI-SPEC: consistent admin screens and an iPad-first POS
 
-Created: 27 Dec 2026 · Updated: 30 Dec 2026 · Verified against: `origin/master` at `fa78531`; Admin behaviour and Admin pages against `feat/admin-pages`
+Created: 27 Dec 2026 · Updated: 30 Dec 2026 · Verified against: `origin/master` at `fa78531`; Admin behaviour and Admin pages against `feat/admin-pages`; Opening and Closing counts against `feat/count-screens`
 Status: draft, for review with [PLAN.md](PLAN.md)
 
 - **Design source:** the design audit of 27 Dec 2026 ([report](../../design/audit-2026-12-27/design-audit.html)) and the two previews in [preview/](preview/). The previews are pictures with sample data, not app code. Every size below was read from the rendered previews or the running app.
@@ -35,7 +35,7 @@ Short records (one screen or less) open in a window. Long ones (product, invento
 ### No answer from the shop system
 
 - A request waits 10 seconds for its whole reply (`connection/fetch-answer.ts`). Then a page shows its load error, and a save counts as "not confirmed". After one full wait the message comes at once, with no second request by itself. A save that a repeat could double keeps waiting. A report or CSV has 60 seconds. After 10 seconds the app asks the server if it is there, so a slow report shows no notice, and a report without a connection fails after about 20 seconds.
-- The notice says "No connection" while nothing answers, and "Still saving. Do not save again" while such a save waits. On the admin pages: "Still saving. Do not save again yet. If this stays, reload and check." It goes by itself. On the POS it takes the place of the date in the header. On the admin pages it is one line in the empty strip above the page title. Nothing moves, and it covers no button and no title, also not of a window.
+- The notice says "No connection" while nothing answers, and "Still saving. Do not save again" while such a save waits. On the admin pages: "Still saving. Do not save again yet. If this stays, reload and check." It goes by itself. On the POS it takes the place of the date in the header; on a phone the date stays and the notice hangs below the header. On the admin pages it is one line in the empty strip above the page title. Nothing moves, and it covers no button and no title, also not of a window.
 - The start screen says "Opening the app…" on the till. It shows "No connection" and "Try again" when the sign-in check gets no answer. It also goes on by itself.
 - `PageBoundary` shows "This page could not be shown", with "Try again" and a way back. The menu stays. `AppBoundary` is the last resort for the whole app.
 - A text after a save without an answer never says "not saved". It says "We could not confirm …", names the button to tap, and says that it will not count twice.
@@ -65,7 +65,7 @@ Above 760px only. A phone has its own menu: see [Phone](#phone).
 
 | Part | Rule |
 | --- | --- |
-| Button | Its own row at the top left of the menu, in the same place in both states, with the logo under it. At least 44px. Open, it shows an icon and the word "Menu". Closed, the icon with "Menu" under it. The accessible name is always "Full menu", with `aria-expanded`. |
+| Button | At the top left of the menu, with the same left edge and height in both states. At least 44px, without a box. Open, it shows an icon, with the logo and the name beside it. Closed, the icon with "Menu" under it, and the logo below. The accessible name is always "Full menu", with `aria-expanded`. |
 | Open | 228px, as today. This is the state on a new device. |
 | Closed | A strip of 88px: the logo without its name, then each link with its icon above and its name below at 12px or more. A name that is too wide breaks onto a second line and is never cut. A thin line stands between the groups, and each group keeps its accessible name. |
 | Sign out | Always with its words, and with clear space between it and Appearance, because it acts at once. Closed, Appearance comes first and Sign out last, so no link is next to it. The keyboard follows the same order. |
@@ -214,7 +214,7 @@ Upright layout applies at 900px wide and below.
 
 | Area | Contract |
 | --- | --- |
-| Header row | 64px, one row: logo, title, Cashier, business date with day type, Menu. At 900px and below, a connection error takes a second row, so the title and the cashier stay readable. On a phone the cashier button shows only the name, on two lines if needed. No-open-day, checking and connection-error states keep their current words and "Try again". |
+| Header row | 64px, one row: logo, title, Cashier, business date with day type, Menu. At 900px and below, a connection error takes a second row, so the title and the cashier stay readable. On a phone the cashier button shows only the name, on two lines if needed, and the type of the day is only in the Menu window. See [Staff screens on a phone](#staff-screens-on-a-phone). No-open-day, checking and connection-error states keep their current words and "Try again". |
 | Cashier button | Shows the active cashier, or "No cashier selected". A load failure keeps "Refresh cashier". "Clear cashier" moves inside its window. |
 | Products | Two columns in landscape, one upright. The name may use two lines. Sizes at 56px; four or more sizes wrap to a second row. No "Available" text. |
 | Categories | Buttons at 48px beside the search. They scroll to the section, as today. "Free upsize eligible" stays on the section heading. |
@@ -253,6 +253,22 @@ Upright layout applies at 900px wide and below.
 | Day | Open Day, Close Day |
 
 Names, addresses and open-day rules do not change. A link that needs an open day stays visible, shows the lock and its reason, and cannot be used. The current screen is marked by shape as well as colour. "Signed in as" and Sign out are at the bottom, apart from the links. ✕ is at the top. The links are real links inside a navigation region, and the current one has `aria-current`.
+
+## Staff screens on a phone
+
+At 760px and below. Above that nothing here applies. Known: from 761 to 767px wide some older rules for small screens still apply, so the first line of Restock is centred there. On Take Order there is no order bar at these widths, and Charge is at the bottom of a long page. Both are older than these rules and will be repaired later.
+
+| Part | Contract |
+| --- | --- |
+| Header | The whole title, on two lines if needed, with the date under it. The name of the cashier has two lines too. A longer name is cut at the end, and is whole in the cashier window. With no day open, "No business day open" and "Open a day to record sales" have a row of their own below the title. They stand side by side, or one below the other when the font of the phone is too wide for that. The type of the day is read out and stands in the Menu window. "No connection" and "Still saving. Do not save again yet." hang below the header in one line of 20px, over the empty top of the page, so nothing moves. |
+| Order bar | Fixed to the bottom of the screen while Park and Charge are out of sight. With items in the order: the number of items, the total and "View order". An order that is completed or void says which, in place of the number. With no order open and orders parked: "Parked (2)", which opens that window. Otherwise there is no bar. It is as high as the row with Park and Charge and covers that row until it is whole, so the two never show together. When the bar goes while it has the focus, the focus moves to the heading of the order. |
+| Tap on a size | Changes the bar and does not move the page. A screen reader hears the new amount due once, from the order. The bar is not a live region. After 1 second without an answer the bar says "Adding…" for a first item, and after 2 seconds "Saving…" for a later one. |
+| To the order | "View order", Resume and "Take payment" on Close Day bring the order into view, with the focus on its heading. |
+| Back to the products | "Back to products" is at the top of the order. After "View order" it returns to the same place in the products, otherwise to their start. Park, "Discard empty order" and "Start new order" also go to the start, with the focus there. |
+| Editing sold out | The bar stays above the order bar, and messages stay above both. Done keeps the place in the products. |
+| Messages in the order | A short message stays above "Amount due". While an error box shows, such as "No reply from the shop system", there is room for it below "Amount due", so the whole order can be scrolled clear of it. |
+| Categories | A tap shows the heading of the category below the header, not under it. |
+| Tables | "Cup / lid balance" on Close Day and the entries of Cash & Expenses show each row as a card, with the heading above each value, and never scroll sideways. The parts keep their table roles. |
 
 ## Schedule
 
@@ -382,6 +398,37 @@ A shared part, `ui/SearchSelect.tsx`. It follows the ARIA combobox pattern with 
 
 Not checked, on a real iPad: whether the list fits above the on-screen keyboard, and whether the keyboard covers the amount, Save or the message.
 
+## Opening and Closing counts
+
+Both screens share one form, and one page for a saved count. The count keeps its two steps, "1. Counter" and "2. Storage".
+
+| Room | Layout |
+| --- | --- |
+| Wider than 900px (1180) | Two columns of items. "Submitted by", "Shift lead", the switch between words and pictures and the fill from the last closing count stand in one band above. |
+| 900px or less (820 and 734) | One column of items. The name, the field, its words and the buttons of an item are on one line. |
+| 760px or less (phone) | One column. The buttons of an item go under its field. In storage, the words of an item with the buttons −¼ and +¼ have their own line under them. Nothing is cut at 360px. |
+
+**Why two columns, and not rows from left to right.** The list has five short categories. In rows across the page, each category needs its own heading line and leaves a hole when it has an odd number of items. In a trial with 16 items that made the list about 1,030px high. Two columns need about 735px, and only that fits two screens. Two columns also let a reason or a note open without moving the items of the other column.
+
+| Part | Contract |
+| --- | --- |
+| Order | The left column from top to bottom, then the right one. Tab, "Next" and the next key of the iPad keyboard follow it. |
+| Columns | A category starts the right column when both columns are then about equal. Otherwise the category is split, and its heading is repeated for the eye only. The place of an item depends on the sheet, not on what is typed, and is the same in both steps. |
+| Still to count | "13 left" stands in the bar with the steps, "Next" and "Submit". The bar stays under the header while the page scrolls. The number is for the step on screen. When that step is done, the bar says how many are left in the other. |
+| What is counted | A 0 is counted. An emptied field is not. An item with an open one needs both answers. In a correction, a saved answer is counted. |
+| Next | It goes to the first question without an answer. When only the level of the open one is missing, it goes to that question. A second press goes on, and comes back later. |
+| Submit | In that bar, at the top, because the on-screen keyboard of the iPad covers the bottom of the page. What is missing for it is said under the bar. While "Go to 2. Storage" is the way on, Submit has the secondary look. It still works, and asks about the missing items. |
+| Words or pictures | The switch belongs to the counter step. It stands right of "Shift lead". On Opening at 1180 the fill box has that place, so the switch is under the two selects. |
+| Pictures | When an open one is asked with a number, the drawing stands beside its name above 900px. Everywhere else it stands above the name. |
+| Fill | The result, for example "Filled 11 items from the closing count of 26 Dec 2026.", takes the place of the rules in the green box, and a screen reader says it. In storage, the advice to change a number if stock came in or went out stays under it. The list below does not move, and on a phone its rows keep their height. At 1180, the row of an item stored by pack can grow by 2px. |
+| Last count | The words give the date, and the button beside them gives the amount: "Last count, 26 Dec" and "Use 100". |
+| Item note | The button "Note" opens the field. As before, only a counted item can have one, and a screen reader says so on the grey button. A kept note is open. |
+| Height | At 1180x734 with 16 items and no note open, each step is at most 1,468px, also after the fill and with pictures. In words, 40px of that stay free while the notice about an earlier open day shows. |
+| Text size and targets | Text is 14px or more, and in fields 16px or more. Every target is 44px or more. |
+| No open day | As on Deliveries & wastage: "Check again", and a check when the person comes back after a minute or more. Not while typed numbers wait for a day. One check runs at a time, and a late answer never replaces an open count. |
+| States | Loading, failed, no open day, nothing to count, unfinished, a newer count, a correction, counting again, saving, refused and saved keep their words. |
+| Not changed | What is saved and its save ID, the storage fill at opening only, the reasons for gaps, the limits, the questions before saving, and the drafts on the device. |
+
 ## Dark mode
 
 | Part | Rule |
@@ -413,7 +460,8 @@ Least contrast in dark mode, measured on the page, on panels and on tints:
 
 ## Documented defaults
 
-- On a phone, POS keeps its current stacked layout. There is no phone redesign of the POS. The owner pages have their own phone rules: see [Phone](#phone).
+- On a phone, Take Order keeps the products above the order. See [Staff screens on a phone](#staff-screens-on-a-phone).
+- The owner pages have their own phone rules. See [Phone](#phone).
 - Light is the first look on every device. See [Dark mode](#dark-mode).
 - Known limit: when no business day is open, the last closed day on Close Day shows cups and lids without their sizes, so two sizes of one cup have the same name. The server sends sizes to staff only while a day is open. The screen can show them when the closing record or a list for staff has the size.
 - No new animation. Existing reduced-motion rules stay.

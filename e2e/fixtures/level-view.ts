@@ -26,8 +26,12 @@ export async function chooseLevel(row: Locator, name: string): Promise<void> {
   const label = row.locator(`label[for="${id}"]`);
   // Low on the screen, where the browser would like to scroll for the focus.
   await label.evaluate((element) => element.scrollIntoView({ block: 'end' }));
-  const before = await label.boundingBox();
-  await label.click();
+  const before = (await label.boundingBox())!;
+  // A tap at the place. Safari scrolls by whole pixels, so a part of a pixel can
+  // be cut off here, and click() would first scroll by one pixel.
+  await row
+    .page()
+    .mouse.click(before.x + before.width / 2, before.y + before.height / 2);
   await expect(radio).toBeChecked();
   expect(await label.boundingBox()).toEqual(before);
 }

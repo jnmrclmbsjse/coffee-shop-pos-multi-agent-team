@@ -21,6 +21,7 @@ import {
 } from './fixtures/level-view';
 import { choosePosScreen, headerDay } from './fixtures/pos-menu';
 import { chooseItem } from './fixtures/item-search';
+import { seedHistoricalClosingCount } from './fixtures/opening-count-fill';
 
 /**
  * End-to-end coverage for story #108 — "Record opening and closing stock counts,
@@ -400,7 +401,7 @@ test.describe('opening count sheet (#108)', () => {
     }
 
     // Critical rows carry the badge; a compared lid that is not Critical has none.
-    const badge = '.staff-count-item-name span';
+    const badge = '.staff-count-item-meta span';
     for (const key of ['beans', 'cups', 'sanitizer', 'milk']) {
       await expect(countRow(page, items[key].name).locator(badge)).toHaveCount(1);
     }
@@ -1371,4 +1372,396 @@ test.describe('no open business day (#108)', () => {
     expect(readStockCounts()).toHaveLength(0);
     expect(readStockMovements()).toHaveLength(0);
   });
+});
+
+// ---------------------------------------------------------------------------
+// The layout of the counts on the shop iPad
+// ---------------------------------------------------------------------------
+
+test.describe('a count of 16 items on the shop iPad (#173)', () => {
+  const IPAD_TAG = `${TAG}i`;
+  const LEVEL = { unit: 'pcs', countMethod: 'LEVEL' } as const;
+  const COMPARED = { unit: 'pcs', reconciled: true } as const;
+  /** By category, in the order of the sheet. */
+  const SHEET: Record<string, Record<string, Partial<SeedItemSpec>>> = {
+    'Water & ice': { Ice: LEVEL, 'Water gallon': LEVEL },
+    Cups: {
+      'Cold cup large': COMPARED,
+      'Cold cup small': COMPARED,
+      'Hot cup': COMPARED,
+    },
+    Lids: { 'Dome lid': COMPARED, 'Hot lid': COMPARED },
+    Dairies: { 'Fresh milk': {}, 'Oat milk': {}, 'Whipping cream': {}, Yakult: {} },
+    Others: {
+      'Chocolate syrup': {},
+      'Coffee beans': {},
+      'Matcha powder': {},
+      Napkins: {},
+      Straws: {},
+    },
+  };
+  const NAMES = Object.values(SHEET).flatMap((rows) => Object.keys(rows));
+  let hidden: string[] = [];
+  let sixteen: Record<string, SeededItem>;
+
+  test.use({ viewport: { width: 1180, height: 734 }, hasTouch: true });
+
+  test.beforeAll(() => {
+    // The sheet lists every active item, so the others step aside.
+    hidden = JSON.parse(
+      runPrisma(`
+        const active = await prisma.inventoryItem.findMany({
+          where: { active: true },
+          select: { id: true },
+        });
+        await prisma.inventoryItem.updateMany({ data: { active: false } });
+        process.stdout.write(JSON.stringify(active.map(({ id }) => id)));
+      `),
+    ) as string[];
+    sixteen = seedInventoryItems(
+      IPAD_TAG,
+      Object.fromEntries(
+        Object.values(SHEET)
+          .flatMap((rows) => Object.entries(rows))
+          .map(([name, spec]) => [
+            name,
+            {
+              name: `QA ${name}`,
+              unit: 'bottles',
+              countMethod: 'QUANTITY' as const,
+              critical: true,
+              par: null,
+              ...spec,
+            },
+          ]),
+      ),
+    );
+    const categories = Object.entries(SHEET).map(([name, rows], index) => ({
+      name: `QA ${name} ${IPAD_TAG}`,
+      sortWeight: 990200 + index,
+      ids: Object.keys(rows).map((row) => sixteen[row]!.id),
+    }));
+    runPrisma(`
+      for (const { ids, ...data } of ${JSON.stringify(categories)}) {
+        const category = await prisma.stockCategory.create({ data });
+        await prisma.inventoryItem.updateMany({
+          where: { id: { in: ids } },
+          data: { categoryId: category.id },
+        });
+      }
+      await prisma.inventoryItem.update({
+        where: { id: ${JSON.stringify(sixteen['Fresh milk']!.id)} },
+        data: { baseUnit: 'ML', fullSize: 1000, openOneMeasured: true },
+      });
+      await prisma.inventoryItem.update({
+        where: { id: ${JSON.stringify(sixteen['Oat milk']!.id)} },
+        data: { baseUnit: 'ML', fullSize: 1000, packName: 'case', packSize: 12000, storageByPack: true },
+      });
+    `);
+  });
+
+  test.afterAll(() => {
+    runPrisma(`
+      const both = ${JSON.stringify([
+        [Object.values(sixteen ?? {}).map(({ id }) => id), false],
+        [hidden, true],
+      ])};
+      for (const [ids, active] of both) {
+        await prisma.inventoryItem.updateMany({
+          where: { id: { in: ids } },
+          data: { active },
+        });
+      }
+    `);
+  });
+
+  test.beforeEach(async ({ page }) => {
+    const earlier = new Date(`${businessDate}T12:00:00.000Z`);
+    earlier.setUTCDate(earlier.getUTCDate() - 1);
+    // With this, the opening count has its fill buttons, as on most days.
+    seedHistoricalClosingCount({
+      businessDate: earlier.toISOString().slice(0, 10),
+      recordedAt: earlier.toISOString(),
+      submittedByStaffMemberId: staff.ada.id,
+      submittedByNameSnapshot: staff.ada.displayName,
+      lines: NAMES.filter((name) => name !== 'Fresh milk').map((name) => ({
+        inventoryItemId: sixteen[name]!.id,
+        ...(name in SHEET['Water & ice']! ? { level: 'HALF' } : { quantity: 4 }),
+        storageQuarters: 8,
+      })),
+    });
+    runPrisma(`await prisma.stockCountLine.updateMany({
+      where: { inventoryItemId: ${JSON.stringify(sixteen['Oat milk']!.id)} },
+      data: { baseUnit: 'ML', fullSize: 1000, packName: 'case', packSize: 12000, storageByPack: true, openOneMeasured: false },
+    });`);
+    await signInAsStaff(page);
+  });
+
+  const pageHeight = (page: Page) =>
+    page.evaluate(() => document.documentElement.scrollHeight);
+  const bar = (page: Page) => page.getByRole('group', { name: 'Count steps' });
+  /** The page slides in, so a place is right only after that. */
+  const settled = (page: Page) =>
+    page.evaluate(() =>
+      Promise.all(document.getAnimations().map(({ finished }) => finished)),
+    );
+  // On the page, not on the screen: Chrome hides a move by scrolling, and
+  // Safari on the iPad does not.
+  const placeOnPage = (target: Locator) =>
+    target.evaluate(
+      (element) => element.getBoundingClientRect().top + window.scrollY,
+    );
+
+  /** On screen, and with nothing on top of it. */
+  async function expectInSight(target: Locator) {
+    await expect(target).toBeInViewport({ ratio: 1 });
+    expect(
+      await target.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return [y + 2, y + height - 2].every((edge) =>
+          element.contains(document.elementFromPoint(x + width / 2, edge)),
+        );
+      }),
+    ).toBe(true);
+  }
+
+  for (const width of [1180, 820, 390]) {
+    test(`StockCount_WhenTheFirstItemIsCounted_KeepsTheListStill: ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 734 });
+      await gotoScreen(page, '/pos/closing');
+      const hint = page.getByText('Count at least one item to enable submission.');
+      await expect(hint).toBeVisible();
+      const field = quantityInput(page, 'QA Cold cup large');
+      await settled(page);
+      const before = await placeOnPage(field);
+      await field.fill('4');
+      await expect(hint).toHaveCount(0);
+      expect(await placeOnPage(field)).toBeCloseTo(before, 0);
+    });
+
+    test(`StockCount_WhenFilled_ShowsTheResultAndKeepsTheListStill: ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 734 });
+      await gotoScreen(page, '/pos/opening');
+      const list = page.locator('.staff-count-groups');
+      const box = page.locator('.staff-fill-source-banner');
+      await settled(page);
+      for (const [place, result] of [
+        ['counter', /^Filled \d+ items from the closing count of \d+ \w+ \d{4}\.$/],
+        ['storage', /^Filled \d+ items from their last count\.$/],
+      ] as const) {
+        if (place === 'storage') {
+          await page
+            .getByRole('button', { name: '2. Storage', exact: true })
+            .click();
+        }
+        await expect(box).toContainText('Fills only untouched empty fields.');
+        const before = await placeOnPage(list);
+        await box
+          .getByRole('button', { name: `Fill ${place} except cups and lids` })
+          .click();
+        await expect(box.getByRole('status')).toHaveText(result);
+        await expect(
+          box.getByText('Fills only untouched empty fields.'),
+        ).toBeHidden();
+        expect(await placeOnPage(list)).toBeCloseTo(before, 0);
+      }
+    });
+  }
+
+  for (const width of [360, 390]) {
+    test(`StockCount_OnAPhone_CutsNoWordsInStorage: ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 734 });
+      await gotoScreen(page, '/pos/opening');
+      await settled(page);
+      await page.getByRole('button', { name: '2. Storage', exact: true }).click();
+      const rows = page.locator('.staff-count-row');
+      await expect(
+        page.getByRole('button', { name: /^Use 2 cases, the last count, for QA Oat/ }),
+      ).toBeVisible();
+      /** Two parts of a row on each other, or words outside their row. */
+      const wrong = () =>
+        rows.evaluateAll((elements) =>
+          elements.flatMap((row) => {
+            const name = row.querySelector('.staff-count-item-name')!.textContent;
+            const words = document.createRange();
+            words.selectNodeContents(row.querySelector('.staff-count-words')!);
+            const parts = [
+              ...[...row.querySelectorAll('input, button')].map((part) => ({
+                part: part.textContent || 'field',
+                box: part.getBoundingClientRect(),
+              })),
+              ...[...words.getClientRects()].map((box) => ({ part: 'words', box })),
+            ];
+            const edge = row.getBoundingClientRect();
+            return parts.flatMap(({ part, box }, index) => [
+              ...(box.left < edge.left - 0.5 || box.right > edge.right + 0.5
+                ? [`${name}: ${part} leaves the row`]
+                : []),
+              ...parts
+                .slice(index + 1)
+                .filter(
+                  (other) =>
+                    !(part === 'words' && other.part === 'words') &&
+                    box.left < other.box.right - 0.5 &&
+                    other.box.left < box.right - 0.5 &&
+                    box.top < other.box.bottom - 0.5 &&
+                    other.box.top < box.bottom - 0.5,
+                )
+                .map((other) => `${name}: ${part} on ${other.part}`),
+            ]);
+          }),
+        );
+      expect(await wrong()).toEqual([]);
+      expect(
+        await submitCountButton(page, 'opening').evaluate((button) => {
+          const words = document.createRange();
+          words.selectNodeContents(button);
+          return words.getBoundingClientRect().height;
+        }),
+      ).toBeLessThan(30);
+
+      const last = rows.last();
+      const before = await placeOnPage(last);
+      await page
+        .getByRole('button', { name: 'Fill storage except cups and lids' })
+        .click();
+      await expect(page.locator('.staff-fill-status')).toHaveText(/^Filled/);
+      await expect(
+        page
+          .locator('.staff-fill-source-done')
+          .getByText(/Change one if stock came in or went out since\.$/)
+          .first(),
+      ).toBeVisible();
+      expect(await wrong()).toEqual([]);
+      expect(await placeOnPage(last)).toBeCloseTo(before, 0);
+    });
+  }
+
+  for (const view of ['Words', 'Pictures'] as const) {
+    test(`StockCount_AfterFill_FitsTwoScreens: ${view}`, async ({ page }) => {
+      // The day after: the notice about the open day takes a line of the page.
+      await page.clock.setFixedTime(Date.now() + 24 * 60 * 60 * 1000);
+      await gotoScreen(page, '/pos/opening');
+      await expect(page.getByText(/^The open day is /)).toBeVisible();
+      await page
+        .locator('.level-view-switch')
+        .getByText(view, { exact: true })
+        .click();
+      // Spare room for one more line. Pictures have less of it.
+      const limit = 2 * 734 - (view === 'Words' ? 40 : 0);
+      expect(await pageHeight(page)).toBeLessThanOrEqual(limit);
+      for (const place of ['counter', 'storage']) {
+        if (place === 'storage') {
+          await page
+            .getByRole('button', { name: '2. Storage', exact: true })
+            .click();
+        }
+        await page
+          .getByRole('button', { name: `Fill ${place} except cups and lids` })
+          .click();
+        await expect(page.locator('.staff-fill-status')).toHaveText(/^Filled/);
+        expect(await pageHeight(page)).toBeLessThanOrEqual(limit);
+      }
+    });
+  }
+
+  for (const phase of ['opening', 'closing'] as const) {
+    test(`StockCount_WithSixteenItems_ShowsRemaining: ${phase}`, async ({
+      page,
+    }) => {
+      await gotoScreen(page, `/pos/${phase}`);
+      await expect(page.locator('.staff-count-row')).toHaveCount(16);
+      await expect(page.getByText('16 left', { exact: true })).toBeVisible();
+      expect(await pageHeight(page)).toBeLessThanOrEqual(2 * 734);
+
+      await setQuantity(page, sixteen['Cold cup large']!, '0');
+      await setQuantity(page, sixteen['Oat milk']!, '3');
+      await setLevel(page, sixteen['Ice']!, 'Half');
+      const left = page.getByText('13 left', { exact: true });
+      await expect(left).toBeVisible();
+      expect(await pageHeight(page)).toBeLessThanOrEqual(2 * 734);
+
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await expectInSight(left);
+
+      await page.getByRole('button', { name: '2. Storage', exact: true }).click();
+      await expect(page.getByText('16 left', { exact: true })).toBeVisible();
+      expect(await pageHeight(page)).toBeLessThanOrEqual(2 * 734);
+    });
+
+    test(`StockCount_ReadsDownTheColumns_WithTabAndNextKey: ${phase}`, async ({
+      page,
+      browserName,
+    }) => {
+      await gotoScreen(page, `/pos/${phase}`);
+      const rows = page.locator('.staff-count-row');
+      const names = NAMES.map((name) => `QA ${name}`);
+      const seen = await rows.evaluateAll((elements) =>
+        elements
+          .map((element) => ({
+            name: element.querySelector('.staff-count-item-name')!.firstChild!
+              .textContent,
+            box: element.getBoundingClientRect(),
+          }))
+          .sort((one, other) => one.box.x - other.box.x || one.box.y - other.box.y)
+          .map(({ name }) => name),
+      );
+      expect(seen).toEqual(names);
+
+      const rowInUse = () =>
+        page.evaluate(
+          () =>
+            document.activeElement
+              ?.closest('.staff-count-row')
+              ?.querySelector('.staff-count-item-name')?.firstChild?.textContent,
+        );
+      // Safari stops at buttons and choices only with the Option key.
+      const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+      await rows.first().getByRole('radio').first().focus();
+      const tabbed = [await rowInUse()];
+      while (tabbed.length < 70 && tabbed.at(-1) !== undefined) {
+        await page.keyboard.press(tab);
+        tabbed.push(await rowInUse());
+      }
+      expect([...new Set(tabbed.slice(0, -1))]).toEqual(names);
+
+      // The next key of the iPad keyboard is Enter.
+      await page.getByRole('button', { name: '2. Storage', exact: true }).click();
+      await page.getByLabel('Storage for QA Cold cup large').focus();
+      const entered: (string | null | undefined)[] = [];
+      for (let count = 2; count < 16; count += 1) {
+        entered.push(await rowInUse());
+        await page.keyboard.type('1');
+        await page.keyboard.press('Enter');
+      }
+      expect(entered).toEqual(names.slice(2));
+    });
+
+    test(`StockCount_AboveTheKeyboard_KeepsFieldAndSubmitInSight: ${phase}`, async ({
+      page,
+    }) => {
+      // About what the on-screen keyboard leaves of the page.
+      await page.setViewportSize({ width: 1180, height: 350 });
+      await gotoScreen(page, `/pos/${phase}`);
+      const field = page.locator('input:focus');
+      await quantityInput(page, 'QA Cold cup large').focus();
+      for (const name of NAMES.slice(2)) {
+        await expect(field).toHaveAccessibleName(`Quantity for QA ${name}`);
+        await expectInSight(field);
+        await page.keyboard.type('1');
+        await expectInSight(submitCountButton(page, phase));
+        await expectInSight(bar(page).getByText(/left/));
+        if (name === 'Fresh milk') {
+          await setLevel(page, sixteen[name]!, 'Half');
+          await quantityInput(page, 'QA Oat milk').focus();
+        } else {
+          await page.keyboard.press('Enter');
+        }
+      }
+    });
+  }
 });

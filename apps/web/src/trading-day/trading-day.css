@@ -178,3 +178,9 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+@media (max-width: 760px) {
+  .staff-packaging-table .pos-table.is-cards tbody tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

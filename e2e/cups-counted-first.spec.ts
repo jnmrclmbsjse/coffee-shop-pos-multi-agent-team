@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   openPackagingDay,
   resetPackagingWorld,
@@ -67,6 +67,23 @@ async function post(page: Page, url: string, data: unknown) {
   const response = await page.request.post(url, { data });
   expect(response.ok(), `${url}: ${await response.text()}`).toBe(true);
   return (await response.json()) as Record<string, unknown>;
+}
+
+/** Words that break in the middle. */
+function wordsInTwoLines(cells: Locator): Promise<string[]> {
+  return cells.evaluateAll((elements) =>
+    elements.flatMap((element) => {
+      const text = element.firstChild as Text;
+      return [...text.data.matchAll(/\S+/g)]
+        .filter(({ 0: word, index }) => {
+          const range = document.createRange();
+          range.setStart(text, index);
+          range.setEnd(text, index + word.length);
+          return range.getClientRects().length > 1;
+        })
+        .map(([word]) => word);
+    }),
+  );
 }
 
 /** Cups and lids in the morning, then one order that takes two of each. */
@@ -184,6 +201,16 @@ test('the expected number comes only after both answers, and the gap reaches the
   await expect(
     gaps.getByRole('row', { name: catalog.items.lid!.name }),
   ).toContainText('Not counted');
+  // 761px is the narrowest table that has its headings on screen.
+  for (const width of [820, 761]) {
+    await owner.setViewportSize({ width, height: 1180 });
+    expect(await wordsInTwoLines(gaps.locator('thead th'))).toEqual([]);
+    expect(
+      await owner.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+  }
 
   // Skipped, and not zero.
   expect(rowOf(catalog.items.lid!)).toMatchObject({
@@ -332,7 +359,10 @@ for (const [width, height] of [
       const full = openOne.getByText('Full', { exact: true });
       await full.evaluate((label) => label.scrollIntoView({ block: 'end' }));
       const beforeLow = (await afterOpenOne.boundingBox())!;
-      await full.click();
+      // A tap at the place. Safari scrolls by whole pixels, so a part of a pixel
+      // can be cut off here, and click() would first scroll by one pixel.
+      const box = (await full.boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       await expect(openOne.getByLabel('Full', { exact: true })).toBeChecked();
       expect(await afterOpenOne.boundingBox()).toEqual(beforeLow);
       // Storage is not answered, so there is no line that says so.

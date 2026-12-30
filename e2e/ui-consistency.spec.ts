@@ -6,6 +6,8 @@ import {
   type SeededOpenDay,
   type SeededStaff,
 } from './fixtures/business-day';
+import { seedInventoryItems } from './fixtures/inventory-operations';
+import { runPrisma } from './fixtures/reporting-seed';
 import { MENU_STATES, expectMenu, rememberMenu } from './fixtures/owner-menu';
 import { headerDay, openPosMenu, posMenu, posMenuButton } from './fixtures/pos-menu';
 import { THEMES, expectTheme, rememberTheme } from './fixtures/theme';
@@ -288,16 +290,44 @@ const IPAD_SIZES = [
   { width: 820, height: 1106 },
 ];
 
-/** Opening, Restock, Deliveries & Wastage and Closing join when they are redesigned. */
+/** Restock and Deliveries & Wastage join when they are redesigned. */
 const SIZED_POS_ROUTES = [
   '/pos/order',
   '/pos/orders',
   '/pos/cash',
   '/pos/open',
+  '/pos/opening',
+  '/pos/closing',
   '/pos/close',
 ];
 
 test.describe('POS screens at the iPad size', () => {
+  let packItem: string;
+
+  test.beforeAll(() => {
+    // Stored by the pack, so its storage has the buttons for a quarter.
+    packItem = seedInventoryItems(TAG, {
+      milk: {
+        name: `QA Milk in cases ${TAG}`,
+        unit: 'bottles',
+        countMethod: 'QUANTITY',
+        critical: true,
+        par: null,
+      },
+    }).milk!.id;
+    runPrisma(`await prisma.inventoryItem.update({
+      where: { id: '${packItem}' },
+      data: { baseUnit: 'ML', fullSize: 1000, packName: 'case', packSize: 12000, storageByPack: true },
+    });`);
+  });
+
+  test.afterAll(() => {
+    runPrisma(`await prisma.inventoryItem.update({
+      where: { id: '${packItem}' },
+      data: { active: false },
+    });`);
+  });
+
   test('OrderHistory_WhenItCannotLoad_KeepsItsPartsTogether', async ({ page }) => {
     resetBusinessDayWorld();
     openDay();
@@ -347,6 +377,18 @@ test.describe('POS screens at the iPad size', () => {
           expect(await hasPageOverflow(page), `${route} scrolls sideways`).toBe(
             false,
           );
+          if (dayIsOpen && /^\/pos\/(opening|closing)$/.test(route)) {
+            await page
+              .getByRole('button', { name: '2. Storage', exact: true })
+              .click();
+            await expect(
+              page.getByRole('button', { name: /^A quarter case more for QA Milk/ }),
+            ).toBeVisible();
+            expect(
+              await tooSmall(page.locator('.staff-inventory-shell')),
+              `${route}, storage, at ${size.width}px`,
+            ).toEqual([]);
+          }
         }
         const menu = await openPosMenu(page);
         expect(await tooSmall(menu), `menu at ${size.width}px`).toEqual([]);

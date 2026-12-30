@@ -212,7 +212,7 @@ Cash           26 Dec: ₱120.00 short                                     Open 
                Last 7 days: ₱205.00 short, ₱120.00 over
 Cups and lids  PET cup 16oz: 4 short on 26 Dec                           Open gaps
 Buy            Chocolate powder, Condensed milk, and 3 more              Buy list
-Payday         31 Dec, in 4 days                                         Compensation
+Payday         5 Jan, in 3 days                                          Compensation
 Salary         Not recorded for 24 Dec and 25 Dec                        Record pay
 Journal        Rent: 3 days not recorded                                 Record deposits
 ```
@@ -240,7 +240,7 @@ The owner has not seen these yet. They are proposals.
 - "Low" counts as one eighth, and is drawn that way.
 - Levels start on words. Every item uses the same container drawing.
 - An item not counted for 3 closed days is marked "Needs a count".
-- Payday reminder: from 3 days before the 15th and the last day of the month.
+- Payday reminder: from 3 days before the 5th and the 25th.
 - Journal alert: 2 or more closed days not recorded.
 - Closing time: measure one real closing first, then agree a limit with the owner.
 

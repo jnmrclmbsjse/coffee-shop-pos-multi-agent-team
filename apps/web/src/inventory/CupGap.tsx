@@ -46,8 +46,8 @@ function Gap({ gapQty, unit }: { gapQty: number; unit: string }) {
 }
 
 /**
- * What to count in this step, above the list. A note about missing expected
- * numbers uses room that is there from the start, so the list does not move.
+ * What to count in this step, above the list, with a note about missing
+ * expected numbers.
  */
 export function CountListTop({
   topRef,
