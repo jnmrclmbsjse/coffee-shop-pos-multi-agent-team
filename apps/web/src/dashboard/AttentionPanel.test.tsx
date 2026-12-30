@@ -123,7 +123,7 @@ const BUSY: Record<string, unknown> = {
       uncountedDates: [],
     },
   },
-  payday: { payday: { date: '2026-12-31', daysAway: 3 } },
+  payday: { payday: { date: '2026-12-25', daysAway: 3 } },
   salary: {
     days: [
       { businessDate: '2026-12-24', staff: [
@@ -228,8 +228,8 @@ describe('AttentionPanel', () => {
         '/buy-list',
       ],
       [
-        'Payday 31\u00a0Dec, in 3 days Open Compensation: Payday',
-        '/compensation?day=2026-12-31',
+        'Payday 25\u00a0Dec, in 3 days Open Compensation: Payday',
+        '/compensation?day=2026-12-25',
       ],
       [
         'Salary 24\u00a0Dec: no salary recorded for Maya, Bruno (No longer active) 25\u00a0Dec: no salary recorded Record salary: Salary',

@@ -65,7 +65,7 @@ Above 760px only. The phone keeps its menu as it is.
 
 | Part | Rule |
 | --- | --- |
-| Button | Its own row at the top left of the menu, in the same place in both states, with the logo under it. At least 44px. Open, it shows an icon and the word "Menu". Closed, the icon with "Menu" under it. The accessible name is always "Full menu", with `aria-expanded`. |
+| Button | At the top left of the menu, with the same left edge and height in both states. At least 44px, without a box. Open, it shows an icon, with the logo and the name beside it. Closed, the icon with "Menu" under it, and the logo below. The accessible name is always "Full menu", with `aria-expanded`. |
 | Open | 228px, as today. This is the state on a new device. |
 | Closed | A strip of 88px: the logo without its name, then each link with its icon above and its name below at 12px or more. A name that is too wide breaks onto a second line and is never cut. A thin line stands between the groups, and each group keeps its accessible name. |
 | Sign out | Always with its words, and with clear space between it and Appearance, because it acts at once. Closed, Appearance comes first and Sign out last, so no link is next to it. The keyboard follows the same order. |
