@@ -653,6 +653,49 @@ describe('reporting pages', () => {
     );
   });
 
+  it('shows the drinks sold with fewer or extra shots, with a total', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        ...report,
+        shotChanges: [
+          { productVariantId: 'a', productName: 'Latte', size: '16oz', oneLess: 0, oneMore: 3, twoMore: 1, shots: 5 },
+          { productVariantId: 'b', productName: 'Mocha', size: '12oz', oneLess: 2, oneMore: 0, twoMore: 0, shots: -2 },
+        ],
+      } satisfies SalesRangeReport),
+    );
+    renderReportsPage();
+
+    const table = await screen.findByRole('table', { name: 'Coffee shots' });
+    expect(
+      within(table).getAllByRole('row').map((row) =>
+        [...row.querySelectorAll('th, td')].map((cell) => cell.textContent),
+      ),
+    ).toEqual([
+      ['Product', '1 less', '1 extra', '2 extra', 'Extra shots in total'],
+      ['Latte, 16oz', '0', '3', '1', '+5'],
+      ['Mocha, 12oz', '2', '0', '0', '−2'],
+      ['Total', '2', '3', '1', '+3'],
+    ]);
+  });
+
+  it('says when no drink had fewer or extra shots', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ...report, shotChanges: [] }));
+    renderReportsPage();
+    expect(
+      await screen.findByText('Nothing was sold with fewer or extra shots in these dates.'),
+    ).toBeVisible();
+  });
+
+  it.each([{ shotChanges: null }, {}])(
+    'leaves the shots out while no item has a shot amount (%o)',
+    async (fields) => {
+      fetchMock.mockResolvedValueOnce(jsonResponse({ ...report, ...fields }));
+      renderReportsPage();
+      await screen.findByLabelText('Report totals');
+      expect(screen.queryByText('Coffee shots')).not.toBeInTheDocument();
+    },
+  );
+
   it('Report_AfterADayWasReopened_LoadsAgainOnTheSamePage', async () => {
     const closed = reportWithDayCount(20);
     closed.dailyReconciliation = closed.dailyReconciliation.map((day) => ({

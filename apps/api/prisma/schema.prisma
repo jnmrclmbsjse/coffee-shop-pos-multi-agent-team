@@ -623,6 +623,8 @@ model InventoryItem {
   storageByPack       Boolean        @default(false) @map("storage_by_pack")
   openOneMeasured     Boolean        @default(false) @map("open_one_measured")
   buyWhenStorageBelow Int?           @map("buy_when_storage_below")
+  // What one coffee shot uses, 240 to a gram or ml (ADR 0039).
+  shotParts           Int?           @map("shot_parts")
   createdAt          DateTime         @default(now()) @map("created_at")
   updatedAt          DateTime         @updatedAt @map("updated_at")
   category           StockCategory    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
@@ -1174,6 +1176,10 @@ model SaleLine {
   freeUpsizeCount           Int              @default(0) @map("free_upsize_count")
   freeUpsizeCents           Int              @default(0) @map("free_upsize_cents")
   freeUpsizeEligible        Boolean          @map("free_upsize_eligible")
+  // Its recipe had an item with a shot amount when the drink was added.
+  takesShots                Boolean          @default(false) @map("takes_shots")
+  // For each drink. Has the same sign on a void, where the quantity is negative.
+  shotChange                Int              @default(0) @map("shot_change")
   lineTotalCents            Int              @map("line_total_cents")
   productNameSnapshot       String           @map("product_name_snapshot")
   variantNameSnapshot       String           @map("variant_name_snapshot")

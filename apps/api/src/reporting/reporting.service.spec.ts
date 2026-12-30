@@ -31,7 +31,8 @@ describe('ReportingService', () => {
         findMany: jest.fn().mockResolvedValue([]),
       },
       sale: { findFirst: jest.fn().mockResolvedValue(null) },
-      $queryRaw: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      inventoryItem: { findFirst: jest.fn().mockResolvedValue(null) },
       $transaction: jest.fn(
         async (queries: Promise<unknown>[]) => Promise.all(queries),
       ),
@@ -584,6 +585,7 @@ describe('ReportingService', () => {
           revenueCents: 37_500,
         },
       ],
+      shotChanges: null,
     });
   });
 
@@ -731,6 +733,7 @@ describe('ReportingService', () => {
       },
       dailyReconciliation: [],
       topProducts: [],
+      shotChanges: null,
     });
   });
 
@@ -1343,6 +1346,8 @@ describe('order history read model', () => {
             size: 'Regular',
             quantity: 2,
             preferences: ['SWEETER', 'LESS_ICE'],
+            shotChange: 0,
+            servings: 1,
             preferenceNote: 'Extra hot',
             discountKind: 'PWD',
             discountCents: 5_000,
@@ -1379,6 +1384,8 @@ describe('order history read model', () => {
         size: 'Regular',
         quantity: 2,
         preferences: ['SWEETER', 'LESS_ICE'],
+        shotChange: 0,
+        servings: 1,
         preferenceNote: 'Extra hot',
         discountKind: 'PWD',
         discountCents: 5_000,
@@ -1431,6 +1438,8 @@ describe('order history read model', () => {
             size: 'Regular',
             quantity: 2,
             preferences: ['STRONGER'],
+            shotChange: 0,
+            servings: 1,
             preferenceNote: null,
             discountKind: 'SENIOR',
             discountCents: 5_000,
@@ -1466,6 +1475,8 @@ describe('order history read model', () => {
               size: 'Regular',
               quantity: 2,
               preferences: ['STRONGER'],
+              shotChange: 0,
+              servings: 1,
               preferenceNote: null,
               discountKind: 'SENIOR',
               discountCents: 5_000,
@@ -1511,6 +1522,8 @@ describe('order history read model', () => {
             size: 'Regular',
             quantity: 1,
             preferences: ['EXTRA_FOAM'],
+            shotChange: 0,
+            servings: 1,
             preferenceNote: null,
             discountKind: 'NONE',
             discountCents: 0,

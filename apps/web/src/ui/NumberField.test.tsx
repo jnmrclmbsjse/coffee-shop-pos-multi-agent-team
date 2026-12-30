@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { NumberField, wholeNumber } from './NumberField';
+import { decimalNumber, NumberField, wholeNumber } from './NumberField';
 
 const WRONG = 'A whole number, please.';
 
@@ -35,7 +35,49 @@ function show() {
 const afterTimers = () =>
   act(() => new Promise((done) => setTimeout(done)));
 
+describe('decimalNumber', () => {
+  it.each([
+    ['4.5', 4.5],
+    [' 18 ', 18],
+    ['.5', 0.5],
+    ['4.', 4],
+    ['', null],
+    ['4,5', Number.NaN],
+    ['1e2', Number.NaN],
+    ['-4', Number.NaN],
+    ['.', Number.NaN],
+  ])('reads "%s" as %s', (typed, number) => {
+    expect(decimalNumber(typed)).toBe(number);
+  });
+});
+
 describe('NumberField', () => {
+  it('takes 4.5 with decimals, and says at once that 4,5 is wrong', async () => {
+    function Decimals() {
+      const [value, setValue] = useState('');
+      return (
+        <NumberField
+          label="Shot (g)"
+          decimals
+          value={value}
+          problem={(typed) => (Number.isNaN(decimalNumber(typed)) ? WRONG : null)}
+          onChange={setValue}
+        />
+      );
+    }
+    render(<Decimals />);
+    const user = userEvent.setup();
+    const box = screen.getByLabelText('Shot (g)');
+    expect(box).toHaveAttribute('inputmode', 'decimal');
+    for (const letter of '4.5') {
+      await user.type(box, letter);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    }
+    await user.clear(box);
+    await user.type(box, '4,5');
+    expect(screen.getByRole('alert')).toHaveTextContent(WRONG);
+  });
+
   it('keeps a typed letter out, and leaves the number as it was', async () => {
     const { user, box } = show();
     await user.type(box, '7a5é0m');

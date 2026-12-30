@@ -5,12 +5,16 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CountMethod,
   NO_ITEM_SIZES,
+  SHOT_AMOUNT_MESSAGE,
   StockBaseUnit,
   storageIsLow,
   type StockItemSizes,
 } from '@coffee-shop/shared';
 import { ItemSizeFields } from './ItemSizeFields';
 import { useItemSizes } from './use-item-sizes';
+
+/** What is sent for an item without sizes. An unchanged shot amount is not sent. */
+const WITHOUT_SIZES = { ...NO_ITEM_SIZES, shotParts: undefined };
 
 const bottle: StockItemSizes = {
   baseUnit: StockBaseUnit.ML,
@@ -124,12 +128,115 @@ describe('ItemSizeFields', () => {
     expect(screen.getByText('Changed')).toBeVisible();
   });
 
+  it('saves what one coffee shot uses, in tenths', async () => {
+    const beans = { ...bottle, baseUnit: StockBaseUnit.G };
+    const { user, onSave, save } = await show(beans);
+    const shot = field('One coffee shot uses (g)');
+    expect(shot).toHaveValue('');
+    expect(shot).toHaveAttribute('inputmode', 'decimal');
+
+    await user.type(shot, '4.5');
+    await save();
+
+    expect(onSave).toHaveBeenLastCalledWith({ ...beans, shotParts: 1080 });
+  });
+
+  it('shows a saved shot amount, and saves none when it is taken out', async () => {
+    const beans = { ...bottle, baseUnit: StockBaseUnit.G, shotParts: 1080 };
+    const { user, onSave, save } = await show(beans);
+    expect(field('One coffee shot uses (g)')).toHaveValue('4.5');
+    expect(screen.getByText('Not changed')).toBeVisible();
+
+    await user.clear(field('One coffee shot uses (g)'));
+    await save();
+
+    expect(onSave).toHaveBeenLastCalledWith({ ...beans, shotParts: null });
+  });
+
+  it.each(['4.55', '0', '101', 'four'])(
+    'refuses %s as a shot amount',
+    async (typed) => {
+      const { user, onSave, save } = await show({
+        ...bottle,
+        baseUnit: StockBaseUnit.G,
+      });
+      await user.click(field('One coffee shot uses (g)'));
+      await user.paste(typed);
+      await save();
+
+      expect(onSave).toHaveBeenLastCalledWith(null);
+      expect(field('One coffee shot uses (g)')).toBeInvalid();
+      expect(screen.getByText(SHOT_AMOUNT_MESSAGE)).toBeVisible();
+    },
+  );
+
+  it('asks for a shot amount only where a drink can use it', async () => {
+    const { user, onSave, save } = await show({
+      ...bottle,
+      baseUnit: StockBaseUnit.G,
+      shotParts: 1080,
+    });
+    await user.selectOptions(field('Measured in'), 'Pieces');
+
+    expect(screen.queryByLabelText(/One coffee shot uses/)).not.toBeInTheDocument();
+    await save();
+    expect(onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ shotParts: null }),
+    );
+  });
+
+  it('does not keep 4.5 g as 4.5 ml', async () => {
+    const { user, onSave, save } = await show({
+      ...bottle,
+      baseUnit: StockBaseUnit.G,
+      shotParts: 1080,
+    });
+    await user.selectOptions(field('Measured in'), 'ml');
+    expect(field('One coffee shot uses (ml)')).toHaveValue('');
+    await save();
+    expect(onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ baseUnit: StockBaseUnit.ML, shotParts: null }),
+    );
+
+    await user.selectOptions(field('Measured in'), 'g');
+    expect(field('One coffee shot uses (g)')).toHaveValue('4.5');
+
+    // The same number in the other unit is a new amount.
+    await user.selectOptions(field('Measured in'), 'ml');
+    await user.type(field('One coffee shot uses (ml)'), '4.5');
+    await save();
+    expect(onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ baseUnit: StockBaseUnit.ML, shotParts: 1080 }),
+    );
+
+    await user.type(field('One coffee shot uses (ml)'), '1');
+    await user.selectOptions(field('Measured in'), 'g');
+    expect(field('One coffee shot uses (g)')).toHaveValue('4.5');
+  });
+
+  it('does not send a shot amount that did not change', async () => {
+    const { user, onSave, save } = await show({
+      ...bottle,
+      baseUnit: StockBaseUnit.G,
+      shotParts: 1080,
+    });
+    await user.selectOptions(field('Pack name'), 'bag');
+    await save();
+    expect(onSave.mock.lastCall![0]).not.toHaveProperty('shotParts');
+  });
+
+  it('does not ask cups and lids for a shot amount', async () => {
+    await show(bottle, CountMethod.QUANTITY, true);
+
+    expect(screen.queryByLabelText(/One coffee shot uses/)).not.toBeInTheDocument();
+  });
+
   it('saves an item without sizes as it was', async () => {
     const { onSave, save } = await show(NO_ITEM_SIZES, CountMethod.QUANTITY);
 
     await save();
 
-    expect(onSave).toHaveBeenCalledWith(NO_ITEM_SIZES);
+    expect(onSave).toHaveBeenCalledWith(WITHOUT_SIZES);
   });
 
   it('says what is missing before storage counts toward the target', async () => {
@@ -215,7 +322,7 @@ describe('ItemSizeFields', () => {
     await save();
 
     expect(onSave).toHaveBeenCalledWith({
-      ...NO_ITEM_SIZES,
+      ...WITHOUT_SIZES,
       baseUnit: StockBaseUnit.PIECE,
     });
   });
@@ -297,7 +404,7 @@ describe('ItemSizeFields', () => {
     await user.selectOptions(field('Measured in'), 'Pieces');
     await save();
     expect(onSave).toHaveBeenLastCalledWith({
-      ...NO_ITEM_SIZES,
+      ...WITHOUT_SIZES,
       baseUnit: StockBaseUnit.PIECE,
       fullSize: 1,
     });

@@ -30,6 +30,7 @@ const item = (
     unit: StockBaseUnit.ML,
     isPackaging: false,
     missingSizes: [],
+    shotParts: null,
     ...changes,
   },
 ];

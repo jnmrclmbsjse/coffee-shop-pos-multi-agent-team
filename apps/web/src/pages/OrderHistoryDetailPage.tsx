@@ -208,12 +208,8 @@ export function OrderHistoryDetailPage() {
                   { key: 'size', heading: 'Size', cell: (line) => line.size },
                   {
                     key: 'preferences',
-                    heading: 'Preferences',
-                    cell: (line) =>
-                      formatLinePreferences(
-                        line.preferences,
-                        line.preferenceNote,
-                      ) ?? '—',
+                    heading: 'Shots and preferences',
+                    cell: (line) => formatLinePreferences(line) ?? '—',
                   },
                   {
                     key: 'quantity',

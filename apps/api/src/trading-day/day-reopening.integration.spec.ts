@@ -30,6 +30,7 @@ import { OrdersService } from '../orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReportingService } from '../reporting/reporting.service';
 import { CashierSelectionService } from '../sales/cashier-selection.service';
+import { RecipesService } from '../recipes/recipes.service';
 import { SalesService } from '../sales/sales.service';
 import { DayReopeningService } from './day-reopening.service';
 import { shopDate } from './shop-date';
@@ -83,6 +84,7 @@ describeWithDatabase('Reopening a closed day', () => {
         {} as AuthService,
         new CashierSelectionService(prisma),
       ),
+      new RecipesService(prisma),
     );
     days = new TradingDayService(prisma, packaging);
     reopenings = new DayReopeningService(prisma);

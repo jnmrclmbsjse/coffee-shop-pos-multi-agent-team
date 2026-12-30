@@ -385,7 +385,8 @@
 }
 
 .ui-table tfoot th,
-.ui-table tfoot td {
+.ui-table tfoot td,
+.ui-table tr.is-total > :is(th, td) {
   border-top: 1px solid var(--border-strong);
   background: var(--surface-subtle);
   font-weight: 700;
@@ -898,6 +899,11 @@
   border-top: 0;
 }
 
+.ui-table.is-stacked tbody tr.is-total {
+  border-top-color: var(--border-strong);
+  background: var(--surface-subtle);
+}
+
 .ui-table.is-stacked tbody :is(td, th) {
   height: auto;
   display: block;
@@ -918,6 +924,11 @@
   content: attr(data-label);
   font-size: var(--ui-small-text);
   font-weight: 650;
+}
+
+/* "Total" is no product, so it needs no label. */
+.ui-table.is-stacked tbody tr.is-total > th[data-label]:not([data-label='Actions'])::before {
+  display: none;
 }
 
 .ui-table.is-stacked .ui-row-actions {

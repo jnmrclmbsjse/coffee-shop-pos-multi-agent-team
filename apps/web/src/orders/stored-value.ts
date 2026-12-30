@@ -35,7 +35,13 @@ export function compareValue(
 
 export function choicesOf(line: LineItem): LineChoices {
   const { preferences, preferenceNote, discountKind, freeUpsizeCount } = line;
-  return { preferences, preferenceNote, discountKind, freeUpsizeCount };
+  return {
+    preferences,
+    preferenceNote,
+    discountKind,
+    freeUpsizeCount,
+    shotChange: line.shotChange ?? 0,
+  };
 }
 
 const CHOICES = [
@@ -43,6 +49,7 @@ const CHOICES = [
   'preferenceNote',
   'discountKind',
   'freeUpsizeCount',
+  'shotChange',
 ] as const;
 
 /**
@@ -70,8 +77,9 @@ export function compareLine(
   opened: LineChoices,
   tries: UpdateOrderLineInput[],
 ): StoredValue {
+  const now = choicesOf(stored);
   const results = CHOICES.filter((choice) => choice in changes).map((choice) =>
-    compareValue(stored[choice], changes[choice], [
+    compareValue(now[choice], changes[choice], [
       opened[choice],
       ...tries.filter((sent) => choice in sent).map((sent) => sent[choice]),
     ]),

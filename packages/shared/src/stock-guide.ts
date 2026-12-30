@@ -238,14 +238,18 @@ export interface IngredientUse {
   servings: number;
   /** From the recipe, for one serving. Null means "amount missing". */
   amountParts: number | null;
+  /** More or less than the recipe, for each one sold: coffee shots. */
+  changeParts?: number;
 }
 
 /** Null when a recipe has no amount for this ingredient yet. */
 export function ingredientUseParts(uses: IngredientUse[]): number | null {
   let total = 0;
-  for (const { drinksSold, servings, amountParts } of uses) {
+  for (const { drinksSold, servings, amountParts, changeParts = 0 } of uses) {
     if (amountParts === null) return null;
-    total = exact(total + exact(drinksSold * servings * amountParts));
+    // One less shot of a drink with half a shot cannot give beans back.
+    const partsPerSale = Math.max(0, servings * amountParts + changeParts);
+    total = exact(total + exact(drinksSold * partsPerSale));
   }
   return total;
 }

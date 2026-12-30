@@ -417,7 +417,7 @@ describe('Order History pages', () => {
     expect(screen.getByText('Split (Cash + Online)')).toBeInTheDocument();
     expect(screen.getByText('PWD')).toBeInTheDocument();
     expect(
-      screen.getByRole('columnheader', { name: 'Preferences' }),
+      screen.getByRole('columnheader', { name: 'Shots and preferences' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: '—' })).toBeInTheDocument();
     expect(screen.getByText('Included in Total discount')).toBeInTheDocument();

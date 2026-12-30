@@ -1,3 +1,4 @@
+import type { ShotChangeSales } from './coffee-shots.js';
 import type { StockBaseUnit, StockItemSizes } from './item-sizes.js';
 import type { MoneyCents } from './money.js';
 import type {
@@ -1263,6 +1264,10 @@ export interface LineItem {
   freeUpsizeCount: number;
   freeUpsizeCents: MoneyCents;
   freeUpsizeEligible: boolean;
+  /** Drinks handed over for each one sold. Older answers leave these out. */
+  packagingServingsSnapshot?: number;
+  takesShots?: boolean;
+  shotChange?: number;
   lineTotalCents: MoneyCents;
   productNameSnapshot: string;
   variantNameSnapshot: string;
@@ -1302,6 +1307,8 @@ export interface UpdateOrderLineInput {
   preferences?: LinePreference[];
   preferenceNote?: string | null;
   freeUpsizeCount?: number;
+  /** Only for a line that takes shots. */
+  shotChange?: number;
 }
 
 export interface CompleteOrderInput {
@@ -1626,6 +1633,8 @@ export interface SalesRangeReport {
   totals: SalesReportTotals;
   dailyReconciliation: DailyReconciliation[];
   topProducts: ProductSales[];
+  /** Null while no stock item has a coffee shot amount. */
+  shotChanges?: ShotChangeSales[] | null;
 }
 
 export interface ExpenseReportItem {
@@ -1730,6 +1739,9 @@ export interface OrderHistoryLine {
   size: string;
   quantity: number;
   preferences: LinePreference[];
+  /** Older answers of the API leave both out. */
+  shotChange?: number;
+  servings?: number;
   preferenceNote: string | null;
   discountKind: LineDiscountKind;
   discountCents: MoneyCents;

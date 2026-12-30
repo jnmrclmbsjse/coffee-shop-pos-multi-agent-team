@@ -339,6 +339,7 @@ describeWithDatabase('Drink recipes through the running API', () => {
         unit: 'ML',
         isPackaging: false,
         missingSizes: [],
+        shotParts: null,
       });
       expect(found(strawId)).toMatchObject({ unit: 'PIECE', missingSizes: [] });
       expect(found(noSizeId)).toMatchObject({ missingSizes: ['FULL_SIZE'] });
@@ -375,6 +376,7 @@ describeWithDatabase('Drink recipes through the running API', () => {
               .slice(0, 10),
             quantity: line.quantity,
             servings: line.packagingServingsSnapshot,
+            shotChange: line.shotChange,
           },
           versions.get(line.productVariantId) ?? [],
           [],
@@ -929,7 +931,7 @@ describeWithDatabase('Drink recipes through the running API', () => {
       ]);
       expect(
         ingredientsUsed(
-          { businessDate: saved.startsOn, quantity: 1, servings: 1 },
+          { businessDate: saved.startsOn, quantity: 1, servings: 1, shotChange: 0 },
           versions.get(largeId)!,
           [versions.get(regularId)!],
           new Map(items.map((item) => [item.id, item])),

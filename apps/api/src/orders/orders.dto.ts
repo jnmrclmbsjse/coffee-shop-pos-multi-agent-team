@@ -3,6 +3,7 @@ import {
   ArrayUnique,
   IsArray,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -21,6 +22,7 @@ import {
 import {
   MAX_LINE_QUANTITY,
   MAX_ORDER_PAYMENT_CENTS,
+  SHOT_CHANGES,
 } from '@coffee-shop/shared';
 import { OptionalRequestId } from '../client-requests/request-id.decorator';
 import { AtMost, OptionalNotNull } from '../request-fields';
@@ -131,6 +133,10 @@ export class UpdateOrderLineDto {
   @IsInt()
   @Min(0)
   freeUpsizeCount?: number;
+
+  @OptionalNotNull()
+  @IsIn(SHOT_CHANGES, { message: 'Choose 1 less, normal, 1 extra or 2 extra shots.' })
+  shotChange?: number;
 }
 
 export class PaymentDto {

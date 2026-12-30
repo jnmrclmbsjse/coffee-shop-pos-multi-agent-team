@@ -1,5 +1,7 @@
 import {
   LinePreference,
+  shotChangeText,
+  type OrderHistoryLine,
   type OrderHistoryListQuery,
   type OrderHistoryPaymentMethod,
   type OrderHistoryStatus,
@@ -20,13 +22,17 @@ export function linePreferenceLabel(preference: LinePreference): string {
 }
 
 export function formatLinePreferences(
-  preferences: LinePreference[],
-  note: string | null,
+  line: Pick<
+    OrderHistoryLine,
+    'preferences' | 'preferenceNote' | 'quantity' | 'shotChange' | 'servings'
+  >,
 ): string | null {
   const labels = PREFERENCE_ORDER
-    .filter((preference) => preferences.includes(preference))
+    .filter((preference) => line.preferences.includes(preference))
     .map(linePreferenceLabel);
-  if (note) labels.push(note);
+  const shots = shotChangeText(line);
+  if (shots) labels.unshift(shots);
+  if (line.preferenceNote) labels.push(line.preferenceNote);
   return labels.length > 0 ? labels.join(', ') : null;
 }
 

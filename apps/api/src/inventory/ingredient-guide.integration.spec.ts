@@ -242,7 +242,15 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
       sizeId = latte.regularId,
       name = 'Latte',
       voids,
-    }: { sizeId?: string; name?: string; voids?: string } = {},
+      shotChange = 0,
+      servings = 1,
+    }: {
+      sizeId?: string;
+      name?: string;
+      voids?: string;
+      shotChange?: number;
+      servings?: number;
+    } = {},
   ) => {
     const lineTotalCents = quantity * 10_000;
     const { id } = await prisma.sale.create({
@@ -270,6 +278,9 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
             lineGrossCents: lineTotalCents,
             discountKind: LineDiscountKind.NONE,
             freeUpsizeEligible: false,
+            packagingServingsSnapshot: servings,
+            takesShots: shotChange !== 0,
+            shotChange,
             lineTotalCents,
           },
         },
@@ -862,6 +873,83 @@ describeWithDatabase('The guide for ingredients, against Postgres', () => {
     await closeDay(day, at(1, '20:30'));
 
     expect(expectedOf(await rowOf(day, bagId))).toBe(1000);
+  });
+
+  describe('fewer and extra coffee shots', () => {
+    /** One shot is 15 g, and the recipe of a latte has 60 g. */
+    const setShot = () =>
+      prisma.inventoryItem.update({
+        where: { id: bagId },
+        data: { shotParts: toStockParts(15) },
+      });
+    const beansAfter = async (sell: () => Promise<unknown>) => {
+      await fullNight();
+      const day = await startDay(1);
+      await sell();
+      await countAt(at(1, '20:00'), 'close', [
+        level(bottleId, 'FULL'),
+        level(bagId, 'HALF'),
+      ]);
+      await closeDay(day, at(1, '20:30'));
+      return day;
+    };
+
+    it('takes off what each drink used, when the same drink was sold in different ways', async () => {
+      await setShot();
+      const day = await beansAfter(async () => {
+        await saleAt(at(1, '10:00'), 3);
+        await saleAt(at(1, '11:00'), 2, { shotChange: 1 });
+        await saleAt(at(1, '12:00'), 1, { shotChange: -1 });
+        await saleAt(at(1, '13:00'), 1, { shotChange: 2 });
+      });
+
+      // 7 drinks of 60 g, and 2 - 1 + 2 = 3 shots of 15 g.
+      expect(expectedOf(await rowOf(day, bagId))).toBe(1000 - 420 - 45);
+      expect(expectedOf(await rowOf(day))).toBe(360 - 7 * 35);
+    });
+
+    it('takes one shot for the two drinks of "buy one, take one"', async () => {
+      await setShot();
+      const day = await beansAfter(() =>
+        saleAt(at(1, '10:00'), 1, { servings: 2, shotChange: 1 }),
+      );
+
+      expect(expectedOf(await rowOf(day, bagId))).toBe(1000 - 120 - 15);
+    });
+
+    it('leaves out an order that was cancelled the same day', async () => {
+      await setShot();
+      const day = await beansAfter(async () => {
+        const id = await saleAt(at(1, '10:00'), 2, { shotChange: 2 });
+        await saleAt(at(1, '10:05'), -2, { shotChange: 2, voids: id });
+      });
+
+      expect(expectedOf(await rowOf(day, bagId))).toBe(1000);
+    });
+
+    it('keeps a closed day when the order is cancelled or the shot amount changes later', async () => {
+      await setShot();
+      let id = '';
+      const day = await beansAfter(async () => {
+        id = await saleAt(at(1, '10:00'), 1, { shotChange: 1 });
+      });
+      await startDay(2);
+      await saleAt(at(2, '09:00'), -1, { shotChange: 1, voids: id });
+      await prisma.inventoryItem.update({
+        where: { id: bagId },
+        data: { shotParts: toStockParts(30) },
+      });
+
+      expect(expectedOf(await rowOf(day, bagId))).toBe(1000 - 75);
+    });
+
+    it('changes nothing while no item has a shot amount', async () => {
+      const day = await beansAfter(() =>
+        saleAt(at(1, '10:00'), 1, { shotChange: 2 }),
+      );
+
+      expect(expectedOf(await rowOf(day, bagId))).toBe(940);
+    });
   });
 
   describe('a saved day', () => {

@@ -20,12 +20,14 @@ import {
   type RecipeVersion,
   type SavedRecipe,
   type StockBaseUnit,
+  takesShots,
   usableAmountParts,
 } from '@coffee-shop/shared';
 import { Prisma } from '@prisma/client';
 import { saveOnce } from '../inventory/stock-save-replay';
 import { PrismaService } from '../prisma/prisma.service';
 import { shopDate } from '../reporting/reporting.service';
+import { HAS_SHOT_AMOUNT } from './has-shot-amount';
 import type { SaveRecipeDto, SaveRecipeLineDto } from './recipes.dto';
 
 export const ingredientSelect = {
@@ -41,6 +43,7 @@ export const ingredientSelect = {
   storageByPack: true,
   openOneMeasured: true,
   buyWhenStorageBelow: true,
+  shotParts: true,
   _count: { select: { cupProductVariants: true, lidProductVariants: true } },
 } satisfies Prisma.InventoryItemSelect;
 
@@ -232,12 +235,16 @@ export class RecipesService {
       });
   }
 
-  /** The versions of each size, newest first. A size without one is left out. */
+  /**
+   * The versions of each size, newest first. A size without one is left out.
+   * With `validOn`, only what had started by that business date.
+   */
   async versionsOf(
     sizeIds: string[],
-    { newestOnly = false } = {},
+    { newestOnly = false, validOn }: { newestOnly?: boolean; validOn?: Date } = {},
     client: Pick<Prisma.TransactionClient, 'productVariant'> = this.prisma,
   ): Promise<Map<string, RecipeVersion[]>> {
+    const started = validOn && { startsOn: { lte: validOn } };
     const sizes = await client.productVariant.findMany({
       where: {
         id: { in: sizeIds },
@@ -248,12 +255,14 @@ export class RecipesService {
         product: {
           select: {
             recipeSaves: {
+              where: started,
               orderBy: { number: 'desc' },
               select: { number: true, startsOn: true, usesNoIngredients: true },
             },
           },
         },
         recipeVersions: {
+          where: started && { recipeSave: started },
           orderBy: { recipeSave: { number: 'desc' } },
           take: newestOnly ? 1 : undefined,
           select: {
@@ -276,6 +285,43 @@ export class RecipesService {
         const versions = withMarks(ofSize, saves);
         return versions.length > 0 ? [[id, versions] as const] : [];
       }),
+    );
+  }
+
+  /**
+   * Whether the recipe of this business date uses an item with a coffee shot
+   * amount. Staff can then choose fewer or extra shots (ADR 0039). Every tap on
+   * a drink asks this, so it reads one version of each size and no older ones.
+   */
+  async takesShots(
+    productVariantId: string,
+    businessDate: Date,
+    client: Pick<
+      Prisma.TransactionClient,
+      'inventoryItem' | 'productVariant'
+    > = this.prisma,
+  ): Promise<boolean> {
+    const shotItems = await client.inventoryItem.findMany({
+      where: HAS_SHOT_AMOUNT,
+      select: { id: true },
+    });
+    if (shotItems.length === 0) return false;
+    const sizes = await client.productVariant.findMany({
+      where: { product: { variants: { some: { id: productVariantId } } } },
+      select: { id: true },
+    });
+    const versions = await this.versionsOf(
+      sizes.map(({ id }) => id),
+      { newestOnly: true, validOn: businessDate },
+      client,
+    );
+    const { [productVariantId]: ofSize = [], ...otherSizes } =
+      Object.fromEntries(versions);
+    return takesShots(
+      isoDate(businessDate),
+      ofSize,
+      Object.values(otherSizes),
+      new Set(shotItems.map(({ id }) => id)),
     );
   }
 

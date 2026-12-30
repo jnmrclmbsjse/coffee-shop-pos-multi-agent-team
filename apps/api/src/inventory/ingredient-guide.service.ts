@@ -492,21 +492,30 @@ function toChanges(
     });
     movementsOf.set(inventoryItemId, ofItem);
   }
-  // The same drink on the same day has the same recipe, so it is looked up once.
+  // The same drink with the same shots on the same day uses the same, so it is
+  // looked up once.
   const drinks = new Map<string, SoldDrink>();
   for (const line of saleLines) {
     const businessDate = isoDate(line.sale.tradingDay.businessDate);
     const servings = line.packagingServingsSnapshot;
     const productName = line.productNameSnapshot;
-    const key = [line.productVariantId, businessDate, servings, productName].join();
+    const { productVariantId, shotChange } = line;
+    const key = [
+      productVariantId,
+      businessDate,
+      servings,
+      shotChange,
+      productName,
+    ].join();
     drinks.set(key, {
       productName,
       businessDate,
       quantity: (drinks.get(key)?.quantity ?? 0) + line.quantity,
       servings,
-      versions: versionsOf.get(line.productVariantId) ?? [],
-      otherSizes: otherSizesOf.get(line.productVariantId)!,
-      usesNoIngredientsNow: markedSizes.has(line.productVariantId),
+      shotChange,
+      versions: versionsOf.get(productVariantId) ?? [],
+      otherSizes: otherSizesOf.get(productVariantId)!,
+      usesNoIngredientsNow: markedSizes.has(productVariantId),
     });
   }
   return { movementsOf, ...ingredientsOfDrinks([...drinks.values()], recipeItems) };

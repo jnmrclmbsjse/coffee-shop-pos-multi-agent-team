@@ -11,6 +11,7 @@ import {
   ReportTotals,
 } from './components';
 import { downloadReportCsv, getAllTimeProductSales, getReport } from './api';
+import { ShotChangesTable } from './ShotChangesTable';
 import { DateRangeLabel, ReportFailure, ReportRange } from './ReportRange';
 import { useAddress } from '../ui/useAddress';
 import { useArrival } from '../ui/use-arrival';
@@ -121,6 +122,9 @@ export function ReportsPage() {
               allTimeError={allTime ? allTimeError : ''}
               onScopeChange={changeProductSalesScope}
             />
+            {report.shotChanges && (
+              <ShotChangesTable rows={report.shotChanges} />
+            )}
           </div>
         </div>
       )}

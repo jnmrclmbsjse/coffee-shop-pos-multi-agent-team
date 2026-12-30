@@ -10,6 +10,7 @@ import {
 import type { AuthService } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CashierSelectionService } from '../sales/cashier-selection.service';
+import { RecipesService } from '../recipes/recipes.service';
 import { SalesService } from '../sales/sales.service';
 import type { AddOrderLineDto } from './orders.dto';
 import { type OrderRecord, OrdersService } from './orders.service';
@@ -53,6 +54,7 @@ describeWithDatabase('Order totals and what may be sold', () => {
         {} as AuthService,
         new CashierSelectionService(prisma),
       ),
+      new RecipesService(prisma),
     );
     await prisma.staffMember.create({
       data: { id: staffId, displayName: 'Totals Staff' },

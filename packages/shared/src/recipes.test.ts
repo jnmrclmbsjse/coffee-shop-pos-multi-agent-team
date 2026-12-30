@@ -58,6 +58,7 @@ const sold = (changes: Partial<SoldLine> = {}): SoldLine => ({
   businessDate: '2026-12-27',
   quantity: 2,
   servings: 1,
+  shotChange: 0,
   ...changes,
 });
 
@@ -135,6 +136,7 @@ describe('The ingredients that one sold line used', () => {
           drinksSold: 2,
           servings: 2,
           amountParts: toStockParts(35),
+          changeParts: 0,
           usedParts: toStockParts(140),
           reason: null,
         },
@@ -290,6 +292,7 @@ describe('Amounts and items', () => {
       unit: StockBaseUnit.PIECE,
       isPackaging: false,
       missingSizes: [],
+      shotParts: null,
     });
   });
 });

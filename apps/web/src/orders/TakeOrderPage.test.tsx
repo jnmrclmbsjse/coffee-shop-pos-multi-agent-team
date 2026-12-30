@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import {
   cents,
   LineDiscountKind,
+  LinePreference,
   OrderStatus,
   PaymentMethod,
   ServiceType,
@@ -553,6 +554,129 @@ describe('Take Order workspace', () => {
     );
     expect(orderLine('Signature Latte')).toHaveTextContent('Note: Extra hot');
     expect(screen.getByRole('button', { name: 'Edit Signature Latte, M' })).toHaveFocus();
+  });
+
+  describe('coffee shots', () => {
+    const shots = () => screen.queryByRole('group', { name: 'Coffee shots' });
+    const latteWith = (overrides: Partial<LineItem>) =>
+      order([line('30000000-0000-4000-8000-000000000001', 'Signature Latte', overrides)]);
+
+    it('Shots_OnCoffee_SendOnlyWhatChanged', async () => {
+      const initial = await startOrder(latteWith({ takesShots: true, shotChange: 0 }));
+      mocks.updateOrderLine.mockImplementationOnce(async (_orderId, _lineId, input) =>
+        order([{ ...initial.lines[0]!, ...input }]),
+      );
+      await openEditWindow();
+      const group = shots()!;
+      expect(
+        within(group).getAllByRole('radio').map((radio) => radio.closest('label')!.textContent),
+      ).toEqual(['1 less', 'Normal', '1 extra', '2 extra']);
+      expect(within(group).getByRole('radio', { name: 'Normal' })).toBeChecked();
+      expect(group).not.toHaveAccessibleDescription();
+      await userEvent.click(within(group).getByRole('radio', { name: '1 extra' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save line' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(mocks.updateOrderLine).toHaveBeenCalledExactlyOnceWith(
+        initial.clientGeneratedId,
+        initial.lines[0]!.id,
+        { shotChange: 1 },
+      );
+      expect(orderLine('Signature Latte')).toHaveTextContent('1 extra shot');
+    });
+
+    it('Shots_BackToNormal_AreSentAsNone', async () => {
+      const initial = await startOrder(latteWith({ takesShots: true, shotChange: -1 }));
+      expect(orderLine('Signature Latte')).toHaveTextContent('1 less shot');
+      mocks.updateOrderLine.mockImplementationOnce(async (_orderId, _lineId, input) =>
+        order([{ ...initial.lines[0]!, ...input }]),
+      );
+      await openEditWindow();
+      expect(screen.getByRole('radio', { name: '1 less' })).toBeChecked();
+      await userEvent.click(screen.getByRole('radio', { name: 'Normal' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save line' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(mocks.updateOrderLine.mock.calls[0]![2]).toEqual({ shotChange: 0 });
+      expect(orderLine('Signature Latte')).not.toHaveTextContent('shot');
+    });
+
+    it.each([
+      ['a drink without coffee', { takesShots: false, shotChange: 0 }],
+      ['an answer from before the shots', {}],
+    ])('Shots_On%s_AreNotAsked', async (_name, fields) => {
+      const initial = await startOrder(latteWith(fields));
+      mocks.updateOrderLine.mockResolvedValueOnce(initial);
+      await openEditWindow();
+      expect(shots()).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Less ice' }));
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Stronger' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save line' }));
+
+      await waitFor(() => expect(mocks.updateOrderLine).toHaveBeenCalledTimes(1));
+      expect(mocks.updateOrderLine.mock.calls[0]![2]).toEqual({
+        preferences: ['LESS_ICE', 'STRONGER'],
+      });
+    });
+
+    it.each([
+      [
+        { quantity: 3 },
+        'For each of the 3 drinks. For only one: close this, set the quantity to 1, choose the shots, then add the other drinks again.',
+      ],
+      [{ packagingServingsSnapshot: 2 }, 'In total for the 2 drinks, not for each drink.'],
+      [
+        { quantity: 2, packagingServingsSnapshot: 2 },
+        'In total for each set of 2 drinks, not for each drink.',
+      ],
+    ])('Shots_OnMoreThanOneDrink_SayWhichDrinks (%o)', async (fields, text) => {
+      await startOrder(latteWith({ takesShots: true, ...fields }));
+      await openEditWindow();
+      expect(shots()).toHaveAccessibleDescription(text);
+    });
+
+    it('Stronger_OnCoffee_IsAnExtraShotInstead', async () => {
+      await startOrder(latteWith({ takesShots: true }));
+      await openEditWindow();
+      expect(screen.getAllByRole('checkbox').map((box) => box.closest('label')!.textContent)).toEqual(
+        ['Sweeter', 'Less sweet', 'Less ice'],
+      );
+    });
+
+    it('Stronger_SavedBeforeTheShots_CanBeTakenOff', async () => {
+      const initial = await startOrder(
+        latteWith({ takesShots: true, preferences: [LinePreference.STRONGER] }),
+      );
+      mocks.updateOrderLine.mockResolvedValueOnce(initial);
+      await openEditWindow();
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Stronger' }));
+      expect(screen.getByRole('checkbox', { name: 'Stronger' })).not.toBeChecked();
+      await userEvent.click(screen.getByRole('radio', { name: '1 extra' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save line' }));
+      await waitFor(() => expect(mocks.updateOrderLine).toHaveBeenCalledTimes(1));
+      expect(mocks.updateOrderLine.mock.calls[0]![2]).toEqual({
+        preferences: [],
+        shotChange: 1,
+      });
+    });
+
+    it('Shots_WhenOneReplyIsLost_AreSentAgainUnchanged', async () => {
+      const initial = await startOrder(latteWith({ takesShots: true }));
+      mocks.updateOrderLine
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce(order([{ ...initial.lines[0]!, shotChange: 2 }]));
+      mocks.getOrder.mockResolvedValue(initial);
+      await openEditWindow();
+      await userEvent.click(screen.getByRole('radio', { name: '2 extra' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save line' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(mocks.updateOrderLine.mock.calls.map((call) => call[2])).toEqual([
+        { shotChange: 2 },
+        { shotChange: 2 },
+      ]);
+      expect(orderLine('Signature Latte')).toHaveTextContent('2 extra shots');
+    });
   });
 
   it('EditItem_WhenNothingChanged_ClosesWithoutSaving', async () => {

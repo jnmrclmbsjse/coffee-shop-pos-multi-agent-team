@@ -2,12 +2,14 @@ import {
   isMeasure,
   MAX_ITEM_SIZE,
   MAX_PACK_NAME_LENGTH,
+  SHOT_AMOUNT_MESSAGE,
+  shotAmountParts,
   StockBaseUnit,
   type MissingSize,
 } from '@coffee-shop/shared';
 import { useId } from 'react';
 import { Field } from '../ui/Field';
-import { NumberField, wholeNumber } from '../ui/NumberField';
+import { decimalNumber, NumberField, wholeNumber } from '../ui/NumberField';
 import { WordField } from '../ui/WordField';
 import { unitWord } from './delivery-words';
 import { choiceOf, isSameWord, PACK_WORDS } from './item-words';
@@ -37,6 +39,11 @@ function sizeProblem(value: string): string | null {
     ? null
     : 'Enter a whole number from 1 to 1,000,000.';
 }
+
+const shotProblem = (value: string) =>
+  shotAmountParts(decimalNumber(value) ?? Number.NaN) === null
+    ? SHOT_AMOUNT_MESSAGE
+    : null;
 
 function missingNote(missing: MissingSize[], pack: string): string {
   const amounts = [
@@ -255,6 +262,18 @@ export function ItemSizeFields({
           problem={sizeProblem}
           onChange={(limit) => set({ limit, limitFor: asked.counting })}
         />
+        {asked.asksShot && (
+          <NumberField
+            label={`One coffee shot uses${inUnit}`}
+            help="For coffee beans only. Leave it empty for other items. Example: 18 g makes 4 shots, so enter 4.5. Staff can then change the shots of drinks that have these beans in their recipe."
+            error={errors.shotParts}
+            unit={baseUnit}
+            decimals
+            value={asked.shot}
+            problem={shotProblem}
+            onChange={(shot) => set({ shot, shotFor: draft.baseUnit })}
+          />
+        )}
       </div>
       <p
         className={`item-sizes-status${missing.length > 0 ? ' is-missing' : ''}`}

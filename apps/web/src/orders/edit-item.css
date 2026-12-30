@@ -1,0 +1,6 @@
+.edit-item-shots-help {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+}

@@ -67,10 +67,17 @@ export interface RecipeItem {
   /** Compared with sales, or the cup or lid of a drink size. */
   isPackaging: boolean;
   missingSizes: MissingSize[];
+  /** What one coffee shot uses, in `unit`. Null when it is not for shots. */
+  shotParts: number | null;
 }
 
 export function recipeItem(item: SizedItem, isPackaging: boolean): RecipeItem {
-  return { unit: recipeUnit(item), isPackaging, missingSizes: missingSizes(item) };
+  return {
+    unit: recipeUnit(item),
+    isPackaging,
+    missingSizes: missingSizes(item),
+    shotParts: item.shotParts ?? null,
+  };
 }
 
 /** Why an item cannot be saved in a recipe. */
@@ -92,6 +99,19 @@ export function usableAmountParts(
   return line.use === RecipeUse.AMOUNT && line.unit === item.unit
     ? line.amountParts
     : null;
+}
+
+/** Whether staff can choose fewer or extra shots for a drink of this size. */
+export function takesShots(
+  businessDate: string,
+  versions: readonly RecipeVersion[],
+  otherSizes: readonly (readonly RecipeVersion[])[],
+  shotItemIds: ReadonlySet<string>,
+): boolean {
+  return linesOn(businessDate, versions, otherSizes).some(
+    (line) =>
+      line.use !== RecipeUse.NOT_USED && shotItemIds.has(line.inventoryItemId),
+  );
 }
 
 /**
@@ -152,12 +172,29 @@ export function completeLines(
   ];
 }
 
+/** The complete lines of a size on a business date. Empty without a recipe. */
+function linesOn(
+  businessDate: string,
+  versions: readonly RecipeVersion[],
+  otherSizes: readonly (readonly RecipeVersion[])[],
+): RecipeLine[] {
+  const recipe = recipeOn(versions, businessDate);
+  return recipe === null
+    ? []
+    : completeLines(
+        recipe,
+        otherSizes.flatMap((size) => recipeOn(size, businessDate) ?? []),
+      );
+}
+
 export interface SoldLine {
   /** The date of the business day, not of the clock. */
   businessDate: string;
   quantity: number;
   /** Drinks handed over for each one sold, as saved with the sale. */
   servings: number;
+  /** Shots more or fewer than the recipe, for each one sold. */
+  shotChange: number;
 }
 
 /** Can go straight into the `uses` of the stock guide. */
@@ -199,29 +236,39 @@ export function ingredientsUsed(
   if (recipe === null || recipe.lines.length === 0) {
     return { status: 'NO_INGREDIENT_LIST' };
   }
-  const others = otherSizes.flatMap(
-    (size) => recipeOn(size, sold.businessDate) ?? [],
-  );
-  const ingredients = completeLines(recipe, others).flatMap((line): UsedIngredient[] => {
+  const used = linesOn(sold.businessDate, versions, otherSizes).flatMap((line) => {
     const item = items.get(line.inventoryItemId);
     if (item === undefined) {
       throw new Error(`Stock item ${line.inventoryItemId} was not loaded`);
     }
-    if (line.use === RecipeUse.NOT_USED || item.isPackaging) return [];
-    const amountParts = usableAmountParts(line, item);
+    return line.use === RecipeUse.NOT_USED || item.isPackaging
+      ? []
+      : [{ line, item, amountParts: usableAmountParts(line, item) }];
+  });
+  // Two kinds of beans in one drink are still one shot, so only one of them
+  // takes the change: the one that the drink uses most of.
+  const shotAmounts = used.flatMap(({ item, amountParts }) =>
+    item.shotParts === null || amountParts === null ? [] : [amountParts],
+  );
+  const shotsFrom = used.find(
+    ({ item, amountParts }) =>
+      item.shotParts !== null && amountParts === Math.max(...shotAmounts),
+  );
+  const ingredients = used.map((ingredient): UsedIngredient => {
+    const { line, item, amountParts } = ingredient;
     const use: IngredientUse = {
       drinksSold: sold.quantity,
       servings: sold.servings,
       amountParts,
+      changeParts:
+        ingredient === shotsFrom ? sold.shotChange * item.shotParts! : 0,
     };
-    return [
-      {
-        inventoryItemId: line.inventoryItemId,
-        ...use,
-        usedParts: ingredientUseParts([use]),
-        reason: reasonUnknown(line, amountParts),
-      },
-    ];
+    return {
+      inventoryItemId: line.inventoryItemId,
+      ...use,
+      usedParts: ingredientUseParts([use]),
+      reason: reasonUnknown(line, amountParts),
+    };
   });
   return { status: 'LISTED', ingredients };
 }

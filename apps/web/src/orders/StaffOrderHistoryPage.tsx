@@ -100,13 +100,11 @@ function discountLabel(kind: LineDiscountKind): string {
 }
 
 function LinePreferences({
-  preferences,
-  note,
+  line,
 }: {
-  preferences: StaffOrderLedgerOrderWithVoid['lines'][number]['preferences'];
-  note: string | null;
+  line: StaffOrderLedgerOrderWithVoid['lines'][number];
 }) {
-  const label = formatLinePreferences(preferences, note);
+  const label = formatLinePreferences(line);
   return label ? <small>{label}</small> : null;
 }
 
@@ -319,10 +317,7 @@ export function StaffOrderCard({
                 {line.discountKind !== LineDiscountKind.NONE && (
                   <small>{discountLabel(line.discountKind)}</small>
                 )}
-                <LinePreferences
-                  preferences={line.preferences}
-                  note={line.preferenceNote}
-                />
+                <LinePreferences line={line} />
               </span>
               <span className="staff-order-size">{line.size}</span>
             </li>
