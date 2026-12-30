@@ -43,7 +43,12 @@ async function signInAsOwner(page: Page): Promise<void> {
   await page.locator('#username').fill(process.env.E2E_ADMIN_USERNAME ?? 'admin');
   await page
     .locator('#password')
-    .fill(process.env.E2E_ADMIN_PASSWORD ?? 'replace-before-seeding');
+    .fill(
+      // The browser checks in ci.yml name only the seed's password for the owner.
+      process.env.E2E_ADMIN_PASSWORD ??
+        process.env.SEED_ADMIN_PASSWORD ??
+        'replace-before-seeding',
+    );
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
 }
@@ -336,10 +341,12 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const phone of PHONES) {
-  test(
+  testWithWideLetters(
     `PhoneBar_OnEveryOwnerPage_FitsAndSaysWhereTheOwnerIs, ${phone.width}`,
     { tag: '@browsers' },
     async ({ page }) => {
+      // Fifteen pages take most of the usual 30 seconds on a slow computer.
+      test.slow();
       await page.setViewportSize(phone);
       for (const [route, item, name] of PAGES) {
         await page.goto(route);
@@ -348,6 +355,15 @@ for (const phone of PHONES) {
           await bar(page).evaluate((part) => part.scrollWidth - part.clientWidth),
           route,
         ).toBeLessThanOrEqual(0);
+        // Fonts differ by a few pixels, so the narrowest bar leaves some room.
+        const room = await bar(page).evaluate((part) => {
+          const { width } = part.getBoundingClientRect();
+          part.style.flex = '0 0 min-content';
+          const least = part.getBoundingClientRect().width;
+          part.style.flex = '';
+          return width - least;
+        });
+        expect(room, `${route}, room to spare`).toBeGreaterThanOrEqual(6);
         const controls = bar(page).locator('a, button');
         await expect(controls).toHaveCount(4);
         for (const control of await controls.all()) {
