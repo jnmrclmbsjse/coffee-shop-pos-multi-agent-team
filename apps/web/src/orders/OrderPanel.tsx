@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEventHandler,
+  type RefObject,
+} from 'react';
 import {
   OrderStatus,
   ServiceType,
@@ -98,7 +104,7 @@ export function OrderPanel({
   onEdit: (line: LineItem) => void;
   onShowParked: () => void;
   onPark: () => void;
-  onCharge: () => void;
+  onCharge: MouseEventHandler;
   onReview: () => void;
   onStartNew: () => void;
   /** Only on a phone, where the products are above the order. */

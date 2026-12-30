@@ -439,6 +439,7 @@ Added on 29 Dec 2026. 5 points. The owner said: "Some mobile screens are still b
 - [x] PH6: the first line of Restock starts where the rest starts.
 - [x] PH7: above 760px nothing changes.
 - [x] PH8: the order bar is there before the first item, so a second tap on a size at the bottom of the screen adds a second item.
+- [x] PH9: at every screen size, a quick second tap, or a run of quick taps, does not record a payment, close an error nobody has read, or add a drink after Done.
 
 **Not in scope:** the Opening and Closing counts, and the owner pages. **Tests:** `e2e/phone-pos.spec.ts`, in Chrome and in WebKit, the engine of Safari. Not yet checked on a real phone.
 

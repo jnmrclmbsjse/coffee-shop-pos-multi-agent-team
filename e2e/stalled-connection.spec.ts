@@ -12,6 +12,7 @@ import {
 import { expectMenu, menuButton, MENU_WIDTH } from './fixtures/owner-menu';
 import { posMenuButton } from './fixtures/pos-menu';
 import { shopToday } from './fixtures/reporting-seed';
+import { lookFirst } from './fixtures/tap-guard';
 
 const ADMIN_USERNAME = process.env.E2E_ADMIN_USERNAME ?? 'admin';
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'replace-before-seeding';
@@ -136,6 +137,7 @@ test('a tap on the order gets a message after one limit, and Try again adds it o
   await page.getByRole('button', { name: /^Increase/ }).click();
   await expect(page.getByText('No reply from the shop system.')).toBeVisible(AFTER_THE_LIMIT);
   await recover();
+  await lookFirst(page);
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByText('No reply from the shop system.')).toHaveCount(0);
   await expect(charge).toBeEnabled();

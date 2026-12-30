@@ -19,6 +19,7 @@ import {
   type SeededOrderDay,
   type SeededOrderStaff,
 } from './fixtures/take-order';
+import { lookFirst } from './fixtures/tap-guard';
 import { tillViewport } from './fixtures/till-viewport';
 
 /**
@@ -143,6 +144,7 @@ async function openChargeSheet(page: Page): Promise<Locator> {
   await currentOrder(page).getByRole('button', { name: /^Charge/ }).click();
   const sheet = chargeSheet(page);
   await expect(sheet).toBeVisible();
+  await lookFirst(page);
   return sheet;
 }
 
@@ -590,6 +592,7 @@ test.describe('Parked orders that are already paid', { tag: '@browsers' }, () =>
     await currentOrder(page).getByRole('button', { name: 'Park', exact: true }).click();
     await resumeOnlyParkedOrder(page);
     await expect(currentOrder(page)).toContainText('Order #1');
+    await lookFirst(page);
 
     const sheet = await openChargeSheet(page);
     await sheet.getByRole('button', { name: 'Complete cash payment' }).click();
@@ -610,6 +613,7 @@ test.describe('Parked orders that are already paid', { tag: '@browsers' }, () =>
     await openTakeOrder(otherTill);
     await resumeOnlyParkedOrder(otherTill);
     await expect(currentOrder(otherTill)).toContainText('Order #1');
+    await lookFirst(otherTill);
     const sheet = await openChargeSheet(otherTill);
     await sheet.getByRole('button', { name: 'Complete cash payment' }).click();
     await expect(completedDialog(otherTill)).toBeVisible();

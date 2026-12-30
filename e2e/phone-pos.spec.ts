@@ -8,6 +8,7 @@ import {
   seedOrderStaff,
   seedShopCategory,
 } from './fixtures/take-order';
+import { lookFirst } from './fixtures/tap-guard';
 
 /**
  * The staff screens on a phone. Everything is measured: these screens worked,
@@ -411,7 +412,11 @@ async function expectStartOfProducts(page: Page): Promise<void> {
 
 /** Pays the order on screen in cash. */
 async function payInCash(page: Page): Promise<Locator> {
+  // "View order" can have been the press before this one.
+  await lookFirst(page);
   await charge(page).tap();
+  await expect(page.getByRole('dialog', { name: /^Amount due/ })).toBeVisible();
+  await lookFirst(page);
   await page
     .getByRole('dialog', { name: /^Amount due/ })
     .getByRole('button', { name: 'Complete cash payment' })

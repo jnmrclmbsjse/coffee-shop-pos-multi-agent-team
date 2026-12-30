@@ -1,9 +1,11 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent,
   type ReactNode,
 } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -71,6 +73,7 @@ import { Button, buttonClass } from '../ui/Button';
 import { useLeaveWarning } from '../ui/use-leave-warning';
 import { shopDate } from '../reporting/format';
 import { formatDay, formatTime } from '../ui/format';
+import { useTapGuard } from '../ui/tap-guard';
 import { scrollUnderHeader } from '../ui/under-header';
 import { PHONE, useMediaQuery } from '../ui/useMediaQuery';
 import './take-order.css';
@@ -1240,6 +1243,8 @@ export function TakeOrderPage() {
       .catch(() => undefined);
   };
 
+  const { start: startChargeGuard, isTooSoon: isTooSoonToCharge } = useTapGuard();
+
   // Both do nothing without their target: once another device has closed the
   // day, the end of an order takes the products and the order off the screen.
   /** A phone has the order below all products. */
@@ -1250,6 +1255,7 @@ export function TakeOrderPage() {
     scrollUnderHeader(heading.closest('aside') ?? heading);
   };
   const showOrderFromProducts = () => {
+    startChargeGuard();
     productsPlaceRef.current = window.scrollY;
     goToOrder();
   };
@@ -1262,6 +1268,8 @@ export function TakeOrderPage() {
   };
   // After a window has closed and given back the focus.
   useEffect(() => {
+    // Charge can be where Resume or "Take payment" was, on any screen.
+    if (destination?.part === 'order') startChargeGuard();
     if (!destination || !isPhone) return;
     productsPlaceRef.current = 0;
     if (destination.part === 'order') goToOrder();
@@ -1530,6 +1538,20 @@ export function TakeOrderPage() {
     </>
   );
 
+  /** Changes when a box over the products comes, goes or says something else. */
+  const boxesKey = JSON.stringify([
+    editedLineId === null && unanswered && unanswered.isRetrying,
+    left !== null,
+    editedLineId === null && orderWarnings.map(({ clientId, text }) => [clientId, text]),
+    openWindow !== 'parked' && errorMessage,
+  ]);
+  const { start: startBoxesGuard, isTooSoon: isTooSoonForBoxes } = useTapGuard();
+  useLayoutEffect(startBoxesGuard, [startBoxesGuard, boxesKey]);
+  /** A box can come under a finger that taps a size, and nobody has read it yet. */
+  const onceRead = (act: () => void) => (event: MouseEvent) => {
+    if (!isTooSoonForBoxes(event.nativeEvent)) act();
+  };
+
   if (businessDayLoadError && !isInUse) {
     return (
       <TakeOrderState heading="Business day could not be checked" warnings={stateNotices}>
@@ -1626,7 +1648,7 @@ export function TakeOrderPage() {
                 ) : (
                   <p role="alert">{NO_CONNECTION_MESSAGE}</p>
                 )}
-                <Button busy={unanswered.isRetrying} onClick={retryChange}>
+                <Button busy={unanswered.isRetrying} onClick={onceRead(retryChange)}>
                   Try again
                 </Button>
               </div>
@@ -1638,20 +1660,24 @@ export function TakeOrderPage() {
                     ? LEFT_UNCONFIRMED_MESSAGE
                     : LEFT_BEFORE_CLOSE_MESSAGE}
                 </p>
-                <Button onClick={dismissLeft}>Dismiss</Button>
+                <Button onClick={onceRead(dismissLeft)}>Dismiss</Button>
               </div>
             )}
             {!editedLine &&
               orderWarnings.map(({ clientId, text }) => (
                 <div className="take-order-error" key={clientId}>
                   <p role="alert">{text}</p>
-                  <Button onClick={() => dismissWarning(clientId)}>Dismiss</Button>
+                  <Button onClick={onceRead(() => dismissWarning(clientId))}>
+                    Dismiss
+                  </Button>
                 </div>
               ))}
             {errorMessage && openWindow !== 'parked' && (
               <div className="take-order-error">
                 <p role="alert">{errorMessage}</p>
-                <Button onClick={() => setErrorMessage(null)}>Dismiss</Button>
+                <Button onClick={onceRead(() => setErrorMessage(null))}>
+                  Dismiss
+                </Button>
               </div>
             )}
           </>
@@ -1702,7 +1728,8 @@ export function TakeOrderPage() {
         }}
         onShowParked={() => showParked(false)}
         onPark={() => void parkCurrentOrder()}
-        onCharge={() => {
+        onCharge={(event) => {
+          if (isTooSoonToCharge(event.nativeEvent)) return;
           // This window hides the warning on the page, so it must say it too.
           setSettlementError(
             paymentIsUnknownRef.current ? PAYMENT_NO_REPLY_MESSAGE : null,

@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { contrast } from './fixtures/contrast';
 import { choosePosScreen, openPosMenu } from './fixtures/pos-menu';
 import { shopToday } from './fixtures/reporting-seed';
+import { lookFirst } from './fixtures/tap-guard';
 import { THEMES, showTheme } from './fixtures/theme';
 import {
   openOrderDay,
@@ -194,9 +195,11 @@ test('TakeOrder_WithFiveItems_ChargesTheRightAmount', async ({ page }) => {
   await page.getByRole('button', { name: /^Resume/ }).tap();
   await expect(line(page, 1)).toContainText('Note: Extra hot');
 
+  await lookFirst(page);
   await order(page).getByRole('button', { name: 'Charge ₱698.40' }).tap();
   await page.getByLabel('Cash received (optional)').fill('1000');
   await expect(page.getByRole('dialog')).toContainText('Change due₱301.60');
+  await lookFirst(page);
   await page.getByRole('button', { name: 'Complete cash payment' }).tap();
   await expect(
     page.getByRole('dialog', { name: 'Order #1 completed' }),
@@ -227,6 +230,7 @@ test('Message_WhenShown_LeavesChargeAndHeaderClear', async ({ page }) => {
 
   await product(page, 1).getByRole('switch').tap();
   await page.getByRole('button', { name: 'Done' }).tap();
+  await lookFirst(page);
   await page.route('**/orders', (route) => route.abort());
   await add(page, 0, '12oz');
   const failed = page.locator('.take-order-error');
@@ -248,6 +252,7 @@ test('PaymentReplyLost_ThenCompleteAgain_ChargesOnce', async ({ page }) => {
     },
     { times: 1 },
   );
+  await lookFirst(page);
   await page.getByRole('button', { name: 'Complete cash payment' }).tap();
   await expect(page.getByRole('alert')).toContainText('It will not charge twice.');
   expect(readOrders()[0].status).toBe('COMPLETED');
@@ -268,6 +273,7 @@ test('PaymentReplyLost_ThenCancel_ShowsTheOrderAsCompleted', async ({ page }) =>
     },
     { times: 1 },
   );
+  await lookFirst(page);
   await page.getByRole('button', { name: 'Complete cash payment' }).tap();
   await expect(page.getByRole('alert')).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).tap();
@@ -291,6 +297,7 @@ test('PaymentReplyLost_WithSplit_ShowsTheWholeWarning', async ({ page }) => {
   );
   // Split is the tallest window, and this is its last field.
   await dialog.getByLabel('Tip amount').scrollIntoViewIfNeeded();
+  await lookFirst(page);
   await dialog.getByRole('button', { name: 'Complete split payment' }).tap();
   const warning = dialog.getByRole('alert');
   await expect(warning).toContainText('It will not charge twice.');
@@ -322,6 +329,7 @@ test('MaybePaid_AfterAnotherScreen_StaysUntilSignOut', async ({ page }) => {
   await add(page, 0, '12oz');
   await order(page).getByRole('button', { name: /^Charge ₱[1-9]/ }).tap();
   const allowReads = await loseThePayment(page);
+  await lookFirst(page);
   await page.getByRole('button', { name: 'Complete cash payment' }).tap();
   await expect(page.getByRole('alert')).toContainText('It will not charge twice.');
   await page.getByRole('button', { name: 'Cancel' }).tap();
@@ -365,6 +373,7 @@ for (const [name, viewport] of [
       await add(page, 0, '12oz');
       await order(page).getByRole('button', { name: /^Charge ₱[1-9]/ }).tap();
       const allowReads = await loseThePayment(page);
+      await lookFirst(page);
       await page.getByRole('button', { name: 'Complete cash payment' }).tap();
       await expect(page.getByRole('dialog').getByRole('alert')).toContainText('It will not charge twice.');
       await page.getByRole('button', { name: 'Cancel' }).tap();

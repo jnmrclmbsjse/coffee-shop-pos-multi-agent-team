@@ -4,6 +4,12 @@ import { cents, OrderStatus, ServiceType, type Order } from '@coffee-shop/shared
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChargeSheet } from './OrderSettlementDialogs';
 
+// These tests press at once. tap-guard.test.tsx has the time before a press counts.
+vi.mock('../ui/tap-guard', () => {
+  const guard = { start: () => undefined, isTooSoon: () => false };
+  return { useTapGuard: () => guard };
+});
+
 const order: Order = {
   id: '40000000-0000-4000-8000-000000000001',
   clientGeneratedId: '50000000-0000-4000-8000-000000000001',

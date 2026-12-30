@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -18,6 +19,7 @@ import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { MoneyInput } from '../ui/MoneyInput';
 import { formatMoney } from '../ui/format';
+import { useTapGuard } from '../ui/tap-guard';
 import { voidedChangeLabel } from './VoidRecord';
 import './order-dialogs.css';
 
@@ -91,6 +93,9 @@ export function ChargeSheet({
   const [changeOwed, setChangeOwed] = useState('0.00');
   const [showErrors, setShowErrors] = useState(false);
   const serverErrorRef = useRef<HTMLParagraphElement>(null);
+  // On a small screen Complete opens where Charge was, under the finger.
+  const { start: startGuard, isTooSoon } = useTapGuard();
+  useLayoutEffect(startGuard, [startGuard]);
 
   // On a sideways iPad the window scrolls, so its top can be out of sight.
   useEffect(() => {
@@ -166,6 +171,7 @@ export function ChargeSheet({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (isTooSoon(event.nativeEvent)) return;
     setShowErrors(true);
     if (
       !splitIsValid ||
