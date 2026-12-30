@@ -21,7 +21,7 @@ Status: draft, for review with [PLAN.md](PLAN.md)
 | Tabs | `.workspace-tabs` pills directly under the header | same | The selected tab is in the address, so refresh and Back keep it. |
 | Filter bar | One row above the table, outside its card | same | Applies on change. A date range applies when both dates are valid. |
 | Table | 14px text, 52px rows, numbers right-aligned | same | A table that sorts today sorts by clicking its headings (`aria-sort`). Paging stays where it exists. |
-| Badge | One shape, 13px, text always present | 14px | Colour is never the only cue. |
+| Badge | One shape, 13px, text always present | 14px | Colour is never the only cue. On a phone the owner pages use 14px too. |
 | Window (dialog) | Title and ✕ on top; Cancel then the main action, bottom right; a delete or "set off" action bottom left | same, 48px buttons | Admin focus starts on the first field. **POS focus starts on the heading**, so the keyboard does not cover the screen. Focus stays inside and returns to the opener. Esc closes. |
 | Date | `27 Dec 2026` | `Sun 27 Dec` in the header | One formatter. |
 | Money | Page font, equal-width digits, minus first: `−₱100.00`, with the minus sign `−` the app uses today | same; sizes show `₱99` when there are no centavos | One formatter. Never monospace. |
@@ -106,13 +106,13 @@ The owner pages at 760px and below. Above 760px nothing here applies.
 | Where the owner is | A page with its own link marks that link. On every other page, Menu is marked and carries the name of the page, for example "Menu" with "Journal" under it. |
 | Menu window | Every page in its group, in two columns, with the current page marked. "Signed in as" is under the title, and the shop logo is beside it, because the bar needs its whole width for the names. All pages show at once at 360 by 640. A tap on a page, or the Back button, closes the window. After Close or Escape, the focus is on Menu again. |
 | Appearance and Sign out | At the foot of the menu window, at least 16px apart. Every question before leaving stays as it is: unsaved work, and a save without an answer. While the sign-out waits for its answer, the window stays open, and a failure is said there. |
-| The phone turns past 760px | A sign-out that waits goes on: one request, and its answer is said on the side that then shows. Turned to a phone, the menu window opens for it. An open menu window closes when the phone turns wide, and the focus goes to the link of the current page in the side menu. |
+| The phone turns past 760px | A sign-out that waits goes on: one request, and its answer is said on the side that then shows. Turned to a phone, the menu window opens for it. An open menu window closes when the phone turns wide, and the focus goes to the link of the current page in the side menu. When the window that opened for a sign-out is closed, the focus goes to Menu. |
+| Phones with wide letters | An Android phone can have a font with wider letters than an iPhone. At 360 in such a font (tested with Verdana), all pages of the menu window still show at once, a name of two words in the tabs takes two lines, the second sorting list goes under the first, and an amount stays whole in its column. |
 | Text | 14px or more for labels, badges, card headings, help, counts and notes (`--ui-label-text`, `--ui-badge-text`, `--ui-small-text`). Above 760px these stay 13px. Staff screens do not change. |
 | Keyboard focus | It stops above the bar, never behind it. |
 | Tables with money or more than four columns | One card for each row. Compensation records and adjustments, Order History and the items of an order show every figure without a swipe. An amount that is compared from card to card stands at the right edge, at the same place in each card. Edit, Delete and Details are in the card. |
 | Sorting cards | A card has no headings to tap, so "Sort by" and "Direction" stand above the cards. They change the same sorting as the headings. "Direction" uses shop words: "Newest first" for dates and order numbers, "Largest first" for amounts, "A to Z" for names, and their opposites. Others name what comes first, for example "Parked first" or "Active first". Categories say "Menu order" and "Reversed". |
 | Buttons in the page header | They use the whole width. When they need two rows, each row is filled. A red button, such as "Void order", keeps its own width. |
-| After a pay record or adjustment is deleted | The focus goes to the message that says so. |
 
 ### Admin pages
 
@@ -128,7 +128,7 @@ The owner pages at 760px and below. Above 760px nothing here applies.
 | Staff | Status is a switch with its word beside it. Username and Password are marked as required. |
 | Password and PIN | One Show button per field. Showing one hides the other. The button says "Save password or PIN". Before the save, the window says that a new password or PIN signs out the tills that use the account, at their next action. After the save, it says so again. No text says "credentials". |
 | Government ID | Shows the last characters only. Change then Save with nothing typed keeps the number. "Remove" clears it when the window is saved, says so first, and can be undone until then. |
-| Compensation | The three tabs share their dates. A link, Back or Forward to this page sets the dates again and clears the chosen person. On the same tab, a window that is open stays, with what was typed. When Back or Forward changes the tab, the window closes. A save or delete that was still running then reports its result above the tab that is open. Payslip dates look like every other date. The button is "Download payslip". |
+| Compensation | The three tabs share their dates. A link, Back or Forward to this page sets the dates again and clears the chosen person. On the same tab, a window that is open stays, with what was typed. When Back or Forward changes the tab, the window closes. A save or delete that was still running then reports its result above the tab that is open. Payslip dates look like every other date. The button is "Download payslip". After a record or an adjustment is deleted, the focus goes to the message that says so, once. The names of Edit and Delete on a record say its date as the page shows it, for example "26 Dec 2026". Both are the same at every width. |
 | Salary taken from the drawer | A card between the tabs and the filters, on all three tabs, with an amber border while something waits. The note on a payslip stays out of its picture. |
 | Journal | One ledger at a time, with Activity and Bulk add tabs. A suggestion is marked as suggested until it is saved. The balance changes only when a deposit or withdrawal is saved. "Refresh list" in Bulk add also reads the ledger again. A refresh that fails keeps the rows and the typed amounts. A row that was not typed over follows a new suggestion. |
 | GCash in the Journal | Bulk add shows the total to move at the top with what it leaves out, and only the total in the bar that stays on the screen. The reminder of a withdrawal stays above the ledgers until "Done". |
@@ -262,7 +262,7 @@ Previews: [desktop](preview/schedule-desktop.png) · [iPad width](preview/schedu
 | --- | --- |
 | Grid | One row per active staff member, seven day columns, no sideways scroll at 1180px or wider. Long names wrap. Today is marked by a line and colour. |
 | Cell | Start over end, or "Off". Every editable cell is a button, 52px high, named for a screen reader, for example "Mara Santos, Wed 30 Dec, 8:00 AM to 4:00 PM". |
-| Edit shift | Window with Start and End at 44px, "Give this shift to" (people off that day, times kept), "Set day off", Cancel, Update. It changes the page only: "Save week" still saves. A new shift starts at 7:00 AM to 3:00 PM, as today. |
+| Edit shift | Window with Start and End at 44px, "Give this shift to" (people off that day, times kept), "Set day off", Cancel, Update. It changes the page only: "Save week" still saves. A new shift starts at 7:00 AM to 3:00 PM, as today. On a phone "Set day off" has its own row, with Cancel and Update together below it. |
 | Checks | End must be after start, shown beside the field before Update. A midnight end keeps working. |
 | Event note | First row, same window pattern, 200 characters. The cell shows two lines; the window shows all of it. |
 | Nobody on duty | The day heading shows today's words, "Nobody is on duty". |

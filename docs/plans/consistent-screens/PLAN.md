@@ -440,6 +440,9 @@ Added on 30 Dec 2026. 8 points. The contract is in [UI-SPEC](UI-SPEC.md#phone).
 - [x] PH5: above 760px every owner page has the same layout as before, with the side menu open and closed.
 - [x] PH7: no text on the owner pages is under 14px on a phone.
 - [x] PH8: a sign-out that waits while the phone turns past 760px sends one request and still says its answer.
+- [x] PH9: with wide letters, as on GitHub's computers and some Android phones, the menu window, the pay records, the tabs, Product sales and the sorting lists still show everything at 360.
+- [x] PH10: in the Edit shift window Cancel and Update shift stand together, with "Set day off" on its own row.
+- [x] PH11: on a phone, sorting orders by "Order total" starts at the largest. Above 760px the first click still starts at the smallest.
 - [ ] PH6: the owner uses the pages on a real iPhone.
 
 **Known, for later:**
@@ -450,6 +453,9 @@ Added on 30 Dec 2026. 8 points. The contract is in [UI-SPEC](UI-SPEC.md#phone).
 - The name is not first on the cards of Products and Categories.
 - A stock item that is refused says so far from its field.
 - Some targets on Schedule are 43px at 360 wide.
+- With wide letters, the staff menu is 7px too wide at 320.
+- With wide letters, "Three-quarters" on a stock item is 5px too wide for its button at 360. The count screens share that button.
+- Above 760px, sorting orders by "Order total" starts at the smallest, while the reports start at the largest.
 
 ### Old styles and records are cleared away
 
