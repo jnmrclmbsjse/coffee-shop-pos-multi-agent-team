@@ -2168,8 +2168,8 @@ describe('CompensationPage', () => {
 
   it.each([
     ['Add daily record', ADJUSTMENTS, RECORDS],
-    ["Edit Mara Santos's 2026-08-14 record", ADJUSTMENTS, RECORDS],
-    ["Delete Mara Santos's 2026-08-14 record", ADJUSTMENTS, RECORDS],
+    ["Edit Mara Santos's 14 Aug 2026 record", ADJUSTMENTS, RECORDS],
+    ["Delete Mara Santos's 14 Aug 2026 record", ADJUSTMENTS, RECORDS],
     ['Add adjustment', RECORDS, ADJUSTMENTS],
   ])(
     'CompensationWindow_WhenBackChangesTheTab_ClosesForGood (%s)',
@@ -2212,7 +2212,7 @@ describe('CompensationPage', () => {
         api.update,
         RECORDS,
         ADJUSTMENTS,
-        "Edit Mara Santos's 2026-08-14 record",
+        "Edit Mara Santos's 14 Aug 2026 record",
         'Save changes',
       );
     const editAdjustment = () =>
@@ -2323,7 +2323,7 @@ describe('CompensationPage', () => {
               api.remove,
               RECORDS,
               ADJUSTMENTS,
-              "Delete Mara Santos's 2026-08-14 record",
+              "Delete Mara Santos's 14 Aug 2026 record",
               'Delete record',
             )
           : await leaveDuring(
@@ -2355,9 +2355,9 @@ describe('CompensationPage', () => {
     });
 
     it.each([
-      ['a daily record', '', "Edit Mara Santos's 2026-08-14 record", 'Save changes', () => api.update, 'saved'],
+      ['a daily record', '', "Edit Mara Santos's 14 Aug 2026 record", 'Save changes', () => api.update, 'saved'],
       ['an adjustment', '?tab=adjustments', 'Edit Transportation allowance for Mara Santos', 'Save changes', () => api.adjustUpdate, 'saved'],
-      ['a deleted record', '', "Delete Mara Santos's 2026-08-14 record", 'Delete record', () => api.remove, 'deleted'],
+      ['a deleted record', '', "Delete Mara Santos's 14 Aug 2026 record", 'Delete record', () => api.remove, 'deleted'],
       ['a deleted adjustment', '?tab=adjustments', 'Delete Transportation allowance for Mara Santos', 'Delete permanently', () => api.adjustRemove, 'deleted'],
     ])('Leaving_During_%s_AsksAndStays', async (_what, tab, start, send, call, done) => {
       const confirm = vi.fn().mockReturnValue(false);
