@@ -106,7 +106,7 @@ export function noSuggestionWords(
     case 'NOT_IN_RECIPE':
       return null;
     case 'NO_STARTING_POINT':
-      return 'Suggestions start after the first count with storage.';
+      return 'No suggestion yet. Count this item here and in storage first.';
     case 'SIZE_MISSING':
       return `No suggestion yet. The owner must enter how much a full ${unitWord(item.unit, 1)} holds.`;
     case 'AMOUNT_MISSING':

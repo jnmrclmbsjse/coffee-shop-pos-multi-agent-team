@@ -115,7 +115,12 @@ export function useClosingSuggestions({
       if (!isPart || !isSoFar) {
         return { state: responseTo(item, values, suggestion), suggestion };
       }
-      return { state: 'OPEN', suggestion, mayBeTooHighFor: [], hasChanged: false };
+      return {
+        state: 'OPEN',
+        suggestion,
+        mayBeTooHighFor: loaded?.get(item.id)?.mayBeTooHighFor ?? [],
+        hasChanged: false,
+      };
     }
     const found = loaded?.get(item.id);
     // Counted before it came: then it has nothing to add.

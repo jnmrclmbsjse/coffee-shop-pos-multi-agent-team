@@ -5,6 +5,7 @@ import {
   NO_ITEM_SIZES,
   StockLevel,
   type ClosingSuggestion,
+  type CountSheet,
   type CountSheetItem,
   type SubmitStockCountInput,
   type SubmittedStockCount,
@@ -120,6 +121,9 @@ describe('Suggestions on the closing count', () => {
     phase = 'close' as 'open' | 'close',
     items = ALL as CountSheetItem[],
     submittedCount = null as SubmittedStockCount | null,
+    /** The day can move on while the page is open. */
+    day = { date: '2026-07-30' },
+    countAgain = null as CountSheet['countAgain'],
   } = {}) {
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       const path = new URL(url).pathname;
@@ -133,7 +137,7 @@ describe('Suggestions on the closing count', () => {
           phase,
           businessDay: {
             isOpen: true,
-            businessDate: '2026-07-30',
+            businessDate: day.date,
             dayType: DayType.NORMAL,
             openingFloatCents: cents(0),
             openedByDisplayName: 'Maya',
@@ -142,11 +146,22 @@ describe('Suggestions on the closing count', () => {
           items,
           submittedCount,
           lastClosingCount: null,
+          countAgain,
         });
       }
       sent.push(JSON.parse(String(init!.body)) as SubmitStockCountInput);
       if (refuseFirst !== null && sent.length === 1) {
         return json({ message: refuseFirst }, 400);
+      }
+      if (sent.at(-1)!.businessDate !== day.date) {
+        return json(
+          {
+            statusCode: 409,
+            code: 'OTHER_DAY_OPEN',
+            message: 'The open day is now another one.',
+          },
+          409,
+        );
       }
       return json(savedCount);
     });
@@ -222,7 +237,12 @@ describe('Suggestions on the closing count', () => {
       expect(syrupLevel('Half')).toBeChecked();
       expect(within(rowOf('Hazelnut syrup')).queryByText('Suggested')).toBeNull();
       expect(rowOf('Hazelnut syrup')).toHaveTextContent('Suggestion accepted');
-      expect(screen.getByText('Suggestion accepted').parentElement).toHaveFocus();
+      // The value is for a screen reader. Others see the chosen one.
+      expect(document.getElementById('close-syrup-suggestion')).toHaveFocus();
+      expect(document.activeElement).toHaveTextContent(
+        /^Suggestion accepted: about half$/,
+      );
+      expect(screen.getByText(': about half')).toHaveClass('sr-only');
     },
   );
 
@@ -233,7 +253,7 @@ describe('Suggestions on the closing count', () => {
     await user.click(await looksRight('Oat drink'));
     expect(screen.getByRole('spinbutton', { name: /Oat drink/ })).toHaveValue(9);
     await user.type(screen.getByRole('spinbutton', { name: /Soda water/ }), '11');
-    expect(rowOf('Soda water')).toHaveTextContent('You chose another answer.');
+    expect(rowOf('Soda water')).toHaveTextContent('You entered another number.');
     left('1 left');
     await submit();
 
@@ -259,7 +279,7 @@ describe('Suggestions on the closing count', () => {
     expect(rowOf('Hazelnut syrup')).toHaveTextContent('Suggestion accepted');
     await user.click(syrupLevel('Low'));
     expect(rowOf('Hazelnut syrup')).toHaveTextContent(
-      'Suggestion: about half You chose another answer.',
+      'Suggestion: about half. You chose another answer.',
     );
     expect(rowOf('Hazelnut syrup')).not.toHaveTextContent('Suggestion accepted');
 
@@ -285,6 +305,25 @@ describe('Suggestions on the closing count', () => {
     left('3 left');
   });
 
+  it('still says that it may be too high when milk has one of its two answers', async () => {
+    answer = async () =>
+      json({
+        businessDate: '2026-07-30',
+        items: [suggest('milk', 9, StockLevel.TWO_THIRDS, ['Mystery latte'])],
+      });
+    await show();
+    await looksRight('Oat drink');
+    const cartons = screen.getByRole('spinbutton', { name: /Oat drink/ });
+    await user.type(cartons, '9');
+
+    expect(rowOf('Oat drink')).toHaveTextContent(
+      'Suggestion: 9 full cartons, the open one two-thirds. May be too high.',
+    );
+    await user.clear(cartons);
+    await user.type(cartons, '8');
+    expect(rowOf('Oat drink')).toHaveTextContent('You chose another answer.');
+  });
+
   it('says when it may be too high, and why there is none', async () => {
     answer = async () =>
       json({
@@ -303,10 +342,12 @@ describe('Suggestions on the closing count', () => {
     await looksRight('Hazelnut syrup, full');
 
     expect(rowOf('Hazelnut syrup')).toHaveTextContent(
-      'May be too high. No recipe: Mystery latte and 1 more',
+      'Suggestion: full. May be too high.',
     );
+    // A product name can be long, and staff can do nothing about it.
+    expect(rowOf('Hazelnut syrup')).not.toHaveTextContent('Mystery latte');
     expect(rowOf('Soda water')).toHaveTextContent(
-      'Suggestions start after the first count with storage.',
+      'No suggestion yet. Count this item here and in storage first.',
     );
     expect(within(rowOf('Soda water')).queryByRole('button', { name: /Looks/ })).toBeNull();
   });
@@ -357,18 +398,81 @@ describe('Suggestions on the closing count', () => {
     answer = async () =>
       json({
         businessDate: '2026-07-30',
-        items: [suggest('syrup', null, StockLevel.LOW), suggest('soda', 10, null)],
+        items: [
+          suggest('syrup', null, StockLevel.LOW, ['Mystery latte']),
+          suggest('soda', 10, null),
+        ],
       });
     await show();
     await looksRight('Hazelnut syrup, low');
 
     expect(syrupLevel('Half')).not.toBeChecked();
     expect(rowOf('Hazelnut syrup')).toHaveTextContent(
-      'It changed. Look at the item again.',
+      'New suggestion: low. Look and answer again.',
     );
+    expect(rowOf('Hazelnut syrup')).not.toHaveTextContent('May be too high');
     // What staff saw for themselves stays.
     expect(screen.getByRole('spinbutton', { name: /Soda water/ })).toHaveValue(11);
     left('3 left');
+  });
+
+  it('forgets what staff saw after a submit', async () => {
+    await show();
+    await user.click(await looksRight('Hazelnut syrup'));
+    expect(readCountDraft('close')?.suggestions).toEqual({ syrup: '|HALF' });
+    await submit();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Record another closing count' }),
+    );
+    await user.click(syrupLevel('Low'));
+    expect(readCountDraft('close')?.suggestions).toEqual({});
+  });
+
+  it('forgets what staff saw when they delete the unfinished count', async () => {
+    const page = await show();
+    await user.click(await looksRight('Hazelnut syrup'));
+    page.unmount();
+    answer = async () => json({ message: 'Internal server error' }, 500);
+    await show();
+    await user.click(
+      screen.getByRole('button', { name: /Start again|Delete unfinished count/ }),
+    );
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: /^Delete/,
+      }),
+    );
+    await user.click(syrupLevel('Low'));
+    await submit();
+
+    expect(lineOf('syrup')).toMatchObject({ level: 'LOW' });
+    expect(lineOf('syrup')).not.toHaveProperty('suggestionResponse');
+  });
+
+  it('asks for the suggestions of the new day', async () => {
+    const day = { date: '2026-07-30' };
+    await show({ day });
+    await user.click(await looksRight('Hazelnut syrup'));
+    expect(asked).toBe(1);
+
+    day.date = '2026-07-31';
+    answer = async () =>
+      json({ businessDate: day.date, items: [suggest('soda', 7, null)] });
+    await submit();
+    await looksRight('Soda water, 7 bottles');
+    expect(asked).toBe(2);
+  });
+
+  it('asks for the suggestions again for a new count of the same day', async () => {
+    await show({
+      submittedCount: savedCount,
+      countAgain: { reopeningId: 'reopening', laterBusinessDate: null },
+    });
+    expect(asked).toBe(0);
+    await user.click(await screen.findByRole('button', { name: 'Count again' }));
+    await looksRight('Hazelnut syrup');
+    expect(asked).toBe(1);
   });
 
   it('sends the count without them to an older server', async () => {
@@ -413,6 +517,9 @@ describe('Suggestions on the closing count', () => {
     await user.click(screen.getByRole('button', { name: 'How to count' }));
     expect(screen.getByRole('dialog')).toHaveTextContent(
       'It is not counted yet. Look at the item first.',
+    );
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      '"May be too high" means the app does not know every recipe. There can be less than it says. Look carefully.',
     );
   });
 });

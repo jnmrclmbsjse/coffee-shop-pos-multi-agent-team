@@ -57,7 +57,7 @@ const HELP: Record<
 
 const SUGGESTION_HELP: [heading: string, text: string] = [
   'The row says "Suggestion"',
-  'The app works this out from the sales. It is not counted yet. Look at the item first. Is it the same? Tap "Looks right". Is it not? Choose what you see. "May be too high" means that a product was sold without a recipe.',
+  'The app works this out from the sales. It is not counted yet. Look at the item first. Is it the same? Tap "Looks right". Is it not? Choose what you see. "May be too high" means the app does not know every recipe. There can be less than it says. Look carefully.',
 ];
 
 /** A window, so that the list never moves and no answer is lost. */

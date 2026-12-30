@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
+  businessDateToday,
   closeOpenBusinessDays,
   openBusinessDay,
   readStockCounts,
@@ -22,6 +23,7 @@ import {
 import { choosePosScreen, headerDay } from './fixtures/pos-menu';
 import { chooseItem } from './fixtures/item-search';
 import { seedHistoricalClosingCount } from './fixtures/opening-count-fill';
+import { seedRecipeWith } from './fixtures/suggested-count';
 
 /**
  * End-to-end coverage for story #108 — "Record opening and closing stock counts,
@@ -1401,6 +1403,14 @@ test.describe('a count of 16 items on the shop iPad (#173)', () => {
     },
   };
   const NAMES = Object.values(SHEET).flatMap((rows) => Object.keys(rows));
+  /** Everything but cups, lids, napkins and straws has a suggestion at closing. */
+  const IN_A_RECIPE = [
+    ...Object.keys(SHEET['Water & ice']!),
+    ...Object.keys(SHEET.Dairies!),
+    'Chocolate syrup',
+    'Coffee beans',
+    'Matcha powder',
+  ];
   let hidden: string[] = [];
   let sixteen: Record<string, SeededItem>;
 
@@ -1449,15 +1459,31 @@ test.describe('a count of 16 items on the shop iPad (#173)', () => {
           data: { categoryId: category.id },
         });
       }
+      await prisma.inventoryItem.updateMany({
+        where: { id: { in: ${JSON.stringify(IN_A_RECIPE.map((name) => sixteen[name]!.id))} } },
+        data: { baseUnit: 'ML', fullSize: 1000 },
+      });
+      await prisma.inventoryItem.updateMany({
+        where: { id: { in: ${JSON.stringify(Object.keys(SHEET['Water & ice']!).map((name) => sixteen[name]!.id))} } },
+        data: { packName: 'bag', packSize: 1000 },
+      });
       await prisma.inventoryItem.update({
         where: { id: ${JSON.stringify(sixteen['Fresh milk']!.id)} },
-        data: { baseUnit: 'ML', fullSize: 1000, openOneMeasured: true },
+        data: { openOneMeasured: true },
       });
       await prisma.inventoryItem.update({
         where: { id: ${JSON.stringify(sixteen['Oat milk']!.id)} },
-        data: { baseUnit: 'ML', fullSize: 1000, packName: 'case', packSize: 12000, storageByPack: true },
+        data: { packName: 'case', packSize: 12000, storageByPack: true },
       });
     `);
+    // Another spec leaves a day in 2027 behind. After it, no count is recent.
+    runPrisma(`await prisma.tradingDay.deleteMany({
+      where: { businessDate: { gt: new Date('${businessDateToday()}') } },
+    });`);
+    seedRecipeWith(
+      IPAD_TAG,
+      IN_A_RECIPE.map((name) => sixteen[name]!.id),
+    );
   });
 
   test.afterAll(() => {
@@ -1666,6 +1692,28 @@ test.describe('a count of 16 items on the shop iPad (#173)', () => {
         await expect(page.locator('.staff-fill-status')).toHaveText(/^Filled/);
         expect(await pageHeight(page)).toBeLessThanOrEqual(limit);
       }
+    });
+  }
+
+  for (const view of ['Words', 'Pictures'] as const) {
+    test(`StockCount_WithSuggestions_FitsTwoScreens: ${view}`, async ({ page }) => {
+      await gotoScreen(page, '/pos/closing');
+      await expect(page.getByText(/^Suggestion: about half/)).toHaveCount(2);
+      await page
+        .locator('.level-view-switch')
+        .getByText(view, { exact: true })
+        .click();
+      await settled(page);
+      const open = await pageHeight(page);
+      expect(open).toBeLessThanOrEqual(2 * 734);
+
+      const looksRight = page.getByRole('button', { name: /^Looks right/ });
+      await expect(looksRight).toHaveCount(IN_A_RECIPE.length - 1);
+      while ((await looksRight.count()) > 0) await looksRight.first().click();
+      await expect(page.getByText(/^Suggestion accepted/)).toHaveCount(
+        IN_A_RECIPE.length - 1,
+      );
+      expect(await pageHeight(page)).toBe(open);
     });
   }
 

@@ -10,18 +10,20 @@
   visibility: hidden;
 }
 
-/* It has its height before anything loads, so that the list does not move. */
-.suggestion-row {
-  min-height: 48px;
-  grid-column: 2 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+/* Beside the hint, so that the list starts where it does without suggestions. */
+.suggestion-help,
+.suggestion-help + .staff-count-submit-hint {
+  display: inline-block;
+  margin-right: var(--space-4);
 }
 
-.suggestion-row > p {
+/* It has its height before anything loads, so that the list does not move. */
+.suggestion-text {
+  --suggestion-lines: 1;
   min-width: 0;
+  min-height: calc(var(--suggestion-lines) * 16px);
+  grid-row: 1;
+  grid-column: 1 / -1;
   margin: 0;
   color: var(--ink-soft);
   font-size: 14px;
@@ -29,29 +31,11 @@
   overflow-wrap: anywhere;
 }
 
-.suggestion-row > p:focus {
+.suggestion-text:focus {
   outline: none;
 }
 
-.suggestion-row > p > strong {
-  display: block;
-}
-
-/* A long product name must not make the row higher. */
-.suggestion-row > p > span {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.suggestion-row .ui-button {
-  min-width: 108px;
-  flex: none;
-  padding: 0 var(--space-2);
-}
-
-.suggestion-row > p > .suggestion-accepted {
+.suggestion-text > .suggestion-accepted {
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -67,33 +51,54 @@
   stroke-width: 2.5;
 }
 
-/* The words for milk are two lines. */
-.staff-count-row:has(.staff-open-one) .suggestion-row {
-  min-height: 64px;
+/* The words for milk are long, so what comes after them has its own line. */
+.staff-count-row:has(.staff-open-one) .suggestion-text {
+  --suggestion-lines: 2;
 }
 
-.staff-count-row:has(.suggestion-row) .staff-open-one > .level-choice {
-  padding-top: var(--space-2);
+.staff-count-row:has(.staff-open-one) .suggestion-text > strong {
+  display: block;
 }
 
-/* The name beside both, and the answer under the suggestion. */
-.staff-count-row:has(.suggestion-row) > :first-child {
-  grid-row: 1 / span 2;
+.staff-count-row:has(.suggestion-text) {
+  row-gap: var(--space-1);
+  padding: var(--space-1) 0;
 }
 
-.staff-count-row:has(.suggestion-row)
-  :is(.staff-count-amount, .staff-level-fieldset:not(.staff-open-one)) {
-  grid-column: 2;
+.staff-count-row:has(.suggestion-text):has(.staff-open-one) {
+  --count-name: 148px;
 }
 
-/* Room for the word on the edge of a choice, also before it is there. */
-.staff-count-row:has(.suggestion-row) .level-choice,
-.staff-count-row:has(.suggestion-row) .level-choice-half {
-  row-gap: var(--space-3);
-}
-
-.staff-count-row:has(.suggestion-row) .level-option label {
+.staff-count-actions > .suggestion-accept {
+  width: 72px;
   min-height: 48px;
+  flex: none;
+  padding: 0 var(--space-1);
+  line-height: 1.15;
+  white-space: normal;
+}
+
+/* The room of both buttons, so that nothing shifts when one goes away. */
+.staff-count-row:has(.suggestion-text) .staff-count-actions {
+  min-width: 149px;
+}
+
+.staff-count-row:has(.suggestion-text)
+  .staff-level-fieldset
+  + .staff-count-actions {
+  min-width: 72px;
+  align-self: stretch;
+  gap: var(--space-1);
+}
+
+/* Room for the word above a choice, also before it is there. */
+.staff-count-row:has(.suggestion-text) .level-choice {
+  padding-top: var(--space-3);
+}
+
+.staff-count-row:has(.suggestion-text) .level-choice,
+.staff-count-row:has(.suggestion-text) .level-choice-half {
+  row-gap: 18px;
 }
 
 .level-option.is-suggested label {
@@ -104,27 +109,26 @@
 
 .level-option-suggested {
   position: absolute;
-  top: -10px;
+  bottom: calc(100% + 3px);
   left: 50%;
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-sm);
   color: var(--ink-soft);
-  background: var(--surface);
   font-size: 14px;
   font-weight: 700;
-  line-height: 16px;
+  line-height: 14px;
   transform: translateX(-50%);
 }
 
 @media (max-width: 760px) {
-  .suggestion-row,
-  .staff-count-row:has(.suggestion-row)
-    :is(.staff-count-amount, .staff-level-fieldset:not(.staff-open-one)) {
-    grid-column: 1 / -1;
+  .suggestion-text {
+    --suggestion-lines: 2;
+    grid-row: auto;
   }
 
-  .staff-count-row:has(.suggestion-row) > :first-child {
-    grid-row: auto;
-    grid-column: 1 / -1;
+  .suggestion-text > strong {
+    display: block;
+  }
+
+  .staff-count-row:has(.staff-open-one) .suggestion-text {
+    --suggestion-lines: 3;
   }
 }

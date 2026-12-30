@@ -129,7 +129,7 @@
 }
 
 /* The note about expected numbers takes that room. */
-.cup-list-top:has(.cup-list-note) + .staff-count-submit-hint:empty {
+.cup-list-top:has(.cup-list-note) ~ .staff-count-submit-hint:empty {
   display: none;
 }
 

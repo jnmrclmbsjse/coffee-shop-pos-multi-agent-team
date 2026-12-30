@@ -713,7 +713,7 @@ export function InventoryItemEditorPage() {
             {canBeSuggested && (
               <SwitchSetting
                 title="Show a suggestion at closing"
-                help="Staff see what should be left and check it. Switch it off when a recipe is wrong."
+                help="Staff see what should be left and check it. Switch it off until the recipe is right."
                 checked={draft.suggestAtClosing}
                 onChange={(checked) => setField('suggestAtClosing', checked)}
               />

@@ -102,7 +102,7 @@ interface Catalogue {
   otherSizesOf: Map<string, RecipeVersion[][]>;
   /** The sizes of products that use no ingredients on this day. */
   markedSizes: Set<string>;
-  /** Names that only such products have, or ever had when they were sold. */
+  /** Their names, when no other product has the same name now. */
   markedNames: Set<string>;
 }
 
@@ -166,7 +166,8 @@ type ChangesOf = (
 
 /**
  * What should have been left of each ingredient, worked out once when a day is
- * closed (ADR 0038). Only the owner sees it. Staff do nothing for it.
+ * closed (ADR 0038). That is only for the owner. The same calculation gives staff
+ * their suggestions at closing (ADR 0041), and the owner's Buy list its estimates.
  */
 @Injectable()
 export class IngredientGuideService {
@@ -318,16 +319,23 @@ export class IngredientGuideService {
     const openingLines =
       morning === null
         ? []
-        : this.compare(catalogue, changesOf, morning, new Map()).filter(
-            ({ line }) => line.isGap !== null,
-          );
+        : this.compare(
+            catalogue,
+            changesOf,
+            morning,
+            await this.withoutMarkedNames(client, catalogue, morning.carriedOn),
+          ).filter(({ line }) => line.isGap !== null);
+    const carriedOn = new Map([
+      ...evening.carriedOn,
+      ...toCarriedOn(openingLines.map(toData)),
+    ]);
     return {
       morning: openingLines,
       evening: this.compare(
         catalogue,
         changesOf,
         evening,
-        toCarriedOn(openingLines.map(toData)),
+        await this.withoutMarkedNames(client, catalogue, carriedOn),
       ),
     };
   }
@@ -361,6 +369,12 @@ export class IngredientGuideService {
     const isMarked = ({ id }: { id: string }) =>
       recipeOn(versionsOf.get(id) ?? [], date)?.usesNoIngredients === true;
     const markedSizes = new Set(sizes.filter(isMarked).map(({ id }) => id));
+    const markedNames = new Set(
+      sizes.filter(isMarked).map(({ product }) => product.name),
+    );
+    for (const { id, product } of sizes) {
+      if (!markedSizes.has(id)) markedNames.delete(product.name);
+    }
     return {
       recipeItems,
       ingredients: items
@@ -390,7 +404,7 @@ export class IngredientGuideService {
       ),
       versionsOf,
       markedSizes,
-      markedNames: await this.findMarkedNames(client, sizes, markedSizes),
+      markedNames,
       otherSizesOf: new Map(
         sizes.map(({ id, productId }) => [
           id,
@@ -404,21 +418,22 @@ export class IngredientGuideService {
   }
 
   /**
-   * A saved warning has only a name, and two products can share one. So a name
-   * that another product has now, or was sold under, is left out.
+   * Nothing was missing for a product that uses no ingredients, so its warning
+   * goes. A saved warning has only a name, and two products can share one. So the
+   * warning stays when another product was ever sold under that name. That looks
+   * through all sales, so it runs only for a name that is in a warning.
    */
-  private async findMarkedNames(
+  private async withoutMarkedNames(
     client: Prisma.TransactionClient,
-    sizes: { id: string; product: { name: string } }[],
-    markedSizes: Set<string>,
-  ): Promise<Set<string>> {
+    { markedNames, markedSizes }: Catalogue,
+    carriedOn: CarriedOn,
+  ): Promise<CarriedOn> {
     const names = new Set(
-      sizes.filter(({ id }) => markedSizes.has(id)).map(({ product }) => product.name),
+      [...carriedOn.values()]
+        .flatMap(({ drinks }) => drinks)
+        .filter((name) => markedNames.has(name)),
     );
-    for (const { id, product } of sizes) {
-      if (!markedSizes.has(id)) names.delete(product.name);
-    }
-    if (names.size === 0) return names;
+    if (names.size === 0) return carriedOn;
     const soldByOthers = await client.saleLine.groupBy({
       by: ['productNameSnapshot'],
       where: {
@@ -429,7 +444,12 @@ export class IngredientGuideService {
     for (const { productNameSnapshot } of soldByOthers) {
       names.delete(productNameSnapshot);
     }
-    return names;
+    return new Map(
+      [...carriedOn].map(([lineId, carried]) => [
+        lineId,
+        { ...carried, drinks: carried.drinks.filter((name) => !names.has(name)) },
+      ]),
+    );
   }
 
   /** The newest full count of each item before the count that is compared. */
@@ -461,14 +481,13 @@ export class IngredientGuideService {
   private compare(
     catalogue: Catalogue,
     changesOf: ChangesOf,
-    { count, ingredients, startLines, carriedOn }: Comparison,
-    carriedToday: CarriedOn,
+    { count, ingredients, startLines }: Comparison,
+    carriedOn: CarriedOn,
   ): ComparedIngredient[] {
     const phase = count?.phase ?? StockCountPhase.CLOSE;
     const countLines = new Map(
       count?.lines.map((line) => [line.inventoryItemId, line]),
     );
-    const carried = new Map([...carriedOn, ...carriedToday]);
     const startOf = new Map(
       startLines.map((line) => [line.inventoryItemId, line]),
     );
@@ -480,7 +499,7 @@ export class IngredientGuideService {
       const changes = startLine && changesOf(startLine, endsAt);
       const line = ingredientLine(item, {
         isInRecipe: catalogue.inRecipe.has(id),
-        start: startLine ? toStart(item, startLine, carried, catalogue) : null,
+        start: startLine ? toStart(item, startLine, carriedOn) : null,
         movements: changes?.movementsOf.get(id) ?? [],
         uses: changes?.usesOf.get(id) ?? [],
         withoutList: changes?.withoutList ?? [],
@@ -650,18 +669,20 @@ function acceptedAmount(
 /**
  * The newest full count. An accepted suggestion goes on with its exact amount: a
  * bag that lost 60 g still looks full. Without a suggestion, that is the amount
- * of the guide when the count agreed with it. After another answer than the
- * suggestion, only that answer counts (ADR 0041).
+ * of the guide when the count agreed with it. When staff did not confirm what was
+ * suggested at the save, only their answer counts (ADR 0041).
  */
 function toStart(
   item: GuideItem,
   line: NewestCountedLine,
   carriedOn: CarriedOn,
-  { markedNames }: Catalogue,
 ): GuideStart {
   const carried = carriedOn.get(line.id);
+  const wasSuggested =
+    line.suggestedQuantity !== null || line.suggestedLevel !== null;
   const goesOn =
     line.suggestionResponse !== SuggestionResponse.CHANGED &&
+    !wasSuggested &&
     carried?.baseUnit === recipeUnit(item) &&
     carried.packSize === item.packSize &&
     carried.counterParts !== null;
@@ -672,8 +693,7 @@ function toStart(
       (goesOn
         ? { counterParts: carried.counterParts!, fullSize: carried.fullSize }
         : null),
-    // Nothing was missing for a product that uses no ingredients.
-    drinks: (carried?.drinks ?? []).filter((name) => !markedNames.has(name)),
+    drinks: carried?.drinks ?? [],
   };
 }
 

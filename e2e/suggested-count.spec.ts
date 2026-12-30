@@ -75,14 +75,7 @@ test.beforeEach(async ({ page }) => {
   });
   expect(saved.status(), await saved.text()).toBe(201);
   await moveOnToToday(page, staffId);
-  seedSale({
-    tradingDayId: dayOn(TODAY).id,
-    dayOrderNumber: 1,
-    status: 'COMPLETED',
-    totalCents: 75_000,
-    payments: [{ method: 'CASH', amountCents: 75_000 }],
-    lines: [{ productVariantId: world.latteId, quantity: 5 }],
-  });
+  sellLattes(1, 5);
 });
 
 test.afterAll(() => {
@@ -95,14 +88,41 @@ const rowOf = (page: Page, { name }: { name: string }) =>
 const looksRight = (row: Locator) =>
   row.getByRole('button', { name: /^Looks right/ });
 
-/** Where each row is on the page, and how high it is. */
+/** Where each row and its box or choices are on the page, and their sizes. */
 const places = (page: Page) =>
-  page.locator('.staff-count-row').evaluateAll((rows) =>
-    rows.map((row) => {
-      const { top, height } = row.getBoundingClientRect();
-      return [Math.round(top + window.scrollY), Math.round(height)];
-    }),
+  page
+    .locator('.staff-count-row, .staff-count-row :is(.level-option, input[type="number"])')
+    .evaluateAll((parts) =>
+      parts.map((part) => {
+        const { left, top, width, height } = part.getBoundingClientRect();
+        return [left, top + window.scrollY, width, height].map(Math.round);
+      }),
+    );
+/** The page slides in when it opens. */
+const settled = (page: Page) =>
+  page.evaluate(() =>
+    Promise.all(document.getAnimations().map(({ finished }) => finished)),
   );
+
+/** Holds the suggestions back until they are let through. */
+async function holdSuggestions(page: Page): Promise<() => void> {
+  let release!: () => void;
+  const isReleased = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/closing-suggestions', async (route) => {
+    await isReleased;
+    await route.continue();
+  });
+  return release;
+}
+const sellLattes = (dayOrderNumber: number, quantity: number) =>
+  seedSale({
+    tradingDayId: dayOn(TODAY).id,
+    dayOrderNumber,
+    status: 'COMPLETED',
+    totalCents: quantity * 15_000,
+    payments: [{ method: 'CASH', amountCents: quantity * 15_000 }],
+    lines: [{ productVariantId: world.latteId, quantity }],
+  });
 
 async function expectFits(page: Page): Promise<void> {
   expect(
@@ -128,25 +148,26 @@ for (const [device, viewport] of [
         payments: [{ method: 'CASH', amountCents: 15_000 }],
         lines: [{ productVariantId: world.mysteryId, quantity: 1 }],
       });
-      let release!: () => void;
-      const isReleased = new Promise<void>((resolve) => (release = resolve));
-      await page.route('**/closing-suggestions', async (route) => {
-        await isReleased;
-        await route.continue();
-      });
+      const release = await holdSuggestions(page);
       await page.goto('/pos/closing');
       const syrup = rowOf(page, world.syrup);
+      const cocoa = rowOf(page, world.cocoa);
+      const oat = rowOf(page, world.oat);
       await expect(syrup).toBeVisible();
       if (view === 'Pictures') await switchToPictures(page);
-      // The page slides in when it opens.
-      await page.evaluate(() =>
-        Promise.all(document.getAnimations().map(({ finished }) => finished)),
-      );
+      await settled(page);
       const before = await places(page);
 
       release();
-      await expect(syrup).toContainText('Suggestion: about half');
-      await expect(syrup).toContainText('May be too high. No recipe: QA Latte');
+      await expect(syrup).toContainText('Suggestion: about half. May be too high.');
+      // The product is for the owner, and its name can be long.
+      await expect(syrup).not.toContainText('Mystery');
+      await expect(cocoa).toContainText(
+        'Suggestion: about three-quarters. May be too high.',
+      );
+      await expect(oat).toContainText(
+        'Suggestion: 9 full cartons, the open one a quarter. May be too high.',
+      );
       expect(await places(page)).toEqual(before);
       await expectFits(page);
       const button = looksRight(syrup);
@@ -155,9 +176,39 @@ for (const [device, viewport] of [
 
       await button.click();
       await expect(syrup).toContainText('Suggestion accepted');
-      await chooseLevel(rowOf(page, world.cocoa), 'Low');
-      await looksRight(rowOf(page, world.oat)).click();
+      await looksRight(cocoa).click();
+      await looksRight(oat).click();
+      await expect(oat).toContainText('Suggestion accepted');
       expect(await places(page)).toEqual(before);
+      await page.getByLabel(`Quantity for ${world.oat.name}`).fill('12');
+      await expect(oat).toContainText('You chose another answer.');
+      await chooseLevel(cocoa, 'Low');
+      await expect(cocoa).toContainText('You chose another answer.');
+      expect(await places(page)).toEqual(before);
+
+      // As suggested again. Then more is sold, and the page opens again.
+      await page.getByLabel(`Quantity for ${world.oat.name}`).fill('9');
+      await chooseLevel(cocoa, /^Three-quarters/);
+      sellLattes(3, 6);
+      await page.unroute('**/closing-suggestions');
+      const releaseNew = await holdSuggestions(page);
+      await page.reload();
+      await expect(syrup).toContainText('Suggestion accepted');
+      await settled(page);
+      const reopened = await places(page);
+      releaseNew();
+      for (const [row, words] of [
+        [syrup, 'New suggestion: empty.'],
+        [cocoa, 'New suggestion: about half.'],
+        [oat, 'New suggestion: 8 full cartons, the open one one-third.'],
+      ] as const) {
+        await expect(row).toContainText(`${words} Look and answer again.`);
+        await expect(row).not.toContainText('May be too high');
+      }
+      expect(await places(page)).toEqual(reopened);
+      expect(reopened.map(([, , ...size]) => size)).toEqual(
+        before.map(([, , ...size]) => size),
+      );
     });
   }
 }
@@ -223,10 +274,10 @@ test('staff accept one, change one and forget one, and the owner sees it', async
   });
   const reported = ({ name }: { name: string }) =>
     guide.getByRole('row').filter({ hasText: name });
-  await expect(reported(world.syrup)).toContainText('Suggestion accepted');
+  await expect(reported(world.syrup)).toContainText('Same as suggested');
   await expect(reported(world.syrup)).toContainText('No difference');
   await expect(reported(world.cocoa)).toContainText(
-    'Suggested: half. Staff chose low.',
+    'Suggested: three-quarters. Staff chose low.',
   );
   await expect(reported(world.beans)).toContainText('Not counted');
   await expect(reported(world.beans)).toContainText('700 g in total');

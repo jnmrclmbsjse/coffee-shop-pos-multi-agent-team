@@ -2,7 +2,7 @@ import { runPrisma } from './reporting-seed';
 
 export interface SuggestedWorld {
   categoryName: string;
-  /** Level items: a 360 ml bottle, a 360 g tub and a 1,000 g bag. */
+  /** Level items: a 360 ml bottle, a 750 g tub and a 1,000 g bag. */
   syrup: { id: string; name: string };
   cocoa: { id: string; name: string };
   beans: { id: string; name: string };
@@ -40,7 +40,7 @@ export function seedSuggestedWorld(tag: string): SuggestedWorld {
       const syrup = await add('SYRUP', 'Hazelnut syrup',
         { unit: 'bottle', baseUnit: 'ML', fullSize: 360, packName: 'can', packSize: 360 }, { parLevel: 'LOW' });
       const cocoa = await add('COCOA', 'Cocoa powder',
-        { unit: 'tub', baseUnit: 'G', fullSize: 360, packName: 'bag', packSize: 360 }, { parLevel: 'LOW' });
+        { unit: 'tub', baseUnit: 'G', fullSize: 750, packName: 'bag', packSize: 750 }, { parLevel: 'LOW' });
       const beans = await add('BEANS', 'House beans',
         { unit: 'bag', baseUnit: 'G', fullSize: 1000, packName: 'bag', packSize: 1000 }, most);
       const oat = await add('OAT', 'Oat drink',
@@ -60,7 +60,7 @@ export function seedSuggestedWorld(tag: string): SuggestedWorld {
         include: { variants: true },
       });
       const latte = await drink('QA Hazelnut latte');
-      const mystery = await drink('QA Mystery latte');
+      const mystery = await drink('QA Mystery latte with oat drink and two extra shots');
       const admin = await prisma.user.findFirstOrThrow({ where: { role: 'ADMIN' } });
       const line = (item, amount, baseUnit) => ({
         inventoryItemId: item.id, use: 'AMOUNT', amountParts: amount * 240, baseUnit,
@@ -93,6 +93,46 @@ export function seedSuggestedWorld(tag: string): SuggestedWorld {
       }));
     `),
   ) as SuggestedWorld;
+}
+
+/** One drink with a recipe that uses 10 of each item. They need a size. */
+export function seedRecipeWith(tag: string, itemIds: string[]): void {
+  runPrisma(`
+    const name = 'QA Uses all ' + ${JSON.stringify(tag)};
+    const items = await prisma.inventoryItem.findMany({
+      where: { id: { in: ${JSON.stringify(itemIds)} } },
+    });
+    const admin = await prisma.user.findFirstOrThrow({ where: { role: 'ADMIN' } });
+    const category = await prisma.category.create({ data: { name, sortWeight: 990401 } });
+    const product = await prisma.product.create({
+      data: {
+        sku: name,
+        name,
+        categoryId: category.id,
+        variants: { create: { name: 'Regular', priceCents: 15000, sortWeight: 0 } },
+      },
+      include: { variants: true },
+    });
+    await prisma.recipeSave.create({
+      data: {
+        clientGeneratedId: require('node:crypto').randomUUID(),
+        productId: product.id,
+        number: 1,
+        startsOn: new Date('2026-01-01T00:00:00Z'),
+        savedByUserId: admin.id,
+        versions: {
+          create: {
+            productVariantId: product.variants[0].id,
+            lines: {
+              create: items.map(({ id, baseUnit }) => ({
+                inventoryItemId: id, use: 'AMOUNT', amountParts: 10 * 240, baseUnit,
+              })),
+            },
+          },
+        },
+      },
+    });
+  `);
 }
 
 /** The items would ask for a count in every later suite. */

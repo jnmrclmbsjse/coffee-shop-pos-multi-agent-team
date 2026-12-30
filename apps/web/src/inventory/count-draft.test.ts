@@ -3,6 +3,7 @@ import type { CountAgain, CountSheet } from '@coffee-shop/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   decideCountDraft,
+  openKey,
   readCountDraft,
   writeCountDraft,
   type StoredCountDraft,
@@ -246,6 +247,26 @@ describe('unfinished count', () => {
         itemNotes: { cup: 'cracked' },
         suggestions: { cup: '9|' },
       },
+    });
+  });
+
+  it('forgets a suggestion when the item now has a number and an open one', () => {
+    const milk = { ...item('milk', CountMethod.QUANTITY), openOneMeasured: true };
+    const suggestionsAfter = (values: Record<string, string>) => {
+      const decision = decideCountDraft(
+        draft({
+          values: { cup: '9', ...values },
+          suggestions: { milk: '|HALF' },
+        }),
+        sheet({ items: [item('cup', CountMethod.QUANTITY), milk] }),
+      );
+      return decision.action === 'resume' && decision.draft.suggestions;
+    };
+
+    expect(suggestionsAfter({ milk: StockLevel.HALF })).toEqual({});
+    // Only the open one is answered: that is an answer too.
+    expect(suggestionsAfter({ [openKey('milk')]: StockLevel.HALF })).toEqual({
+      milk: '|HALF',
     });
   });
 

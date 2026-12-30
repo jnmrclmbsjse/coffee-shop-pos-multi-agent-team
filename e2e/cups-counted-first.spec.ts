@@ -325,6 +325,11 @@ for (const [width, height] of [
         },
       );
       await page.goto('/pos/closing');
+      await expect(page.locator('.staff-count-row').first()).toBeVisible();
+      // The page slides in when it opens.
+      await page.evaluate(() =>
+        Promise.all(document.getAnimations().map(({ finished }) => finished)),
+      );
       const names = [catalog.items.cup!.name, catalog.items.lid!.name];
       const rows = page.locator('.staff-count-row');
       const nextTo = async (name: string) => {

@@ -12,6 +12,7 @@ import type {
 } from '@coffee-shop/shared';
 import {
   CountMethod as SharedCountMethod,
+  isHigherAnswer,
   reasonsForGap,
   stockGap,
   StockGapReason as SharedStockGapReason,
@@ -205,7 +206,8 @@ const NO_SUGGESTION: StoredSuggestion = {
 /**
  * What is kept about the suggestion that staff saw (ADR 0041). All amounts are of
  * the cut-off of this count, so a sale between the tap and the save is in them.
- * The answer stays as staff gave it.
+ * The answer stays as staff gave it. A suggestion that is higher by now, after a
+ * cancelled sale or another size, is not what they confirmed: no exact amount.
  */
 function suggestionValues(
   given: SubmitStockCountLineDto,
@@ -229,13 +231,18 @@ function suggestionValues(
   // A cup or lid never has a suggestion, also when it became one since.
   if (!given.suggestionResponse || item.reconciled) return NO_SUGGESTION;
   const suggestion = suggested?.line.suggestion ?? null;
-  const isAccepted =
-    given.suggestionResponse === SharedSuggestionResponse.ACCEPTED;
+  const isConfirmed =
+    given.suggestionResponse === SharedSuggestionResponse.ACCEPTED &&
+    suggestion !== null &&
+    !isHigherAnswer(suggestion, {
+      quantity: given.quantity ?? null,
+      level: given.level ?? given.openLevel ?? null,
+    });
   return {
     suggestionResponse: given.suggestionResponse,
     suggestedQuantity: suggestion?.quantity ?? null,
     suggestedLevel: suggestion?.level ?? null,
-    ...(isAccepted && suggestion
+    ...(isConfirmed
       ? {
           acceptedCounterParts: BigInt(suggestion.counterParts),
           acceptedFullSize: suggested!.item.fullSize ?? 1,

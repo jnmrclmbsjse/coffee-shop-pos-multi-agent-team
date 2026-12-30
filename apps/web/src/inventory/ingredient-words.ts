@@ -4,6 +4,7 @@ import {
   type GuideDayState,
   type GuideLineSizes,
   type IngredientGuideRow,
+  isHigherAnswer,
   isSameCounterStock,
   type NoGuideReason,
   PARTS_PER_BASE_UNIT,
@@ -144,20 +145,29 @@ const stockWords = ({ unit }: GuideLineSizes, stock: CounterStock) =>
 export function suggestedWords(row: IngredientGuideRow): string | null {
   if (!row.suggested) return null;
   const { response, suggestion, saved } = row.suggested;
-  const isSame = suggestion === null || isSameCounterStock(suggestion, saved);
-  if (response === SuggestionResponse.ACCEPTED) {
-    return isSame
-      ? 'Suggestion accepted'
-      : `Suggestion accepted: ${stockWords(row, saved)}. After the last sales it was ${stockWords(row, suggestion)}.`;
+  const isAccepted = response === SuggestionResponse.ACCEPTED;
+  if (suggestion === null) {
+    return isAccepted
+      ? 'Same as suggested'
+      : 'Staff chose another answer. The suggestion was not saved.';
   }
-  return isSame
-    ? 'Chosen by staff'
-    : `Suggested: ${stockWords(row, suggestion)}. Staff chose ${stockWords(row, saved)}.`;
+  const chosen = stockWords(row, saved);
+  const suggested = stockWords(row, suggestion);
+  const isSame = isSameCounterStock(suggestion, saved);
+  if (!isAccepted) {
+    return isSame
+      ? `Staff chose ${chosen}. After the last sales, the suggestion was ${suggested} too.`
+      : `Suggested: ${suggested}. Staff chose ${chosen}.`;
+  }
+  if (isSame) return 'Same as suggested';
+  return isHigherAnswer(suggestion, saved)
+    ? `Same as suggested: ${chosen}. When it was saved, the suggestion was higher: ${suggested}. The next day starts from ${chosen}.`
+    : `Same as suggested: ${chosen}. After the last sales, the suggestion was ${suggested}.`;
 }
 
 const ACCEPTED_IN_A_ROW = 7;
 
-/** An accepted suggestion shows no difference, so it can hide a wrong recipe. */
+/** The same answer shows no difference, so it can hide a wrong recipe. */
 export function acceptedAdvice({ recent }: IngredientGuideRow): string | null {
   const last = recent.slice(-ACCEPTED_IN_A_ROW);
   return last.length === ACCEPTED_IN_A_ROW &&
@@ -165,7 +175,7 @@ export function acceptedAdvice({ recent }: IngredientGuideRow): string | null {
       ({ suggestionResponse }) =>
         suggestionResponse === SuggestionResponse.ACCEPTED,
     )
-    ? `Suggestion accepted unchanged for ${ACCEPTED_IN_A_ROW} closings. Look at this item yourself: a wrong recipe would not show here.`
+    ? `Same as suggested for ${ACCEPTED_IN_A_ROW} closings. Look at this item yourself: a wrong recipe would not show here.`
     : null;
 }
 

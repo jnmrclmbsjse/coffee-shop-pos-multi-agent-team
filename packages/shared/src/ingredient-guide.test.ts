@@ -333,6 +333,18 @@ describe('a suggestion that staff accepted', () => {
     expect(units(result.carriedCounterParts)).toBe(80);
   });
 
+  it('goes on with the accepted amount after a sale was cancelled since', () => {
+    const result = line(bottle, {
+      // Five were sold when staff tapped, and one of them was cancelled.
+      uses: [used(35, 4)],
+      counted: { ...counted({ level: StockLevel.HALF }), ...accepted(185) },
+    });
+
+    expect(units(result.expectedParts)).toBe(220);
+    expect(result.isGap).toBe(false);
+    expect(units(result.carriedCounterParts)).toBe(185);
+  });
+
   it('still shows a gap in the storage that staff counted', () => {
     const result = line(bottle, {
       start: start({ level: StockLevel.FULL, storageQuarters: 12 }),

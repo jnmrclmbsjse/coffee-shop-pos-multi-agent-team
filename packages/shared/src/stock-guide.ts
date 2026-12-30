@@ -97,6 +97,19 @@ export function levelStepParts(level: StockLevel, fullSize: number): number {
   return exact(step * fullSize);
 }
 
+/** Higher as an answer that staff can choose, not as an exact amount. */
+export function isHigherAnswer(
+  one: Pick<CountedStock, 'quantity' | 'level'>,
+  other: Pick<CountedStock, 'quantity' | 'level'>,
+): boolean {
+  const ones = (one.quantity ?? 0) - (other.quantity ?? 0);
+  if (ones !== 0) return ones > 0;
+  return (
+    LEVEL_PARTS[one.level ?? StockLevel.EMPTY] >
+    LEVEL_PARTS[other.level ?? StockLevel.EMPTY]
+  );
+}
+
 /** The sizes to read a count with. Kept with a count, its total never changes. */
 export interface GuideSizes {
   countMethod: CountMethod;
@@ -703,6 +716,46 @@ function amountToBuy(
   };
 }
 
+/** The two places, as they should be. The counter is never below zero. */
+export interface StockPlaces {
+  counterParts: number;
+  storageParts: number;
+}
+
+/**
+ * Half a count, with the expected amount only for what is missing (ADR 0041).
+ * More at the counter than expected most likely came out of storage. Null while
+ * a size is missing.
+ */
+export function completedCount(
+  item: SizedItem,
+  counted: SavedCount,
+  expected: StockPlaces,
+): StockPlaces | null {
+  const answer = forOneItem(() => {
+    const sizes = sizesForCount(item, counted);
+    if (sizes === null) return null;
+    const { quantity, level, storageQuarters } = counted;
+    const fullParts = exact(sizes.fullSize * PARTS_PER_BASE_UNIT);
+    const onlyOpenOneMissing =
+      quantity !== null && sizes.measuresOpenOne && level === null;
+    const counterParts = onlyOpenOneMissing
+      ? exact(quantity * fullParts + (expected.counterParts % fullParts))
+      : counterStockParts(sizes, counted) ?? expected.counterParts;
+    const moreThanExpected = Math.max(0, counterParts - expected.counterParts);
+    return {
+      status: 'COMPLETED' as const,
+      counterParts,
+      storageParts:
+        storageStockParts(sizes, storageQuarters) ??
+        Math.max(0, expected.storageParts - moreThanExpected),
+    };
+  });
+  if (answer === null || answer.status === 'NONE') return null;
+  const { counterParts, storageParts } = answer;
+  return { counterParts, storageParts };
+}
+
 export interface EstimatedNeed {
   belowTarget: boolean;
   buy: StockAmount | null;
@@ -711,14 +764,16 @@ export interface EstimatedNeed {
 }
 
 /**
- * What to buy when only the expected total is known (ADR 0041). How it is split
- * is not known, so the storage limit counts only when the whole total is under
- * it: storage then surely is. Null when it says nothing about buying.
+ * What to buy when only the expected total is known (ADR 0041). Without
+ * `storageParts`, storage can be the whole total. It can also be nothing, or for
+ * a how-full item what one full does not explain. The limit is checked when both
+ * give the same answer. Null when the total says nothing about buying.
  */
 export function estimatedNeed(
   item: SizedItem,
   expectedParts: number,
   target: StockTarget | null,
+  storageParts: number | null = null,
 ): EstimatedNeed | null {
   const answer = forOneItem(() => {
     const sizes = guideSizes(item);
@@ -733,7 +788,13 @@ export function estimatedNeed(
               sizes.storageUnitSize *
               PARTS_PER_BASE_UNIT,
           );
-    const isUnderLimit = limitParts !== null && totalParts < limitParts;
+    const atMostOutside =
+      sizes.countMethod === CountMethod.LEVEL
+        ? sizes.fullSize * PARTS_PER_BASE_UNIT
+        : totalParts;
+    const mostStorage = storageParts ?? totalParts;
+    const leastStorage = storageParts ?? totalParts - atMostOutside;
+    const isUnderLimit = limitParts !== null && mostStorage < limitParts;
     if (targetParts === null && !isUnderLimit) return null;
     return {
       status: 'ESTIMATED' as const,
@@ -741,9 +802,13 @@ export function estimatedNeed(
       buy: amountToBuy(
         item,
         sizes,
-        Math.max(targetParts ?? 0, limitParts ?? 0) - totalParts,
+        Math.max(
+          (targetParts ?? 0) - totalParts,
+          isUnderLimit ? limitParts - mostStorage : 0,
+        ),
       ),
-      storageLimitNotChecked: limitParts !== null && !isUnderLimit,
+      storageLimitNotChecked:
+        limitParts !== null && !isUnderLimit && leastStorage < limitParts,
     };
   });
   if (answer === null || answer.status === 'NONE') return null;

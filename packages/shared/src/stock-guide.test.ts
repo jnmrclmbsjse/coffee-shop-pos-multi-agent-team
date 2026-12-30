@@ -8,11 +8,13 @@ import {
 import {
   ANY_DIFFERENCE_PARTS,
   counterStockParts,
+  completedCount,
   estimatedNeed,
   expectedStockParts,
   gapNeedsReason,
   guideSizes,
   ingredientUseParts,
+  isHigherAnswer,
   MAX_EXACT_BASE_UNITS,
   nearestStockLevel,
   quarterOfFullParts,
@@ -1235,6 +1237,38 @@ describe('what to buy of an item that nobody counted', () => {
     expect(estimatedNeed(limited, toStockParts(11_000), null)?.buy).not.toBeNull();
   });
 
+  it('checks the limit of a how-full item: the open one is one full at most', () => {
+    const limited = { ...bag, buyWhenStorageBelow: 2 };
+    const level = { parQty: null, parLevel: StockLevel.QUARTER };
+    const answer = (grams: number) =>
+      estimatedNeed(limited, toStockParts(grams), level);
+
+    expect(answer(3_000)).toEqual({
+      belowTarget: false,
+      buy: null,
+      storageLimitNotChecked: false,
+    });
+    expect(answer(2_999)?.storageLimitNotChecked).toBe(true);
+    expect(answer(1_999)?.buy).toEqual({ quantity: 1, unit: 'PACK' });
+  });
+
+  it('checks the limit against storage when that is known', () => {
+    const limited = { ...carton, storageByPack: true, buyWhenStorageBelow: 2 };
+    const answer = (storage: number) =>
+      estimatedNeed(limited, toStockParts(30_000), target(5), toStockParts(storage));
+
+    expect(answer(12_000)).toEqual({
+      belowTarget: false,
+      buy: { quantity: 1, unit: 'PACK' },
+      storageLimitNotChecked: false,
+    });
+    expect(answer(24_000)).toEqual({
+      belowTarget: false,
+      buy: null,
+      storageLimitNotChecked: false,
+    });
+  });
+
   it('says nothing without a target, a size or an exact amount', () => {
     expect(estimatedNeed(carton, toStockParts(1_000), null)).toBeNull();
     expect(
@@ -1243,6 +1277,73 @@ describe('what to buy of an item that nobody counted', () => {
     expect(
       estimatedNeed(carton, 0, target(Number.MAX_SAFE_INTEGER)),
     ).toBeNull();
+  });
+});
+
+describe('half a count with the rest estimated', () => {
+  const parts = (counter: number, storage: number) => ({
+    counterParts: toStockParts(counter),
+    storageParts: toStockParts(storage),
+  });
+  const half = (answers: Partial<CountedStock>, storageByPack = false) => ({
+    ...counted(answers),
+    storageByPack,
+    openOneMeasured: true,
+  });
+
+  it('keeps the counted place and takes the other from what is expected', () => {
+    expect(
+      completedCount(bag, half({ level: StockLevel.EMPTY }), parts(940, 2_000)),
+    ).toEqual(parts(0, 2_000));
+    expect(
+      completedCount(bag, half({ storageQuarters: 4 }, true), parts(940, 4_000)),
+    ).toEqual(parts(940, 1_000));
+  });
+
+  it('takes what is over at the counter out of storage', () => {
+    const answers = half({ quantity: 6, level: StockLevel.EMPTY });
+    expect(completedCount(milk, answers, parts(1_700, 12_000))).toEqual(
+      parts(6_000, 7_700),
+    );
+    expect(completedCount(milk, answers, parts(1_700, 0))).toEqual(parts(6_000, 0));
+  });
+
+  it('keeps the counted cartons when only the open one is missing', () => {
+    expect(
+      completedCount(
+        milk,
+        half({ quantity: 3, storageQuarters: 8 }),
+        parts(9_700, 0),
+      ),
+    ).toEqual(parts(3_700, 2_000));
+  });
+
+  it('gives nothing without a size', () => {
+    expect(
+      completedCount(
+        { ...bag, fullSize: null },
+        half({ level: StockLevel.HALF }),
+        parts(1, 1),
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('isHigherAnswer', () => {
+  const answer = (quantity: number | null, level: StockLevel | null) => ({
+    quantity,
+    level,
+  });
+
+  it.each([
+    [answer(null, StockLevel.HALF), answer(null, StockLevel.ONE_THIRD), true],
+    [answer(null, StockLevel.HALF), answer(null, StockLevel.HALF), false],
+    [answer(null, StockLevel.EMPTY), answer(null, StockLevel.LOW), false],
+    [answer(9, StockLevel.EMPTY), answer(8, StockLevel.FULL), true],
+    [answer(8, StockLevel.FULL), answer(9, StockLevel.EMPTY), false],
+    [answer(8, null), answer(8, null), false],
+  ])('%o against %o: %s', (one, other, isHigher) => {
+    expect(isHigherAnswer(one, other)).toBe(isHigher);
   });
 });
 

@@ -98,7 +98,7 @@ export function IngredientGuidePanel({ businessDate }: { businessDate: string })
       className="ingredient-guide"
       headingRef={title}
       title={TITLE}
-      help="Expected is what should be left after closing: the last count, plus new stock, minus wastage and what the recipes used. Staff cannot see this."
+      help="Expected is what should be left after closing: the last count, plus new stock, minus wastage and what the recipes used. At closing, staff see only a suggestion for the counter, never these amounts."
     >
       {shown === null ? (
         <Loading label="Loading ingredients…" />

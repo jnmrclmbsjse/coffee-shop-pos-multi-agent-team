@@ -170,13 +170,38 @@ function takesAll({ refill, countedByPack, storageQuarters }: RestockStatusRow) 
   );
 }
 
-/** Not counted, so only what should be left (ADR 0041). */
-function estimateFacts(row: RestockStatusRow, estimate: StockEstimate) {
-  const { missingPlace, notCountedOn, mayBeTooHighFor } = estimate;
-  const place = missingPlace && (missingPlace === 'COUNTER' ? 'Counter' : 'Storage');
+/** The place that staff did count comes first (ADR 0041). */
+function countedHalf(row: RestockStatusRow, Level: LevelValue): ReactNode[] {
+  const hasCounter = row.quantity !== null || row.level !== null;
   return [
-    `${place ? `${place} not` : 'Not'} counted on ${formatDayAndMonth(notCountedOn)}`,
-    `Expected: ${leftWords(estimate.parts, {
+    hasCounter && <>Counter: {counterWords(row, Level)} (counted)</>,
+    row.storageQuarters != null && `Storage: ${storageWords(row)} (counted)`,
+  ];
+}
+
+function notCountedPlace(row: RestockStatusRow): string {
+  const missing = [
+    row.level === null &&
+      (row.quantity === null
+        ? 'counter'
+        : row.openOneMeasured && !row.openLevel && 'open one'),
+    row.storageQuarters == null && 'storage',
+  ].filter(Boolean);
+  const words = missing.join(' and ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** What staff did not count is only what should be left (ADR 0041). */
+function estimateFacts(
+  row: RestockStatusRow,
+  estimate: StockEstimate,
+  Level: LevelValue,
+): ReactNode[] {
+  const { missingPlace, notCountedOn, mayBeTooHighFor } = estimate;
+  return [
+    ...(missingPlace ? countedHalf(row, Level) : []),
+    `${missingPlace ? `${notCountedPlace(row)} not` : 'Not'} counted on ${formatDayAndMonth(notCountedOn)}`,
+    `${missingPlace ? 'Expected in total' : 'Expected'}: ${leftWords(estimate.parts, {
       unit: row.unit ?? 'pcs',
       baseUnit: row.baseUnit ?? null,
       fullSize: row.fullSize ?? null,
@@ -184,11 +209,11 @@ function estimateFacts(row: RestockStatusRow, estimate: StockEstimate) {
       packSize: row.packSize ?? null,
     })}`,
     mayBeTooHighFor.length > 0 &&
-      `There can be less. No recipe: ${firstName(mayBeTooHighFor)}`,
+      `May be too high. No recipe: ${firstName(mayBeTooHighFor)}`,
     estimate.storageLimitNotChecked &&
       (row.buyReason === 'STORAGE_LOW'
         ? `Storage was below your limit on ${formatDayAndMonth(row.countedOn!)}`
-        : 'Your storage limit is not checked'),
+        : 'Cannot check your storage limit. Count the storage.'),
   ];
 }
 
@@ -275,7 +300,7 @@ function RestockItem({
   const Level = forOwner ? StockLevelValue : StaffLevelValue;
   const facts = [
     ...(row.estimate
-      ? estimateFacts(row, row.estimate)
+      ? estimateFacts(row, row.estimate, Level)
       : [
           <>Counter {counterWords(row, Level)}</>,
           `Storage ${storageWords(row)}`,
@@ -439,10 +464,10 @@ function RestockLists({
         From the {result.selectedPhase === 'close' ? 'closing' : 'opening'}{' '}
         count of {formatDateTime(result.selectedCountRecordedAt!)}.{' '}
         {forOwner
-          ? 'Sales, deliveries and refills change an item only when it is counted again.'
+          ? 'Sales, deliveries and refills change a counted item only at the next count.'
           : 'This list is only to read. Record deliveries in Deliveries & Wastage. An item changes here when it is counted again.'}
         {rows.some((row) => row.estimate) &&
-          ' Estimate: staff did not count it, so the app works it out from the last count, the sales and the deliveries.'}
+          ' Estimate: staff did not count it, so the app works it out from the last full count, the sales and the deliveries.'}
       </p>
       {old?.all && buy.length > 0 && (
         <p className="restock-old-count">{old.words}</p>

@@ -110,7 +110,7 @@ describe('Buy list', () => {
 
     expect(await section(/^Buy/)).toHaveTextContent('Buy 2 packs');
     expect(document.querySelector('.restock-source')).toHaveTextContent(
-      /^From the closing count of .*[AP]M\. Sales, deliveries and refills change an item only when it is counted again\.$/,
+      /^From the closing count of .*[AP]M\. Sales, deliveries and refills change a counted item only at the next count\.$/,
     );
     // Restock hides the cups that staff did not count today. This does not.
     expect(String(fetchMock.mock.calls[0]![0])).toMatch(
@@ -330,17 +330,17 @@ describe('Buy list', () => {
       expect(item).toHaveTextContent('Buy 2 cans');
       expect(item).toHaveTextContent('Not counted on 30 Jul');
       expect(item).toHaveTextContent('Expected: about 2 bottles left');
-      expect(item).toHaveTextContent('There can be less. No recipe: Mystery latte');
+      expect(item).toHaveTextContent('May be too high. No recipe: Mystery latte');
       expect(item).not.toHaveTextContent('Counter');
       expect(document.querySelector('.restock-source')).toHaveTextContent(
-        'Estimate: staff did not count it',
+        'Sales, deliveries and refills change a counted item only at the next count. Estimate: staff did not count it, so the app works it out from the last full count, the sales and the deliveries.',
       );
     });
 
     it('says that there is probably enough, and not that nothing is needed', async () => {
       reply(
         answer([
-          forgotten('Syrup', { buy: null, missingPlace: 'STORAGE' }),
+          forgotten('Syrup', { buy: null }),
           row('Tea', { status: 'ENOUGH' }),
         ]),
       );
@@ -348,13 +348,58 @@ describe('Buy list', () => {
 
       const enough = await section(/^Probably enough/);
       expect(within(enough).getAllByRole('listitem')).toHaveLength(1);
-      expect(enough).toHaveTextContent('Storage not counted on 30 Jul');
+      expect(enough).toHaveTextContent('Not counted on 30 Jul');
       expect(within(enough).getByText('Estimate')).toBeInTheDocument();
       expect(await section(/^Buy/)).toHaveTextContent(
         'Nothing to buy among the items we can check.',
       );
       expect(screen.queryByRole('region', { name: /^Cannot tell/ })).toBeNull();
     });
+
+    it.each([
+      [
+        'the counter',
+        { level: StockLevel.EMPTY, storageQuarters: null },
+        'STORAGE',
+        'Counter: Empty (counted) · Storage not counted on 30 Jul · Expected in total: about 2 bottles left',
+      ],
+      [
+        'storage',
+        { level: null, storageQuarters: 8 },
+        'COUNTER',
+        'Storage: 2 cans (counted) · Counter not counted on 30 Jul · Expected in total: about 2 bottles left',
+      ],
+      [
+        'full cartons without the open one',
+        {
+          countMethod: CountMethod.QUANTITY,
+          openOneMeasured: true,
+          level: null,
+          quantity: 3,
+          storageQuarters: 8,
+        },
+        'COUNTER',
+        'Counter: 3 (counted) · Storage: 2 cans (counted) · Open one not counted on 30 Jul · Expected in total: about 2 bottles left',
+      ],
+    ] as const)(
+      'starts with what staff did count: %s',
+      async (_name, counted, missingPlace, words) => {
+        const syrup = (buy: StockEstimate['buy']) => ({
+          ...forgotten('Syrup', { buy, missingPlace }),
+          ...counted,
+        });
+        reply(answer([syrup(null)]));
+        const page = open();
+        expect(await section(/^Probably enough/)).toHaveTextContent(words);
+        page.unmount();
+
+        reply(answer([syrup({ quantity: 1, unit: 'PACK', status: 'LOW' })]));
+        open();
+        const item = within(await section(/^Buy/)).getByRole('listitem');
+        expect(item).toHaveTextContent('Buy 1 can');
+        expect(item).toHaveTextContent(words);
+      },
+    );
 
     it('says what the estimate cannot tell about storage', async () => {
       reply(
@@ -369,7 +414,7 @@ describe('Buy list', () => {
       open();
 
       expect(await section(/^Probably enough/)).toHaveTextContent(
-        'Your storage limit is not checked',
+        'Cannot check your storage limit. Count the storage.',
       );
       const buy = await section(/^Buy/);
       expect(buy).toHaveTextContent('Storage was below your limit on 29 Jul');

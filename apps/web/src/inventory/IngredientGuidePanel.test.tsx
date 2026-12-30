@@ -542,14 +542,21 @@ describe('IngredientGuidePanel', () => {
       rowOf(name).querySelector('.ingredient-guide-suggested')?.textContent;
 
     it.each([
-      ['accepted', ACCEPTED, MOST, MOST, 'Suggestion accepted'],
-      ['accepted, not worked out', ACCEPTED, null, MOST, 'Suggestion accepted'],
+      ['accepted', ACCEPTED, MOST, MOST, 'Same as suggested'],
+      ['accepted, not worked out', ACCEPTED, null, MOST, 'Same as suggested'],
       [
         'accepted, with a sale since',
         ACCEPTED,
         HALF,
         MOST,
-        'Suggestion accepted: three-quarters. After the last sales it was half.',
+        'Same as suggested: three-quarters. After the last sales, the suggestion was half.',
+      ],
+      [
+        'accepted, and higher when it was saved',
+        ACCEPTED,
+        MOST,
+        HALF,
+        'Same as suggested: half. When it was saved, the suggestion was higher: three-quarters. The next day starts from half.',
       ],
       [
         'changed',
@@ -558,7 +565,20 @@ describe('IngredientGuidePanel', () => {
         HALF,
         'Suggested: three-quarters. Staff chose half.',
       ],
-      ['changed, then the same', CHANGED, HALF, HALF, 'Chosen by staff'],
+      [
+        'changed, not worked out',
+        CHANGED,
+        null,
+        HALF,
+        'Staff chose another answer. The suggestion was not saved.',
+      ],
+      [
+        'changed, then the same',
+        CHANGED,
+        HALF,
+        HALF,
+        'Staff chose half. After the last sales, the suggestion was half too.',
+      ],
       [
         'changed cartons',
         CHANGED,
@@ -579,7 +599,7 @@ describe('IngredientGuidePanel', () => {
       expect(suggestedLine('Honey')).toBeUndefined();
     });
 
-    it('asks the owner to look after seven accepted closings, not after six', async () => {
+    it('asks the owner to look after seven closings as suggested, not after six', async () => {
       const closings = (accepted: number) =>
         DATES.map((_, index) => ({
           ...day(index, 0, false),
@@ -592,7 +612,7 @@ describe('IngredientGuidePanel', () => {
         ]),
       );
       expect(rowOf('Condensed milk')).toHaveTextContent(
-        'Suggestion accepted unchanged for 7 closings. Look at this item yourself',
+        'Same as suggested for 7 closings. Look at this item yourself',
       );
       expect(rowOf('Honey')).not.toHaveTextContent('closings');
     });

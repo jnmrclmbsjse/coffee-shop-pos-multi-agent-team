@@ -921,11 +921,24 @@ describe('the words of each alert', () => {
     const lines = buyItem(
       stock([
         { ...item('Hazelnut syrup'), estimate },
+        // Counted Empty at the counter, and storage was forgotten.
+        {
+          ...item('House beans'),
+          reason: 'HALF_COUNTED' as const,
+          estimate: {
+            ...estimate,
+            missingPlace: 'STORAGE' as const,
+            buy: { ...estimate.buy, status: 'LOW' as const },
+          },
+        },
         { ...toBuy('Oats'), estimate: { ...estimate, buy: null } },
       ]),
     )?.lines;
     // For the oats, the last count asked for more, and the estimate does not.
-    expect(lines).toEqual(['Urgent: Hazelnut syrup (estimate)']);
+    expect(lines).toEqual([
+      'Urgent: Hazelnut syrup (estimate)',
+      'Not urgent: House beans (estimate)',
+    ]);
   });
 
   it('keeps five names in all when much is urgent', () => {

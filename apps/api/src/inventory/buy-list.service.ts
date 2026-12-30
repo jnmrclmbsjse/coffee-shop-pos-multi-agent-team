@@ -1,8 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  completedCount,
   estimatedNeed,
   guideSizes,
   NO_ITEM_SIZES,
+  storageStockParts,
   toStockParts,
 } from '@coffee-shop/shared';
 import type {
@@ -10,6 +12,7 @@ import type {
   RestockStatusRow,
   SizedItem,
   StockEstimate,
+  StockPlaces,
 } from '@coffee-shop/shared';
 import {
   CountMethod,
@@ -29,15 +32,15 @@ import { RestockService, totalStockStatus } from './restock.service';
 /** What the last count did not say about an item. */
 type NotCounted = Pick<StockEstimate, 'notCountedOn' | 'missingPlace'>;
 
-interface ExpectedTotal {
-  parts: number;
+interface ExpectedStock extends StockPlaces {
   mayBeTooHighFor: string[];
 }
 
 /**
  * The owner's list of what to buy. An item that staff forgot to count gets an
- * estimate from its last full count (ADR 0041). It is only an answer: nothing is
- * saved, and the item stays "not counted".
+ * estimate from its last full count (ADR 0041). When they forgot one place, only
+ * that place is estimated. It is only an answer: nothing is saved, and the item
+ * stays "not counted".
  */
 @Injectable()
 export class BuyListService {
@@ -87,18 +90,18 @@ export class BuyListService {
           parLevels: { where: { dayType: day.dayType } },
         },
       });
-      const expected = await this.expectedTotals(client, day, items);
+      const expected = await this.expectedStock(client, day, items);
       const parOf = new Map(items.map(({ id, parLevels }) => [id, parLevels[0]]));
       return rows.map((row) => {
         const notCounted = missed.get(row.inventoryItemId);
-        const total = expected.get(row.inventoryItemId);
-        return notCounted && total
+        const stock = expected.get(row.inventoryItemId);
+        return notCounted && stock
           ? {
               ...row,
               estimate: toEstimate(
                 row,
                 notCounted,
-                total,
+                stock,
                 parOf.get(row.inventoryItemId) ?? null,
               ),
             }
@@ -107,16 +110,16 @@ export class BuyListService {
     });
   }
 
-  /** Counter and storage together, as they should be now. */
-  private async expectedTotals(
+  /** The counter and the storage, as they should be now. */
+  private async expectedStock(
     client: Prisma.TransactionClient,
     day: OpenTradingDay,
     items: { id: string; reconciled: boolean; countMethod: CountMethod }[],
-  ): Promise<Map<string, ExpectedTotal>> {
+  ): Promise<Map<string, ExpectedStock>> {
     const cutOffAt = await newCutOff(client, day);
     const isCompared = (item: (typeof items)[number]) =>
       item.reconciled && item.countMethod === CountMethod.QUANTITY;
-    const cups = await this.packaging.getExpectedAt(
+    const cups = await this.packaging.getExpectedPlacesAt(
       day,
       { phase: StockCountPhase.CLOSE, cutOffAt },
       items.filter(isCompared).map(({ id }) => id),
@@ -128,16 +131,24 @@ export class BuyListService {
       cutOffAt,
       items.filter((item) => !isCompared(item)).map(({ id }) => id),
     );
-    const totals = new Map<string, ExpectedTotal>();
-    for (const [id, pieces] of cups) {
-      if (pieces === null) continue;
-      totals.set(id, { parts: toStockParts(pieces), mayBeTooHighFor: [] });
+    const stock = new Map<string, ExpectedStock>();
+    for (const [id, { counterQty, storageQty }] of cups) {
+      stock.set(id, {
+        counterParts: toStockParts(counterQty),
+        storageParts: toStockParts(storageQty),
+        mayBeTooHighFor: [],
+      });
     }
-    for (const [id, { line }] of ingredients) {
-      if (line.expectedParts === null) continue;
-      totals.set(id, { parts: line.expectedParts, mayBeTooHighFor: line.drinks });
+    for (const [id, { item, line }] of ingredients) {
+      if (line.suggestion === null) continue;
+      const { counterParts, storageQuarters } = line.suggestion;
+      stock.set(id, {
+        counterParts,
+        storageParts: storageStockParts(guideSizes(item)!, storageQuarters)!,
+        mayBeTooHighFor: line.drinks,
+      });
     }
-    return totals;
+    return stock;
   }
 }
 
@@ -201,19 +212,37 @@ const sizesOfRow = (row: RestockStatusRow): SizedItem => ({
   buyWhenStorageBelow: row.buyWhenStorageBelow ?? null,
 });
 
-/** Null when the total says nothing about buying: there is no target. */
+/** Null when it says nothing about buying: there is no target. */
 function toEstimate(
   row: RestockStatusRow,
   notCounted: NotCounted,
-  { parts, mayBeTooHighFor }: ExpectedTotal,
+  { mayBeTooHighFor, ...expected }: ExpectedStock,
   par: ParLevel | null,
 ): StockEstimate | null {
   const item = sizesOfRow(row);
-  const need =
-    guideSizes(item) &&
-    estimatedNeed(item, parts, { parQty: row.par, parLevel: row.parLevel });
+  const isHalfCounted = notCounted.missingPlace !== null;
+  const stock = isHalfCounted
+    ? completedCount(
+        item,
+        {
+          quantity: row.quantity,
+          level: row.level ?? row.openLevel ?? null,
+          storageQuarters: row.storageQuarters ?? null,
+          storageByPack: row.countedByPack ?? false,
+          openOneMeasured: item.openOneMeasured,
+        },
+        expected,
+      )
+    : expected;
+  if (stock === null) return null;
+  const left = stock.counterParts + stock.storageParts;
+  const need = estimatedNeed(
+    item,
+    left,
+    { parQty: row.par, parLevel: row.parLevel },
+    isHalfCounted ? stock.storageParts : null,
+  );
   if (!need) return null;
-  const left = Math.max(0, parts);
   return {
     ...notCounted,
     parts: left,

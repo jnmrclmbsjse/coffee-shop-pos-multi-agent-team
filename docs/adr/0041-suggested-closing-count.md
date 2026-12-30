@@ -28,13 +28,13 @@ rules below keep the count honest in that case.
 - The suggested choice has a dashed edge and the word "Suggested". A chosen one has
   a solid edge, a colour and a tick. Screen readers hear "Suggested" too.
 - "May be too high" stands beside a suggestion while a product without a recipe was
-  sold.
+  sold. The name of the product stands only in the owner's report and Buy list.
 - Storage is never suggested, and "Looks right" never answers it.
 - Cups and lids never have a suggestion, for the reason in ADR 0035: staff count
   them without knowing.
 - The owner can switch it off for one item (`suggest_at_closing`, on at the start).
-- After 7 closings in a row that were accepted, the report asks the owner to look at
-  the item. An accepted suggestion can never show a wrong recipe.
+- After 7 closings in a row with the suggested answer, the report asks the owner to
+  look at the item. The same answer can never show a wrong recipe.
 
 ### What staff see
 
@@ -45,12 +45,15 @@ rules below keep the count honest in that case.
   recipe or money. Below zero is Empty or 0.
 - It loads beside the count. The row keeps room for it from the start, so nothing
   moves. When it fails, the room stays empty and staff count as before.
+- The words take one line above the item, and "Looks right" stands with "Note". So a
+  closing count of 16 items still fits two screens of the iPad.
 - It loads once for each count. Sales go on, so the save works it out again.
 - No suggestion says why only when somebody can do something: no size, or no count
   with storage yet. An item that is in no recipe says nothing.
 - An answer stays on the device with the suggestion that was on the screen. When an
   accepted suggestion is another one after a reload, that answer is cleared and the
-  row asks to look again. A changed answer stays.
+  row says "New suggestion: about half. Look and answer again." A changed answer
+  stays.
 
 ### What is saved
 
@@ -75,8 +78,14 @@ the one at the cut-off can differ. Then:
 - the exact amount and the stored suggestion are the ones at the cut-off: what staff
   confirmed, minus what was sold since.
 
-So the sale is not lost and there is no false gap. The report says both: "Suggestion
-accepted: three-quarters. After the last sales it was half."
+So the sale is not lost and there is no false gap. The report says both: "Same as
+suggested: three-quarters. After the last sales, the suggestion was half."
+
+**When the suggestion at the cut-off is higher than the answer,** no pair is stored. A
+sale was cancelled, a delivery came or the size was corrected between the tap and the
+save. Nobody confirmed that higher amount. The two are compared as answers, so a small
+difference inside one level does not count. The line keeps the response and the
+suggestion, and the next day starts from what staff answered.
 
 **When the suggestions cannot be worked out** within 1.5 seconds, the count is saved
 without them. It keeps the response, with no amounts.
@@ -91,8 +100,9 @@ without one: after a return to an older version, a correction copies only the pa
 ### The guide after an accepted suggestion
 
 - The next day starts from the pair on the count line. Without it, from the amount
-  that ADR 0038 carries on, and else from the level. After a changed answer it always
-  starts from what staff chose, also when that is within one step.
+  that ADR 0038 carries on, and else from the level. After a changed answer, and after
+  an answer that was lower than the suggestion at the cut-off, it always starts from
+  what staff chose, also when that is within one step.
 - The pair is used only with the same unit and pack size. After another full size,
   the level counts, as in ADR 0038.
 - The counted amount is then the pair plus the counted storage. So accepting shows no
@@ -106,11 +116,17 @@ One line under "Counted" in the daily inventory report, and no second column:
 
 | What happened | Words |
 |---|---|
-| Accepted | Suggestion accepted |
-| Accepted, and sales came after | Suggestion accepted: three-quarters. After the last sales it was half. |
+| Accepted | Same as suggested |
+| Accepted, and sales came after | Same as suggested: three-quarters. After the last sales, the suggestion was half. |
+| Accepted, and the suggestion was higher at the save | Same as suggested: half. When it was saved, the suggestion was higher: three-quarters. The next day starts from half. |
 | Another answer | Suggested: three-quarters. Staff chose half. |
-| Another answer, the suggestion is not known or is the same by now | Chosen by staff |
-| 7 closings in a row | Suggestion accepted unchanged for 7 closings. |
+| Another answer, and the suggestion is the same by now | Staff chose half. After the last sales, the suggestion was half too. |
+| Another answer, and the suggestion is not known | Staff chose another answer. The suggestion was not saved. |
+| 7 closings in a row | Same as suggested for 7 closings. |
+
+The words are "Same as suggested", because that is true for a tap on "Looks right" and
+for the same answer chosen by hand. The app does not keep which of the two it was. The
+staff page says "Suggestion accepted" to the person who just did it.
 
 "Expected" stays what should be there in total, counter and storage. "Suggested" is
 only the counter answer that staff were offered.
@@ -127,9 +143,18 @@ work from the expected amount, when there is one.
   counted and the amount that should be left. Else it is in "Probably enough", never
   in the plain list.
 - **A real full count always wins.** So does half a count that already says to buy.
+- **What staff did count is kept.** Only the missing place is estimated. The total is
+  the counted counter plus the expected storage, or the counted storage plus the
+  expected counter. The counted place is the first fact in the row: "Counter: Empty
+  (counted) · Storage not counted on 31 Dec · Expected in total: about 2 bottles left".
+- More at the counter than expected most likely came from storage. So the extra is
+  taken out of the expected storage, and a refill is not counted twice. The other way
+  round this cannot be seen: after a refill, counted storage plus expected counter can
+  be too low, and the item says "Buy" too early, not too late.
+- The counted half is from the time of the count. The estimated half is as of now.
 - No size, no recipe, no target or no full count in the last 31 days: no estimate.
   The item stays under "Not counted".
-- "There can be less" stands on it while a product without a recipe was sold.
+- "May be too high" stands on it while a product without a recipe was sold.
 - Cups and lids get one too, from their own check. Only the owner sees it. Restock for
   staff has no estimate and no expected number.
 - **Nothing is saved.** The item stays "not counted" in the next count, in the report
@@ -137,11 +162,17 @@ work from the expected amount, when there is one.
 - When the estimate fails, the list is what it was before.
 
 **The storage limit.** The expected amount is a total. How much of it is in storage is
-not known, so the total is compared with the target. The limit "buy when storage is
-below" counts only when the whole total is under it, because storage then surely is.
-Otherwise the row says "Your storage limit is not checked". One exception: when the
-last real count already asked to buy for that limit, the item stays in "Buy", because
-the total cannot tell that this was solved.
+not known, so the total is compared with the target. For the limit "buy when storage
+is below":
+
+- When storage was counted, that number is used.
+- When the whole total is under the limit, storage surely is too: "Buy".
+- The counter of an item that is counted by how full it is holds one at most. So its
+  storage is at least the total minus one full. When that is enough for the limit,
+  there is nothing to buy for it, also when the last count asked for it.
+- Otherwise the row says "Cannot check your storage limit. Count the storage." When the
+  last real count already asked to buy for that limit, the item stays in "Buy",
+  because the total cannot tell that this was solved.
 
 ## Consequences
 
@@ -159,4 +190,8 @@ the total cannot tell that this was solved.
 - An older version of the app after a rollback ignores the new columns and shows no
   suggestion. A page that is newer than the server sends the count again without the
   response.
-- A closing count takes up to 1.5 seconds longer to save.
+- A closing count can take longer to save. One try waits up to 1.5 seconds for the
+  suggestions and up to 1.5 seconds for the cups, so about 3 seconds at most. That is
+  under the 5 seconds that a transaction may take. After a time-out the save tries
+  again without that part, in a new transaction with its own cut-off. So a result
+  from the first try is not used again.

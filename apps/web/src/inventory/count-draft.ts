@@ -255,6 +255,9 @@ function keepSheetItems(
       )
       .map(({ id }) => openKey(id)),
   ]);
+  const values = pick(draft.values, keptValues);
+  const isAnswered = (itemId: string) =>
+    Boolean(values[itemId] || values[openKey(itemId)]);
   const storage = keepRightStorage(
     pick(draft.storage, keptStorage),
     sheet.items,
@@ -265,7 +268,7 @@ function keepSheetItems(
     ...draft,
     ...withoutFilledCups(
       {
-        values: pick(draft.values, keptValues),
+        values,
         fillState: pick(draft.fillState),
       },
       sheet.items,
@@ -274,9 +277,10 @@ function keepSheetItems(
     filledStorage: draft.filledStorage.filter((id) => storage[id] !== undefined),
     packItems: sheet.items.filter(isStoredByPack).map(({ id }) => id),
     itemNotes: pick(draft.itemNotes),
+    // Without its answer, a suggestion that staff saw says nothing.
     suggestions: pick(
       draft.suggestions,
-      new Set([...keptValues].map((key) => key.replace(openKey(''), ''))),
+      new Set(sheet.items.map(({ id }) => id).filter(isAnswered)),
     ),
     cups: {
       expected: pick(draft.cups.expected, compared),

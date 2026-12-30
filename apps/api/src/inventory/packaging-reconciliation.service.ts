@@ -63,6 +63,7 @@ type CountRecord = Prisma.StockCountGetPayload<{
 /** The amount an item starts from, and when it was counted. */
 interface StartingPoint {
   qty: number;
+  storageQty: number;
   phase: StockCountPhase;
   businessDate: Date;
   cutOffAt: Date;
@@ -132,6 +133,29 @@ export class PackagingReconciliationService {
   }
 
   /**
+   * The same for each place, for the owner's estimates. Deliveries go to storage,
+   * and sales and wastage come from the counter first.
+   */
+  async getExpectedPlacesAt(
+    tradingDay: PackagingReconciliationTradingDay,
+    count: { phase: StockCountPhase; cutOffAt: Date },
+    itemIds: string[],
+    client: PackagingReconciliationClient = this.prisma,
+  ): Promise<Map<string, { counterQty: number; storageQty: number }>> {
+    const figures = await this.figuresAt(tradingDay, count, itemIds, client);
+    return new Map(
+      [...figures].flatMap(
+        ([id, { expectedQty, startingStorageQty, deliveriesQty }]) => {
+          if (expectedQty === null) return [];
+          const left = Math.max(0, expectedQty);
+          const storageQty = Math.min(left, startingStorageQty + deliveriesQty);
+          return [[id, { counterQty: left - storageQty, storageQty }]];
+        },
+      ),
+    );
+  }
+
+  /**
    * What moved the expected number of a count after it was saved. An item is left
    * out when that is not one kind of entry, or when the figures of then do not
    * give the number that the count saved.
@@ -173,7 +197,12 @@ export class PackagingReconciliationService {
     itemIds: string[],
     client: PackagingReconciliationClient,
     knownAt?: Date,
-  ): Promise<Map<string, StockChanges & { expectedQty: number | null }>> {
+  ): Promise<
+    Map<
+      string,
+      StockChanges & { expectedQty: number | null; startingStorageQty: number }
+    >
+  > {
     if (itemIds.length === 0) return new Map();
     const { locationId, businessDate } = tradingDay;
     const openings =
@@ -198,9 +227,16 @@ export class PackagingReconciliationService {
       knownAt,
     );
     return new Map(
-      [...starts].map(([id, { qty }]) => {
+      [...starts].map(([id, { qty, storageQty }]) => {
         const change = changes.get(id)!;
-        return [id, { ...change, expectedQty: expectedPieces(qty, change) }];
+        return [
+          id,
+          {
+            ...change,
+            expectedQty: expectedPieces(qty, change),
+            startingStorageQty: storageQty,
+          },
+        ];
       }),
     );
   }
@@ -419,10 +455,11 @@ export class PackagingReconciliationService {
       (endsAt === null || opening.cutOffAt < endsAt)
     ) {
       for (const line of opening.lines) {
-        const qty = linePieces(line).totalQty;
+        const { totalQty: qty, storageQty } = linePieces(line);
         if (qty === null) continue;
         starts.set(line.inventoryItemId, {
           qty,
+          storageQty: storageQty ?? 0,
           phase: StockCountPhase.OPEN,
           businessDate: tradingDay.businessDate,
           cutOffAt: opening.cutOffAt,
@@ -440,10 +477,11 @@ export class PackagingReconciliationService {
       needs: 'COUNTER_AND_STORAGE',
     });
     for (const line of earlierLines) {
-      const qty = linePieces(line).totalQty;
+      const { totalQty: qty, storageQty } = linePieces(line);
       if (qty === null) continue;
       starts.set(line.inventoryItemId, {
         qty,
+        storageQty: storageQty ?? 0,
         phase: line.phase,
         businessDate: line.businessDate,
         cutOffAt: line.cutOffAt,

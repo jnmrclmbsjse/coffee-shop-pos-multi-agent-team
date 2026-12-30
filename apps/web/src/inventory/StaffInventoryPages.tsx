@@ -110,7 +110,12 @@ import {
   type WrongAnswer,
 } from './count-steps';
 import { cupGapReasonsId, cupGapWordsId } from './gap-words';
-import { SuggestionHelp, suggestionId, SuggestionRow } from './SuggestionRow';
+import {
+  AcceptSuggestion,
+  SuggestionHelp,
+  suggestionId,
+  SuggestionText,
+} from './SuggestionRow';
 import { suggestedValues } from './closing-suggestions';
 import { useClosingSuggestions } from './use-closing-suggestions';
 import { useCupChecks } from './use-cup-checks';
@@ -2143,16 +2148,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                         error={wrongCounter}
                       >
                         {suggested && (
-                          <SuggestionRow
-                            item={item}
-                            row={suggested}
-                            disabled={isSubmitting}
-                            onAccept={() => {
-                              if (suggested.state === 'OPEN') {
-                                acceptSuggestion(item, suggested.suggestion);
-                              }
-                            }}
-                          />
+                          <SuggestionText item={item} row={suggested} />
                         )}
                         {item.countMethod === CountMethod.QUANTITY ? (
                           <div className="staff-count-amount">
@@ -2248,6 +2244,14 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                           </fieldset>
                         )}
                         <div className="staff-count-actions">
+                          {suggested && (
+                            <AcceptSuggestion
+                              item={item}
+                              row={suggested}
+                              disabled={isSubmitting}
+                              onAccept={(stock) => acceptSuggestion(item, stock)}
+                            />
+                          )}
                           {filled && (
                             <span className="staff-fill-indicator" id={indicatorId}>
                               From last closing
