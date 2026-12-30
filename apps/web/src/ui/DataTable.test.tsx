@@ -117,7 +117,7 @@ it('DataTable_AsCards_SortsWithTwoLists', async () => {
   render(<People stacked />);
   expect(names()).toEqual(['Jun', 'Mara']);
 
-  await user.selectOptions(screen.getByLabelText('Direction'), 'Descending');
+  await user.selectOptions(screen.getByLabelText('Direction'), 'Z to A');
   expect(names()).toEqual(['Mara', 'Jun']);
 
   // An amount starts at the largest, as its heading does.

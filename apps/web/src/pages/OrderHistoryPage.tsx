@@ -16,7 +16,12 @@ import {
   parseOrderHistoryQuery,
 } from '../reporting/orderHistoryFormat';
 import { Button } from '../ui/Button';
-import { DataTable, EmptyState, type SortState } from '../ui/DataTable';
+import {
+  DataTable,
+  EmptyState,
+  SORT_WORDS,
+  type SortState,
+} from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import { FilterBar, ResultCount } from '../ui/FilterBar';
 import { formatDate, formatDateTime, formatMoney } from '../ui/format';
@@ -25,6 +30,7 @@ import { PageHeader } from '../ui/PageHeader';
 import { Pagination } from '../ui/Pagination';
 import { Panel } from '../ui/Panel';
 import { useAddress } from '../ui/useAddress';
+import { useMediaQuery } from '../ui/useMediaQuery';
 import { OrderStatusBadge } from './OrderStatusBadge';
 import './order-history.css';
 
@@ -78,6 +84,7 @@ function ChangeOwed({ order }: { order: OrderHistoryListItemWithVoid }) {
 }
 
 export function OrderHistoryPage() {
+  const isPhone = useMediaQuery('(max-width: 760px)');
   const location = useLocation();
   const [searchParams, update] = useAddress();
   const query = parseOrderHistoryQuery(searchParams);
@@ -170,7 +177,7 @@ export function OrderHistoryPage() {
               {...control}
               type="search"
               autoComplete="off"
-              placeholder="Search customer name"
+              placeholder={isPhone ? 'Search by name' : 'Search customer name'}
               value={searchParams.get('search') ?? ''}
               onChange={(event) =>
                 updateQuery({ search: event.target.value || undefined })
@@ -281,12 +288,15 @@ export function OrderHistoryPage() {
                   key: 'businessDay',
                   heading: 'Business day',
                   sortable: true,
+                  sortWords: SORT_WORDS.date,
                   cell: (order) => formatDate(order.businessDay),
                 },
                 {
                   key: 'orderNumber',
                   heading: 'Order no.',
                   sortable: true,
+                  // By day first: the numbers start again each day.
+                  sortWords: SORT_WORDS.date,
                   cell: (order) => (
                     <Link
                       className="order-number-link"
@@ -305,6 +315,7 @@ export function OrderHistoryPage() {
                   key: 'status',
                   heading: 'Status',
                   sortable: true,
+                  sortWords: ['Parked first', 'Void first'],
                   cell: (order) => (
                     <>
                       <OrderStatusBadge
@@ -374,6 +385,7 @@ export function OrderHistoryPage() {
                   key: 'completedAt',
                   heading: 'Completed',
                   sortable: true,
+                  sortWords: SORT_WORDS.date,
                   cell: (order) =>
                     order.status === 'Completed' && order.completedAt ? (
                       formatDateTime(order.completedAt)

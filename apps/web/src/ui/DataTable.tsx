@@ -21,6 +21,15 @@ export interface SortState<Key extends string = string> {
   direction: SortDirection;
 }
 
+/** What a list says for ascending, then for descending. */
+type SortWords = readonly [string, string];
+
+export const SORT_WORDS = {
+  text: ['A to Z', 'Z to A'],
+  number: ['Smallest first', 'Largest first'],
+  date: ['Oldest first', 'Newest first'],
+} as const satisfies Record<string, SortWords>;
+
 export interface Column<Row> {
   key: string;
   heading: ReactNode;
@@ -32,6 +41,8 @@ export interface Column<Row> {
   sortable?: boolean;
   /** Where the first click starts. Amounts usually start at the largest. */
   firstDirection?: SortDirection;
+  /** For cards. Without it, by number or from A to Z. */
+  sortWords?: SortWords;
   /** The cell that names the row. */
   rowHeader?: boolean;
   width?: string;
@@ -151,6 +162,9 @@ function SortFields<Row, Key extends string>({
   sort: SortState<Key> | undefined;
   onSort: (sort: SortState<Key>) => void;
 }) {
+  const sorted = columns.find(({ key }) => key === sort?.key);
+  const words =
+    sorted?.sortWords ?? SORT_WORDS[sorted?.numeric ? 'number' : 'text'];
   return (
     <div className="ui-table-sort">
       <Field label="Sort by">
@@ -190,8 +204,8 @@ function SortFields<Row, Key extends string>({
               })
             }
           >
-            <option value="asc">Ascending</option>
-            <option value="desc">Descending</option>
+            <option value="asc">{words[0]}</option>
+            <option value="desc">{words[1]}</option>
           </select>
         )}
       </Field>
