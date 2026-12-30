@@ -33,6 +33,7 @@ const ingredient = (
   unit: StockBaseUnit.ML,
   isPackaging: false,
   missingSizes: [],
+  shotParts: null,
   ...changes,
 });
 const stock = [

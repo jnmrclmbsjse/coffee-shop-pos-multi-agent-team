@@ -57,6 +57,7 @@ function mergeSizes(
       sent.buyWhenStorageBelow,
       saved.buyWhenStorageBelow,
     ),
+    shotParts: keep(sent.shotParts, saved.shotParts),
   };
 }
 
@@ -337,6 +338,7 @@ export class InventoryItemsService {
       storageByPack: record.storageByPack,
       openOneMeasured: record.openOneMeasured,
       buyWhenStorageBelow: record.buyWhenStorageBelow,
+      shotParts: record.shotParts,
     };
   }
 
@@ -348,6 +350,10 @@ export class InventoryItemsService {
     countMethod: CountMethod,
   ): StockItemSizes {
     const sizes = mergeSizes(this.sizesOf(existing), input);
+    // 4.5 g is not 4.5 ml. A page that does not know the amount cannot clear it.
+    if (sizes.baseUnit !== existing.baseUnit && input.shotParts === undefined) {
+      sizes.shotParts = null;
+    }
     const countedAnotherWay =
       countMethod !== existing.countMethod ||
       (countMethod === CountMethod.QUANTITY &&

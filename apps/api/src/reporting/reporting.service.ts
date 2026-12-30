@@ -32,6 +32,7 @@ import type {
   ProductSales,
   ReportingDashboardWithReopenings,
   SalesRangeReportWithReopenings,
+  ShotChangeSales,
   StaffOrderLedgerWithVoids,
   StaffOrderLedgerOrderWithVoid,
   OrderVoidRecord,
@@ -50,6 +51,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { PackagingReconciliationService } from '../inventory/packaging-reconciliation.service';
 import { RestockService } from '../inventory/restock.service';
+import { HAS_SHOT_AMOUNT } from '../recipes/has-shot-amount';
 import { shiftIsoDate, shopDate } from '../trading-day/shop-date';
 import { TradingDayService } from '../trading-day/trading-day.service';
 
@@ -90,6 +92,12 @@ interface ProductAggregateRow {
   cupsSold: DatabaseInteger;
   revenueCents: DatabaseInteger;
 }
+
+type ShotChangeRow = {
+  [Key in keyof ShotChangeSales]: ShotChangeSales[Key] extends number
+    ? DatabaseInteger
+    : string;
+};
 
 interface SummaryDayRow {
   id: string;
@@ -163,6 +171,8 @@ interface DatabaseOrderHistoryLine {
   quantity: number;
   discountKind: 'NONE' | 'PWD' | 'SENIOR';
   preferences: LinePreference[];
+  shotChange: number;
+  servings: number;
   preferenceNote: string | null;
   discountCents: number;
   lineTotalCents: number;
@@ -369,9 +379,10 @@ export class ReportingService {
 
   async getReport(from: string, to: string): Promise<SalesRangeReportWithReopenings> {
     assertValidRange(from, to);
-    const [days, topProducts] = await Promise.all([
+    const [days, topProducts, shotChanges] = await Promise.all([
       this.loadDailyReadModel(from, to),
       this.loadProductSales(from, to),
+      this.loadShotChanges(from, to),
     ]);
 
     return {
@@ -409,6 +420,7 @@ export class ReportingService {
         timesReopened: day.timesReopened,
       })),
       topProducts,
+      shotChanges,
     };
   }
 
@@ -1005,6 +1017,55 @@ export class ReportingService {
       revenueCents: databaseCents(row.revenueCents),
     }));
   }
+
+  /** A void has a negative quantity, so it takes its sale out again. */
+  private async loadShotChanges(
+    from: string,
+    to: string,
+  ): Promise<ShotChangeSales[] | null> {
+    const rows = await this.prisma.$queryRaw<ShotChangeRow[]>(Prisma.sql`
+      SELECT
+        variant.id AS "productVariantId",
+        product.name AS "productName",
+        variant.name AS "size",
+        COALESCE(SUM(line.quantity) FILTER (WHERE line.shot_change = -1), 0)
+          AS "oneLess",
+        COALESCE(SUM(line.quantity) FILTER (WHERE line.shot_change = 1), 0)
+          AS "oneMore",
+        COALESCE(SUM(line.quantity) FILTER (WHERE line.shot_change = 2), 0)
+          AS "twoMore",
+        SUM(line.quantity * line.shot_change) AS "shots"
+      FROM sale_lines AS line
+      INNER JOIN sales AS sale ON sale.id = line.sale_id
+      INNER JOIN trading_days AS day ON day.id = sale.trading_day_id
+      INNER JOIN product_variants AS variant
+        ON variant.id = line.product_variant_id
+      INNER JOIN products AS product ON product.id = variant.product_id
+      WHERE day.business_date BETWEEN ${from}::date AND ${to}::date
+        AND sale.status = 'COMPLETED'
+        AND line.shot_change <> 0
+      GROUP BY variant.id, product.name, variant.name, variant.sort_weight
+      ORDER BY product.name ASC, variant.sort_weight ASC, variant.name ASC,
+        variant.id ASC
+    `);
+    const changes = rows
+      .map((row) => ({
+        productVariantId: row.productVariantId,
+        productName: row.productName,
+        size: row.size,
+        oneLess: databaseNumber(row.oneLess),
+        oneMore: databaseNumber(row.oneMore),
+        twoMore: databaseNumber(row.twoMore),
+        shots: databaseNumber(row.shots),
+      }))
+      .filter(({ oneLess, oneMore, twoMore }) => oneLess || oneMore || twoMore);
+    if (changes.length > 0) return changes;
+    const shotItem = await this.prisma.inventoryItem.findFirst({
+      where: HAS_SHOT_AMOUNT,
+      select: { id: true },
+    });
+    return shotItem === null ? null : [];
+  }
 }
 
 /**
@@ -1137,6 +1198,8 @@ function orderHistoryExpandedColumns(): Prisma.Sql {
             'size', line.variant_name_snapshot,
             'quantity', line.quantity,
             'preferences', line.preferences,
+            'shotChange', line.shot_change,
+            'servings', line.packaging_servings_snapshot,
             'preferenceNote', line.preference_note,
             'discountKind', line.discount_kind,
             'discountCents', line.discount_cents,
@@ -1443,6 +1506,8 @@ function parseOrderHistoryLines(value: unknown): OrderHistoryLine[] {
       size: item.size,
       quantity: item.quantity,
       preferences: item.preferences,
+      shotChange: item.shotChange,
+      servings: item.servings,
       preferenceNote: item.preferenceNote,
       discountKind: SharedLineDiscountKind[item.discountKind],
       discountCents: cents(item.discountCents),
@@ -1472,6 +1537,8 @@ function isDatabaseOrderHistoryLine(
           preference as SharedLinePreference,
         ),
     ) &&
+    Number.isSafeInteger(line.shotChange) &&
+    Number.isSafeInteger(line.servings) &&
     (typeof line.preferenceNote === 'string' ||
       line.preferenceNote === null) &&
     Number.isSafeInteger(line.discountCents) &&

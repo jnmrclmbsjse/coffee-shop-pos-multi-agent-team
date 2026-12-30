@@ -424,6 +424,7 @@ describe('the ingredients of all sold drinks', () => {
     businessDate: '2026-12-27',
     quantity: 1,
     servings: 1,
+    shotChange: 0,
     versions: [
       {
         number: 1,

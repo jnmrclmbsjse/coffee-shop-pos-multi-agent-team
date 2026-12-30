@@ -1,7 +1,8 @@
-import { useState, type RefObject } from 'react';
+import { useId, useState, type RefObject } from 'react';
 import {
   LineDiscountKind,
   LinePreference,
+  SHOT_CHANGES,
   type LineItem,
 } from '@coffee-shop/shared';
 import { linePreferenceLabel } from '../reporting/orderHistoryFormat';
@@ -10,8 +11,29 @@ import { Dialog } from '../ui/Dialog';
 import { Field } from '../ui/Field';
 import { DISCOUNT_LABELS, lineName } from './orderText';
 import type { LineChoices } from './stored-value';
+import './edit-item.css';
 
 const NOTE_LIMIT = 255;
+
+const SHOT_LABELS: Record<(typeof SHOT_CHANGES)[number], string> = {
+  [-1]: '1 less',
+  0: 'Normal',
+  1: '1 extra',
+  2: '2 extra',
+};
+
+/** Whose shots these are, when one line is more than one drink. */
+function shotsHelp({ quantity, packagingServingsSnapshot }: LineItem) {
+  const drinks = packagingServingsSnapshot ?? 1;
+  if (drinks > 1) {
+    return quantity > 1
+      ? `In total for each set of ${drinks} drinks, not for each drink.`
+      : `In total for the ${drinks} drinks, not for each drink.`;
+  }
+  return quantity > 1
+    ? `For each of the ${quantity} drinks. For only one: close this, set the quantity to 1, choose the shots, then add the other ${quantity === 2 ? 'drink' : 'drinks'} again.`
+    : null;
+}
 
 /** One window for everything on a line, sent as one save. */
 export function EditItemDialog({
@@ -40,6 +62,17 @@ export function EditItemDialog({
   const [note, setNote] = useState(line.preferenceNote ?? '');
   const [discountKind, setDiscountKind] = useState(line.discountKind);
   const [freeUpsizeCount, setFreeUpsizeCount] = useState(line.freeUpsizeCount);
+  const [shotChange, setShotChange] = useState(line.shotChange ?? 0);
+  // "Stronger" is an extra shot, so coffee has only the shots for it. A line
+  // from before that keeps its choice.
+  // It stands last, so the others have the same place for every drink.
+  const { STRONGER, ...others } = LinePreference;
+  const offered: LinePreference[] = Object.values(others);
+  if (!line.takesShots || line.preferences.includes(STRONGER)) {
+    offered.push(STRONGER);
+  }
+  const shotsHelpId = useId();
+  const shotsHelpText = shotsHelp(line);
   const trimmedNote = note.trim();
   const noteTooLong = trimmedNote.length > NOTE_LIMIT;
 
@@ -50,6 +83,7 @@ export function EditItemDialog({
       preferenceNote: trimmedNote || null,
       discountKind,
       freeUpsizeCount,
+      shotChange,
     });
   };
 
@@ -102,9 +136,34 @@ export function EditItemDialog({
       )}
       <div className="edit-item">
         <div>
+          {line.takesShots && (
+            <fieldset
+              className="order-choices is-two-across"
+              aria-describedby={shotsHelpText ? shotsHelpId : undefined}
+            >
+              <legend>Coffee shots</legend>
+              {SHOT_CHANGES.map((change) => (
+                <label key={change}>
+                  <input
+                    type="radio"
+                    name="line-shots"
+                    value={change}
+                    checked={shotChange === change}
+                    onChange={() => setShotChange(change)}
+                  />
+                  {SHOT_LABELS[change]}
+                </label>
+              ))}
+              {shotsHelpText && (
+                <p id={shotsHelpId} className="edit-item-shots-help">
+                  {shotsHelpText}
+                </p>
+              )}
+            </fieldset>
+          )}
           <fieldset className="order-choices is-two-across">
             <legend>Preferences</legend>
-            {Object.values(LinePreference).map((preference) => (
+            {offered.map((preference) => (
               <label key={preference}>
                 <input
                   type="checkbox"

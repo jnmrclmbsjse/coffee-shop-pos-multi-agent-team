@@ -1,3 +1,4 @@
+import { isShotParts, SHOT_AMOUNT_MESSAGE } from './coffee-shots.js';
 import { CountMethod } from './domain.js';
 import { MAX_STOCK_COUNT } from './limits.js';
 
@@ -37,6 +38,8 @@ export interface StockItemSizes {
   openOneMeasured: boolean;
   // In whole packs or pieces, the same as storage is counted.
   buyWhenStorageBelow: number | null;
+  // For coffee only: what one shot uses. Older answers of the API leave it out.
+  shotParts?: number | null;
 }
 
 export const NO_ITEM_SIZES: Readonly<StockItemSizes> = {
@@ -47,6 +50,7 @@ export const NO_ITEM_SIZES: Readonly<StockItemSizes> = {
   storageByPack: false,
   openOneMeasured: false,
   buyWhenStorageBelow: null,
+  shotParts: null,
 };
 
 export type SizedItem = StockItemSizes & { countMethod: CountMethod };
@@ -85,6 +89,20 @@ export function itemSizeProblems(
         'Enter a whole number from 1 to 1,000,000.',
       );
     }
+  }
+  const shotParts = sizes.shotParts ?? null;
+  if (shotParts !== null && !isShotParts(shotParts)) {
+    add('shotParts', 'NOT_A_VALID_SHOT', SHOT_AMOUNT_MESSAGE);
+  } else if (
+    shotParts !== null &&
+    sizes.baseUnit !== StockBaseUnit.G &&
+    sizes.baseUnit !== StockBaseUnit.ML
+  ) {
+    add(
+      'shotParts',
+      'SHOT_NEEDS_A_MEASURE',
+      'Only an item measured in g or ml can have a coffee shot amount.',
+    );
   }
   if (sizes.reconciled) addComparedProblems(sizes, add);
   if (

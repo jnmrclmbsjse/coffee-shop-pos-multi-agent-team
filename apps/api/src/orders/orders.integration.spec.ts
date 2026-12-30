@@ -12,6 +12,7 @@ import {
 import type { AuthService } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CashierSelectionService } from '../sales/cashier-selection.service';
+import { RecipesService } from '../recipes/recipes.service';
 import { SalesService } from '../sales/sales.service';
 import type {
   CompleteOrderDto,
@@ -77,6 +78,7 @@ describeWithDatabase('Order capture against Postgres', () => {
         {} as AuthService,
         new CashierSelectionService(prisma),
       ),
+      new RecipesService(prisma),
     );
 
     await prisma.location.create({

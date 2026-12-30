@@ -16,6 +16,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { shopDate } from '../reporting/reporting.service';
 import { CashierSelectionService } from '../sales/cashier-selection.service';
+import { RecipesService } from '../recipes/recipes.service';
 import { SalesService } from '../sales/sales.service';
 import { TradingDayService } from './trading-day.service';
 
@@ -56,6 +57,7 @@ describeWithDatabase('Money actions at the same moment', () => {
         {} as AuthService,
         new CashierSelectionService(prisma),
       ),
+      new RecipesService(prisma),
     );
     days = new TradingDayService(
       prisma,

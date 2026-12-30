@@ -34,6 +34,7 @@ import {
   saveRequestOnce,
 } from '../client-requests/client-requests';
 import { PrismaService } from '../prisma/prisma.service';
+import { RecipesService } from '../recipes/recipes.service';
 import { SalesService } from '../sales/sales.service';
 import { requireRoomInDay } from '../trading-day/day-cash';
 import { unpaidOrderWhere } from './unpaid-orders';
@@ -200,13 +201,15 @@ export function isPlainMergeableLine(
     | 'preferences'
     | 'preferenceNote'
     | 'freeUpsizeCount'
+    | 'shotChange'
   >,
 ): boolean {
   return (
     line.discountKind === LineDiscountKind.NONE &&
     line.preferences.length === 0 &&
     line.preferenceNote === null &&
-    line.freeUpsizeCount === 0
+    line.freeUpsizeCount === 0 &&
+    line.shotChange === 0
   );
 }
 
@@ -343,6 +346,7 @@ export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly salesService: SalesService,
+    private readonly recipes: RecipesService,
   ) {}
 
   /**
@@ -390,10 +394,16 @@ export class OrdersService {
         const day = await transaction.tradingDay.findFirst({
           where: { status: TradingDayStatus.OPEN },
           orderBy: { openedAt: 'desc' },
-          select: { id: true, locationId: true },
+          select: { id: true, locationId: true, businessDate: true },
         });
         if (day === null) throw new ConflictException(NO_OPEN_DAY_MESSAGE);
 
+        // Before the lock, because other devices wait for it.
+        const takesShots = await this.recipes.takesShots(
+          input.productVariantId,
+          day.businessDate,
+          transaction,
+        );
         await this.lockTradingDay(transaction, day.id);
         const stillOpen = await transaction.tradingDay.findFirst({
           where: { id: day.id, status: TradingDayStatus.OPEN },
@@ -415,7 +425,7 @@ export class OrdersService {
           this.requireSellableVariant(transaction, input.productVariantId),
           this.salesService.activeCashier(input.deviceId, transaction),
         ]);
-        const line = this.lineCreateData(input, variant);
+        const line = this.lineCreateData(input, variant, takesShots);
         const amounts = calculateLineAmounts(line);
         requireOrderSize(amounts.lineGrossCents);
 
@@ -551,7 +561,17 @@ export class OrdersService {
         transaction,
         input.productVariantId,
       );
-      const incoming = this.lineCreateData(input, variant);
+      // After midnight the order still belongs to the day that is open.
+      const { businessDate } = await transaction.tradingDay.findUniqueOrThrow({
+        where: { id: order.tradingDayId },
+        select: { businessDate: true },
+      });
+      const takesShots = await this.recipes.takesShots(
+        input.productVariantId,
+        businessDate,
+        transaction,
+      );
+      const incoming = this.lineCreateData(input, variant, takesShots);
       const mergeLine =
         isPlainMergeableLine(incoming)
           ? order.lines.find(
@@ -566,7 +586,12 @@ export class OrdersService {
         requireLineQuantity(quantity);
         await transaction.saleLine.update({
           where: { id: mergeLine.id },
-          data: { quantity, ...calculateLineAmounts({ ...mergeLine, quantity }) },
+          data: {
+            quantity,
+            // The owner can have entered the shot amount since the first one.
+            takesShots,
+            ...calculateLineAmounts({ ...mergeLine, quantity }),
+          },
         });
       } else {
         await transaction.saleLine.create({
@@ -602,7 +627,15 @@ export class OrdersService {
         ...(input.freeUpsizeCount !== undefined
           ? { freeUpsizeCount: input.freeUpsizeCount }
           : {}),
+        ...(input.shotChange !== undefined
+          ? { shotChange: input.shotChange }
+          : {}),
       };
+      if (next.shotChange !== 0 && !next.takesShots) {
+        throw new BadRequestException(
+          'This item has no coffee shots. Write it in the preparation note.',
+        );
+      }
       await transaction.saleLine.update({
         where: { id: current.id },
         data: {
@@ -611,6 +644,7 @@ export class OrdersService {
           preferences: next.preferences,
           preferenceNote: next.preferenceNote,
           freeUpsizeCount: next.freeUpsizeCount,
+          shotChange: next.shotChange,
           ...calculateLineAmounts(next),
         },
       });
@@ -871,6 +905,8 @@ export class OrdersService {
               freeUpsizeCount: -line.freeUpsizeCount,
               freeUpsizeCents: -line.freeUpsizeCents,
               freeUpsizeEligible: line.freeUpsizeEligible,
+              takesShots: line.takesShots,
+              shotChange: line.shotChange,
               packagingServingsSnapshot: line.packagingServingsSnapshot,
               lineTotalCents: -line.lineTotalCents,
               productNameSnapshot: line.productNameSnapshot,
@@ -1169,6 +1205,7 @@ export class OrdersService {
   private lineCreateData(
     input: AddOrderLineDto,
     variant: Awaited<ReturnType<OrdersService['requireSellableVariant']>>,
+    takesShots: boolean,
   ) {
     return {
       productVariantId: variant.id,
@@ -1179,6 +1216,8 @@ export class OrdersService {
       preferenceNote: input.preferenceNote ?? null,
       freeUpsizeCount: input.freeUpsizeCount ?? 0,
       freeUpsizeEligible: variant.product.category.freeUpsizeEligible,
+      takesShots,
+      shotChange: 0,
       packagingServingsSnapshot: variant.product.packagingServings,
       productNameSnapshot: variant.product.name,
       variantNameSnapshot: variant.name,

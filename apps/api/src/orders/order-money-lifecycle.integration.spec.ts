@@ -20,6 +20,7 @@ import type { RestockService } from '../inventory/restock.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReportingService } from '../reporting/reporting.service';
 import { CashierSelectionService } from '../sales/cashier-selection.service';
+import { RecipesService } from '../recipes/recipes.service';
 import { SalesService } from '../sales/sales.service';
 import { TradingDayService } from '../trading-day/trading-day.service';
 import type { CompleteOrderDto } from './orders.dto';
@@ -71,6 +72,7 @@ describeWithDatabase('Order money from payment to closing', () => {
         {} as AuthService,
         new CashierSelectionService(prisma),
       ),
+      new RecipesService(prisma),
     );
     days = new TradingDayService(
       prisma,
@@ -818,6 +820,7 @@ describeWithDatabase('Order money from payment to closing', () => {
             work(transaction),
         } as unknown as PrismaService,
         {} as SalesService,
+        {} as RecipesService,
       );
       await inProgress.complete(id, payment());
       closing = close(FLOAT + PRICE);
@@ -1138,6 +1141,7 @@ describeWithDatabase('Order money from payment to closing', () => {
             work(transaction),
         } as unknown as PrismaService,
         { activeCashier: async () => null } as unknown as SalesService,
+        { takesShots: async () => false } as unknown as RecipesService,
       );
       await inProgress.create({
         clientGeneratedId: randomUUID(),

@@ -7,6 +7,7 @@ import {
   SaleKind,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { RecipesService } from '../recipes/recipes.service';
 import { SalesService } from '../sales/sales.service';
 import type { CompleteOrderDto } from './orders.dto';
 import {
@@ -65,6 +66,7 @@ function lineMutationHarness(status: OrderStatus = OrderStatus.PARKED) {
   const service = new OrdersService(
     prisma as unknown as PrismaService,
     {} as SalesService,
+    {} as RecipesService,
   );
   return { order, service, transaction };
 }
@@ -85,6 +87,8 @@ function addLineHarness(withExistingLine: boolean) {
     freeUpsizeCount: 0,
     freeUpsizeCents: 0,
     freeUpsizeEligible: false,
+    takesShots: false,
+    shotChange: 0,
     lineTotalCents: 15_000,
     productNameSnapshot: 'Latte',
     variantNameSnapshot: 'Regular',
@@ -124,6 +128,9 @@ function addLineHarness(withExistingLine: boolean) {
     },
     tradingDay: {
       findFirst: jest.fn().mockResolvedValue({ id: order.tradingDayId }),
+      findUniqueOrThrow: jest
+        .fn()
+        .mockResolvedValue({ businessDate: new Date('2098-01-01') }),
     },
     $queryRaw: jest.fn().mockResolvedValue([]),
   };
@@ -133,9 +140,11 @@ function addLineHarness(withExistingLine: boolean) {
         callback(transaction),
     ),
   };
+  const takesShots = jest.fn().mockResolvedValue(false);
   const service = new OrdersService(
     prisma as unknown as PrismaService,
     {} as SalesService,
+    { takesShots } as unknown as RecipesService,
   );
 
   return { existingLine, order, service, transaction, variantId };
@@ -365,8 +374,10 @@ describe('orders line identity', () => {
       preferences: [] as LinePreference[],
       preferenceNote: null,
       freeUpsizeCount: 0,
+      shotChange: 0,
     };
     expect(isPlainMergeableLine(plain)).toBe(true);
+    expect(isPlainMergeableLine({ ...plain, shotChange: 1 })).toBe(false);
     expect(
       isPlainMergeableLine({
         ...plain,

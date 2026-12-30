@@ -1,5 +1,9 @@
 import { Fragment, type ReactNode } from 'react';
-import { LineDiscountKind, type LineItem } from '@coffee-shop/shared';
+import {
+  LineDiscountKind,
+  shotChangeText,
+  type LineItem,
+} from '@coffee-shop/shared';
 import { linePreferenceLabel } from '../reporting/orderHistoryFormat';
 import { Button } from '../ui/Button';
 import { formatMoney } from '../ui/format';
@@ -10,6 +14,12 @@ function details(line: LineItem): ReactNode[] {
   if (line.quantity > 1) {
     parts.push(<span>{formatMoney(line.unitPriceCents)} each</span>);
   }
+  const shots = shotChangeText({
+    shotChange: line.shotChange,
+    quantity: line.quantity,
+    servings: line.packagingServingsSnapshot,
+  });
+  if (shots) parts.push(shots);
   parts.push(...line.preferences.map(linePreferenceLabel));
   if (line.discountKind !== LineDiscountKind.NONE) {
     parts.push(

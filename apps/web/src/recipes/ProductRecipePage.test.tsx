@@ -161,6 +161,7 @@ beforeEach(() => {
       unit: StockBaseUnit.ML,
       isPackaging: false,
       missingSizes: [],
+      shotParts: null,
     },
   ]);
   vi.mocked(recipes.saveRecipe).mockResolvedValue({

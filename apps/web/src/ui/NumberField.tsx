@@ -11,8 +11,16 @@ export function wholeNumber(value: string): number | null {
     : Number.NaN;
 }
 
+/** Null when empty. NaN when it is not a number such as 4.5. */
+export function decimalNumber(value: string): number | null {
+  const typed = value.trim();
+  if (typed === '') return null;
+  return /^(\d+(\.\d*)?|\.\d+)$/.test(typed) ? Number(typed) : Number.NaN;
+}
+
 /** On the way to 1,000 a person types `1,00`, so commas and spaces can wait. */
-const canStillBeRight = (value: string) => /^[\d,\s]*$/.test(value);
+const canStillBeRight = (value: string, decimals: boolean) =>
+  (decimals ? /^\d*\.?\d*$/ : /^[\d,\s]*$/).test(value);
 
 let isPressed = false;
 const setPressed = (value: boolean) => () => (isPressed = value);
@@ -36,8 +44,9 @@ export function afterTap(action: () => void) {
 }
 
 /**
- * A box for a whole number, with its unit. It says what is wrong while the
- * person types or leaves the box, and until the number is right.
+ * A box for a whole number, or one such as 4.5 with `decimals`, with its unit.
+ * It says what is wrong while the person types or leaves the box, and until the
+ * number is right.
  */
 export function NumberField({
   id: givenId,
@@ -49,6 +58,7 @@ export function NumberField({
   placeholder,
   value,
   problem,
+  decimals = false,
   onChange,
 }: {
   id?: string;
@@ -63,6 +73,7 @@ export function NumberField({
   value: string;
   /** What is wrong with a typed value. Null for a right one. */
   problem: (value: string) => string | null;
+  decimals?: boolean;
   onChange: (value: string) => void;
 }) {
   const ownId = useId();
@@ -70,7 +81,7 @@ export function NumberField({
   const inputRef = useRef<HTMLInputElement>(null);
   const [isChecked, setIsChecked] = useState(false);
   const wrong = value.trim() === '' ? null : problem(value);
-  const shown = isChecked || !canStillBeRight(value) ? wrong : null;
+  const shown = isChecked || !canStillBeRight(value, decimals) ? wrong : null;
 
   useEffect(() => {
     const input = inputRef.current!;
@@ -99,7 +110,7 @@ export function NumberField({
           {...control}
           ref={inputRef}
           unit={unit}
-          inputMode="numeric"
+          inputMode={decimals ? 'decimal' : 'numeric'}
           autoComplete="off"
           placeholder={placeholder}
           value={value}

@@ -50,6 +50,7 @@ const datedSaleLineSelect = {
   ...saleLineSelect,
   productVariantId: true,
   productNameSnapshot: true,
+  shotChange: true,
   sale: {
     select: {
       completedAt: true,

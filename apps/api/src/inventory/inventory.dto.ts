@@ -138,6 +138,10 @@ class ItemSizesDto implements Partial<StockItemSizes> {
   @IsOptional()
   @IsInt({ message: 'The limit to buy more must be a whole number.' })
   buyWhenStorageBelow?: number | null;
+
+  @IsOptional()
+  @IsInt({ message: 'The shot amount must be a whole number of parts.' })
+  shotParts?: number | null;
 }
 
 export class CreateInventoryItemDto extends ItemSizesDto {

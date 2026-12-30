@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ServiceType } from '@coffee-shop/shared';
+import { LinePreference, ServiceType } from '@coffee-shop/shared';
 import {
+  formatLinePreferences,
   formatOrderHistoryPaymentMethod,
   formatServiceType,
   formatTimestamp,
@@ -50,6 +51,35 @@ describe('order history formatting', () => {
       ).toBe(serviceType);
     },
   );
+
+  it.each([
+    [1, '1 extra shot, Less ice, Hot cup'],
+    [2, '2 extra shots, Less ice, Hot cup'],
+    [-1, '1 less shot, Less ice, Hot cup'],
+    [0, 'Less ice, Hot cup'],
+    [undefined, 'Less ice, Hot cup'],
+  ])('puts a shot change of %s first', (shotChange, text) => {
+    expect(
+      formatLinePreferences({
+        preferences: [LinePreference.LESS_ICE],
+        preferenceNote: 'Hot cup',
+        quantity: 1,
+        shotChange,
+      }),
+    ).toBe(text);
+  });
+
+  it('shows a shot change without anything else', () => {
+    const line = { preferences: [], preferenceNote: null, quantity: 1 };
+    expect(formatLinePreferences({ ...line, shotChange: 1 })).toBe('1 extra shot');
+    expect(
+      formatLinePreferences({ ...line, quantity: 2, shotChange: 1, servings: 1 }),
+    ).toBe('1 extra shot each');
+    expect(formatLinePreferences({ ...line, shotChange: 1, servings: 2 })).toBe(
+      '1 extra shot for both',
+    );
+    expect(formatLinePreferences({ ...line, shotChange: 0 })).toBeNull();
+  });
 
   it('uses approved payment, service, and timestamp labels', () => {
     expect(formatOrderHistoryPaymentMethod('Split')).toBe(
