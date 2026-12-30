@@ -69,7 +69,7 @@
       "52px": 1,
       "5px": 1,
       "6px": 1,
-      "8px": 2,
+      "8px": 1,
       "9px": 3,
       "calc(80px + env(safe-area-inset-bottom))": 1,
       "clamp(20px, 4vw, 48px)": 2,
