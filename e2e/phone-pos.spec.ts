@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { posMenuButton } from './fixtures/pos-menu';
 import { shopToday } from './fixtures/reporting-seed';
 import {
+  closeOrderDay,
   openOrderDay,
   resetOrderWorld,
   seedOrderStaff,
@@ -24,6 +25,7 @@ const RUN = `${Date.now().toString(36)}${Math.floor(Math.random() * 10_000)}`;
 
 let shop: ReturnType<typeof seedShopCategory>;
 let openerId: string;
+let day: ReturnType<typeof openOrderDay>;
 
 test.beforeAll(() => {
   shop = seedShopCategory(RUN);
@@ -32,7 +34,7 @@ test.beforeAll(() => {
 
 test.beforeEach(async ({ page }) => {
   resetOrderWorld();
-  openOrderDay({ businessDate: shopToday(), openedByStaffMemberId: openerId });
+  day = openOrderDay({ businessDate: shopToday(), openedByStaffMemberId: openerId });
   await page.goto('/staff/sign-in');
   await page.getByRole('button', { name: 'Use Username and Password' }).click();
   const username = page.locator('#staff-username');
@@ -432,6 +434,64 @@ test('StartNewOrder_InTheCompletedWindow_GoesToTheStartOfTheProducts @browsers',
   const paid = await payInCash(page);
   await paid.getByRole('button', { name: 'Start new order' }).tap();
   await expectStartOfProducts(page);
+});
+
+/** Another device closes the day, and this one asks again. */
+async function closeDayElsewhere(page: Page): Promise<void> {
+  closeOrderDay(day.id);
+  const answer = page.waitForResponse(/\/trading-day\/current$/);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await answer;
+}
+
+async function expectClosedDayPage(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { name: 'No business day is open' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open business day' })).toBeVisible();
+  await expect(page.getByText('This page could not be shown')).toHaveCount(0);
+}
+
+test('Park_AfterTheDayWasClosedElsewhere_ShowsTheClosedDay @browsers', async ({ page }) => {
+  await size(page, 0).tap();
+  await viewOrder(page).tap();
+  await closeDayElsewhere(page);
+  await expect(charge(page)).toBeDisabled();
+  await order(page).getByRole('button', { name: 'Park', exact: true }).tap();
+  await expect(page.getByText(/^Order #\d+ parked\.$/)).toBeVisible();
+  await expectClosedDayPage(page);
+});
+
+for (const place of ['window', 'order'] as const) {
+  test(`StartNewOrder_InThe${place === 'window' ? 'Window' : 'Order'}AfterTheDayWasClosedElsewhere_ShowsTheClosedDay @browsers`, async ({ page }) => {
+    await size(page, 0).tap();
+    await viewOrder(page).tap();
+    const paid = await payInCash(page);
+    await closeDayElsewhere(page);
+    if (place === 'order') await paid.getByRole('button', { name: 'Close' }).tap();
+    await (place === 'order' ? order(page) : paid)
+      .getByRole('button', { name: 'Start new order' })
+      .tap();
+    await expect(page.getByText('New walk-in order ready.')).toBeVisible();
+    await expectClosedDayPage(page);
+  });
+}
+
+test('DiscardEmptyOrder_BeforeAndAfterTheDayIsClosedElsewhere_StaysUsable @browsers', async ({ page }) => {
+  await order(page).getByRole('button', { name: 'Discard empty order' }).tap();
+  await expect(page.getByText('Empty order discarded.')).toBeVisible();
+  await expectStartOfProducts(page);
+
+  await order(page).getByRole('button', { name: 'Discard empty order' }).tap();
+  await closeDayElsewhere(page);
+  await expectClosedDayPage(page);
+});
+
+test('DiscardEmptyOrder_WithAnUnconfirmedItem_KeepsTheWarning @browsers', async ({ page }) => {
+  await page.route(/\/orders$/, (route) => route.abort());
+  await size(page, 0).tap();
+  await expect(page.locator('.take-order-messages .take-order-error')).toBeVisible({ timeout: 20_000 });
+  await order(page).getByRole('button', { name: 'Discard empty order' }).tap();
+  await expectStartOfProducts(page);
+  await expect(page.getByText(/^The item may be saved in a parked order/)).toBeVisible();
 });
 
 test('OrderBar_WhileASaveIsSlow_SaysSo', async ({ page }) => {
