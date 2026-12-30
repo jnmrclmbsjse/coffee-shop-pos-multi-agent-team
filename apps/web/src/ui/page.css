@@ -808,7 +808,7 @@
     width: 100%;
   }
 
-  .ui-page-head > .ui-actions > .ui-button {
+  .ui-page-head > .ui-actions > .ui-button:not(.is-danger) {
     flex: 1 1 auto;
   }
 

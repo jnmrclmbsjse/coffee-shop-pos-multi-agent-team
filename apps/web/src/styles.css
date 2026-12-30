@@ -999,6 +999,11 @@ textarea {
     padding-bottom: calc(80px + env(safe-area-inset-bottom));
   }
 
+  /* The keyboard focus stops above the bar, never behind it. */
+  html:has(.admin-phone-bar) {
+    scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+
   .admin-sidebar {
     position: fixed;
     inset: auto 0 0;
