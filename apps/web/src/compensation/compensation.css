@@ -70,7 +70,7 @@
   display: grid;
   place-items: center;
   padding: var(--space-1) var(--space-2);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
   line-height: 1.2;
   text-align: center;
@@ -114,7 +114,7 @@
 .compensation-fixed-context dt,
 .adjustment-delete-details dt {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
 }
 
@@ -137,7 +137,7 @@
 .compensation-gross p {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .compensation-total > strong,
@@ -202,7 +202,7 @@
 .compensation-load-allowance small {
   display: block;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .compensation-duplicate-warning {

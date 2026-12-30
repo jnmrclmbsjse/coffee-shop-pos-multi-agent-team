@@ -152,7 +152,7 @@
 
 .gcash-total small {
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 /* Every text lies in the same cell, so a tick never moves the rows. */
@@ -188,7 +188,7 @@
   display: block;
   white-space: normal;
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
 }
 

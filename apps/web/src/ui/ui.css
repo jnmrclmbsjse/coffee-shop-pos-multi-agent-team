@@ -13,6 +13,17 @@
   --ui-button-text: 15px;
   --ui-label-text: 13px;
   --ui-badge-text: 13px;
+  /* Help, counts, notes and the headings of cards. */
+  --ui-small-text: 13px;
+}
+
+/* On a phone the owner pages have no text under 14px. */
+@media (max-width: 760px) {
+  :root {
+    --ui-label-text: 14px;
+    --ui-badge-text: 14px;
+    --ui-small-text: 14px;
+  }
 }
 
 /* Safari zooms the page when a field under 16px takes focus. */
@@ -28,6 +39,7 @@
   --ui-control-text: 16px;
   --ui-label-text: 14px;
   --ui-badge-text: 14px;
+  --ui-small-text: 13px;
 }
 
 /* The owner reads the Dashboard at a glance. */

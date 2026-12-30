@@ -54,7 +54,7 @@
 
 .journal-ledger-row small {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 400;
 }
 
@@ -99,7 +99,7 @@
 .journal-balance dt,
 .journal-balance .journal-balance-note {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 400;
 }
 
@@ -157,7 +157,7 @@
 .journal-amount-source legend {
   padding: 0;
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
 }
 
@@ -239,7 +239,7 @@
   display: grid;
   justify-items: start;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .journal-bulk-day strong {
@@ -264,7 +264,7 @@
   display: block;
   margin-bottom: var(--space-1);
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
 }
 

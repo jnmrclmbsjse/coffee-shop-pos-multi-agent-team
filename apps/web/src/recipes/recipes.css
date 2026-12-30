@@ -242,7 +242,7 @@
 
 .recipe-pick small {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .recipe-pick.is-blocked {

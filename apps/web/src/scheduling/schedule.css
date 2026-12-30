@@ -107,7 +107,7 @@
 .schedule-nobody {
   display: block;
   color: var(--warn-ink);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 600;
   line-height: 1.3;
 }
@@ -206,7 +206,7 @@ button.schedule-cell {
 }
 
 .schedule-picker-none {
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .schedule-picker button:not([aria-pressed='true']) .schedule-picker-none {

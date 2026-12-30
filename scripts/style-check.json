@@ -11,7 +11,8 @@
       "var(--ui-control-text)",
       "var(--ui-button-text)",
       "var(--ui-label-text)",
-      "var(--ui-badge-text)"
+      "var(--ui-badge-text)",
+      "var(--ui-small-text)"
     ],
     "padding": [
       "0",

@@ -104,7 +104,7 @@
 .delivery-form .staff-permanence-warning {
   margin-bottom: var(--space-4);
   padding: var(--space-2) var(--space-3);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 400;
 }
 

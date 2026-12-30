@@ -19,7 +19,7 @@
   color: var(--danger);
   background: var(--danger-surface);
   box-shadow: 0 2px 5px var(--scrim);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   line-height: 1.35;
 }
 

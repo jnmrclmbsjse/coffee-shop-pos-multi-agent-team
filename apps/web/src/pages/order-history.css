@@ -78,7 +78,7 @@
 
 .order-detail-meta dt {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .order-detail-meta dd {
@@ -141,7 +141,7 @@
   border-radius: var(--radius-sm);
   color: var(--ink-soft);
   background: var(--surface-subtle);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .order-void-reason p {

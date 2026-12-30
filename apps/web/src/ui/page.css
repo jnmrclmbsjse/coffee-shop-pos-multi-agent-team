@@ -200,7 +200,7 @@
   gap: var(--space-1) var(--space-4);
   margin-bottom: var(--space-2);
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
 }
 
@@ -253,7 +253,7 @@
 .ui-panel-head p {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .ui-panel-body {
@@ -291,7 +291,7 @@
 .ui-setting p {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .ui-setting > .ui-switch-row {
@@ -318,7 +318,7 @@
   padding: var(--space-2) var(--space-5);
   border-bottom: 1px solid var(--border);
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
 }
 
@@ -375,7 +375,7 @@
   border-top: 0;
   color: var(--ink-soft);
   background: var(--surface-subtle);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
   overflow-wrap: normal;
 }
@@ -406,7 +406,7 @@
 .ui-table small {
   display: block;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 @media (hover: hover) {
@@ -601,7 +601,7 @@
 
 .ui-facts dt {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .ui-facts dd {
@@ -629,7 +629,7 @@
 .ui-pagination p {
   margin: 0;
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .ui-pagination .ui-button[aria-current='page'] {
@@ -906,7 +906,7 @@
   display: block;
   color: var(--muted);
   content: attr(data-label);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
 }
 
