@@ -50,6 +50,11 @@ often made before the last sale.
       filled. The page shows from which day they are and asks staff to change
       them.
 
+Changed 2026-12-30: staff type the number of sealed packs of a "how full" item.
+The buttons for a quarter more and a quarter less are only on items that are stored
+by the pack, because a sealed bottle is whole and a case can be partly empty. A part
+such as 2.5 can still be typed, and saved quarters do not change.
+
 ### The cut-off time
 
 - A count has a cut-off time, `cut_off_at`: when it was first saved. A correction

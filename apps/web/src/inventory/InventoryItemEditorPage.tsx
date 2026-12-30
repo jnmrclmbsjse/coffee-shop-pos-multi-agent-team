@@ -8,6 +8,7 @@ import {
   atMostPieces,
   CountMethod,
   DayType,
+  isMeasure,
   MAX_STOCK_COUNT,
   StockLevel,
   type InventoryItem,
@@ -23,6 +24,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Field, focusFirstError } from '../ui/Field';
 import { Icon } from '../ui/Icon';
 import { Loading, Notice } from '../ui/Notice';
+import { NumberField, wholeNumber } from '../ui/NumberField';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { SwitchSetting } from '../ui/Switch';
@@ -33,6 +35,7 @@ import {
   useLeaveWarning,
 } from '../ui/use-leave-warning';
 import { useMounted } from '../ui/use-mounted';
+import { WordField } from '../ui/WordField';
 import {
   createInventoryItem,
   deleteInventoryItem,
@@ -44,6 +47,8 @@ import {
   type InventoryItemInput,
   type ParLevelInput,
 } from './api';
+import { unitWord } from './delivery-words';
+import { choiceOf, isSameWord, UNIT_WORDS } from './item-words';
 import { ItemSizeFields } from './ItemSizeFields';
 import { LevelChoice } from './LevelChoice';
 import { useItemSizes } from './use-item-sizes';
@@ -60,6 +65,8 @@ interface ItemDraft {
   categoryId: string;
   name: string;
   unit: string;
+  /** "Another word…" is chosen in the list of units. */
+  unitIsOwn: boolean;
   size: string;
   countMethod: CountMethod;
   critical: boolean;
@@ -91,6 +98,7 @@ const EMPTY_ITEM: ItemDraft = {
   categoryId: '',
   name: '',
   unit: 'pcs',
+  unitIsOwn: false,
   size: '',
   countMethod: CountMethod.QUANTITY,
   critical: false,
@@ -118,6 +126,7 @@ function draftFromItem(item: InventoryItem): ItemDraft {
     categoryId: item.categoryId,
     name: item.name,
     unit: item.unit,
+    unitIsOwn: choiceOf(UNIT_WORDS, item.unit) === undefined,
     size: item.size ?? '',
     countMethod: item.countMethod,
     critical: item.critical,
@@ -128,9 +137,11 @@ function draftFromItem(item: InventoryItem): ItemDraft {
   };
 }
 
-function parseWholeNumber(value: string): number | null {
-  if (!/^\d+$/.test(value.trim())) return null;
-  return Number(value);
+/** What a par box alone can be wrong about. */
+function parProblem(name: string, value: string): string | null {
+  const amount = wholeNumber(value);
+  if (Number.isNaN(amount)) return `${name} must be a whole number, 0 or more.`;
+  return (amount ?? 0) > MAX_STOCK_COUNT ? atMostPieces(name) : null;
 }
 
 export function validateParDraft(
@@ -151,24 +162,23 @@ export function validateParDraft(
     };
   }
 
-  const parQty = parseWholeNumber(draft.parQty);
-  const lowThreshold =
-    draft.lowThreshold.trim() === ''
-      ? null
-      : parseWholeNumber(draft.lowThreshold);
-  const urgentThreshold =
-    draft.urgentThreshold.trim() === ''
-      ? null
-      : parseWholeNumber(draft.urgentThreshold);
+  const [parQty, lowThreshold, urgentThreshold] = [
+    draft.parQty,
+    draft.lowThreshold,
+    draft.urgentThreshold,
+  ].map((typed) => {
+    const amount = wholeNumber(typed);
+    return Number.isNaN(amount) ? null : amount;
+  }) as [number | null, number | null, number | null];
 
   if (parQty === null) {
-    errors.parQty = `${label} par must be a non-negative whole number.`;
+    errors.parQty = `${label} par must be a whole number, 0 or more.`;
   }
   if (draft.lowThreshold.trim() !== '' && lowThreshold === null) {
-    errors.lowThreshold = `${label} Low must be a non-negative whole number.`;
+    errors.lowThreshold = `${label} Low must be a whole number, 0 or more.`;
   }
   if (draft.urgentThreshold.trim() !== '' && urgentThreshold === null) {
-    errors.urgentThreshold = `${label} Urgent must be a non-negative whole number.`;
+    errors.urgentThreshold = `${label} Urgent must be a whole number, 0 or more.`;
   }
   if (urgentThreshold !== null && draft.lowThreshold.trim() === '') {
     errors.urgentThreshold = `Enter ${label} Low before adding Urgent.`;
@@ -566,26 +576,35 @@ export function InventoryItemEditorPage() {
                   />
                 )}
               </Field>
-              <Field
+              <WordField
                 id="inventory-item-unit"
                 label="Unit"
+                ownWordLabel="Your word for the unit"
                 required
-                help="Examples: pcs, ml, bottle, carton"
+                help={
+                  draft.countMethod === CountMethod.LEVEL
+                    ? 'Staff see this word under the item name. Beside the storage number they see the pack name.'
+                    : 'The word staff see beside the number.'
+                }
+                note={unitNote(draft.unit, original?.unit)}
                 error={errors.unit}
+                words={UNIT_WORDS}
+                chosen={choiceOf(UNIT_WORDS, draft.unit) ?? ''}
+                value={draft.unit}
+                isOwnWord={draft.unitIsOwn}
+                onChange={(unit, unitIsOwn) => {
+                  setField('unit', unit);
+                  setField('unitIsOwn', unitIsOwn);
+                }}
+              />
+              <Field
+                id="inventory-item-size"
+                label="Size"
+                help="Shown beside the name, for example 16oz. The app does not calculate with it."
               >
                 {(control) => (
                   <input
                     {...control}
-                    value={draft.unit}
-                    onChange={(event) => setField('unit', event.target.value)}
-                  />
-                )}
-              </Field>
-              <Field id="inventory-item-size" label="Size">
-                {(control) => (
-                  <input
-                    {...control}
-                    placeholder="For example, 16oz"
                     value={draft.size}
                     onChange={(event) => setField('size', event.target.value)}
                   />
@@ -603,7 +622,9 @@ export function InventoryItemEditorPage() {
                 />
                 <span>
                   <strong>Quantity</strong>
-                  <small>Count exact whole units.</small>
+                  <small>
+                    Staff enter a number. For cups, straws and cartons.
+                  </small>
                 </span>
               </label>
               <label className={draft.reconciled ? 'is-disabled' : ''}>
@@ -616,7 +637,10 @@ export function InventoryItemEditorPage() {
                 />
                 <span>
                   <strong>Level</strong>
-                  <small>Record an estimated stock level.</small>
+                  <small>
+                    Staff choose how full the open one is. For syrups, sauces
+                    and powders.
+                  </small>
                 </span>
               </label>
               {draft.reconciled && (
@@ -636,7 +660,7 @@ export function InventoryItemEditorPage() {
 
         <Panel
           title="Sizes and storage"
-          help="So that spare stock counts toward the target. Without these, Restock often cannot tell what to buy."
+          help="With these, the app can add storage to the counter. Without them, the Buy list often cannot tell what to buy."
         >
           <div className="ui-panel-body">
             <ItemSizeFields sizes={sizes} item={draft} />
@@ -650,7 +674,7 @@ export function InventoryItemEditorPage() {
           <div className="ui-panel-body ui-settings">
             <SwitchSetting
               title="Reconciled"
-              help="Use for cup and lid reconciliation."
+              help="For cups and lids. The app compares the count with what was sold."
               checked={draft.reconciled}
               onChange={(checked) => {
                 setDraft((current) => ({
@@ -703,6 +727,7 @@ export function InventoryItemEditorPage() {
                   idPrefix={day}
                   title={title}
                   draft={draft[day]}
+                  unit={unitWord(draft.unit.trim())}
                   errors={errors[day]}
                   onChange={(field, value) => setParField(day, field, value)}
                 />
@@ -744,6 +769,39 @@ export function InventoryItemEditorPage() {
         </ConfirmDialog>
       )}
     </main>
+  );
+}
+
+/** What the owner should know about the unit he chose. */
+function unitNote(unit: string, savedUnit: string | undefined) {
+  const isOther =
+    savedUnit !== undefined && unit.trim() !== '' && !isSameWord(unit, savedUnit);
+  if (!isMeasure(unit) && !isOther) return null;
+  const readsOldAmountsAnew =
+    isOther && (isMeasure(unit) || isMeasure(savedUnit));
+  return (
+    <>
+      {isMeasure(unit) && (
+        <p className="item-unit-note is-warning">
+          This is a measure, not a thing staff can count. Choose ml or g at
+          &quot;Measured in&quot;. Here, choose a word such as bottle, bag or
+          container.
+        </p>
+      )}
+      {readsOldAmountsAnew && (
+        <p className="item-unit-note is-warning">
+          Old deliveries and wastage can then be read as {unitWord(unit)}, not{' '}
+          {unitWord(savedUnit)}: 500 {unitWord(savedUnit)} become 500{' '}
+          {unitWord(unit)}. Check them on the Deliveries page before you save.
+        </p>
+      )}
+      {isOther && !readsOldAmountsAnew && (
+        <p className="item-unit-note">
+          Old deliveries and wastage of this item can show the new word too.
+          Their numbers do not change.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -791,12 +849,14 @@ function ParFields({
   idPrefix,
   title,
   draft,
+  unit,
   errors = {},
   onChange,
 }: {
   idPrefix: string;
   title: string;
   draft: ParDraft;
+  unit: string;
   errors?: Partial<Record<keyof ParDraft, string>>;
   onChange: (field: keyof ParDraft, value: string) => void;
 }) {
@@ -804,30 +864,25 @@ function ParFields({
     name: 'parQty' | 'lowThreshold' | 'urgentThreshold',
     id: string,
     label: string,
+    nameInMessage: string,
   ) => (
-    <Field
+    <NumberField
       id={`${idPrefix}-${id}`}
       label={label}
       required={name === 'parQty'}
       error={errors[name]}
-    >
-      {(control) => (
-        <input
-          {...control}
-          inputMode="numeric"
-          placeholder={name === 'parQty' ? undefined : 'Optional'}
-          value={draft[name]}
-          onChange={(event) => onChange(name, event.target.value)}
-        />
-      )}
-    </Field>
+      placeholder={name === 'parQty' ? undefined : 'Optional'}
+      value={draft[name]}
+      problem={(value) => parProblem(`${title} ${nameInMessage}`, value)}
+      onChange={(value) => onChange(name, value)}
+    />
   );
   return (
     <fieldset className="par-level-group">
-      <legend>{title}</legend>
-      {field('parQty', 'par', 'Par quantity')}
-      {field('lowThreshold', 'low', 'Low threshold')}
-      {field('urgentThreshold', 'urgent', 'Urgent threshold')}
+      <legend>{unit ? `${title} (${unit})` : title}</legend>
+      {field('parQty', 'par', 'Par quantity', 'par')}
+      {field('lowThreshold', 'low', 'Low threshold', 'Low')}
+      {field('urgentThreshold', 'urgent', 'Urgent threshold', 'Urgent')}
     </fieldset>
   );
 }

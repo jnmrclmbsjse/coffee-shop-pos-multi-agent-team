@@ -913,7 +913,7 @@ describe('staff inventory screens', () => {
     ]);
     expect(shown('Coffee beans')).toEqual([
       'Counter: Not counted',
-      'Unopened packs: Not counted',
+      'Sealed packs: Not counted',
     ]);
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /edit|delete/i })).not.toBeInTheDocument();
@@ -1001,6 +1001,13 @@ describe('staff inventory screens', () => {
       lastStorageDate: '2026-07-27',
     };
     const beans = { ...levelItem, lastStorageQuarters: 11 };
+    const milk = {
+      ...nonCriticalItem,
+      name: 'Milk',
+      unit: 'carton',
+      packName: 'case',
+      storageByPack: true,
+    };
     const step = (name: '1. Counter' | '2. Storage') =>
       screen.getByRole('button', { name });
     const saved = (
@@ -1212,7 +1219,7 @@ describe('staff inventory screens', () => {
       await user.click(step('2. Storage'));
       await user.type(screen.getByLabelText('Storage for Cup · 16 oz'), '50');
       await user.type(
-        screen.getByLabelText('Unopened packs for Coffee beans'),
+        screen.getByLabelText('Sealed packs for Coffee beans'),
         '2.75',
       );
       await user.click(step('1. Counter'));
@@ -1271,22 +1278,22 @@ describe('staff inventory screens', () => {
 
       expect(screen.getByLabelText('Storage for Cup · 16 oz')).toHaveValue(100);
       expect(
-        screen.getByLabelText('Unopened packs for Coffee beans'),
+        screen.getByLabelText('Sealed packs for Coffee beans'),
       ).toHaveValue(2.75);
       expect(screen.getByText('1 left')).toBeInTheDocument();
     });
 
-    it('changes unopened packs by a quarter, and not below zero', async () => {
-      installSaves(sheet('close', [beans]));
+    it('changes packs by a quarter, and not below zero', async () => {
+      installSaves(sheet('close', [milk]));
       renderPage(<ClosingCountPage />, activeStaff[0]!.id);
       const user = userEvent.setup();
       await user.click(await screen.findByRole('button', { name: '2. Storage' }));
-      const packs = screen.getByLabelText('Unopened packs for Coffee beans');
+      const packs = screen.getByLabelText('Cases in storage for Milk');
       const more = screen.getByRole('button', {
-        name: 'A quarter pack more for Coffee beans',
+        name: 'A quarter case more for Milk',
       });
       const less = screen.getByRole('button', {
-        name: 'A quarter pack less for Coffee beans',
+        name: 'A quarter case less for Milk',
       });
 
       expect(less).toHaveAttribute('aria-disabled', 'true');
@@ -1298,6 +1305,92 @@ describe('staff inventory screens', () => {
       expect(packs).toHaveValue(0);
       expect(less).toHaveAttribute('aria-disabled', 'true');
     });
+
+    it.each([
+      ['opening', 'open' as const, null],
+      ['closing', 'close' as const, null],
+      [
+        'corrected',
+        'close' as const,
+        [
+          {
+            inventoryItemId: beans.id,
+            itemName: beans.name,
+            quantity: null,
+            level: StockLevel.HALF,
+            notes: null,
+            storageQuarters: 11,
+          },
+        ],
+      ],
+    ])(
+      'takes a typed part of a sealed one in the %s count, without buttons',
+      async (_name, phase, lines) => {
+        const posts = installSaves({
+          ...sheet(phase, [beans]),
+          submittedCount: lines && saved(lines as Parameters<typeof saved>[0]),
+        });
+        renderPage(
+          phase === 'open' ? <OpeningCountPage /> : <ClosingCountPage />,
+          activeStaff[0]!.id,
+        );
+        const user = userEvent.setup();
+        if (lines) {
+          expect(await screen.findByText('Sealed packs')).toBeInTheDocument();
+          expect(screen.getByText('2¾')).toBeInTheDocument();
+          await user.click(
+            screen.getByRole('button', { name: 'Record another closing count' }),
+          );
+        }
+        await user.click(await screen.findByRole('button', { name: '2. Storage' }));
+        expect(
+          screen.queryByRole('button', { name: /quarter/ }),
+        ).not.toBeInTheDocument();
+        await user.type(
+          screen.getByLabelText('Sealed packs for Coffee beans'),
+          '2.5',
+        );
+        await submitCount(user);
+        await waitFor(() => expect(posts).toHaveLength(1));
+        expect(posts[0]!.lines).toEqual([
+          { inventoryItemId: beans.id, storageQuarters: 10 },
+        ]);
+      },
+    );
+
+    it.each([
+      ['1. Counter', 'How to count at the counter', 'The row has only the buttons Empty to Full'],
+      ['2. Storage', 'How to count in storage', 'The row says "sealed"'],
+    ] as const)(
+      'explains step %s in a window, and keeps what was typed',
+      async (name, title, heading) => {
+        const posts = installSaves(sheet('close', [cup, beans]));
+        await openPage();
+        const user = userEvent.setup();
+        await user.click(step(name));
+        const box = () =>
+          screen.getByLabelText(
+            name === '1. Counter' ? /Quantity for Cup/ : /Storage for Cup/,
+          );
+        await user.type(box(), '35');
+        const help = screen.getByRole('button', { name: 'How to count' });
+
+        await user.click(help);
+        const window = screen.getByRole('dialog', { name: title });
+        expect(within(window).getByText(heading)).toBeInTheDocument();
+        await user.keyboard('{Escape}');
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(help).toHaveFocus();
+
+        await user.click(help);
+        await user.click(
+          screen.getByRole('button', { name: 'Back to the count' }),
+        );
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(box()).toHaveValue(35);
+        expect(posts).toHaveLength(0);
+      },
+    );
 
     it('jumps to the first empty item, then on to the storage', async () => {
       installSaves(sheet('close', [cup, beans, nonCriticalItem]));
@@ -1497,11 +1590,11 @@ describe('staff inventory screens', () => {
         ),
       ).toBeInTheDocument();
       await user.click(step('2. Storage'));
-      expect(screen.getByText('in storage')).toBeInTheDocument();
-      expect(screen.getByText('unopened packs')).toBeInTheDocument();
+      expect(screen.getByText('pieces in storage')).toBeInTheDocument();
+      expect(screen.getByText('sealed packs')).toBeInTheDocument();
       expect(
         screen.getByText(
-          'Count what is in storage. For unopened packs, count every one, also those at the counter.',
+          'Count what is in storage. If a row says "sealed", add sealed ones at the counter.',
         ),
       ).toBeInTheDocument();
     });
@@ -1597,16 +1690,16 @@ describe('staff inventory screens', () => {
     });
 
     it('keeps a typed amount that is not in quarters', async () => {
-      installSaves(sheet('close', [beans]));
+      installSaves(sheet('close', [milk]));
       renderPage(<ClosingCountPage />, activeStaff[0]!.id);
       const user = userEvent.setup();
       await user.click(await screen.findByRole('button', { name: '2. Storage' }));
       await user.type(
-        screen.getByLabelText('Unopened packs for Coffee beans'),
+        screen.getByLabelText('Cases in storage for Milk'),
         '2.3',
       );
 
-      for (const name of [/A quarter pack more/, /A quarter pack less/]) {
+      for (const name of [/A quarter case more/, /A quarter case less/]) {
         expect(screen.getByRole('button', { name })).toBeDisabled();
       }
     });
@@ -1628,9 +1721,9 @@ describe('staff inventory screens', () => {
     it.each([
       ['Storage for Cup · 16 oz', '1.5', 'Storage: Cup · 16 oz must be a whole number.'],
       [
-        'Unopened packs for Coffee beans',
+        'Sealed packs for Coffee beans',
         '2.3',
-        'Storage: Coffee beans must be in quarter steps, such as 2.25 or 2.5.',
+        'Storage: Coffee beans must be a whole number, or end in .25, .5 or .75.',
       ],
     ])('refuses a wrong amount: %s %s', async (label, value, message) => {
       const posts = installSaves(sheet('close', [cup, beans]));
@@ -2230,6 +2323,39 @@ describe('staff inventory screens', () => {
           /Enter the right count for Cup · 16 oz: an empty item keeps its saved value/,
         ),
       ).toBeInTheDocument();
+    });
+
+    it.each([
+      ['3', /\(Coffee beans: 2¾ sealed\)/],
+      ['', /Enter the right count for Coffee beans \(sealed\)/],
+    ])('says "sealed" about a newer count, after "%s"', async (value, words) => {
+      const [line] = savedCount(9).lines;
+      installReplies('/inventory/counts', [null, savedDifferently()], {
+        ...savedCount(9),
+        id: 'newer-count-id',
+        lines: [
+          {
+            ...line!,
+            inventoryItemId: levelItem.id,
+            itemName: levelItem.name,
+            quantity: null,
+            storageQuarters: 11,
+          },
+        ],
+      });
+      const user = userEvent.setup();
+      renderPage(<ClosingCountPage />, activeStaff[0]!.id);
+      await user.click(await screen.findByRole('button', { name: '2. Storage' }));
+      const cups = screen.getByLabelText(/^Storage for Cup/);
+      const packs = screen.getByLabelText('Sealed packs for Coffee beans');
+      await user.type(cups, '5');
+      await user.type(packs, '2');
+      await submitCount(user);
+      await waitFor(() => expect(packs).toBeEnabled());
+      await user.clear(packs);
+      if (value) await user.type(packs, value);
+      await submitCount(user);
+      expect(await screen.findByText(words)).toBeInTheDocument();
     });
 
     it('sends the same delivery again, then a new id for the next one', async () => {

@@ -185,7 +185,7 @@ describe('filling the storage of the opening count', () => {
 
   const storage = (name: RegExp) => screen.getByLabelText(name);
   const napkinsBox = () => storage(/^Storage for Napkins/);
-  const beansBox = () => storage(/^Unopened packs for Beans/);
+  const beansBox = () => storage(/^Sealed packs for Beans/);
   const milkBox = () => storage(/^Cases in storage for Milk/);
   const strawsBox = () => storage(/^Storage for Straws/);
   const cupBox = () => storage(/^Storage for Cup/);
@@ -404,9 +404,8 @@ describe('filling the storage of the opening count', () => {
     expect(marks()).toBe(3);
     expect(napkinsBox()).toHaveAccessibleDescription('From last count');
 
-    await user.click(
-      screen.getByRole('button', { name: 'A quarter pack more for Beans' }),
-    );
+    await user.clear(beansBox());
+    await user.type(beansBox(), '3');
     expect(marks()).toBe(2);
     expect(beansBox()).not.toHaveAccessibleDescription();
     await user.click(

@@ -55,6 +55,7 @@ import {
   listStockMovements,
   submitStockCount,
 } from './api';
+import { CountHelp } from './CountHelp';
 import {
   clearCountDraft,
   decideCountDraft,
@@ -1295,7 +1296,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
         ...(isCleared(openKey(id)) ? [`${itemLabel(line)} (open one)`] : []),
         ...(isCleared(`${id}:storage`)
           ? [
-              `${itemLabel(line)} (${isLevelItem(id) ? 'unopened' : 'storage'})`,
+              `${itemLabel(line)} (${isLevelItem(id) ? 'sealed' : 'storage'})`,
             ]
           : []),
       ];
@@ -1935,7 +1936,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   {hasLevelItems &&
                     (step === 'counter'
                       ? ' If an item has levels, choose how full the open one is.'
-                      : ' For unopened packs, count every one, also those at the counter.')}
+                      : ' If a row says "sealed", add sealed ones at the counter.')}
                 </CountListTop>
                 {/* Empty, it keeps its room, so that the list does not move. */}
                 <p
@@ -1946,6 +1947,7 @@ export function CountSheetPage({ phase }: { phase: StockCountPhase }) {
                   {submitHints.join(' ')}
                 </p>
               </div>
+              <CountHelp step={step} disabled={isSubmitting} />
             </div>
             {step === 'storage' &&
               phase === 'open' &&
