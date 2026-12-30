@@ -22,6 +22,7 @@ import {
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { formatDate } from '../ui/format';
+import type { WayBack } from '../ui/use-list-place';
 import { AddIngredientsDialog } from './AddIngredientsDialog';
 import { getRecipe, listRecipeIngredients, saveRecipe } from './api';
 import { CopyRecipeDialog } from './CopyRecipeDialog';
@@ -73,7 +74,7 @@ export function RecipeSection({
   removedSizeIds,
   newSize,
   productChanged,
-  listPath,
+  list,
   onChanged,
 }: {
   productId: string;
@@ -82,7 +83,7 @@ export function RecipeSection({
   /** The page shows a size that has no recipe column before it is saved. */
   newSize: boolean;
   productChanged: boolean;
-  listPath: string;
+  list: WayBack;
   /** The page asks before it leaves, for the product and the recipe together. */
   onChanged: (changed: boolean) => void;
 }) {
@@ -710,7 +711,7 @@ export function RecipeSection({
                   product.
                 </p>
               )}
-              <Link ref={listLinkRef} className="recipe-size-link" to={listPath}>
+              <Link ref={listLinkRef} className="recipe-size-link" {...list}>
                 Back to the list
               </Link>
             </Notice>

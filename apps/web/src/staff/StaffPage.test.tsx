@@ -383,9 +383,7 @@ describe('staff roster page', () => {
       await screen.findByText('No staff match your search or filter'),
     ).toBeInTheDocument();
     await user.click(
-      screen.getAllByRole('button', {
-        name: 'Clear search and filter',
-      })[0]!,
+      screen.getByRole('button', { name: 'Clear filters' }),
     );
     expect(screen.getByLabelText('Search staff')).toHaveValue('');
     expect(screen.getByLabelText('Status')).toHaveValue('all');

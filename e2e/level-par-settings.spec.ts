@@ -307,7 +307,7 @@ async function createLevelItem(
 async function reopenFromList(page: Page, name: string): Promise<void> {
   const row = await findItemInList(page, name);
   await row.getByRole('link', { name: 'Edit' }).click();
-  await expect(page).toHaveURL(/\/inventory\/items\/.+\/edit$/);
+  await expect(page).toHaveURL(/\/inventory\/items\/[^/]+\/edit\?search=/);
   await expect(page.getByRole('heading', { level: 1 })).toContainText(name);
 }
 
@@ -539,7 +539,7 @@ test.describe('count-method switch before saving (#286)', () => {
       void dialog.accept();
     });
     await page.getByRole('link', { name: 'Cancel' }).click();
-    await expect(page).toHaveURL(/\/inventory$/);
+    await expect(page).toHaveURL(/\/inventory\?search=/);
 
     const saved = readItemByName(name);
     expect(saved?.countMethod).toBe('QUANTITY');
@@ -586,7 +586,7 @@ test.describe('count-method switch before saving (#286)', () => {
       void dialog.accept();
     });
     await page.getByRole('link', { name: 'Cancel' }).click();
-    await expect(page).toHaveURL(/\/inventory$/);
+    await expect(page).toHaveURL(/\/inventory\?search=/);
 
     const saved = readItemByName(name);
     expect(saved?.countMethod).toBe('LEVEL');
@@ -660,7 +660,7 @@ test.describe('invalid level par settings (#286)', () => {
     await expect(
       dayGroup(page, 'Normal day').getByText(/Normal day par must be a whole number, 0 or more/i),
     ).toBeVisible();
-    await expect(page).toHaveURL(/\/inventory\/items\/.+\/edit$/);
+    await expect(page).toHaveURL(/\/inventory\/items\/[^/]+\/edit\?search=/);
 
     // The saved item is untouched: still LEVEL, still Quarter and Two-thirds.
     const saved = readItemByName(name);
