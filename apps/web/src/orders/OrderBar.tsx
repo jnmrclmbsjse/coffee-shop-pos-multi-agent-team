@@ -38,6 +38,9 @@ function useIsInView(
  * sight, this bar takes their place. It is as high as they are, so it covers
  * them until they are whole, and nothing jumps when it goes.
  *
+ * It is there before the first item too. If it came with that item, it would
+ * cover the size that was tapped, and take the next tap.
+ *
  * With no order open it leads to the parked orders, which are down there too.
  *
  * It is not a live region: the amount due in the order is, and says each change.
@@ -80,9 +83,7 @@ export function OrderBar({
 
   const showsParked = order === null && !addingIsSlow && parkedCount > 0;
 
-  if (actionsAreInView !== false || !(hasItems || addingIsSlow || showsParked)) {
-    return null;
-  }
+  if (actionsAreInView !== false) return null;
   return (
     <div ref={barRef} className="order-bar" role="group" aria-label="Current order">
       {hasItems ? (
@@ -110,9 +111,7 @@ export function OrderBar({
           Parked ({parkedCount})
         </Button>
       ) : (
-        <p>
-          <strong>Adding…</strong>
-        </p>
+        <p>{addingIsSlow ? <strong>Adding…</strong> : <span>No items yet</span>}</p>
       )}
     </div>
   );
