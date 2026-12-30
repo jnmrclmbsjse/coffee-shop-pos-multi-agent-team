@@ -1240,18 +1240,23 @@ export function TakeOrderPage() {
       .catch(() => undefined);
   };
 
+  // Both do nothing without their target: once another device has closed the
+  // day, the end of an order takes the products and the order off the screen.
   /** A phone has the order below all products. */
   const goToOrder = () => {
-    const heading = orderHeadingRef.current!;
+    const heading = orderHeadingRef.current;
+    if (!heading) return;
     heading.focus({ preventScroll: true });
-    scrollUnderHeader(heading.closest('aside')!);
+    scrollUnderHeader(heading.closest('aside') ?? heading);
   };
   const showOrderFromProducts = () => {
     productsPlaceRef.current = window.scrollY;
     goToOrder();
   };
   const backToProducts = () => {
-    productsRef.current!.focus({ preventScroll: true });
+    const products = productsRef.current;
+    if (!products) return;
+    products.focus({ preventScroll: true });
     window.scrollTo({ top: productsPlaceRef.current });
     productsPlaceRef.current = 0;
   };

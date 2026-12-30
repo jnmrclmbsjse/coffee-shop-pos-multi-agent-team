@@ -16,6 +16,8 @@ function useIsInView(
     onChangeRef.current = onChange;
   });
   useEffect(() => {
+    const target = ref.current;
+    if (!target) return;
     // Not all of it: a part of a pixel can stay outside the screen.
     const observer = new IntersectionObserver(
       (entries) => {
@@ -25,7 +27,7 @@ function useIsInView(
       },
       { threshold: 0.9 },
     );
-    observer.observe(ref.current!);
+    observer.observe(target);
     return () => observer.disconnect();
   }, [ref]);
   return isInView;
