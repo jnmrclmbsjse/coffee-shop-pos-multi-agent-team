@@ -1,13 +1,19 @@
 import {
+  isMeasure,
+  MAX_ITEM_SIZE,
   MAX_PACK_NAME_LENGTH,
   StockBaseUnit,
   type MissingSize,
 } from '@coffee-shop/shared';
 import { useId } from 'react';
 import { Field } from '../ui/Field';
+import { NumberField, wholeNumber } from '../ui/NumberField';
+import { WordField } from '../ui/WordField';
 import { unitWord } from './delivery-words';
+import { choiceOf, isSameWord, PACK_WORDS } from './item-words';
+import { sizeExample } from './size-example';
 import { packWord } from './stock-words';
-import type { ItemCounting, ItemSizesForm } from './use-item-sizes';
+import type { ItemCounting, ItemSizeDraft, ItemSizesForm } from './use-item-sizes';
 import './item-sizes.css';
 
 const UNITS: [StockBaseUnit, string][] = [
@@ -16,21 +22,26 @@ const UNITS: [StockBaseUnit, string][] = [
   [StockBaseUnit.PIECE, 'Pieces'],
 ];
 
-const UNIT_IN_LABEL: Record<StockBaseUnit | '', string> = {
-  ML: ' (ml)',
-  G: ' (g)',
-  PIECE: ' (pieces)',
+const UNIT_WORD: Record<StockBaseUnit | '', string> = {
+  ML: 'ml',
+  G: 'g',
+  PIECE: 'pieces',
   '': '',
 };
 
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
-/** Always there and below the fields, so nothing moves while the owner types. */
-function sizesNote(missing: MissingSize[], pack: string): string {
-  if (missing.length === 0) return 'Storage counts toward the target.';
+function sizeProblem(value: string): string | null {
+  const size = wholeNumber(value);
+  return size === null || (size >= 1 && size <= MAX_ITEM_SIZE)
+    ? null
+    : 'Enter a whole number from 1 to 1,000,000.';
+}
+
+function missingNote(missing: MissingSize[], pack: string): string {
   const amounts = [
-    missing.includes('FULL_SIZE') && 'how much the open one holds',
-    missing.includes('PACK_SIZE') && `how much one unopened ${pack} holds`,
+    missing.includes('FULL_SIZE') && 'how much the open one holds when full',
+    missing.includes('PACK_SIZE') && `how much one sealed ${pack} holds`,
   ].filter(Boolean);
   return [
     'Storage does not count toward the target yet.',
@@ -41,7 +52,7 @@ function sizesNote(missing: MissingSize[], pack: string): string {
     .join(' ');
 }
 
-/** What a full one and an unopened pack hold, and how storage is counted. */
+/** What a full one and a sealed pack hold, and how storage is counted. */
 export function ItemSizeFields({
   sizes,
   item,
@@ -49,40 +60,59 @@ export function ItemSizeFields({
   sizes: ItemSizesForm;
   item: ItemCounting;
 }) {
-  const { draft, errors, set } = sizes;
+  const { draft } = sizes;
+  const errors = sizes.errors(item);
+  const set = (changes: Partial<ItemSizeDraft>) => sizes.set(changes, item);
   const radioName = useId();
   const asked = sizes.questions(item);
   const { isLevel } = asked;
-  const unit = UNIT_IN_LABEL[draft.baseUnit];
-  const pack = packWord(draft.packName.trim(), 1);
-  const packs = packWord(draft.packName.trim(), 2);
-  const units = unitWord(item.unit.trim() || 'pcs');
-  const missing = sizes.missing(item);
+  const baseUnit = UNIT_WORD[draft.baseUnit];
+  const inUnit = baseUnit && ` (${baseUnit})`;
+  const pack = packWord(draft.packName.trim(), 1).toLowerCase();
+  const packs = packWord(draft.packName.trim(), 2).toLowerCase();
+  const itemUnit = item.unit.trim() || 'pcs';
+  const unit = unitWord(itemUnit, 1);
+  const units = unitWord(itemUnit);
+  // "One full kg holds" says nothing true, so a measure has no name here.
+  const unitIsMeasure = isMeasure(itemUnit);
+  const allOfThem = unitIsMeasure ? 'All of them' : `All ${units}`;
+  const isOneWord = asked.isCounted && isSameWord(pack, itemUnit);
 
-  const numberField = (
-    error: string | undefined,
-    label: string,
-    value: string,
-    onType: (typed: string) => void,
-    help?: string,
-  ) => (
-    <Field label={label} help={help} error={error}>
-      {(control) => (
-        <input
-          {...control}
-          inputMode="numeric"
-          autoComplete="off"
-          value={value}
-          onChange={(event) => onType(event.target.value)}
-        />
-      )}
-    </Field>
-  );
+  const missing = sizes.missing(item);
+  if (asked.counting === 'PACKS' && draft.baseUnit === '') {
+    missing.unshift('BASE_UNIT');
+  }
+  const isWrong = [
+    asked.asksFullSize ? draft.fullSize : '',
+    draft.packSize,
+  ].some((value) => sizeProblem(value) !== null);
+  // Always there and below the fields, so nothing moves while the owner types.
+  const status =
+    missing.length > 0
+      ? missingNote(missing, pack)
+      : isWrong
+        ? 'The example shows when the numbers are right.'
+        : `Example: ${sizeExample(sizes.values(item), itemUnit)}`;
+
+  const packHelp = isLevel
+    ? 'The number on its label. Often the same as the open one.'
+    : draft.baseUnit === StockBaseUnit.PIECE || !asked.asksFullSize
+      ? `${allOfThem} together. Example: 100`
+      : `${allOfThem} together. Example: 12${unitIsMeasure ? '' : ` ${units}`} of 1,000${baseUnit && ` ${baseUnit}`} are 12,000.`;
+  const fullHelp = !isLevel
+    ? 'The number on its label. Example: 1,000'
+    : draft.baseUnit === StockBaseUnit.PIECE
+      ? 'How many pieces are in a full one. Example: 50'
+      : 'The label says it. If you pour it into your own container, measure what fits in that. Example: 750';
 
   return (
     <div className="item-sizes">
       <div className="item-sizes-grid">
-        <Field label="Measured in" error={errors.baseUnit}>
+        <Field
+          label="Measured in"
+          help="Used for recipes and totals. ml for liquids, g for powders and beans, pieces for cups and straws."
+          error={errors.baseUnit}
+        >
           {(control) => (
             <select
               {...control}
@@ -100,48 +130,64 @@ export function ItemSizeFields({
             </select>
           )}
         </Field>
-        {asked.asksFullSize &&
-          numberField(
-            errors.fullSize,
-            isLevel
-              ? `The open one, when full, holds${unit}`
-              : `One full ${unitWord(item.unit.trim() || 'pcs', 1)} holds${unit}`,
-            draft.fullSize,
-            (fullSize) => set({ fullSize }),
-            isLevel ? 'Example: 360 ml' : 'Example: 1,000 ml',
-          )}
+        {asked.asksFullSize && (
+          <NumberField
+            label={
+              isLevel
+                ? `The open one, when full, holds${inUnit}`
+                : `${unitIsMeasure ? 'A full one' : `One full ${unit}`} holds${inUnit}`
+            }
+            help={fullHelp}
+            error={errors.fullSize}
+            unit={baseUnit}
+            value={draft.fullSize}
+            problem={sizeProblem}
+            onChange={(fullSize) => set({ fullSize })}
+          />
+        )}
       </div>
       <div className="item-sizes-grid">
-        <Field
+        <WordField
           label="Pack name"
-          help="An unopened pack. Examples: can, bag, box"
+          ownWordLabel="Your word for the pack"
+          help={`What you call a sealed one. ${
+            asked.counting === 'PIECES'
+              ? 'Used for deliveries and the Buy list.'
+              : 'Staff see this word when they count storage.'
+          } Enter the size beside it too.`}
+          note={
+            isOneWord && (
+              <p className="item-unit-note">
+                A single one and a sealed one have the same name: {packs}. If a
+                sealed one holds several, choose another word, for example case.
+              </p>
+            )
+          }
           error={errors.packName}
-        >
-          {(control) => (
-            <input
-              {...control}
-              autoComplete="off"
-              maxLength={MAX_PACK_NAME_LENGTH}
-              value={draft.packName}
-              onChange={(event) => set({ packName: event.target.value })}
-            />
-          )}
-        </Field>
-        {numberField(
-          errors.packSize,
-          `One unopened ${pack} holds${unit}`,
-          draft.packSize,
-          (packSize) => set({ packSize }),
-          isLevel
-            ? 'Often the same number.'
-            : 'Example: 12,000 ml for 12 cartons of 1,000 ml',
-        )}
+          maxLength={MAX_PACK_NAME_LENGTH}
+          words={PACK_WORDS}
+          chosen={choiceOf(PACK_WORDS, draft.packName) ?? ''}
+          value={draft.packName}
+          isOwnWord={draft.packNameIsOwn}
+          onChange={(packName, packNameIsOwn) =>
+            set({ packName, packNameIsOwn })
+          }
+        />
+        <NumberField
+          label={`One sealed ${pack} holds${inUnit}`}
+          help={packHelp}
+          error={errors.packSize}
+          unit={baseUnit}
+          value={draft.packSize}
+          problem={sizeProblem}
+          onChange={(packSize) => set({ packSize })}
+        />
       </div>
 
       {!asked.isCounted ? (
         <p className="item-sizes-note">
           {isLevel
-            ? `Staff count unopened ${packs.toLowerCase()} in storage, in quarter steps.`
+            ? `Staff count sealed ${packs}, in storage and at the counter. For a part they type 0.25, 0.5 or 0.75.`
             : 'Staff count these in pieces, at the counter and in storage. Sales are compared with that number.'}
         </p>
       ) : (
@@ -166,8 +212,16 @@ export function ItemSizeFields({
             <legend>Count storage by</legend>
             {(
               [
-                [false, capital(units), 'The same as at the counter.'],
-                [true, capital(packs), 'In quarter steps.'],
+                [
+                  false,
+                  isOneWord ? `single ${units}` : units,
+                  `Staff enter single ${units}. For 2 ${packs} of 12 they enter 24.`,
+                ],
+                [
+                  true,
+                  isOneWord ? `whole sealed ${packs}` : packs,
+                  `Staff enter whole ${packs}. For 2 ${packs} they enter 2. If a ${pack} is not full, they can enter a part, such as 2.25 or 2.5.`,
+                ],
               ] as const
             ).map(([byPack, title, help]) => (
               <label className="item-sizes-choice" key={String(byPack)}>
@@ -178,7 +232,7 @@ export function ItemSizeFields({
                   onChange={() => set({ storageByPack: byPack })}
                 />
                 <span>
-                  <strong>{title}</strong>
+                  <strong>{capital(title)}</strong>
                   <small>{help}</small>
                 </span>
               </label>
@@ -188,21 +242,25 @@ export function ItemSizeFields({
       )}
 
       <div className="item-sizes-grid">
-        {numberField(
-          errors.buyWhenStorageBelow,
-          `Buy more when storage is below (${(asked.counting === 'PIECES' ? units : packs).toLowerCase()})`,
-          asked.limit,
-          (limit) => set({ limit, limitFor: asked.counting }),
-          asked.limitCleared
-            ? 'Storage is counted in another way now, so the old limit is removed. Enter a new one if you want.'
-            : 'Optional',
-        )}
+        <NumberField
+          label={`Buy more when storage is below (${asked.counting === 'PIECES' ? units.toLowerCase() : packs})`}
+          help={
+            asked.limitCleared
+              ? 'Storage is counted in another way now, so the old limit is removed. Enter a new one if you want.'
+              : `You may leave this empty. With 2, this item is on the Buy list when storage has less than 2.${isLevel ? ' Sealed ones at the counter count as storage.' : ''}`
+          }
+          error={errors.buyWhenStorageBelow}
+          unit={asked.counting === 'PIECES' ? units.toLowerCase() : packs}
+          value={asked.limit}
+          problem={sizeProblem}
+          onChange={(limit) => set({ limit, limitFor: asked.counting })}
+        />
       </div>
       <p
         className={`item-sizes-status${missing.length > 0 ? ' is-missing' : ''}`}
         aria-live="polite"
       >
-        {sizesNote(missing, pack)}
+        {status}
       </p>
     </div>
   );

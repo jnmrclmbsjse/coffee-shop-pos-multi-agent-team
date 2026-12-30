@@ -196,8 +196,35 @@ describe('counting packs and the open one', () => {
     ).toHaveAccessibleDescription('Choose Empty if none is open.');
 
     await user.click(screen.getByRole('button', { name: '2. Storage' }));
-    expect(screen.getByLabelText('Unopened bags for Beans')).toBeVisible();
-    expect(screen.getByText('unopened bags')).toBeVisible();
+    expect(screen.getByLabelText('Sealed bags for Beans')).toBeVisible();
+    expect(screen.getByText('sealed bags')).toBeVisible();
+  });
+
+  it.each([
+    ['12 cartons', { packSize: 12_000 }, '1 case = 12 cartons, ¼ = 3'],
+    ['10 cartons', { packSize: 10_000 }, '1 case = 10 cartons'],
+    [
+      '100 pieces',
+      {
+        unit: 'pcs',
+        baseUnit: StockBaseUnit.PIECE,
+        fullSize: null,
+        packName: 'boxes',
+        packSize: 100,
+      },
+      '1 box = 100 pieces, ¼ = 25',
+    ],
+    ['a part of a carton', { packSize: 12_500 }, null],
+    ['an unknown carton', { fullSize: null }, null],
+    ['an unknown case', { packSize: null }, null],
+    ['one carton', { packSize: 1000 }, null],
+  ])('says what is in a pack of %s', async (_name, sizes, words) => {
+    const user = await open(sheet({ items: [{ ...milk, ...sizes }] }));
+    await user.click(screen.getByRole('button', { name: '2. Storage' }));
+    expect(screen.queryByText(/^1 .* = /)?.textContent ?? null).toBe(words);
+    const box = screen.getByLabelText(/ in storage for Milk$/);
+    if (words) expect(box).toHaveAccessibleDescription(words);
+    else expect(box).not.toHaveAccessibleDescription();
   });
 
   it('keeps the focus on "a quarter less" at zero', async () => {

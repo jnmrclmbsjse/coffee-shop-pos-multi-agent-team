@@ -10,6 +10,7 @@ import {
   CountMethod,
   formatStorageQuarters,
   MAX_STOCK_COUNT,
+  sizeOfOne,
   STORAGE_QUARTERS_PER_UNIT,
   type CountSheetItem,
   type StockCountPhase,
@@ -25,7 +26,7 @@ import {
   openKey,
   type CountStep,
 } from './count-draft';
-import { amountWords } from './delivery-words';
+import { amountWords, unitWord } from './delivery-words';
 import { openOneId } from './OpenOneControl';
 import { packAmount, packWord } from './stock-words';
 import { StaffLevelValue } from './StockLevelValue';
@@ -42,7 +43,7 @@ export function toStorageQuarters(value: string): number | null {
   return Number.isInteger(quarters) && quarters >= 0 ? quarters : null;
 }
 
-/** "100 in storage", "2¼ cases in storage", or "2¾ unopened". */
+/** "100 in storage", "2¼ cases in storage", or "2¾ sealed". */
 export function storageLabel(
   line: Pick<SavedLine, 'level' | 'storageQuarters' | 'storageByPack'>,
   item: CountSheetItem | undefined,
@@ -51,7 +52,7 @@ export function storageLabel(
     ? item.countMethod === CountMethod.LEVEL
     : line.level !== null;
   return isLevel
-    ? `${formatStorageQuarters(line.storageQuarters!)} unopened`
+    ? `${formatStorageQuarters(line.storageQuarters!)} sealed`
     : `${storageAmount(line, item)} in storage`;
 }
 
@@ -202,7 +203,7 @@ export function findWrongAnswer(
         (!inQuarters && quarters % STORAGE_QUARTERS_PER_UNIT !== 0)
       ) {
         return wrong(
-          `must be ${inQuarters ? 'in quarter steps, such as 2.25 or 2.5' : 'a whole number'}.`,
+          `must be a whole number${inQuarters ? ', or end in .25, .5 or .75' : ''}.`,
         );
       }
       if (quarters > MAX_STOCK_COUNT * STORAGE_QUARTERS_PER_UNIT) {
@@ -456,6 +457,15 @@ export function CountStepBar({
   );
 }
 
+/** "1 case = 12 cartons, ¼ = 3". Null when it is not known or not whole. */
+function packContents(item: CountSheetItem): string | null {
+  const one = sizeOfOne(item);
+  const count = one && item.packSize ? item.packSize / one : 0;
+  if (!item.packName || count < 2 || !Number.isInteger(count)) return null;
+  const quarter = count / STORAGE_QUARTERS_PER_UNIT;
+  return `1 ${packWord(item.packName, 1)} = ${amountWords(count, item.unit)}${Number.isInteger(quarter) ? `, ¼ = ${quarter}` : ''}`;
+}
+
 export function StorageControl({
   phase,
   item,
@@ -504,6 +514,8 @@ export function StorageControl({
       From last count
     </span>
   );
+  const packHint = byPack ? packContents(item) : null;
+  const packHintId = `${inputId}-pack`;
   const isTypedWrong = !isBlank(value) && quarters === null;
   const isNoStep = (change: 1 | -1) => change < 0 && !quarters;
   const quarterButton = (change: 1 | -1, label: string, action: string) => (
@@ -533,7 +545,7 @@ export function StorageControl({
         <div className="staff-inventory-field">
           <label htmlFor={inputId}>
             {isLevel
-              ? `Unopened ${packs.toLowerCase()}`
+              ? `Sealed ${packs.toLowerCase()}`
               : byPack
                 ? `${packs.charAt(0).toUpperCase()}${packs.slice(1)} in storage`
                 : 'Storage'}{' '}
@@ -553,9 +565,9 @@ export function StorageControl({
             aria-describedby={
               error !== null
                 ? answerErrorId(phase, 'storage', item.id)
-                : isFromLastCount
-                  ? filledId
-                  : undefined
+                : [packHint && packHintId, isFromLastCount && filledId]
+                    .filter(Boolean)
+                    .join(' ') || undefined
             }
             onChange={(event) =>
               onChange(
@@ -564,7 +576,7 @@ export function StorageControl({
             }
           />
         </div>
-        {(isLevel || byPack) && (
+        {byPack && (
           <>
             {quarterButton(-1, '−¼', `A quarter ${pack} less`)}
             {quarterButton(1, '+¼', `A quarter ${pack} more`)}
@@ -573,11 +585,16 @@ export function StorageControl({
         <div className="staff-count-words">
           <span>
             {isLevel
-              ? `unopened ${packs.toLowerCase()}`
+              ? `sealed ${packs.toLowerCase()}`
               : byPack
                 ? `${packs} in storage`
-                : 'in storage'}
+                : `${unitWord(item.unit)} in storage`}
           </span>
+          {packHint && (
+            <p className="staff-storage-last" id={packHintId}>
+              {packHint}
+            </p>
+          )}
           {hasSaved ? (
             <p className="staff-storage-last">
               Saved: {storageAmount(savedLine!, item)}
@@ -653,7 +670,7 @@ export function SavedPlaces({
       )}
       {place(
         isLevel
-          ? `Unopened ${packWord(item.packName, 2).toLowerCase()}`
+          ? `Sealed ${packWord(item.packName, 2).toLowerCase()}`
           : 'Storage',
         storageQuarters === null
           ? null

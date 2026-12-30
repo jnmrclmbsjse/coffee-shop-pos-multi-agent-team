@@ -151,8 +151,8 @@ test('half a bag and two sealed bags are not below target', async ({ page }) => 
   await choose(items.milk, 'Half');
   await look(page, 'count-counter');
   await page.getByRole('button', { name: '2. Storage', exact: true }).click();
-  await page.getByLabel(`Unopened bags for ${items.beans.name}`).fill('2');
-  await page.getByLabel(`Unopened packs for ${items.syrup.name}`).fill('1');
+  await page.getByLabel(`Sealed bags for ${items.beans.name}`).fill('2');
+  await page.getByLabel(`Sealed packs for ${items.syrup.name}`).fill('1');
   await page.getByLabel(`Cases in storage for ${items.milk.name}`).fill('1');
   await page
     .getByRole('button', { name: `A quarter case more for ${items.milk.name}` })
@@ -275,10 +275,10 @@ test('the owner enters the size of an item on its page', async ({ page }) => {
   const before = await top();
   await page.getByLabel('Measured in').selectOption('ML');
   await page.getByLabel('The open one, when full, holds (ml)').fill('750');
-  await packName.fill('bottle');
-  await page.getByLabel('One unopened bottle holds (ml)').fill('750');
+  await packName.selectOption('bottle');
+  await page.getByLabel('One sealed bottle holds (ml)').fill('750');
   await expect(page.locator('.item-sizes-status')).toHaveText(
-    'Storage counts toward the target.',
+    'Example: half at the counter and 2 sealed bottles = 375 ml + 1,500 ml = 1,875 ml.',
   );
   expect(await top()).toBe(before);
   await look(page, 'size-form');
@@ -286,7 +286,7 @@ test('the owner enters the size of an item on its page', async ({ page }) => {
   await expect(page).toHaveURL(/\/inventory(\?|$)/);
 
   await page.goto(`/inventory/items/${items.syrup.id}/edit`);
-  await expect(page.getByLabel('One unopened bottle holds (ml)')).toHaveValue('750');
+  await expect(page.getByLabel('One sealed bottle holds (ml)')).toHaveValue('750');
 });
 
 /** Items of this file and of other specs, for the normal day that is open. */

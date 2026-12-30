@@ -123,7 +123,7 @@ const BUSY: Record<string, unknown> = {
       uncountedDates: [],
     },
   },
-  payday: { payday: { date: '2026-12-25', daysAway: 3 } },
+  payday: { payday: { date: '2027-01-05', daysAway: 3 } },
   salary: {
     days: [
       { businessDate: '2026-12-24', staff: [
@@ -228,8 +228,8 @@ describe('AttentionPanel', () => {
         '/buy-list',
       ],
       [
-        'Payday 25\u00a0Dec, in 3 days Open Compensation: Payday',
-        '/compensation?day=2026-12-25',
+        'Payday 5\u00a0Jan, in 3 days Open Compensation: Payday',
+        '/compensation?day=2026-12-31',
       ],
       [
         'Salary 24\u00a0Dec: no salary recorded for Maya, Bruno (No longer active) 25\u00a0Dec: no salary recorded Record salary: Salary',
@@ -849,13 +849,23 @@ describe('the words of each alert', () => {
   });
 
   it.each([
-    [3, '28\u00a0Feb, in 3 days'],
-    [1, '28\u00a0Feb, tomorrow'],
-    [0, '28\u00a0Feb, today'],
+    [3, '20\u00a0Feb, in 3 days'],
+    [1, '20\u00a0Feb, tomorrow'],
+    [0, '20\u00a0Feb, today'],
   ])('counts down to payday, %i days away', (daysAway, words) => {
     expect(
-      paydayItem({ payday: { date: '2027-02-28', daysAway } })?.lines,
+      paydayItem({ payday: { date: '2027-02-20', daysAway } })?.lines,
     ).toEqual([words]);
+  });
+
+  it.each([
+    ['2026-12-20', '2026-12-15'],
+    ['2027-01-05', '2026-12-31'],
+    ['2027-03-05', '2027-02-28'],
+  ])('Payday_On%s_OpensTheHalfMonthThatItPays', (date, lastPaidDay) => {
+    expect(paydayItem({ payday: { date, daysAway: 0 } })?.to).toBe(
+      `/compensation?day=${lastPaidDay}`,
+    );
   });
 
   it('keeps every day without salary', () => {
