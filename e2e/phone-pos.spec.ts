@@ -669,3 +669,21 @@ test('AboveAPhone_ThereIsNoOrderBar', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Back to products' })).toHaveCount(0);
   await expect(posMenuButton(page)).toBeVisible();
 });
+
+test('StaffMenu_OnAPhone_HasTheSignOutButtonOfAnIpad', async ({ page }) => {
+  // The owner's menu window on a phone has a narrower button of the same kind.
+  const looks = [];
+  for (const width of [820, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await posMenuButton(page).click();
+    const signOut = page.getByRole('dialog').getByRole('button', { name: 'Sign out' });
+    looks.push(
+      await signOut.evaluate((button) => {
+        const { fontSize, paddingInline, width: size } = getComputedStyle(button);
+        return { fontSize, paddingInline, size };
+      }),
+    );
+    await page.keyboard.press('Escape');
+  }
+  expect(looks[1]).toEqual(looks[0]);
+});
