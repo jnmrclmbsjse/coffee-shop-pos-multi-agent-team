@@ -197,6 +197,7 @@ model User {
   dayReopenings                  DayReopening[]
   recipeSaves                    RecipeSave[]
   drawerSalaryAnswers DrawerSalaryAnswerRecord[]
+  sortedExpenses CashMovement[]
 
   @@map("users")
 }
@@ -911,6 +912,9 @@ model CashMovement {
   expenseCategoryNameSnapshot String?      @map("expense_category_name_snapshot")
   salaryStaffMemberId     String?          @map("salary_staff_member_id") @db.Uuid
   salaryStaffNameSnapshot String?          @map("salary_staff_name_snapshot")
+  // Set together when the owner sorts an old entry, never by staff (ADR 0040).
+  categoryAddedAt         DateTime?        @map("category_added_at")
+  categoryAddedByUserId   String?          @map("category_added_by_user_id") @db.Uuid
   recordedByStaffMemberId String?          @map("recorded_by_staff_member_id") @db.Uuid
   recordedByNameSnapshot  String?          @map("recorded_by_name_snapshot")
   recordedAt              DateTime         @default(now()) @map("recorded_at")
@@ -918,6 +922,7 @@ model CashMovement {
   recordedByStaffMember   StaffMember?     @relation("CashMovementRecordedBy", fields: [recordedByStaffMemberId], references: [id], onDelete: Restrict)
   expenseCategory         ExpenseCategory? @relation(fields: [expenseCategoryId], references: [id], onDelete: Restrict)
   salaryStaffMember       StaffMember?     @relation("CashMovementSalaryStaff", fields: [salaryStaffMemberId], references: [id], onDelete: Restrict)
+  categoryAddedByUser     User?            @relation(fields: [categoryAddedByUserId], references: [id], onDelete: Restrict)
   amendsCashMovement      CashMovement?    @relation("CashMovementAmendment", fields: [amendsCashMovementId], references: [id], onDelete: Restrict)
   amendedBy               CashMovement?    @relation("CashMovementAmendment")
   advance                 StaffCompensationAdjustment?  @relation("AdvanceDrawerEntry")

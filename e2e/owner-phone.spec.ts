@@ -18,6 +18,7 @@ const PAGES = [
   ['/order-history', 'Order History', 'Order History'],
   ['/reports', 'Reports', 'Reports'],
   ['/reports/expenses', 'Reports', 'Reports'],
+  ['/reports/expenses/sort', 'Reports', 'Reports'],
   ['/reports/daily-inventory', 'Reports', 'Reports'],
   ['/catalog/categories', 'Menu', 'Categories'],
   ['/catalog/products', 'Menu', 'Products'],
