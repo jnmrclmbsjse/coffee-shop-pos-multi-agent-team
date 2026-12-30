@@ -59,6 +59,19 @@ function size(page: Page, index: number, name = '12oz'): Locator {
 
 const scrollTop = (page: Page) => page.evaluate(() => Math.round(window.scrollY));
 
+/** Taps where it is now. locator.tap() can scroll the page first. */
+async function tapInPlace(page: Page, target: Locator): Promise<void> {
+  const box = (await target.boundingBox())!;
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+/** Phones have different fonts. The wider text is about as wide as in Verdana. */
+const TEXT_WIDTHS = ['own font', 'wider text'] as const;
+async function setTextWidth(page: Page, width: (typeof TEXT_WIDTHS)[number]): Promise<void> {
+  if (width === 'own font') return;
+  await page.addStyleTag({ content: '* { letter-spacing: 0.07em !important; }' });
+}
+
 /** True when a tap in the middle of it reaches it. */
 async function canBeTapped(target: Locator): Promise<boolean> {
   return target.evaluate((element) => {
@@ -87,17 +100,18 @@ for (const phone of PHONES) {
     test.use({ viewport: phone });
 
     test('OrderBar_OnATap_ShowsTheOrderWithoutMovingThePage @browsers', async ({ page }) => {
-      await size(page, 3).scrollIntoViewIfNeeded();
+      // In the middle, so it is clear of the bar with any font and any products above it.
+      await size(page, 3).evaluate((button) => button.scrollIntoView({ block: 'center' }));
       const place = await scrollTop(page);
       await expect(bar(page)).toHaveCount(0);
 
-      await size(page, 3).tap();
+      await tapInPlace(page, size(page, 3));
       await expect(bar(page)).toContainText('1 item');
       await expect(bar(page)).toContainText('₱99.00');
-      await size(page, 3, '16oz').tap();
+      await tapInPlace(page, size(page, 3, '16oz'));
       await expect(bar(page)).toContainText('2 items');
       await expect(bar(page)).toContainText('₱228.00');
-      await size(page, 3).tap();
+      await tapInPlace(page, size(page, 3));
       await expect(bar(page)).toContainText('3 items');
 
       expect(await scrollTop(page)).toBe(place);
@@ -538,19 +552,31 @@ test('Message_InTheOrder_LeavesTheAmountDueReadable @browsers', async ({ page })
   await expectApart(message, charge(page));
 });
 
-test('NoReply_WithAShortOrder_CanBeScrolledClearOfIt @browsers', async ({ page }) => {
-  await size(page, 0).tap();
-  await expect(bar(page)).toBeVisible();
-  await page.route(/\/lines$/, (route) => route.abort());
-  await size(page, 1).tap();
-  const box = page.locator('.take-order-messages .take-order-error');
-  await expect(box).toBeVisible({ timeout: 20_000 });
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  await expect(bar(page)).toHaveCount(0);
-  await expectApart(box, order(page).locator('.current-order-lines'));
-  await expectApart(box, order(page).locator('.current-order-totals'));
-  await expectApart(box, charge(page));
-});
+for (const width of TEXT_WIDTHS) {
+  test(`NoReply_WithAShortOrder_CanBeScrolledClearOfIt, ${width} @browsers`, async ({ page }) => {
+    await setTextWidth(page, width);
+    await size(page, 0).tap();
+    await expect(bar(page)).toBeVisible();
+    await page.route(/\/lines$/, (route) => route.abort());
+    await size(page, 1).tap();
+    const box = page.locator('.take-order-messages .take-order-error');
+    await expect(box).toBeVisible({ timeout: 20_000 });
+    // The page gets longer just after the box shows, when the height of the box is known.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          window.scrollTo(0, document.documentElement.scrollHeight);
+          const top = document.querySelector('.take-order-messages .take-order-error')!.getBoundingClientRect().top;
+          return top - document.querySelector('.current-order-totals')!.getBoundingClientRect().bottom;
+        }),
+      )
+      .toBeGreaterThanOrEqual(0);
+    await expect(bar(page)).toHaveCount(0);
+    await expectApart(box, order(page).locator('.current-order-lines'));
+    await expectApart(box, order(page).locator('.current-order-totals'));
+    await expectApart(box, charge(page));
+  });
+}
 
 test('SoldOutDone_FarDownTheProducts_KeepsThePlace @browsers', async ({ page }) => {
   await page.getByRole('button', { name: 'Edit sold out' }).tap();
@@ -562,29 +588,47 @@ test('SoldOutDone_FarDownTheProducts_KeepsThePlace @browsers', async ({ page }) 
   await expect(name).toBeInViewport({ ratio: 1 });
 });
 
-test('Header_WithNoDayOpen_SaysWhatToDo @browsers', async ({ page }) => {
-  resetOrderWorld();
-  await page.goto('/pos/restock');
-  const text = page.locator('.staff-workspace-day-context').getByText('Open a day to record sales');
-  await expect(text).toBeInViewport({ ratio: 1 });
-  const box = (await text.boundingBox())!;
-  expect(box.height).toBeGreaterThan(10);
-  expect(box.width).toBeGreaterThan(100);
-  expect(await canBeTapped(title(page))).toBe(true);
-  await expectNoSidewaysScroll(page);
+for (const width of TEXT_WIDTHS) {
+  test(`Header_WithNoDayOpen_SaysWhatToDo, ${width} @browsers`, async ({ page }) => {
+    resetOrderWorld();
+    await page.goto('/pos/restock');
+    await setTextWidth(page, width);
+    const context = page.locator('.staff-workspace-day-context');
+    const state = context.getByText('No business day open');
+    const text = context.getByText('Open a day to record sales');
 
-  await page.setViewportSize(PHONES[1]!);
-  const state = (await page
-    .locator('.staff-workspace-day-context')
-    .getByText('No business day open')
-    .boundingBox())!;
-  const narrow = (await text.boundingBox())!;
-  expect(narrow.y).toBe(state.y);
-  expect(narrow.x - (state.x + state.width)).toBeGreaterThanOrEqual(7.5);
-  expect(narrow.x - (state.x + state.width)).toBeLessThanOrEqual(12);
-  expect(narrow.x + narrow.width).toBeLessThanOrEqual(PHONES[1]!.width);
-  await expectNoSidewaysScroll(page);
-});
+    for (const phone of PHONES) {
+      await page.setViewportSize(phone);
+      await expect(state).toBeInViewport({ ratio: 1 });
+      await expect(text).toBeInViewport({ ratio: 1 });
+      expect(await canBeTapped(title(page))).toBe(true);
+      await expectNoSidewaysScroll(page);
+      const [first, second] = [(await state.boundingBox())!, (await text.boundingBox())!];
+      // Each on one line. The second goes below the first when they do not fit side by side.
+      for (const box of [first, second]) {
+        expect(box.width).toBeGreaterThan(100);
+        expect(box.height).toBeGreaterThan(10);
+        expect(box.height).toBeLessThan(25);
+        expect(box.x + box.width).toBeLessThanOrEqual(phone.width);
+      }
+      if (second.y === first.y) {
+        expect(second.x - (first.x + first.width)).toBeGreaterThanOrEqual(7.5);
+      } else {
+        expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
+        expect(second.x).toBe(first.x);
+      }
+      const header = (await page.locator('.staff-workspace-header').boundingBox())!;
+      expect(second.y + second.height).toBeLessThanOrEqual(header.y + header.height);
+    }
+
+    // Wide enough for both on one line with any font.
+    await page.setViewportSize({ width: 600, height: 844 });
+    const [first, second] = [(await state.boundingBox())!, (await text.boundingBox())!];
+    expect(second.y).toBe(first.y);
+    expect(second.x - (first.x + first.width)).toBeGreaterThanOrEqual(7.5);
+    expect(second.x - (first.x + first.width)).toBeLessThanOrEqual(12);
+  });
+}
 
 test('KeyboardScroll_OnAPhoneWithASafeArea_StaysAboveTheBar', async ({ page, context }) => {
   const devtools = await context.newCDPSession(page);
