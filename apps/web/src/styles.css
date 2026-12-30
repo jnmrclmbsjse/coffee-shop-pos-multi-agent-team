@@ -999,9 +999,12 @@ textarea {
     padding-bottom: calc(80px + env(safe-area-inset-bottom));
   }
 
-  /* The keyboard focus stops above the bar, never behind it. */
+  /* The keyboard focus stops above the bar, with room for its ring.
+     Safari brings the text of a field into view, not its box: 14px less. */
   html:has(.admin-phone-bar) {
-    scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(
+      80px + env(safe-area-inset-bottom) + var(--space-5)
+    );
   }
 
   .admin-sidebar {

@@ -584,14 +584,21 @@ test(
     let checked = 0;
     for (; checked < 40; checked += 1) {
       await page.keyboard.press(next);
-      const box = await page.evaluate(() => {
+      const name = await page.evaluate(() => {
         const part = document.activeElement;
-        if (!part?.closest('main')) return null;
-        const { y, bottom, height } = part.getBoundingClientRect();
-        return { y, bottom, height, name: part.outerHTML.slice(0, 80) };
+        return part?.closest('main') ? part.outerHTML.slice(0, 80) : null;
       });
-      if (!box) break;
-      expect(box.bottom, box.name).toBeLessThanOrEqual(top + 1);
+      if (!name) break;
+      // Safari scrolls a moment later. The ring is 3px, and stands 2px away.
+      await expect
+        .poll(
+          () =>
+            page.evaluate(
+              () => document.activeElement!.getBoundingClientRect().bottom + 5,
+            ),
+          { message: name, timeout: 2000 },
+        )
+        .toBeLessThanOrEqual(top);
     }
     expect(checked).toBeGreaterThan(5);
   },
