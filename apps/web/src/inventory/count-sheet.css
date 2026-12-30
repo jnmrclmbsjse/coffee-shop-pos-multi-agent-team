@@ -254,7 +254,15 @@
   width: 76px;
 }
 
+/* The arrows of a desktop browser would cover the last digit. */
+.staff-count-amount .staff-quantity-input::-webkit-inner-spin-button,
+.staff-count-amount .staff-quantity-input::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
 .staff-count-amount .staff-quantity-input {
+  appearance: textfield;
   padding-inline: var(--space-2);
   font-size: 20px;
   font-weight: 700;

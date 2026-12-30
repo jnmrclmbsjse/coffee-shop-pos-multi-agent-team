@@ -160,11 +160,11 @@ function renderPage(
   );
 }
 
-/** Submits, also when the page first asks about items that are still empty. */
 async function openNote(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: /^Add a note for Cup/ }));
 }
 
+/** Submits, also when the page first asks about items that are still empty. */
 async function submitCount(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
     screen.getByRole('button', { name: /^Submit (opening|closing) count$/ }),

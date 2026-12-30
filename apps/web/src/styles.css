@@ -2638,7 +2638,7 @@ textarea {
 
 .staff-inventory-field-error {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 650;
 }
 
@@ -2711,7 +2711,7 @@ textarea {
 
 .staff-submitted-banner span {
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .staff-inventory-actions {
@@ -2878,18 +2878,6 @@ textarea {
 
 .staff-inventory-message:has(+ .staff-inventory-blocking) {
   margin-bottom: var(--space-4);
-}
-
-.staff-counted-level {
-  display: grid;
-  gap: 2px;
-}
-
-.staff-counted-level small {
-  color: var(--muted);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .staff-restock-source {
