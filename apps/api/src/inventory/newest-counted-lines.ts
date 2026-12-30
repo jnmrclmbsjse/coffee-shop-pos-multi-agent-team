@@ -9,6 +9,15 @@ export interface NewestCountedLine extends StoredCountLine, StoredSuggestion {
   cutOffAt: Date;
 }
 
+/** An estimate after more days without a count is worth nothing. */
+const OLDEST_START_DAYS = 31;
+
+export function oldestStart(businessDate: Date): Date {
+  const oldest = new Date(businessDate);
+  oldest.setUTCDate(oldest.getUTCDate() - OLDEST_START_DAYS);
+  return oldest;
+}
+
 const utcTimestamp = (value: Date) =>
   Prisma.sql`${value.toISOString()}::timestamp`;
 const utcDate = (value: Date) =>

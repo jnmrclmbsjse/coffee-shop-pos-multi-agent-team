@@ -407,7 +407,7 @@ describe('Buy list', () => {
           forgotten('Syrup', { buy: null, storageLimitNotChecked: true }),
           {
             ...forgotten('Honey', {
-              storageLimitNotChecked: true,
+              storageLimitNotChecked: false,
               parts: 0,
               mayBeTooHighFor: ['Mystery latte'],
             }),

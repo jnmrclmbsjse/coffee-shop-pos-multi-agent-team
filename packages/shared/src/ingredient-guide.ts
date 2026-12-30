@@ -16,9 +16,9 @@ import {
   type UsedIngredient,
 } from './recipes.js';
 import {
+  counterStepParts,
   type GuideSizes,
   ingredientUseParts,
-  levelStepParts,
   PARTS_PER_BASE_UNIT,
   type SavedCount,
   sizesForCount,
@@ -198,20 +198,14 @@ function countedPartsOf(item: SizedItem, counted: ComparedCount): number | null 
 }
 
 /** A smaller difference is only how exact people can answer. */
-function smallestGapParts(
-  { fullSize, measuresOpenOne, storageByPack, storageUnitSize }: GuideSizes,
-  { level }: SavedCount,
-): number {
-  const counterStep =
-    measuresOpenOne && level !== null
-      ? levelStepParts(level, fullSize)
-      : fullSize * PARTS_PER_BASE_UNIT;
+function smallestGapParts(sizes: GuideSizes, { level }: SavedCount): number {
+  const { fullSize, storageByPack, storageUnitSize } = sizes;
   // A case with one carton taken out has no exact answer in quarters.
   const storageStep =
     storageByPack && storageUnitSize > fullSize
       ? (storageUnitSize * PARTS_PER_BASE_UNIT) / 4
       : 0;
-  return Math.max(counterStep, storageStep);
+  return Math.max(counterStepParts(sizes, level), storageStep);
 }
 
 function expectedAmount(

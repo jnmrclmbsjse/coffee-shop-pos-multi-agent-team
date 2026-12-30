@@ -167,9 +167,8 @@ export function useClosingSuggestions({
       return lines.map((line) => {
         const item = byId.get(line.inventoryItemId);
         const key = seen[line.inventoryItemId];
-        const hasCounter =
-          line.quantity !== undefined || line.level !== undefined;
-        return item && key !== undefined && hasCounter
+        // An emptied counter has no key any more.
+        return item && key !== undefined
           ? {
               ...line,
               suggestionResponse: responseTo(item, values, fromSuggestionKey(key)),

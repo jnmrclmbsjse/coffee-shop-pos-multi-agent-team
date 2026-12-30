@@ -1,4 +1,5 @@
 import type {
+  SavedCount,
   SavedCountLine,
   StockBaseUnit,
   StockLevel,
@@ -71,6 +72,18 @@ export function toSavedLine(line: StoredCountLine): SavedCountLine {
             packName: line.packName,
             packSize: line.packSize,
           },
+  };
+}
+
+/** The answers of a stored line, to read with the sizes of today. */
+export function toAnswers(line: StoredCountLine): SavedCount {
+  const { quantity, level, storageQuarters } = toSavedLine(line);
+  return {
+    quantity,
+    level,
+    storageQuarters,
+    storageByPack: line.storageByPack ?? false,
+    openOneMeasured: line.openOneMeasured ?? false,
   };
 }
 

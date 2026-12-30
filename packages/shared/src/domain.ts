@@ -1068,7 +1068,8 @@ export interface StockEstimate {
   mayBeTooHighFor: string[];
   // Null with a target: the expected total reaches it.
   buy: RestockBuyTask | null;
-  // The owner's storage limit needs the storage alone, which is not known.
+  // The owner's storage limit needs the storage alone. That is not known when staff
+  // did not count it, or could have filled the counter from it since.
   storageLimitNotChecked: boolean;
 }
 

@@ -16,7 +16,6 @@ import type {
   GuideMovement,
   RecipeItem,
   RecipeVersion,
-  SavedCount,
   SoldDrink,
   StockBaseUnit,
 } from '@coffee-shop/shared';
@@ -32,16 +31,18 @@ import {
   RecipesService,
   toIngredient,
 } from '../recipes/recipes.service';
+import type { SinceFullCountAt } from './half-counts';
 import {
   newestCountedLines,
   type NewestCountedLine,
+  oldestStart,
 } from './newest-counted-lines';
 import {
   savedLineSelect,
   type StoredCountLine,
   type StoredSuggestion,
   suggestionSelect,
-  toSavedLine,
+  toAnswers,
 } from './saved-count-line';
 import {
   latestStockCountCorrection,
@@ -57,9 +58,6 @@ import {
 const LONGEST_WAIT_MS = 1000;
 const LONGEST_SAVE_MS = 4000;
 const LONGEST_QUERY_MS = 2000;
-
-/** An estimate after more days without a count is worth nothing. */
-const OLDEST_START_DAYS = 31;
 
 const guideCountSelect = {
   id: true,
@@ -155,7 +153,7 @@ export interface ComparedIngredient {
   name: string;
   item: GuideItem;
   countLineId: string | null;
-  startedOn: Date | null;
+  startLine: NewestCountedLine | null;
   line: IngredientLine;
 }
 
@@ -249,17 +247,51 @@ export class IngredientGuideService {
     itemIds: string[],
   ): Promise<Map<string, ComparedIngredient>> {
     if (itemIds.length === 0) return new Map();
+    const evening = await this.eveningOf(client, day, cutOffAt, itemIds);
+    return new Map(evening(cutOffAt).map((compared) => [compared.id, compared]));
+  }
+
+  /**
+   * For the owner's estimates: each ingredient since its last full count before
+   * `now`, up to any moment after that count.
+   */
+  async sinceFullCount(
+    client: Prisma.TransactionClient,
+    day: GuideDay,
+    now: Date,
+    itemIds: string[],
+  ): Promise<SinceFullCountAt> {
+    if (itemIds.length === 0) return () => new Map();
+    const evening = await this.eveningOf(client, day, now, itemIds);
+    return (endsAt) =>
+      new Map(
+        evening(endsAt).flatMap(({ id, startLine, line }) =>
+          startLine === null || line.reason !== null
+            ? []
+            : [[id, { countLineId: startLine.id, ...line }] as const],
+        ),
+      );
+  }
+
+  private async eveningOf(
+    client: Prisma.TransactionClient,
+    day: GuideDay,
+    cutOffAt: Date | null,
+    itemIds: string[],
+  ): Promise<(endsAt: Date | null) => ComparedIngredient[]> {
     const { locationId, businessDate } = day;
     const openings = await client.stockCount.findMany({
       where: { locationId, businessDate, phase: StockCountPhase.OPEN },
       select: guideCountSelect,
     });
-    const { evening } = await this.compareDay(client, day, {
+    const momentAt = (endsAt: Date | null): ComparedMoment | null =>
+      endsAt && { phase: StockCountPhase.CLOSE, cutOffAt: endsAt, lines: [] };
+    const { eveningAt } = await this.compareDay(client, day, {
       opening: latestStockCountCorrection(openings, StockCountPhase.OPEN),
-      closing: cutOffAt && { phase: StockCountPhase.CLOSE, cutOffAt, lines: [] },
+      closing: momentAt(cutOffAt),
       itemIds: new Set(itemIds),
     });
-    return new Map(evening.map((compared) => [compared.id, compared]));
+    return (endsAt) => eveningAt(momentAt(endsAt));
   }
 
   private async workOut(
@@ -271,11 +303,12 @@ export class IngredientGuideService {
       where: { locationId, businessDate },
       select: guideCountSelect,
     });
-    const { morning, evening } = await this.compareDay(client, day, {
+    const closing = latestStockCountCorrection(counts, StockCountPhase.CLOSE);
+    const { morning, eveningAt } = await this.compareDay(client, day, {
       opening: latestStockCountCorrection(counts, StockCountPhase.OPEN),
-      closing: latestStockCountCorrection(counts, StockCountPhase.CLOSE),
+      closing,
     });
-    return [...morning, ...evening];
+    return [...morning, ...eveningAt(closing)];
   }
 
   private async compareDay(
@@ -291,7 +324,11 @@ export class IngredientGuideService {
       /** Left out: every item. */
       itemIds?: Set<string>;
     },
-  ): Promise<{ morning: ComparedIngredient[]; evening: ComparedIngredient[] }> {
+  ): Promise<{
+    morning: ComparedIngredient[];
+    /** Every moment has the starting points of `closing`. */
+    eveningAt: (count: ComparedMoment | null) => ComparedIngredient[];
+  }> {
     const catalogue = await this.loadCatalogue(client, day.businessDate);
     const counted = new Set(
       closing?.lines.map(({ inventoryItemId }) => inventoryItemId),
@@ -325,18 +362,18 @@ export class IngredientGuideService {
             morning,
             await this.withoutMarkedNames(client, catalogue, morning.carriedOn),
           ).filter(({ line }) => line.isGap !== null);
-    const carriedOn = new Map([
-      ...evening.carriedOn,
-      ...toCarriedOn(openingLines.map(toData)),
-    ]);
+    const carriedOn = await this.withoutMarkedNames(
+      client,
+      catalogue,
+      new Map([
+        ...evening.carriedOn,
+        ...toCarriedOn(openingLines.map(toData)),
+      ]),
+    );
     return {
       morning: openingLines,
-      evening: this.compare(
-        catalogue,
-        changesOf,
-        evening,
-        await this.withoutMarkedNames(client, catalogue, carriedOn),
-      ),
+      eveningAt: (count) =>
+        this.compare(catalogue, changesOf, { ...evening, count }, carriedOn),
     };
   }
 
@@ -463,7 +500,7 @@ export class IngredientGuideService {
       locationId: day.locationId,
       itemIds: ingredients.map(({ id }) => id),
       businessDate: { upTo: day.businessDate },
-      since: daysBefore(day.businessDate, OLDEST_START_DAYS),
+      since: oldestStart(day.businessDate),
       cutOffBefore: count?.cutOffAt,
       // A new closing count replaces the earlier one, so the day still starts
       // before both.
@@ -516,7 +553,7 @@ export class IngredientGuideService {
         name,
         item,
         countLineId: countLine?.id ?? null,
-        startedOn: startLine?.businessDate ?? null,
+        startLine: startLine ?? null,
         line,
       };
     });
@@ -627,25 +664,8 @@ function toChanges(
 
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 
-function daysBefore(date: Date, days: number): Date {
-  const earlier = new Date(date);
-  earlier.setUTCDate(earlier.getUTCDate() - days);
-  return earlier;
-}
-
 const countTime = ({ businessDate, cutOffAt }: NewestCountedLine) =>
   `${isoDate(businessDate)} ${cutOffAt.toISOString()}`;
-
-function toAnswers(line: StoredCountLine): SavedCount {
-  const { quantity, level, storageQuarters } = toSavedLine(line);
-  return {
-    quantity,
-    level,
-    storageQuarters,
-    storageByPack: line.storageByPack ?? false,
-    openOneMeasured: line.openOneMeasured ?? false,
-  };
-}
 
 /**
  * The exact amount behind an accepted suggestion. Null when staff did not accept
@@ -726,7 +746,7 @@ function toData({
   name,
   item,
   countLineId,
-  startedOn,
+  startLine,
   line,
 }: ComparedIngredient): GuideLineData {
   const sizes = guideSizes(item);
@@ -742,7 +762,7 @@ function toData({
     packSize: item.packSize,
     storageByPack: sizes?.storageByPack ?? item.storageByPack,
     startingParts: line.startingParts,
-    startedOn: line.expectedParts === null ? null : startedOn,
+    startedOn: line.expectedParts === null ? null : startLine!.businessDate,
     newStockParts: line.newStockParts,
     wastageParts: line.wastageParts,
     usedParts: line.usedParts,

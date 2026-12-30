@@ -373,8 +373,26 @@ describe('Suggestions on the closing count', () => {
     await looksRight('Soda water');
 
     expect(rowOf('Hazelnut syrup')).not.toHaveTextContent('Suggest');
+    // Also when staff correct themselves: they still saw no suggestion.
+    await user.click(syrupLevel('Quarter'));
     await submit();
+    expect(lineOf('syrup')).toMatchObject({ level: 'QUARTER' });
     expect(lineOf('syrup')).not.toHaveProperty('suggestionResponse');
+  });
+
+  it('sends no response with only the storage of an item', async () => {
+    await show();
+    await looksRight('Soda water');
+    const counter = screen.getByRole('spinbutton', { name: /Soda water/ });
+    await user.type(counter, '3');
+    await user.clear(counter);
+    await user.click(await looksRight('Oat drink'));
+    await user.click(screen.getByRole('button', { name: /^2\. Storage/ }));
+    await user.type(screen.getByRole('spinbutton', { name: /Soda water/ }), '4');
+    await submit();
+
+    expect(lineOf('soda')).toEqual({ inventoryItemId: 'soda', storageQuarters: 16 });
+    expect(lineOf('milk')).toMatchObject({ suggestionResponse: 'ACCEPTED' });
   });
 
   it('keeps an accepted suggestion after a reload', async () => {

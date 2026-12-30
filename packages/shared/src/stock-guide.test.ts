@@ -17,6 +17,7 @@ import {
   isHigherAnswer,
   MAX_EXACT_BASE_UNITS,
   nearestStockLevel,
+  placesAfter,
   quarterOfFullParts,
   restockNeed,
   savedLineCount,
@@ -35,7 +36,10 @@ import {
   type CountedStock,
   type StartingCount,
   type StockChanges,
+  type StockPlaces,
   type StockSuggestion,
+  type StockTarget,
+  type StorageCounted,
 } from './stock-guide.js';
 
 const cups: SizedItem = {
@@ -1186,6 +1190,11 @@ describe('target and restock', () => {
   });
 });
 
+const parts = (counter: number, storage: number): StockPlaces => ({
+  counterParts: toStockParts(counter),
+  storageParts: toStockParts(storage),
+});
+
 describe('what to buy of an item that nobody counted', () => {
   const carton: SizedItem = {
     ...NO_ITEM_SIZES,
@@ -1196,25 +1205,24 @@ describe('what to buy of an item that nobody counted', () => {
     packSize: 12_000,
   };
   const target = (parQty: number | null) => ({ parQty, parLevel: null });
+  /** All of it at the counter. Storage was not in the newest count. */
+  const inAll = (total: number) => [parts(total, 0), 'NO'] as const;
+  const need = (
+    item: SizedItem,
+    [places, storageCounted]: readonly [StockPlaces, StorageCounted],
+    goal: StockTarget | null,
+  ) => estimatedNeed(item, places, goal, storageCounted);
 
   it('compares the expected total with the target', () => {
-    expect(estimatedNeed(carton, toStockParts(2_000), target(10))).toEqual({
+    expect(need(carton, inAll(2_000), target(10))).toEqual({
       belowTarget: true,
       buy: { quantity: 1, unit: 'PACK' },
       storageLimitNotChecked: false,
     });
-    expect(estimatedNeed(carton, toStockParts(10_000), target(10))).toEqual({
+    expect(need(carton, inAll(10_000), target(10))).toEqual({
       belowTarget: false,
       buy: null,
       storageLimitNotChecked: false,
-    });
-  });
-
-  it('counts an amount below zero as none left', () => {
-    const cup = { ...NO_ITEM_SIZES, countMethod: CountMethod.QUANTITY };
-    expect(estimatedNeed(cup, toStockParts(-20), target(50))?.buy).toEqual({
-      quantity: 50,
-      unit: 'ITEM',
     });
   });
 
@@ -1222,26 +1230,26 @@ describe('what to buy of an item that nobody counted', () => {
     const limited = { ...carton, storageByPack: true, buyWhenStorageBelow: 2 };
 
     // Even with everything in storage, that is less than two cases.
-    expect(estimatedNeed(limited, toStockParts(11_000), target(5))).toEqual({
+    expect(need(limited, inAll(11_000), target(5))).toEqual({
       belowTarget: false,
       buy: { quantity: 2, unit: 'PACK' },
       storageLimitNotChecked: false,
     });
-    expect(estimatedNeed(limited, toStockParts(30_000), target(5))).toEqual({
+    expect(need(limited, inAll(30_000), target(5))).toEqual({
       belowTarget: false,
       buy: null,
       storageLimitNotChecked: true,
     });
     // Without a target, the limit alone cannot say "enough".
-    expect(estimatedNeed(limited, toStockParts(30_000), null)).toBeNull();
-    expect(estimatedNeed(limited, toStockParts(11_000), null)?.buy).not.toBeNull();
+    expect(need(limited, inAll(30_000), null)).toBeNull();
+    expect(need(limited, inAll(11_000), null)?.buy).not.toBeNull();
   });
 
   it('checks the limit of a how-full item: the open one is one full at most', () => {
     const limited = { ...bag, buyWhenStorageBelow: 2 };
     const level = { parQty: null, parLevel: StockLevel.QUARTER };
     const answer = (grams: number) =>
-      estimatedNeed(limited, toStockParts(grams), level);
+      need(limited, inAll(grams), level);
 
     expect(answer(3_000)).toEqual({
       belowTarget: false,
@@ -1252,10 +1260,10 @@ describe('what to buy of an item that nobody counted', () => {
     expect(answer(1_999)?.buy).toEqual({ quantity: 1, unit: 'PACK' });
   });
 
-  it('checks the limit against storage when that is known', () => {
+  it('checks the limit against the storage of the last count', () => {
     const limited = { ...carton, storageByPack: true, buyWhenStorageBelow: 2 };
     const answer = (storage: number) =>
-      estimatedNeed(limited, toStockParts(30_000), target(5), toStockParts(storage));
+      need(limited, [parts(6_000, storage), 'IN_LAST_COUNT'], target(5));
 
     expect(answer(12_000)).toEqual({
       belowTarget: false,
@@ -1269,21 +1277,50 @@ describe('what to buy of an item that nobody counted', () => {
     });
   });
 
-  it('says nothing without a target, a size or an exact amount', () => {
-    expect(estimatedNeed(carton, toStockParts(1_000), null)).toBeNull();
+  it('cannot check it after a missed count when the counter was perhaps filled', () => {
+    const limited = { ...carton, buyWhenStorageBelow: 10 };
+    const answer = (counter: number, storage: number) =>
+      need(
+        limited,
+        [parts(counter, storage), 'BEFORE_MISSED_COUNT'],
+        target(6),
+      );
+
+    // Up to 3 of the 12 cartons are at the counter by now: 9 can be left.
+    expect(answer(3_000, 12_000)).toMatchObject({
+      buy: null,
+      storageLimitNotChecked: true,
+    });
+    expect(answer(3_000, 13_000)).toMatchObject({
+      buy: null,
+      storageLimitNotChecked: false,
+    });
+    expect(answer(3_000, 9_000)?.buy).toEqual({ quantity: 1, unit: 'PACK' });
+    // Nobody fills a bag.
+    const beans = { ...bag, buyWhenStorageBelow: 3 };
     expect(
-      estimatedNeed({ ...carton, fullSize: null }, toStockParts(1_000), target(5)),
+      need(beans, [parts(940, 3_000), 'BEFORE_MISSED_COUNT'], {
+        parQty: null,
+        parLevel: StockLevel.FULL,
+      }),
+    ).toMatchObject({ buy: null, storageLimitNotChecked: false });
+  });
+
+  it('says nothing without a target, a size or an exact amount', () => {
+    expect(need(carton, inAll(1_000), null)).toBeNull();
+    expect(
+      need({ ...carton, fullSize: null }, inAll(1_000), target(5)),
     ).toBeNull();
     expect(
-      estimatedNeed(carton, 0, target(Number.MAX_SAFE_INTEGER)),
+      need(carton, inAll(0), target(Number.MAX_SAFE_INTEGER)),
     ).toBeNull();
   });
 });
 
 describe('half a count with the rest estimated', () => {
-  const parts = (counter: number, storage: number) => ({
-    counterParts: toStockParts(counter),
-    storageParts: toStockParts(storage),
+  const expected = (counter: number, storage: number, opened = 0) => ({
+    ...parts(counter, storage),
+    openedParts: toStockParts(opened),
   });
   const half = (answers: Partial<CountedStock>, storageByPack = false) => ({
     ...counted(answers),
@@ -1293,19 +1330,36 @@ describe('half a count with the rest estimated', () => {
 
   it('keeps the counted place and takes the other from what is expected', () => {
     expect(
-      completedCount(bag, half({ level: StockLevel.EMPTY }), parts(940, 2_000)),
+      completedCount(bag, half({ level: StockLevel.EMPTY }), expected(940, 2_000)),
     ).toEqual(parts(0, 2_000));
     expect(
-      completedCount(bag, half({ storageQuarters: 4 }, true), parts(940, 4_000)),
+      completedCount(bag, half({ storageQuarters: 4 }, true), expected(940, 4_000)),
     ).toEqual(parts(940, 1_000));
   });
 
   it('takes what is over at the counter out of storage', () => {
     const answers = half({ quantity: 6, level: StockLevel.EMPTY });
-    expect(completedCount(milk, answers, parts(1_700, 12_000))).toEqual(
+    expect(completedCount(milk, answers, expected(1_700, 12_000))).toEqual(
       parts(6_000, 7_700),
     );
-    expect(completedCount(milk, answers, parts(1_700, 0))).toEqual(parts(6_000, 0));
+    expect(completedCount(milk, answers, expected(1_700, 0))).toEqual(parts(6_000, 0));
+  });
+
+  it('leaves storage alone when the answer is only rounded', () => {
+    const seen = (level: StockLevel, counter: number) =>
+      completedCount(bag, half({ level }), expected(counter, 3_000))?.storageParts;
+    expect(seen(StockLevel.TWO_THIRDS, 640)).toBe(toStockParts(3_000));
+    expect(seen(StockLevel.FULL, 751)).toBe(toStockParts(3_000));
+    expect(seen(StockLevel.FULL, 750)).toBe(toStockParts(2_750));
+    // Two cartons out of a case are two cartons, not the rounding of a case.
+    const cased = { ...milk, packName: 'case', packSize: 12_000 };
+    expect(
+      completedCount(
+        cased,
+        half({ quantity: 4, level: StockLevel.EMPTY }, true),
+        expected(2_000, 12_000),
+      ),
+    ).toEqual(parts(4_000, 10_000));
   });
 
   it('keeps the counted cartons when only the open one is missing', () => {
@@ -1313,9 +1367,25 @@ describe('half a count with the rest estimated', () => {
       completedCount(
         milk,
         half({ quantity: 3, storageQuarters: 8 }),
-        parts(9_700, 0),
+        expected(9_700, 0),
       ),
     ).toEqual(parts(3_700, 2_000));
+  });
+
+  it('sees in either place that the new pack is still closed', () => {
+    // 1,020 g sold from a full bag: by the recipes, the next one is open.
+    const justOpened = expected(980, 0, 1_000);
+    const seen = (answers: Partial<CountedStock>) =>
+      completedCount(bag, half(answers, true), justOpened);
+
+    expect(seen({ level: StockLevel.LOW })).toEqual(parts(125, 1_000));
+    expect(seen({ storageQuarters: 4 })).toEqual(parts(0, 1_000));
+    expect(seen({ level: StockLevel.FULL })).toEqual(parts(1_000, 0));
+    expect(seen({ storageQuarters: 0 })).toEqual(parts(980, 0));
+    // 1,500 g sold: more likely that the new bag is nearly empty too.
+    expect(
+      completedCount(bag, half({ level: StockLevel.LOW }), expected(500, 0, 1_000)),
+    ).toEqual(parts(125, 0));
   });
 
   it('gives nothing without a size', () => {
@@ -1323,9 +1393,47 @@ describe('half a count with the rest estimated', () => {
       completedCount(
         { ...bag, fullSize: null },
         half({ level: StockLevel.HALF }),
-        parts(1, 1),
+        expected(1, 1),
       ),
     ).toBeNull();
+  });
+});
+
+describe('the two places after some changes', () => {
+  const after = (
+    start: StockPlaces,
+    { delivered = 0, wasted = 0, used = 0 },
+    item: SizedItem = bag,
+  ) =>
+    placesAfter(item, start, {
+      newStockParts: toStockParts(delivered),
+      wastageParts: toStockParts(wasted),
+      usedParts: toStockParts(used),
+    });
+  const places = (counter: number, storage: number, opened = 0) => ({
+    ...parts(counter, storage),
+    openedParts: toStockParts(opened),
+  });
+
+  it('takes sales and wastage from the counter, and new stock to storage', () => {
+    expect(
+      after(parts(500, 1_000), { delivered: 2_000, wasted: 100, used: 300 }),
+    ).toEqual(places(100, 3_000));
+  });
+
+  it('opens whole packs once the counter is empty, and never more than there are', () => {
+    expect(after(parts(0, 2_000), { used: 600 })).toEqual(places(400, 1_000, 1_000));
+    expect(after(parts(500, 2_000), { used: 500 })).toEqual(places(0, 2_000));
+    expect(after(parts(0, 3_000), { used: 1_000 })).toEqual(places(0, 2_000, 1_000));
+    expect(after(parts(0, 250), { used: 100 })).toEqual(places(150, 0, 250));
+    expect(after(parts(500, 1_000), { used: 9_000 })).toEqual(places(0, 0, 1_000));
+    expect(after(parts(5, 20), { used: 12 }, cups)).toEqual(places(0, 13, 7));
+  });
+
+  it('gives nothing without a size or for an amount that is too large', () => {
+    expect(after(parts(1, 1), {}, { ...bag, fullSize: null })).toBeNull();
+    const huge = { counterParts: 0, storageParts: Number.MAX_SAFE_INTEGER };
+    expect(after(huge, { delivered: 1 })).toBeNull();
   });
 });
 

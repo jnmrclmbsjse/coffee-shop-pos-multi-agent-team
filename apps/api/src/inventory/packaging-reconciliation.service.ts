@@ -19,6 +19,7 @@ import {
   TradingDayStatus,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import type { SinceFullCountAt } from './half-counts';
 import { newestCountedLines } from './newest-counted-lines';
 import { linePieces, savedLineSelect, storablePieces } from './saved-count-line';
 import {
@@ -50,6 +51,7 @@ const countSelect = {
   correctsStockCountId: true,
   lines: {
     select: {
+      id: true,
       inventoryItemId: true,
       ...savedLineSelect,
     },
@@ -62,8 +64,8 @@ type CountRecord = Prisma.StockCountGetPayload<{
 
 /** The amount an item starts from, and when it was counted. */
 interface StartingPoint {
+  countLineId: string;
   qty: number;
-  storageQty: number;
   phase: StockCountPhase;
   businessDate: Date;
   cutOffAt: Date;
@@ -133,26 +135,42 @@ export class PackagingReconciliationService {
   }
 
   /**
-   * The same for each place, for the owner's estimates. Deliveries go to storage,
-   * and sales and wastage come from the counter first.
+   * For the owner's estimates: each cup and lid since its last full count before
+   * `now`, up to any moment after that count.
    */
-  async getExpectedPlacesAt(
+  async sinceFullCount(
+    client: PackagingReconciliationClient,
     tradingDay: PackagingReconciliationTradingDay,
-    count: { phase: StockCountPhase; cutOffAt: Date },
+    now: Date,
     itemIds: string[],
-    client: PackagingReconciliationClient = this.prisma,
-  ): Promise<Map<string, { counterQty: number; storageQty: number }>> {
-    const figures = await this.figuresAt(tradingDay, count, itemIds, client);
-    return new Map(
-      [...figures].flatMap(
-        ([id, { expectedQty, startingStorageQty, deliveriesQty }]) => {
-          if (expectedQty === null) return [];
-          const left = Math.max(0, expectedQty);
-          const storageQty = Math.min(left, startingStorageQty + deliveriesQty);
-          return [[id, { counterQty: left - storageQty, storageQty }]];
-        },
-      ),
+  ): Promise<SinceFullCountAt> {
+    if (itemIds.length === 0) return () => new Map();
+    const starts = await this.startsOf(
+      tradingDay,
+      { phase: StockCountPhase.CLOSE, cutOffAt: now },
+      itemIds,
+      client,
     );
+    const changesAt = await this.readChanges(tradingDay, starts, client);
+    return (endsAt) => {
+      const changes = changesAt(endsAt);
+      return new Map(
+        [...starts].map(([id, { countLineId, qty }]) => {
+          const { deliveriesQty, wastageQty, soldQty } = changes.get(id)!;
+          return [
+            id,
+            {
+              countLineId,
+              startingParts: toStockParts(qty),
+              newStockParts: toStockParts(deliveriesQty),
+              wastageParts: toStockParts(wastageQty),
+              usedParts: toStockParts(soldQty),
+              drinks: [],
+            },
+          ];
+        }),
+      );
+    };
   }
 
   /**
@@ -197,13 +215,30 @@ export class PackagingReconciliationService {
     itemIds: string[],
     client: PackagingReconciliationClient,
     knownAt?: Date,
-  ): Promise<
-    Map<
-      string,
-      StockChanges & { expectedQty: number | null; startingStorageQty: number }
-    >
-  > {
+  ): Promise<Map<string, StockChanges & { expectedQty: number | null }>> {
     if (itemIds.length === 0) return new Map();
+    const starts = await this.startsOf(tradingDay, count, itemIds, client);
+    const changesAt = await this.readChanges(
+      tradingDay,
+      starts,
+      client,
+      knownAt,
+    );
+    const changes = changesAt(count.cutOffAt);
+    return new Map(
+      [...starts].map(([id, { qty }]) => {
+        const change = changes.get(id)!;
+        return [id, { ...change, expectedQty: expectedPieces(qty, change) }];
+      }),
+    );
+  }
+
+  private async startsOf(
+    tradingDay: PackagingReconciliationTradingDay,
+    count: { phase: StockCountPhase; cutOffAt: Date },
+    itemIds: string[],
+    client: PackagingReconciliationClient,
+  ): Promise<Map<string, StartingPoint>> {
     const { locationId, businessDate } = tradingDay;
     const openings =
       count.phase === StockCountPhase.OPEN
@@ -212,32 +247,12 @@ export class PackagingReconciliationService {
             where: { locationId, businessDate, phase: StockCountPhase.OPEN },
             select: countSelect,
           });
-    const starts = await this.startingPoints(
+    return this.startingPoints(
       tradingDay,
       itemIds,
       latestStockCountCorrection(openings, StockCountPhase.OPEN),
       count.cutOffAt,
       client,
-    );
-    const changes = await this.changesSince(
-      tradingDay,
-      starts,
-      count.cutOffAt,
-      client,
-      knownAt,
-    );
-    return new Map(
-      [...starts].map(([id, { qty, storageQty }]) => {
-        const change = changes.get(id)!;
-        return [
-          id,
-          {
-            ...change,
-            expectedQty: expectedPieces(qty, change),
-            startingStorageQty: storageQty,
-          },
-        ];
-      }),
     );
   }
 
@@ -352,12 +367,8 @@ export class PackagingReconciliationService {
           client,
         )
       : new Map<string, StartingPoint>();
-    const changesSinceStart = await this.changesSince(
-      tradingDay,
-      starts,
-      closing?.cutOffAt ?? null,
-      client,
-    );
+    const changesAt = await this.readChanges(tradingDay, starts, client);
+    const changesSinceStart = changesAt(closing?.cutOffAt ?? null);
     const dayChanges = this.stockChanges(itemIds, dayMovements, saleLines);
 
     return items.map((item) => {
@@ -455,11 +466,11 @@ export class PackagingReconciliationService {
       (endsAt === null || opening.cutOffAt < endsAt)
     ) {
       for (const line of opening.lines) {
-        const { totalQty: qty, storageQty } = linePieces(line);
+        const { totalQty: qty } = linePieces(line);
         if (qty === null) continue;
         starts.set(line.inventoryItemId, {
+          countLineId: line.id,
           qty,
-          storageQty: storageQty ?? 0,
           phase: StockCountPhase.OPEN,
           businessDate: tradingDay.businessDate,
           cutOffAt: opening.cutOffAt,
@@ -477,11 +488,11 @@ export class PackagingReconciliationService {
       needs: 'COUNTER_AND_STORAGE',
     });
     for (const line of earlierLines) {
-      const { totalQty: qty, storageQty } = linePieces(line);
+      const { totalQty: qty } = linePieces(line);
       if (qty === null) continue;
       starts.set(line.inventoryItemId, {
+        countLineId: line.id,
         qty,
-        storageQty: storageQty ?? 0,
         phase: line.phase,
         businessDate: line.businessDate,
         cutOffAt: line.cutOffAt,
@@ -490,14 +501,13 @@ export class PackagingReconciliationService {
     return starts;
   }
 
-  /** Deliveries, wastage and sales after each item's start, up to `endsAt`. */
-  private async changesSince(
+  /** Deliveries, wastage and sales after each item's start, up to one moment. */
+  private async readChanges(
     tradingDay: PackagingReconciliationTradingDay,
     starts: Map<string, StartingPoint>,
-    endsAt: Date | null,
     client: PackagingReconciliationClient,
     knownAt?: Date,
-  ): Promise<Map<string, StockChanges>> {
+  ): Promise<(endsAt: Date | null) => Map<string, StockChanges>> {
     // Items counted in the same count share one start.
     const groups = new Map<number, { start: StartingPoint; ids: string[] }>();
     for (const [itemId, start] of starts) {
@@ -507,7 +517,9 @@ export class PackagingReconciliationService {
       groups.set(key, group);
     }
 
-    const changes = new Map<string, StockChanges>();
+    const changesOfGroups: ((
+      endsAt: Date | null,
+    ) => Map<string, StockChanges>)[] = [];
     for (const { start, ids } of groups.values()) {
       const changesAfter = await readStockChanges(client, {
         tradingDay,
@@ -520,16 +532,13 @@ export class PackagingReconciliationService {
           ],
         },
       });
-      const { movements, saleLines } = changesAfter(start, endsAt);
-      for (const [itemId, change] of this.stockChanges(
-        ids,
-        movements,
-        saleLines,
-      )) {
-        changes.set(itemId, change);
-      }
+      changesOfGroups.push((endsAt) => {
+        const { movements, saleLines } = changesAfter(start, endsAt);
+        return this.stockChanges(ids, movements, saleLines);
+      });
     }
-    return changes;
+    return (endsAt) =>
+      new Map(changesOfGroups.flatMap((changesAt) => [...changesAt(endsAt)]));
   }
 
   private stockChanges(

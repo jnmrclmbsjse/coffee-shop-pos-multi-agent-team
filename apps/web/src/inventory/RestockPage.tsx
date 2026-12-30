@@ -211,10 +211,10 @@ function estimateFacts(
     mayBeTooHighFor.length > 0 &&
       estimate.parts > 0 &&
       `May be too high. No recipe: ${firstName(mayBeTooHighFor)}`,
-    estimate.storageLimitNotChecked &&
-      (row.buyReason === 'STORAGE_LOW'
-        ? `Storage was below your limit on ${formatDayAndMonth(row.countedOn!)}`
-        : 'Cannot check your storage limit. Count the storage.'),
+    estimate.buy && row.buyReason === 'STORAGE_LOW'
+      ? `Storage was below your limit on ${formatDayAndMonth(row.countedOn!)}`
+      : estimate.storageLimitNotChecked &&
+        'Cannot check your storage limit. Count the storage.',
   ];
 }
 

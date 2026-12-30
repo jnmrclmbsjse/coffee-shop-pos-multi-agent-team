@@ -137,21 +137,11 @@ The owner's Buy list and Dashboard put such an item under "Not counted". Now the
 work from the expected amount, when there is one.
 
 - An item gets an estimate when its newest count is older than the newest closing
-  that was due, or when only its counter or only its storage was counted. The start is
-  the last full count, plus everything since.
+  that was due, or when only its counter or only its storage was counted.
 - Under the target it is in "Buy", with the badge "Estimate", the day it was not
   counted and the amount that should be left. Else it is in "Probably enough", never
   in the plain list.
 - **A real full count always wins.** So does half a count that already says to buy.
-- **What staff did count is kept.** Only the missing place is estimated. The total is
-  the counted counter plus the expected storage, or the counted storage plus the
-  expected counter. The counted place is the first fact in the row: "Counter: Empty
-  (counted) · Storage not counted on 31 Dec · Expected in total: about 2 bottles left".
-- More at the counter than expected most likely came from storage. So the extra is
-  taken out of the expected storage, and a refill is not counted twice. The other way
-  round this cannot be seen: after a refill, counted storage plus expected counter can
-  be too low, and the item says "Buy" too early, not too late.
-- The counted half is from the time of the count. The estimated half is as of now.
 - No size, no recipe, no target or no full count in the last 31 days: no estimate.
   The item stays under "Not counted".
 - "May be too high" stands on it while a product without a recipe was sold.
@@ -161,18 +151,41 @@ work from the expected amount, when there is one.
   and in the reminders.
 - When the estimate fails, the list is what it was before.
 
-**The storage limit.** The expected amount is a total. How much of it is in storage is
-not known, so the total is compared with the target. For the limit "buy when storage
-is below":
+**One rule for the amount.** It starts from the last full count and goes through each
+later count of the item, in order of time, up to now.
 
-- When storage was counted, that number is used.
-- When the whole total is under the limit, storage surely is too: "Buy".
-- The counter of an item that is counted by how full it is holds one at most. So its
-  storage is at least the total minus one full. When that is enough for the limit,
-  there is nothing to buy for it, also when the last count asked for it.
-- Otherwise the row says "Cannot check your storage limit. Count the storage." When the
-  last real count already asked to buy for that limit, the item stays in "Buy",
-  because the total cannot tell that this was solved.
+1. Between two counts, new stock goes to storage. Sales and wastage come from the
+   counter. When the counter runs out, whole packs leave storage.
+2. Half a count is completed at its own cut-off: the place that staff counted as they
+   saw it, the other place as expected at that moment. From there on it is the start.
+3. More at the counter than expected came out of storage, so it is taken off the
+   expected storage. A difference that is only the rounding of the counter answer
+   (one step of that answer) leaves storage as it is.
+4. By the recipes a new pack can be open while it is still closed. When the counted
+   place fits better with a closed pack, it goes back to storage. Beans of 1,000 g with
+   one bag in storage, 1,020 g sold and "Low" counted: 125 g and one bag, not 125 g.
+
+So what staff did count is kept for the nights after it too. For half a count it is
+the first fact in the row: "Counter: Empty (counted) · Storage not counted on 31 Dec ·
+Expected in total: about 2 bottles left".
+
+**The storage limit.** The total is compared with the target. The limit "buy when
+storage is below" needs the storage alone:
+
+| The newest count of the item | What the limit is checked against |
+|---|---|
+| Has its storage, and no count was missed since | The counted storage, with the changes since |
+| Has its storage, and a count was missed since, counted by how full it is | The same. Nobody fills a bag, so only whole packs leave storage |
+| Has its storage, and a count was missed since, counted in numbers | The same for "Buy". It is enough only when storage still reaches the limit after the counter was filled up to its target |
+| Has no storage | The total. Under the limit, storage surely is too: "Buy". For a how-full item, storage is at least the total minus one full, and that can say "enough" |
+
+When this gives no answer, the row says "Cannot check your storage limit. Count the
+storage." When the last count was under the limit and there is still something to buy,
+it says "Storage was below your limit on 29 Dec".
+
+**Where the amount is too low.** Staff open a pack early and count only the storage. The
+counter is then still the old one. So the item says "Buy" too early, not too late, and
+the next full count ends it.
 
 ## Consequences
 

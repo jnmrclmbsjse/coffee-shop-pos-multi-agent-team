@@ -105,6 +105,18 @@ describeWithDatabase('Suggestions at closing, against Postgres', () => {
       openOneMeasured: true,
     });
 
+  const addLid = () =>
+    addItem({
+      name: 'Lid 12 oz',
+      unit: 'pcs',
+      countMethod: 'QUANTITY',
+      reconciled: true,
+      baseUnit: 'PIECE',
+      fullSize: null,
+      packName: null,
+      packSize: null,
+    });
+
   const addDrink = async (
     name: string,
     recipe: Record<string, number> | null,
@@ -549,6 +561,28 @@ describeWithDatabase('Suggestions at closing, against Postgres', () => {
       expect(units((await rowOf(day)).expected?.parts)).toBe(240);
     });
 
+    it('starts from the changed answer when the suggestion could not be saved', async () => {
+      await fullNight();
+      const day = await startDay(1);
+      await saleAt(at(1, '12:00'), 2);
+      jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      const slow = jest
+        .spyOn(guide, 'expectedAt')
+        .mockRejectedValue(new Error('too slow'));
+      const countId = await countAt(at(1, '20:00'), 'close', [
+        level(bottleId, 'TWO_THIRDS', changed),
+      ]);
+      slow.mockRestore();
+      await closeDay(day, at(1, '20:30'));
+      expect(await lineOf(countId, bottleId)).toMatchObject({
+        suggestionResponse: 'CHANGED',
+        suggestedLevel: null,
+      });
+
+      const next = await wholeDay(2, 0, [level(bottleId, 'TWO_THIRDS')]);
+      expect(units((await rowOf(next.day)).expected?.parts)).toBe(240);
+    });
+
     it('Suggestion_MilkCartons_SplitsFullAndOpen', async () => {
       const milkId = await addMilk();
       const flatWhite = await addDrink('Flat white', { [milkId]: 100 });
@@ -899,16 +933,7 @@ describeWithDatabase('Suggestions at closing, against Postgres', () => {
     });
 
     it('is not kept for an item that is a cup or lid now', async () => {
-      const lidId = await addItem({
-        name: 'Lid 12 oz',
-        unit: 'pcs',
-        countMethod: 'QUANTITY',
-        reconciled: true,
-        baseUnit: 'PIECE',
-        fullSize: null,
-        packName: null,
-        packSize: null,
-      });
+      const lidId = await addLid();
       await fullNight();
       await startDay(1);
       const countId = await countAt(at(1, '20:00'), 'close', [
@@ -919,6 +944,18 @@ describeWithDatabase('Suggestions at closing, against Postgres', () => {
         suggestionResponse: null,
         acceptedCounterParts: null,
       });
+    });
+
+    it('can be sent again for an item that became a cup or lid', async () => {
+      const lidId = await addLid();
+      await fullNight();
+      await startDay(1);
+      const input = countInput('close', [
+        { inventoryItemId: lidId, quantity: 5, storageQuarters: 0, ...accepted },
+      ]);
+      const first = await counts.submit(input);
+
+      expect((await counts.submit(input)).id).toBe(first.id);
     });
 
     it('shows a gap when storage is short, and starts the next day from both', async () => {
@@ -1014,13 +1051,17 @@ describeWithDatabase('Suggestions at closing, against Postgres', () => {
     });
 
     it('saves the count when the suggestion cannot be worked out again', async () => {
-      await fullNight();
+      const lidId = await addLid();
+      const lids = (quantity: number) =>
+        ({ inventoryItemId: lidId, quantity, storageQuarters: 0 }) as SubmitStockCountLineInput;
+      await fullNight([level(bottleId, 'FULL'), lids(40)]);
       await startDay(1);
       jest.spyOn(Logger.prototype, 'error').mockImplementation();
       jest.spyOn(guide, 'expectedAt').mockRejectedValue(new Error('too slow'));
 
       const countId = await countAt(at(1, '20:00'), 'close', [
         level(bottleId, 'FULL', accepted),
+        lids(40),
       ]);
       expect(await lineOf(countId, bottleId)).toMatchObject({
         level: 'FULL',
@@ -1028,6 +1069,8 @@ describeWithDatabase('Suggestions at closing, against Postgres', () => {
         suggestedLevel: null,
         acceptedCounterParts: null,
       });
+      // Cups and lids are still compared.
+      expect(await lineOf(countId, lidId)).toMatchObject({ expectedQuantity: 40 });
     });
 
     it('saves the count when the database is too slow for the suggestions', async () => {
@@ -1172,6 +1215,11 @@ describeWithDatabase('Suggestions at closing, against Postgres', () => {
     const ownersRow = async (itemId = bagId) =>
       itemIn(await buyList.getBuyList(), itemId);
     const bottleOnly = (answer: StockLevel = 'FULL') => [level(bottleId, answer)];
+    const setLimit = (buyWhenStorageBelow: number, itemId = bagId) =>
+      prisma.inventoryItem.update({
+        where: { id: itemId },
+        data: { buyWhenStorageBelow },
+      });
 
     it('has an expected amount in the report after one and after two days', async () => {
       await fullNight();
@@ -1265,26 +1313,44 @@ describeWithDatabase('Suggestions at closing, against Postgres', () => {
       });
     });
 
-    it('keeps what the storage limit asked for, as the total cannot tell', async () => {
+    it('still asks for what the storage limit needs after a forgotten night', async () => {
       await setTarget(bagId, { parLevel: 'QUARTER' });
-      await prisma.inventoryItem.update({
-        where: { id: bagId },
-        data: { buyWhenStorageBelow: 2 },
-      });
+      await setLimit(2);
       await fullNight([
         level(bottleId, 'FULL'),
         level(bagId, 'FULL', { storageQuarters: 4 }),
       ]);
       await wholeDay(1, 0, bottleOnly());
       await startDay(2);
-      // 2,000 g in all: over the target, and not surely under two bags of storage.
+
       const row = await ownersRow();
       expect(row).toMatchObject({
         buyReason: 'STORAGE_LOW',
-        estimate: { parts: toStockParts(2000), storageLimitNotChecked: true },
+        buy: { quantity: 1 },
+        estimate: { parts: toStockParts(2000), storageLimitNotChecked: false },
       });
       expect(row?.estimate?.buy).toEqual(row?.buy);
-      expect(row?.buy).toMatchObject({ quantity: 1 });
+    });
+
+    it('checks the storage limit against the storage of the last count', async () => {
+      await setTarget(bagId, { parLevel: 'HALF' });
+      await setLimit(3);
+      await fullNight([level(bagId, 'FULL', { storageQuarters: 12 })]);
+      await wholeDay(1, 0, bottleOnly());
+      await startDay(2);
+      await saleAt(at(2, '09:00'), 1);
+      expect((await ownersRow())?.estimate).toMatchObject({
+        parts: toStockParts(3_940),
+        buy: null,
+        storageLimitNotChecked: false,
+      });
+
+      // 1,020 g in all: a new bag came out of storage.
+      await saleAt(at(2, '10:00'), 16);
+      expect((await ownersRow())?.estimate).toMatchObject({
+        parts: toStockParts(2_980),
+        buy: { quantity: 1, unit: 'PACK' },
+      });
     });
 
     it('needs no more for the storage limit after a delivery that surely covers it', async () => {
@@ -1336,6 +1402,184 @@ describeWithDatabase('Suggestions at closing, against Postgres', () => {
           notCountedOn: dateOf(1),
           missingPlace: null,
         },
+      });
+    });
+
+    it('goes on with the exact amount that staff accepted', async () => {
+      await setTarget(bagId, { parLevel: 'FULL' });
+      await fullNight();
+      await wholeDay(1, 1, [level(bagId, 'FULL', accepted)]);
+      await wholeDay(2, 1, bottleOnly());
+      await startDay(3);
+
+      expect((await ownersRow())?.estimate?.parts).toBe(toStockParts(880));
+    });
+
+    it('was forgotten on a day that was closed without any count', async () => {
+      await setTarget(bagId, { parLevel: 'FULL' });
+      await fullNight();
+      await wholeDay(1, 1, []);
+      await startDay(2);
+
+      expect((await ownersRow())?.estimate).toMatchObject({
+        parts: toStockParts(940),
+        notCountedOn: dateOf(1),
+      });
+    });
+
+    it('was forgotten on an open day that has its closing count', async () => {
+      await setTarget(bagId, { parLevel: 'FULL' });
+      await fullNight();
+      await startDay(1);
+      await saleAt(at(1, '12:00'), 1);
+      expect((await ownersRow())?.estimate ?? null).toBeNull();
+      await countAt(at(1, '20:00'), 'close', bottleOnly());
+
+      expect((await ownersRow())?.estimate).toMatchObject({
+        parts: toStockParts(940),
+        notCountedOn: dateOf(1),
+      });
+    });
+
+    describe('after half a count', () => {
+      const counterOnly = (answer: StockLevel) => [
+        level(bagId, answer, { storageQuarters: null }),
+      ];
+      const storageOnly = (bags: number) => [
+        level(bagId, 'FULL', { level: undefined, storageQuarters: bags * 4 }),
+      ];
+      const fullWith = (bags: number) =>
+        fullNight([level(bagId, 'FULL', { storageQuarters: bags * 4 })]);
+
+      it('keeps the counted storage when the next night is forgotten', async () => {
+        await setTarget(bagId, { parLevel: 'THREE_QUARTERS' });
+        await setLimit(2);
+        await fullWith(4);
+        await wholeDay(1, 1, storageOnly(0));
+        const day = await startDay(2);
+        await saleAt(at(2, '12:00'), 1);
+        await countAt(at(2, '20:00'), 'close', bottleOnly());
+        await closeDay(day, at(2, '20:30'));
+
+        await startDay(3);
+        expect((await ownersRow())?.estimate).toMatchObject({
+          parts: toStockParts(880),
+          notCountedOn: dateOf(2),
+          missingPlace: null,
+          buy: { quantity: 2, unit: 'PACK' },
+          storageLimitNotChecked: false,
+        });
+
+        await deliver(bagId, at(3, '10:00'), 3);
+        expect((await ownersRow())?.estimate).toMatchObject({
+          parts: toStockParts(3_880),
+          buy: null,
+          storageLimitNotChecked: false,
+        });
+      });
+
+      it('keeps the counted counter when the next night is forgotten', async () => {
+        await setTarget(bagId, { parLevel: 'THREE_QUARTERS' });
+        await fullWith(0);
+        await wholeDay(1, 1, counterOnly('EMPTY'));
+        await wholeDay(2, 1, bottleOnly());
+        await startDay(3);
+
+        expect((await ownersRow())?.estimate).toMatchObject({
+          parts: 0,
+          notCountedOn: dateOf(2),
+          missingPlace: null,
+          buy: { quantity: 1, unit: 'PACK', status: 'URGENT' },
+        });
+      });
+
+      it('keeps the counter of the opening count when closing is forgotten', async () => {
+        await setTarget(bagId, { parLevel: 'THREE_QUARTERS' });
+        await prisma.inventoryItem.update({
+          where: { id: bagId },
+          data: { critical: true },
+        });
+        await fullWith(1);
+        const day = await startDay(1);
+        await countAt(at(1, '07:30'), 'open', counterOnly('LOW'));
+        await saleAt(at(1, '12:00'), 1);
+        await countAt(at(1, '20:00'), 'close', bottleOnly());
+        await closeDay(day, at(1, '20:30'));
+        await startDay(2);
+
+        // 125 g less 60 g, and the bag in storage.
+        expect((await ownersRow())?.estimate).toMatchObject({
+          parts: toStockParts(1_065),
+          notCountedOn: dateOf(1),
+          missingPlace: null,
+        });
+      });
+
+      it('adds the counter of one night to the storage of the next', async () => {
+        await setTarget(bagId, { parLevel: 'FULL' });
+        await fullWith(4);
+        await wholeDay(1, 1, counterOnly('HALF'));
+        await wholeDay(2, 1, storageOnly(2));
+        await startDay(3);
+
+        // Without the first half it would be 880 g and two bags.
+        expect((await ownersRow())?.estimate).toMatchObject({
+          parts: toStockParts(2_440),
+          notCountedOn: dateOf(2),
+          missingPlace: 'COUNTER',
+          buy: null,
+        });
+      });
+
+      it.each([
+        ['one drink after "Full"', 0, 'FULL', 1, 3_940],
+        ['two-thirds chosen for 640 g', 6, 'TWO_THIRDS', 0, 3_000 + 2_000 / 3],
+      ] as const)(
+        'buys nothing for a storage limit that is still met: %s',
+        async (_what, before, answer, after, left) => {
+          await setTarget(bagId, { parLevel: 'HALF' });
+          await setLimit(3);
+          await fullWith(3);
+          await wholeDay(1, before, counterOnly(answer));
+          await startDay(2);
+          if (after > 0) await saleAt(at(2, '09:00'), after);
+
+          expect((await ownersRow())?.estimate).toMatchObject({
+            parts: Math.round(left * PARTS_PER_BASE_UNIT),
+            buy: null,
+            storageLimitNotChecked: true,
+          });
+        },
+      );
+
+      it('does not lose a bag when the open one lasts longer than the recipes say', async () => {
+        await setTarget(bagId, { parLevel: 'THREE_QUARTERS' });
+        await fullWith(1);
+        // 1,020 g: by the recipes, the second bag is open.
+        await wholeDay(1, 17, counterOnly('LOW'));
+        await startDay(2);
+
+        expect((await ownersRow())?.estimate).toMatchObject({
+          parts: toStockParts(1_125),
+          buy: null,
+        });
+      });
+
+      it('takes the sales after it from storage once the counter is empty', async () => {
+        await setTarget(bagId, { parLevel: 'HALF' });
+        await fullWith(1);
+        await wholeDay(1, 1, counterOnly('EMPTY'));
+        await startDay(2);
+        expect((await ownersRow())?.estimate).toMatchObject({
+          parts: toStockParts(1_000),
+          buy: null,
+        });
+
+        await saleAt(at(2, '12:00'), 10);
+        expect((await ownersRow())?.estimate).toMatchObject({
+          parts: toStockParts(400),
+          buy: { quantity: 1, unit: 'PACK' },
+        });
       });
     });
 
@@ -1559,13 +1803,42 @@ describeWithDatabase('Suggestions at closing, against Postgres', () => {
       expect(staffRow).not.toHaveProperty('estimate');
     });
 
+    it('puts a delivery of cups in storage, for the storage limit', async () => {
+      const cupId = await addItem({
+        name: 'Cup 12 oz',
+        unit: 'pcs',
+        countMethod: 'QUANTITY',
+        reconciled: true,
+        baseUnit: 'PIECE',
+        fullSize: null,
+        packName: null,
+        packSize: null,
+        buyWhenStorageBelow: 60,
+      });
+      await setTarget(cupId, { parQty: 100 });
+      await fullNight([
+        { inventoryItemId: cupId, quantity: 90, storageQuarters: 80 },
+      ] as SubmitStockCountLineInput[]);
+      const day = await startDay(1);
+      await deliver(cupId, at(1, '10:00'), 50);
+      await countAt(at(1, '20:00'), 'close', bottleOnly());
+      await closeDay(day, at(1, '20:30'));
+      await startDay(2);
+
+      expect((await ownersRow(cupId))?.estimate).toMatchObject({
+        parts: toStockParts(160),
+        buy: null,
+        storageLimitNotChecked: false,
+      });
+    });
+
     it('still gives the list when the estimates fail', async () => {
       await setTarget(bagId, { parLevel: 'THREE_QUARTERS' });
       await fullNight();
       await wholeDay(1, 6, bottleOnly());
       await startDay(2);
       jest.spyOn(Logger.prototype, 'error').mockImplementation();
-      jest.spyOn(guide, 'expectedAt').mockRejectedValue(new Error('too slow'));
+      jest.spyOn(guide, 'sinceFullCount').mockRejectedValue(new Error('too slow'));
 
       expect(await buyList.getBuyList()).toEqual(await restock.getBuyList());
     });
