@@ -294,6 +294,10 @@ describe('the phone menu', () => {
       expect(screen.queryByRole('dialog', { name: 'Menu' }) !== null).toBe(
         shape === 'phone',
       );
+      if (shape === 'wide') return;
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Menu/ })).toHaveFocus();
     },
   );
 

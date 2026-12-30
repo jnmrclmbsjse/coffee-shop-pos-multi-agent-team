@@ -37,6 +37,7 @@ export function AdminPhoneMenu({
 }) {
   const { key, pathname } = useLocation();
   const shownKeyRef = useRef(key);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const [isOpened, setOpened] = useState(false);
   // A sign-out can start beside the page, before the phone turns.
   const open = isOpened || signOut.busy || signOut.error !== '';
@@ -71,6 +72,7 @@ export function AdminPhoneMenu({
           </NavLink>
         ))}
         <button
+          ref={menuButtonRef}
           className={`admin-phone-item is-menu${elsewhere ? ' is-here' : ''}`}
           type="button"
           aria-haspopup="dialog"
@@ -91,6 +93,7 @@ export function AdminPhoneMenu({
         <AdminMenuWindow
           groups={groups}
           signOut={signOut}
+          returnFocusRef={menuButtonRef}
           fallbackFocusRef={sidebarLinkRef}
           onClose={close}
         />
@@ -102,11 +105,14 @@ export function AdminPhoneMenu({
 function AdminMenuWindow({
   groups,
   signOut,
+  returnFocusRef,
   fallbackFocusRef,
   onClose,
 }: {
   groups: readonly DestinationGroup[];
   signOut: AdminSignOut;
+  /** Not always what opened it: a sign-out can start beside the page. */
+  returnFocusRef: RefObject<HTMLElement | null>;
   fallbackFocusRef: RefObject<HTMLElement | null>;
   onClose: () => void;
 }) {
@@ -126,6 +132,7 @@ function AdminMenuWindow({
       description={`Signed in as ${auth.user?.username}`}
       wide
       busy={signOut.busy}
+      returnFocusRef={returnFocusRef}
       fallbackFocusRef={fallbackFocusRef}
       onClose={onClose}
       startAction={<AppearanceButton />}
