@@ -1171,7 +1171,7 @@ textarea {
     display: contents;
   }
 
-  .ui-dialog-actions > .admin-sign-out .sign-out-button {
+  .ui-dialog-actions .sign-out-button {
     width: auto;
     padding: 0 var(--space-3);
     font-size: 15px;
