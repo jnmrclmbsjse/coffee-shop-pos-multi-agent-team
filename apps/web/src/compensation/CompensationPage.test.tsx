@@ -2185,6 +2185,31 @@ describe('CompensationPage', () => {
     },
   );
 
+  it.each([
+    ['Daily records', RECORDS, ADJUSTMENTS, /^Delete Mara/, 'Delete record', api.remove],
+    ['Adjustments', ADJUSTMENTS, RECORDS, /^Delete Transport/, 'Delete permanently', api.adjustRemove],
+  ])(
+    'DeletedMessage_AfterAnotherTab_DoesNotTakeTheFocusAgain (%s)',
+    async (tab, own, other, start, send, call) => {
+      call.mockResolvedValue(undefined);
+      const go = renderHistory(own, other, own);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: start }));
+      await user.click(screen.getByRole('button', { name: send }));
+      const message = () => screen.queryByText(/deleted\.$/)?.closest('.ui-notice');
+      await waitFor(() => expect(message()).toHaveFocus());
+
+      go(-1);
+      await screen.findByRole('button', { name: /^Delete/ });
+      go(-1);
+      expect(screen.getByRole('button', { name: tab })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      expect(document.body).toHaveFocus();
+    },
+  );
+
   describe('a save that is still running when Back changes the tab', () => {
     async function leaveDuring(
       call: { mockReturnValue: (value: Promise<unknown>) => unknown },

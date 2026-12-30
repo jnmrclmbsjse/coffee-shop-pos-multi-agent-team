@@ -131,6 +131,8 @@ export function CompensationPage() {
     setEditing(null);
     setDeleteTarget(null);
     setAddingAdjustment(false);
+    // The message can still be there on the way back, and is no longer new.
+    setDeleted(false);
   }, [section]);
 
   function payChanged() {
