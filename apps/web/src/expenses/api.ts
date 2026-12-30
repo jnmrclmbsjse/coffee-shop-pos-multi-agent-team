@@ -4,6 +4,8 @@ import type {
   CreateExpenseCategoryInput,
   ExpenseCategory,
   ManagedExpenseCategory,
+  OldExpenseList,
+  SortOldExpensesInput,
   UpdateExpenseCategoryInput,
 } from '@coffee-shop/shared';
 import { sessionFetch } from '../auth/session-fetch';
@@ -98,6 +100,18 @@ export function orderExpenseCategories(
   ids: string[],
 ): Promise<ManagedExpenseCategory[]> {
   return request('/expense-categories/order', 'PUT', { ids }, {
+    isRepeatSafe: true,
+  });
+}
+
+export function listOldExpenses(): Promise<OldExpenseList> {
+  return request('/old-expenses');
+}
+
+export function sortOldExpenses(
+  input: SortOldExpensesInput,
+): Promise<OldExpenseList> {
+  return request('/old-expenses/categories', 'PUT', input, {
     isRepeatSafe: true,
   });
 }

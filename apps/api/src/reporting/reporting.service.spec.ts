@@ -1023,6 +1023,7 @@ describe('ReportingService', () => {
 describe('expense report read model', () => {
   it('maps effective expenses, groups trimmed categories, and sorts totals', async () => {
     const prisma = {
+      cashMovement: { count: jest.fn().mockResolvedValue(1) },
       $queryRaw: jest.fn().mockResolvedValue([
         {
           id: 'amendment',
@@ -1089,6 +1090,7 @@ describe('expense report read model', () => {
         }),
         expect.objectContaining({ id: 'supplies-second' }),
       ],
+      withoutCategoryCount: 1,
     });
 
     const query = prisma.$queryRaw.mock.calls[0]![0] as {
@@ -1106,7 +1108,10 @@ describe('expense report read model', () => {
   });
 
   it('returns a zero total with no category rows when there are no expenses', async () => {
-    const prisma = { $queryRaw: jest.fn().mockResolvedValue([]) };
+    const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      cashMovement: { count: jest.fn().mockResolvedValue(7) },
+    };
     const service = createReportingService(
       prisma as unknown as PrismaService,
     );
@@ -1119,6 +1124,7 @@ describe('expense report read model', () => {
       totalCents: 0,
       byCategory: [],
       items: [],
+      withoutCategoryCount: 7,
     });
   });
 

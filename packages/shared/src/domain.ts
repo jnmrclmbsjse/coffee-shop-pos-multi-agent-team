@@ -1560,6 +1560,44 @@ export interface UpdateExpenseCategoryInput {
   readyAmounts?: ExpenseReadyAmount[];
 }
 
+/** A category that an old expense can get. */
+export type OldExpenseCategory = Pick<
+  ManagedExpenseCategory,
+  'id' | 'name' | 'isHidden' | 'needsStaffName'
+>;
+
+/** All old expenses with the same words, whatever their capitals and spaces. */
+export interface OldExpenseWording {
+  /** The same for the same words. */
+  id: string;
+  /** The category that staff typed, if any. */
+  category: string | null;
+  /** Can be empty. */
+  description: string;
+  entryCount: number;
+  totalCents: MoneyCents;
+  firstDate: string;
+  lastDate: string;
+  /** Null while one of the expenses has no category. */
+  savedCategoryId: string | null;
+  /** Only for a wording without a saved category. */
+  suggestedCategoryId: string | null;
+}
+
+export interface OldExpenseList {
+  /** In the order of the buttons, hidden ones included. */
+  categories: OldExpenseCategory[];
+  /** Most used first. */
+  wordings: OldExpenseWording[];
+}
+
+/** This many still fit in the 100 kB of a request that the server reads. */
+export const MOST_OLD_EXPENSE_CHOICES = 900;
+
+export interface SortOldExpensesInput {
+  choices: { wordingId: string; expenseCategoryId: string }[];
+}
+
 /** The entry that it corrects has the day. */
 export type AmendCashMovementInput = Omit<
   CreateCashMovementInput,
@@ -1689,6 +1727,8 @@ export interface ExpenseReport {
   totalCents: MoneyCents;
   byCategory: ExpenseCategoryTotal[];
   items: ExpenseReportItem[];
+  /** For all dates. Missing from an API that cannot sort old expenses. */
+  withoutCategoryCount?: number;
 }
 
 export interface DashboardSalesTrend {

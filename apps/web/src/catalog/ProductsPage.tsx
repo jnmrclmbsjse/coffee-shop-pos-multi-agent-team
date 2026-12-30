@@ -6,17 +6,20 @@ import type {
   ProductListSort,
 } from '@coffee-shop/shared';
 import { isRefusal } from '../saving/save-failure';
-import { Button, buttonClass } from '../ui/Button';
-import { DataTable, EmptyState, type SortState } from '../ui/DataTable';
+import { buttonClass } from '../ui/Button';
+import { DataTable, EmptyState } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import { FilterBar, ResultCount } from '../ui/FilterBar';
 import { Icon } from '../ui/Icon';
+import { choiceOf, sortForAddress, sortOf } from '../ui/list-address';
 import { Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Switch } from '../ui/Switch';
 import { useAddress } from '../ui/useAddress';
 import { useArrivalNotice } from '../ui/use-arrival-notice';
+import { useListPlace } from '../ui/use-list-place';
+import { useListSearch } from '../ui/use-list-search';
 import {
   getProduct,
   listCategories,
@@ -33,21 +36,25 @@ import {
 } from '../recipes/RecipeFilters';
 import './catalog.css';
 
-const STATUSES = ['active', 'inactive'];
+const STATUSES = ['active', 'inactive'] as const;
+const SORTS = ['category', 'name', 'active'] as const satisfies readonly ProductListSort[];
 
 export function ProductsPage() {
-  const [categories, setCategories] = useState<CatalogCategorySummary[]>([]);
+  const [categories, setCategories] = useState<CatalogCategorySummary[] | null>(
+    null,
+  );
+  const [categoryError, setCategoryError] = useState('');
   const [products, setProducts] = useState<Product[]>([]);
   // In the address, so a refresh and the way back from a product keep them.
-  const [params, updateAddress] = useAddress();
-  const search = params.get('search') ?? '';
-  const [debouncedSearch, setDebouncedSearch] = useState(search.trim());
-  const categoryId = params.get('category') ?? '';
-  const status = STATUSES.find((value) => value === params.get('status'));
-  const [sort, setSort] = useState<SortState<ProductListSort>>({
-    key: 'category',
-    direction: 'asc',
-  });
+  const address = useAddress();
+  const [params, updateAddress] = address;
+  const search = useListSearch(address);
+  const askedCategory = params.get('category');
+  const categoryId = categories?.find(({ id }) => id === askedCategory)?.id ?? '';
+  // An unknown category is no filter, and only the categories can tell.
+  const waitsForCategories = Boolean(askedCategory) && categories === null;
+  const status = choiceOf(params, 'status', STATUSES);
+  const sort = sortOf(params, SORTS);
   const recipeTasks = useRecipeTasks();
   // Without the answer about the recipes, the filter would hide every product.
   const recipeFilter: RecipeFilter = recipeTasks.failed
@@ -65,20 +72,19 @@ export function ProductsPage() {
     document.title = 'Products · UCM Coffee Studio';
     void listCategories()
       .then(setCategories)
-      .catch(() => setPageError('Category filters could not be loaded.'));
+      .catch(() => {
+        setCategories([]);
+        setCategoryError('Category filters could not be loaded.');
+      });
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
-    return () => window.clearTimeout(timer);
-  }, [search]);
-
-  useEffect(() => {
+    if (waitsForCategories) return;
     let activeRequest = true;
     setLoading(true);
     setPageError('');
     void listProducts({
-      search: debouncedSearch || undefined,
+      search: search.sought || undefined,
       categoryId: categoryId || undefined,
       active: status ? status === 'active' : undefined,
       sort: sort.key,
@@ -97,7 +103,7 @@ export function ProductsPage() {
     return () => {
       activeRequest = false;
     };
-  }, [status, categoryId, debouncedSearch, sort.key]);
+  }, [status, categoryId, search.sought, sort.key, waitsForCategories]);
 
   async function changeAvailability(product: Product, available: boolean) {
     const show = (stored: Product) =>
@@ -136,6 +142,7 @@ export function ProductsPage() {
   }
 
   function clearFilters() {
+    search.clear();
     updateAddress({
       search: undefined,
       category: undefined,
@@ -151,7 +158,14 @@ export function ProductsPage() {
     recipeTasks.matches(id, recipeFilter),
   );
   const listing = loading || (recipeFilter !== '' && recipeTasks.loading);
-  const hasFilters = Boolean(search || categoryId || status || recipeFilter);
+  const hasFilters = Boolean(
+    search.text.trim() ||
+      categoryId ||
+      waitsForCategories ||
+      status ||
+      recipeFilter,
+  );
+  const visit = useListPlace(!listing && search.isSettled);
 
   return (
     <main className="ui-page">
@@ -162,6 +176,7 @@ export function ProductsPage() {
           <Link
             className={buttonClass('primary')}
             to={`/catalog/products/new${query}`}
+            state={visit}
           >
             <Icon name="plus" />
             Create product
@@ -169,10 +184,14 @@ export function ProductsPage() {
         }
       />
 
+      {categoryError && <Notice tone="danger" title={categoryError} />}
       {pageError && <Notice tone="danger" title={pageError} />}
       {notice && !pageError && <Notice tone="success" title={notice} />}
 
-      <FilterBar label="Filter products">
+      <FilterBar
+        label="Filter products"
+        onClear={hasFilters ? clearFilters : undefined}
+      >
         <Field label="Product name" className="is-search">
           {(control) => (
             <input
@@ -180,10 +199,7 @@ export function ProductsPage() {
               type="search"
               autoComplete="off"
               placeholder="Search product name"
-              value={search}
-              onChange={(event) =>
-                updateAddress({ search: event.target.value })
-              }
+              {...search.field}
             />
           )}
         </Field>
@@ -197,7 +213,7 @@ export function ProductsPage() {
               }
             >
               <option value="">All</option>
-              {categories.map((category) => (
+              {categories?.map((category) => (
                 <option key={category.id} value={category.id}>
                   {category.name}
                 </option>
@@ -242,22 +258,24 @@ export function ProductsPage() {
           rows={shown}
           rowKey={(product) => product.id}
           sort={sort}
-          onSort={setSort}
+          onSort={(next) => updateAddress(sortForAddress(next, SORTS))}
           empty={
             recipeFilter && products.length > 0 ? (
               <EmptyState title={NOTHING_LEFT[recipeFilter]}>
                 <p>Clear the filters to see every product.</p>
-                <Button onClick={clearFilters}>Clear filters</Button>
               </EmptyState>
             ) : hasFilters ? (
               <EmptyState title="No product names match">
                 <p>Try a different product-name search or clear the filters.</p>
-                <Button onClick={clearFilters}>Clear filters</Button>
               </EmptyState>
             ) : (
               <EmptyState title="No products yet">
                 <p>Create the first product to add it to the catalog.</p>
-                <Link className={buttonClass()} to={`/catalog/products/new${query}`}>
+                <Link
+                  className={buttonClass()}
+                  to={`/catalog/products/new${query}`}
+                  state={visit}
+                >
                   Create product
                 </Link>
               </EmptyState>
@@ -335,6 +353,7 @@ export function ProductsPage() {
                   <Link
                     className={buttonClass()}
                     to={`/catalog/products/${product.id}/edit${query}${recipeFilter && '#recipe'}`}
+                    state={visit}
                   >
                     Edit
                   </Link>

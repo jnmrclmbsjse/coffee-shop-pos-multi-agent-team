@@ -2,16 +2,19 @@ import { useEffect, useState } from 'react';
 import type { StaffMember, StaffMemberListSort } from '@coffee-shop/shared';
 import { isRefusal, saveFailure } from '../saving/save-failure';
 import { Button } from '../ui/Button';
-import { DataTable, EmptyState, type SortState } from '../ui/DataTable';
+import { DataTable, EmptyState } from '../ui/DataTable';
 import { Field } from '../ui/Field';
 import { FilterBar, ResultCount } from '../ui/FilterBar';
 import { formatDate } from '../ui/format';
 import { Icon } from '../ui/Icon';
+import { choiceOf, sortForAddress, sortOf } from '../ui/list-address';
 import { Menu, type MenuItem } from '../ui/Menu';
 import { Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { Switch } from '../ui/Switch';
+import { useAddress } from '../ui/useAddress';
+import { useListSearch } from '../ui/use-list-search';
 import { listStaffMembers, updateStaffMember } from './api';
 import { CustomFieldsDialog } from './CustomFieldsDialog';
 import { EmploymentDetailsDialog } from './EmploymentDetailsDialog';
@@ -22,6 +25,8 @@ import { StaffMemberDialog } from './StaffMemberDialog';
 import './staff.css';
 
 type ActiveFilter = 'all' | 'true' | 'false';
+
+const SORTS = ['name', 'active'] as const satisfies readonly StaffMemberListSort[];
 
 type OpenWindow =
   | { kind: 'member'; member: StaffMember | null }
@@ -39,13 +44,12 @@ function rateNotConfirmed(startDates: string[]): string {
 
 export function StaffPage() {
   const [members, setMembers] = useState<StaffMember[]>([]);
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [activeFilter, setActiveFilter] = useState<ActiveFilter>('all');
-  const [sort, setSort] = useState<SortState<StaffMemberListSort>>({
-    key: 'name',
-    direction: 'asc',
-  });
+  const address = useAddress();
+  const [params, updateAddress] = address;
+  const search = useListSearch(address);
+  const activeFilter: ActiveFilter =
+    choiceOf(params, 'active', ['true', 'false']) ?? 'all';
+  const sort = sortOf(params, SORTS);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
@@ -59,20 +63,12 @@ export function StaffPage() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(
-      () => setDebouncedSearch(search.trim()),
-      250,
-    );
-    return () => window.clearTimeout(timer);
-  }, [search]);
-
-  useEffect(() => {
     let currentRequest = true;
     setLoading(true);
     setPageError('');
 
     void listStaffMembers({
-      search: debouncedSearch || undefined,
+      search: search.sought || undefined,
       active: activeValue(activeFilter),
       sort: sort.key,
       direction: sort.direction,
@@ -94,7 +90,7 @@ export function StaffPage() {
     return () => {
       currentRequest = false;
     };
-  }, [activeFilter, debouncedSearch, refreshKey, sort]);
+  }, [activeFilter, search.sought, refreshKey, sort.direction, sort.key]);
 
   function open(next: OpenWindow) {
     setNotice('');
@@ -164,12 +160,11 @@ export function StaffPage() {
     ];
   }
 
-  const hasMatchCriteria = Boolean(debouncedSearch) || activeFilter !== 'all';
+  const hasFilters = Boolean(search.text.trim()) || activeFilter !== 'all';
 
-  function clearCriteria() {
-    setSearch('');
-    setDebouncedSearch('');
-    setActiveFilter('all');
+  function clearFilters() {
+    search.clear();
+    updateAddress({ search: undefined, active: undefined });
   }
 
   return (
@@ -200,11 +195,7 @@ export function StaffPage() {
 
       <FilterBar
         label="Filter staff"
-        actions={
-          hasMatchCriteria && (
-            <Button onClick={clearCriteria}>Clear search and filter</Button>
-          )
-        }
+        onClear={hasFilters ? clearFilters : undefined}
       >
         <Field id="staff-search" label="Search staff" className="is-search">
           {(control) => (
@@ -213,8 +204,7 @@ export function StaffPage() {
               type="search"
               autoComplete="off"
               placeholder="Search by name"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              {...search.field}
             />
           )}
         </Field>
@@ -224,7 +214,10 @@ export function StaffPage() {
               {...control}
               value={activeFilter}
               onChange={(event) =>
-                setActiveFilter(event.target.value as ActiveFilter)
+                updateAddress({
+                  active:
+                    event.target.value === 'all' ? undefined : event.target.value,
+                })
               }
             >
               <option value="all">All</option>
@@ -250,16 +243,15 @@ export function StaffPage() {
           rows={members}
           rowKey={(member) => member.id}
           sort={sort}
-          onSort={setSort}
+          onSort={(next) => updateAddress(sortForAddress(next, SORTS))}
           loading={loading}
           empty={
-            hasMatchCriteria ? (
+            hasFilters ? (
               <EmptyState title="No staff match your search or filter">
                 <p>
                   Clear the search or show all statuses to see more staff
                   members.
                 </p>
-                <Button onClick={clearCriteria}>Clear search and filter</Button>
               </EmptyState>
             ) : (
               <EmptyState title="No staff members yet">

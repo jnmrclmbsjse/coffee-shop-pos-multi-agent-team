@@ -36,6 +36,7 @@ import {
   useLeaveWarning,
 } from '../ui/use-leave-warning';
 import { useMounted } from '../ui/use-mounted';
+import { useWayBack } from '../ui/use-list-place';
 import { WordField } from '../ui/WordField';
 import {
   createInventoryItem,
@@ -222,6 +223,7 @@ export function validateParDraft(
 export function InventoryItemEditorPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const list = useWayBack('/inventory');
   const isEditing = Boolean(id);
   const [categories, setCategories] = useState<
     Awaited<ReturnType<typeof listStockCategories>>
@@ -454,9 +456,11 @@ export function InventoryItemEditorPage() {
       }
       if (!mounted.current) return;
       // The form stays locked: it is still on screen until the list shows.
-      navigate('/inventory', {
+      // A new item may not match the search, so it shows in the whole list.
+      const notice = withArrivalNotice(`${saved.name} was saved.`);
+      navigate(id ? list.to : '/inventory', {
         replace: true,
-        state: withArrivalNotice(`${saved.name} was saved.`),
+        state: id ? { ...list.state, ...notice } : notice,
       });
     } catch (error) {
       setPageError(
@@ -475,11 +479,14 @@ export function InventoryItemEditorPage() {
     try {
       await deleteInventoryItem(id);
       if (!mounted.current) return;
-      navigate('/inventory', {
+      navigate(list.to, {
         replace: true,
-        state: withArrivalNotice(
-          `${original?.name ?? 'The stock item'} was deleted.`,
-        ),
+        state: {
+          ...list.state,
+          ...withArrivalNotice(
+            `${original?.name ?? 'The stock item'} was deleted.`,
+          ),
+        },
       });
     } catch (error) {
       setDeleteError(
@@ -513,7 +520,7 @@ export function InventoryItemEditorPage() {
         help="Define how the item is counted and when it needs attention."
         actions={
           <div className="ui-actions">
-            <Link className={buttonClass()} to="/inventory">
+            <Link className={buttonClass()} {...list}>
               Cancel
             </Link>
             <Button

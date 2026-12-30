@@ -162,6 +162,17 @@ describe('Route access', () => {
     ]);
   });
 
+  it('keeps the sorting of old expenses for administrators only', () => {
+    expect(
+      routes
+        .filter(({ route }) => route.includes('/old-expenses'))
+        .map(({ route, roles }) => [route, roles]),
+    ).toEqual([
+      ['GET /old-expenses', [Role.ADMIN]],
+      ['PUT /old-expenses/categories', [Role.ADMIN]],
+    ]);
+  });
+
   it('keeps the history of deliveries for the owner', () => {
     const history = routes.find(
       ({ route }) => route === 'GET /inventory/movements/history',

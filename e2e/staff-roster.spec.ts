@@ -217,7 +217,7 @@ test.describe('Staff roster management (story #67)', () => {
     await searchBox(page).fill('');
     await expect(row(page, `Marisol ${tag}`)).toBeVisible();
     await expect(row(page, `Tomas ${tag}`)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Clear search and filter' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
   });
 
   // AC 3 — All / Active / Inactive filter, All on first load.
@@ -583,8 +583,8 @@ test.describe('Staff roster management (story #67)', () => {
     // Still usable: adding is offered, and the selections can be cleared.
     await expect(addStaffButton(page)).toBeEnabled();
     await page
-      .locator('.staff-page .ui-empty')
-      .getByRole('button', { name: 'Clear search and filter' })
+      .getByRole('region', { name: 'Filter staff' })
+      .getByRole('button', { name: 'Clear filters' })
       .click();
     await expect(searchBox(page)).toHaveValue('');
     await expect(statusFilter(page)).toHaveValue('all');

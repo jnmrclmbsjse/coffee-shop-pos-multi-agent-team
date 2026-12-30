@@ -32,6 +32,7 @@ import { signInErrorMessage } from './auth/sign-in-error';
 import { StaffSignInPage } from './StaffSignIn';
 import { CategoriesPage } from './catalog/CategoriesPage';
 import { CompensationPage } from './compensation/CompensationPage';
+import { SortOldExpensesPage } from './expenses/SortOldExpensesPage';
 import { JournalPage } from './journal/JournalPage';
 import { ProductEditorPage } from './catalog/ProductEditorPage';
 import { ProductsPage } from './catalog/ProductsPage';
@@ -148,6 +149,7 @@ function destinationName(path: string): string {
     '/schedule': 'Schedule',
     '/reports': 'Reports',
     '/reports/expenses': 'Expenses Report',
+    '/reports/expenses/sort': 'Sort old expenses',
     '/reports/daily-inventory': 'Daily Inventory Report',
     '/compensation': 'Compensation',
     '/journal': 'Journal',
@@ -770,6 +772,10 @@ export function AppRoutes() {
             <Route
               path="/reports/expenses"
               element={<ExpensesReportPage />}
+            />
+            <Route
+              path="/reports/expenses/sort"
+              element={<SortOldExpensesPage />}
             />
             <Route
               path="/reports/daily-inventory"

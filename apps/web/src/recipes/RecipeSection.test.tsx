@@ -86,7 +86,7 @@ const section = (props: Partial<ComponentProps<typeof RecipeSection>> = {}) => (
       removedSizeIds={[]}
       newSize={false}
       productChanged={false}
-      listPath="/catalog/products?recipe=no-list"
+      list={{ to: '/catalog/products?recipe=no-list', state: {} }}
       onChanged={() => {}}
       {...props}
     />

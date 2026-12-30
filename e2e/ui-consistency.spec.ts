@@ -846,6 +846,7 @@ test.describe('administrator pages share one layout', () => {
     '/dashboard',
     '/order-history',
     '/reports',
+    '/reports/expenses/sort',
     '/catalog/categories',
     '/catalog/products',
     '/catalog/products/new',

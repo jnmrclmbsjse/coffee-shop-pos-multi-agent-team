@@ -5,6 +5,7 @@
 - **Extends:** ADR 0001 (money in integer cents) and ADR 0023 (saving once per
   request).
 - **Amends:** ADR 0015, for the category of an expense.
+- **Amended by:** ADR 0040 (how an old entry gets its category).
 
 ## Context
 
@@ -46,7 +47,7 @@ typed words otherwise.
 
 A category link may be added to an old entry later, also on a closed day, because
 it only sorts the entry. The amount, the words, the date and the person never
-change. This is the one exception to ADR 0015.
+change. This is the one exception to ADR 0015. ADR 0040 says how it is done.
 
 ### What the server requires
 
