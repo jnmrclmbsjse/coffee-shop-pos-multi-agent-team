@@ -35,7 +35,7 @@ Short records (one screen or less) open in a window. Long ones (product, invento
 ### No answer from the shop system
 
 - A request waits 10 seconds for its whole reply (`connection/fetch-answer.ts`). Then a page shows its load error, and a save counts as "not confirmed". After one full wait the message comes at once, with no second request by itself. A save that a repeat could double keeps waiting. A report or CSV has 60 seconds. After 10 seconds the app asks the server if it is there, so a slow report shows no notice, and a report without a connection fails after about 20 seconds.
-- The notice says "No connection" while nothing answers, and "Still saving. Do not save again" while such a save waits. On the admin pages: "Still saving. Do not save again yet. If this stays, reload and check." It goes by itself. On the POS it takes the place of the date in the header. On the admin pages it is one line in the empty strip above the page title. Nothing moves, and it covers no button and no title, also not of a window.
+- The notice says "No connection" while nothing answers, and "Still saving. Do not save again" while such a save waits. On the admin pages: "Still saving. Do not save again yet. If this stays, reload and check." It goes by itself. On the POS it takes the place of the date in the header; on a phone the date stays and the notice hangs below the header. On the admin pages it is one line in the empty strip above the page title. Nothing moves, and it covers no button and no title, also not of a window.
 - The start screen says "Opening the app…" on the till. It shows "No connection" and "Try again" when the sign-in check gets no answer. It also goes on by itself.
 - `PageBoundary` shows "This page could not be shown", with "Try again" and a way back. The menu stays. `AppBoundary` is the last resort for the whole app.
 - A text after a save without an answer never says "not saved". It says "We could not confirm …", names the button to tap, and says that it will not count twice.
@@ -196,7 +196,7 @@ Upright layout applies at 900px wide and below.
 
 | Area | Contract |
 | --- | --- |
-| Header row | 64px, one row: logo, title, Cashier, business date with day type, Menu. At 900px and below, a connection error takes a second row, so the title and the cashier stay readable. On a phone the cashier button shows only the name, on two lines if needed. No-open-day, checking and connection-error states keep their current words and "Try again". |
+| Header row | 64px, one row: logo, title, Cashier, business date with day type, Menu. At 900px and below, a connection error takes a second row, so the title and the cashier stay readable. On a phone the cashier button shows only the name, on two lines if needed, and the type of the day is only in the Menu window. See [Staff screens on a phone](#staff-screens-on-a-phone). No-open-day, checking and connection-error states keep their current words and "Try again". |
 | Cashier button | Shows the active cashier, or "No cashier selected". A load failure keeps "Refresh cashier". "Clear cashier" moves inside its window. |
 | Products | Two columns in landscape, one upright. The name may use two lines. Sizes at 56px; four or more sizes wrap to a second row. No "Available" text. |
 | Categories | Buttons at 48px beside the search. They scroll to the section, as today. "Free upsize eligible" stays on the section heading. |
@@ -235,6 +235,22 @@ Upright layout applies at 900px wide and below.
 | Day | Open Day, Close Day |
 
 Names, addresses and open-day rules do not change. A link that needs an open day stays visible, shows the lock and its reason, and cannot be used. The current screen is marked by shape as well as colour. "Signed in as" and Sign out are at the bottom, apart from the links. ✕ is at the top. The links are real links inside a navigation region, and the current one has `aria-current`.
+
+## Staff screens on a phone
+
+At 760px and below. Above that nothing here applies. Known: from 761 to 767px wide some older rules for small screens still apply, so the first line of Restock is centred there. On Take Order there is no order bar at these widths, and Charge is at the bottom of a long page. Both are older than these rules and will be repaired later.
+
+| Part | Contract |
+| --- | --- |
+| Header | The whole title, on two lines if needed, with the date under it. The name of the cashier has two lines too. A longer name is cut at the end, and is whole in the cashier window. With no day open, "No business day open" and "Open a day to record sales" have a row of their own below the title. They stand side by side, or one below the other when the font of the phone is too wide for that. The type of the day is read out and stands in the Menu window. "No connection" and "Still saving. Do not save again yet." hang below the header in one line of 20px, over the empty top of the page, so nothing moves. |
+| Order bar | Fixed to the bottom of the screen while Park and Charge are out of sight. With items in the order: the number of items, the total and "View order". An order that is completed or void says which, in place of the number. With no order open and orders parked: "Parked (2)", which opens that window. Otherwise there is no bar. It is as high as the row with Park and Charge and covers that row until it is whole, so the two never show together. When the bar goes while it has the focus, the focus moves to the heading of the order. |
+| Tap on a size | Changes the bar and does not move the page. A screen reader hears the new amount due once, from the order. The bar is not a live region. After 1 second without an answer the bar says "Adding…" for a first item, and after 2 seconds "Saving…" for a later one. |
+| To the order | "View order", Resume and "Take payment" on Close Day bring the order into view, with the focus on its heading. |
+| Back to the products | "Back to products" is at the top of the order. After "View order" it returns to the same place in the products, otherwise to their start. Park, "Discard empty order" and "Start new order" also go to the start, with the focus there. |
+| Editing sold out | The bar stays above the order bar, and messages stay above both. Done keeps the place in the products. |
+| Messages in the order | A short message stays above "Amount due". While an error box shows, such as "No reply from the shop system", there is room for it below "Amount due", so the whole order can be scrolled clear of it. |
+| Categories | A tap shows the heading of the category below the header, not under it. |
+| Tables | "Cup / lid balance" on Close Day and the entries of Cash & Expenses show each row as a card, with the heading above each value, and never scroll sideways. The parts keep their table roles. |
 
 ## Schedule
 
@@ -426,7 +442,7 @@ Least contrast in dark mode, measured on the page, on panels and on tints:
 
 ## Documented defaults
 
-- On a phone, POS keeps its current stacked layout. There is no phone redesign.
+- On a phone, Take Order keeps the products above the order. See [Staff screens on a phone](#staff-screens-on-a-phone).
 - Light is the first look on every device. See [Dark mode](#dark-mode).
 - Known limit: when no business day is open, the last closed day on Close Day shows cups and lids without their sizes, so two sizes of one cup have the same name. The server sends sizes to staff only while a day is open. The screen can show them when the closing record or a list for staff has the size.
 - No new animation. Existing reduced-motion rules stay.

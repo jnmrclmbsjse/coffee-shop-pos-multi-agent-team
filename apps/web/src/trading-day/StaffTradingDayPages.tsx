@@ -810,35 +810,45 @@ function PackagingSummary({
         </div>
       ) : (
         <div className="pos-table-wrap staff-packaging-table">
-            <table className="pos-table">
+            <table className="pos-table is-cards" role="table">
               <caption className="sr-only">
                 Expected and actual cup and lid balances
               </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Item</th>
-                  <th className="num" scope="col">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">Item</th>
+                  <th className="num" scope="col" role="columnheader">
                     Expected
                   </th>
-                  <th className="num" scope="col">
+                  <th className="num" scope="col" role="columnheader">
                     Actual
                   </th>
-                  <th className="num" scope="col">
+                  <th className="num" scope="col" role="columnheader">
                     Var
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {rows.map((row) => (
-                  <tr key={row.inventoryItemId}>
-                    <th scope="row">{row.itemName}</th>
-                    <td className={row.expectedQty === null ? 'num unknown' : 'num'}>
+                  <tr role="row" key={row.inventoryItemId}>
+                    <th scope="row" role="rowheader">{row.itemName}</th>
+                    <td
+                      role="cell"
+                      data-label="Expected"
+                      className={row.expectedQty === null ? 'num unknown' : 'num'}
+                    >
                       {packagingExpected(row)}
                     </td>
-                    <td className={row.actualQty === null ? 'num unknown' : 'num'}>
+                    <td
+                      role="cell"
+                      data-label="Actual"
+                      className={row.actualQty === null ? 'num unknown' : 'num'}
+                    >
                       {packagingActual(row, hasClosingStockCount)}
                     </td>
                     <td
+                      role="cell"
+                      data-label="Var"
                       className={`num ${
                         row.varianceQty === null
                           ? 'unknown'

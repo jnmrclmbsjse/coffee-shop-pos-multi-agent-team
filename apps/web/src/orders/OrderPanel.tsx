@@ -38,7 +38,7 @@ function useShowChangedLine(order: Order | null) {
 }
 
 /** Quick saves show nothing, so the text does not flash. */
-function useIsSlow(isWaiting: boolean, afterMs: number): boolean {
+export function useIsSlow(isWaiting: boolean, afterMs: number): boolean {
   const [isSlow, setIsSlow] = useState(false);
   useEffect(() => {
     if (!isWaiting) return;
@@ -59,6 +59,7 @@ export function OrderPanel({
   isAdding,
   isSaving,
   headingRef,
+  actionsRef,
   customerName,
   serviceType,
   parkedCount,
@@ -73,6 +74,7 @@ export function OrderPanel({
   onCharge,
   onReview,
   onStartNew,
+  onBackToProducts,
 }: {
   order: Order | null;
   isVoid: boolean;
@@ -84,6 +86,7 @@ export function OrderPanel({
   /** A change to the items has no answer yet. */
   isSaving: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
+  actionsRef: RefObject<HTMLDivElement | null>;
   customerName: string;
   serviceType: ServiceType;
   parkedCount: number;
@@ -98,6 +101,8 @@ export function OrderPanel({
   onCharge: () => void;
   onReview: () => void;
   onStartNew: () => void;
+  /** Only on a phone, where the products are above the order. */
+  onBackToProducts?: () => void;
 }) {
   const completed = order?.status === OrderStatus.COMPLETED;
   const locked = completed || changesAreBlocked;
@@ -110,6 +115,11 @@ export function OrderPanel({
 
   return (
     <aside className="take-order-current" aria-labelledby="current-order-title">
+      {onBackToProducts && (
+        <Button className="back-to-products" onClick={onBackToProducts}>
+          Back to products
+        </Button>
+      )}
       <header className="current-order-header">
         <div>
           <h2 id="current-order-title" ref={headingRef} tabIndex={-1}>
@@ -220,6 +230,7 @@ export function OrderPanel({
       </dl>
 
       <div
+        ref={actionsRef}
         className={`current-order-actions${completed || !order ? ' is-even' : ''}`}
       >
         {completed ? (
