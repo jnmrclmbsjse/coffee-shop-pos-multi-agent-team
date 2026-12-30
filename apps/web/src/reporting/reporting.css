@@ -357,6 +357,14 @@
     justify-items: start;
   }
 
+  .chart-data .ui-table :is(th, td):first-child {
+    padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+  }
+
+  .chart-data .ui-table :is(th, td):last-child {
+    padding: var(--space-1) var(--space-4) var(--space-1) var(--space-2);
+  }
+
   /* Four columns, with a total of ₱100,000.00, fit at 360. */
   .product-sales-table :is(th, td):not(:first-child, :last-child) {
     padding-inline: var(--space-1);
@@ -364,12 +372,16 @@
 
   .product-sales-table :is(th, td):first-child {
     padding-right: var(--space-1);
-    padding-left: var(--space-4);
+    padding-left: var(--space-3);
   }
 
   .product-sales-table :is(th, td):last-child {
-    padding-right: var(--space-4);
+    padding-right: var(--space-3);
     padding-left: var(--space-1);
+  }
+
+  .product-sales-table .ui-sort {
+    gap: 0;
   }
 
   .sales-bars {

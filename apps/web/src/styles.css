@@ -1095,7 +1095,14 @@ textarea {
 
   /* Two columns of six pages, so all of them show at once at 360 by 640. */
   .admin-phone-pages {
-    row-gap: var(--space-3);
+    gap: var(--space-3);
+  }
+
+  /* Room for the longest name, and for both buttons on one row, also where the
+     phone has a font with wide letters. */
+  .ui-dialog:has(.admin-phone-pages)
+    > :is(.ui-dialog-head, .ui-dialog-body, .ui-dialog-actions) {
+    padding-inline: var(--space-4);
   }
 
   .admin-phone-pages > :nth-child(2),
@@ -1121,13 +1128,14 @@ textarea {
 
   .admin-phone-pages .staff-nav-item {
     min-height: 48px;
+    padding-inline: var(--space-2);
   }
 
   /* Appearance at the left edge of the window, Sign out at the right one. */
   .ui-dialog-actions .admin-appearance {
     width: auto;
     margin-top: 0;
-    padding: 0 var(--space-4);
+    padding: 0 var(--space-3);
   }
 
   .ui-dialog-actions .admin-appearance > span {
@@ -1140,7 +1148,7 @@ textarea {
 
   .ui-dialog-actions .sign-out-button {
     width: auto;
-    padding: 0 var(--space-4);
+    padding: 0 var(--space-3);
     font-size: 15px;
   }
 

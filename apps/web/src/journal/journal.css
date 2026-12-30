@@ -311,4 +311,8 @@
   .journal-balance {
     text-align: left;
   }
+
+  .journal-activity-table.is-stacked .ui-badge {
+    white-space: normal;
+  }
 }

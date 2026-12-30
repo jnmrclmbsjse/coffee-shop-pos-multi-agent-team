@@ -328,8 +328,9 @@
   }
 
   .compensation-table.is-stacked tbody tr {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    column-gap: var(--space-2);
+    /* Salary, Commission, Daily total: a total of ₱100,000.00 is the widest. */
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) minmax(0, 6.3fr);
+    column-gap: var(--space-1);
   }
 
   .compensation-table.is-stacked td[data-label='Staff member'] {
