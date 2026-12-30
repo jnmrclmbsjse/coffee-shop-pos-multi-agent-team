@@ -357,6 +357,7 @@ export function OrderHistoryPage() {
                   heading: 'Order total',
                   numeric: true,
                   sortable: true,
+                  firstDirection: isPhone ? 'desc' : 'asc',
                   cell: (order) => <Money cents={order.totalCents} />,
                 },
                 {
