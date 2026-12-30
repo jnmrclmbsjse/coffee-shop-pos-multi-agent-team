@@ -9,7 +9,8 @@ import { MENU_STATES, expectMenu, rememberMenu } from './fixtures/owner-menu';
  *   admin sign-in            /sign-in        `.site-header .brand`
  *   admin session-loading    any admin route `main.session-loading .brand`
  *   admin sidebar            /dashboard      `.admin-sidebar > .brand`
- *   admin bottom navigation  /dashboard @390 `.admin-sidebar > .brand`
+ *   admin phone menu         /dashboard @390 `.admin-phone-menu-title`, in the
+ *                            window that Menu in the bottom bar opens
  *   staff sign-in            /staff/sign-in  `.staff-brand`
  *   staff workspace header   /pos/orders     `.staff-workspace-brand`
  *
@@ -135,6 +136,19 @@ async function establish(page: Page, session: Session): Promise<void> {
 }
 
 /** Navigate to a placement's route and wait for its lockup to be rendered. */
+/** On a phone the owner menu is a window, and the logo is beside its title. */
+async function openPhoneMenu(page: Page): Promise<Locator> {
+  await page.goto('/dashboard');
+  await page
+    .getByRole('navigation', { name: 'Administrator navigation' })
+    .getByRole('button', { name: /^Menu/ })
+    .click();
+  const logo = page.locator(`.admin-phone-menu-title ${LOGO}`);
+  await expect(logo, 'phone menu: logo element').toHaveCount(1);
+  await expect(logo).toBeVisible();
+  return logo;
+}
+
 async function gotoPlacement(page: Page, placement: Placement): Promise<Locator> {
   await page.goto(placement.route);
   const logo = page.locator(`${placement.lockup} ${LOGO}`);
@@ -484,7 +498,9 @@ for (const viewport of VIEWPORTS) {
         const open = async (page: Page) => {
           if (isOwnerMenu) await rememberMenu(page, menu);
           await establish(page, placement.session);
-          const logo = await gotoPlacement(page, placement);
+          const logo = isBottomNav
+            ? await openPhoneMenu(page)
+            : await gotoPlacement(page, placement);
           if (isOwnerMenu) await expectMenu(page, menu);
           return logo;
         };
@@ -509,7 +525,7 @@ for (const viewport of VIEWPORTS) {
         }) => {
           test.skip(
             isBottomNav,
-            'covered by the bottom-navigation criteria, which permit the fixed region to overlay scrolling content',
+            'covered by the phone menu criteria further down',
           );
 
           const logo = await open(page);
@@ -540,107 +556,56 @@ for (const viewport of VIEWPORTS) {
   });
 }
 
-// ---- AC: the responsive administrator bottom navigation ---------------------
+// ---- AC: the administrator menu on a phone ----------------------------------
 
-test.describe('administrator bottom navigation at 390x844', () => {
+test.describe('administrator phone menu at 390x844', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('AC: the bottom navigation shows the complete official logo, not a substitute', async ({
+  test('AC: the phone menu shows the complete official logo, not a substitute', async ({
     page,
   }) => {
     await signInAsAdmin(page);
-    await page.goto('/dashboard');
-
-    const sidebar = page.locator('.admin-sidebar');
-    await expect(sidebar).toBeVisible();
-
-    // It really is the fixed bottom region, not the desktop sidebar.
-    const position = await sidebar.evaluate(
-      (element) => getComputedStyle(element).position,
-    );
-    expect(position, 'bottom navigation is fixed').toBe('fixed');
-
-    const logo = sidebar.locator(`> .brand ${LOGO}`);
-    await expect(logo, 'bottom navigation logo').toHaveCount(1);
-    await expect(logo).toBeVisible();
+    const logo = await openPhoneMenu(page);
 
     const metrics = await measure(logo);
-    expectDecoded(metrics, 'administrator bottom navigation');
-    expectUndistorted(metrics, 'administrator bottom navigation');
-    expect(
-      await clippedByAncestor(logo),
-      'bottom navigation logo is clipped',
-    ).toBe(false);
+    expectDecoded(metrics, 'administrator phone menu');
+    expectUndistorted(metrics, 'administrator phone menu');
+    expect(await clippedByAncestor(logo), 'phone menu logo is clipped').toBe(false);
+    for (const retired of RETIRED_MARKS) {
+      await expect(page.locator(retired), retired).toHaveCount(0);
+    }
 
-    // Same artwork as the desktop sidebar — no narrow-width substitute.
+    // Same artwork as the sidebar: no narrow-width substitute.
     await page.setViewportSize({ width: 1024, height: 768 });
-    await expect(sidebar).toBeVisible();
     const desktop = await measure(page.locator(`.admin-sidebar > .brand ${LOGO}`));
     expect(desktop.currentSrc, 'narrow and wide use one artwork').toBe(
       metrics.currentSrc,
     );
-
-    // And no text-only placeholder stood in for it: the retired marks are gone
-    // at this width too.
-    await page.setViewportSize({ width: 390, height: 844 });
-    for (const retired of RETIRED_MARKS) {
-      await expect(page.locator(retired), retired).toHaveCount(0);
-    }
   });
 
-  test('AC: the bottom-navigation logo neither overlaps nor blocks a navigation control', async ({
+  test('AC: the phone menu logo neither overlaps nor blocks a navigation control', async ({
     page,
   }) => {
     await signInAsAdmin(page);
-    await page.goto('/dashboard');
+    const logo = await openPhoneMenu(page);
 
-    const logo = page.locator(`.admin-sidebar > .brand ${LOGO}`);
-    await expect(logo).toBeVisible();
-
-    // Scoped to the fixed region: the story explicitly permits that region to
-    // overlay scrolling page content, so only what shares the bar is in play.
     const overlaps = await overlapsWithObstructables(
       logo,
-      '.admin-sidebar nav, .admin-sidebar a[href], .admin-sidebar button',
+      '.ui-dialog nav, .ui-dialog a[href], .ui-dialog button',
     );
-    expect(
-      overlaps,
-      `bottom-navigation logo overlaps ${JSON.stringify(overlaps)}`,
-    ).toEqual([]);
+    expect(overlaps, `phone menu logo overlaps ${JSON.stringify(overlaps)}`).toEqual([]);
 
-    // Every destination stays reachable through the bar's own horizontal
-    // scrolling, and the logo rail does not eat any of them.
-    const links = page.locator('.admin-sidebar nav a[href]');
-    const count = await links.count();
-    expect(count, 'administrator destinations in the bottom bar').toBeGreaterThan(0);
-
-    for (let index = 0; index < count; index += 1) {
-      const link = links.nth(index);
-      await link.scrollIntoViewIfNeeded();
-      expect(
-        await isReachable(link),
-        `destination ${index} reachable after scrolling`,
-      ).toBe(true);
+    const links = page.locator('.ui-dialog nav a[href]');
+    await expect(links).toHaveCount(12);
+    for (const link of await links.all()) {
+      expect(await isReachable(link), (await link.textContent())!).toBe(true);
     }
   });
 
-  test('AC: the logo stays inside the fixed region and page content scrolls clear of it', async ({
-    page,
-  }) => {
+  test('AC: page content scrolls clear of the bottom navigation', async ({ page }) => {
     await signInAsAdmin(page);
-    await page.goto('/dashboard');
-
-    const bar = await page.locator('.admin-sidebar').evaluate((element) => {
-      const box = element.getBoundingClientRect();
-      return { top: box.top, bottom: box.bottom, height: box.height };
-    });
-    const box = await page.locator(`.admin-sidebar > .brand ${LOGO}`).boundingBox();
-    expect(box, 'bottom-navigation logo box').not.toBeNull();
-
-    // Entirely within the region, and not making the region taller.
-    expect(box!.y).toBeGreaterThanOrEqual(bar.top - 1);
-    expect(box!.y + box!.height).toBeLessThanOrEqual(bar.bottom + 1);
-    expect(bar.height, 'fixed region height').toBeLessThanOrEqual(80);
+    const height = (await page.locator('.admin-sidebar').boundingBox())!.height;
+    expect(height, 'fixed region height').toBeLessThanOrEqual(80);
 
     // Content underneath can be scrolled above the fixed region and read. The
     // shell reserves the region's height as bottom padding for exactly this.
@@ -650,7 +615,7 @@ test.describe('administrator bottom navigation at 390x844', () => {
         Number.parseFloat(getComputedStyle(element).paddingBottom),
       );
     expect(reserved, 'shell reserves room for the fixed region').toBeGreaterThanOrEqual(
-      bar.height,
+      height,
     );
   });
 });

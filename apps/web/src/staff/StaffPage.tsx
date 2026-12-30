@@ -293,6 +293,7 @@ export function StaffPage() {
               key: 'active',
               heading: 'Status',
               sortable: true,
+              sortWords: ['Inactive first', 'Active first'],
               cell: (member) => (
                 <div className="ui-switch-row">
                   <Switch

@@ -811,8 +811,7 @@ for (const width of [760, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(ownerMenu(page)).toHaveCSS('position', 'fixed');
       await expect(menuButton(page)).toHaveCount(0);
-      await expect(signOut(page)).toHaveAccessibleDescription('');
-      await expect(ownerMenu(page)).toHaveText(/Dashboard.*Journal/s);
+      await expect(ownerMenu(page)).toHaveText(/Dashboard.*Reports.*Menu/s);
       return ownerMenu(page).screenshot({ animations: 'disabled' });
     };
 

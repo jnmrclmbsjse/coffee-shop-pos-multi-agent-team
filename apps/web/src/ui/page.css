@@ -200,7 +200,7 @@
   gap: var(--space-1) var(--space-4);
   margin-bottom: var(--space-2);
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
 }
 
@@ -253,7 +253,7 @@
 .ui-panel-head p {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .ui-panel-body {
@@ -291,7 +291,7 @@
 .ui-setting p {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .ui-setting > .ui-switch-row {
@@ -318,7 +318,7 @@
   padding: var(--space-2) var(--space-5);
   border-bottom: 1px solid var(--border);
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
 }
 
@@ -375,7 +375,7 @@
   border-top: 0;
   color: var(--ink-soft);
   background: var(--surface-subtle);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
   overflow-wrap: normal;
 }
@@ -406,7 +406,7 @@
 .ui-table small {
   display: block;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 @media (hover: hover) {
@@ -601,7 +601,7 @@
 
 .ui-facts dt {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .ui-facts dd {
@@ -629,7 +629,7 @@
 .ui-pagination p {
   margin: 0;
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .ui-pagination .ui-button[aria-current='page'] {
@@ -803,6 +803,65 @@
     width: 100%;
   }
 
+  /* Each row of buttons ends at the right edge. */
+  .ui-page-head > .ui-actions {
+    width: 100%;
+  }
+
+  .ui-page-head > .ui-actions > .ui-button:not(.is-danger) {
+    flex: 1 1 auto;
+  }
+
+  /* Three tabs fit beside each other at 360. In a font with wide letters, a
+     name of two words takes two lines before the tabs need a swipe. */
+  .ui-tabs > * {
+    padding: 0 var(--space-3);
+    line-height: 1.2;
+    text-align: center;
+    white-space: normal;
+  }
+
+  /* No gap above it when it has a row of its own. */
+  .ui-filters-actions {
+    min-height: 0;
+    align-self: flex-end;
+  }
+
+  /* Each list is as wide as its longest choice. When the letters of the phone
+     are too wide for both, the second list goes under the first. */
+  .ui-table-sort {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .ui-table-sort > .ui-field {
+    flex: 1 1 auto;
+  }
+
+  /* Its word starts where the values of the card start. */
+  .ui-table.is-stacked .ui-table-details {
+    margin: calc(var(--space-2) * -1);
+  }
+
+  /* An amount stays on one line. The name of its column may take two. */
+  .ui-table.is-stacked tbody [data-label]::before {
+    white-space: normal;
+  }
+
+  /* The opened details belong to the card above them. */
+  .ui-table.is-stacked tbody tr.ui-table-details-row {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .ui-table.is-stacked tbody tr.ui-table-details-row > td {
+    padding: var(--space-3);
+    border-radius: var(--radius-sm);
+  }
+
   .ui-filters > .ui-field {
     flex: 1 1 140px;
   }
@@ -857,7 +916,7 @@
   display: block;
   color: var(--muted);
   content: attr(data-label);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
 }
 

@@ -26,7 +26,7 @@
 
 .report-metric dt {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .report-metric dd {
@@ -43,7 +43,7 @@
   flex-wrap: wrap;
   gap: var(--space-3);
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .chart-legend span {
@@ -85,7 +85,7 @@
   align-items: center;
   gap: var(--space-2);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .sales-bar-column {
@@ -153,7 +153,7 @@
 
 .product-bar-label small {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .product-bar-track {
@@ -304,7 +304,7 @@
   gap: var(--space-2);
   margin-bottom: var(--space-2);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .count-note-meta strong {
@@ -327,7 +327,7 @@
 .count-item-notes-label {
   margin: 0 0 var(--space-2);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 650;
 }
 
@@ -351,6 +351,39 @@
 }
 
 @media (max-width: 760px) {
+  /* In a card the badge goes under the date, clear of the amount. */
+  .is-stacked .expense-date {
+    display: grid;
+    justify-items: start;
+  }
+
+  .chart-data .ui-table :is(th, td):first-child {
+    padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+  }
+
+  .chart-data .ui-table :is(th, td):last-child {
+    padding: var(--space-1) var(--space-4) var(--space-1) var(--space-2);
+  }
+
+  /* Four columns, with a total of ₱100,000.00, fit at 360. */
+  .product-sales-table :is(th, td):not(:first-child, :last-child) {
+    padding-inline: var(--space-1);
+  }
+
+  .product-sales-table :is(th, td):first-child {
+    padding-right: var(--space-1);
+    padding-left: var(--space-3);
+  }
+
+  .product-sales-table :is(th, td):last-child {
+    padding-right: var(--space-3);
+    padding-left: var(--space-1);
+  }
+
+  .product-sales-table .ui-sort {
+    gap: 0;
+  }
+
   .sales-bars {
     height: 220px;
     padding-inline: var(--space-4);

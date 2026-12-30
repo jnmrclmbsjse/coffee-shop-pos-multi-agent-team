@@ -9,7 +9,13 @@ const PEOPLE = [
   { id: 'b', name: 'Jun', shifts: 5 },
 ];
 
-function People({ rows = PEOPLE }: { rows?: typeof PEOPLE }) {
+function People({
+  rows = PEOPLE,
+  stacked = false,
+}: {
+  rows?: typeof PEOPLE;
+  stacked?: boolean;
+}) {
   const [sort, setSort] = useState<SortState>({
     key: 'name',
     direction: 'asc',
@@ -25,6 +31,7 @@ function People({ rows = PEOPLE }: { rows?: typeof PEOPLE }) {
   return (
     <DataTable
       label="People"
+      stacked={stacked}
       rows={sorted}
       rowKey={(person) => person.id}
       sort={sort}
@@ -98,6 +105,31 @@ it('DataTable_WhenEmpty_ShowsTheMessageInstead', () => {
   render(<People rows={[]} />);
   expect(screen.getByText('Nobody yet')).toBeVisible();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
+});
+
+it('DataTable_AsCards_SortsWithTwoLists', async () => {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: true,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  const user = userEvent.setup();
+  render(<People stacked />);
+  expect(names()).toEqual(['Jun', 'Mara']);
+
+  await user.selectOptions(screen.getByLabelText('Direction'), 'Z to A');
+  expect(names()).toEqual(['Mara', 'Jun']);
+
+  // An amount starts at the largest, as its heading does.
+  await user.selectOptions(screen.getByLabelText('Sort by'), 'Shifts');
+  expect(names()).toEqual(['Jun', 'Mara']);
+  expect(screen.getByLabelText('Direction')).toHaveValue('desc');
+  expect(screen.getByRole('columnheader', { name: 'Shifts' })).toHaveAttribute(
+    'aria-sort',
+    'descending',
+  );
+  expect(screen.queryByRole('button', { name: /sorted/ })).toBeNull();
+  vi.unstubAllGlobals();
 });
 
 it('DataTable_AsCards_IsStillATable', () => {

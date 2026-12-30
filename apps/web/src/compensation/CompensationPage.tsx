@@ -96,6 +96,8 @@ export function CompensationPage() {
   );
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
+  /** The button of a deleted record is gone, so the message takes the focus. */
+  const [deleted, setDeleted] = useState(false);
   const [editing, setEditing] = useState<{
     entry: StaffCompensationEntry | null;
   } | null>(null);
@@ -129,6 +131,8 @@ export function CompensationPage() {
     setEditing(null);
     setDeleteTarget(null);
     setAddingAdjustment(false);
+    // The message can still be there on the way back, and is no longer new.
+    setDeleted(false);
   }, [section]);
 
   function payChanged() {
@@ -232,6 +236,7 @@ export function CompensationPage() {
     ]);
     setEditing(null);
     setNotice(message);
+    setDeleted(false);
     payChanged();
   }
 
@@ -254,6 +259,7 @@ export function CompensationPage() {
         return;
       }
       setNotice(message);
+      setDeleted(true);
       setDeleteTarget(null);
       payChanged();
     } catch (error) {
@@ -334,7 +340,11 @@ export function CompensationPage() {
         </Notice>
       )}
       {section === 'records' && notice && (
-        <Notice tone="success" title="Compensation records updated">
+        <Notice
+          tone="success"
+          title="Compensation records updated"
+          takeFocus={deleted}
+        >
           <p>{notice}</p>
         </Notice>
       )}
@@ -363,6 +373,7 @@ export function CompensationPage() {
                 <DataTable
                   label="Daily compensation records"
                   className="compensation-table"
+                  stacked
                   minWidth="700px"
                   rows={rows}
                   rowKey={(entry) => entry.id}
@@ -428,17 +439,18 @@ export function CompensationPage() {
                     },
                     {
                       key: 'actions',
+                      label: 'Actions',
                       heading: <span className="sr-only">Actions</span>,
                       cell: (entry) => (
                         <div className="ui-row-actions">
                           <Button
-                            aria-label={`Edit ${entry.staffMemberDisplayName}'s ${entry.workDate} record`}
+                            aria-label={`Edit ${entry.staffMemberDisplayName}'s ${formatDate(entry.workDate)} record`}
                             onClick={() => openEntry(entry)}
                           >
                             Edit
                           </Button>
                           <Button
-                            aria-label={`Delete ${entry.staffMemberDisplayName}'s ${entry.workDate} record`}
+                            aria-label={`Delete ${entry.staffMemberDisplayName}'s ${formatDate(entry.workDate)} record`}
                             onClick={() => {
                               setNotice('');
                               setLate(null);

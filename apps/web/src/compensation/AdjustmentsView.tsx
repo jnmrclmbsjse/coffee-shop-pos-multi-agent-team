@@ -92,6 +92,8 @@ export function AdjustmentsView({
   const [accessDenied, setAccessDenied] = useState(false);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
+  /** The button of a deleted item is gone, so the message takes the focus. */
+  const [deleted, setDeleted] = useState(false);
   const [editing, setEditing] = useState<StaffCompensationAdjustment | null>(
     null,
   );
@@ -196,6 +198,7 @@ export function AdjustmentsView({
       sortAdjustments([...others(current ?? []), saved]),
     );
     setNotice(savedAdjustmentText(saved, Boolean(editing)));
+    setDeleted(false);
     onChanged();
     closeWindow();
   }
@@ -216,6 +219,7 @@ export function AdjustmentsView({
       setAdjustments(others);
       setAllAdjustments((current) => others(current ?? []));
       setNotice(message);
+      setDeleted(true);
       setDeleteTarget(null);
       onChanged();
     } catch (error) {
@@ -253,7 +257,11 @@ export function AdjustmentsView({
   return (
     <>
       {notice && (
-        <Notice tone="success" title="Compensation adjustments updated">
+        <Notice
+          tone="success"
+          title="Compensation adjustments updated"
+          takeFocus={deleted}
+        >
           <p>{notice}</p>
         </Notice>
       )}
@@ -282,6 +290,7 @@ export function AdjustmentsView({
             <DataTable
               label="Compensation adjustments table"
               className="adjustment-table"
+              stacked
               rows={rows}
               rowKey={(adjustment) => adjustment.id}
               loading={loading}
@@ -357,6 +366,7 @@ export function AdjustmentsView({
                 },
                 {
                   key: 'actions',
+                  label: 'Actions',
                   heading: <span className="sr-only">Actions</span>,
                   cell: (adjustment) => (
                     <div className="ui-row-actions">

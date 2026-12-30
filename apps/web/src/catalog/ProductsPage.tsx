@@ -268,6 +268,7 @@ export function ProductsPage() {
               key: 'category',
               heading: 'Category',
               sortable: true,
+              sortWords: ['Menu order', 'Reversed'],
               cell: (product) => product.category.name,
             },
             {
@@ -297,6 +298,7 @@ export function ProductsPage() {
               key: 'active',
               heading: 'On the menu',
               sortable: true,
+              sortWords: ['Active first', 'Inactive first'],
               cell: (product) => (
                 <StateBadge
                   active={product.active}

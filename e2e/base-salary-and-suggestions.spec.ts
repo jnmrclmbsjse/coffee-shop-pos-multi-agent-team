@@ -26,7 +26,7 @@ import {
   type PricedVariant,
   type SeededRosterMember,
 } from './fixtures/compensation-suggestions';
-import { isoShift, resetTradingDays, shopToday } from './fixtures/reporting-seed';
+import { adminDate, isoShift, resetTradingDays, shopToday } from './fixtures/reporting-seed';
 
 /**
  * End-to-end coverage for story #414 — "Store a daily base salary per staff
@@ -1336,7 +1336,7 @@ test('editing a daily record offers no load allowance, no gross and no suggestio
   await expect(row).toHaveCount(1);
   await row
     .getByRole('button', {
-      name: `Edit ${member.displayName}'s ${DATES.gross2750} record`,
+      name: `Edit ${member.displayName}'s ${adminDate(DATES.gross2750)} record`,
     })
     .click();
   const modal = dialog(page);

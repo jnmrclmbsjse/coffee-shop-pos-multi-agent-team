@@ -1,6 +1,6 @@
 # UI-SPEC: consistent admin screens and an iPad-first POS
 
-Created: 27 Dec 2026 · Updated: 29 Dec 2026 · Verified against: `origin/master` at `fa78531`; Admin behaviour and Admin pages against `feat/admin-pages`; Opening and Closing counts against `feat/count-screens`
+Created: 27 Dec 2026 · Updated: 30 Dec 2026 · Verified against: `origin/master` at `fa78531`; Admin behaviour and Admin pages against `feat/admin-pages`; Opening and Closing counts against `feat/count-screens`
 Status: draft, for review with [PLAN.md](PLAN.md)
 
 - **Design source:** the design audit of 27 Dec 2026 ([report](../../design/audit-2026-12-27/design-audit.html)) and the two previews in [preview/](preview/). The previews are pictures with sample data, not app code. Every size below was read from the rendered previews or the running app.
@@ -16,19 +16,19 @@ Status: draft, for review with [PLAN.md](PLAN.md)
 | Primary colour | `--accent-hover` background, white text (5.16:1) | same | Hover and press use `--accent-pressed`. `--accent` (3.99:1) never sits behind white text. |
 | Disabled button | `--surface-subtle` background, `--muted` text, `--border` | same | Never the primary colour. **While saving, block repeat taps but keep the normal look**, so the screen does not flash on every tap. |
 | Field | 44px, 14px text; 16px text on touch devices, so Safari does not zoom | 48px (`--field-h`), 16px text | 1px `--control-border`, `--radius-sm`. Textareas use the page font. |
-| Label | 13px semi-bold, always visible, above the field | 14px semi-bold | Never a placeholder alone, except the POS search and customer name, which keep an accessible name. |
+| Label | 13px semi-bold, always visible, above the field | 14px semi-bold | Never a placeholder alone, except the POS search and customer name, which keep an accessible name. On a phone the owner pages use 14px too. |
 | Page header | 26px title at 32px from the top, one line of help, actions on the right | 20px title in the 64px header row | No "Read-only" label. |
 | Tabs | `.workspace-tabs` pills directly under the header | same | The selected tab is in the address, so refresh and Back keep it. |
 | Filter bar | One row above the table, outside its card | same | Applies on change. A date range applies when both dates are valid. |
 | Table | 14px text, 52px rows, numbers right-aligned | same | A table that sorts today sorts by clicking its headings (`aria-sort`). Paging stays where it exists. |
-| Badge | One shape, 13px, text always present | 14px | Colour is never the only cue. |
+| Badge | One shape, 13px, text always present | 14px | Colour is never the only cue. On a phone the owner pages use 14px too. |
 | Window (dialog) | Title and ✕ on top; Cancel then the main action, bottom right; a delete or "set off" action bottom left | same, 48px buttons | Admin focus starts on the first field. **POS focus starts on the heading**, so the keyboard does not cover the screen. Focus stays inside and returns to the opener. Esc closes. |
 | Date | `27 Dec 2026` | `Sun 27 Dec` in the header | One formatter. |
 | Money | Page font, equal-width digits, minus first: `−₱100.00`, with the minus sign `−` the app uses today | same; sizes show `₱99` when there are no centavos | One formatter. Never monospace. |
 | Tints | `--success-surface`, or `color-mix(in oklab, …)` | same | Never mix in `oklch` with a neutral: it turns green into pink. |
 | Hover | Inside `@media (hover: hover)` only | same | A tapped button must not stay tinted on an iPad. |
 
-Shared parts use their POS size on every POS screen, including the cashier, Charge and void windows. The 13px sizes are admin only.
+Shared parts use their POS size on every POS screen, including the cashier, Charge and void windows. The 13px sizes are admin only, and only above 760px: see [Phone](#phone).
 
 Short records (one screen or less) open in a window. Long ones (product, inventory item) keep their own page.
 
@@ -61,7 +61,7 @@ Link names do not change. Every link has its own icon.
 
 ### Closing the side menu
 
-Above 760px only. The phone keeps its menu as it is.
+Above 760px only. A phone has its own menu: see [Phone](#phone).
 
 | Part | Rule |
 | --- | --- |
@@ -86,7 +86,7 @@ Above 760px only. The phone keeps its menu as it is.
 | Columns that fold | Columns marked `foldable` move into Details while the table is too wide, and come back when it fits. Order History folds Tip and Change owed. |
 | Rows as cards | A stacked table turns each row into a card with the heading beside each value: at 760px and below, or at 900px and below when it is `stacked="tablet"` (Staff). The parts keep their table roles for a screen reader. |
 | Amount in a table | Close to the start of the row, before long text, so it is seen without a swipe. |
-| Status in Order History | Beside the order number, before the customer, so it is read without a swipe at 820px and wider. A phone keeps the table that swipes, with its sorting. |
+| Status in Order History | Beside the order number, before the customer, so it is read without a swipe at 820px and wider. On a phone each order is a card. |
 | Saving in a window | Fields cannot change while a save runs, and Esc, ✕ and a second send do nothing. After a refusal, focus goes to the refused field, or back to where it was. |
 | Saving on a page | The fields of a product and of an inventory item cannot change while the save runs. After a save or a delete on its own page, the list opens and says it once: "Spanish Latte was saved." A reload does not repeat it. Leaving during the save asks first, and its answer does not move a person who left. |
 | Leaving with changes | Product, inventory item, Schedule and Journal Bulk add ask before typed work is lost. A good save asks nothing. While a save or a delete runs, the question names which of the two is not finished. Back between two Journal addresses asks too. |
@@ -95,6 +95,24 @@ Above 760px only. The phone keeps its menu as it is.
 | No result | A filter that matches nothing says so and offers to clear it. An empty list says what will fill it. |
 | Required field | A star on the label and `aria-required` on the control. The error says what to enter: "Enter a product name." |
 | Amount field | 44px touch target, the ₱ inside the box, one focus ring around both. |
+
+### Phone
+
+The owner pages at 760px and below. Above 760px nothing here applies.
+
+| Part | Rule |
+| --- | --- |
+| Bar at the bottom | Four parts that fit without a swipe from 320px: the pages of the first group (Dashboard, Order History, Reports) and "Menu". Names are 14px and never cut, and each part is 44px or more in both directions. The bar leaves room for the home line of an iPhone. |
+| Where the owner is | A page with its own link marks that link. On every other page, Menu is marked and carries the name of the page, for example "Menu" with "Journal" under it. |
+| Menu window | Every page in its group, in two columns, with the current page marked. "Signed in as" is under the title, and the shop logo is beside it, because the bar needs its whole width for the names. All pages show at once at 360 by 640. A tap on a page, or the Back button, closes the window. After Close or Escape, the focus is on Menu again. |
+| Appearance and Sign out | At the foot of the menu window, at least 16px apart. Every question before leaving stays as it is: unsaved work, and a save without an answer. While the sign-out waits for its answer, the window stays open, and a failure is said there. |
+| The phone turns past 760px | A sign-out that waits goes on: one request, and its answer is said on the side that then shows. Turned to a phone, the menu window opens for it. An open menu window closes when the phone turns wide, and the focus goes to the link of the current page in the side menu. When the window that opened for a sign-out is closed, the focus goes to Menu. |
+| Phones with wide letters | An Android phone can have a font with wider letters than an iPhone. At 360 in such a font (tested with Verdana), all pages of the menu window still show at once, a name of two words in the tabs takes two lines, the second sorting list goes under the first, and an amount stays whole in its column. |
+| Text | 14px or more for labels, badges, card headings, help, counts and notes (`--ui-label-text`, `--ui-badge-text`, `--ui-small-text`). Above 760px these stay 13px. Staff screens do not change. |
+| Keyboard focus | It stops above the bar, never behind it. |
+| Tables with money or more than four columns | One card for each row. Compensation records and adjustments, Order History and the items of an order show every figure without a swipe. An amount that is compared from card to card stands at the right edge, at the same place in each card. Edit, Delete and Details are in the card. |
+| Sorting cards | A card has no headings to tap, so "Sort by" and "Direction" stand above the cards. They change the same sorting as the headings. "Direction" uses shop words: "Newest first" for dates and order numbers, "Largest first" for amounts, "A to Z" for names, and their opposites. Others name what comes first, for example "Parked first" or "Active first". Categories say "Menu order" and "Reversed". |
+| Buttons in the page header | They use the whole width. When they need two rows, each row is filled. A red button, such as "Void order", keeps its own width. |
 
 ### Admin pages
 
@@ -110,7 +128,7 @@ Above 760px only. The phone keeps its menu as it is.
 | Staff | Status is a switch with its word beside it. Username and Password are marked as required. |
 | Password and PIN | One Show button per field. Showing one hides the other. The button says "Save password or PIN". Before the save, the window says that a new password or PIN signs out the tills that use the account, at their next action. After the save, it says so again. No text says "credentials". |
 | Government ID | Shows the last characters only. Change then Save with nothing typed keeps the number. "Remove" clears it when the window is saved, says so first, and can be undone until then. |
-| Compensation | The three tabs share their dates. A link, Back or Forward to this page sets the dates again and clears the chosen person. On the same tab, a window that is open stays, with what was typed. When Back or Forward changes the tab, the window closes. A save or delete that was still running then reports its result above the tab that is open. Payslip dates look like every other date. The button is "Download payslip". |
+| Compensation | The three tabs share their dates. A link, Back or Forward to this page sets the dates again and clears the chosen person. On the same tab, a window that is open stays, with what was typed. When Back or Forward changes the tab, the window closes. A save or delete that was still running then reports its result above the tab that is open. Payslip dates look like every other date. The button is "Download payslip". After a record or an adjustment is deleted, the focus goes to the message that says so, once. The names of Edit and Delete on a record say its date as the page shows it, for example "26 Dec 2026". Both are the same at every width. |
 | Salary taken from the drawer | A card between the tabs and the filters, on all three tabs, with an amber border while something waits. The note on a payslip stays out of its picture. |
 | Journal | One ledger at a time, with Activity and Bulk add tabs. A suggestion is marked as suggested until it is saved. The balance changes only when a deposit or withdrawal is saved. "Refresh list" in Bulk add also reads the ledger again. A refresh that fails keeps the rows and the typed amounts. A row that was not typed over follows a new suggestion. |
 | GCash in the Journal | Bulk add shows the total to move at the top with what it leaves out, and only the total in the bar that stays on the screen. The reminder of a withdrawal stays above the ledgers until "Done". |
@@ -260,7 +278,7 @@ Previews: [desktop](preview/schedule-desktop.png) · [iPad width](preview/schedu
 | --- | --- |
 | Grid | One row per active staff member, seven day columns, no sideways scroll at 1180px or wider. Long names wrap. Today is marked by a line and colour. |
 | Cell | Start over end, or "Off". Every editable cell is a button, 52px high, named for a screen reader, for example "Mara Santos, Wed 30 Dec, 8:00 AM to 4:00 PM". |
-| Edit shift | Window with Start and End at 44px, "Give this shift to" (people off that day, times kept), "Set day off", Cancel, Update. It changes the page only: "Save week" still saves. A new shift starts at 7:00 AM to 3:00 PM, as today. |
+| Edit shift | Window with Start and End at 44px, "Give this shift to" (people off that day, times kept), "Set day off", Cancel, Update. It changes the page only: "Save week" still saves. A new shift starts at 7:00 AM to 3:00 PM, as today. On a phone "Set day off" has its own row, with Cancel and Update together below it. |
 | Checks | End must be after start, shown beside the field before Update. A midnight end keeps working. |
 | Event note | First row, same window pattern, 200 characters. The cell shows two lines; the window shows all of it. |
 | Nobody on duty | The day heading shows today's words, "Nobody is on duty". |
@@ -443,6 +461,7 @@ Least contrast in dark mode, measured on the page, on panels and on tints:
 ## Documented defaults
 
 - On a phone, Take Order keeps the products above the order. See [Staff screens on a phone](#staff-screens-on-a-phone).
+- The owner pages have their own phone rules. See [Phone](#phone).
 - Light is the first look on every device. See [Dark mode](#dark-mode).
 - Known limit: when no business day is open, the last closed day on Close Day shows cups and lids without their sizes, so two sizes of one cup have the same name. The server sends sizes to staff only while a day is open. The screen can show them when the closing record or a list for staff has the size.
 - No new animation. Existing reduced-motion rules stay.

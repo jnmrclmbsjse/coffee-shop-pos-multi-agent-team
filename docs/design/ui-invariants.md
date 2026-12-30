@@ -48,8 +48,11 @@ wrap so it cannot paint into its neighbour.
 
 A fixed-height sidebar keeps identity and sign-out controls in a non-shrinking
 footer. The navigation list owns vertical overflow and must use `min-height: 0`.
-On the mobile bottom rail, switch that same region to horizontal overflow and
-hide vertical overflow so the sign-out target remains fully visible.
+
+A phone (760px and below) has no such list and nothing to swipe. Its bar at the
+bottom holds the first group of pages and "Menu", and all four parts fit from
+320px. "Menu" opens a window with every page, Appearance and Sign out. A new
+page goes in a group of `App.tsx`, never in the bar.
 
 The owner menu can also be closed to a strip of 88px. A new link needs a name
 that fits there at 12px in bold, on one or two lines, and its own icon. Its

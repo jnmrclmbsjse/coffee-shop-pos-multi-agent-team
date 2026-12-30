@@ -11,7 +11,8 @@
       "var(--ui-control-text)",
       "var(--ui-button-text)",
       "var(--ui-label-text)",
-      "var(--ui-badge-text)"
+      "var(--ui-badge-text)",
+      "var(--ui-small-text)"
     ],
     "padding": [
       "0",
@@ -40,8 +41,7 @@
   },
   "legacy": {
     "text size": {
-      "10px": 1,
-      "11px": 3,
+      "11px": 2,
       "12px": 18,
       "17px": 2,
       "18px": 4,
@@ -64,13 +64,12 @@
       "28px": 1,
       "32px": 3,
       "34px": 1,
-      "3px": 1,
       "40px": 1,
       "4px": 1,
       "52px": 1,
       "5px": 1,
       "6px": 1,
-      "8px": 2,
+      "8px": 1,
       "9px": 3,
       "calc(80px + env(safe-area-inset-bottom))": 1,
       "clamp(20px, 4vw, 48px)": 2,

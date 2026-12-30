@@ -62,7 +62,7 @@
 .stock-gaps thead th {
   overflow-wrap: normal;
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
 }
 
 .stock-gaps tbody th {
@@ -76,7 +76,7 @@
 .stock-gaps-note {
   display: block;
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: var(--ui-small-text);
   font-weight: 400;
 }
 
