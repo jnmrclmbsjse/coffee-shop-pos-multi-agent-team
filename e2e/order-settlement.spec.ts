@@ -613,6 +613,7 @@ test.describe('Parked orders that are already paid', { tag: '@browsers' }, () =>
     await openTakeOrder(otherTill);
     await resumeOnlyParkedOrder(otherTill);
     await expect(currentOrder(otherTill)).toContainText('Order #1');
+    await lookFirst(otherTill);
     const sheet = await openChargeSheet(otherTill);
     await sheet.getByRole('button', { name: 'Complete cash payment' }).click();
     await expect(completedDialog(otherTill)).toBeVisible();

@@ -165,7 +165,9 @@ test('SecondTap_OnAnErrorThatJustCame_DoesNotCloseIt @browsers', async ({ page }
 test('SecondTap_OnTryAgainThatJustCame_SendsNothing @browsers', async ({ page }) => {
   await size(page, 0).tap();
   await expect(charge(page)).toHaveText('Charge ₱99.00');
-  await page.route(/\/lines$/, (route) => route.abort());
+  // The change, and the read that would tell what is stored.
+  const thisOrder = /\/orders\/[0-9a-f-]{36}(\/lines)?$/;
+  await page.route(thisOrder, (route) => route.abort());
   await size(page, 1).tap();
   const retry = page.locator('.take-order-messages').getByRole('button', { name: 'Try again' });
   // The app tries by itself first.
@@ -176,7 +178,7 @@ test('SecondTap_OnTryAgainThatJustCame_SendsNothing @browsers', async ({ page })
   await page.waitForTimeout(1_000);
   expect(retries()).toBe(0);
 
-  await page.unroute(/\/lines$/);
+  await page.unroute(thisOrder);
   await tapAt(page, place);
   await expect(charge(page)).toHaveText('Charge ₱198.00');
   expect(retries()).toBe(1);
