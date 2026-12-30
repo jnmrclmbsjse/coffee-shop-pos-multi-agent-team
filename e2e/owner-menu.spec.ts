@@ -166,8 +166,27 @@ test('MenuButton_InOnePlace_ClosesAndOpens', async ({ page }) => {
     await page.mouse.click(...middle);
     await expectMenu(page, state);
     await expect(menuButton(page)).toBeFocused();
+    expect(await menuButton(page).boundingBox()).toMatchObject({
+      x: box.x,
+      y: box.y,
+      height: box.height,
+    });
     expect(await page.evaluate(() => window.scrollY)).toBe(60);
   }
+});
+
+test('OpenMenu_ButtonAndLogo_ShareOneRow', async ({ page }) => {
+  const button = (await menuButton(page).boundingBox())!;
+  const logo = (await ownerMenu(page).locator('.ucm-logo').boundingBox())!;
+  const name = (await ownerMenu(page).getByText('UCM Coffee Studio').boundingBox())!;
+
+  await menuButton(page).hover();
+  await expect(menuButton(page)).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+  expect(button.width).toBeGreaterThanOrEqual(44);
+  expect(logo.x).toBeGreaterThanOrEqual(button.x + button.width);
+  expect(logo.y + logo.height / 2).toBeCloseTo(button.y + button.height / 2, 0);
+  expect(name.x).toBeGreaterThan(logo.x + logo.width);
+  expect(name.x + name.width).toBeLessThanOrEqual(MENU_WIDTH.open);
 });
 
 test('ClosedMenu_ForAScreenReader_KeepsEveryName', async ({ page }) => {

@@ -628,7 +628,7 @@ function AdminLayout() {
             onClick={toggleMenu}
           >
             <Icon name="menu" />
-            Menu
+            {isClosed && <span aria-hidden="true">Menu</span>}
           </Button>
         )}
         <Brand logoSize="sidebar" />
