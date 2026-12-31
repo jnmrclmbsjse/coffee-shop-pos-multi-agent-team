@@ -384,7 +384,8 @@ for (const [width, height] of [
         const row = rows.filter({ hasText: name });
         const next = await nextTo(name);
         const still = row.getByRole('button', { name: /^Use 100, the last count,/ });
-        await still.scrollIntoViewIfNeeded();
+        // Below the header. Under it, click() would first scroll the page.
+        await still.evaluate((button) => button.scrollIntoView({ block: 'center' }));
         const before = (await next.boundingBox())!;
         await still.click();
         if (loading === 'after a delay') {
