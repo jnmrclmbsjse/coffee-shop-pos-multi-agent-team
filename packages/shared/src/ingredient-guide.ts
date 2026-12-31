@@ -1,3 +1,4 @@
+import type { CounterStock, SuggestionResponse } from './closing-suggestions.js';
 import type { StockLevel } from './domain.js';
 import {
   missingSizes,
@@ -15,9 +16,9 @@ import {
   type UsedIngredient,
 } from './recipes.js';
 import {
+  counterStepParts,
   type GuideSizes,
   ingredientUseParts,
-  levelStepParts,
   PARTS_PER_BASE_UNIT,
   type SavedCount,
   sizesForCount,
@@ -105,8 +106,11 @@ export interface GuideInput {
   uses: DrinkUse[];
   withoutList: string[];
   /** The answers of the count that is compared. Null when nobody counted it. */
-  counted: SavedCount | null;
+  counted: ComparedCount | null;
 }
+
+/** With the exact amount behind an accepted suggestion, when there is one. */
+export type ComparedCount = SavedCount & Partial<Pick<StartingCount, 'accepted'>>;
 
 interface ExpectedAmount {
   startingParts: number;
@@ -115,8 +119,11 @@ interface ExpectedAmount {
   usedParts: number;
   /** Can be below zero: more was used than there was. */
   expectedParts: number;
-  /** The nearest answers, as the count screen would suggest them. */
-  suggestion: Pick<StockSuggestion, 'quantity' | 'level' | 'storageQuarters'>;
+  /** The nearest answers, and the exact amount behind the counter answer. */
+  suggestion: Pick<
+    StockSuggestion,
+    'quantity' | 'level' | 'storageQuarters' | 'counterParts'
+  >;
   reason: null;
 }
 type NoExpectedAmount = {
@@ -151,6 +158,10 @@ export function ingredientLine(
 
   const sizes = sizesForCount(item, counted!)!;
   const isGap = Math.abs(gap) >= smallestGapParts(sizes, counted!);
+  // An accepted amount goes on as it is, also when a sale was cancelled since.
+  const amountNow = acceptedFits(item, counted!)
+    ? countedParts!
+    : Math.max(0, expected.expectedParts!);
   return {
     ...expected,
     drinks,
@@ -158,10 +169,15 @@ export function ingredientLine(
     isGap,
     carriedCounterParts: isGap
       ? null
-      : Math.max(0, expected.expectedParts!) -
-        storageStockParts(sizes, counted!.storageQuarters)!,
+      : amountNow - storageStockParts(sizes, counted!.storageQuarters)!,
   };
 }
+
+/** After a change of size, only the answer that staff saw means something. */
+const acceptedFits = (
+  item: SizedItem,
+  { accepted }: Pick<ComparedCount, 'accepted'>,
+): boolean => accepted != null && accepted.fullSize === (item.fullSize ?? 1);
 
 /** Read with today's sizes: a full one stays a full one. */
 function partsOf(item: SizedItem, counted: SavedCount): number | null {
@@ -169,9 +185,12 @@ function partsOf(item: SizedItem, counted: SavedCount): number | null {
   return sizes && totalStockParts(sizes, counted);
 }
 
-function countedPartsOf(item: SizedItem, counted: SavedCount): number | null {
+function countedPartsOf(item: SizedItem, counted: ComparedCount): number | null {
+  const { accepted = null } = counted;
   try {
-    return partsOf(item, counted);
+    return partsOf(item, counted) === null
+      ? null
+      : startingStockParts(item, { ...counted, accepted });
   } catch (error) {
     if (!(error instanceof StockAmountTooLargeError)) throw error;
     return null;
@@ -179,20 +198,14 @@ function countedPartsOf(item: SizedItem, counted: SavedCount): number | null {
 }
 
 /** A smaller difference is only how exact people can answer. */
-function smallestGapParts(
-  { fullSize, measuresOpenOne, storageByPack, storageUnitSize }: GuideSizes,
-  { level }: SavedCount,
-): number {
-  const counterStep =
-    measuresOpenOne && level !== null
-      ? levelStepParts(level, fullSize)
-      : fullSize * PARTS_PER_BASE_UNIT;
+function smallestGapParts(sizes: GuideSizes, { level }: SavedCount): number {
+  const { fullSize, storageByPack, storageUnitSize } = sizes;
   // A case with one carton taken out has no exact answer in quarters.
   const storageStep =
     storageByPack && storageUnitSize > fullSize
       ? (storageUnitSize * PARTS_PER_BASE_UNIT) / 4
       : 0;
-  return Math.max(counterStep, storageStep);
+  return Math.max(counterStepParts(sizes, level), storageStep);
 }
 
 function expectedAmount(
@@ -228,20 +241,19 @@ function expectedAmount(
       soldDrinkWithoutList: withoutList.length > 0,
     });
     if (answer.status === 'NONE') return noNumber(answer.reason);
-    const { quantity, level, storageQuarters, expectedParts } = answer;
+    const { quantity, level, storageQuarters, counterParts, expectedParts } =
+      answer;
     if (Math.max(quantity ?? 0, storageQuarters) > MAX_DATABASE_INTEGER) {
       return noNumber('AMOUNT_TOO_LARGE');
     }
-    const isCarriedOn =
-      start.accepted !== null && start.accepted.fullSize === (item.fullSize ?? 1);
     return {
       startingParts: startingStockParts(item, start)!,
       ...added,
       usedParts: ingredientUseParts(uses)!,
       expectedParts,
-      suggestion: { quantity, level, storageQuarters },
+      suggestion: { quantity, level, storageQuarters, counterParts },
       reason: null,
-      drinks: namesOf([...withoutList, ...(isCarriedOn ? start.drinks : [])]),
+      drinks: namesOf([...withoutList, ...(acceptedFits(item, start) ? start.drinks : [])]),
     };
   } catch (error) {
     if (!(error instanceof StockAmountTooLargeError)) throw error;
@@ -314,6 +326,20 @@ export interface GuideDayResult extends GuideLineSizes {
   gapParts: number | null;
   isGap: boolean | null;
   mayBeTooHigh: boolean;
+  /** Null: staff saw no suggestion, or nobody answered the counter. */
+  suggestionResponse?: SuggestionResponse | null;
+}
+
+/** Kept with the count, so a later recipe or size does not change it. */
+export interface SuggestedAtClosing {
+  response: SuggestionResponse;
+  /**
+   * What the app suggested when the count was saved. Null when it could not be
+   * worked out at that moment.
+   */
+  suggestion: CounterStock | null;
+  /** The counter answer that staff saved. */
+  saved: CounterStock;
 }
 
 export interface IngredientGuideRow extends GuideLineSizes {
@@ -328,6 +354,8 @@ export interface IngredientGuideRow extends GuideLineSizes {
   state: 'COUNTED' | 'HALF_COUNTED' | 'NOT_COUNTED';
   /** The place without an answer, for a half counted item. */
   missingPlace: 'COUNTER' | 'STORAGE' | null;
+  /** What staff did with the suggestion at closing. Null when they saw none. */
+  suggested?: SuggestedAtClosing | null;
   gapParts: number | null;
   isGap: boolean | null;
   /** The day of the full count that the number starts from. */

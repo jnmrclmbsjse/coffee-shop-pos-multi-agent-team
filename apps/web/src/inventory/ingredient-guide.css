@@ -54,6 +54,12 @@
   font-size: var(--ui-small-text);
 }
 
+.ingredient-guide-suggested {
+  margin: var(--space-1) 0 0;
+  color: var(--ink-soft);
+  font-size: var(--ui-small-text);
+}
+
 .ingredient-guide-gap {
   color: var(--danger);
   font-weight: 700;
@@ -169,6 +175,10 @@
   .ingredient-guide tbody td {
     display: grid;
     grid-template-columns: 96px minmax(0, 1fr);
+  }
+
+  .ingredient-guide tbody td > .ingredient-guide-suggested {
+    grid-column: 2;
   }
 
   .ingredient-guide tbody td::before {

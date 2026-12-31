@@ -80,6 +80,8 @@ export interface StoredCountDraft {
   step: CountStep;
   fillState: Record<string, 'filled' | 'touched'>;
   itemNotes: ByItem;
+  /** The suggestion that staff saw when they answered, by item. */
+  suggestions: ByItem;
   /** Expected numbers that were shown, and the reasons for a gap. */
   cups: StoredCupChecks;
   /** Set once a save was sent, so a retry after a reload still saves once. */
@@ -141,6 +143,7 @@ export function readCountDraft(
         ? stored.filledStorage
         : [],
       step: stored.step === 'storage' ? 'storage' : 'counter',
+      suggestions: isByItem(stored.suggestions) ? stored.suggestions : {},
       cups: isObject(stored.cups?.expected) && isObject(stored.cups?.answers)
         ? stored.cups
         : NO_CUP_CHECKS,
@@ -252,6 +255,9 @@ function keepSheetItems(
       )
       .map(({ id }) => openKey(id)),
   ]);
+  const values = pick(draft.values, keptValues);
+  const isAnswered = (itemId: string) =>
+    Boolean(values[itemId] || values[openKey(itemId)]);
   const storage = keepRightStorage(
     pick(draft.storage, keptStorage),
     sheet.items,
@@ -262,7 +268,7 @@ function keepSheetItems(
     ...draft,
     ...withoutFilledCups(
       {
-        values: pick(draft.values, keptValues),
+        values,
         fillState: pick(draft.fillState),
       },
       sheet.items,
@@ -271,6 +277,11 @@ function keepSheetItems(
     filledStorage: draft.filledStorage.filter((id) => storage[id] !== undefined),
     packItems: sheet.items.filter(isStoredByPack).map(({ id }) => id),
     itemNotes: pick(draft.itemNotes),
+    // Without its answer, a suggestion that staff saw says nothing.
+    suggestions: pick(
+      draft.suggestions,
+      new Set(sheet.items.map(({ id }) => id).filter(isAnswered)),
+    ),
     cups: {
       expected: pick(draft.cups.expected, compared),
       answers: pick(draft.cups.answers, compared),

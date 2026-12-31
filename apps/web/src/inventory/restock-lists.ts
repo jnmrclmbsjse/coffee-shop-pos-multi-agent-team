@@ -20,6 +20,10 @@ export const itemName = (row: RestockStatusRow) =>
 export const hasTarget = (row: RestockStatusRow) =>
   row.par !== null || row.parLevel !== null;
 
+/** For an item that nobody counted, what its estimate asks for (ADR 0041). */
+export const buyOf = (row: RestockStatusRow) =>
+  row.estimate ? row.estimate.buy : row.buy;
+
 /** The app needs one more step before it can say what to buy. */
 export const isUnknown = (row: RestockStatusRow) =>
   Boolean(row.reason) || !hasTarget(row);
@@ -39,19 +43,22 @@ function mostPressingFirst(
 
 /** One split for Restock, the owner's Buy list and the Dashboard. */
 export function restockLists(rows: readonly RestockStatusRow[]) {
-  const notToBuy = mostPressingFirst(rows.filter((row) => !row.buy));
+  const notToBuy = mostPressingFirst(rows.filter((row) => !buyOf(row)));
+  const counted = notToBuy.filter((row) => !row.estimate);
   return {
     refill: mostPressingFirst(
       rows.filter((row) => row.refill),
       (row) => row.refill!.status,
     ),
     buy: mostPressingFirst(
-      rows.filter((row) => row.buy),
-      (row) => row.buy!.status,
+      rows.filter((row) => buyOf(row)),
+      (row) => buyOf(row)!.status,
     ),
     // An item to refill can be here too: storage may not be enough.
-    unknown: notToBuy.filter(isUnknown),
-    enough: notToBuy.filter((row) => !row.refill && !isUnknown(row)),
+    unknown: counted.filter(isUnknown),
+    /** Only on the owner's list. Nobody counted these. */
+    probablyEnough: notToBuy.filter((row) => row.estimate),
+    enough: counted.filter((row) => !row.refill && !isUnknown(row)),
   };
 }
 

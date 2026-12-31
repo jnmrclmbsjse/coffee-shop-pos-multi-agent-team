@@ -1,0 +1,138 @@
+/* What the app suggests at closing. A dashed line always means: not an answer. */
+
+.suggestion-help {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.suggestion-help[data-shown='false'] {
+  visibility: hidden;
+}
+
+/* Beside the hint, so that the list starts where it does without suggestions. */
+.suggestion-help,
+.suggestion-help + .staff-count-submit-hint {
+  display: inline-block;
+  margin-right: var(--space-4);
+}
+
+/* It has its height before anything loads, so that the list does not move. */
+.suggestion-text {
+  --suggestion-lines: 1;
+  min-width: 0;
+  min-height: calc(var(--suggestion-lines) * 16px);
+  grid-row: 1;
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.suggestion-text:focus {
+  outline: none;
+}
+
+.suggestion-text > .suggestion-accepted {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--accent-ink);
+}
+
+.suggestion-accepted .level-tick {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: var(--accent-ink);
+  stroke-width: 2.5;
+}
+
+/* The words for milk are long, so what comes after them has its own line. */
+.staff-count-row:has(.staff-open-one) .suggestion-text {
+  --suggestion-lines: 2;
+}
+
+.staff-count-row:has(.staff-open-one) .suggestion-text > strong {
+  display: block;
+}
+
+.staff-count-row:has(.suggestion-text) {
+  row-gap: var(--space-1);
+  padding: var(--space-1) 0;
+  /* The words stand above the name, so they must not look like the last item's. */
+  border-bottom-color: var(--border-strong);
+}
+
+.staff-count-row:has(.suggestion-text):has(.staff-open-one) {
+  --count-name: 148px;
+}
+
+.staff-count-actions > .suggestion-accept {
+  width: 72px;
+  min-height: 48px;
+  flex: none;
+  padding: 0 var(--space-1);
+  line-height: 1.15;
+  white-space: normal;
+}
+
+/* The room of both buttons, so that nothing shifts when one goes away. */
+.staff-count-row:has(.suggestion-text) .staff-count-actions {
+  min-width: 149px;
+}
+
+.staff-count-row:has(.suggestion-text)
+  .staff-level-fieldset
+  + .staff-count-actions {
+  min-width: 72px;
+  align-self: stretch;
+  gap: var(--space-1);
+}
+
+/* Room for the word above a choice, also before it is there. */
+.staff-count-row:has(.suggestion-text) .level-choice {
+  padding-top: var(--space-3);
+}
+
+.staff-count-row:has(.suggestion-text) .level-choice,
+.staff-count-row:has(.suggestion-text) .level-choice-half {
+  row-gap: 18px;
+}
+
+.level-option.is-suggested label {
+  border-color: transparent;
+  outline: 2px dashed var(--ink-soft);
+  outline-offset: -2px;
+}
+
+.level-option-suggested {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 50%;
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 14px;
+  /* It stands close under another choice, and a tap there is not for this one. */
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+@media (max-width: 760px) {
+  .suggestion-text {
+    --suggestion-lines: 2;
+    grid-row: auto;
+  }
+
+  .suggestion-text > strong {
+    display: block;
+  }
+
+  .staff-count-row:has(.staff-open-one) .suggestion-text {
+    --suggestion-lines: 3;
+  }
+}

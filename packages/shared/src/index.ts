@@ -1,5 +1,6 @@
 export * from './alerts.js';
 export * from './auth.js';
+export * from './closing-suggestions.js';
 export * from './coffee-shots.js';
 export * from './day-reopening.js';
 export * from './domain.js';

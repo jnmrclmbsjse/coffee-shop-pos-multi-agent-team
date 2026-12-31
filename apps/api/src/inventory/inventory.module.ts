@@ -3,6 +3,8 @@ import { AuthModule } from '../auth/auth.module';
 import { RecipesModule } from '../recipes/recipes.module';
 import { TradingDayModule } from '../trading-day/trading-day.module';
 import { BuyListController } from './buy-list.controller';
+import { BuyListService } from './buy-list.service';
+import { ClosingSuggestionsService } from './closing-suggestions.service';
 import { ExpectedAmountsService } from './expected-amounts.service';
 import { IngredientGuideController } from './ingredient-guide.controller';
 import { IngredientGuideReportService } from './ingredient-guide-report.service';
@@ -35,6 +37,8 @@ import { StockMovementsService } from './stock-movements.service';
     StockMovementsController,
   ],
   providers: [
+    BuyListService,
+    ClosingSuggestionsService,
     ExpectedAmountsService,
     IngredientGuideReportService,
     IngredientGuideService,

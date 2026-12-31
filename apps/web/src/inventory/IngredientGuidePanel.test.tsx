@@ -8,6 +8,7 @@ import {
   type IngredientGuideRow,
   StockBaseUnit,
   StockLevel,
+  SuggestionResponse,
   toStockParts,
 } from '@coffee-shop/shared';
 import { IngredientGuidePanel } from './IngredientGuidePanel';
@@ -529,6 +530,91 @@ describe('IngredientGuidePanel', () => {
         screen.getByRole('heading', { name: 'Ingredients: expected and counted' }),
       ).toHaveFocus();
       expect(await screen.findByRole('table')).toBeInTheDocument();
+    });
+  });
+
+  describe('with a suggestion at closing', () => {
+    const level = (name: StockLevel) => ({ quantity: null, level: name });
+    const { ACCEPTED, CHANGED } = SuggestionResponse;
+    const HALF = level(StockLevel.HALF);
+    const MOST = level(StockLevel.THREE_QUARTERS);
+    const suggestedLine = (name: string) =>
+      rowOf(name).querySelector('.ingredient-guide-suggested')?.textContent;
+
+    it.each([
+      ['accepted', ACCEPTED, MOST, MOST, 'Same as suggested'],
+      ['accepted, not worked out', ACCEPTED, null, MOST, 'Same as suggested'],
+      [
+        'accepted, with a sale since',
+        ACCEPTED,
+        HALF,
+        MOST,
+        'Same as suggested: three-quarters. After the last sales, the suggestion was half.',
+      ],
+      [
+        'accepted, and higher when it was saved',
+        ACCEPTED,
+        MOST,
+        HALF,
+        'Same as suggested: half. When it was saved, the suggestion was higher: three-quarters. The next day starts from half.',
+      ],
+      [
+        'changed',
+        CHANGED,
+        MOST,
+        HALF,
+        'Suggested: three-quarters. Staff chose half.',
+      ],
+      [
+        'changed, not worked out',
+        CHANGED,
+        null,
+        HALF,
+        'Staff chose another answer. The suggestion was not saved.',
+      ],
+      [
+        'changed, then the same',
+        CHANGED,
+        HALF,
+        HALF,
+        'Staff chose half. After the last sales, the suggestion was half too.',
+      ],
+      [
+        'changed cartons',
+        CHANGED,
+        { quantity: 9, level: StockLevel.TWO_THIRDS },
+        { quantity: 8, level: StockLevel.LOW },
+        'Suggested: 9 full bottles, the open one two-thirds. Staff chose 8 full bottles, the open one low.',
+      ],
+    ])('says it under Counted: %s', async (_name, response, suggestion, saved, words) => {
+      await show(
+        report([row('Condensed milk', { suggested: { response, suggestion, saved } })]),
+      );
+      expect(suggestedLine('Condensed milk')).toBe(words);
+    });
+
+    it('says nothing when staff saw none', async () => {
+      await show(report([row('Condensed milk', { suggested: null }), row('Honey')]));
+      expect(suggestedLine('Condensed milk')).toBeUndefined();
+      expect(suggestedLine('Honey')).toBeUndefined();
+    });
+
+    it('asks the owner to look after seven closings as suggested, not after six', async () => {
+      const closings = (accepted: number) =>
+        DATES.map((_, index) => ({
+          ...day(index, 0, false),
+          suggestionResponse: 7 - index <= accepted ? ACCEPTED : CHANGED,
+        }));
+      await show(
+        report([
+          row('Condensed milk', { ...same, recent: closings(7) }),
+          row('Honey', { ...same, recent: closings(6) }),
+        ]),
+      );
+      expect(rowOf('Condensed milk')).toHaveTextContent(
+        'Same as suggested for 7 closings. Look at this item yourself',
+      );
+      expect(rowOf('Honey')).not.toHaveTextContent('closings');
     });
   });
 });

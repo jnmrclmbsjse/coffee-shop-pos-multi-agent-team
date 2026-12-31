@@ -410,6 +410,10 @@ test('30 items are readable, and an empty one is never missing from Buy', async 
     'Buy 8',
     `Cannot tell ${withoutSize.length + neverCounted.length}`,
   ]);
+  // The page slides in, and a size is not exact while it moves.
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().map(({ finished }) => finished)),
+  );
   for (const link of await links.all()) {
     expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }

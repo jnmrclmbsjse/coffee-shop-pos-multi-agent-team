@@ -13,6 +13,7 @@ import {
 import { cutoffContaining, previousCutoff } from '../compensation/domain';
 import { getBuyList } from '../inventory/api';
 import {
+  buyOf,
   itemName,
   OLD_COUNT_WORDS,
   oldCount,
@@ -230,10 +231,12 @@ export function cupsItem({ days }: CupsAlert): AttentionItem | null {
 
 /** Up to five names in all, what ran out on its own line. */
 function buyLines(rows: RestockStatusRow[]): string[] {
-  const urgent = rows.filter(({ buy }) => buy?.status === 'URGENT');
+  const urgent = rows.filter((row) => buyOf(row)?.status === 'URGENT');
   const others = rows.filter((row) => !urgent.includes(row));
   const named = (items: RestockStatusRow[], room: number) => {
-    const names = items.slice(0, room).map(itemName);
+    const names = items
+      .slice(0, room)
+      .map((row) => `${itemName(row)}${row.estimate ? ' (estimate)' : ''}`);
     const more = items.length - names.length;
     if (names.length === 0) return more > 0 ? `${more} more to buy, not urgent` : '';
     return [...names, ...(more > 0 ? [`and ${more} more on the Buy list`] : [])].join(', ');

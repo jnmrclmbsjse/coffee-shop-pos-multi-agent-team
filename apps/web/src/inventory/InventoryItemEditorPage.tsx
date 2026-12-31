@@ -8,6 +8,7 @@ import {
   atMostPieces,
   CountMethod,
   DayType,
+  guideSizes,
   isMeasure,
   MAX_STOCK_COUNT,
   StockLevel,
@@ -73,6 +74,7 @@ interface ItemDraft {
   critical: boolean;
   reconciled: boolean;
   active: boolean;
+  suggestAtClosing: boolean;
   normal: ParDraft;
   peak: ParDraft;
 }
@@ -105,6 +107,7 @@ const EMPTY_ITEM: ItemDraft = {
   critical: false,
   reconciled: false,
   active: true,
+  suggestAtClosing: true,
   normal: { ...EMPTY_PAR },
   peak: { ...EMPTY_PAR },
 };
@@ -133,6 +136,8 @@ function draftFromItem(item: InventoryItem): ItemDraft {
     critical: item.critical,
     reconciled: item.reconciled,
     active: item.active,
+    // An older API has no such setting.
+    suggestAtClosing: item.suggestAtClosing ?? true,
     normal: parFromItem(item, DayType.NORMAL),
     peak: parFromItem(item, DayType.PEAK),
   };
@@ -374,6 +379,10 @@ export function InventoryItemEditorPage() {
         critical: draft.critical,
         reconciled: draft.reconciled,
         active: draft.active,
+        // Only a change is sent: an older API refuses the field.
+        ...(draft.suggestAtClosing !== saved.suggestAtClosing && {
+          suggestAtClosing: draft.suggestAtClosing,
+        }),
         ...sizeInput,
       },
       normal: normal.input!,
@@ -487,6 +496,10 @@ export function InventoryItemEditorPage() {
       setDeleting(false);
     }
   }
+
+  // Never for a cup or lid: staff must count those without knowing.
+  const canBeSuggested =
+    !draft.reconciled && guideSizes(sizes.values(draft)) !== null;
 
   if (loading) {
     return (
@@ -697,6 +710,14 @@ export function InventoryItemEditorPage() {
                 setErrors((current) => ({ ...current, summary: undefined }));
               }}
             />
+            {canBeSuggested && (
+              <SwitchSetting
+                title="Show a suggestion at closing"
+                help="Staff see what should be left and check it. Switch it off until the recipe is right."
+                checked={draft.suggestAtClosing}
+                onChange={(checked) => setField('suggestAtClosing', checked)}
+              />
+            )}
             <SwitchSetting
               title="Critical"
               help="Include in critical-item filters."

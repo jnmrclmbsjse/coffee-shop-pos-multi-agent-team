@@ -21,6 +21,8 @@ import {
 import type { AuthService } from '../auth/auth.service';
 import { CompensationService } from '../compensation/compensation.service';
 import { DrawerSalaryService } from '../drawer-salary/drawer-salary.service';
+import { ClosingSuggestionsService } from '../inventory/closing-suggestions.service';
+import { IngredientGuideService } from '../inventory/ingredient-guide.service';
 import { ExpectedAmountsService } from '../inventory/expected-amounts.service';
 import { PackagingReconciliationService } from '../inventory/packaging-reconciliation.service';
 import type { RestockService } from '../inventory/restock.service';
@@ -97,7 +99,16 @@ describeWithDatabase('Reopening a closed day', () => {
     journal = new JournalService(prisma, reports);
     compensation = new CompensationService(prisma, reports);
     expectedAmounts = new ExpectedAmountsService(prisma, days, packaging);
-    stockCounts = new StockCountsService(prisma, days, expectedAmounts);
+    stockCounts = new StockCountsService(
+      prisma,
+      days,
+      expectedAmounts,
+      new ClosingSuggestionsService(
+        prisma,
+        days,
+        new IngredientGuideService(prisma, new RecipesService(prisma)),
+      ),
+    );
     drawerSalaries = new DrawerSalaryService(prisma);
 
     await prisma.user.createMany({

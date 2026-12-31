@@ -31,6 +31,7 @@ import {
   StockGapReason,
   StockLevel,
   STORAGE_QUARTERS_PER_UNIT,
+  SuggestionResponse,
 } from '@coffee-shop/shared';
 import type {
   CreateStockMovementInput,
@@ -174,6 +175,9 @@ export class CreateInventoryItemDto extends ItemSizesDto {
 
   @IsBoolean()
   active = true;
+
+  @IsBoolean()
+  suggestAtClosing = true;
 }
 
 export class UpdateInventoryItemDto extends ItemSizesDto {
@@ -213,6 +217,10 @@ export class UpdateInventoryItemDto extends ItemSizesDto {
   @OptionalNotNull()
   @IsBoolean()
   active?: boolean;
+
+  @OptionalNotNull()
+  @IsBoolean()
+  suggestAtClosing?: boolean;
 }
 
 export class InventoryItemListQueryDto {
@@ -310,6 +318,11 @@ export class SubmitStockCountLineDto
   @IsString()
   @MaxLength(500, { message: 'item notes must not exceed 500 characters' })
   notes?: string | null;
+
+  // Only the word. The amounts are always worked out here (ADR 0041).
+  @IsOptional()
+  @IsEnum(SuggestionResponse)
+  suggestionResponse?: SuggestionResponse;
 
   @IsOptional()
   @IsEnum(StockGapReason)

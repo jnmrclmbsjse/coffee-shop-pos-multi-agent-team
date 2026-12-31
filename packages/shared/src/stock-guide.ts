@@ -86,7 +86,7 @@ const LEVELS_IN_ORDER = Object.values(LEVEL_PARTS).sort((a, b) => a - b);
  * How far off an answer can be: to the level next to it, and the farther one of
  * the two. Two-thirds and three-quarters are hard to tell apart by eye.
  */
-export function levelStepParts(level: StockLevel, fullSize: number): number {
+function levelStepParts(level: StockLevel, fullSize: number): number {
   const at = LEVELS_IN_ORDER.indexOf(LEVEL_PARTS[level]);
   const neighbours = [LEVELS_IN_ORDER[at - 1], LEVELS_IN_ORDER[at + 1]];
   const step = Math.max(
@@ -95,6 +95,29 @@ export function levelStepParts(level: StockLevel, fullSize: number): number {
     ),
   );
   return exact(step * fullSize);
+}
+
+/** A smaller difference at the counter is only how exact people can answer. */
+export function counterStepParts(
+  { fullSize, measuresOpenOne }: GuideSizes,
+  level: StockLevel | null,
+): number {
+  return measuresOpenOne && level !== null
+    ? levelStepParts(level, fullSize)
+    : exact(fullSize * PARTS_PER_BASE_UNIT);
+}
+
+/** Higher as an answer that staff can choose, not as an exact amount. */
+export function isHigherAnswer(
+  one: Pick<CountedStock, 'quantity' | 'level'>,
+  other: Pick<CountedStock, 'quantity' | 'level'>,
+): boolean {
+  const ones = (one.quantity ?? 0) - (other.quantity ?? 0);
+  if (ones !== 0) return ones > 0;
+  return (
+    LEVEL_PARTS[one.level ?? StockLevel.EMPTY] >
+    LEVEL_PARTS[other.level ?? StockLevel.EMPTY]
+  );
 }
 
 /** The sizes to read a count with. Kept with a count, its total never changes. */
@@ -674,22 +697,7 @@ function knownRestockNeed(
     belowTarget ? targetParts - totalParts : 0,
     limitParts - storageParts,
   );
-  const buy: StockAmount | null =
-    missingParts === 0
-      ? null
-      : item.packSize !== null
-        ? {
-            quantity: Math.ceil(
-              missingParts / (item.packSize * PARTS_PER_BASE_UNIT),
-            ),
-            unit: 'PACK',
-          }
-        : {
-            quantity: Math.ceil(
-              missingParts / (sizes.fullSize * PARTS_PER_BASE_UNIT),
-            ),
-            unit: 'ITEM',
-          };
+  const buy = amountToBuy(item, sizes, missingParts);
 
   return {
     status: 'KNOWN',
@@ -702,6 +710,201 @@ function knownRestockNeed(
     refill,
     buy,
   };
+}
+
+/** Whole packs, or whole items when it is not bought in packs. */
+function amountToBuy(
+  item: SizedItem,
+  { fullSize }: GuideSizes,
+  missingParts: number,
+): StockAmount | null {
+  if (missingParts <= 0) return null;
+  const size = item.packSize ?? fullSize;
+  return {
+    quantity: Math.ceil(missingParts / (size * PARTS_PER_BASE_UNIT)),
+    unit: item.packSize === null ? 'ITEM' : 'PACK',
+  };
+}
+
+/** The two places, as they should be. Never below zero. */
+export interface StockPlaces {
+  counterParts: number;
+  storageParts: number;
+}
+
+export interface ExpectedPlaces extends StockPlaces {
+  /** What of it has just left storage, because the counter ran out. */
+  openedParts: number;
+}
+
+export interface PlaceChanges {
+  newStockParts: number;
+  wastageParts: number;
+  usedParts: number;
+}
+
+/** Null while a size is missing, or for an amount that is too large. */
+function known<Places>(work: () => Places | null): Places | null {
+  const answer = forOneItem(() => {
+    const places = work();
+    return places && { status: 'KNOWN' as const, places };
+  });
+  return answer?.status === 'KNOWN' ? answer.places : null;
+}
+
+/**
+ * New stock goes to storage. Sales and wastage come from the counter, and whole
+ * packs leave storage when it runs out.
+ */
+export function placesAfter(
+  item: SizedItem,
+  start: StockPlaces,
+  { newStockParts, wastageParts, usedParts }: PlaceChanges,
+): ExpectedPlaces | null {
+  return known(() => {
+    const sizes = guideSizes(item);
+    if (sizes === null) return null;
+    const packParts = sizes.storageUnitSize * PARTS_PER_BASE_UNIT;
+    const storageParts = exact(start.storageParts + newStockParts);
+    const counterParts = exact(
+      start.counterParts - exact(wastageParts + usedParts),
+    );
+    const packs = Math.max(0, Math.ceil(-counterParts / packParts));
+    const openedParts = Math.min(storageParts, exact(packs * packParts));
+    return {
+      counterParts: Math.max(0, counterParts + openedParts),
+      storageParts: storageParts - openedParts,
+      openedParts,
+    };
+  });
+}
+
+/**
+ * A count, with what is expected at that moment for a place that staff left out
+ * (ADR 0041). More at the counter than expected came out of storage, unless it is
+ * only how exact people can answer. Less in storage than expected went to the
+ * counter, for items that staff fill up. A pack that was only just opened by the
+ * recipes can still be closed: the place that staff counted shows it.
+ */
+export function completedCount(
+  item: SizedItem,
+  counted: SavedCount,
+  expected: ExpectedPlaces,
+): StockPlaces | null {
+  return known(() => {
+    const sizes = sizesForCount(item, counted);
+    if (sizes === null) return null;
+    const { quantity, level, storageQuarters } = counted;
+    const fullParts = exact(sizes.fullSize * PARTS_PER_BASE_UNIT);
+    const onlyOpenOneMissing =
+      quantity !== null && sizes.measuresOpenOne && level === null;
+    const counter = onlyOpenOneMissing
+      ? exact(quantity * fullParts + (expected.counterParts % fullParts))
+      : counterStockParts(sizes, counted);
+    const storage = storageStockParts(sizes, storageQuarters);
+
+    const packParts = sizes.storageUnitSize * PARTS_PER_BASE_UNIT;
+    const notMovedParts =
+      storage === null
+        ? expected.counterParts - (counter ?? expected.counterParts)
+        : storage - expected.storageParts;
+    // The answer of the start and this one can each be an eighth of a pack off.
+    const closedPacks = Math.floor((notMovedParts + packParts / 4) / packParts);
+    const closedParts = Math.min(
+      expected.openedParts,
+      Math.max(0, closedPacks) * packParts,
+    );
+    const filledUpParts =
+      storage !== null && sizes.countMethod === CountMethod.QUANTITY
+        ? Math.max(0, expected.storageParts - storage)
+        : 0;
+    const over = (counter ?? 0) - expected.counterParts;
+    const refilledParts = over >= counterStepParts(sizes, level) ? over : 0;
+    return {
+      counterParts:
+        counter ??
+        Math.max(0, expected.counterParts - closedParts) + filledUpParts,
+      storageParts:
+        storage ??
+        Math.max(0, expected.storageParts + closedParts - refilledParts),
+    };
+  });
+}
+
+export interface EstimatedStock extends StockPlaces {
+  /** The storage that was last counted, with the new stock since then. */
+  mostStorageParts: number;
+}
+
+export interface EstimatedNeed {
+  belowTarget: boolean;
+  buy: StockAmount | null;
+  /** The storage limit of the owner can still ask for more. */
+  storageLimitNotChecked: boolean;
+}
+
+/** If the newest count of an item has its storage, and if a count was missed since. */
+export type StorageCounted = 'IN_LAST_COUNT' | 'BEFORE_MISSED_COUNT' | 'NO';
+
+/**
+ * What to buy when only the expected stock is known (ADR 0041). The total tells
+ * about the target. The storage limit is checked when the most and the least that
+ * can be in storage give the same answer. Null when nothing can be said.
+ */
+export function estimatedNeed(
+  item: SizedItem,
+  { counterParts, storageParts, mostStorageParts }: EstimatedStock,
+  target: StockTarget | null,
+  storageCounted: StorageCounted,
+): EstimatedNeed | null {
+  const answer = forOneItem(() => {
+    const sizes = guideSizes(item);
+    if (sizes === null) return null;
+    const totalParts = exact(counterParts + storageParts);
+    const targetParts = target && targetStockParts(sizes, target);
+    const limitParts =
+      item.buyWhenStorageBelow === null
+        ? null
+        : exact(
+            item.buyWhenStorageBelow *
+              sizes.storageUnitSize *
+              PARTS_PER_BASE_UNIT,
+          );
+    const isLevel = sizes.countMethod === CountMethod.LEVEL;
+    const mostStorage =
+      storageCounted === 'NO'
+        ? Math.min(totalParts, mostStorageParts)
+        : storageParts;
+    let leastStorage = mostStorage;
+    if (storageCounted === 'NO') {
+      // The open one is one full at most. Cartons can all be at the counter.
+      leastStorage = isLevel
+        ? totalParts - sizes.fullSize * PARTS_PER_BASE_UNIT
+        : 0;
+    } else if (storageCounted === 'BEFORE_MISSED_COUNT' && !isLevel) {
+      // Staff fill the counter up to its target, and no record says so.
+      leastStorage = Math.min(storageParts, totalParts - (targetParts ?? 0));
+    }
+    const isUnderLimit = limitParts !== null && mostStorage < limitParts;
+    if (targetParts === null && !isUnderLimit) return null;
+    return {
+      status: 'ESTIMATED' as const,
+      belowTarget: targetParts !== null && totalParts < targetParts,
+      buy: amountToBuy(
+        item,
+        sizes,
+        Math.max(
+          (targetParts ?? 0) - totalParts,
+          isUnderLimit ? limitParts - mostStorage : 0,
+        ),
+      ),
+      storageLimitNotChecked:
+        limitParts !== null && !isUnderLimit && leastStorage < limitParts,
+    };
+  });
+  if (answer === null || answer.status === 'NONE') return null;
+  const { belowTarget, buy, storageLimitNotChecked } = answer;
+  return { belowTarget, buy, storageLimitNotChecked };
 }
 
 /**

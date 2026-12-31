@@ -228,6 +228,13 @@ export class RestockService {
     };
   }
 
+  /** The open day, or between two days the last one. */
+  async newestDay(): Promise<OpenTradingDay | null> {
+    return (
+      (await this.tradingDayService.findCurrentOpenDay()) ?? this.lastDay()
+    );
+  }
+
   /** The latest count of one day, for the report of that day. */
   async getStatusForDay(day: OpenTradingDay): Promise<RestockStatusResult> {
     const { count, rows } = await this.rowsForDay(day);
@@ -509,17 +516,27 @@ function shortageStatus(
   if (answer.status === 'COUNTER_ONLY') {
     return answer.counterEmpty && answer.refill === null ? 'URGENT' : null;
   }
-  if (!answer.belowTarget) return null;
-  if (answer.totalParts === 0) return 'URGENT';
+  return answer.belowTarget
+    ? totalStockStatus(answer.totalParts, item, par)
+    : null;
+}
+
+/** For counter and storage together, when they are below the target. */
+export function totalStockStatus(
+  totalParts: number,
+  item: SizedItem,
+  par: RestockPar | null,
+): RestockStatus {
+  if (totalParts === 0) return 'URGENT';
   const fullSize = item.fullSize ?? 1;
   const total =
     item.countMethod === SharedCountMethod.LEVEL
       ? {
           quantity: null,
-          level: nearestStockLevel(answer.totalParts, fullSize),
+          level: nearestStockLevel(totalParts, fullSize),
         }
       : {
-          quantity: answer.totalParts / (fullSize * PARTS_PER_BASE_UNIT),
+          quantity: totalParts / (fullSize * PARTS_PER_BASE_UNIT),
           level: null,
         };
   return worse(counterStatus(total, par), 'BELOW_PAR');

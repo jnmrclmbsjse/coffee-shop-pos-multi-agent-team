@@ -325,6 +325,11 @@ for (const [width, height] of [
         },
       );
       await page.goto('/pos/closing');
+      await expect(page.locator('.staff-count-row').first()).toBeVisible();
+      // The page slides in when it opens.
+      await page.evaluate(() =>
+        Promise.all(document.getAnimations().map(({ finished }) => finished)),
+      );
       const names = [catalog.items.cup!.name, catalog.items.lid!.name];
       const rows = page.locator('.staff-count-row');
       const nextTo = async (name: string) => {
@@ -379,7 +384,8 @@ for (const [width, height] of [
         const row = rows.filter({ hasText: name });
         const next = await nextTo(name);
         const still = row.getByRole('button', { name: /^Use 100, the last count,/ });
-        await still.scrollIntoViewIfNeeded();
+        // Below the header. Under it, click() would first scroll the page.
+        await still.evaluate((button) => button.scrollIntoView({ block: 'center' }));
         const before = (await next.boundingBox())!;
         await still.click();
         if (loading === 'after a delay') {

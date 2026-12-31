@@ -3,6 +3,7 @@ import type { CountAgain, CountSheet } from '@coffee-shop/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   decideCountDraft,
+  openKey,
   readCountDraft,
   writeCountDraft,
   type StoredCountDraft,
@@ -87,6 +88,7 @@ const draft = (overrides: Partial<StoredCountDraft> = {}): StoredCountDraft => (
   step: 'counter',
   fillState: { cup: 'touched' },
   itemNotes: {},
+  suggestions: {},
   cups: { expected: {}, answers: {} },
   saveId: null,
   sentItemIds: [],
@@ -227,6 +229,7 @@ describe('unfinished count', () => {
         values: { cup: '9', milk: StockLevel.HALF, gone: '3' },
         storage: { cup: '50', milk: '2.75', gone: '1' },
         itemNotes: { cup: 'cracked', milk: 'open', gone: 'old' },
+        suggestions: { cup: '9|', milk: '|HALF', gone: '3|' },
       }),
       sheet({
         items: [
@@ -242,13 +245,35 @@ describe('unfinished count', () => {
         values: { cup: '9' },
         storage: { cup: '50' },
         itemNotes: { cup: 'cracked' },
+        suggestions: { cup: '9|' },
       },
+    });
+  });
+
+  it('forgets a suggestion when the item now has a number and an open one', () => {
+    const milk = { ...item('milk', CountMethod.QUANTITY), openOneMeasured: true };
+    const suggestionsAfter = (values: Record<string, string>) => {
+      const decision = decideCountDraft(
+        draft({
+          values: { cup: '9', ...values },
+          suggestions: { milk: '|HALF' },
+        }),
+        sheet({ items: [item('cup', CountMethod.QUANTITY), milk] }),
+      );
+      return decision.action === 'resume' && decision.draft.suggestions;
+    };
+
+    expect(suggestionsAfter({ milk: StockLevel.HALF })).toEqual({});
+    // Only the open one is answered: that is an answer too.
+    expect(suggestionsAfter({ [openKey('milk')]: StockLevel.HALF })).toEqual({
+      milk: '|HALF',
     });
   });
 
   it('opens a draft from before the cup check', () => {
     const older: Partial<StoredCountDraft> = draft();
     delete older.cups;
+    delete older.suggestions;
     window.localStorage.setItem(
       'ucm.stock-count.close.v1',
       JSON.stringify(older),
@@ -257,6 +282,7 @@ describe('unfinished count', () => {
       expected: {},
       answers: {},
     });
+    expect(readCountDraft('close')?.suggestions).toEqual({});
   });
 
   it('continues a draft of each version before the two were joined', () => {

@@ -11,6 +11,9 @@ import type {
   SubmitStockCountDto,
 } from './inventory.dto';
 import { InventoryItemsService } from './inventory-items.service';
+import { ClosingSuggestionsService } from './closing-suggestions.service';
+import { IngredientGuideService } from './ingredient-guide.service';
+import { RecipesService } from '../recipes/recipes.service';
 import { ExpectedAmountsService } from './expected-amounts.service';
 import { PackagingReconciliationService } from './packaging-reconciliation.service';
 import { StockCountsService } from './stock-counts.service';
@@ -97,6 +100,11 @@ describeWithDatabase('Saving stock counts and movements against Postgres', () =>
         prisma,
         tradingDay,
         new PackagingReconciliationService(prisma),
+      ),
+      new ClosingSuggestionsService(
+        prisma,
+        tradingDay,
+        new IngredientGuideService(prisma, new RecipesService(prisma)),
       ),
     );
     movements = new StockMovementsService(prisma, tradingDay);

@@ -12,6 +12,7 @@ import type {
 } from '@coffee-shop/shared';
 import {
   CountMethod as SharedCountMethod,
+  isHigherAnswer,
   reasonsForGap,
   stockGap,
   StockGapReason as SharedStockGapReason,
@@ -19,6 +20,7 @@ import {
   StockBaseUnit as SharedBaseUnit,
   StockLevel as SharedStockLevel,
   STORAGE_QUARTERS_PER_UNIT,
+  SuggestionResponse as SharedSuggestionResponse,
 } from '@coffee-shop/shared';
 import {
   CountMethod,
@@ -37,12 +39,17 @@ import {
   refuseUnseenCount,
   requireCountAgain,
 } from './count-again';
+import {
+  ClosingSuggestionsService,
+  SuggestionsNotWorkedOut,
+} from './closing-suggestions.service';
 import { lockOpenDay, newCutOff, refuseOtherDay } from './counted-day';
 import {
   type ExpectedForCount,
   ExpectedAmountsService,
   ExpectedNotWorkedOut,
 } from './expected-amounts.service';
+import type { ComparedIngredient } from './ingredient-guide.service';
 import {
   SubmitStockCountDto,
   SubmitStockCountLineDto,
@@ -55,6 +62,8 @@ import {
   linePieces,
   savedLineSelect,
   type StoredCountLine,
+  type StoredSuggestion,
+  suggestionSelect,
   toSavedLine,
 } from './saved-count-line';
 import { saveOnce } from './stock-save-replay';
@@ -127,8 +136,7 @@ type GapValues = Prisma.StockCountLineGetPayload<{ select: typeof gapSelect }>;
 const correctedLineSelect = {
   inventoryItemId: true,
   ...savedLineSelect,
-  acceptedCounterParts: true,
-  acceptedFullSize: true,
+  ...suggestionSelect,
   notes: true,
   ...gapSelect,
 } satisfies Prisma.StockCountLineSelect;
@@ -187,6 +195,62 @@ const countsCounter = (line: SubmitStockCountLineDto) =>
   line.level !== undefined ||
   (line.openLevel ?? null) !== null;
 
+const NO_SUGGESTION: StoredSuggestion = {
+  acceptedCounterParts: null,
+  acceptedFullSize: null,
+  suggestionResponse: null,
+  suggestedQuantity: null,
+  suggestedLevel: null,
+};
+
+/**
+ * What is kept about the suggestion that staff saw (ADR 0041). All amounts are of
+ * the cut-off of this count, so a sale between the tap and the save is in them.
+ * The answer stays as staff gave it. A suggestion that is higher by now, after a
+ * cancelled sale or another size, is not what they confirmed: no exact amount.
+ */
+function suggestionValues(
+  given: SubmitStockCountLineDto,
+  earlier: (StoredCountLine & StoredSuggestion) | undefined,
+  item: CountedItem,
+  suggested: ComparedIngredient | undefined,
+): StoredSuggestion {
+  if (!countsCounter(given)) {
+    if (earlier === undefined) return NO_SUGGESTION;
+    const isSameSize =
+      earlier.baseUnit === item.baseUnit && earlier.packSize === item.packSize;
+    return {
+      suggestionResponse: earlier.suggestionResponse,
+      suggestedQuantity: earlier.suggestedQuantity,
+      suggestedLevel: earlier.suggestedLevel,
+      // This line gets the sizes of today, and the exact amount has the old ones.
+      acceptedCounterParts: isSameSize ? earlier.acceptedCounterParts : null,
+      acceptedFullSize: isSameSize ? earlier.acceptedFullSize : null,
+    };
+  }
+  // A cup or lid never has a suggestion, also when it became one since.
+  if (!given.suggestionResponse || item.reconciled) return NO_SUGGESTION;
+  const suggestion = suggested?.line.suggestion ?? null;
+  const isConfirmed =
+    given.suggestionResponse === SharedSuggestionResponse.ACCEPTED &&
+    suggestion !== null &&
+    !isHigherAnswer(suggestion, {
+      quantity: given.quantity ?? null,
+      level: given.level ?? given.openLevel ?? null,
+    });
+  return {
+    suggestionResponse: given.suggestionResponse,
+    suggestedQuantity: suggestion?.quantity ?? null,
+    suggestedLevel: suggestion?.level ?? null,
+    ...(isConfirmed
+      ? {
+          acceptedCounterParts: BigInt(suggestion.counterParts),
+          acceptedFullSize: suggested!.item.fullSize ?? 1,
+        }
+      : { acceptedCounterParts: null, acceptedFullSize: null }),
+  };
+}
+
 /**
  * What a correction can bring along. An answer by the other count method, or an
  * open one that is not asked for, does not fit beside the new answer.
@@ -241,6 +305,7 @@ function linesToStore(
   correctedLines: CountLineValues[],
   items: Map<string, CountedItem>,
   shown: ExpectedForCount,
+  suggested: Map<string, ComparedIngredient>,
 ): CountLineValues[] {
   const corrected = new Map(
     correctedLines.map((line) => [line.inventoryItemId, line]),
@@ -255,7 +320,6 @@ function linesToStore(
     corrected.delete(line.inventoryItemId);
     const answers = mergeAnswers(line, earlier);
     const isLevel = item.countMethod === CountMethod.LEVEL;
-    const keepsAccepted = !countsCounter(line);
     // Packs from before a cup was counted by piece hold what they held then.
     const pack =
       item.reconciled && answers.storageByPack ? (earlier ?? item) : item;
@@ -277,17 +341,22 @@ function linesToStore(
     };
     return {
       ...counted,
-      acceptedCounterParts: keepsAccepted
-        ? (earlier?.acceptedCounterParts ?? null)
-        : null,
-      acceptedFullSize: keepsAccepted
-        ? (earlier?.acceptedFullSize ?? null)
-        : null,
+      ...suggestionValues(line, earlier, item, suggested.get(item.id)),
       ...gapValues(counted, line, earlier, shown),
     };
   });
   return [...given, ...corrected.values()];
 }
+
+/** Not compared when the count kept none: the item is a cup or lid by now. */
+const isSameResponse = (
+  stored: StoredSuggestion,
+  given: SubmitStockCountLineDto | undefined,
+): boolean =>
+  given === undefined ||
+  !countsCounter(given) ||
+  stored.suggestionResponse === null ||
+  stored.suggestionResponse === (given.suggestionResponse ?? null);
 
 function isSameCount(
   stored: ReplayedStockCountRecord,
@@ -312,6 +381,9 @@ function isSameCount(
     ),
     firstTotals: new Map<string, number>(),
   };
+  const givenById = new Map(
+    input.lines.map((line) => [line.inventoryItemId, line]),
+  );
   for (const line of input.lines) {
     const saved = storedById.get(line.inventoryItemId);
     let method: CountMethod | null = null;
@@ -352,6 +424,7 @@ function isSameCount(
           line.storageQuarters === null ||
           (line.storageByPack ?? false) === (match.storageByPack ?? false)) &&
         line.notes === match.notes &&
+        isSameResponse(line, givenById.get(line.inventoryItemId)) &&
         line.gapReason === match.gapReason &&
         line.gapReasonNotes === match.gapReasonNotes
       );
@@ -367,6 +440,7 @@ export class StockCountsService {
     private readonly prisma: PrismaService,
     private readonly tradingDayService: TradingDayService,
     private readonly expectedAmounts: ExpectedAmountsService,
+    private readonly suggestions: ClosingSuggestionsService,
   ) {}
 
   openingSheet(): Promise<CountSheet> {
@@ -401,22 +475,27 @@ export class StockCountsService {
     return this.toSubmittedCount(count);
   }
 
-  /** The count matters more than its comparison. */
+  /** The count matters more than its comparison, and more than a suggestion. */
   private async save(
     input: SubmitStockCountDto,
   ): Promise<SubmittedStockCountRecord> {
-    try {
-      return await this.saveCount(input, true);
-    } catch (error) {
-      if (!(error instanceof ExpectedNotWorkedOut)) throw error;
-      this.logger.error(error.message, error.cause);
-      return this.saveCount(input, false);
+    const worksOut = { expected: true, suggestions: true };
+    for (;;) {
+      try {
+        return await this.saveCount(input, worksOut);
+      } catch (error) {
+        if (error instanceof ExpectedNotWorkedOut) worksOut.expected = false;
+        else if (error instanceof SuggestionsNotWorkedOut) {
+          worksOut.suggestions = false;
+        } else throw error;
+        this.logger.error(error.message, error.cause);
+      }
     }
   }
 
   private async saveCount(
     input: SubmitStockCountDto,
-    withExpected: boolean,
+    worksOut: { expected: boolean; suggestions: boolean },
   ): Promise<SubmittedStockCountRecord> {
     const openDay = await this.requireOpenDay();
     this.validateLineValues(input);
@@ -571,7 +650,7 @@ export class StockCountsService {
         }
         cutOffAt = await newCutOff(transaction, openDay);
       }
-      const shown = withExpected
+      const shown = worksOut.expected
         ? await this.expectedAmounts.forCount(
             transaction,
             openDay,
@@ -594,11 +673,23 @@ export class StockCountsService {
             firstTotals: new Map<string, number>(),
           };
 
+      const suggested = worksOut.suggestions
+        ? await this.suggestions.forCount(
+            transaction,
+            openDay,
+            cutOffAt,
+            input.lines
+              .filter((line) => line.suggestionResponse)
+              .map((line) => line.inventoryItemId),
+          )
+        : new Map<string, ComparedIngredient>();
+
       const lines = linesToStore(
         input.lines,
         correctedLines,
         itemById,
         shown,
+        suggested,
       );
       const openAlone = lines.find(
         (line) => line.openLevel !== null && line.quantity === null,
@@ -690,6 +781,8 @@ export class StockCountsService {
           reconciled: true,
           categoryId: true,
           category: { select: { name: true } },
+          suggestAtClosing: true,
+          recipeLines: { select: { id: true }, take: 1 },
           ...itemSizesSelect,
         },
       }),
@@ -733,6 +826,12 @@ export class StockCountsService {
       phase,
       items: items.map((item) => ({
         ...this.toSheetItem(item),
+        // The page keeps room for the suggestion, so only where one can come.
+        suggestAtClosing:
+          phase === 'close' &&
+          item.suggestAtClosing &&
+          !item.reconciled &&
+          item.recipeLines.length > 0,
         ...this.lastStorageOf(item, lastStorage.get(item.id)),
       })),
       submittedCount:
@@ -814,6 +913,16 @@ export class StockCountsService {
       if (line.gapReason === SharedStockGapReason.OTHER && !line.gapReasonNotes) {
         throw new BadRequestException(
           'The reason "Other" needs a few words: gapReasonNotes',
+        );
+      }
+      if (
+        line.suggestionResponse &&
+        (input.phase === 'open' ||
+          input.correctsStockCountId ||
+          !countsCounter(line))
+      ) {
+        throw new BadRequestException(
+          'suggestionResponse is only for a counter answer of a new closing count',
         );
       }
       if (line.gapReasonNotes && !line.gapReason) {

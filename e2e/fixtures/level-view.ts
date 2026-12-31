@@ -20,7 +20,7 @@ export async function expectPictures(page: Page): Promise<void> {
 }
 
 /** Taps a level. The page must stay where it is. */
-export async function chooseLevel(row: Locator, name: string): Promise<void> {
+export async function chooseLevel(row: Locator, name: string | RegExp): Promise<void> {
   const radio = row.getByRole('radio', { name, exact: true });
   const id = await radio.getAttribute('id');
   const label = row.locator(`label[for="${id}"]`);

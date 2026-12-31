@@ -8,6 +8,7 @@ import type {
   NoGuideReason,
   StockBaseUnit,
   StockLevel,
+  SuggestionResponse,
 } from '@coffee-shop/shared';
 import { Prisma, StockCountPhase, TradingDayStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -24,6 +25,9 @@ const guideLineInclude = {
       storageQuarters: true,
       storageByPack: true,
       openOneMeasured: true,
+      suggestionResponse: true,
+      suggestedQuantity: true,
+      suggestedLevel: true,
     },
   },
 } satisfies Prisma.IngredientGuideLineInclude;
@@ -135,6 +139,26 @@ const NO_ANSWERS = {
   storageQuarters: null,
 };
 
+/** As the count kept it, never worked out again (ADR 0041). */
+function suggestedOf({
+  stockCountLine,
+}: GuideLine): IngredientGuideRow['suggested'] {
+  if (!stockCountLine?.suggestionResponse) return null;
+  const { suggestedQuantity, suggestedLevel, quantity, level, openLevel } =
+    stockCountLine;
+  return {
+    response: stockCountLine.suggestionResponse as SuggestionResponse,
+    suggestion:
+      suggestedQuantity === null && suggestedLevel === null
+        ? null
+        : {
+            quantity: suggestedQuantity,
+            level: suggestedLevel as StockLevel | null,
+          },
+    saved: { quantity, level: (level ?? openLevel) as StockLevel | null },
+  };
+}
+
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 
 function stateOf({
@@ -166,6 +190,9 @@ function toDayResult(businessDate: string, line: GuideLine): GuideDayResult {
     gapParts: gapPartsOf(line),
     isGap: line.isGap,
     mayBeTooHigh: line.expectedParts !== null && line.drinks.length > 0,
+    suggestionResponse:
+      (line.stockCountLine?.suggestionResponse as SuggestionResponse | null) ??
+      null,
   };
 }
 
@@ -225,6 +252,7 @@ function toRow(
     drinks: line.drinks,
     counted: countedOf(line),
     ...countState(line),
+    suggested: suggestedOf(line),
     gapParts: gapPartsOf(line),
     isGap: line.isGap,
     startedOn: line.startedOn && isoDate(line.startedOn),

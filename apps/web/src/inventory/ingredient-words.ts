@@ -1,13 +1,18 @@
 import {
+  type CounterStock,
   type GuideDayResult,
   type GuideDayState,
   type GuideLineSizes,
   type IngredientGuideRow,
+  isHigherAnswer,
+  isSameCounterStock,
   type NoGuideReason,
   PARTS_PER_BASE_UNIT,
   StockBaseUnit,
+  SuggestionResponse,
 } from '@coffee-shop/shared';
 import { formatDay } from '../ui/format';
+import { suggestionWords } from './closing-suggestions';
 import { unitWord } from './delivery-words';
 import { baseUnitWord } from './stock-words';
 
@@ -37,7 +42,9 @@ function pictureWords(parts: number, sizes: GuideLineSizes): string | null {
   const ones = parts / PARTS_PER_BASE_UNIT / sizes.fullSize;
   const whole = Math.floor(ones);
   const [share, sign] = FRACTIONS.reduce((best, next) =>
-    Math.abs(next[0] - (ones - whole)) < Math.abs(best[0] - (ones - whole))
+    // The lower one when it is as near, as in `nearestStockLevel`.
+    Math.abs(next[0] - (ones - whole)) + 1e-9 <
+    Math.abs(best[0] - (ones - whole))
       ? next
       : best,
   );
@@ -48,6 +55,13 @@ function pictureWords(parts: number, sizes: GuideLineSizes): string | null {
   const isExact = ones === whole;
   const amount = `${count === 0 ? '' : NUMBER.format(count)}${sign}`;
   return `${isExact ? '' : 'About '}${amount} ${unitWord(sizes.unit, shown)}`;
+}
+
+/** `about 2 cartons left`. Always "about": nobody counted it. */
+export function leftWords(parts: number, sizes: GuideLineSizes): string {
+  if (parts <= 0) return 'nothing left';
+  const amount = pictureWords(parts, sizes) ?? exactWords(parts, sizes);
+  return `about ${amount.replace(/^About /, '')} left`;
 }
 
 /** `About ⅓ bottle short (110 ml)`, or `No clear difference (60 g more)`. */
@@ -105,7 +119,7 @@ export function sharedWithoutRecipe(rows: IngredientGuideRow[]): string[] {
 export function noteWords(
   row: IngredientGuideRow,
   shared: string[],
-  advice: string | null,
+  advice: (string | null)[],
 ): string[] {
   const { expected, openingGapParts } = row;
   const extra = row.drinks.filter((name) => !shared.includes(name));
@@ -123,7 +137,48 @@ export function noteWords(
           row.openingIsGap &&
             `At opening: ${differenceWords(openingGapParts!, true, row).replace(/^About/, 'about')}.`,
         ];
-  return [...notes, advice].filter((note) => typeof note === 'string');
+  return [...notes, ...advice].filter((note) => typeof note === 'string');
+}
+
+const stockWords = ({ unit }: GuideLineSizes, stock: CounterStock) =>
+  suggestionWords({ unit }, stock).replace(/^about /, '');
+
+/** What was suggested when the count was saved, and what staff did with it. */
+export function suggestedWords(row: IngredientGuideRow): string | null {
+  if (!row.suggested) return null;
+  const { response, suggestion, saved } = row.suggested;
+  const isAccepted = response === SuggestionResponse.ACCEPTED;
+  if (suggestion === null) {
+    return isAccepted
+      ? 'Same as suggested'
+      : 'Staff chose another answer. The suggestion was not saved.';
+  }
+  const chosen = stockWords(row, saved);
+  const suggested = stockWords(row, suggestion);
+  const isSame = isSameCounterStock(suggestion, saved);
+  if (!isAccepted) {
+    return isSame
+      ? `Staff chose ${chosen}. After the last sales, the suggestion was ${suggested} too.`
+      : `Suggested: ${suggested}. Staff chose ${chosen}.`;
+  }
+  if (isSame) return 'Same as suggested';
+  return isHigherAnswer(suggestion, saved)
+    ? `Same as suggested: ${chosen}. When it was saved, the suggestion was higher: ${suggested}. The next day starts from ${chosen}.`
+    : `Same as suggested: ${chosen}. After the last sales, the suggestion was ${suggested}.`;
+}
+
+const ACCEPTED_IN_A_ROW = 7;
+
+/** The same answer shows no difference, so it can hide a wrong recipe. */
+export function acceptedAdvice({ recent }: IngredientGuideRow): string | null {
+  const last = recent.slice(-ACCEPTED_IN_A_ROW);
+  return last.length === ACCEPTED_IN_A_ROW &&
+    last.every(
+      ({ suggestionResponse }) =>
+        suggestionResponse === SuggestionResponse.ACCEPTED,
+    )
+    ? `Same as suggested for ${ACCEPTED_IN_A_ROW} closings. Look at this item yourself: a wrong recipe would not show here.`
+    : null;
 }
 
 export type DayMark = 'short' | 'over' | 'same' | 'none';

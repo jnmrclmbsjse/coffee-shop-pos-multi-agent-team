@@ -27,6 +27,9 @@ import {
   TradingDayService,
   type OpenTradingDay,
 } from '../trading-day/trading-day.service';
+import { ClosingSuggestionsService } from './closing-suggestions.service';
+import { IngredientGuideService } from './ingredient-guide.service';
+import { RecipesService } from '../recipes/recipes.service';
 import { ExpectedAmountsService } from './expected-amounts.service';
 import type {
   CreateStockMovementDto,
@@ -346,7 +349,16 @@ describeWithDatabase('Cups are counted first, against Postgres', () => {
     } as unknown as TradingDayService;
     reconciliation = new PackagingReconciliationService(prisma);
     expected = new ExpectedAmountsService(prisma, tradingDay, reconciliation);
-    counts = new StockCountsService(prisma, tradingDay, expected);
+    counts = new StockCountsService(
+      prisma,
+      tradingDay,
+      expected,
+      new ClosingSuggestionsService(
+        prisma,
+        tradingDay,
+        new IngredientGuideService(prisma, new RecipesService(prisma)),
+      ),
+    );
     gaps = new StockGapsService(prisma, tradingDay, reconciliation);
     movements = new StockMovementsService(prisma, tradingDay);
     restock = new RestockService(prisma, tradingDay);

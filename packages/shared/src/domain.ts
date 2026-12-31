@@ -1,3 +1,4 @@
+import type { SuggestionResponse } from './closing-suggestions.js';
 import type { ShotChangeSales } from './coffee-shots.js';
 import type { StockBaseUnit, StockItemSizes } from './item-sizes.js';
 import type { MoneyCents } from './money.js';
@@ -95,6 +96,8 @@ export interface InventoryItem extends StockItemSizes {
   critical: boolean;
   reconciled: boolean;
   active: boolean;
+  /** Off: staff see no suggestion for it at closing. An older API leaves it out. */
+  suggestAtClosing?: boolean;
   parLevels: ParLevel[];
 }
 
@@ -827,6 +830,8 @@ export interface CountSheetItem extends Partial<StockItemSizes> {
   lastStoragePackQuarters?: number | null;
   // The business day of that count.
   lastStorageDate: string | null;
+  // Closing only: it is in a recipe, so there can be a suggestion (ADR 0041).
+  suggestAtClosing?: boolean;
 }
 
 export interface SubmittedStockCountLine extends StockCountLine {
@@ -877,6 +882,9 @@ export interface SubmitStockCountLineInput {
   // asked for single pieces, as every older page does.
   storageByPack?: boolean;
   notes?: string | null;
+  // Closing only: what staff did with the suggestion on the screen. The server
+  // works the amounts out itself. Left out means that they saw none.
+  suggestionResponse?: SuggestionResponse;
   // Only kept when the saved count has a gap that the reason fits. In a
   // correction, null takes the saved reason away.
   gapReason?: StockGapReason | null;
@@ -1044,6 +1052,25 @@ export interface RestockStatusRow extends Partial<StockItemSizes> {
   status: RestockStatus;
   // The counter's note about this item on the count this row came from.
   notes: string | null;
+  // Only on the owner's Buy list, for an item that was not fully counted when it
+  // should have been. Everything else on the row is still from its last count.
+  estimate?: StockEstimate | null;
+}
+
+/** Worked out from the last full count (ADR 0041). It is never a count. */
+export interface StockEstimate {
+  // Counter and storage together, in 240ths of a base unit. Never below zero.
+  parts: number;
+  // The day whose count left it out, and the place when it was half counted.
+  notCountedOn: string;
+  missingPlace: 'COUNTER' | 'STORAGE' | null;
+  // Products without a recipe. There can be less than the estimate says.
+  mayBeTooHighFor: string[];
+  // Null with a target: the expected total reaches it.
+  buy: RestockBuyTask | null;
+  // The owner's storage limit needs the storage alone. That is not known when staff
+  // did not count it, or could have filled the counter from it since.
+  storageLimitNotChecked: boolean;
 }
 
 export interface RestockStatusResult {
