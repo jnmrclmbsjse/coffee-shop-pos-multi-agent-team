@@ -1432,6 +1432,14 @@ describe('half a count with the rest estimated', () => {
     expect(emptyAfter(1_300)).toEqual(parts(0, 0));
   });
 
+  it('leaves a sleeve closed when the counter ran almost empty', () => {
+    const sleeves = { ...cups, packName: 'sleeve', packSize: 50 };
+    // 40 at the counter and 2 sleeves, 41 sold by the POS, and 2 cups are left.
+    expect(
+      completedCount(sleeves, half({ quantity: 2 }, true), expected(49, 50, 50)),
+    ).toEqual(parts(2, 100));
+  });
+
   it('gives nothing without a size', () => {
     expect(
       completedCount(

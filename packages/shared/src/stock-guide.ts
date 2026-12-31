@@ -808,8 +808,8 @@ export function completedCount(
       storage === null
         ? expected.counterParts - (counter ?? expected.counterParts)
         : storage - expected.storageParts;
-    // The answer of the start and this one can each be an eighth of a full one off.
-    const closedPacks = Math.floor((notMovedParts + fullParts / 4) / packParts);
+    // The answer of the start and this one can each be an eighth of a pack off.
+    const closedPacks = Math.floor((notMovedParts + packParts / 4) / packParts);
     const closedParts = Math.min(
       expected.openedParts,
       Math.max(0, closedPacks) * packParts,

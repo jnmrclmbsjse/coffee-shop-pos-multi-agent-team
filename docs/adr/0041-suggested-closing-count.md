@@ -166,10 +166,10 @@ later count of the item, in order of time, up to now.
 4. By the recipes a new pack can be open while it is still closed. The counted place
    can show that, and then the pack goes back to storage. Beans of 1,000 g with one bag
    in storage, 1,020 g sold and "Low" counted: 125 g and one bag, not 125 g. This gives
-   more than the recipes say, so it may be a quarter of a full one more at most. The
-   answers at the start and now can each be an eighth off, which is half the largest
-   step between two levels. 1,250 g sold and "Empty" counted: one bag is left. 1,300 g
-   sold: none is left.
+   more than the recipes say, so it may be a quarter of a pack more at most (12
+   cups of a sleeve of 50). The answers at the start and now can each be an eighth off,
+   which is half the largest step between two levels. 1,250 g sold and "Empty" counted:
+   one bag is left. 1,300 g sold: none is left.
 
 So what staff did count is kept for the nights after it too. For half a count it is
 the first fact in the row: "Counter: Empty (counted) · Storage not counted on 31 Dec ·
