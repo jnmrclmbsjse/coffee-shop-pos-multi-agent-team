@@ -782,7 +782,8 @@ export function placesAfter(
 /**
  * A count, with what is expected at that moment for a place that staff left out
  * (ADR 0041). More at the counter than expected came out of storage, unless it is
- * only how exact people can answer. A pack that was only just opened by the
+ * only how exact people can answer. Less in storage than expected went to the
+ * counter, for items that staff fill up. A pack that was only just opened by the
  * recipes can still be closed: the place that staff counted shows it.
  */
 export function completedCount(
@@ -807,20 +808,32 @@ export function completedCount(
       storage === null
         ? expected.counterParts - (counter ?? expected.counterParts)
         : storage - expected.storageParts;
+    // The answer of the start and this one can each be an eighth of a full one off.
+    const closedPacks = Math.floor((notMovedParts + fullParts / 4) / packParts);
     const closedParts = Math.min(
       expected.openedParts,
-      Math.max(0, Math.round(notMovedParts / packParts)) * packParts,
+      Math.max(0, closedPacks) * packParts,
     );
+    const filledUpParts =
+      storage !== null && sizes.countMethod === CountMethod.QUANTITY
+        ? Math.max(0, expected.storageParts - storage)
+        : 0;
     const over = (counter ?? 0) - expected.counterParts;
     const refilledParts = over >= counterStepParts(sizes, level) ? over : 0;
     return {
       counterParts:
-        counter ?? Math.max(0, expected.counterParts - closedParts),
+        counter ??
+        Math.max(0, expected.counterParts - closedParts) + filledUpParts,
       storageParts:
         storage ??
         Math.max(0, expected.storageParts + closedParts - refilledParts),
     };
   });
+}
+
+export interface EstimatedStock extends StockPlaces {
+  /** The storage that was last counted, with the new stock since then. */
+  mostStorageParts: number;
 }
 
 export interface EstimatedNeed {
@@ -840,7 +853,7 @@ export type StorageCounted = 'IN_LAST_COUNT' | 'BEFORE_MISSED_COUNT' | 'NO';
  */
 export function estimatedNeed(
   item: SizedItem,
-  { counterParts, storageParts }: StockPlaces,
+  { counterParts, storageParts, mostStorageParts }: EstimatedStock,
   target: StockTarget | null,
   storageCounted: StorageCounted,
 ): EstimatedNeed | null {
@@ -858,7 +871,10 @@ export function estimatedNeed(
               PARTS_PER_BASE_UNIT,
           );
     const isLevel = sizes.countMethod === CountMethod.LEVEL;
-    const mostStorage = storageCounted === 'NO' ? totalParts : storageParts;
+    const mostStorage =
+      storageCounted === 'NO'
+        ? Math.min(totalParts, mostStorageParts)
+        : storageParts;
     let leastStorage = mostStorage;
     if (storageCounted === 'NO') {
       // The open one is one full at most. Cartons can all be at the counter.

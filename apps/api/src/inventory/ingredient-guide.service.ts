@@ -31,7 +31,7 @@ import {
   RecipesService,
   toIngredient,
 } from '../recipes/recipes.service';
-import type { SinceFullCountAt } from './half-counts';
+import type { SinceFullCountOf } from './half-counts';
 import {
   newestCountedLines,
   type NewestCountedLine,
@@ -260,17 +260,14 @@ export class IngredientGuideService {
     day: GuideDay,
     now: Date,
     itemIds: string[],
-  ): Promise<SinceFullCountAt> {
-    if (itemIds.length === 0) return () => new Map();
+  ): Promise<SinceFullCountOf> {
+    if (itemIds.length === 0) return () => null;
     const evening = await this.eveningOf(client, day, now, itemIds);
-    return (endsAt) =>
-      new Map(
-        evening(endsAt).flatMap(({ id, startLine, line }) =>
-          startLine === null || line.reason !== null
-            ? []
-            : [[id, { countLineId: startLine.id, ...line }] as const],
-        ),
-      );
+    return (itemId, endsAt) => {
+      const [compared] = evening(endsAt, itemId);
+      if (!compared?.startLine || compared.line.reason !== null) return null;
+      return { countLineId: compared.startLine.id, ...compared.line };
+    };
   }
 
   private async eveningOf(
@@ -278,7 +275,7 @@ export class IngredientGuideService {
     day: GuideDay,
     cutOffAt: Date | null,
     itemIds: string[],
-  ): Promise<(endsAt: Date | null) => ComparedIngredient[]> {
+  ): Promise<(endsAt: Date | null, itemId?: string) => ComparedIngredient[]> {
     const { locationId, businessDate } = day;
     const openings = await client.stockCount.findMany({
       where: { locationId, businessDate, phase: StockCountPhase.OPEN },
@@ -291,7 +288,7 @@ export class IngredientGuideService {
       closing: momentAt(cutOffAt),
       itemIds: new Set(itemIds),
     });
-    return (endsAt) => eveningAt(momentAt(endsAt));
+    return (endsAt, itemId) => eveningAt(momentAt(endsAt), itemId);
   }
 
   private async workOut(
@@ -326,8 +323,11 @@ export class IngredientGuideService {
     },
   ): Promise<{
     morning: ComparedIngredient[];
-    /** Every moment has the starting points of `closing`. */
-    eveningAt: (count: ComparedMoment | null) => ComparedIngredient[];
+    /** Every moment has the starting points of `closing`. No item: all of them. */
+    eveningAt: (
+      count: ComparedMoment | null,
+      itemId?: string,
+    ) => ComparedIngredient[];
   }> {
     const catalogue = await this.loadCatalogue(client, day.businessDate);
     const counted = new Set(
@@ -372,8 +372,17 @@ export class IngredientGuideService {
     );
     return {
       morning: openingLines,
-      eveningAt: (count) =>
-        this.compare(catalogue, changesOf, { ...evening, count }, carriedOn),
+      eveningAt: (count, itemId) => {
+        const asked = itemId
+          ? ingredients.filter(({ id }) => id === itemId)
+          : ingredients;
+        return this.compare(
+          catalogue,
+          changesOf,
+          { ...evening, count, ingredients: asked },
+          carriedOn,
+        );
+      },
     };
   }
 

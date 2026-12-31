@@ -21,7 +21,6 @@ import {
   expectedPlaces,
   type ExpectedStock,
   readCountedLines,
-  remembered,
 } from './half-counts';
 import { IngredientGuideService } from './ingredient-guide.service';
 import { PackagingReconciliationService } from './packaging-reconciliation.service';
@@ -122,9 +121,7 @@ export class BuyListService {
       [this.guide, items.filter((item) => !isCompared(item))],
     ] as const) {
       const ids = ofService.map(({ id }) => id);
-      const sinceFullCount = remembered(
-        await service.sinceFullCount(client, day, now, ids),
-      );
+      const sinceFullCount = await service.sinceFullCount(client, day, now, ids);
       for (const id of ids) {
         const places = expectedPlaces(
           id,

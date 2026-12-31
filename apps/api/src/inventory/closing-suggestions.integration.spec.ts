@@ -1552,6 +1552,53 @@ describeWithDatabase('Suggestions at closing, against Postgres', () => {
         },
       );
 
+      it.each([
+        ['no delivery since', 0, { quantity: 1, unit: 'PACK' }],
+        ['a delivery since', 1, null],
+      ] as const)(
+        'still buys for a storage limit that the last storage was under: %s',
+        async (_what, delivered, buy) => {
+          await setTarget(bagId, { parLevel: 'THREE_QUARTERS' });
+          await setLimit(2);
+          await fullWith(1);
+          const day = await startDay(1);
+          if (delivered > 0) await deliver(bagId, at(1, '10:00'), delivered);
+          await countAt(at(1, '20:00'), 'close', counterOnly('FULL'));
+          await closeDay(day, at(1, '20:30'));
+          await startDay(2);
+
+          expect((await ownersRow())?.estimate).toMatchObject({
+            parts: toStockParts(2_000 + delivered * 1_000),
+            missingPlace: 'STORAGE',
+            buy,
+            storageLimitNotChecked: false,
+          });
+        },
+      );
+
+      it.each([
+        ['before the counter was counted', 1],
+        ['after the counter was counted', 2],
+      ])('adds a delivery to the most that storage can hold: %s', async (_when, deliveredOn) => {
+        await setTarget(bagId, { parLevel: 'THREE_QUARTERS' });
+        await setLimit(2);
+        await fullWith(0);
+        const day = await startDay(1);
+        const deliverOn = async (number: number) => {
+          if (number === deliveredOn) await deliver(bagId, at(number, '10:00'), 1);
+        };
+        await deliverOn(1);
+        await countAt(at(1, '20:00'), 'close', counterOnly('FULL'));
+        await closeDay(day, at(1, '20:30'));
+        await startDay(2);
+        await deliverOn(2);
+
+        expect((await ownersRow())?.estimate).toMatchObject({
+          parts: toStockParts(2_000),
+          buy: { quantity: 1, unit: 'PACK' },
+        });
+      });
+
       it('does not lose a bag when the open one lasts longer than the recipes say', async () => {
         await setTarget(bagId, { parLevel: 'THREE_QUARTERS' });
         await fullWith(1);
@@ -1562,6 +1609,22 @@ describeWithDatabase('Suggestions at closing, against Postgres', () => {
         expect((await ownersRow())?.estimate).toMatchObject({
           parts: toStockParts(1_125),
           buy: null,
+        });
+      });
+
+      it.each([
+        [20, 1_000, null],
+        [22, 0, { quantity: 1, unit: 'PACK' }],
+      ])('after %i drinks and an empty counter has %i g', async (drinks, grams, buy) => {
+        await setTarget(bagId, { parLevel: 'THREE_QUARTERS' });
+        await fullWith(1);
+        // 1,200 g and 1,320 g: 200 and 320 more than the open bag had.
+        await wholeDay(1, drinks, counterOnly('EMPTY'));
+        await startDay(2);
+
+        expect((await ownersRow())?.estimate).toMatchObject({
+          parts: toStockParts(grams),
+          buy,
         });
       });
 
@@ -1695,9 +1758,67 @@ describeWithDatabase('Suggestions at closing, against Postgres', () => {
         expect((await ownersRow(milkId))?.estimate).toMatchObject(estimate);
       });
 
+      it('counts a refill of milk once, that night and the next', async () => {
+        const milkId = await addMilk();
+        await setTarget(milkId, { parQty: 10 });
+        const flatWhite = await addDrink('Flat white', { [milkId]: 100 });
+        await fullNight([
+          milk(milkId, { quantity: 6, openLevel: 'EMPTY', storageQuarters: 48 }),
+        ]);
+        const night = async (number: number, answer: object) => {
+          await saleAt(at(number, '12:00'), 50, flatWhite, 'Flat white');
+          await countAt(at(number, '20:00'), 'close', [milk(milkId, answer)]);
+          await closeDay(openDay!, at(number, '20:30'));
+          await startDay(number + 1);
+        };
+        await startDay(1);
+
+        // 5 cartons used, and 5 put at the counter.
+        await night(1, { quantity: undefined, storageQuarters: 28 });
+        expect((await ownersRow(milkId))?.estimate).toMatchObject({
+          parts: toStockParts(13_000),
+          missingPlace: 'COUNTER',
+          buy: null,
+        });
+
+        await night(2, { quantity: 6, openLevel: 'EMPTY', storageQuarters: null });
+        expect((await ownersRow(milkId))?.estimate).toMatchObject({
+          parts: toStockParts(8_000),
+          missingPlace: 'STORAGE',
+          buy: { quantity: 2, unit: 'ITEM' },
+        });
+      });
+
+      it('still buys cups for a storage limit that the last storage was under', async () => {
+        const cupId = await addItem({
+          name: 'Cup 12 oz',
+          unit: 'pcs',
+          countMethod: 'QUANTITY',
+          reconciled: true,
+          baseUnit: 'PIECE',
+          fullSize: null,
+          packName: null,
+          packSize: null,
+          buyWhenStorageBelow: 100,
+        });
+        await setTarget(cupId, { parQty: 50 });
+        const cups = (storageQuarters: number | null) =>
+          ({ inventoryItemId: cupId, quantity: 50, storageQuarters }) as SubmitStockCountLineInput;
+        await fullNight([cups(320)]);
+        await wholeDay(1, 0, [cups(null)]);
+        await startDay(2);
+
+        expect((await ownersRow(cupId))?.estimate).toMatchObject({
+          parts: toStockParts(130),
+          missingPlace: 'STORAGE',
+          buy: { quantity: 20, unit: 'ITEM' },
+          storageLimitNotChecked: false,
+        });
+      });
+
       it.each([
         ['counter', { quantity: 0, storageQuarters: null }, 'STORAGE', 20],
-        ['storage', { quantity: undefined, storageQuarters: 40 }, 'COUNTER', 70],
+        ['storage', { quantity: undefined, storageQuarters: 40 }, 'COUNTER', 80],
       ] as const)('keeps the counted %s of a cup', async (_place, answer, missingPlace, left) => {
         const cupId = await addItem({
           name: 'Cup 12 oz',

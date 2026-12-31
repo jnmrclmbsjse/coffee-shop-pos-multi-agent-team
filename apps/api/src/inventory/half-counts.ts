@@ -1,5 +1,6 @@
 import {
   completedCount,
+  type EstimatedStock,
   type PlaceChanges,
   placesAfter,
   type SizedItem,
@@ -17,21 +18,15 @@ export interface SinceFullCount extends PlaceChanges {
   drinks: string[];
 }
 
-export interface ExpectedStock extends StockPlaces {
+export interface ExpectedStock extends EstimatedStock {
   mayBeTooHighFor: string[];
 }
 
-export type SinceFullCountAt = (endsAt: Date) => Map<string, SinceFullCount>;
-
-/** The items of one count share a moment, so it is worked out once. */
-export function remembered(sinceFullCount: SinceFullCountAt): SinceFullCountAt {
-  const known = new Map<number, Map<string, SinceFullCount>>();
-  return (endsAt) => {
-    const since = known.get(endsAt.getTime()) ?? sinceFullCount(endsAt);
-    known.set(endsAt.getTime(), since);
-    return since;
-  };
-}
+/** One item at a time: each has its own moments, and the others cost time. */
+export type SinceFullCountOf = (
+  itemId: string,
+  endsAt: Date,
+) => SinceFullCount | null;
 
 const countedLineSelect = {
   id: true,
@@ -88,10 +83,10 @@ export function expectedPlaces(
   itemId: string,
   item: SizedItem,
   lines: CountedLine[],
-  sinceFullCount: SinceFullCountAt,
+  sinceFullCount: SinceFullCountOf,
   now: Date,
 ): ExpectedStock | null {
-  const upToNow = sinceFullCount(now).get(itemId);
+  const upToNow = sinceFullCount(itemId, now);
   const from = lines.findIndex(({ id }) => id === upToNow?.countLineId);
   if (!upToNow || from < 0) return null;
   const { startingParts, drinks } = upToNow;
@@ -107,14 +102,28 @@ export function expectedPlaces(
     storageParts: start.storageParts,
   };
   let changes: PlaceChanges = NO_CHANGES;
+  // Only new stock can fill storage again.
+  let mostStorageParts = start.storageParts;
   for (const line of lines.slice(from + 1)) {
-    const upTo = sinceFullCount(line.stockCount.cutOffAt).get(itemId);
-    const expected = upTo && placesAfter(item, places, between(changes, upTo));
+    const upTo = sinceFullCount(itemId, line.stockCount.cutOffAt);
+    const since = upTo && between(changes, upTo);
+    const expected = since && placesAfter(item, places, since);
     const completed = expected && completedCount(item, toAnswers(line), expected);
     if (!completed) return null;
+    mostStorageParts =
+      line.storageQuarters === null
+        ? mostStorageParts + since.newStockParts
+        : completed.storageParts;
     places = completed;
     changes = upTo;
   }
-  const left = placesAfter(item, places, between(changes, upToNow));
-  return left && { ...left, mayBeTooHighFor: drinks };
+  const since = between(changes, upToNow);
+  const left = placesAfter(item, places, since);
+  return (
+    left && {
+      ...left,
+      mostStorageParts: mostStorageParts + since.newStockParts,
+      mayBeTooHighFor: drinks,
+    }
+  );
 }

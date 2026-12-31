@@ -19,7 +19,7 @@ import {
   TradingDayStatus,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import type { SinceFullCountAt } from './half-counts';
+import type { SinceFullCountOf } from './half-counts';
 import { newestCountedLines } from './newest-counted-lines';
 import { linePieces, savedLineSelect, storablePieces } from './saved-count-line';
 import {
@@ -143,8 +143,8 @@ export class PackagingReconciliationService {
     tradingDay: PackagingReconciliationTradingDay,
     now: Date,
     itemIds: string[],
-  ): Promise<SinceFullCountAt> {
-    if (itemIds.length === 0) return () => new Map();
+  ): Promise<SinceFullCountOf> {
+    if (itemIds.length === 0) return () => null;
     const starts = await this.startsOf(
       tradingDay,
       { phase: StockCountPhase.CLOSE, cutOffAt: now },
@@ -152,24 +152,18 @@ export class PackagingReconciliationService {
       client,
     );
     const changesAt = await this.readChanges(tradingDay, starts, client);
-    return (endsAt) => {
-      const changes = changesAt(endsAt);
-      return new Map(
-        [...starts].map(([id, { countLineId, qty }]) => {
-          const { deliveriesQty, wastageQty, soldQty } = changes.get(id)!;
-          return [
-            id,
-            {
-              countLineId,
-              startingParts: toStockParts(qty),
-              newStockParts: toStockParts(deliveriesQty),
-              wastageParts: toStockParts(wastageQty),
-              usedParts: toStockParts(soldQty),
-              drinks: [],
-            },
-          ];
-        }),
-      );
+    return (itemId, endsAt) => {
+      const start = starts.get(itemId);
+      const changes = changesAt(endsAt, itemId).get(itemId);
+      if (!start || !changes) return null;
+      return {
+        countLineId: start.countLineId,
+        startingParts: toStockParts(start.qty),
+        newStockParts: toStockParts(changes.deliveriesQty),
+        wastageParts: toStockParts(changes.wastageQty),
+        usedParts: toStockParts(changes.soldQty),
+        drinks: [],
+      };
     };
   }
 
@@ -507,7 +501,9 @@ export class PackagingReconciliationService {
     starts: Map<string, StartingPoint>,
     client: PackagingReconciliationClient,
     knownAt?: Date,
-  ): Promise<(endsAt: Date | null) => Map<string, StockChanges>> {
+  ): Promise<
+    (endsAt: Date | null, itemId?: string) => Map<string, StockChanges>
+  > {
     // Items counted in the same count share one start.
     const groups = new Map<number, { start: StartingPoint; ids: string[] }>();
     for (const [itemId, start] of starts) {
@@ -517,9 +513,10 @@ export class PackagingReconciliationService {
       groups.set(key, group);
     }
 
-    const changesOfGroups: ((
-      endsAt: Date | null,
-    ) => Map<string, StockChanges>)[] = [];
+    const changesOfGroups: {
+      ids: string[];
+      changesAt: (endsAt: Date | null) => Map<string, StockChanges>;
+    }[] = [];
     for (const { start, ids } of groups.values()) {
       const changesAfter = await readStockChanges(client, {
         tradingDay,
@@ -532,13 +529,25 @@ export class PackagingReconciliationService {
           ],
         },
       });
-      changesOfGroups.push((endsAt) => {
-        const { movements, saleLines } = changesAfter(start, endsAt);
-        return this.stockChanges(ids, movements, saleLines);
-      });
+      const known = new Map<number | undefined, Map<string, StockChanges>>();
+      const changesAt = (endsAt: Date | null) => {
+        const time = endsAt?.getTime();
+        let changes = known.get(time);
+        if (!changes) {
+          const { movements, saleLines } = changesAfter(start, endsAt);
+          changes = this.stockChanges(ids, movements, saleLines);
+          known.set(time, changes);
+        }
+        return changes;
+      };
+      changesOfGroups.push({ ids, changesAt });
     }
-    return (endsAt) =>
-      new Map(changesOfGroups.flatMap((changesAt) => [...changesAt(endsAt)]));
+    return (endsAt, itemId) =>
+      new Map(
+        changesOfGroups
+          .filter(({ ids }) => itemId === undefined || ids.includes(itemId))
+          .flatMap(({ changesAt }) => [...changesAt(endsAt)]),
+      );
   }
 
   private stockChanges(

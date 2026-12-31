@@ -160,10 +160,16 @@ later count of the item, in order of time, up to now.
    saw it, the other place as expected at that moment. From there on it is the start.
 3. More at the counter than expected came out of storage, so it is taken off the
    expected storage. A difference that is only the rounding of the counter answer
-   (one step of that answer) leaves storage as it is.
-4. By the recipes a new pack can be open while it is still closed. When the counted
-   place fits better with a closed pack, it goes back to storage. Beans of 1,000 g with
-   one bag in storage, 1,020 g sold and "Low" counted: 125 g and one bag, not 125 g.
+   (one step of that answer) leaves storage as it is. The other way round, for items
+   counted in numbers: less in storage than expected went to the counter. Milk with 6
+   at the counter and 12 in storage, 5 used and 7 counted in storage: 6 and 7.
+4. By the recipes a new pack can be open while it is still closed. The counted place
+   can show that, and then the pack goes back to storage. Beans of 1,000 g with one bag
+   in storage, 1,020 g sold and "Low" counted: 125 g and one bag, not 125 g. This gives
+   more than the recipes say, so it may be a quarter of a full one more at most. The
+   answers at the start and now can each be an eighth off, which is half the largest
+   step between two levels. 1,250 g sold and "Empty" counted: one bag is left. 1,300 g
+   sold: none is left.
 
 So what staff did count is kept for the nights after it too. For half a count it is
 the first fact in the row: "Counter: Empty (counted) · Storage not counted on 31 Dec ·
@@ -177,15 +183,21 @@ storage is below" needs the storage alone:
 | Has its storage, and no count was missed since | The counted storage, with the changes since |
 | Has its storage, and a count was missed since, counted by how full it is | The same. Nobody fills a bag, so only whole packs leave storage |
 | Has its storage, and a count was missed since, counted in numbers | The same for "Buy". It is enough only when storage still reaches the limit after the counter was filled up to its target |
-| Has no storage | The total. Under the limit, storage surely is too: "Buy". For a how-full item, storage is at least the total minus one full, and that can say "enough" |
+| Has no storage | The most that can be there: the last counted storage with the deliveries since, or the total when that is less. Under the limit: "Buy". For a how-full item, storage is at least the total minus one full, and that can say "enough" |
 
 When this gives no answer, the row says "Cannot check your storage limit. Count the
 storage." When the last count was under the limit and there is still something to buy,
 it says "Storage was below your limit on 29 Dec".
 
-**Where the amount is too low.** Staff open a pack early and count only the storage. The
-counter is then still the old one. So the item says "Buy" too early, not too late, and
-the next full count ends it.
+**Where the amount is too low.** Staff open a bag or a bottle early and count only the
+storage. The counter is then still the old one. So the item says "Buy" too early, not
+too late, and the next full count ends it.
+
+**Where the amount is too high.** Cartons or cups that vanish from storage without a
+wastage entry look like a refill when only the storage was counted. The estimate has
+them at the counter until the next full count. The difference of cups and lids that
+staff and the owner see is not affected: it compares counts of both places (ADR 0030),
+and never uses this estimate.
 
 ## Consequences
 
