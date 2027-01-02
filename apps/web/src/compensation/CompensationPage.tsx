@@ -2,6 +2,7 @@ import type {
   DrawerSalaryEntry,
   StaffCompensationEntry,
   StaffMember,
+  UnconfirmedDrawerSalary,
 } from '@coffee-shop/shared';
 import {
   useCallback,
@@ -100,6 +101,7 @@ export function CompensationPage() {
   const [deleted, setDeleted] = useState(false);
   const [editing, setEditing] = useState<{
     entry: StaffCompensationEntry | null;
+    start?: UnconfirmedDrawerSalary;
   } | null>(null);
   const [deleteTarget, setDeleteTarget] =
     useState<StaffCompensationEntry | null>(null);
@@ -108,7 +110,10 @@ export function CompensationPage() {
   useLeaveWarning(deleting, DELETING_WARNING, { isOtherTabSafe: true });
   const deleteTargetRef = useRef(deleteTarget);
   deleteTargetRef.current = deleteTarget;
-  /** The answer to a save whose window Back had closed. Shows on every tab. */
+  /**
+   * The answer to a save whose window Back had closed, or that began in the
+   * drawer list. Shows on every tab.
+   */
   const [late, setLate] = useState<LateResult | null>(null);
   const [lateSaves, setLateSaves] = useState(0);
   /** Go up when pay changed on a tab, and when it changed in the drawer list. */
@@ -214,10 +219,13 @@ export function CompensationPage() {
     };
   }, [datesRefused, from, lateSaves, staffMemberId, to]);
 
-  function openEntry(entry: StaffCompensationEntry | null) {
+  function openEntry(
+    entry: StaffCompensationEntry | null,
+    start?: UnconfirmedDrawerSalary,
+  ) {
     setNotice('');
     setLate(null);
-    setEditing({ entry });
+    setEditing({ entry, start });
   }
 
   function reportSaved(saved: StaffCompensationEntry, message: string) {
@@ -235,6 +243,15 @@ export function CompensationPage() {
       saved,
     ]);
     setEditing(null);
+    if (editing?.start) {
+      reportLate({
+        tone: 'success',
+        title: 'Daily record saved',
+        message,
+        takeFocus: true,
+      });
+      return;
+    }
     setNotice(message);
     setDeleted(false);
     payChanged();
@@ -328,14 +345,21 @@ export function CompensationPage() {
 
       <DrawerSalary
         payVersion={payVersion}
+        tab={section}
         onPayChanged={() => setDrawerVersion((version) => version + 1)}
+        onAsk={() => setLate(null)}
+        onAddRecord={(start) => openEntry(null, start)}
         onEntriesChange={setDrawerEntries}
         pageHeadingRef={pageHeadingRef}
       />
       {/* The late answer of a closed window says more. */}
       {late?.tone !== 'danger' && <PayReminders shown={range} />}
       {late && (
-        <Notice tone={late.tone} title={late.title}>
+        <Notice
+          tone={late.tone}
+          title={late.title}
+          takeFocus={late.takeFocus}
+        >
           <p>{late.message}</p>
         </Notice>
       )}
@@ -501,13 +525,8 @@ export function CompensationPage() {
       {editing && (
         <EntryDialog
           entry={editing.entry}
+          start={editing.start}
           staff={staff}
-          findEntry={(memberId, workDate) =>
-            entries.find(
-              (entry) =>
-                entry.staffMemberId === memberId && entry.workDate === workDate,
-            )
-          }
           onClose={() => setEditing(null)}
           onSaved={reportSaved}
           onLate={reportLate}

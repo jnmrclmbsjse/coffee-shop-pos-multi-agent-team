@@ -6,8 +6,10 @@ import {
   type DailyGrossSalesSuggestion,
   type StaffCompensationEntry,
   type StaffMember,
+  type UnconfirmedDrawerSalary,
 } from '@coffee-shop/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useReady } from '../gcash/use-ready';
 import { shopDate } from '../reporting/format';
 import {
   isRefusal,
@@ -29,6 +31,7 @@ import {
   createCompensationEntry,
   getDailyGrossSuggestion,
   listCompensationAdjustments,
+  listCompensationEntries,
   updateCompensationEntry,
 } from './api';
 import {
@@ -46,6 +49,7 @@ export interface LateResult {
   tone: 'success' | 'danger';
   title: string;
   message: string;
+  takeFocus?: boolean;
 }
 
 interface EntryDraft {
@@ -117,6 +121,12 @@ function draftOf(entry: StaffCompensationEntry): EntryDraft {
   };
 }
 
+/** Empty without a base salary, or while the staff list is not there yet. */
+function baseSalaryText(staff: readonly StaffMember[], id: string): string {
+  const base = staff.find((member) => member.id === id)?.baseSalaryCents ?? null;
+  return base === null ? '' : amountForInput(base);
+}
+
 function serverValidationErrors(error: CompensationApiError): DraftErrors {
   if (error.status !== 400) return {};
   const messages = error.messages.join(' ').toLowerCase();
@@ -156,8 +166,8 @@ function personalRateHelp(draft: EntryDraft, gross: GrossState | null): string {
 
 export function EntryDialog({
   entry,
+  start,
   staff,
-  findEntry,
   onClose,
   onSaved,
   onLate,
@@ -165,12 +175,9 @@ export function EntryDialog({
 }: {
   /** Null adds a new record. */
   entry: StaffCompensationEntry | null;
+  /** A new record opens with the person and day of this confirmed salary. */
+  start?: UnconfirmedDrawerSalary;
   staff: readonly StaffMember[];
-  /** The listed record of a person on a date, to open when both exist. */
-  findEntry: (
-    staffMemberId: string,
-    workDate: string,
-  ) => StaffCompensationEntry | undefined;
   onClose: () => void;
   onSaved: (saved: StaffCompensationEntry, message: string) => void;
   onLate: (result: LateResult) => void;
@@ -179,11 +186,20 @@ export function EntryDialog({
 }) {
   const mounted = useMounted();
   const [draft, setDraft] = useState<EntryDraft>(() =>
-    entry ? draftOf(entry) : { ...EMPTY_DRAFT, workDate: shopDate() },
+    entry
+      ? draftOf(entry)
+      : {
+          ...EMPTY_DRAFT,
+          staffMemberId: start?.staffMemberId ?? '',
+          staffMemberDisplayName: start?.staffMemberName ?? '',
+          workDate: start?.businessDate ?? shopDate(),
+        },
   );
+  const ready = useReady();
   const [errors, setErrors] = useState<DraftErrors>({});
   const [modalError, setModalError] = useState<SaveFailure | null>(null);
   const [conflict, setConflict] = useState('');
+  const [found, setFound] = useState<StaffCompensationEntry>();
   /** Add record was pressed before the sales check came back. */
   const [pressedEarly, setPressedEarly] = useState(false);
   const [gross, setGross] = useState<GrossState | null>(null);
@@ -206,6 +222,28 @@ export function EntryDialog({
   const salaryRef = useRef<HTMLInputElement>(null);
   const loadAllowanceCheckboxRef = useRef<HTMLInputElement>(null);
   const loadAllowanceAmountRef = useRef<HTMLInputElement>(null);
+
+  // The staff list can come after the window opened.
+  useEffect(() => {
+    if (
+      !start ||
+      draft.id ||
+      draft.staffMemberId !== start.staffMemberId ||
+      draft.salary !== '' ||
+      suggestionDirtyRef.current.salary
+    ) {
+      return;
+    }
+    const salary = baseSalaryText(staff, start.staffMemberId);
+    if (!salary) return;
+    setDraft((current) => ({ ...current, salary }));
+    setSuggestionSource((source) => ({ ...source, salary: true }));
+    setErrors((current) => {
+      const next = { ...current };
+      delete next.salary;
+      return next;
+    });
+  }, [staff]);
 
   useEffect(() => {
     if (draft.id || !/^\d{4}-\d{2}-\d{2}$/.test(draft.workDate)) {
@@ -342,9 +380,17 @@ export function EntryDialog({
     gross?.status === 'ready' &&
     gross.suggestion.personalCommissionRateCents !== null;
   const stillChecking = pressedEarly && gross?.status === 'loading';
-  const existing = conflict
-    ? findEntry(draft.staffMemberId, draft.workDate)
-    : undefined;
+  const existing =
+    conflict &&
+    found?.staffMemberId === draft.staffMemberId &&
+    found.workDate === draft.workDate
+      ? found
+      : undefined;
+  const isStart =
+    start !== undefined &&
+    !draft.id &&
+    draft.staffMemberId === start.staffMemberId &&
+    draft.workDate === start.businessDate;
 
   function openExisting(found: StaffCompensationEntry) {
     suggestionDirtyRef.current = NO_SUGGESTIONS;
@@ -391,13 +437,14 @@ export function EntryDialog({
     }
     if (field === 'staffMemberId') {
       const selected = staff.find((member) => member.id === value);
+      const salary = baseSalaryText(staff, value);
       const commissionSuggestion =
         gross?.status === 'ready'
           ? amountForInput(gross.suggestion.suggestedCommissionCents)
           : draft.commission;
       suggestionDirtyRef.current = NO_SUGGESTIONS;
       setSuggestionSource({
-        salary: selected !== undefined && selected.baseSalaryCents !== null,
+        salary: salary !== '',
         commission: gross?.status === 'ready',
         // The loaded suggestion belongs to the previous staff member's rate;
         // the effect refetches for the new one and fills this field.
@@ -407,10 +454,7 @@ export function EntryDialog({
         ...draft,
         staffMemberId: value,
         staffMemberDisplayName: selected?.displayName ?? '',
-        salary:
-          selected && selected.baseSalaryCents !== null
-            ? amountForInput(selected.baseSalaryCents)
-            : '',
+        salary,
         commission: commissionSuggestion,
         personalCommission: '',
       });
@@ -500,7 +544,7 @@ export function EntryDialog({
 
   async function saveEntry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || (start && !ready)) return;
     const nextErrors = validateDraft();
     if (gross?.status === 'loading') {
       // The check fills these, so an empty one is not the person's mistake.
@@ -580,7 +624,7 @@ export function EntryDialog({
               isWindowOpen: mounted.current,
               place: `the daily records for ${daySave.daysText()}`,
             });
-      if (!isRefused || isRetry) onCheckList();
+      if (!isRefused || isRetry || conflictText) onCheckList();
       if (isRefused && !isRetry) daySave.renew();
       if (!mounted.current) {
         onLate({
@@ -588,8 +632,18 @@ export function EntryDialog({
           title: failure.title,
           message: `${draft.staffMemberDisplayName}, ${formatDate(draft.workDate)}: ${conflictText || Object.values(serverErrors).join(' ') || failure.text}`,
         });
-      } else if (conflictText) setConflict(conflictText);
-      else if (Object.keys(serverErrors).length) showErrors(serverErrors);
+      } else if (conflictText) {
+        setConflict(conflictText);
+        // The lists on the page can be filtered, or older than the record.
+        void listCompensationEntries({
+          staffMemberId: draft.staffMemberId,
+          from: draft.workDate,
+          to: draft.workDate,
+        }).then(
+          ([record]) => setFound(record),
+          () => undefined,
+        );
+      } else if (Object.keys(serverErrors).length) showErrors(serverErrors);
       else setModalError(failure);
     }
   }
@@ -600,10 +654,13 @@ export function EntryDialog({
       description={
         draft.id
           ? 'Update the amounts for this record.'
-          : 'Record salary and commission for one work date.'
+          : isStart
+            ? `No daily record for ${start.staffMemberName} on ${formatDate(start.businessDate)} yet. The ${formatMoney(start.amountCents)} is money taken. This form is for what ${start.staffMemberName} earned. If ${start.staffMemberName} did not work that day, choose Cancel.${start.dayIsOpen ? ' Commission is from the sales so far. Check it again after the day closes.' : ''}`
+            : 'Record salary and commission for one work date.'
       }
       busy={saving}
-      initialFocusRef={entry ? salaryRef : staffRef}
+      // It opened by itself, so a phone must not put its keyboard over it.
+      initialFocusRef={start ? undefined : entry ? salaryRef : staffRef}
       onClose={onClose}
       onSubmit={saveEntry}
       actions={
@@ -686,6 +743,13 @@ export function EntryDialog({
                 }
               >
                 <option value="">Choose a staff member</option>
+                {start &&
+                  !staff.some(({ id }) => id === start.staffMemberId) && (
+                    <option value={start.staffMemberId}>
+                      {start.staffMemberName}
+                      {start.staffMemberIsActive ? '' : ' (No longer active)'}
+                    </option>
+                  )}
                 <StaffOptions staff={staff} />
               </select>
             )}

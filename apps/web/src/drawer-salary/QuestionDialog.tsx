@@ -215,6 +215,10 @@ function ConfirmText({
         </p>
       )}
       {nearby && <p className="drawer-salary-warning">{nearby}</p>}
+      <p>
+        If {staffMemberName} has no daily record for {formatDate(businessDate)},
+        the form to add it opens next.
+      </p>
       {ended && (
         <p>
           This pay period has ended. If you have not paid {staffMemberName} for
