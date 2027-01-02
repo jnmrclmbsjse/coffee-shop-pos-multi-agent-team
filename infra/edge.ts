@@ -2,6 +2,7 @@ import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
 import {
   attachCustomDomain,
+  claimCustomDomain,
   customDomain,
   originVerify,
   originVerifyParameter,
@@ -200,7 +201,7 @@ const originHeaders = originVerify
 
 export const distribution = new aws.cloudfront.Distribution("app-distribution", {
   enabled: true,
-  aliases: appCertificateValidation ? [customDomain] : [],
+  aliases: appCertificateValidation && claimCustomDomain ? [customDomain] : [],
   webAclId: webAcl.arn,
   defaultRootObject: "index.html",
   origins: [

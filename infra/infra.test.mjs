@@ -10,14 +10,15 @@ const pulumi = require("@pulumi/pulumi");
 const compiled = `${import.meta.dirname}/node_modules/.infra-test/`;
 const SECRET = "test-only-secret";
 
-const stackConfig = Object.fromEntries(
-  [...readFileSync(`${import.meta.dirname}/Pulumi.prod.yaml`, "utf8")
+const readStack = (stack) => Object.fromEntries(
+  [...readFileSync(`${import.meta.dirname}/Pulumi.${stack}.yaml`, "utf8")
     .matchAll(/^ {2}((?:aws|coffee-shop-pos):\w+): "?([^"\n]*)"?$/gm)]
     .map(([, key, value]) => [key, value]),
 );
+const stackConfig = readStack("prod");
 
 /** Runs the program and returns its resources by name, with inputs and options. */
-async function build(originVerify) {
+async function build(originVerify, config = stackConfig) {
   if (originVerify === undefined) delete process.env.ORIGIN_VERIFY;
   else process.env.ORIGIN_VERIFY = originVerify;
   const resources = {};
@@ -47,7 +48,7 @@ async function build(originVerify) {
     "coffee-shop-pos-infra",
     "prod",
   );
-  pulumi.runtime.setAllConfig(stackConfig);
+  pulumi.runtime.setAllConfig(config);
   for (const file of Object.keys(require.cache)) {
     if (file.startsWith(compiled)) delete require.cache[file];
   }
@@ -173,4 +174,44 @@ test("CloudFront sends the secret, and the Infra role may read only that one", a
   assert.deepEqual(readableByInfra(resources), [
     "arn:aws:ssm:*:*:parameter/coffee-shop-pos/prod/ORIGIN_VERIFY_SECRET",
   ]);
+});
+
+const DOMAIN = stackConfig["coffee-shop-pos:customDomain"];
+const distributionWith = async (attach, claim) => {
+  const { resources } = await build(undefined, {
+    ...readStack("prod-2"),
+    "coffee-shop-pos:attachCustomDomain": attach,
+    "coffee-shop-pos:claimCustomDomain": claim,
+  });
+  return resources["app-distribution"].inputs;
+};
+
+test("the first account keeps its domain and certificate", async () => {
+  const { resources } = await build();
+  const { aliases, viewerCertificate } = resources["app-distribution"].inputs;
+  assert.deepEqual(aliases, [DOMAIN]);
+  assert.ok(viewerCertificate.acmCertificateArn);
+});
+
+test("the second account differs from the first only in the domain settings", () => {
+  const second = readStack("prod-2");
+  delete second["coffee-shop-pos:attachCustomDomain"];
+  delete second["coffee-shop-pos:claimCustomDomain"];
+  assert.deepEqual(second, stackConfig);
+});
+
+test("a second account claims the domain only as the last step", async () => {
+  for (const claim of ["false", "true"]) {
+    const start = await distributionWith("false", claim);
+    assert.deepEqual(start.aliases, []);
+    assert.equal(start.viewerCertificate.cloudfrontDefaultCertificate, true);
+  }
+
+  const ready = await distributionWith("true", "false");
+  assert.deepEqual(ready.aliases, []);
+  assert.ok(ready.viewerCertificate.acmCertificateArn);
+
+  const moved = await distributionWith("true", "true");
+  assert.deepEqual(moved.aliases, [DOMAIN]);
+  assert.deepEqual(moved.viewerCertificate, ready.viewerCertificate);
 });

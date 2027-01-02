@@ -1,0 +1,15 @@
+config:
+  # The second AWS account (docs/plans/aws-account-move/PLAN.md). Everything
+  # except the two domain settings at the end matches Pulumi.prod.yaml.
+  aws:region: ap-southeast-1
+  coffee-shop-pos:githubRepo: jnmrclmbsjse/coffee-shop-pos-multi-agent-team
+  coffee-shop-pos:githubOidcSubjectPrefix: repo:jnmrclmbsjse@18332309/coffee-shop-pos-multi-agent-team@1309298876
+  coffee-shop-pos:githubDeployBranch: master
+  coffee-shop-pos:ssmParamPath: /coffee-shop-pos/prod
+  coffee-shop-pos:instanceType: t4g.small
+  coffee-shop-pos:amiId: ami-08a1c724df9764ad0
+  coffee-shop-pos:wafRateLimit: "1000"
+  coffee-shop-pos:customDomain: ucm.junmarjose.dev
+  # Both become true during the move, in this order. See infra/config.ts.
+  coffee-shop-pos:attachCustomDomain: "false"
+  coffee-shop-pos:claimCustomDomain: "false"

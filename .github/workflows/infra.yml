@@ -21,6 +21,11 @@ on:
         type: choice
         options: [preview, up]
         default: preview
+      stack:
+        description: "prod is the first AWS account, prod-2 the second"
+        type: choice
+        options: [prod, prod-2]
+        default: prod
 
 permissions:
   contents: read
@@ -64,21 +69,31 @@ jobs:
       - uses: pulumi/actions@8582a9e8cc630786854029b4e09281acd6794b58 # v6.6.1
         with:
           pulumi-version: 3.283.0
+      - name: Refuse a stack that belongs to another AWS account
+        env:
+          PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
+          ROLE_IN_USE: ${{ secrets.AWS_INFRA_ROLE_ARN || vars.AWS_INFRA_ROLE_ARN }}
+          STACK: ${{ inputs.stack }}
+        run: |
+          set -euo pipefail
+          role_of_stack="$(pulumi stack output githubInfraRoleArn --stack "$STACK" --non-interactive)"
+          bash ../scripts/ci/check-infra-account.sh "$role_of_stack" "$ROLE_IN_USE"
       - name: Refuse a plan that replaces the server or its data
         env:
           PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
           ORIGIN_VERIFY: ${{ secrets.ORIGIN_VERIFY }}
+          STACK: ${{ inputs.stack }}
         run: |
           set -euo pipefail
           # The check needs to see the resources that stay the same too.
-          pulumi preview --stack prod --non-interactive --show-sames --json > "$RUNNER_TEMP/plan.json" ||
+          pulumi preview --stack "$STACK" --non-interactive --show-sames --json > "$RUNNER_TEMP/plan.json" ||
             { jq -r '.diagnostics[]?.message // empty' "$RUNNER_TEMP/plan.json" >&2; exit 1; }
           bash ../scripts/ci/check-infra-plan.sh "$RUNNER_TEMP/plan.json"
       - uses: pulumi/actions@8582a9e8cc630786854029b4e09281acd6794b58 # v6.6.1
         with:
           pulumi-version: 3.283.0
           command: ${{ inputs.action }}
-          stack-name: prod
+          stack-name: ${{ inputs.stack }}
           work-dir: infra
           suppress-outputs: true
         env:
