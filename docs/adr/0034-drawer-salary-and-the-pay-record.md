@@ -27,6 +27,34 @@ they subtract an Advance already. Until Confirm, no pay figure moves.
 Compensation still depends on the cash entries in one direction only. Cash
 entries, and what staff see of them, know nothing about pay.
 
+#### Amendment, 2027-01-02: Confirm then opens the daily record
+
+The Advance is the money taken. What the person **earned** that day is a daily
+record (ADR 0013), and Confirm adds none. Without it the pay was too low, and
+nothing on the page said so.
+
+After a Confirm that succeeded, the page asks the server for the daily record of
+that person and business date:
+
+| The answer | What the page does |
+|---|---|
+| There is none | It opens the normal form for a new daily record, with the person, the date and the suggested amounts of ADR 0017 filled in |
+| There is one | It says so, and adds nothing |
+| No answer | It says that it could not check and where to look, and offers the form. It does not open it |
+
+- **Nothing is saved without a tap on Add record.** Confirm itself still makes
+  only the Advance. The server, its routes and the data are not changed.
+- **A form closed without saving leaves a reminder** with a button that opens it
+  again. Money taken does not prove that the person worked that day, so the form
+  and the reminder say what to do when they did not.
+- **The reminder goes away** when the record exists, when the Advance is deleted,
+  or after Not needed. That button saves nothing. The reminder is kept on the
+  page only, so it is gone after the page is left.
+- **The form does not open by itself** after a change of tab, or while another
+  window is open. The reminder shows instead.
+- While the day is open, the form says that the commission is from the sales so
+  far, and to check it again after the day closes.
+
 ### One Advance for the money, not for the row
 
 A correction is a new row that points at the row it corrects, so one taking of
@@ -110,7 +138,11 @@ because the page would say something about pay that is no longer true.
 When an answer is lost and the owner closes the question, the page loads the list
 again and says whether the entry still waits. It never says "saved", because the
 entry can be gone for another reason, or "not saved", because the save can still
-arrive. It says "cancelled" only when the Advance is no longer there.
+arrive. It says "cancelled" only when the Advance is no longer there. Since
+2027-01-02 it says "counts as already paid" when the entry is gone and a new
+Advance from the drawer with that person, date and amount is there. An Advance
+that the page already matched to another entry does not count. While the entry
+still waits, each later load of the list looks again.
 
 | Refusal, all `409` | When |
 |---|---|

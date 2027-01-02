@@ -1,4 +1,5 @@
 import {
+  CompensationAdjustmentKind,
   DrawerSalaryAnswer,
   type ChangedDrawerSalary,
   type DrawerSalaryEntry,
@@ -8,6 +9,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type RefObject,
@@ -17,6 +19,7 @@ import {
   deleteCompensationAdjustment,
   getPayslip,
   listCompensationAdjustments,
+  listCompensationEntries,
 } from '../compensation/api';
 import { cutoffContaining } from '../compensation/domain';
 import { Badge } from '../ui/Badge';
@@ -59,6 +62,41 @@ interface Message {
   text: string;
   tone: 'done' | 'check' | 'failed';
   canRetry?: boolean;
+  /** The save can still arrive, so the next load looks again. */
+  isWaiting?: boolean;
+  /** The entry that this message calls already paid. */
+  confirmed?: UnconfirmedDrawerSalary;
+  /** The Advance that was found for it after a lost answer. */
+  advanceId?: string;
+}
+
+/** The daily record for the day of a confirmed entry. */
+interface DayRecord {
+  entry: UnconfirmedDrawerSalary;
+  state: 'checking' | 'exists' | 'missing' | 'unknown';
+}
+
+const isWindowOpen = () =>
+  document.querySelector('[aria-modal="true"]') !== null;
+
+const dayKey = ({ staffMemberId, businessDate }: UnconfirmedDrawerSalary) =>
+  `${staffMemberId} ${businessDate}`;
+
+/** Asks the server, because the lists on the page can be filtered or old. */
+async function findRecord({
+  staffMemberId,
+  businessDate,
+}: UnconfirmedDrawerSalary): Promise<DayRecord['state']> {
+  try {
+    const found = await listCompensationEntries({
+      staffMemberId,
+      from: businessDate,
+      to: businessDate,
+    });
+    return found.length > 0 ? 'exists' : 'missing';
+  } catch {
+    return 'unknown';
+  }
 }
 
 /**
@@ -67,14 +105,23 @@ interface Message {
  */
 export function DrawerSalary({
   payVersion = 0,
+  tab,
+  onAsk,
   onPayChanged,
+  onAddRecord,
   onEntriesChange,
   pageHeadingRef,
 }: {
   /** Raise it when pay changed on another part of the page. */
   payVersion?: number;
+  /** The tab on show. After a change of tab, no form opens by itself. */
+  tab?: string;
+  /** A question opens, so older answers on the page are done. */
+  onAsk?: () => void;
   /** An Advance was added or cancelled here. */
   onPayChanged?: () => void;
+  /** Opens the form for the daily record of this person and day. */
+  onAddRecord?: (entry: UnconfirmedDrawerSalary) => void;
   /** `null` when the list could not be loaded even once. */
   onEntriesChange?: (entries: DrawerSalaryEntry[] | null) => void;
   /** Takes the focus when "Try again" finds that nothing waits. */
@@ -87,18 +134,57 @@ export function DrawerSalary({
   const [pay, setPay] = useState<Pay>({});
   const [question, setQuestion] = useState<Question | null>(null);
   const [message, setMessage] = useState<Message>();
+  const [records, setRecords] = useState<DayRecord[]>([]);
   const [showAll, setShowAll] = useState(false);
-  const [retries, setRetries] = useState(0);
+  /** Goes up when the button that was pressed is gone. */
+  const [goneButtons, setGoneButtons] = useState(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const messageRef = useRef<HTMLDivElement>(null);
   const requestIds = useRef(new Map<string, string>());
   /** A question whose answer was lost. The next load tells what happened. */
   const unsure = useRef<Question | null>(null);
   const newestLoad = useRef(0);
+  /** The form may open by itself: nothing else was asked or opened since. */
+  const mayOpenForm = useRef(false);
+  const [formFor, setFormFor] = useState<{ entry: UnconfirmedDrawerSalary }>();
+  /** How often each person and day was checked. Only the newest check counts. */
+  const checks = useRef(new Map<string, number>());
+  /** Advances that already belong to an entry that was confirmed here. */
+  const ownAdvances = useRef(new Set<string>());
   const openEntryId = useRef<string>(undefined);
   useEffect(() => {
     openEntryId.current = question?.entry.id;
   }, [question]);
+
+  const checkRecord = useCallback(async ({ entry, state }: DayRecord) => {
+    const key = dayKey(entry);
+    const thisCheck = (checks.current.get(key) ?? 0) + 1;
+    checks.current.set(key, thisCheck);
+    const now = await findRecord(entry);
+    if (checks.current.get(key) !== thisCheck) return;
+    setRecords((current) =>
+      current.flatMap((other) => {
+        if (dayKey(other.entry) !== key) return [other];
+        if (state === 'checking') return [{ entry, state: now }];
+        if (now === 'unknown') return [other];
+        // It was missing, and somebody added it.
+        return now === 'exists' && state !== 'exists' ? [] : [{ entry, state: now }];
+      }),
+    );
+    if (state === 'checking' && now === 'missing') setFormFor({ entry });
+  }, []);
+
+  const startRecord = useCallback(
+    (entry: UnconfirmedDrawerSalary) => {
+      const record: DayRecord = { entry, state: 'checking' };
+      setRecords((current) => [
+        ...current.filter((other) => dayKey(other.entry) !== dayKey(entry)),
+        record,
+      ]);
+      void checkRecord(record);
+    },
+    [checkRecord],
+  );
 
   const load = useCallback(async (isRetry = false) => {
     const thisLoad = (newestLoad.current += 1);
@@ -110,14 +196,22 @@ export function DrawerSalary({
     } catch {
       if (!isNewest()) return;
       setLoadFailed(true);
-      if (asked) setMessage(couldNotCheck(asked));
+      if (asked) {
+        mayOpenForm.current = false;
+        setMessage(couldNotCheck(asked));
+      }
       return;
     }
     if (!isNewest()) return;
     setLoadedOnce(true);
     setLoadFailed(false);
     setEntries(loaded);
-    if (isRetry && !asked) setRetries((count) => count + 1);
+    // The owner deleted the Advance, so nothing here counts as paid.
+    const isBack = (entry?: UnconfirmedDrawerSalary) =>
+      loaded.some(({ id, status }) => id === entry?.id && status === 'UNCONFIRMED');
+    setMessage((current) => (isBack(current?.confirmed) ? undefined : current));
+    setRecords((current) => current.filter(({ entry }) => !isBack(entry)));
+    if (isRetry && !asked) setGoneButtons((count) => count + 1);
     // An entry can come back later, and that is a new request. The open window
     // may still wait for the answer to its save.
     for (const id of requestIds.current.keys()) {
@@ -127,10 +221,23 @@ export function DrawerSalary({
     }
 
     if (asked) {
-      const result = await afterLostAnswer(asked, loaded).catch(() => null);
+      const result = await afterLostAnswer(
+        asked,
+        loaded,
+        ownAdvances.current,
+      ).catch(() => null);
       if (!isNewest()) return;
-      if (result) unsure.current = null;
-      setMessage(result ?? couldNotCheck(asked));
+      if (result && !result.isWaiting) unsure.current = null;
+      // The form must not open long after the question.
+      if (!result || result.isWaiting) mayOpenForm.current = false;
+      if (result?.advanceId) ownAdvances.current.add(result.advanceId);
+      // The same message again would take the focus again.
+      setMessage((current) =>
+        current?.isWaiting && result?.isWaiting
+          ? current
+          : (result ?? couldNotCheck(asked)),
+      );
+      if (result?.confirmed) startRecord(result.confirmed);
     }
 
     const groups = new Map(
@@ -151,7 +258,7 @@ export function DrawerSalary({
       }),
     );
     if (isNewest()) setPay(Object.fromEntries(amounts));
-  }, []);
+  }, [startRecord]);
 
   useEffect(() => {
     setPay({});
@@ -161,24 +268,48 @@ export function DrawerSalary({
     };
   }, [load, payVersion]);
 
+  // Somebody can have added or deleted a record on another part of the page.
+  useEffect(() => {
+    for (const record of records) void checkRecord(record);
+  }, [payVersion]);
+
+  useLayoutEffect(() => {
+    mayOpenForm.current = false;
+  }, [tab]);
+
+  useEffect(() => {
+    if (
+      formFor &&
+      mayOpenForm.current &&
+      !isWindowOpen()
+    ) {
+      onAddRecord?.(formFor.entry);
+    }
+  }, [formFor]);
+
   const neverLoaded = loadFailed && !loadedOnce;
   useEffect(
     () => onEntriesChange?.(neverLoaded ? null : entries),
     [entries, neverLoaded, onEntriesChange],
   );
 
-  // The "Try again" button is gone by now.
   useEffect(() => {
-    if (retries > 0) (headingRef.current ?? pageHeadingRef?.current)?.focus();
-  }, [retries, pageHeadingRef]);
+    if (goneButtons > 0) {
+      (headingRef.current ?? pageHeadingRef?.current)?.focus();
+    }
+  }, [goneButtons, pageHeadingRef]);
 
   // After the window gave the focus back to a button that may be gone.
   useEffect(() => {
-    if (message && !question) messageRef.current?.focus();
+    if (message && !question && !isWindowOpen()) messageRef.current?.focus();
   }, [message]);
 
   function ask(next: Question) {
+    mayOpenForm.current = false;
+    unsure.current = null;
+    onAsk?.();
     setMessage(undefined);
+    setRecords((current) => current.filter(({ state }) => state !== 'exists'));
     setQuestion(next);
   }
 
@@ -189,8 +320,11 @@ export function DrawerSalary({
         const requestId =
           requestIds.current.get(entry.id) ?? globalThis.crypto.randomUUID();
         requestIds.current.set(entry.id, requestId);
-        await confirmDrawerSalary(entry.id, { clientGeneratedId: requestId });
-        return `${amount} counts as already paid to ${entry.staffMemberName}. It is in Adjustments as an Advance, dated ${formatDate(entry.businessDate)}.`;
+        const advance = await confirmDrawerSalary(entry.id, {
+          clientGeneratedId: requestId,
+        });
+        ownAdvances.current.add(advance.id);
+        return confirmedText(entry);
       }
       case 'not-salary':
         await answerDrawerSalary(entry.id, {
@@ -238,27 +372,50 @@ export function DrawerSalary({
     requestIds.current.delete(asked.entry.id);
     unsure.current = null;
     setQuestion(null);
-    setMessage({ text, tone: failed ? 'failed' : 'done' });
+    const isConfirmed = asked.kind === 'confirm' && !failed;
+    setMessage({
+      text,
+      tone: failed ? 'failed' : 'done',
+      confirmed: isConfirmed ? asked.entry : undefined,
+    });
     if (!failed) {
       setEntries((current) => current.filter(({ id }) => id !== asked.entry.id));
     }
     reloadAfter(asked);
+    if (isConfirmed) {
+      mayOpenForm.current = true;
+      startRecord(asked.entry);
+    }
   }
 
   function close(asked: Question, mayBeSaved: boolean) {
     setQuestion(null);
     if (!mayBeSaved) return;
     unsure.current = asked;
+    mayOpenForm.current = true;
     reloadAfter(asked);
   }
 
   if (!loadedOnce && !loadFailed) {
     return <Loading label="Checking the drawer…" />;
   }
-  if (entries.length === 0 && !loadFailed && !message && !question) return null;
+  if (
+    entries.length === 0 &&
+    !loadFailed &&
+    !message &&
+    !question &&
+    records.length === 0
+  ) {
+    return null;
+  }
 
   const changed = entries.filter((entry) => entry.status === 'CHANGED');
   const unconfirmed = entries.filter((entry) => entry.status === 'UNCONFIRMED');
+  const needsLook = records.some(
+    ({ state }) => state === 'missing' || state === 'unknown',
+  );
+  const tone =
+    needsLook && message?.tone !== 'failed' ? 'check' : (message?.tone ?? 'done');
   const limit = showAll ? entries.length : SHORT_LIST;
   const groups = new Map<string, UnconfirmedDrawerSalary[]>();
   for (const entry of unconfirmed.slice(0, Math.max(0, limit - changed.length))) {
@@ -288,18 +445,54 @@ export function DrawerSalary({
         </div>
       </header>
 
-      {message && (
+      {(message || records.length > 0) && (
         <div
           ref={messageRef}
           tabIndex={-1}
-          className={`ui-notice drawer-salary-message is-${NOTICE_TONE[message.tone]}`}
-          role={message.tone === 'failed' ? 'alert' : undefined}
+          className={`ui-notice drawer-salary-message is-${NOTICE_TONE[tone]}${records.length > 0 ? ' has-records' : ''}`}
+          role={tone === 'failed' ? 'alert' : undefined}
         >
-          <Icon name={message.tone === 'done' ? 'check' : 'alert'} />
-          {message.text}
-          {message.canRetry && (
-            <Button onClick={() => void load(true)}>Try again</Button>
+          <Icon name={tone === 'done' ? 'check' : 'alert'} />
+          {message?.text}
+          {message?.canRetry && (
+            <Button
+              onClick={() => {
+                mayOpenForm.current = true;
+                void load(true);
+              }}
+            >
+              Try again
+            </Button>
           )}
+          {records.map(({ entry, state }) => (
+            <div
+              key={dayKey(entry)}
+              className="drawer-salary-record"
+            >
+              <p role="status">{recordText(entry, state)}</p>
+              {(state === 'missing' || state === 'unknown') && (
+                <>
+                  <Button
+                    aria-label={`Add daily record for ${entry.staffMemberName}, ${formatDate(entry.businessDate)}`}
+                    onClick={() => onAddRecord?.(entry)}
+                  >
+                    Add daily record
+                  </Button>
+                  <Button
+                    aria-label={`Not needed: daily record for ${entry.staffMemberName}, ${formatDate(entry.businessDate)}`}
+                    onClick={() => {
+                      setRecords((current) =>
+                        current.filter((other) => other.entry !== entry),
+                      );
+                      setGoneButtons((count) => count + 1);
+                    }}
+                  >
+                    Not needed
+                  </Button>
+                </>
+              )}
+            </div>
+          ))}
         </div>
       )}
       {loadFailed && !message?.canRetry && (
@@ -378,6 +571,27 @@ function advanceName(entry: ChangedDrawerSalary) {
   return `Advance of ${formatMoney(entry.advance.amountCents)} for ${entry.confirmed.staffMemberName}`;
 }
 
+function confirmedText(entry: UnconfirmedDrawerSalary) {
+  return `${formatMoney(entry.amountCents)} counts as already paid to ${entry.staffMemberName}. It is in Adjustments as an Advance, dated ${formatDate(entry.businessDate)}.`;
+}
+
+function recordText(
+  { staffMemberName, businessDate }: UnconfirmedDrawerSalary,
+  state: DayRecord['state'],
+): string {
+  const day = formatDate(businessDate);
+  switch (state) {
+    case 'checking':
+      return `Checking the daily record of ${staffMemberName} for ${day}…`;
+    case 'exists':
+      return `${staffMemberName} already has a daily record for ${day}.`;
+    case 'missing':
+      return `${staffMemberName} has no daily record for ${day}. If ${staffMemberName} worked that day, add it so the pay counts.`;
+    case 'unknown':
+      return `Could not check if ${staffMemberName} has a daily record for ${day}. Look in Daily records for that date. If there is none and ${staffMemberName} worked that day, add it.`;
+  }
+}
+
 function askedAbout({ entry }: Question): string {
   return entry.status === 'UNCONFIRMED'
     ? `${formatMoney(entry.amountCents)} for ${entry.staffMemberName}`
@@ -394,12 +608,13 @@ function couldNotCheck(asked: Question): Message {
 }
 
 /**
- * The entry can be gone for another reason, so this says "cancelled" only after
- * a look at the Advances, and never "saved".
+ * The entry can be gone for another reason, so this says "cancelled" or "counts
+ * as already paid" only after a look at the Advances, and never "saved".
  */
 async function afterLostAnswer(
   asked: Question,
   loaded: DrawerSalaryEntry[],
+  ownAdvances: ReadonlySet<string>,
 ): Promise<Message> {
   const what = askedAbout(asked);
   const waits = loaded.some(
@@ -407,7 +622,11 @@ async function afterLostAnswer(
   );
   if (waits) {
     // The save can still arrive after this list was read.
-    return { text: `${what} is still waiting. Try again.`, tone: 'check' };
+    return {
+      text: `${what} is still waiting. Try again.`,
+      tone: 'check',
+      isWaiting: true,
+    };
   }
   if (asked.kind === 'cancel') {
     const { advance } = asked.entry;
@@ -422,6 +641,31 @@ async function afterLostAnswer(
       return {
         text: `The ${advanceName(asked.entry)} is cancelled.${waiting}`,
         tone: 'done',
+      };
+    }
+  }
+  if (asked.kind === 'confirm') {
+    const { entry } = asked;
+    const advances = await listCompensationAdjustments({
+      staffMemberId: entry.staffMemberId,
+      from: entry.businessDate,
+      to: entry.businessDate,
+    });
+    // The API does not say which entry an Advance is for.
+    const own = advances.find(
+      (advance) =>
+        advance.kind === CompensationAdjustmentKind.ADVANCE &&
+        advance.amountCents === entry.amountCents &&
+        advance.description.startsWith('From the drawer') &&
+        !ownAdvances.has(advance.id) &&
+        !entry.nearbyAdvances.some(({ id }) => id === advance.id),
+    );
+    if (own) {
+      return {
+        text: confirmedText(entry),
+        tone: 'done',
+        confirmed: entry,
+        advanceId: own.id,
       };
     }
   }

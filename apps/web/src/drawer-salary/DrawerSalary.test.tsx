@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cents,
+  CompensationAdjustmentKind,
   type ChangedDrawerSalary,
   type DrawerSalaryEntry,
   type UnconfirmedDrawerSalary,
@@ -57,12 +58,18 @@ const reply = (status: number, body?: unknown) =>
 describe('DrawerSalary', () => {
   const user = userEvent.setup();
   const onPayChanged = vi.fn();
+  const onAddRecord = vi.fn();
   let stored: DrawerSalaryEntry[];
   let list: Answer;
   let pay: (query: URLSearchParams) => Response;
   let saves: Answer[];
   /** The IDs of Maya's Advances in Adjustments. */
   let advances: string[];
+  let advanceValues: Record<string, unknown>;
+  let advancesAsked: string[];
+  /** The daily records of the person and day that were asked for. */
+  let records: Answer;
+  let recordsAsked: string[];
   let waited: number;
   let sent: { method: string; path: string; body: Record<string, unknown> }[];
 
@@ -72,11 +79,16 @@ describe('DrawerSalary', () => {
     const now = performance.now.bind(performance);
     vi.spyOn(performance, 'now').mockImplementation(() => now() + waited);
     onPayChanged.mockReset();
+    onAddRecord.mockReset();
+    records = () => reply(200, [{ id: 'record-1' }]);
+    recordsAsked = [];
     stored = [unconfirmed()];
     list = () => reply(200, stored);
     pay = () => reply(200, { netPayableCents: 300_000 });
     saves = [];
     advances = [];
+    advanceValues = {};
+    advancesAsked = [];
     sent = [];
     vi.stubGlobal(
       'fetch',
@@ -85,8 +97,24 @@ describe('DrawerSalary', () => {
         const method = init.method ?? 'GET';
         if (method === 'GET') {
           if (url.pathname === '/drawer-salaries') return list();
+          if (url.pathname === '/compensation/entries') {
+            recordsAsked.push(url.search);
+            return records();
+          }
+          if (url.pathname === '/compensation/adjustments') {
+            advancesAsked.push(url.search);
+          }
           return url.pathname === '/compensation/adjustments'
-            ? reply(200, advances.map((id) => ({ id })))
+            ? reply(
+                200,
+                advances.map((id) => ({
+                  id,
+                  kind: CompensationAdjustmentKind.ADVANCE,
+                  amountCents: 50_000,
+                  description: 'From the drawer, 27 Dec',
+                  ...advanceValues,
+                })),
+              )
             : pay(url.searchParams);
         }
         sent.push({
@@ -243,6 +271,9 @@ describe('DrawerSalary', () => {
     );
     expect(question).toHaveTextContent(
       'Taken on 27 Dec 2026, recorded by Bruno.',
+    );
+    expect(question).toHaveTextContent(
+      'If Maya has no daily record for 27 Dec 2026, the form to add it opens next.',
     );
     expect(question).not.toHaveTextContent('has ended');
     expect(question).not.toHaveTextContent('still open');
@@ -802,6 +833,487 @@ describe('DrawerSalary', () => {
         body: { answer: 'KEEP_ADVANCE' },
       });
       expect(onPayChanged).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the daily record of that day', () => {
+    const MISSING =
+      'Maya has no daily record for 27 Dec 2026. If Maya worked that day, add it so the pay counts.';
+    const EXISTS = 'Maya already has a daily record for 27 Dec 2026.';
+    const page = (values: Parameters<typeof DrawerSalary>[0] = {}) => (
+      <DrawerSalary onAddRecord={onAddRecord} tab="records" {...values} />
+    );
+    async function confirm(button: string | RegExp = /^Confirm/) {
+      await screen.findByRole('region');
+      await press(button);
+      await pressInWindow('Confirm');
+    }
+    /** Holds the answer about the daily record until it is given. */
+    function holdRecords() {
+      let give!: (found: unknown[]) => void;
+      records = () =>
+        new Promise((resolve) => {
+          give = (found) => resolve(reply(200, found));
+        });
+      return (found: unknown[]) => act(async () => give(found));
+    }
+
+    it('opens the form when there is none, and offers it again', async () => {
+      const entry = unconfirmed();
+      saves = [saved(201, { id: 'advance-1' })];
+      records = () => reply(200, []);
+      render(page());
+      await confirm();
+
+      await waitFor(() => expect(onAddRecord).toHaveBeenCalledWith(entry));
+      expect(onAddRecord).toHaveBeenCalledTimes(1);
+      expect(recordsAsked).toEqual([
+        '?staffMemberId=maya&from=2026-12-27&to=2026-12-27',
+      ]);
+      expect(screen.getByText(/^₱500\.00 counts as already paid/)).toBeVisible();
+      expect(screen.getByText(MISSING)).toBeVisible();
+
+      await press('Add daily record for Maya, 27 Dec 2026');
+      expect(onAddRecord).toHaveBeenCalledTimes(2);
+      expect(onAddRecord).toHaveBeenLastCalledWith(entry);
+    });
+
+    it('opens nothing when the day has one', async () => {
+      saves = [saved(201, { id: 'advance-1' })];
+      render(page());
+      await confirm();
+      expect(await screen.findByText(EXISTS)).toBeVisible();
+      expect(screen.queryByText(MISSING)).toBeNull();
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(onAddRecord).not.toHaveBeenCalled();
+    });
+
+    it('claims nothing when it could not check', async () => {
+      saves = [saved(201, { id: 'advance-1' })];
+      records = lost;
+      render(page());
+      await confirm();
+      expect(
+        await screen.findByText(
+          'Could not check if Maya has a daily record for 27 Dec 2026. Look in Daily records for that date. If there is none and Maya worked that day, add it.',
+        ),
+      ).toBeVisible();
+      expect(screen.queryByText(MISSING)).toBeNull();
+      expect(screen.queryByText(EXISTS)).toBeNull();
+      expect(onAddRecord).not.toHaveBeenCalled();
+      await press('Add daily record for Maya, 27 Dec 2026');
+      expect(onAddRecord).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['a refusal', 'a lost answer'])(
+      'does not look for a record after %s',
+      async (what) => {
+        saves = [
+          what === 'a refusal' ? () => reply(409, { message: 'No.' }) : lost,
+        ];
+        records = () => reply(200, []);
+        render(page());
+        await confirm();
+        await screen.findByRole('alert');
+        expect(recordsAsked).toEqual([]);
+        expect(onAddRecord).not.toHaveBeenCalled();
+      },
+    );
+
+    it('opens the form when a lost answer turns out to be saved', async () => {
+      saves = [
+        () => {
+          stored = [];
+          advances = ['advance-1'];
+          return lost();
+        },
+      ];
+      records = () => reply(200, []);
+      render(page());
+      await confirm();
+      await within(screen.getByRole('dialog')).findByRole('alert');
+      await pressInWindow('Cancel');
+
+      await waitFor(() => expect(onAddRecord).toHaveBeenCalledTimes(1));
+      expect(screen.getByText(/^₱500\.00 counts as already paid/)).toBeVisible();
+      expect(screen.getByText(MISSING)).toBeVisible();
+      expect(advancesAsked).toEqual([
+        '?staffMemberId=maya&from=2026-12-27&to=2026-12-27',
+      ]);
+    });
+
+    /** The save arrives, its answer is lost, and the owner closes the window. */
+    async function loseConfirm(
+      button: string | RegExp = /^Confirm/,
+      left: DrawerSalaryEntry[] = [],
+    ) {
+      saves.push(() => {
+        stored = left;
+        return lost();
+      });
+      await confirm(button);
+      await within(screen.getByRole('dialog')).findByRole('alert');
+      await pressInWindow('Cancel');
+    }
+
+    it.each([
+      ['amount', { amountCents: 40_000 }],
+      ['kind', { kind: CompensationAdjustmentKind.BONUS }],
+      ['description', { description: 'Cash advance' }],
+    ])('does not take one with another %s for the Advance', async (_, values) => {
+      advances = ['advance-1'];
+      advanceValues = values;
+      render(page());
+      await loseConfirm();
+      expect(await screen.findByText(/is no longer waiting/)).toBeVisible();
+      expect(screen.queryByText(/counts as already paid/)).toBeNull();
+      expect(recordsAsked).toEqual([]);
+    });
+
+    it.each(['answered', 'lost too'])(
+      'does not take the Advance of a twin entry for its own (%s)',
+      async (first) => {
+        // Both were loaded before there was an Advance.
+        const twin = unconfirmed({ id: 'entry-3', recordedByName: 'Ana' });
+        stored = [unconfirmed(), twin];
+        advances = ['advance-1'];
+        render(page());
+        await screen.findByRole('region');
+        const [one] = screen.getAllByRole('button', { name: /^Confirm/ });
+        const press = () => user.click(one!);
+        await press();
+        saves = [
+          first === 'answered'
+            ? saved(201, { id: 'advance-1' }, [twin])
+            : () => {
+                stored = [twin];
+                return lost();
+              },
+        ];
+        await pressInWindow('Confirm');
+        if (first === 'lost too') {
+          await within(screen.getByRole('dialog')).findByRole('alert');
+          await pressInWindow('Cancel');
+        }
+        await screen.findByText(/counts as already paid/);
+        await screen.findByText(EXISTS);
+        // Somebody said Not salary to the twin at the same time.
+        await loseConfirm();
+        expect(await screen.findByText(/is no longer waiting/)).toBeVisible();
+      },
+    );
+
+    it('reminds when a save that was waiting arrives later', async () => {
+      saves = [lost];
+      records = () => reply(200, []);
+      const { rerender } = render(page({ payVersion: 0 }));
+      await confirm();
+      await within(screen.getByRole('dialog')).findByRole('alert');
+      await pressInWindow('Cancel');
+      const waits = await screen.findByText(/is still waiting/);
+      expect(waits).toHaveFocus();
+
+      // Another look with the same answer does not take the focus again.
+      act(() => waits.blur());
+      rerender(page({ payVersion: 1 }));
+      await act(async () => {});
+      expect(waits).toBeVisible();
+      expect(waits).not.toHaveFocus();
+
+      stored = [];
+      advances = ['advance-1'];
+      rerender(page({ payVersion: 2 }));
+      expect(await screen.findByText(MISSING)).toBeVisible();
+      expect(screen.getByText(/^₱500\.00 counts as already paid/)).toBeVisible();
+      // The question was long ago.
+      expect(onAddRecord).not.toHaveBeenCalled();
+    });
+
+    it('only reminds when the list could be read again much later', async () => {
+      list = () => (saves.length > 0 ? reply(200, stored) : lost());
+      saves = [
+        () => {
+          stored = [];
+          return lost();
+        },
+      ];
+      advances = ['advance-1'];
+      records = () => reply(200, []);
+      const { rerender } = render(page({ payVersion: 0 }));
+      await confirm();
+      await within(screen.getByRole('dialog')).findByRole('alert');
+      await pressInWindow('Cancel');
+      await screen.findByText(/^Could not check if ₱500/);
+
+      list = () => reply(200, stored);
+      rerender(page({ payVersion: 1 }));
+      expect(await screen.findByText(MISSING)).toBeVisible();
+      expect(onAddRecord).not.toHaveBeenCalled();
+    });
+
+    it('opens the form when only the list cannot be read after Confirm', async () => {
+      saves = [
+        () => {
+          list = lost;
+          return reply(201, { id: 'advance-1' });
+        },
+      ];
+      const give = holdRecords();
+      render(page());
+      await confirm();
+      await screen.findByText('Could not check the money taken from the drawer.');
+      await give([]);
+      await waitFor(() => expect(onAddRecord).toHaveBeenCalledTimes(1));
+    });
+
+    it('finds the Advance again when a newer load replaced the first look', async () => {
+      advances = ['advance-1'];
+      const { rerender } = render(page({ payVersion: 0 }));
+      await screen.findByRole('region');
+      const answer = globalThis.fetch;
+      const answers: (() => void)[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (address: string, init?: RequestInit) => {
+          if (address.includes('/compensation/adjustments')) {
+            await new Promise<void>((resolve) => answers.push(resolve));
+          }
+          return answer(address, init);
+        }),
+      );
+      await loseConfirm();
+      await waitFor(() => expect(answers).toHaveLength(1));
+      let giveList!: () => void;
+      list = () =>
+        new Promise((resolve) => {
+          giveList = () => resolve(reply(200, stored));
+        });
+      rerender(page({ payVersion: 1 }));
+      await act(async () => answers[0]!());
+      await act(async () => giveList());
+      await waitFor(() => expect(answers).toHaveLength(2));
+      await act(async () => answers[1]!());
+      expect(await screen.findByText(/counts as already paid/)).toBeVisible();
+    });
+
+    it('forgets a waiting save when another question is asked', async () => {
+      saves = [lost];
+      const { rerender } = render(page({ payVersion: 0 }));
+      await confirm();
+      await within(screen.getByRole('dialog')).findByRole('alert');
+      await pressInWindow('Cancel');
+      await screen.findByText(/is still waiting/);
+      await press(/^Not salary/);
+      stored = [];
+      advances = ['advance-1'];
+      rerender(page({ payVersion: 1 }));
+      await act(async () => {});
+      await pressInWindow('Cancel');
+      expect(screen.queryByText(/counts as already paid/)).toBeNull();
+      expect(recordsAsked).toEqual([]);
+    });
+
+    it.each([
+      ['was added', [{ id: 'record-1' }], 0],
+      ['is missing', [], 1],
+    ])('lets the newest check decide: the record %s', async (_, newest, forms) => {
+      saves = [saved(201, { id: 'advance-1' })];
+      const giveFirst = holdRecords();
+      const { rerender } = render(page({ payVersion: 0 }));
+      await confirm();
+      await screen.findByText(/Checking the daily record of Maya/);
+      records = () => reply(200, newest);
+      rerender(page({ payVersion: 1 }));
+      await screen.findByText(newest.length ? EXISTS : MISSING);
+      await giveFirst(newest.length ? [] : [{ id: 'record-1' }]);
+      expect(screen.getByText(newest.length ? EXISTS : MISSING)).toBeVisible();
+      expect(onAddRecord).toHaveBeenCalledTimes(forms);
+    });
+
+    it('keeps the reminder of one person when another has a record that day', async () => {
+      const second = unconfirmed({
+        id: 'entry-3',
+        staffMemberId: 'bruno',
+        staffMemberName: 'Bruno',
+      });
+      stored = [unconfirmed(), second];
+      saves = [
+        saved(201, { id: 'advance-1' }, [second]),
+        saved(201, { id: 'advance-2' }),
+      ];
+      records = () => reply(200, []);
+      render(page());
+      await confirm('Confirm ₱500.00 for Maya, 27 Dec 2026');
+      await screen.findByText(MISSING);
+      records = () => reply(200, [{ id: 'record-1' }]);
+      await confirm('Confirm ₱500.00 for Bruno, 27 Dec 2026');
+      await screen.findByText('Bruno already has a daily record for 27 Dec 2026.');
+      expect(screen.getByText(MISSING)).toBeVisible();
+    });
+
+    it('takes a reminder away with Not needed, and saves nothing', async () => {
+      saves = [saved(201, { id: 'advance-1' })];
+      records = () => reply(200, []);
+      const { rerender } = render(page({ payVersion: 0 }));
+      await confirm();
+      await screen.findByText(MISSING);
+      await press('Not needed: daily record for Maya, 27 Dec 2026');
+      expect(screen.queryByText(MISSING)).toBeNull();
+      expect(
+        screen.getByRole('heading', { name: 'Salary taken from the drawer' }),
+      ).toHaveFocus();
+      expect(sent).toHaveLength(1);
+      rerender(page({ payVersion: 1 }));
+      await act(async () => {});
+      expect(screen.queryByText(MISSING)).toBeNull();
+    });
+
+    it('claims nothing when the Advance is deleted, and asks again after Confirm', async () => {
+      saves = [
+        lost,
+        saved(201, { id: 'advance-1' }),
+        saved(201, { id: 'advance-2' }),
+      ];
+      records = () => reply(200, []);
+      const { rerender } = render(page({ payVersion: 0 }));
+      await confirm();
+      await within(screen.getByRole('dialog')).findByRole('alert');
+      await pressInWindow('Confirm');
+      await waitFor(() => expect(onAddRecord).toHaveBeenCalledTimes(1));
+
+      stored = [unconfirmed()];
+      rerender(page({ payVersion: 1 }));
+      await screen.findByRole('button', { name: /^Confirm/ });
+      expect(screen.queryByText(/counts as already paid/)).toBeNull();
+      expect(screen.queryByText(MISSING)).toBeNull();
+
+      await confirm();
+      await waitFor(() => expect(onAddRecord).toHaveBeenCalledTimes(2));
+    });
+
+    it('does not take an Advance from before for a saved one', async () => {
+      const earlier = {
+        id: 'advance-1',
+        effectiveDate: '2026-12-27',
+        amountCents: cents(50_000),
+        description: 'From the drawer, 27 Dec',
+        fromDrawer: true,
+      };
+      stored = [unconfirmed({ nearbyAdvances: [earlier] })];
+      advances = ['advance-1'];
+      saves = [
+        () => {
+          stored = [];
+          return lost();
+        },
+      ];
+      render(page());
+      await confirm();
+      await within(screen.getByRole('dialog')).findByRole('alert');
+      await pressInWindow('Cancel');
+      expect(await screen.findByText(/is no longer waiting/)).toBeVisible();
+      expect(recordsAsked).toEqual([]);
+    });
+
+    it('does not open the form after a change of tab, but reminds', async () => {
+      saves = [saved(201, { id: 'advance-1' })];
+      const give = holdRecords();
+      const { rerender } = render(page());
+      await confirm();
+      await screen.findByText(/Checking the daily record of Maya/);
+      rerender(page({ tab: 'payslips' }));
+      await give([]);
+      expect(screen.getByText(MISSING)).toBeVisible();
+      expect(onAddRecord).not.toHaveBeenCalled();
+    });
+
+    it('does not open the form after the page was left', async () => {
+      saves = [saved(201, { id: 'advance-1' })];
+      const give = holdRecords();
+      const { unmount } = render(page());
+      await confirm();
+      await screen.findByText(/Checking the daily record of Maya/);
+      unmount();
+      await give([]);
+      expect(onAddRecord).not.toHaveBeenCalled();
+    });
+
+    it('does not open the form over the next question, and keeps the reminder', async () => {
+      const second = unconfirmed({
+        id: 'entry-3',
+        staffMemberId: 'bruno',
+        staffMemberName: 'Bruno',
+      });
+      stored = [unconfirmed(), second];
+      saves = [saved(201, { id: 'advance-1' }, [second])];
+      const give = holdRecords();
+      render(page());
+      await confirm('Confirm ₱500.00 for Maya, 27 Dec 2026');
+      await screen.findByText(/Checking the daily record of Maya/);
+      await press('Confirm ₱500.00 for Bruno, 27 Dec 2026');
+      await give([]);
+      expect(onAddRecord).not.toHaveBeenCalled();
+      await pressInWindow('Cancel');
+      expect(screen.getByText(MISSING)).toBeVisible();
+    });
+
+    it('finds the record for the second entry of one day', async () => {
+      const second = unconfirmed({ id: 'entry-3', amountCents: cents(20_000) });
+      stored = [unconfirmed(), second];
+      saves = [
+        saved(201, { id: 'advance-1' }, [second]),
+        saved(201, { id: 'advance-2' }),
+      ];
+      records = () => reply(200, []);
+      render(page());
+      await confirm(/^Confirm ₱500/);
+      await screen.findByText(MISSING);
+      records = () => reply(200, [{ id: 'record-1' }]);
+      await confirm(/^Confirm ₱200/);
+      expect(await screen.findByText(EXISTS)).toBeVisible();
+      expect(screen.queryByText(MISSING)).toBeNull();
+      expect(onAddRecord).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['goes away when it was added', () => reply(200, [{ id: 'record-1' }]), null],
+      ['stays while it is missing', () => reply(200, []), MISSING],
+      ['stays when that is not known', () => reply(500, {}), MISSING],
+    ])('looks again when pay changed: the reminder %s', async (_, now, words) => {
+      saves = [saved(201, { id: 'advance-1' })];
+      records = () => reply(200, []);
+      const { rerender } = render(page({ payVersion: 0 }));
+      await confirm();
+      await screen.findByText(MISSING);
+      records = now;
+      rerender(page({ payVersion: 1 }));
+      await waitFor(() => expect(recordsAsked).toHaveLength(2));
+      if (words) {
+        await act(async () => {});
+        expect(screen.getByText(words)).toBeVisible();
+        expect(
+          screen.getByRole('button', { name: /^Add daily record/ }),
+        ).toBeVisible();
+      } else {
+        await waitFor(() => expect(screen.queryByText(MISSING)).toBeNull());
+        expect(screen.getByText(/counts as already paid/)).toBeVisible();
+      }
+      expect(onAddRecord).toHaveBeenCalledTimes(1);
+    });
+
+    it('reminds when the record of that day is deleted later', async () => {
+      saves = [saved(201, { id: 'advance-1' })];
+      const { rerender } = render(page({ payVersion: 0 }));
+      await confirm();
+      await screen.findByText(EXISTS);
+      rerender(page({ payVersion: 1 }));
+      await waitFor(() => expect(recordsAsked).toHaveLength(2));
+      expect(screen.getByText(EXISTS)).toBeVisible();
+
+      records = () => reply(200, []);
+      rerender(page({ payVersion: 2 }));
+      expect(await screen.findByText(MISSING)).toBeVisible();
+      expect(onAddRecord).not.toHaveBeenCalled();
     });
   });
 

@@ -229,7 +229,7 @@ async function gotoAdjustments(page: Page): Promise<void> {
   ).toBeVisible();
   await page.getByRole('button', { name: 'Adjustments', exact: true }).click();
   await expect(
-    page.getByRole('heading', { name: 'Adjustments', level: 2 }),
+    page.getByRole('heading', { name: 'Adjustments', level: 2, exact: true }),
   ).toBeVisible();
 }
 

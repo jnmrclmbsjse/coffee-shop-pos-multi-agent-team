@@ -2799,4 +2799,386 @@ describe('CompensationPage', () => {
     await waitFor(() => expect(note).not.toBeInTheDocument());
     expect(screen.getByRole('heading', { name: 'Compensation' })).toHaveFocus();
   });
+
+  describe('the daily record after Confirm', () => {
+    const paidStaff = staff.map((member) => ({
+      ...member,
+      baseSalaryCents: cents(60_000),
+    }));
+    const sales: DailyGrossSalesSuggestion = {
+      workDate: '2026-08-14',
+      hasBusinessDay: true,
+      grossSalesCents: cents(450_000),
+      suggestedCommissionCents: cents(20_000),
+      personalCommissionRateCents: cents(1_000),
+      suggestedPersonalCommissionCents: cents(4_000),
+    };
+    const added = { ...entry, id: 'entry-new' };
+    const TABS = [
+      ['Daily records', ''],
+      ['Adjustments', '?tab=adjustments'],
+      ['Payslips', '?tab=payslips'],
+    ] as const;
+
+    async function confirmSalary({
+      drawer = drawerSalary,
+      people = paidStaff,
+      address = '',
+    }: {
+      drawer?: UnconfirmedDrawerSalary;
+      people?: StaffMember[];
+      address?: string;
+    } = {}) {
+      api.drawerList.mockResolvedValue([drawer]);
+      api.payslip.mockResolvedValue({ netPayableCents: cents(100_000) });
+      renderPage([], [], people, sales, `/compensation${address}`);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: /^Confirm ₱500/ }));
+      api.drawerConfirm.mockResolvedValue({ id: 'advance-1' });
+      api.drawerList.mockResolvedValue([]);
+      await confirmInWindow(user);
+      return user;
+    }
+    const form = () => screen.findByRole('dialog', { name: 'Add daily record' });
+    /** The form ignores its main button for the first half second. */
+    async function save(user: ReturnType<typeof userEvent.setup>) {
+      await act(async () => vi.advanceTimersByTime(500));
+      await user.click(screen.getByRole('button', { name: 'Add record' }));
+    }
+
+    it.each(TABS)('opens filled in and is saved on %s', async (tab, address) => {
+      const user = await confirmSalary({ address });
+      const dialog = within(await form());
+      expect(dialog.getByLabelText(/Staff member/)).toHaveValue('staff-1');
+      expect(dialog.getByLabelText(/Work date/)).toHaveValue('2026-08-14');
+      const salary = dialog.getByLabelText(/Salary amount/);
+      await waitFor(() => expect(salary).toHaveValue('600.00'));
+      // Not a field: a phone would put its keyboard over the form.
+      expect(
+        dialog.getByRole('heading', { name: 'Add daily record' }),
+      ).toHaveFocus();
+      await waitFor(() =>
+        expect(dialog.getByLabelText(/^Commission amount/)).toHaveValue('200.00'),
+      );
+      expect(dialog.getByLabelText(/Personal commission/)).toHaveValue('40.00');
+      for (const label of [
+        'From base salary',
+        'Suggested from gross sales',
+        'Suggested from personal rate',
+      ]) {
+        expect(dialog.getByText(label)).toBeVisible();
+      }
+      expect(
+        dialog.getByText(
+          'No daily record for Mara Santos on 14 Aug 2026 yet. The ₱500.00 is money taken. This form is for what Mara Santos earned. If Mara Santos did not work that day, choose Cancel.',
+        ),
+      ).toBeVisible();
+      expect(api.create).not.toHaveBeenCalled();
+
+      api.create.mockResolvedValue(added);
+      api.list.mockResolvedValue([added]);
+      await save(user);
+      const notice = (
+        await screen.findByText(/^Mara Santos's 14 Aug 2026 record was added\./)
+      ).closest('.ui-notice');
+      expect(notice).toBeVisible();
+      expect(notice).toHaveFocus();
+      expect(api.create).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          staffMemberId: 'staff-1',
+          workDate: '2026-08-14',
+          salaryCents: 60_000,
+          commissionCents: 20_000,
+          personalCommissionCents: 4_000,
+        }),
+      );
+      await waitFor(() =>
+        expect(screen.queryByText(/has no daily record for/)).toBeNull(),
+      );
+      expect(screen.getByRole('button', { name: tab })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+    });
+
+    it('reminds after Cancel, and opens the same form again', async () => {
+      const user = await confirmSalary();
+      await user.click(
+        within(await form()).getByRole('button', { name: 'Cancel' }),
+      );
+      expect(screen.getByText(/^₱500\.00 counts as already paid/)).toBeVisible();
+      expect(screen.getByText(/has no daily record for/)).toBeVisible();
+      await user.click(
+        screen.getByRole('button', {
+          name: 'Add daily record for Mara Santos, 14 Aug 2026',
+        }),
+      );
+      const dialog = within(await form());
+      expect(dialog.getByLabelText(/Staff member/)).toHaveValue('staff-1');
+      await waitFor(() =>
+        expect(dialog.getByLabelText(/Salary amount/)).toHaveValue('600.00'),
+      );
+      expect(api.create).not.toHaveBeenCalled();
+    });
+
+    it('does not save on the second tap of a double tap', async () => {
+      const user = await confirmSalary();
+      const dialog = within(await form());
+      await waitFor(() =>
+        expect(dialog.getByLabelText(/^Commission amount/)).toHaveValue('200.00'),
+      );
+      // Opened again, because the checks above took time.
+      await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+      await user.click(
+        screen.getByRole('button', { name: /^Add daily record for/ }),
+      );
+      const again = within(screen.getByRole('dialog'));
+      fireEvent.click(again.getByRole('button', { name: 'Add record' }));
+      expect(api.create).not.toHaveBeenCalled();
+      expect(again.queryByRole('alert')).toBeNull();
+    });
+
+    it('leaves the salary empty without a base salary', async () => {
+      await confirmSalary({ people: staff });
+      const dialog = within(await form());
+      await waitFor(() =>
+        expect(dialog.getByLabelText(/^Commission amount/)).toHaveValue('200.00'),
+      );
+      expect(dialog.getByLabelText(/Salary amount/)).toHaveValue('');
+      expect(dialog.queryByText('From base salary')).toBeNull();
+    });
+
+    it('says that the sales are not final while the day is open', async () => {
+      await confirmSalary({ drawer: { ...drawerSalary, dayIsOpen: true } });
+      expect(await form()).toHaveTextContent(
+        'Commission is from the sales so far. Check it again after the day closes.',
+      );
+    });
+
+    describe('when the staff list comes late', () => {
+      const omar = {
+        ...drawerSalary,
+        staffMemberId: 'staff-2',
+        staffMemberName: 'Omar Diaz',
+        staffMemberIsActive: false,
+      };
+      async function openBeforeStaff() {
+        let arrive!: (people: StaffMember[]) => void;
+        const people = new Promise<StaffMember[]>((resolve) => {
+          arrive = resolve;
+        });
+        api.listStaff.mockReturnValue(people);
+        const user = await confirmSalary({
+          drawer: omar,
+          people: people as unknown as StaffMember[],
+        });
+        const dialog = within(await form());
+        return { user, dialog, arrive: () => act(async () => arrive(paidStaff)) };
+      }
+      const shown = (dialog: { getByLabelText: typeof screen.getByLabelText }) =>
+        (dialog.getByLabelText(/Staff member/) as HTMLSelectElement)
+          .selectedOptions[0];
+
+      it('shows the former staff member, and fills the salary', async () => {
+        const { dialog, arrive } = await openBeforeStaff();
+        expect(shown(dialog)).toHaveTextContent('Omar Diaz (No longer active)');
+        expect(dialog.getByLabelText(/Salary amount/)).toHaveValue('');
+        await arrive();
+        expect(shown(dialog)).toHaveTextContent('Omar Diaz (No longer active)');
+        expect(dialog.getAllByRole('option', { name: /Omar/ })).toHaveLength(1);
+        expect(dialog.getByLabelText(/Salary amount/)).toHaveValue('600.00');
+        expect(dialog.getByText('From base salary')).toBeVisible();
+      });
+
+      it('keeps a salary typed before that', async () => {
+        const { user, dialog, arrive } = await openBeforeStaff();
+        await user.type(dialog.getByLabelText(/Salary amount/), '450');
+        await arrive();
+        expect(dialog.getByLabelText(/Salary amount/)).toHaveValue('450');
+        expect(dialog.queryByText('From base salary')).toBeNull();
+      });
+    });
+
+    it('opens an existing record that the filters hide', async () => {
+      const user = await confirmSalary({ address: '?from=2026-08-01&to=2026-08-02' });
+      const dialog = await form();
+      await waitFor(() =>
+        expect(within(dialog).getByLabelText(/^Commission amount/)).toHaveValue(
+          '200.00',
+        ),
+      );
+      api.create.mockRejectedValue(new CompensationApiError(409, ['Exists.']));
+      api.list.mockImplementation(async ({ from }: { from?: string }) =>
+        from === '2026-08-01' ? [] : [entry],
+      );
+      await save(user);
+      await user.click(
+        await screen.findByRole('button', { name: 'Open the existing record' }),
+      );
+      const edit = screen.getByRole('dialog', { name: 'Edit daily record' });
+      expect(within(edit).getByLabelText(/Salary amount/)).toHaveValue('1200.00');
+      expect(edit).not.toHaveTextContent('is money taken');
+      // It is there after all, so nothing is missing.
+      await user.click(within(edit).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() =>
+        expect(screen.queryByText(/has no daily record for/)).toBeNull(),
+      );
+    });
+
+    it.each([
+      ['person', () => setPerson('staff-2')],
+      ['date', () => setWorkDate('2026-08-13')],
+    ])('never offers the record of another %s', async (_, change) => {
+      const user = await confirmSalary();
+      await form();
+      api.create.mockRejectedValue(new CompensationApiError(409, ['Exists.']));
+      api.list.mockResolvedValue([entry]);
+      await save(user);
+      await screen.findByRole('button', { name: 'Open the existing record' });
+
+      change();
+      await waitFor(() =>
+        expect(screen.getByLabelText(/^Commission amount/)).toHaveValue('200.00'),
+      );
+      api.list.mockRejectedValue(new TypeError('Failed to fetch'));
+      await save(user);
+      expect(await screen.findByText('A record already exists')).toBeVisible();
+      expect(
+        screen.queryByRole('button', { name: 'Open the existing record' }),
+      ).toBeNull();
+    });
+    const inForm = () => within(screen.getByRole('dialog'));
+    function setPerson(id: string) {
+      fireEvent.change(inForm().getByLabelText(/Staff member/), {
+        target: { value: id },
+      });
+    }
+    function setWorkDate(day: string) {
+      fireEvent.change(inForm().getByLabelText(/Work date/), {
+        target: { value: day },
+      });
+    }
+
+    it('refreshes the open payslip after a save', async () => {
+      const user = await openPayslipAndConfirm();
+      await form();
+      api.create.mockResolvedValue(added);
+      api.payslip.mockResolvedValue({ ...payslip, netPayableCents: cents(4_321) });
+      await save(user);
+      expect(await screen.findByText('₱43.21')).toBeVisible();
+    });
+    async function openPayslipAndConfirm() {
+      api.drawerList.mockResolvedValue([drawerSalary]);
+      api.payslip.mockResolvedValue(payslip);
+      renderPage([], [], paidStaff, sales, '/compensation?tab=payslips');
+      const user = userEvent.setup();
+      await screen.findByRole('option', { name: 'Mara Santos' });
+      await user.selectOptions(screen.getByLabelText(/^Staff member/), 'staff-1');
+      await user.click(screen.getByRole('button', { name: 'Generate payslip' }));
+      await screen.findByRole('button', { name: 'Download payslip' });
+      await user.click(screen.getByRole('button', { name: /^Confirm ₱500/ }));
+      api.drawerConfirm.mockResolvedValue({ id: 'advance-1' });
+      api.drawerList.mockResolvedValue([]);
+      await confirmInWindow(user);
+      return user;
+    }
+
+    it('refreshes the adjustments after a save', async () => {
+      const user = await confirmSalary({ address: '?tab=adjustments' });
+      await form();
+      api.create.mockResolvedValue(added);
+      api.adjustList.mockResolvedValue([
+        { ...adjustment, description: 'Load allowance' },
+      ]);
+      await save(user);
+      expect(await screen.findByText('Load allowance')).toBeVisible();
+    });
+
+    it('clears the saved notice when the next question opens', async () => {
+      const second = {
+        ...drawerSalary,
+        id: 'drawer-2',
+        amountCents: cents(20_000),
+      };
+      const user = await confirmSalary();
+      api.drawerList.mockResolvedValue([second]);
+      await form();
+      api.create.mockResolvedValue(added);
+      await save(user);
+      expect(await screen.findByText('Daily record saved')).toBeVisible();
+      await user.click(await screen.findByRole('button', { name: /^Confirm ₱200/ }));
+      expect(screen.queryByText('Daily record saved')).toBeNull();
+    });
+
+    it('opens the form again for the same entry after its Advance is gone', async () => {
+      const user = await confirmSalary({ address: '?tab=adjustments' });
+      await user.click(
+        within(await form()).getByRole('button', { name: 'Cancel' }),
+      );
+      // The same object again, as a list that did not change would give.
+      api.drawerList.mockResolvedValue([drawerSalary]);
+      api.adjustCreate.mockResolvedValue(bonus);
+      const { dialog } = await openAdjustmentForm();
+      await user.selectOptions(
+        within(dialog).getByLabelText(/Staff member/),
+        'staff-1',
+      );
+      await user.type(within(dialog).getByLabelText(/^Description/), 'Meals');
+      await user.type(within(dialog).getByLabelText('Amount'), '450');
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Add adjustment' }),
+      );
+      await user.click(await screen.findByRole('button', { name: /^Confirm ₱500/ }));
+      api.drawerList.mockResolvedValue([]);
+      await confirmInWindow(user);
+      expect(await form()).toBeVisible();
+    });
+
+    it('keeps the focus in an open form when a lost Confirm is looked at', async () => {
+      api.drawerList.mockResolvedValue([drawerSalary]);
+      api.payslip.mockResolvedValue({ netPayableCents: cents(100_000) });
+      renderPage([], [], paidStaff, sales, '/compensation');
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: /^Confirm ₱500/ }));
+      api.drawerConfirm.mockRejectedValue(new TypeError('Failed to fetch'));
+      await confirmInWindow(user);
+      const question = within(screen.getByRole('dialog'));
+      await question.findByRole('alert');
+      await user.click(question.getByRole('button', { name: 'Cancel' }));
+      await screen.findByText(/still waiting/);
+
+      await user.click(
+        screen.getAllByRole('button', { name: 'Add daily record' })[0]!,
+      );
+      const dialog = await form();
+      setPerson('staff-1');
+      await waitFor(() =>
+        expect(within(dialog).getByLabelText(/^Commission amount/)).toHaveValue(
+          '200.00',
+        ),
+      );
+      api.create.mockRejectedValue(new TypeError('Failed to fetch'));
+      api.drawerList.mockRejectedValue(new TypeError('Failed to fetch'));
+      await user.click(within(dialog).getByRole('button', { name: 'Add record' }));
+      await within(dialog).findByRole('alert');
+      await screen.findByText(/Could not check if ₱500/);
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    });
+
+    it('closes the form when Back changes the tab, and keeps the reminder', async () => {
+      api.drawerList.mockResolvedValue([drawerSalary]);
+      api.payslip.mockResolvedValue({ netPayableCents: cents(100_000) });
+      const go = renderHistory('/compensation?tab=payslips', '/compensation');
+      api.list.mockResolvedValue([]);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: /^Confirm ₱500/ }));
+      api.drawerConfirm.mockResolvedValue({ id: 'advance-1' });
+      api.drawerList.mockResolvedValue([]);
+      await confirmInWindow(user);
+      await form();
+      go(-1);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByText(/has no daily record for/)).toBeVisible();
+    });
+  });
 });

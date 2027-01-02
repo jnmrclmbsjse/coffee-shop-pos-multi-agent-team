@@ -8,19 +8,22 @@ import {
 import {
   openBusinessDayDirect,
   resetBusinessDayWorld,
+  seedSale,
   seedStaffMembers,
   type SeededStaff,
 } from './fixtures/business-day';
 import {
   deleteStoredEntriesForStaff,
   readStoredAdjustmentsForStaff,
+  readStoredEntriesForStaff,
 } from './fixtures/compensation';
 import { clearDrawerSalaries } from './fixtures/drawer-salary';
 import { shopToday } from './fixtures/reporting-seed';
 
 /**
  * AC19: salary taken from the drawer changes a person's pay only after the owner
- * confirms it, by exactly that amount, and only once.
+ * confirms it, by exactly that amount, and only once. Confirm then opens the
+ * daily record of that day when there is none yet.
  *
  * Staff record and correct entries through the real API, because the POS form has
  * its own tests. Everything the owner does goes through the page.
@@ -295,4 +298,180 @@ test('Not salary takes the entry off the list, and staff are refused', async ({
   await expectNetPay(page, '₱3,000.00');
   await expectNothingListed(page);
   expect(advanceAmounts()).toEqual([]);
+});
+
+test.describe('the daily record after Confirm', () => {
+  const form = (page: Page) =>
+    page.getByRole('dialog', { name: 'Add daily record' });
+  const storedRecords = () =>
+    readStoredEntriesForStaff(people.maya.id).map(
+      ({ workDate, salaryCents, commissionCents }) => ({
+        workDate,
+        salaryCents,
+        commissionCents,
+      }),
+    );
+  const ADDED = [{ workDate: TODAY, salaryCents: 60_000, commissionCents: 20_000 }];
+
+  /** Maya earns ₱600.00 a day, and the day has sales for ₱200.00 commission. */
+  async function startWithoutRecord(page: Page): Promise<void> {
+    deleteStoredEntriesForStaff([people.maya.id]);
+    resetBusinessDayWorld();
+    const { id } = openBusinessDayDirect({
+      businessDate: TODAY,
+      dayType: 'NORMAL',
+      openingFloatCents: 500_000,
+      openedByStaffMemberId: people.maya.id,
+    });
+    seedSale({
+      tradingDayId: id,
+      dayOrderNumber: 1,
+      status: 'COMPLETED',
+      totalCents: 450_000,
+      payments: [{ method: 'CASH', amountCents: 450_000 }],
+    });
+    const base = await page.request.patch(`${API_BASE_URL}/staff/${people.maya.id}`, {
+      data: { baseSalaryCents: 60_000 },
+    });
+    expect(base.ok(), await base.text()).toBeTruthy();
+    await takeSalary(50_000);
+  }
+
+  async function confirm(page: Page): Promise<void> {
+    await drawer(page).getByRole('button', { name: /^Confirm ₱500/ }).click();
+    await answerInWindow(page, 'Confirm');
+  }
+
+  async function expectFilled(page: Page): Promise<void> {
+    await expect(form(page)).toBeVisible();
+    await expect(form(page).getByLabel('Staff member')).toHaveValue(people.maya.id);
+    await expect(form(page).locator('#compensation-workDate')).toHaveValue(TODAY);
+    await expect(form(page).getByLabel('Salary amount')).toHaveValue('600.00');
+    await expect(
+      form(page).getByRole('heading', { name: 'Add daily record' }),
+    ).toBeFocused();
+    await expect(form(page).getByLabel('Commission amount')).toHaveValue('200.00');
+    await expect(form(page)).toContainText('From base salary');
+    await expect(form(page)).toContainText('Suggested from gross sales');
+    await expect(form(page)).toContainText(
+      `This form is for what ${people.maya.displayName} earned.`,
+    );
+    await expect(form(page)).toContainText('Commission is from the sales so far.');
+  }
+
+  test('opens filled in, and the payslip has the pay and the Advance', async ({
+    page,
+  }) => {
+    await startWithoutRecord(page);
+    await page.goto('/compensation');
+    await confirm(page);
+    await expectFilled(page);
+    // Nothing is saved before the owner says so.
+    expect(storedRecords()).toEqual([]);
+    expect(advanceAmounts()).toEqual([50_000]);
+
+    await answerInWindow(page, 'Add record');
+    await expect(form(page)).toHaveCount(0);
+    await expect(page.getByText('Daily record saved')).toBeInViewport();
+    await expect(drawer(page)).toContainText('₱500.00 counts as already paid');
+    await expect(drawer(page)).not.toContainText('has no daily record');
+    expect(storedRecords()).toEqual(ADDED);
+    expect(advanceAmounts()).toEqual([50_000]);
+    await expectNetPay(page, '₱300.00');
+  });
+
+  test('stays closed when the day has a record, also outside the filters', async ({
+    page,
+  }) => {
+    await takeSalary(50_000);
+    await page.goto('/compensation?from=2026-01-01&to=2026-01-02');
+    await confirm(page);
+    await expect(drawer(page)).toContainText(
+      `${people.maya.displayName} already has a daily record for`,
+    );
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(storedRecords()).toHaveLength(1);
+    expect(advanceAmounts()).toEqual([50_000]);
+  });
+
+  test('the second tap of a double tap changes nothing in the form', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await startWithoutRecord(page);
+    await page.goto('/compensation');
+    await drawer(page).getByRole('button', { name: /^Confirm ₱500/ }).click();
+    const main = page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true });
+    await expect(main).toBeVisible();
+    await page.waitForTimeout(500);
+    const { x, y } = (await main.boundingBox())!;
+    await page.mouse.click(x + 20, y + 20);
+    await expect(form(page)).toBeVisible();
+    await page.mouse.click(x + 20, y + 20);
+    await form(page).getByRole('button', { name: 'Add record' }).click();
+    await page.waitForTimeout(500);
+    await expect(form(page).getByLabel('Salary amount')).toHaveValue('600.00');
+    await expect(form(page).getByLabel('Commission amount')).toHaveValue('200.00');
+    await expect(form(page).getByLabel('Include load allowance')).not.toBeChecked();
+    await expect(form(page).getByRole('alert')).toHaveCount(0);
+    expect(storedRecords()).toEqual([]);
+  });
+
+  for (const [name, width, height, tab] of [
+    ['a phone', 390, 844, 'payslips'],
+    ['an iPad', 1180, 820, 'adjustments'],
+    ['an upright iPad', 820, 1180, 'payslips'],
+  ] as const) {
+    test(`closed without saving, it reminds and opens again on ${name}`, async ({
+      page,
+    }) => {
+      const expectNothingCutOff = async () => {
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth,
+          ),
+        ).toBeLessThanOrEqual(0);
+      };
+      const expectInside = async (part: ReturnType<typeof form>) => {
+        await expect(part).toBeInViewport({ ratio: 1 });
+      };
+      await page.setViewportSize({ width, height });
+      await startWithoutRecord(page);
+      await page.goto(`/compensation?tab=${tab}`);
+      await confirm(page);
+      await expectFilled(page);
+      await expectNothingCutOff();
+      await expectInside(form(page));
+      await expectInside(form(page).getByLabel('Salary amount'));
+      await expectInside(form(page).getByRole('button', { name: 'Add record' }));
+      expect(
+        await form(page).evaluate((node) =>
+          [node, ...node.querySelectorAll('*')]
+            .filter((part) => part.scrollWidth > part.clientWidth + 1)
+            .filter((part) => getComputedStyle(part).overflowX !== 'visible')
+            .map((part) => part.className),
+        ),
+      ).toEqual([]);
+
+      await form(page).getByRole('button', { name: 'Cancel' }).click();
+      await expect(drawer(page)).toContainText('₱500.00 counts as already paid');
+      await expect(drawer(page)).toContainText(
+        `${people.maya.displayName} has no daily record for`,
+      );
+      await expectNothingCutOff();
+      const again = drawer(page).getByRole('button', { name: /^Add daily record for/ });
+      await expectInside(again);
+      await expectInside(drawer(page).getByRole('button', { name: /^Not needed/ }));
+      expect(storedRecords()).toEqual([]);
+
+      await again.click();
+      await expectFilled(page);
+      await answerInWindow(page, 'Add record');
+      await expect(drawer(page)).not.toContainText('has no daily record');
+      await expect(page.getByText('Daily record saved')).toBeInViewport();
+      await expectNothingCutOff();
+      expect(storedRecords()).toEqual(ADDED);
+      await expectNetPay(page, '₱300.00');
+    });
+  }
 });
