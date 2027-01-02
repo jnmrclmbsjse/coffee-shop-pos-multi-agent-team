@@ -15,6 +15,13 @@ export const customDomain = infraConfig.require("customDomain");
 // workflow's timeout.
 export const attachCustomDomain = infraConfig.getBoolean("attachCustomDomain") ?? true;
 
+// CloudFront lets only one distribution in all of AWS use a domain. While
+// another AWS account still uses customDomain, set this to false: the
+// certificate is attached, which the move needs, but the domain is not claimed.
+// Set it to true right after the move, because an `up` with false gives the
+// domain up again (docs/plans/aws-account-move/PLAN.md).
+export const claimCustomDomain = infraConfig.getBoolean("claimCustomDomain") ?? true;
+
 // EC2 sizing — see docs/adr/0009-deployment-architecture.md for why a single
 // small Graviton instance is deliberately enough for ≤3 users.
 export const instanceType = infraConfig.get("instanceType") ?? "t4g.small";
